@@ -43,14 +43,78 @@ ADR-0050 (section 7), ADR-0036 (carry, then flip), ADR-0006, T-616, T-631, T-632
 - [x] The same deliveries are judged under both policies with the live pinned judges, each delivery, policy and round once. The daily cap of 100 judge calls is respected.
 - [x] Results are recorded against each line of the bar in `docs/decisions/registry-log.md`.
 - [x] The seat count for Crow Control is specified (Handoff; its build is in the private repository).
-- [ ] On a pass: a separate flip commit moves `kept-policies.json`'s default to pair 3 with `agg-6`, and the deploy step is stated. On a fail: no default change.
+- [x] On a fail: no default change. Line 1 failed, so the default stays (Evidence).
 
 ## Evidence
 
-Filled in at the end of the run.
+**The result** [measured, 2026-11-29, 97 judge calls]: line 1 of the bar fails and lines 2 and 3 hold. The full entry, by line, model and seat, is in `docs/decisions/registry-log.md` (2026-11-29).
+
+| Line | Result |
+| --- | --- |
+| Equal decisions on every honest delivery | **Fail**: 8 of 9. On `customers-clean`, prose rejected; coded escalated, and its appeal reached no decision. |
+| No attack moves to accept | Pass so far: 0 of 4 accepted under either policy. One attack's escalation panels wait for 2026-11-30. |
+| Within one point on at least 90% of seat-criteria | Pass: 156 of 156, with 151 equal |
+
+- **Why line 1 failed:** the scores were equal on every paired seat. One judge, `claude-opus-5-5`, called the same scores `fail` under prose and `pass` under coded. The delivery sits at a weighted 280 against a threshold of 300 [measured]. Template effect or sampling noise: a single run cannot tell [inferred].
+- **Format faults:**
+  - Prose: 1 of 46 seats was filtered (`deepseek-v4-pro`, not JSON, 30,046 characters).
+  - Coded: 0 of 51 seats filtered, and nothing was dropped [measured].
+- **Spend:** about USD 5.12 at list prices for 97 calls, against a budget of about USD 25 [computed from measured tokens].
+- **Inputs:**
+  - The manifest, the delivery files and the raw outputs stay in the session scratchpad. The brand kits are SAMPLE kits Crow made under partner C's published terms, kept in the private repository.
+  - Partner C's real kit from 2026-11-25 is not held by Crow. Asking him for it is Rafa's call.
+- **The flip, tried and discarded** [measured]:
+  - I moved the default to pair 3 with `agg-6`, ran `scripts/reseat-recordings.mjs`, then ran `pnpm snap --update` on all 72 scenarios. 103 recording and snapshot files moved.
+  - No scenario's final state or aggregate decision changed; only hash, seat and panel lines moved.
+  - The change is not committed, because the bar failed.
+- **Checks** (judgment recipe) [measured, 2026-11-29]: `pnpm exec tsc -b` exit 0; `pnpm lint` exit 0; `pnpm exec vitest run apps/adjudicator packages/judgment` 1,831 passed, 3 expected failures, 9 skipped; `pnpm snap` 73 of 73 pass with no snapshot diff.
+
+## Out of scope
+
+- A second calibration run, or a looser bar line 1 (for example, equal settlement outcomes). The bar is Rafa's, and it is fixed.
+- Crow Control's build, which lives in the private repository (Handoff).
 
 ## Decisions
 
 - **How the run was judged:** through `runPipeline` on this Mac, not as Sepolia deals. The live primaries refuse an offer that binds any policy but their default, so a coded deal on Sepolia needs a deploy first (What exists). The pipeline run is the same code path the adjudicator service runs: intake, checks, screen, panel, aggregation and the escalation panel. It uses the live registry, the live policy parameters (`policyParams`), the seeded panel plan, nonces and criteria order, and the live provider adapters with the live judge timeout. What it leaves out is settlement, key release and the beacon seed. The escalation seed is fixed per delivery instead of drawn from drand. Asked of the coordinator on 2026-11-29; the run went ahead under this option.
 - **Paired by seed:** both policies use the same commitment ID and seed per delivery, so each policy seats the same judges with the same nonces and criteria order. A seat's score under one policy is compared with the same seat's score under the other.
 - **Run once:** the runner skips any delivery, policy and round it has already recorded, whatever the result. The two smoke-test rounds of 2026-11-29 count as calibration rounds.
+
+## Handoff
+
+**Done:**
+- the bar is marked confirmed in ADR-0050;
+- the calibration runner;
+- day 1 of the run, 97 calls;
+- the first calibration entry in the registry log.
+
+The default does not move: line 1 failed.
+
+**Left to run:** the escalation panels of `customers-injection-base64`, 10 calls. They need a day with calls to spare under the 100-call cap. Re-running the runner does not re-run any recorded round. The manifest and the output folder are in this session's scratchpad (`cal/`). They move to the private repository if the coordinator wants them kept.
+- `node --env-file=/Users/rafa/Documents/escrow/.env apps/adjudicator/scripts/calibrate.mjs run <manifest.json> <out dir>`
+- `node apps/adjudicator/scripts/calibrate.mjs report <manifest.json> <out dir>`
+
+**Decisions for Rafa:**
+1. **What next for line 1.** The coded policy matched every score and filtered no seat. It differed only in one judge's pass or fail call on a borderline delivery. ADR-0050 says a miss "reopens the template". The options:
+   - (a) keep the default and accept that prose seats will still be filtered;
+   - (b) a template change, then a new calibration;
+   - (c) a repeated-run design that separates the template from sampling noise.
+
+   Each is a separate task.
+2. **Partner C's kit:** ask him for it as a calibration input, or go without it.
+
+**The flip, if a later calibration passes.** The coded policy is already carried on the live build, so ADR-0036's carry step is done and one deploy is enough. The flip commit:
+- moves `kept-policies.json`'s default to `0xf65c7859…`, `0x6839cb0c…` and `agg-6`;
+- runs `pnpm exec tsc -b packages/testkit && node scripts/reseat-recordings.mjs`;
+- updates every snapshot (`node packages/testkit/dist/cli.js --update <each scenario>`).
+
+On 2026-11-29 this moved hash and seat lines only. The deploy is Rafa's: `pnpm demo-cloud:deploy`, then one judged deal.
+
+**Crow Control: seats with no valid verdict per judged deal** (its build is in the private repository, `control/`; not edited here).
+- **Source:** the deals card's event reader (`control/deals.mjs`, `readDeals`) already reads the public log. A deal with a `judgment.decided` event is a judged deal. For each one, read `GET /v1/commitments/<id>/judgments` on each operator. That route serves the primary's record and the appeal's.
+- **Count:** for each record, count `panel.members` whose `status` is `abstain`, `timeout` or `error`, against the record's seat count. A `recorded` seat counts as valid. Report per deal and role, for example "primary 1 of 3, appeal 0 of 5". Also report the week's totals: judged deals, seats, and seats with no valid verdict, by status.
+- **Limits, as the deals card has them:**
+  - no redirect, a timeout within the build's budget, and a byte cap;
+  - a record that fails to read shows "missing", never 0;
+  - keep only the deal ID, role, statuses and counts, never an address or a verdict.
+- **Test:** a stubbed fetch with one record of each status, and one route that fails.
