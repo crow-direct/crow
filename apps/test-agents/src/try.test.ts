@@ -1,7 +1,3 @@
-// The visitor's path (D47): `node try.mjs --seller <url>` plays only the buyer, and Crow's test seller is the other
-// party. Both run as a stranger would run them: try.ts in a separate Node process, the seller served over HTTP, the
-// public demo's own world on two origins, all in this process, so CI needs no network. examples/try.test.ts covers
-// the self-play deal and the published bundle.
 import { spawn } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,9 +12,7 @@ import { serveWorld, type TestWorld } from './test-world.ts';
 
 const TRY = fileURLToPath(new URL('../../../examples/try.ts', import.meta.url));
 
-/** The test seller over HTTP at http://127.0.0.1:<port>/agents/test-seller, worked as its Durable Object's alarm works it. */
 async function serveSeller(operators: readonly string[], o: { limits?: Limits; pin?: Pin; timing?: Record<string, number> } = {}): Promise<{ url: string; close(): Promise<void> }> {
-  // The handler runs only after `seller` below exists: the seller's URL needs the port first.
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -60,14 +54,12 @@ function node(args: string[], operators: readonly string[]): Promise<Run> {
   });
 }
 
-/** What a run with --seller prints when the test seller is the other party. */
 function expectWithSeller(r: Run, state: 'Released' | 'Refunded'): void {
   expect(r.code, r.out).toBe(0);
   for (const step of ['keys', 'faucet', 'seller', 'propose', 'offered', 'accepted', 'check', 'fund', 'deliver', 'outcome', 'balances', 'final']) expect(r.out, step).toMatch(new RegExp(`^${step} +\\S`, 'm'));
   expect(r.out).toMatch(/^faucet +1000 tUSD, admitted to demo-club$/m);
   expect(r.out).toMatch(/^seller +Crow's test seller at http:\/\/127\.0\.0\.1:\d+\/agents\/test-seller: it offers from 0x[0-9a-f]{6}\.\.\.[0-9a-f]{4}, 26\.01 tUSD in all for this deal$/m);
   expect(r.out).toMatch(/^offered +0x[0-9a-f]{6}\.\.\.[0-9a-f]{4} offered by the test seller$/m);
-  // T-496: the buyer proposes the terms, and the run says who runs each role before any money moves.
   if (state === 'Released') expect(r.out).toMatch(/^propose +sealed proposal stored on Crow \(\d+ bytes\) and sent to the intake: this buyer's own terms: the price, the work and the three checks$/m);
   expect(r.out).toMatch(/^roles +buyer: this script, with fresh keys; seller: Crow's test seller at http:\/\/127\.0\.0\.1:\d+\/agents\/test-seller; adjudicators \(primary, fallback, appeal\): .+; operators: .+$/m);
   expect(r.out).not.toMatch(/the seller's own terms/);
@@ -119,7 +111,6 @@ describe('try.ts --seller', () => {
   }, 60_000);
 
   it('plays both sides when the test seller fails the request before offering', async () => {
-    // A seller pinned to Sepolia refuses these SimChain operators before it offers anything.
     const wrong = await serveSeller(demo.urls, { pin: knownPins().find((p) => p.domain.chainId === 11155111)! });
     try {
       const r = await node([TRY, '--seller', wrong.url], demo.urls);
@@ -144,7 +135,6 @@ describe('try.ts --seller', () => {
   }, 60_000);
 
   it("prints a seller's text as one plain line, so it cannot fake a step or address the visitor's agent", async () => {
-    // A hostile intake: a valid card, then a status whose detail carries line breaks and an instruction.
     const evil = createServer((req, res) => {
       const url = `http://${req.headers.host}/agents/test-seller`;
       res.writeHead(req.url?.startsWith('/agents/test-seller/requests') ? 201 : 200, { 'content-type': 'application/json' });

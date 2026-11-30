@@ -1,7 +1,5 @@
-// Display of token amounts for narration. Base units in, exact decimal text out; bigint only, no floats.
 import type { Amount } from './types.js';
 
-/** Decimals per test token. tUSD stands for US dollars in the demo. */
 const DECIMALS: Readonly<Record<string, number>> = { tUSD: 6 };
 
 const BASE_UNITS = /^(0|[1-9]\d*)$/;
@@ -19,7 +17,6 @@ function decimalsOf(token: string): number {
 
 const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-/** "2,050 tUSD", "1,400.50 tUSD": exact, trailing zeros trimmed, at least two decimals when there are any. */
 export function formatAmount(a: Amount): string {
   const decimals = decimalsOf(a.token);
   const value = units(a);

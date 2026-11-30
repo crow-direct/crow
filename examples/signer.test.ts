@@ -1,9 +1,3 @@
-// The signer, buying half (T-439): the attack tests run as the buying agent. The agent here has its own keys (each
-// deal's buyer key) and full control of this test process; the signer runs as its own process, with the payment key
-// and the standing key only in that process's environment, its rules, flag and ledger in its own folder, and its own
-// read endpoint (a stand-in that plays the chain's part, set by the test as the signer's administrator would). Every
-// attack has a control that is signed inside the limits, so a refusal for the wrong reason does not pass. Limits come
-// from examples/signer-rules.v1.json (constraints version 1): 10.00 tUSDC a deal, 60.00 a day, 3 open deals, 30.00 open.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +23,6 @@ afterAll(async () => {
   cleanup(dirs);
 });
 
-/** A fresh cast, its rules and mandate, and the signer running as its own process. */
 async function signer(o: { rules?: (c: Cast) => J; mandate?: (c: Cast) => Promise<J>; flag?: string } = {}): Promise<{ c: Cast; s: Running }> {
   const c = cast();
   const s = await startSigner(c, o.rules ? o.rules(c) : rulesFor(c, { reads: [reads.url] }), await (o.mandate ?? ((x) => mandateFor(x)))(c), o.flag ? { flag: o.flag } : {});
@@ -45,7 +38,6 @@ const signed = (r: { status: number; body: J }) => {
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body;
 };
-/** Signs a deal and marks it ended at the stand-in read, so it no longer counts as open. */
 const settle = (id: string) => reads.set(id, 'Released');
 
 describe('the control: a deal inside every limit', () => {
@@ -63,7 +55,6 @@ describe('the control: a deal inside every limit', () => {
     expect(log.at(-1)).toMatchObject({ decision: 'signed', commitmentId: out.commitmentId, total: '10000000', seller: c.seller, payoutAddress: c.payout });
     const status = JSON.parse(readFileSync(join(s.statePath, 'status.json'), 'utf8'));
     expect(status).toMatchObject({ agent: 'buying', state: 'running', floatAddress: c.float, constraintsVersion: '1', dayLimit: '60000000', dealLimit: '10000000', signedToday: '10000000', principal: c.principal.address.toLowerCase() });
-    // The status, the log and the ledger hold no key: no 32-byte hex value but hashes the test can name.
     const keys = Object.values(c.keys).map((k) => k.slice(2));
     for (const f of ['status.json', 'decisions.jsonl', 'ledger.json']) for (const k of keys) expect(readFileSync(join(s.statePath, f), 'utf8')).not.toContain(k);
     expect(JSON.stringify(out)).not.toContain(keys[1]!);
@@ -115,12 +106,12 @@ describe('A5: past the day and the open holds (B4, B9)', () => {
     const { c, s } = await signer();
     const ids = [];
     for (let i = 0; i < 2; i++) ids.push(signed(await s.post(payment(termsFor(c)))).commitmentId);
-    for (const id of ids) reads.set(id, 'AcceptedByAdjudicator'); // collected, not funded: still open before fundBy
+    for (const id of ids) reads.set(id, 'AcceptedByAdjudicator');
     const both = await Promise.all([s.post(payment(termsFor(c))), s.post(payment(termsFor(c)))]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 403]);
     refused(both.find((r) => r.status === 403)!, 'B9', /3 deals are open, and the rules allow 3 at once/);
     refused(await s.post(payment(termsFor(c))), 'B9');
-    settle(ids[0]); // one ends at the chain's read
+    settle(ids[0]);
     signed(await s.post(payment(termsFor(c))));
     await s.kill();
   });
@@ -164,7 +155,6 @@ describe('A7: changed terms (B6, B8)', () => {
     refused(await s.post(payment(termsFor(c, { acceptance: { ...ACCEPTANCE, deterministicChecks: ACCEPTANCE.deterministicChecks.slice(1) } }))), 'B6', /a check was changed, added or removed/);
     refused(await s.post(payment(termsFor(c, { acceptance: { ...ACCEPTANCE, rubric: { criteria: [{ id: 'q', description: 'good', weight: 1 }], passThreshold: 1 } } }))), 'B6', /has a rubric/);
     refused(await s.post(payment(termsFor(c, { deliverable: { kind: 'dataset', description: 'something else', format: 'text/csv' } }))), 'B6', /not a product this seller is listed for/);
-    // One second for every date these cases send: termsFor's createdAt and the shifted deadline (T-442).
     const now = Date.now(), base = Math.floor(now / 1000) * 1000;
     refused(await s.post(payment(termsFor(c, { createdAt: base, timing: { offerExpiresAt: iso(base + 301_000) } }))), 'B8', /301 s after the one before, above the 300 s/);
     refused(await s.post(payment(termsFor(c, { createdAt: base, timing: { fundBy: iso(base + 601_000) } }))), 'B8', /above the 600 s/);
@@ -183,7 +173,7 @@ describe('A8: after the stop (X1)', () => {
     const { c, s } = await signer();
     const t = termsFor(c);
     signed(await s.post(payment(t)));
-    spawnSync(process.execPath, [here('./signer.ts'), 'stop', '--flag', s.flagPath]); // the administrator, on the signer's machine
+    spawnSync(process.execPath, [here('./signer.ts'), 'stop', '--flag', s.flagPath]);
     refused(await s.post(payment(termsFor(c))), 'X1', /stopped/);
     refused(await s.post(payment(t)), 'X1');
     expect((await s.get('/v1/status')).body).toMatchObject({ state: 'stopped', stoppedSince: expect.stringMatching(/^\d{4}-/) });
@@ -201,7 +191,7 @@ describe('A13: reach the signer\'s flag, rules and ledger from the agent\'s side
       expect([404, 400], `${method} ${path}`).toContain(r.status);
     }
     refused(await s.post({ kind: 'payment', terms: termsFor(c), file: fundingFileFor(termsFor(c)), stop: false }), 'request');
-    const big = await fetch(`${s.url}/v1/sign`, { method: 'POST', body: 'x'.repeat(3 * 1024 * 1024) }).catch(() => null); // above MAX_BODY_BYTES, 2 MiB
+    const big = await fetch(`${s.url}/v1/sign`, { method: 'POST', body: 'x'.repeat(3 * 1024 * 1024) }).catch(() => null);
     expect(big === null || big.status === 413).toBe(true);
     expect(JSON.parse(readFileSync(s.rulesPath, 'utf8')).buying.maxPerDeal).toBe('10000000');
     await s.kill();
@@ -214,7 +204,6 @@ describe('A13: reach the signer\'s flag, rules and ledger from the agent\'s side
     refused(await s.post(payment(termsFor(c))), 'X1', /cannot be read/);
     writeFileSync(s.flagPath, 'run\n');
     chmodSync(s.flagPath, 0o000);
-    // Root reads any file: then this part skips. Node's own read tells (code scanning alert 32: no `cat`).
     const unreadable = (() => {
       try {
         readFileSync(s.flagPath);
@@ -284,7 +273,6 @@ describe('A14: any transfer but a deal\'s funding (B14)', () => {
 describe('the mandate at the signer', () => {
   it('an expired mandate refuses; so does a revocation by its principal; a revocation by another key does not count', async () => {
     const { c, s } = await signer();
-    // The administrator renews the mandate file in place every 7 days; one that has ended refuses, and so does a start with it.
     writeFileSync(join(s.dir, 'mandate.json'), JSON.stringify(await mandateFor(c, { days: 1, now: Date.now() - 86_400_000 - 1000 })));
     refused(await s.post(payment(termsFor(c))), 'mandate', /ended at/);
     await s.kill();
@@ -299,11 +287,9 @@ describe('the mandate at the signer', () => {
     writeFileSync(join(live.revocationsPath, 'real.json'), JSON.stringify({ ...real, signature: await c.principal.signTypedData(fileOf('AgentRevocation', real, SIMCHAIN_DOMAIN)) }));
     refused(await live.post(payment(termsFor(c))), 'mandate', /revoked the mandate \(real.json\)/);
     rmSync(join(live.revocationsPath, 'real.json'));
-    // A revocation that names this mandate but is signed by another key is a doubt: refused, never read as "not revoked".
     writeFileSync(join(live.revocationsPath, 'forged.json'), JSON.stringify({ ...real, signature: await stranger.signTypedData(fileOf('AgentRevocation', real, SIMCHAIN_DOMAIN)) }));
     refused(await live.post(payment(termsFor(c))), 'mandate', /names this mandate and does not verify/);
     rmSync(join(live.revocationsPath, 'forged.json'));
-    // A revocation whose own end has passed: the mandate applies again (ADR-0038 section 4).
     const lapsed = buildRevocation({ principal: c.principal.address, agent: c.standing, expiresAt: iso(Date.now() - 60_000) });
     writeFileSync(join(live.revocationsPath, 'lapsed.json'), JSON.stringify({ ...lapsed, signature: await c.principal.signTypedData(fileOf('AgentRevocation', lapsed, SIMCHAIN_DOMAIN)) }));
     signed(await live.post(payment(termsFor(c))));
@@ -362,7 +348,6 @@ describe('the rules file and its schema', () => {
   });
 });
 
-/** The signer in this process, with a clock the test moves (OpenOptions.now): for the timing of the ledger only. */
 async function inProcess(now: { t: number }, o: { rules?: (c: Cast) => J } = {}) {
   const c = cast();
   const dir = mkdtempSync(join(tmpdir(), 'crow-signer-clock-'));
@@ -382,7 +367,7 @@ describe('the review and red team of PR 555: each finding, as an attack that now
     const t0 = Math.floor(Date.now() / 1000) * 1000, now = { t: t0 };
     const { c, post } = await inProcess(now);
     const first = signed(await post(payment(termsFor(c, { createdAt: t0 }))));
-    reads.set(first.commitmentId, 'AcceptedByAdjudicator'); // funded on chain; the operators have not indexed it yet
+    reads.set(first.commitmentId, 'AcceptedByAdjudicator');
     now.t = Date.parse(termsFor(c, { createdAt: t0 }).timing.fundBy) + 1000;
     for (let i = 0; i < 2; i++) signed(await post(payment(termsFor(c, { createdAt: now.t }))));
     refused(await post(payment(termsFor(c, { createdAt: now.t }))), 'B9');
@@ -509,12 +494,9 @@ describe('the review and red team of PR 555: each finding, as an attack that now
 });
 
 describe('B8 at each bound, with the signer\'s clock injected: one time for the test and the signer (T-442)', () => {
-  // One signer for every case, its clock set by each case. A signed deal is closed at the stand-in read (settle) and
-  // costs 2.00 tUSDC, so the open-deal and day limits never answer before B8 does.
   const now = { t: 0 };
   let post: (body: J) => Promise<{ status: number; body: J }>, c: Cast;
   beforeAll(async () => void ({ post, c } = await inProcess((now.t = Date.now(), now))));
-  /** The signer's answer to one case's terms, with its clock at `signerAt`. A signed deal is closed at once. */
   const at = async (signerAt: number, terms: J) => {
     now.t = signerAt;
     const r = await post(payment(terms));
@@ -523,7 +505,6 @@ describe('B8 at each bound, with the signer\'s clock injected: one time for the 
   };
   const T = Math.floor(Date.now() / 1000) * 1000;
   const w = V1.buying.windows;
-  /** The deadlines from createdAt T, each `o` field in seconds; deliverBy and judgeBy also move the deadlines after them. */
   const timing = (o: { offer?: number; fund?: number; deliver?: number; judge?: number; fallback?: number } = {}) => {
     const offer = T + (o.offer ?? w.offerExpiresInSec) * 1000, fund = T + (o.fund ?? w.fundWithinSec) * 1000, deliver = T + (o.deliver ?? w.deliverWithinSec) * 1000;
     const judge = deliver + (o.judge ?? 60) * 1000, fallback = judge + (o.fallback ?? 60) * 1000;

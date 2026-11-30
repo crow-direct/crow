@@ -1,15 +1,3 @@
-// Red-team of T-230 (the operators join a delivery that is already on chain): the relay and join path in
-// EvmSettlement's `deliver` case (`landedDelivery`, `joinLanded`, `keepLanded`, the `posted` copy, `settlePosted`)
-// and `commitmentTxs`'s pinned head. One attack per test, named `attack.t230-<name>: <expected outcome>`; the expected
-// outcome is the defense the task and docs/neutrality.md claim, so a failing test shows a weakness. Written by the
-// red-team passes on 2026-11-06: in round 1, 8 of the first 12 failed against the first fix; in round 2, 6 of the last 7
-// failed against the round-1 fixes. All pass since their findings were fixed (T-230 Evidence); they stay as regression
-// tests.
-//
-// On its own anvil (a block every second, standing in for Sepolia; a free port), with a harness copied from
-// sync.test.ts. `faulty` stands in for a load-balanced RPC whose backends disagree: a head that trails, a log index
-// that trails, state reads that trail (or sit on another fork), reads pinned past a block that fail, and a lying
-// deliveryHashOf. Needs `anvil` on PATH and `forge build` output in contracts/out.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { deliveryHash, signMessage, verifyMessage, wholeSecond, type Address, type Club, type Decision, type Delivery, type Hex32, type UnsignedMessage } from '@holdback/core';
@@ -29,30 +17,19 @@ const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** 65 bytes no key signed. */
 const JUNK: Hex = `0x${'11'.repeat(65)}`;
 
 type Answer = Awaited<ReturnType<EvmSettlement['submit']>>;
-/** The answer's state, or its problem type. */
 const kind = (r: Answer) => (r.ok ? `ok: ${r.state.escrowState}${r.replayed ? ' (replayed)' : ''}` : r.problem.type);
-/** True for the 409 that says the node keeps the signed copy (T-230 acceptance 5). */
 const keeps = (r: Answer) => !r.ok && r.problem.type === 'invalid_state' && /keeps this signed copy/.test(r.problem.detail);
-/** The book as the store would write it (read from the private map: an observation only). */
 const bookOf = (s: EvmSettlement, id: Hex32): Book | undefined => (s as unknown as { books: Map<Hex32, Book> }).books.get(id);
 
-/** What a faulty RPC does, per read; null is a healthy backend. */
 interface Faults {
-  /** eth_blockNumber answers this block (and estimateGas and unpinned reads run there) until the relay broadcasts. */
   head: bigint | null;
-  /** eth_getLogs answers only up to this block, with no error (a trailing log index). */
   logs: bigint | null;
-  /** deliveryHashOf and dealOf answer from this block, wherever pinned (a backend whose state trails, or another fork). */
   stale: bigint | null;
-  /** A read pinned past this block fails, as on a node without the block. */
   missing: bigint | null;
-  /** deliveryHashOf answers this hash (a lying or forked backend). */
   hash: Hex | null;
-  /** estimateGas runs at this block, whatever the head (a simulation backend that trails); the broadcast leaves it set. */
   estimate: bigint | null;
 }
 const healthy = (): Faults => ({ head: null, logs: null, stale: null, missing: null, hash: null, estimate: null });
@@ -68,8 +45,6 @@ function faulty(base: LiveChain, f: Faults): LiveChain {
           try {
             return await target.estimateGas(at);
           } catch (e) {
-            // anvil 1.0.0 cannot estimate a call whose EIP-7623 calldata floor exceeds its execution gas (a timeout among
-            // them; sync.test.ts `shimmed`): only that error is answered, from eth_call.
             if (!/gas floor exceeds the gas limit/.test(String((e as Error).message))) throw e;
             await target.call(at as Parameters<typeof target.call>[0]);
             return 1_000_000n;
@@ -95,7 +70,6 @@ function faulty(base: LiveChain, f: Faults): LiveChain {
       }
       if (prop === 'sendRawTransaction') {
         return async (args: Parameters<typeof target.sendRawTransaction>[0]) => {
-          // The node that takes the broadcast and answers the receipt has the receipt's block (round 1, scenario 8).
           f.head = null;
           return target.sendRawTransaction(args);
         };
@@ -140,7 +114,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     for (const a of everyone) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
     const start = wholeSecond(wall());
     ({ genesis, club } = await evmGenesis({ cast, token: lc(d.token), chainId: anvil.chainId, rules: d.rules, start, buyer: 0n }));
-    // The world's sim beacon is the contract's SimBeacon, deployed with the zero seed (world.ts).
     genesis = { ...genesis, simSeed: `0x${'00'.repeat(32)}` };
     await chain.mint(cast.buyer.address, 10n ** 12n);
     await chain.mint(cast.seller.address, 10n ** 10n);
@@ -153,7 +126,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const n = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
     return { block: n.toString(), hash: (await chain.publicClient.getBlock({ blockNumber: n })).hash! };
   }
-  /** An operator's settlement on `c`, with a sync whose cursor is the current head. */
   async function node(c: LiveChain = chain): Promise<{ s: EvmSettlement; sync: ChainSync }> {
     const s = await EvmSettlement.restore(c, genesis, undefined, wall);
     return { s, sync: new ChainSync(s, await head()) };
@@ -171,7 +143,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     return d;
   }
   const rulesCall = (fn: string, args: readonly unknown[]) => encodeFunctionData({ abi: chain.abis.rules, functionName: fn, args });
-  /** A rules call from `who`'s own wallet, past every operator (fixed gas: anvil's EIP-7623 estimate bug, sync.test.ts). */
   async function direct(who: TestActor, fn: string, args: readonly unknown[]): Promise<{ hash: Hex; block: bigint }> {
     const wallet = anvil.wallet(who.key);
     const hash = await wallet.sendTransaction({ account: wallet.account!, chain: foundry, to: chain.deployment.rules, data: rulesCall(fn, args), gas: 3_000_000n });
@@ -179,7 +150,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     expect(r.status).toBe('success');
     return { hash, block: r.blockNumber };
   }
-  /** A Multicall3 bundle of rules calls from `who`'s own wallet. */
   async function bundled(who: TestActor, calls: Hex[]): Promise<{ hash: Hex; block: bigint }> {
     const data = encodeFunctionData({ abi: chain.abis.multicall, functionName: 'aggregate3', args: [calls.map((callData) => ({ target: chain.deployment.rules, allowFailure: false, callData }))] });
     const wallet = anvil.wallet(who.key);
@@ -193,7 +163,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     for (let i = 0; i < 200 && (await chain.publicClient.getBlockNumber({ cacheTime: 0 })) < n; i++) await sleep(100);
   }
   const deliverArgs = (d: EvmDeal, del: Delivery) => [termsView(d.terms), deliveryView(del), del.signature];
-  /** Moves anvil's clock and the settlement's by `sec`, and waits for a block at the new time (sync.test.ts). */
   async function jump(sec: number): Promise<void> {
     await anvil.rpc('evm_increaseTime', [sec]);
     skew += sec * 1000;
@@ -204,8 +173,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     }
     throw new Error(`anvil did not reach ${target}`);
   }
-
-  // Idea 1 and 2: forged or mismatched copies.
 
   it('attack.t230-forged-or-mismatched: a forged signature, another seller-signed body, attempt 2 and a body relabelled for another deal are refused, send nothing and keep nothing; the seller\'s copy then joins', async () => {
     const { s } = await node();
@@ -246,17 +213,12 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const sub = await d.deliver();
     const landed = d.delivery!;
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, landed));
-    // deliveryHashOf and dealOf answer from the block before the seller's delivery for the whole read budget (a backend
-    // that trails, or one on another fork); estimateGas and eth_getLogs answer from the head.
     f.stale = mined.block - 1n;
-    // Short Idempotency-Keys: gitleaks reads a longer, varied one after `Key:` as an API key.
     const forged = await s.submit({ kind: 'deliver', delivery: { ...landed, signature: JUNK } }, { via: 'op-1', idempotencyKey: 'k-forged' });
     f.stale = null;
     const genuine = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-genuine' });
     const st = s.escrowState(d.id)!;
     const stored = 'delivery' in st ? st.delivery : undefined;
-    // What the operator's adjudicators check before judging (apps/adjudicator/src/service.ts, decideTask): the seller's
-    // signature on the delivery the book holds.
     const sellersSignature = stored ? await verifyMessage(s.domain, { ...stored, type: 'Delivery' }, d.terms.seller) : null;
     expect({ forged: kind(forged), genuine: kind(genuine), book: st.kind, sellersSignature, primaryKeys: (await s.keysFor(d.id, cast.primary.address)).length }).toEqual({
       forged: 'invalid_signature',
@@ -289,8 +251,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     }).toEqual({ answer: 'invalid_state', behind: true, waiting: false, primaryKeys: 0, kept: false, chain: 'Delivered' });
   }, 120_000);
 
-  // Idea 3: replay.
-
   it('attack.t230-key-held-by-kept-copy: the Idempotency-Key of a post the node keeps is taken until the pass joins it; another body under it is idempotency_conflict, and the retry replays the join', async () => {
     const f = healthy();
     const { s, sync } = await node(faulty(chain, f));
@@ -299,7 +259,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
     f.logs = mined.block - 1n;
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-t230-held' });
-    // The same key with another body before the pass: an offer for another deal.
     const other = new EvmDeal(s, cast, club, 't230-key-held-other');
     const reused = await s.submit(await other.offer(), { via: 'op-1', idempotencyKey: 'k-t230-held' });
     f.logs = null;
@@ -323,8 +282,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
     f.logs = mined.block - 1n;
     const seller = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-t230-seller-post' });
-    // The same signed body under another key: the seller retrying with a fresh key, or another holder of the copy (an
-    // operator the seller also posted it to).
     const second = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-t230-second-post' });
     f.logs = null;
     await sleep(1_100);
@@ -353,16 +310,12 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     expect({ joined: kind(joined), conflict: kind(conflict), replay: kind(replay) }).toEqual({ joined: 'ok: Delivered', conflict: 'idempotency_conflict', replay: 'ok: Delivered (replayed)' });
   }, 120_000);
 
-  // The pinned reads against a lagging or lying RPC, and the read budget.
-
   it('attack.t230-revert-block-unread: a relay that reverts behind the seller\'s delivery, through a node that cannot read the revert\'s block for the whole read budget, keeps the signed copy, and the next pass joins it', async () => {
     const f = healthy();
     const { s, sync } = await node(faulty(chain, f));
     const d = await funded('t230-revert-unread', s);
     const sub = await d.deliver();
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
-    // The node's head and state trail the seller's block. The broadcast moves its head on (the receipt comes from a
-    // backend that has the block), but a read pinned past the trailing block fails for the whole read budget (10 s).
     f.head = mined.block - 1n;
     f.missing = mined.block - 1n;
     const lane = s.world.senderFor(d.id);
@@ -392,7 +345,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
     f.logs = mined.block - 1n;
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-t230-pass-skips' });
-    // The log index still trails when the next pass runs, more than OVERLAP (3) blocks after the seller's block.
     await headAtLeast(mined.block + 5n);
     await sync.pass();
     f.logs = null;
@@ -431,8 +383,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     });
   }, 120_000);
 
-  // Dry runs.
-
   it('attack.t230-dry-run: validate of the landed delivery answers ok as a dry run, keeps no copy, sends nothing and moves no book; a forged copy is refused', async () => {
     const f = healthy();
     const { s } = await node(faulty(chain, f));
@@ -440,7 +390,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const sub = await d.deliver();
     const del = d.delivery!;
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, del));
-    // A live post now would keep a copy: the log index trails the seller's block.
     f.logs = mined.block - 1n;
     s.drain();
     const lane = s.world.senderFor(d.id);
@@ -458,8 +407,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     }).toEqual({ dry: { ok: true, dryRun: true, state: 'Held', events: 0 }, forged: 'invalid_signature', kept: false, dirty: false, sent: 0, book: 'Held' });
   }, 120_000);
 
-  // Idea 6: a deal behind the chain for another reason (residual 13).
-
   it('attack.t230-copy-kept-after-behind: a kept copy whose deal the next pass puts behind for another reason (two signed steps in one transaction) is dropped, as `joinLanded` drops it', async () => {
     const f = healthy();
     const { s, sync } = await node(faulty(chain, f));
@@ -467,7 +414,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const sub = await d.deliver();
     const del = d.delivery!;
     const m = ((await d.decide('primary', 'accept')) as { message: Decision }).message;
-    // Residual 13, case 3: the delivery and the primary's decision in one Multicall3 transaction.
     const mined = await bundled(watcher, [rulesCall('deliver', deliverArgs(d, del)), rulesCall('decide', [termsView(d.terms), decisionView(m), NO_DELIVERY, '0x'])]);
     f.logs = mined.block - 1n;
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-behind' });
@@ -481,8 +427,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
       chain: 'Released',
     });
   }, 120_000);
-
-  // Idea 6 with T-228. Last: it moves anvil's clock past judgeBy.
 
   it('attack.t230-kept-copy-then-timeout: a kept copy the passes never joined still lets a party with no gas close the deal through the operator: the fallback takeover is relayed at judgeBy (T-228)', async () => {
     const f = healthy();
@@ -507,9 +451,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     });
   }, 120_000);
 
-  // Round 2 (2026-11-06), against the round-1 fixes: a lying or forked RPC, kept copies and their keys, the cost of a
-  // repost, and the pass's order. Each deal is funded at the clock the tests before it moved to.
-
   it('attack.t230-lying-other-hash: a node whose deliveryHashOf read names another delivery while the contract holds none still gets the posted delivery on chain, and a retry then answers Delivered', async () => {
     const f = healthy();
     const { s } = await node(faulty(chain, f));
@@ -518,8 +459,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     f.hash = keccak256(stringToBytes('a delivery the contract never took'));
     const lane = s.world.senderFor(d.id);
     const nonce = await laneNonce(lane);
-    // The relay lands; the check of the stored hash at its receipt then meets the same lie and stops the answer, as for
-    // any relay whose receipt this node cannot check (review M2): the delivery is on chain either way.
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-r2a' }).then(kind, () => 'throws');
     f.hash = null;
     const relayed = (await laneNonce(lane)) - nonce;
@@ -534,8 +473,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const d = await funded('r2-revert-fork', s);
     const sub = await d.deliver();
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
-    // The head trails, so the relay simulates and goes out; deliveryHashOf and dealOf answer from the block before the
-    // seller's delivery at every block they are pinned to (a backend on a fork without it).
     f.head = mined.block - 1n;
     f.stale = mined.block - 1n;
     const lane = s.world.senderFor(d.id);
@@ -564,7 +501,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const sub = await d.deliver();
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
     f.logs = mined.block - 1n;
-    // Another holder of the signed copy (an operator the seller also posted it to) posts it under 17 keys first.
     const flood: boolean[] = [];
     for (let i = 0; i <= 16; i++) flood.push(keeps(await s.submit(sub, { via: 'op-1', idempotencyKey: `k-c${i}` })));
     const seller = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-s' });
@@ -573,7 +509,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     await sleep(1_100);
     await sync.pass();
     const sellerRetry = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-s' });
-    // Either the seller's key is answered by the join, or its 409 did not promise that it would be.
     const consistent = kind(sellerRetry) === 'ok: Delivered (replayed)' || !keeps(seller);
     expect({ flood: flood.every(Boolean), keysHeld, book: s.escrowState(d.id)!.kind, consistent }).toEqual({ flood: true, keysHeld: 17, book: 'Delivered', consistent: true });
   }, 300_000);
@@ -589,7 +524,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const restarted = await EvmSettlement.restore(chain, genesis, s.drain(), wall);
     const other = new EvmDeal(restarted, cast, club, 'r2-key-restart-other');
     const reused = await restarted.submit(await other.offer(), { via: 'op-1', idempotencyKey: 'k-r2d' });
-    // A pass reads nothing until a block past its cursor exists.
     const cursor = await head();
     await headAtLeast(BigInt(cursor.block) + 1n);
     await new ChainSync(restarted, cursor).pass();
@@ -603,18 +537,14 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
   }, 120_000);
 
   it('attack.t230-unconfirmed-blocks-genuine: while the node keeps an unconfirmed copy of another seller-signed body, the genuine copy is told it is not kept, and its repost after the next pass joins', async () => {
-    // Round 2 found the answer untrue (Info). The fix makes it true; keeping several unconfirmed bodies for the seller's
-    // own equivocation is not worth the machinery (D32), so the repost joins instead.
     const f = healthy();
     const { s, sync } = await node(faulty(chain, f));
     const d = await funded('r2-unconfirmed', s);
     const genuine = await d.deliver();
     const landed = d.delivery!;
     await sleep(1_100);
-    // A second body the seller also signed (its own equivocation, or a copy it handed someone), never sent to the chain.
     const other = await d.deliver();
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, landed));
-    // State reads answer from before the seller's block (another fork) and the log index trails it: every read is unread.
     f.stale = mined.block - 1n;
     f.logs = mined.block - 1n;
     const first = await s.submit(other, { via: 'op-1', idempotencyKey: 'k-r2e1' });
@@ -640,7 +570,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     const d = await funded('r2-tried-repeats', s);
     const sub = await d.deliver();
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
-    // The hash reads and the head are current; the log index and the simulations trail the seller's block.
     f.logs = mined.block - 1n;
     f.estimate = mined.block - 1n;
     const lane = s.world.senderFor(d.id);
@@ -653,15 +582,12 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     expect({ answers, reverted: reverted <= 1 }).toEqual({ answers: [true, true, true], reverted: true });
   }, 180_000);
 
-  // Last: it moves anvil's clock past judgeBy.
-
   it('attack.t230-pass-order-takeover: a kept copy joins before a later direct takeover of the same deal is applied, so the fallback gets its envelope', async () => {
     const f = healthy();
     const { s, sync } = await node(faulty(chain, f));
     const d = await funded('r2-pass-order', s);
     const sub = await d.deliver();
     const mined = await direct(cast.seller, 'deliver', deliverArgs(d, d.delivery!));
-    // The log index trails from before the seller's delivery until after a stranger's takeover at judgeBy.
     f.logs = mined.block - 1n;
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-r2g' });
     await headAtLeast(mined.block + 5n);
@@ -670,7 +596,6 @@ describe.skipIf(!ready)(`attack.t230: the relay and join path for a delivery alr
     await direct(watcher, 'triggerFallback', [termsView(d.terms)]);
     f.logs = null;
     await sleep(1_100);
-    // The first pass that reads the index again: the takeover is in its window, the seller's block is not.
     await sync.pass();
     const after = {
       book: s.escrowState(d.id)!.kind,

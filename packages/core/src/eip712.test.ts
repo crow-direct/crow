@@ -18,7 +18,6 @@ import {
 import { parseCommitment, parseMessage } from './parse.js';
 import type { CommitmentTerms } from './types.js';
 
-// Deterministic test keys derived from labels. Never real keys.
 const sellerKey = keccak256(stringToHex('holdback/test/seller'));
 const otherKey = keccak256(stringToHex('holdback/test/other'));
 const seller = privateKeyToAddress(sellerKey);
@@ -34,12 +33,10 @@ if (!parsed.ok) throw new Error(parsed.error.detail);
 const commitment = parsed.value;
 const terms = termsOf(commitment);
 
-// Pinned vectors. A change here changes every commitment ID and signature in the system: it needs an ADR.
 const EXAMPLE_TERMS_ID = '0x98d5f840beb84a65e44f7a50703c14d6294e1d8b94882a4b54791d087d257800';
 const EXAMPLE_TERMS_SELLER_SIGNATURE =
   '0xbde851ba8e0c6a619d75c992eed01e6e337adf737945062f51065f130d4979161cf90c3c53772ee3777359ad190b47eca628a6baecbebdb3ec8309219d67aea01c';
 
-// Distributes over unions, so removing `signature` from a SignedMessage keeps each variant.
 function without<T extends object, K extends keyof T>(obj: T, key: K): T extends unknown ? Omit<T, K> : never {
   const copy: Partial<T> = { ...obj };
   delete copy[key];
@@ -48,7 +45,6 @@ function without<T extends object, K extends keyof T>(obj: T, key: K): T extends
 
 type Leaf = string | number | boolean;
 
-// Every leaf path in the terms, so the "any term changes the ID" test cannot miss a field.
 function leaves(value: unknown, path: string[] = []): Array<{ path: string[]; value: Leaf }> {
   if (Array.isArray(value)) return value.flatMap((v, i) => leaves(v, [...path, String(i)]));
   if (value !== null && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => leaves(v, [...path, k]));

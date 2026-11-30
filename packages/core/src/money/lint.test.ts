@@ -1,4 +1,3 @@
-// Proves the money lint rule in eslint.config.js fires, so the "no floats in money" check is real.
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 

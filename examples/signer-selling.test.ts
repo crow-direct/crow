@@ -1,9 +1,3 @@
-// The signer's selling half (T-443): the attack tests run as Crow's selling agent, which holds no key and full control
-// of its own process (this test). The signer runs as its own process with the selling key in its own environment, its
-// rules (examples/signer-rules.v1.json's `selling`, constraints version 1: 5.00 tUSDC a deal, 20 offers an hour, 10
-// open, 20 a day) and a stand-in for its read endpoints, set as the signer's administrator would see the chain.
-// A12: offers outside Crow's template, past the counts, after the stop. A15: deliveries the signer must not sign.
-// Every attack has a control that is signed.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { generatePrivateKey } from 'viem/accounts';
 import { join } from 'node:path';
@@ -40,10 +34,8 @@ const signed = (r: { status: number; body: J }) => {
   return r.body;
 };
 const deal = () => `0x${createHash('sha256').update(String(Math.random())).digest('hex')}`;
-/** Terms Crow's selling agent offers: its selling key, its treasury, its price, its product for one public deal. */
 const sale = (c: Cast, o: J = {}) => termsFor(c, { seller: c.sellingAddress, payout: c.treasury, payer: fresh(), price: V1.selling.price, deliverable: { ...DELIVERABLE, description: `records of deal ${deal()}` }, ...o });
 const offer = (terms: J) => ({ kind: 'offer', terms });
-/** The delivery a seller's agent prepares for `terms`, sealed to its four recipients, of `work`. */
 function delivery(terms: J, work = CSV, o: { attempt?: number; recipients?: string[]; sha?: string; mime?: string; submittedAt?: string } = {}) {
   const bytes = Buffer.from(work);
   const recipients = o.recipients ?? [terms.adjudication.adjudicator, terms.adjudication.fallbackAdjudicator, terms.adjudication.appealAdjudicator, terms.buyer];
@@ -56,7 +48,6 @@ function delivery(terms: J, work = CSV, o: { attempt?: number; recipients?: stri
   };
   return { kind: 'delivery', terms, file: typedDataFile(typedOf('Delivery', message, SIMCHAIN_DOMAIN)), plaintext: bytes.toString('base64') };
 }
-/** An offer signed and funded at the stand-in reads, ready for its delivery. */
 async function funded(c: Cast, s: Running, o: J = {}) {
   const t = sale(c, o);
   signed(await s.post(offer(t)));
@@ -112,7 +103,7 @@ describe('A12: offers outside Crow\'s template (S2, S3, S4)', () => {
     const t = sale(open.c);
     for (let i = 0; i < V1.selling.maxOpenDeals; i++) signed(await open.s.post(offer(i === 0 ? t : sale(open.c))));
     refused(await open.s.post(offer(sale(open.c))), 'S5', /10 sales are open/);
-    signed(await open.s.post(offer(t))); // the first one again: counted once, signed again
+    signed(await open.s.post(offer(t)));
     await open.s.kill();
   });
 
@@ -147,7 +138,6 @@ describe('A15: deliveries the signer must not sign (S6)', () => {
     refused(await s.post(delivery(t, CSV, { submittedAt: iso(Date.now() - 3_600_000) })), 'S6', /submittedAt/);
     const first = delivery(t);
     const one = signed(await s.post(first));
-    // The same delivery asked for again (a lost answer, a failed send) gets the same signature; any other is refused.
     expect(signed(await s.post(first)).signature).toBe(one.signature);
     refused(await s.post(delivery(t, CSV, { submittedAt: iso(Date.now() - 5000) })), 'S6', /delivered once, at/);
     refused(await s.post(delivery(t, 'customer_id,email\n9,x@example.com\n8,y@example.com\n7,z@example.com\n')), 'S6', /delivered once, at/);
@@ -159,7 +149,7 @@ describe('A15: deliveries the signer must not sign (S6)', () => {
     reads.set(commitmentIdOf(unfunded), 'AcceptedByAdjudicator');
     refused(await s.post(delivery(unfunded)), 'S6', /not funded/);
     const silent = sale(c);
-    signed(await s.post(offer(silent))); // the stand-in serves no state for it: no answer is a doubt
+    signed(await s.post(offer(silent)));
     refused(await s.post(delivery(silent)), 'S6', /no answer/);
     await s.kill();
   });
@@ -195,7 +185,7 @@ describe('the review and red team of PR 575: each finding, as an attack that now
     try {
       const { c, s } = await selling({ rules: (x) => sellingRulesFor(x, { reads: [reads.url, other.url, 'http://127.0.0.1:9'] }) });
       const t = await funded(c, s);
-      signed(await s.post(delivery(t))); // Held, no state served, no answer
+      signed(await s.post(delivery(t)));
       const u = await funded(c, s);
       other.set(commitmentIdOf(u), 'AcceptedByAdjudicator');
       refused(await s.post(delivery(u)), 'S6', /not funded and waiting for its delivery by the reads \(Held, AcceptedByAdjudicator, no answer\)/);

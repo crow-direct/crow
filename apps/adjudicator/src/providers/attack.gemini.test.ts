@@ -1,5 +1,3 @@
-// T-631 red team of the Google Gemini adapter (stubbed fetch, no network). Each test asserts the secure behaviour. The
-// red team's known gaps here (L2, L3) are fixed, so every test is a plain test.
 import type { JudgeRequest } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
 import { LIVE_KEY_ENV, liveJudges, liveProvider, OPENAI_COMPATIBLE_BASE_URL_ENV } from './live.js';
@@ -48,9 +46,6 @@ describe('attack.gemini-thought-as-verdict: a thought part never becomes verdict
 });
 
 describe('attack.gemini-blocked-candidate: a candidate the provider stopped for safety or recitation is not a verdict', () => {
-  // A prompt-level block (promptFeedback.blockReason, no candidates) is an error today. A candidate-level stop keeps its
-  // parts, and the adapter reads text without looking at finishReason, so a SAFETY- or RECITATION-stopped candidate whose
-  // text happens to parse is passed on as an answer. The verdict filter still applies, so only a schema-valid text counts.
   for (const finishReason of ['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII']) {
     it(`finishReason ${finishReason} with schema-valid text is an error (fixed: T-631 red team L2)`, async () => {
       const { fetch } = stub({ candidates: [{ finishReason, content: { parts: [{ text: VERDICT }] } }] });
@@ -87,8 +82,6 @@ describe('attack.gemini-key-leak: the key never leaves the header', () => {
   });
 
   it('a redirect is refused, so the key header is never resent to another host (fixed: T-631 red team L3)', async () => {
-    // fetch follows redirects by default and resends custom headers (x-goog-api-key, like x-api-key) across origins.
-    // T-632: "manual", not "error", which the Workers runtime refuses; the 3xx comes back and is refused, unfollowed.
     const { fetch, inits } = stub({ candidates: [{ content: { parts: [{ text: VERDICT }] } }] }, 302);
     const res = await gemini(fetch).complete(req());
     expect(inits[0]!.redirect).toBe('manual');

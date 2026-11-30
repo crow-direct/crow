@@ -1,15 +1,3 @@
-// crow-test-agents: Crow's always-on test seller on the Sepolia test environment (T-222, D47), at
-// https://crow.direct/agents/test-seller. A route on the site's hostname takes that path before crow-site's Custom
-// Domain does (D47). The old route on escrow.stream stays while the forwarding runs, and the Worker answers it with a
-// 308 to crow.direct (T-312). OPERATOR_ALIASES lets the seller accept ciphertext URIs on the operators' old
-// hostnames too, so it works whichever hostname the operators advertise. Test tokens only: the
-// seller signs only for the Sepolia deployment pinned in examples/deployments.ts. Its one secret, TEST_AGENTS_SEED,
-// is set by apps/test-agents/scripts/seed.mjs; it holds no Sepolia ETH, since the operators relay and pay the gas.
-// Workers Logs keeps the seller's transition lines (deal number, commitment ID, state; never a token or an IP) but no
-// invocation logs, which would record each caller's IP (docs/operations.md, Telemetry).
-// Crow's test buyer (T-239) runs in the same Worker at https://crow.direct/agents/test-buyer, on its own route. Its
-// key derives from the same secret under its own label ("buyer/standing"), so it needs no secret of its own; it takes
-// its test tUSDC and its mandate from the operators' faucet. It has no route on escrow.stream: it never lived there.
 {
   "name": "crow-test-agents",
   "main": "src/worker.ts",

@@ -1,7 +1,3 @@
-// What the signer's tests share (T-439): the signer run as its own process with its keys in its own environment, the
-// rules built from examples/signer-rules.v1.json (constraints version 1), a principal's mandate signed by a key made
-// in memory, and terms in the shape the operators serve. Not a test file and not a tool: only tests import it.
-// Every key here is made in memory for one test run and guards nothing.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -16,7 +12,6 @@ import { commitmentIdOf, freshNonce, jcsHash, SIMCHAIN_DOMAIN, typedDataFile, ty
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
-/** The rules file of constraints version 1, as it sits in the repository: every limit the tests use comes from it. */
 export const V1 = JSON.parse(readFileSync(here('./signer-rules.v1.json'), 'utf8'));
 export const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 export const lc = (a: string) => a.toLowerCase();
@@ -27,10 +22,8 @@ export const CHECKS = [
   { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] },
   { id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 },
 ];
-/** The acceptance a checks-only offer carries: the checks and an empty rubric. */
 export const ACCEPTANCE = { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 } };
 
-/** The parties of one test: the principal (a hardware wallet in real use), the signer's two keys, the seller, the reviewers. */
 export function cast() {
   const key = () => generatePrivateKey();
   const k = { principal: key(), float: key(), buying: key(), selling: key() };
@@ -47,7 +40,6 @@ export function cast() {
 }
 export type Cast = ReturnType<typeof cast>;
 
-/** The version 1 rules with this test's addresses filled in; the limits are the file's own. */
 export function rulesFor(c: Cast, o: { reads: string[]; chain?: J; sellers?: J[]; reviewers?: J; clubId?: string; rulebookHash?: string }): J {
   return {
     ...V1, selling: undefined, chain: o.chain ?? { network: 'simchain' }, floatAddress: c.float,
@@ -60,10 +52,6 @@ export function rulesFor(c: Cast, o: { reads: string[]; chain?: J; sellers?: J[]
   };
 }
 
-/**
- * The version 1 rules with a selling half (T-443): this test's selling key, payout address (Crow's treasury), reviewers
- * and products; the price, the windows and the counts are the file's own.
- */
 export function sellingRulesFor(c: Cast, o: { reads: string[]; products?: J[]; reviewers?: J; clubId?: string; rulebookHash?: string; chain?: J }): J {
   const base = rulesFor(c, { reads: o.reads, ...(o.chain ? { chain: o.chain } : {}), ...(o.reviewers ? { reviewers: o.reviewers } : {}), ...(o.clubId ? { clubId: o.clubId } : {}), ...(o.rulebookHash ? { rulebookHash: o.rulebookHash } : {}) });
   return {
@@ -76,21 +64,18 @@ export function sellingRulesFor(c: Cast, o: { reads: string[]; products?: J[]; r
   };
 }
 
-/** The principal's signed mandate for the selling key: the seller role, at most the price a deal (constraints.md, section 7). */
 export async function sellingMandateFor(c: Cast, o: { domain?: Domain; token?: string; days?: number; now?: number; maxPerDeal?: string } = {}): Promise<J> {
   const domain = o.domain ?? SIMCHAIN_DOMAIN;
   const doc = buildMandate({ principal: c.principal.address, agent: c.sellingAddress, clubId: V1.selling.clubId, role: 'seller', maxPerDeal: o.maxPerDeal ?? V1.selling.price, maxPerDay: '100000000', token: o.token ?? 'tUSD', ...(o.days ? { days: o.days } : {}), ...(o.now ? { now: o.now } : {}) });
   return { ...doc, signature: await c.principal.signTypedData(fileOf('Mandate', doc, domain)) };
 }
 
-/** The principal's signed mandate for the standing key, as the hardware wallet would sign the tool's file. */
 export async function mandateFor(c: Cast, o: { domain?: Domain; clubId?: string; token?: string; days?: number; now?: number } = {}): Promise<J> {
   const domain = o.domain ?? SIMCHAIN_DOMAIN;
   const doc = buildMandate({ principal: c.principal.address, agent: c.standing, clubId: o.clubId ?? V1.buying.clubId, role: 'buyer', maxPerDeal: '1600000000', maxPerDay: '1600000000', token: o.token ?? 'tUSD', ...(o.days ? { days: o.days } : {}), ...(o.now ? { now: o.now } : {}) });
   return { ...doc, signature: await c.principal.signTypedData(fileOf('Mandate', doc, domain)) };
 }
 
-/** Public terms in the operators' shape, inside the version 1 windows unless `o` moves them. */
 export function termsFor(c: Cast, o: { price?: string; createdAt?: number; buyer?: string; seller?: string; payout?: string; payer?: string; timing?: J; acceptance?: J; deliverable?: J; adjudication?: J; token?: string; extra?: J } = {}): J {
   const created = Math.floor((o.createdAt ?? Date.now()) / 1000) * 1000, token = o.token ?? 'tUSD';
   const w = V1.buying.windows, deliverBy = created + w.deliverWithinSec * 1000, judgeBy = deliverBy + 60_000;
@@ -106,13 +91,11 @@ export function termsFor(c: Cast, o: { price?: string; createdAt?: number; buyer
   };
 }
 
-/** The SimChain funding file for `terms`, as the buyer's tool writes it (fundingFiles). */
 export function fundingFileFor(terms: J, domain: Domain = SIMCHAIN_DOMAIN, o: { value?: string; from?: string } = {}): J {
   const total = (BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount)).toString();
   return typedDataFile(typedOf('FundingAuthorization', { scheme: 'erc3009', commitmentId: commitmentIdOf(terms), from: o.from ?? terms.buyerPaymentAddress, value: o.value ?? total, token: terms.price.token, validAfter: terms.createdAt, validBefore: terms.timing.fundBy, nonce: freshNonce(), expiresAt: terms.timing.fundBy }, domain));
 }
 
-/** A stand-in for the signer's own read endpoints: it answers each deal's escrowState as the test sets it (the chain's part). */
 export async function stateServer(): Promise<{ url: string; set(id: string, state: string): void; close(): Promise<void> }> {
   const states = new Map<string, string>();
   const server: Server = createServer((req, res) => {
@@ -127,11 +110,6 @@ export async function stateServer(): Promise<{ url: string; set(id: string, stat
 
 export type Running = { url: string; dir: string; rulesPath: string; statePath: string; flagPath: string; revocationsPath: string; proc: ChildProcess; stderr: () => string; post(body: J): Promise<{ status: number; body: J }>; get(path: string): Promise<{ status: number; body: J }>; restart(): Promise<Running>; kill(): Promise<void> };
 
-/**
- * Starts `node examples/signer.ts serve` as its own process: its keys only in its own environment, its rules, mandate,
- * flag ("run") and state in a temporary folder of its own. The test process never holds the signer's keys after this
- * call returns, except where a test says it plays the signer's administrator.
- */
 export async function startSigner(c: Cast, rules: J, mandate: J, o: { dir?: string; flag?: string; sellingMandate?: J; withSellingKey?: boolean } = {}): Promise<Running> {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'crow-signer-'));
   const rulesPath = join(dir, 'rules.json'), statePath = join(dir, 'state'), flagPath = join(dir, 'flag'), revocationsPath = join(dir, 'revocations');
@@ -171,7 +149,6 @@ export async function startSigner(c: Cast, rules: J, mandate: J, o: { dir?: stri
   return running;
 }
 
-/** A payment request as the agent sends it. */
 export const payment = (terms: J, file: J = fundingFileFor(terms)) => ({ kind: 'payment', terms, file });
 export const cleanup = (dirs: string[]) => dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
 export type { Hex };

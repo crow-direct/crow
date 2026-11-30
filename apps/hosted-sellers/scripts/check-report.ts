@@ -1,23 +1,3 @@
-// `node apps/hosted-sellers/scripts/check-report.ts <seller folder> <job.json> [<artifacts.json>] --scope <scope.json>
-//   [--options <options.json>] [--terms <terms.json>] [--salt | --no-salt] [--detail] [--json]` (T-502), after `pnpm install && pnpm -r build`.
-// `pnpm -C apps/hosted-sellers check-report ...` runs the same, with paths read from apps/hosted-sellers.
-//
-// Runs a finished job's answer through every step the hosted seller runs before it delivers, on this machine: the
-// result mapping, the artifacts call, the report mapping, the salt, the adjudicator's intake and every agreed check.
-// It calls the seller's own code (src/check-report.ts), so its verdict is the live preflight's. It reads local files
-// only and sends nothing.
-//
-//   <seller folder>   the folder the deploy reads: hosted.json, adapter.json, the template and the report mapping
-//   <job.json>        the result call's answer for the job; an export with the artifacts already inside works too
-//   <artifacts.json>  the artifacts call's answer (sellerApi.result.merge), when the job's answer does not hold them
-//   --scope           the deal's scope, as the buyer's quote names it
-//   --terms           the signed terms (GET /v1/commitments/<id>/terms); left out, the terms a quote would sign
-//   --salt, --no-salt whether the deal's report carries a salt; left out, the folder's reportSalt decides. A deal keeps
-//                     the salt it was offered with, so name it for a deal offered before reportSalt changed
-//   --detail          also print each check's own message, which can quote the report: keep it out of shared files
-//
-// Prints the verdict, then one line per agreed check, with the pointer and message /health would show.
-// Exit 0: the seller would deliver it. 1: the seller would refuse it, or the job is not finished. 2: bad usage.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkReport, verdictLines } from '../src/check-report.ts';
@@ -65,7 +45,6 @@ function main(argv: string[]): Promise<number> | number {
   return checkReport(input).then(
     (v) => {
       if (flags['json']) {
-        // Without --detail, no check's own message: those can quote the report.
         const shown = flags['detail'] ? v : { ...v, detail: undefined, checks: v.checks.map((k) => Object.fromEntries(Object.entries(k).filter(([f]) => f !== 'detail'))) };
         console.log(JSON.stringify(shown, null, 2));
       } else for (const line of verdictLines(v, { detail: flags['detail'] === true })) console.log(line);

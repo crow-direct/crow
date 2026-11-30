@@ -1,6 +1,3 @@
-// Scenario fixtures are declarative YAML. The parser builds plain data from the core schema only
-// (no custom tags, no functions, bounded aliases) and checks every key against a closed set, so a
-// fixture can describe a run but can never carry code.
 import { PROBLEM_TYPES, type Hex32, type ProblemType } from '@holdback/core';
 import { parseDocument } from 'yaml';
 import { parsePragmas, type Pragmas } from './pragma.js';
@@ -16,38 +13,21 @@ export type StepBody =
   | { kind: 'offer'; by: 'seller'; via: Via; signer?: string }
   | { kind: 'adjudicator_accept'; via: Via }
   | { kind: 'agree_and_fund'; by: 'buyer'; via: Via; signer?: string }
-  // T-558: the buyer's payment address signs the funding of an agreed deal, with no Agree, after a refused funding.
   | { kind: 'fund'; by: 'buyer'; via: Via; signer?: string }
-  // buyerEnvelope 'wrong_key': the seller seals the buyer's envelope to a key the buyer does not hold, naming the
-  // right recipient (sim batch 1, F2). Settlement cannot tell; only the buyer's open fails.
-  // buyerEnvelope 'none' (ADR-0040 §2, T-550): a standing delivery, with envelopes for the three adjudicators only. With
-  // by: buyer, the buyer posts the delivery the seller signed at setup; only a standing delivery may be posted so.
   | { kind: 'deliver'; by: 'seller' | 'buyer'; via: Via; file: string; signer?: string; stubBytes?: true; attempt?: number; buyerEnvelope?: 'wrong_key' | 'none' }
   | { kind: 'advance_clock'; seconds: number }
   | { kind: 'judge'; adjudicator: string }
   | { kind: 'settle'; trigger: 'anyone' | 'buyer' | 'seller'; via: Via }
   | { kind: 'reclaim'; by: 'buyer'; via: Via }
   | { kind: 'verify_key_release'; by: 'buyer'; via: Via }
-  // The buyer accepts the delivery before any decision (releases price and key; the fee returns to the buyer).
-  // `opened`: the buyer names a second delivery of that file, which the seller signed and handed it off chain, not
-  // the posted one (seller equivocation, ADR-0029); settlement refuses it.
   | { kind: 'early_accept'; by: 'buyer'; via: Via; signer?: string; opened?: string }
   // A party appeals a first-instance decision, posting the rulebook's appeal bond (or `bond`) and fee. SimChain only:
-  // the phase-one contracts have no party appeal, and the EVM adapter refuses the step (ADR-0031 §8).
   | { kind: 'appeal'; by: 'buyer' | 'seller'; via: Via; grounds: string; bond?: string; signer?: string }
-  // ADR-0019, D23: both parties sign payouts (actor name to amount) that sum to the price.
-  // `carry` (late work, ADR-0031 SC-5b): the settlement carries a seller-signed delivery of that file that was never
-  // posted, names it and may release its key. `names`: it signs the hash of a delivery of another file instead.
   | { kind: 'mutual_settle'; via: Via; payouts: Record<string, string>; releaseKey: boolean; signer?: string; carry?: string; names?: string }
-  // Outages and permissionless timeouts (neutrality fixtures).
   | { kind: 'offline'; actor: string }
   | { kind: 'operator_refuses'; operator: string }
-  // T-558: actors outside the protocol (`outside:`, such as an on-ramp). An outside actor that refuses acts no more;
-  // a top-up mints `amount` to a party's address from outside the protocol, as an on-ramp filling it would.
   | { kind: 'refuses'; actor: string }
   | { kind: 'top_up'; from: string; to: string; amount: string }
-  // ADR-0036: a deploy. The three adjudicators restart on a build whose default screen version or registry differs; the
-  // build keeps every version and registry it carried, so a deal judges under what it bound.
   | { kind: 'restart_adjudicators'; screenVersion?: string; registry?: string }
   | { kind: 'trigger_fallback'; via: Via }
   | { kind: 'trigger_default'; via: Via }
@@ -55,22 +35,9 @@ export type StepBody =
   | { kind: 'expire'; via: Via }
   | { kind: 'expire_appeal'; via: Via };
 
-/**
- * Deliberate faults in the messages a step signs, for error. fixtures. Each must be refused by settlement:
- * - reuse_nonce: the signer reuses its previous nonce (terms nonce for an offer) -> nonce_reused;
- * - wrong_seed: a Decision reveals a seed that is not the committed or beacon seed -> seed_mismatch;
- * - wrong_seed_commitment: the acceptance commits to another seed, so the honest reveal fails -> seed_mismatch;
- * - wrong_policy_hash / wrong_registry_hash: the message names another policy or registry -> *_mismatch;
- * - wrong_commitment_id: the acceptance names another commitment -> acceptance_mismatch;
- * - wrong_attempt: a Decision names the next attempt, with that attempt's panel seed for a beacon role (T-206 H-1)
- *   -> invalid_terms;
- * - buyer_key: a Decision carries the buyer's key where an honest one carries none: with a reject or an escalate, or
- *   on a refunded deal (T-206 H-2) -> invalid_terms.
- */
 export const TAMPERS = ['reuse_nonce', 'wrong_seed', 'wrong_seed_commitment', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_commitment_id', 'wrong_attempt', 'buyer_key'] as const;
 export type Tamper = (typeof TAMPERS)[number];
 
-/** Which tampers each step's messages can carry. */
 const TAMPERABLE: Record<string, readonly Tamper[]> = {
   offer: ['reuse_nonce'],
   adjudicator_accept: ['reuse_nonce', 'wrong_seed_commitment', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_commitment_id'],
@@ -79,13 +46,8 @@ const TAMPERABLE: Record<string, readonly Tamper[]> = {
   judge: ['reuse_nonce', 'wrong_seed', 'wrong_policy_hash', 'wrong_registry_hash', 'wrong_attempt', 'buyer_key'],
 };
 
-/** A step, which of the scenario's commitments it acts on (1 when absent), and any deliberate message faults. */
 export type Step = StepBody & { commitment?: number; tamper?: Tamper[] };
-/** A scenario drives at most this many commitments. */
 export const MAX_COMMITMENTS = 4;
-
-// `signer` names a different actor whose key signs the step's messages (an impersonation attempt);
-// the settlement must refuse it with invalid_signature.
 
 export interface Scenario {
   name: string;
@@ -93,25 +55,13 @@ export interface Scenario {
   pragmas: Pragmas;
   club?: string;
   terms?: string;
-  /** ADR-0033: `buyerPayment` funds the hold and is refunded, `sellerPayout` is paid; each defaults to its party. */
   parties: { buyer: string; seller: string; buyerPayment?: string; sellerPayout?: string };
-  /** neutrality. fixtures: the actor that refuses or disappears; an outside actor may be named. */
   fails?: string;
-  /**
-   * T-558: actors outside the protocol, such as an on-ramp. They hold no key and no account, sign nothing, and
-   * settlement never sees them; a top_up step names one as its source.
-   */
   outside: string[];
   adjudicators: { primary: string; fallback: string; appeal: string };
-  /** ADR-0045 section 10, D92: check kinds a named adjudicator's build does not run. It then signs no decision on terms that name one. */
   lacksCheckKinds?: Record<string, string[]>;
-  /**
-   * ADR-0036: the versions the scenario's adjudicators run as their default from the start, in place of
-   * kept-policies.json's default: a fixture written for one policy keeps testing it when the build's default moves.
-   */
   build?: { screenVersion?: string; promptTemplateHash?: Hex32; appealPromptTemplateHash?: Hex32; aggregationVersion?: string };
   operators: string[];
-  /** Starting balances in base units (decimal strings). */
   faucet: Record<string, string>;
   steps: Step[];
   expect: ScenarioExpect;
@@ -122,8 +72,6 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const NAME = /^[a-z0-9][a-z0-9._-]*$|^_[a-z0-9._-]+$/;
 const DECIMAL = /^(0|[1-9][0-9]{0,77})$/;
-/** Ledger and routing names the runner uses itself; no actor may take them. */
-/** `outside` is the Via the runner writes for an outside actor's act (T-558). */
 export const RESERVED_NAMES: readonly string[] = ['escrow', 'appeal-hold', 'anyone', 'direct', 'faucet', 'outside'];
 
 function fail(path: string, message: string): never {
@@ -194,20 +142,16 @@ const STEP_KINDS = [
   'top_up',
 ];
 
-/** Steps the scenario index names that need settlement support this build does not have. */
 const UNSUPPORTED: Record<string, string> = {
   dispute: 'a dispute belongs to optimistic mode (settle_after_window, D19, Phase 4); SimChain accepts no Dispute submission yet',
   revoke_member: 'SimChain has no member revocation: club membership is fixed at genesis (needs a settlement submission; see the T-016 Handoff)',
   revoke_mandate: 'SimChain has no mandate revocation: mandates are fixed at genesis (needs a settlement submission; see the T-016 Handoff)',
 };
 
-/** Steps that do not act on a commitment, so `commitment:` makes no sense on them. */
 const NO_COMMITMENT = ['advance_clock', 'offline', 'operator_refuses', 'restart_adjudicators', 'refuses', 'top_up'];
 
-/** What a step may name besides the scenario's actors: its outside actors, and the one address a top-up may fill. */
 interface Names {
   outside: readonly string[];
-  /** The buyer's paying address: `buyer_payment`, or the buyer when it is not set. */
   payer: string;
 }
 
@@ -349,7 +293,6 @@ function parseStepBody(kind: string, body: unknown, path: string, operators: rea
       const from = name(o.from, `${p}.from`);
       if (!names.outside.includes(from)) fail(`${p}.from`, `"${from}" is not an outside actor of this scenario (outside: [${names.outside.join(', ')}])`);
       const to = name(o.to, `${p}.to`);
-      // Only the buyer's paying address, until a fixture needs another.
       if (to !== names.payer) fail(`${p}.to`, `"${to}" is not the buyer's paying address (${names.payer}); a top-up fills only that address`);
       const amount = money(o.amount, `${p}.amount`);
       if (BigInt(amount) === 0n) fail(`${p}.amount`, 'must be above 0');
@@ -402,12 +345,10 @@ function parseExpect(raw: unknown, shorthand: unknown): ScenarioExpect {
 
 const TOP = ['name', 'description', 'club', 'terms', 'parties', 'fails', 'outside', 'adjudicators', 'lacks_check_kinds', 'build', 'operators', 'faucet', 'steps', 'expect', 'expect_terminal'] as const;
 
-/** Parses a scenario file. Throws ScenarioError with a path for anything it does not understand. */
 export function parseScenario(source: string, fileName: string): Scenario {
   const pragmas = parsePragmas(source);
   if (!pragmas.ok) fail('pragmas', pragmas.error);
 
-  // core schema: strings, numbers, booleans, null, maps and sequences only. Unknown tags are errors.
   const doc = parseDocument(source, { schema: 'core', customTags: [], uniqueKeys: true, prettyErrors: false, strict: true });
   if (doc.errors.length) fail('yaml', doc.errors[0]!.message);
   if (doc.warnings.length) fail('yaml', doc.warnings[0]!.message);

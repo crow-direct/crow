@@ -1,9 +1,3 @@
-// T-549 (ADR-0040 §5, D84): the EVM node reads a buyer and a seller that are contracts, on a local anvil (chain id
-// 31337, 127.0.0.1 only). A contract buyer is SwitchWallet, the test ERC-1271 wallet (contracts/test/crosscheck/
-// ContractSigners.sol), owned by the buyer's key; a contract seller is HoldbackStandingSeller (T-548) with the seller's
-// key, and its offer is a take of a template that key signed. Each deal is accepted by the node's contract-signer rule
-// and by the rules contract itself; a signed message with a changed field is refused before any transaction. Needs
-// `anvil` on PATH and `forge build` output in contracts/out; skipped without.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, fillView, STANDING_DELIVERY, standingDeliveryFor, type StandingDeliveryBody, holdbackDomain, signMessage, standingOfferView, TAKE, takeTerms, templateDigest, templateFrom, templateHash, templateHashOfView, type Club, type StandingOffer, type TakeFill, type Timestamp, type CommitmentTerms, type Hex32, type Mandate, type TokenAmount, type UnsignedMessage } from '@holdback/core';
@@ -28,12 +22,10 @@ const ready =
   existsSync(out("ContractSigners.sol", "SwitchWallet"));
 
 const START = '2026-01-01T00:00:00Z';
-/** Anvil's second funded account deploys the test contracts: its nonce is 0 after every fresh settlement. */
 const CONTRACTS_KEY: Hex = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const contractsDeployer = privateKeyToAccount(CONTRACTS_KEY).address;
 const WALLET = getContractAddress({ from: contractsDeployer, nonce: 0n });
 const SELLER_CONTRACT = getContractAddress({ from: contractsDeployer, nonce: 1n });
-/** A forwarder that calls the address in its calldata's first 20 bytes with the rest (sync.test.ts): a call this node cannot read. */
 const FORWARDER_CODE: Hex = '0x601c8060095f395ff35f5f601436038060145f375f5f5f3560601c5af1601a575f5ffd5b00';
 const FORWARDER = getContractAddress({ from: contractsDeployer, nonce: 2n });
 
@@ -54,7 +46,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     await world?.stop();
   });
 
-  /** A settlement whose genesis holds a mandate for the wallet and the seller contract, then the two contracts and the forwarder. */
   async function setup(): Promise<Setup> {
     const cast = evmCast();
     const token = world.deployment.token.toLowerCase();
@@ -71,7 +62,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     const wallet = artifact(root, 'ContractSigners.sol', 'SwitchWallet');
     const seller = artifact(root, 'HoldbackStandingSeller.sol', 'HoldbackStandingSeller');
     const w = world.wallet(CONTRACTS_KEY);
-    // Each block at the scenario's second, so the settlement's clock never falls behind the chain's.
     const at = () => world.rpc('evm_setNextBlockTimestamp', [Math.floor(Date.parse(chain.now()) / 1000)]);
     for (const [a, args] of [[wallet, [cast.buyer.address]], [seller, [cast.seller.address]]] as const) {
       await at();
@@ -89,13 +79,8 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
   const submit = (chain: EvmSettlement, cast: EvmCast, s: Submission) => chain.submit(s, { via: 'op-1', sender: cast.operator.key });
   const txCount = () => world.publicClient.getTransactionCount({ address: evmCast().operator.address });
 
-  /** A deal whose buyer is the wallet; the buyer's key signs for it, and its payment address is the buyer's own key. */
   const walletDeal = (x: Setup, tag: string) => new EvmDeal(x.chain, x.cast, x.club, tag, undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer: WALLET });
 
-  /**
-   * A take of a template the seller's key signed for the seller contract (ADR-0040 §1): the template is the deal's terms
-   * without the take's five fields, with the dates as offsets from createdAt; the nonce is derived from the template.
-   */
   async function take(x: Setup, tag: string, withDelivery?: StandingDeliveryBody): Promise<{ deal: EvmDeal; blob: Hex; terms: CommitmentTerms; template: StandingOffer; fill: TakeFill; keySignature: Hex }> {
     const draft = new EvmDeal(x.chain, x.cast, x.club, tag, undefined, undefined, undefined, { seller: SELLER_CONTRACT, sellerPayoutAddress: x.cast.seller.address });
     const template = templateFrom(draft.terms, { rules: world.deployment.rules, expiresAt: new Date(Date.parse(draft.terms.createdAt) + 86_400_000).toISOString().replace('.000Z', 'Z') as Timestamp, offerId: `offer/${tag}`, ...(withDelivery ? { delivery: withDelivery } : {}) });
@@ -103,10 +88,8 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     const terms = takeTerms(template, fill, SELLER_CONTRACT);
     const deal = new EvmDeal(x.chain, x.cast, x.club, tag, undefined, undefined, undefined, { seller: SELLER_CONTRACT, sellerPayoutAddress: x.cast.seller.address, nonce: terms.nonce });
     expect(deal.terms).toEqual(terms);
-    // The differential check of ADR-0040 §5: the contract's template hash and its own terms for the take equal core's.
     const read = <T>(functionName: string, args: unknown[]) => world.publicClient.readContract({ address: SELLER_CONTRACT, abi: x.sellerAbi, functionName, args }) as Promise<T>;
     expect(await read<Hex32>('templateHash', [standingOfferView(template)])).toBe(templateHash(template));
-    // The hash a node reads from a chain blob before the contract exists (T-549 PR 4) is the contract's too.
     expect(templateHashOfView(standingOfferView(template))).toBe(templateHash(template));
     expect(await read<Hex32>('commitmentId', [await read('termsOf', [standingOfferView(template), fillView(fill)])])).toBe(commitmentId(terms));
     const keySignature = await privateKeyToAccount(x.cast.seller.key).sign({ hash: templateDigest(template, SELLER_CONTRACT, world.chainId) });
@@ -126,7 +109,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     await must(x.chain, x.cast, t.deal.accept());
     await must(x.chain, x.cast, t.deal.agreeAndFund());
     expect((await x.chain.stage(t.deal.id)).stage).toBe('Held');
-    // The seller's key signs the delivery, and the contract approves its 65-byte signature (the key path).
     const sub = await t.deal.deliver();
     if (sub.kind !== 'deliver') throw new Error('unreachable');
     expect(await x.chain.carryDelivery(sub.delivery)).toBeNull();
@@ -153,7 +135,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     }
     expect(await txCount()).toBe(before);
     expect(await x.chain.state(t.deal.id)).toBeNull();
-    // The unchanged take is still good.
     await must(x.chain, x.cast, takeOffer(t));
   }, 120_000);
 
@@ -199,7 +180,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     const before = await txCount();
     const changed = await submit(x.chain, x.cast, { ...s, agree: { ...s.agree, expiresAt: d.terms.timing.fundBy } });
     expect(changed.ok ? 'ok' : changed.problem.type).toBe('invalid_signature');
-    // The wallet stops approving (a wrong magic value): the same agreement is refused; honest again, it funds.
     const w = world.wallet(CONTRACTS_KEY);
     const mode = async (m: number) => {
       await world.rpc('evm_setNextBlockTimestamp', [Math.floor(Date.parse(x.chain.now()) / 1000)]);
@@ -246,7 +226,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     if (s.kind !== 'mutual_settle') throw new Error('unreachable');
     const call = encodeFunctionData({ abi: world.abis.rules, functionName: 'mutualSettle', args: [termsView(d.terms), mutualView(s.message), NO_DELIVERY, NO_KEY] });
     expect((await world.send({ key: x.cast.stranger.key, to: FORWARDER, data: concat([world.deployment.rules, call]) }, Math.floor(Date.parse(x.chain.now()) / 1000) + 1)).status).toBe('success');
-    // An RPC that refuses every code read (a 429): the keys' signatures recover, so no read is needed.
     const client = world.publicClient as { getCode: (...a: unknown[]) => Promise<unknown> };
     const getCode = client.getCode;
     client.getCode = async () => {
@@ -273,7 +252,6 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     await must(x.chain, c, takeOffer(t));
     await must(x.chain, c, t.deal.accept());
     await must(x.chain, c, t.deal.agreeAndFund());
-    // Nobody holds the seller's key here: the standing delivery's signature is the template's (kind STANDING_DELIVERY).
     const d = { ...standingDeliveryFor(t.template, t.deal.id)!, signature: encodeStandingSignature(STANDING_DELIVERY, t.template, t.keySignature, t.fill) };
     expect(await x.chain.carryDelivery(d)).toBeNull();
     t.deal.delivery = d;

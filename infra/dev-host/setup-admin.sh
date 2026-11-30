@@ -55,7 +55,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# --- The commit and the hashes -------------------------------------------------------------------------------------
 commit_of() {
   if printf '%s' "$COMMIT" | grep -Eq '^[0-9a-f]{40}$'; then
     printf '%s (git archive)' "$COMMIT"
@@ -87,7 +86,6 @@ attest() {
   [ "$answer" = yes ] || die "stopped: the answer was not yes"
 }
 
-# --- Preconditions -------------------------------------------------------------------------------------------------
 [ "$(uname -s)" = Darwin ] || die "this script is for macOS; a Linux host follows infra/dev-host/README.md, 'Ubuntu instead'"
 if [ "$mode" != hashes ]; then
   [ "$(id -u)" != 0 ] || die "run it as the administrator, not as root: it asks for sudo itself"
@@ -99,13 +97,10 @@ attest
 ADMIN="$(id -un)"
 
 if [ "$mode" = token ]; then
-  # The token was piped from Rafa's own Mac into the administrator's home (README, "Hand over the token").
   [ -f "$TOKEN_STAGED" ] || die "no token at ~/.crow-op-token: pipe it from your own Mac first (README, 'Hand over the token')"
   [ "$(wc -l < "$TOKEN_STAGED" | tr -d ' ')" -le 1 ] || die "the staged file has more than one line; remove it and pipe the token again"
   head -c 4 "$TOKEN_STAGED" | grep -qx 'ops_' || die "the staged file does not start like a 1Password service account token; remove it and pipe it again"
   id "$session_user" >/dev/null 2>&1 || die "no user $session_user yet: run the setup first"
-  # Every write into the session user's home runs as that user, never as root: a link a session planted there can
-  # then lead only to places the session user could write anyway.
   # shellcheck disable=SC2016,SC2024 # the inner script expands its own $1; the administrator reads its own file
   sudo -u "$session_user" -H /bin/sh -c 'umask 077 && mkdir -p "$1/.config/crow" && cat > "$1/.config/crow/op-token.incoming"' sh "/Users/$session_user" < "$TOKEN_STAGED" \
     || die "could not write the token as $session_user"
@@ -129,17 +124,14 @@ say "This Mac: $model, $arch, ${mem_gb} GB, macOS $macos."
 [ "${macos%%.*}" -ge "$min_macos" ] || die "macOS $macos is older than $min_macos (--min-macos)"
 
 sudo -v
-# Keep sudo's approval alive while the script runs; it stops when the script ends.
 while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
 
-# --- Versions, from the repository's own pins ----------------------------------------------------------------------
 node_major="$(tr -d ' \nv' < "$ROOT/.nvmrc" | cut -d. -f1)"
 java_major="$(sed -n "s/.*java-version: *'\{0,1\}\([0-9][0-9]*\)'\{0,1\}.*/\1/p" "$ROOT/.github/workflows/ci.yml" | head -n 1)"
 case "$node_major" in ''|*[!0-9]*) die "could not read the Node major version from .nvmrc" ;; esac
 case "$java_major" in ''|*[!0-9]*) die "could not read the Java version from .github/workflows/ci.yml" ;; esac
 say "Versions from the repository: Node $node_major (.nvmrc), Java $java_major (ci.yml)."
 
-# --- Apple's command-line tools and Homebrew -----------------------------------------------------------------------
 if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install || true
   die "Apple's command-line tools are installing in a window: finish that, then run this script again"
@@ -160,7 +152,6 @@ if [ ! -x "$BREW" ]; then
   rm -rf "$work"
 fi
 [ -x "$BREW" ] || die "Homebrew is not at /opt/homebrew"
-# The administrator owns Homebrew's folder, so the session user cannot change a program the administrator runs.
 if [ "$(stat -f %Su /opt/homebrew)" != "$ADMIN" ]; then sudo chown -R "$ADMIN" /opt/homebrew; fi
 sudo chmod -R go-w /opt/homebrew
 eval "$("$BREW" shellenv)"
@@ -176,31 +167,25 @@ node -e '
 ' "$ROOT/package.json" || die "Node $(node --version) is older than package.json's engines field"
 say "Installed: Node $(node --version), gh, gitleaks, doctl, op, Java $java_major, the Claude desktop app."
 
-# --- The managed settings: root-owned, read by every session, deny rules in every mode ------------------------------
 sudo install -d -o root -g wheel -m 755 "$MANAGED_DIR"
 sudo install -o root -g wheel -m 644 "$HERE/managed-settings.json" "$MANAGED_DIR/managed-settings.json"
 [ "$(shasum -a 256 < "$MANAGED_DIR/managed-settings.json")" = "$(shasum -a 256 < "$HERE/managed-settings.json")" ] || die "the installed managed settings differ from the reviewed file"
 say "Managed settings: $MANAGED_DIR/managed-settings.json, root-owned."
 
-# --- The administrator's home: no other user may list or read it ----------------------------------------------------
 chmod 700 "$HOME"
 
-# --- Power: never sleep, restart after a power failure ---------------------------------------------------------------
 sudo pmset -a sleep 0 disksleep 0 displaysleep 15 powernap 0 autorestart 1 womp 1
 sudo systemsetup -setrestartfreeze on >/dev/null 2>&1 || say "Note: 'restart after a freeze' needs Full Disk Access for Terminal; set it in System Settings if you want it."
 
-# --- FileVault -----------------------------------------------------------------------------------------------------
 if ! fdesetup status | grep -q 'FileVault is On'; then
   say "FileVault: turning it on. It prints a recovery key: save it in your vault Crow, then clear this window."
   sudo fdesetup enable -user "$ADMIN"
 fi
 
-# --- The macOS firewall --------------------------------------------------------------------------------------------
 FW=/usr/libexec/ApplicationFirewall/socketfilterfw
 sudo "$FW" --setglobalstate on >/dev/null
 sudo "$FW" --setstealthmode on >/dev/null
 
-# --- The session user: a Standard user, never an administrator -----------------------------------------------------
 if ! id "$session_user" >/dev/null 2>&1; then
   say "Creating the Standard user $session_user. Type the password you generated for it in your vault Crow (not the administrator's)."
   sudo sysadminctl -addUser "$session_user" -fullName "Crow sessions" -shell /bin/zsh -home "/Users/$session_user" -password -
@@ -208,7 +193,6 @@ if ! id "$session_user" >/dev/null 2>&1; then
 fi
 if dseditgroup -o checkmember -m "$session_user" admin >/dev/null 2>&1; then die "$session_user is an administrator: make it a Standard user in System Settings, then run this again"; fi
 
-# --- Remote Login and Screen Sharing: the administrator only --------------------------------------------------------
 ensure_access_group() { # <group> : the access group exists, holds the administrator, and not the session user
   sudo dseditgroup -o read "$1" >/dev/null 2>&1 || sudo dseditgroup -o create -q "$1"
   sudo dseditgroup -o edit -a "$ADMIN" -t user "$1"
@@ -236,7 +220,6 @@ if [ "$screen" = 1 ]; then
   say "Screen Sharing: on, for $ADMIN only."
 fi
 
-# --- Wi-Fi: off, or one network, and only an administrator may change it --------------------------------------------
 wifi="$(networksetup -listallhardwareports | awk '/Hardware Port: (Wi-Fi|AirPort)/ { getline; print $2; exit }')"
 if [ -n "$wifi" ]; then
   if [ -x /usr/libexec/airportd ]; then
@@ -256,8 +239,6 @@ if [ -n "$wifi" ]; then
   fi
 fi
 
-# --- The files the session user's setup needs ----------------------------------------------------------------------
-# The administrator packs them; the session user's own process unpacks them, so root writes nothing in that home.
 dest="/Users/$session_user/crow-setup"
 paths=(infra .nvmrc package.json .github/workflows/ci.yml config/secrets/dev-host.refs scripts/secrets/refs.mjs)
 for p in "${paths[@]}"; do [ -e "$ROOT/$p" ] || die "missing $p in the archive"; done

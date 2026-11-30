@@ -1,23 +1,8 @@
 // SimChain only: the round's party-appeal group (T-216, T-374). The phase-one contracts take no party appeal and hold
-// no bond (ADR-0031 §8, D57): a first decision by the primary or the fallback is final when written, and the
-// operators refuse an appeal and its expiry on a chain. SimChain keeps the full protocol on purpose, so this file keeps
-// the round's appeal scenarios and helpers for it, and no other e2e file names a party appeal:
-//
-// - 3c and 7, the scripted-adjudicator scenarios: the round's own primary decides the outcome the scenario gives it, a
-//   wrong one included (e2e-adjudicator.ts, `serve(r, { decide })`). The primary is the round's `adjudicator-1`,
-//   registered through the API. On SimChain no outsider can bond at run time, so these deals are priced at zero:
-//   every step still runs, and the money checks hold at zero.
-// - 6, an appeal upheld, with the demo world's own adjudicators.
-// - The helpers: `appeal` and its bond, the appeal-state poll, and `closeOnSimChain`, which closes a decided deal's
-//   appeal window on SimChain and does nothing on a chain.
-//
-// Each scenario stops before its first deal on a chain (simChainOnly), and the run records it as waiting on ADR-0031.
-// e2e-scenarios.ts registers APPEAL; the tests are in e2e-scenarios-appeal.test.ts.
 import { RoundAdjudicator } from './e2e-adjudicator.ts';
 import { buyerKeys, delta, deliver, ensureFunds, finish, fund, get, openDeal, reason, retry, short, shortWindows, sleep, trigger, until, waitPast, Waits, type Deal, type Run } from './e2e-run.ts';
 import { BAD_CSV, CHECKS, CSV, DATASET, PRICE, requires, settledChecks, type J, type Scenario } from './e2e-scenario-kit.ts';
 
-/** What an appellant holds before its deal: the price, both fees and the bond, with room (base units). */
 export const APPELLANT_FLOAT = 100_000_000n;
 
 /**
@@ -31,10 +16,6 @@ export function simChainOnly(r: Run, what: string): void {
   throw new Waits(r.waitsFor, `not in phase one (ADR-0031): ${what}; the phase-one contracts take no party appeal, so this scenario runs on SimChain only`);
 }
 
-/**
- * An appeal through the API: prepare, verify, sign. On a chain the operators refuse it with invalid_state, in every
- * state (ADR-0031 §8); 5b checks that refusal after the appeal adjudicator's decision.
- */
 export async function appeal(r: Run, deal: Deal, who: 'buyer' | 'seller'): Promise<J> {
   const { round } = r;
   const agent = who === 'buyer' ? deal.buyer : deal.seller;
@@ -43,13 +24,11 @@ export async function appeal(r: Run, deal: Deal, who: 'buyer' | 'seller'): Promi
   return agent.signAndSubmit(prepared, { kind: 'appeal', terms: deal.terms, me: agent.address, appealBondRateBps: rulebook.appealBondRateBps });
 }
 
-/** The appeal bond the club's rulebook sets for the deal: its rate of the price, rounded up. */
 export async function appealBond(r: Run, deal: Deal): Promise<bigint> {
   const { rulebook } = await deal.buyer.club(r.round.demo.clubId);
   return (BigInt(deal.terms.price.amount) * BigInt(rulebook.appealBondRateBps) + 9_999n) / 10_000n;
 }
 
-/** Polls every operator until each reports one of `states` as the appeal state; stops once the decision deadline passes. */
 export async function untilAppeal(r: Run, deal: Deal, states: string[], timeoutMs: number): Promise<J> {
   let seen: J[] = [];
   for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(1000)) {
@@ -61,13 +40,6 @@ export async function untilAppeal(r: Run, deal: Deal, states: string[], timeoutM
   throw new Error(`${short(deal.id)} appeal still ${seen.map((s) => s.appealState).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`);
 }
 
-/**
- * Closes a decided deal's appeal window before its evidence is read, so the primary's bond is freed. On a chain it does
- * nothing: the phase-one contracts write a decision as final, and the operators refuse an appeal-expiry trigger
- * (ADR-0031 §8). On SimChain, when `done` (the deal's view after its decision) names an appeal window, it waits for the
- * window to close and sends `appeal-expiry`, then waits for both operators to show the appeal expired. Since T-211 the
- * demo's adjudicators expire their own decisions' appeals, so the window may already be closed; the run says which.
- */
 export async function closeOnSimChain(r: Run, deal: Deal, done: J): Promise<void> {
   const appealBy: string | undefined = done?.deadlines?.appealBy;
   if (r.round.chain || !appealBy) return;
@@ -91,11 +63,8 @@ export async function closeOnSimChain(r: Run, deal: Deal, done: J): Promise<void
   deal.record.notes.push(`appeal-expiry sent by ${closedBy}`);
 }
 
-/** The round's primary in 3c and 7. */
 const PRIMARY = 'adjudicator-1';
-/** 3c's appeal adjudicator: registered, never bonded (nothing on chain pays from an appeal adjudicator, L-5), never served. */
 const SILENT_APPEAL = 'adjudicator-2';
-/** 3c's and 7's price: zero on SimChain, where the round's primary holds no bond. */
 const PRICE_ZERO = '0';
 
 interface Shape {
@@ -107,11 +76,6 @@ interface Shape {
   timing: Record<string, number>;
 }
 
-/**
- * A checks-only deal whose primary is the round's own, deciding `decide` by script whatever the work, up to the first
- * decision on both operators. Before the deal's balances are read, the primary is registered, and the appellant holds
- * enough for its appeal. `prefix` starts each check's name.
- */
 async function scriptedDeal(r: Run, prefix: string, s: Shape): Promise<{ deal: Deal; bond: bigint; primary: RoundAdjudicator }> {
   const { round } = r;
   const price = PRICE_ZERO;
@@ -136,7 +100,6 @@ async function scriptedDeal(r: Run, prefix: string, s: Shape): Promise<{ deal: D
   }
 }
 
-/** Polls both operators until each shows one of `states` as the appeal state. Unlike the kit's untilAppeal it has no deadline guard: 3c waits past appealDecideBy on purpose. */
 async function untilAppealIs(deal: Deal, states: string[], timeoutMs: number): Promise<J> {
   let seen: J[] = [];
   for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(1000)) {
@@ -146,18 +109,11 @@ async function untilAppealIs(deal: Deal, states: string[], timeoutMs: number): P
   throw new Error(`${short(deal.id)} appeal still ${seen.map((s) => s.appealState).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`);
 }
 
-/**
- * 3c: the round's primary rejects work that fails a required check (a correct reject, by script); the seller appeals,
- * and the round's own appeal adjudicator stays silent. After appealDecideBy the round sends `appeal-expiry` through the
- * API: the refund stands, the seller's appeal bond comes back, and the primary's bond is freed.
- */
 export async function appealExpiry(r: Run): Promise<void> {
   const { round } = r;
   const [buyer, seller] = [round.address('buyer'), round.address('seller')];
   const silent = await RoundAdjudicator.ready(r, SILENT_APPEAL);
   const m = round.demo.minWindowSec;
-  // The appeal window leaves room for the seller's filing after the decision lands (a relayed transaction, a block or
-  // two on Sepolia). The round then waits out both windows, so they stay as short as that allows.
   const timing = shortWindows(r, { appealWindowSec: Math.max(2 * m, 30), appealDecideSec: m });
   const { deal, bond, primary } = await scriptedDeal(r, '', { label: `a reject by the round's ${PRIMARY}; the seller appeals to the round's silent ${SILENT_APPEAL}`, work: BAD_CSV, decide: 'reject', appellant: 'seller', appealAdjudicator: silent.address, timing });
   r.step = 'appeal';
@@ -195,18 +151,11 @@ export async function appealExpiry(r: Run): Promise<void> {
   settledChecks(r, deal, 'Refunded');
 }
 
-/**
- * 7: the round's primary decides wrongly by script, both ways; the losing party appeals through the API; the demo
- * appeal adjudicator judges the work against the terms and overturns. The first decider's bond pays the appellant the
- * price (D43), and the appellant's bond comes back. The escrow stays where the first decision put it.
- */
 export async function overturnedBothWays(r: Run): Promise<void> {
   const { round } = r;
   const [buyer, seller] = [round.address('buyer'), round.address('seller')];
   const { rulebook } = await round.agent('master').club(round.demo.clubId);
-  // SimChain charges the rulebook's appeal fee and pays it to the appeal adjudicator.
   const appealFee = BigInt(rulebook.appealFee?.amount ?? '0');
-  // The appeal windows are the parties' choice (D31): long enough for the filing, the beacon round and the decision's block.
   const timing = shortWindows(r, { appealWindowSec: Math.max(round.demo.minWindowSec, 180), appealDecideSec: Math.max(round.demo.minWindowSec, 120) });
   for (const shape of [
     { label: `the round's ${PRIMARY} accepts work that fails a required check; the buyer appeals`, work: BAD_CSV, decide: 'accept', first: 'Released', appellant: 'buyer' },
@@ -237,22 +186,15 @@ export async function overturnedBothWays(r: Run): Promise<void> {
   }
 }
 
-/**
- * 6: the demo primary decides correctly, both ways; the favoured party's appeal is refused, the losing party appeals,
- * and the demo appeal adjudicator upholds. The appellant loses its bond and the first outcome stands.
- */
 export async function appealUpheld(r: Run): Promise<void> {
   const { round } = r;
   const [buyer, seller] = [round.address('buyer'), round.address('seller')];
   const primary = round.demo.adjudicators.primary;
-  // The appeal windows are the parties' choice (D31): long enough for the appellant's filing, and for the appeal
-  // adjudicator's beacon round and its decision's block.
   const windows = shortWindows(r, { appealWindowSec: Math.max(round.demo.minWindowSec, 180), appealDecideSec: Math.max(round.demo.minWindowSec, 120) });
   for (const shape of [
     { label: 'the seller appeals a correct reject', work: BAD_CSV, outcome: 'Refunded', appellant: 'seller', favoured: 'buyer' },
     { label: 'the buyer appeals a correct accept', work: CSV, outcome: 'Released', appellant: 'buyer', favoured: 'seller' },
   ] as const) {
-    // The appellant holds enough for the deal and its bond before the deal's starting balances are read.
     await ensureFunds(r, shape.appellant, APPELLANT_FLOAT);
     const deal = await openDeal(r, { label: shape.label, template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, timing: windows }, [buyer, seller, primary]);
     await fund(r, deal);
@@ -269,8 +211,6 @@ export async function appealUpheld(r: Run): Promise<void> {
     const decided = await untilAppeal(r, deal, ['upheld', 'overturned'], 600_000);
     await finish(r, deal);
     r.check(`${shape.appellant}: the appeal is upheld and the first outcome stands`, decided.appealState === 'upheld' && decided.escrowState === shape.outcome, `${decided.escrowState}, appeal ${decided.appealState}`);
-    // The seller appeals a refund it was not paid for; the buyer appeals a release it paid price and fees for. An
-    // upheld appellant loses its bond, and the rulebook's appeal fee (SimChain charges it).
     const appealFee = BigInt((await deal.buyer.club(round.demo.clubId)).rulebook.appealFee?.amount ?? '0');
     const paidByBuyer = BigInt(PRICE) + BigInt(deal.terms.adjudication.fee.amount) + (deal.operatorFee ?? 0n);
     const expected = -(bond + appealFee + (shape.appellant === 'seller' ? 0n : paidByBuyer));

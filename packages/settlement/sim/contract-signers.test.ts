@@ -1,7 +1,3 @@
-// T-549 (ADR-0040 §5, D84): SimChain applies the contract-signer rule to a seller that is a contract. Its contract
-// accounts (genesis.contracts) answer ERC-1271 as their kind says; here a wallet owned by the seller's key, as the test
-// wallet SwitchWallet answers. The seller's offer, delivery and settlement are all read through it; without the account
-// in the table the same signatures do not recover to the seller's address and are refused.
 import { describe, expect, it } from 'vitest';
 import type { Address } from '@holdback/core';
 import type { Submission, SubmitResult } from '../src/interface.js';
@@ -14,7 +10,6 @@ const WALLET: Address = '0x00000000000000000000000000000000000c0de1';
 
 async function world(withContract: boolean) {
   const base = simCast('contract-signers');
-  // The seller's address is the wallet; the seller's key signs for it.
   const cast: Cast = { ...base, seller: { ...base.seller, address: WALLET } };
   const club = simClub(simActor('club-operator').address);
   const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } });

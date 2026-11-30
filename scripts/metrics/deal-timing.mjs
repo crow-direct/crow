@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// deal-timing.json (T-066, headline metric 3, Crow's side): how long each stage of a deal takes, over the deals of
-// the last 7 days (at most 500), read from the operators' public event log and Sepolia block timestamps.
-// Deterministic: no model and no inference. An event that carries payload.block is timed by that block's timestamp;
-// any other event by its own `at`. A stage whose end reads earlier than its start (an off-chain event the operators
-// record when the chain step it precedes lands) counts as 0 and is counted in `clamped`.
-//
-//   node scripts/metrics/deal-timing.mjs --out reports/scratch/deal-timing.json
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -15,7 +8,6 @@ import {
 export const WINDOW_DAYS = 7;
 export const CAP = 500;
 
-/** The moments of a deal, each the first event of these types. */
 export const MOMENTS = {
   offered: ['commitment.offered'],
   accepted: ['adjudicator.accepted'],
@@ -25,7 +17,6 @@ export const MOMENTS = {
   decided: ['judgment.decided'],
   settled: ['settlement.released', 'settlement.refunded'],
   // appeal.expired is not in phase one: it reads the logs of the 0.7 deployment, where the appeal window closed a
-  // deal. A phase-one decision is final at once, so its deals have no `final` moment apart from a mutual settlement.
   final: ['appeal.expired', 'commitment.settled'],
 };
 
@@ -39,7 +30,6 @@ export const STAGES = [
   { id: 'final', from: 'settled', to: 'final', actor: 'the appeal window, a term the parties chose', crow: false },
 ];
 
-/** The step a transaction is named by: the first of its events in this order. */
 export const STEP_OF = [
   ['hold.funded', 'fund'],
   ['delivery.submitted', 'deliver'],
@@ -56,7 +46,6 @@ export const STEP_OF = [
 ];
 const STEP = new Map(STEP_OF);
 
-/** A transaction's primary event type, by STEP_OF's order. */
 export function primaryEvent(types) {
   for (const [type] of STEP_OF) if (types.includes(type)) return type;
   return types[0];
@@ -65,31 +54,22 @@ export const stepOf = (type) => STEP.get(type) ?? 'other';
 
 const lower = (a) => (typeof a === 'string' && ADDRESS.test(a) ? a.toLowerCase() : null);
 
-/** "checks-only" or "rubric" from public terms; null when the terms are not disclosed. */
 export function templateOf(terms) {
   const criteria = terms?.acceptance?.rubric?.criteria;
   if (!terms || typeof terms !== 'object' || !Array.isArray(criteria)) return null;
   return criteria.length ? 'rubric' : 'checks-only';
 }
 
-/** How many distinct deals in `events` have a hold.funded event, whatever their age. */
 export function fundedDealsIn(events) {
   const ids = new Set();
   for (const e of events) if (e.type === 'hold.funded' && typeof e.commitmentId === 'string' && HEX32.test(e.commitmentId)) ids.add(e.commitmentId.toLowerCase());
   return ids.size;
 }
 
-/**
- * Builds deal-timing.json's body from events, block times and Crow's accounts. Pure.
- * `events` is null when no operator served its event log: then every count reads null ("unknown"), never 0.
- * @param {{ events: object[]|null, blockTimes: Map<string, number>, crow: Set<string>, nowMs: number, readFrom?: number,
- *           complete?: boolean, windowDays?: number, cap?: number }} input
- */
 export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0, complete = true, windowDays = WINDOW_DAYS, cap = CAP }) {
   const gaps = [];
   const known = Array.isArray(events);
   if (!known) gaps.push('No operator node served its event log, so every figure reads unknown.');
-  /** A count, or null when the log could not be read. */
   const count = (n) => (known ? n : null);
   const stats = (values) => {
     const m = msStats(values);
@@ -118,7 +98,7 @@ export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0,
   for (const [commitmentId, evs] of byDeal) {
     evs.sort((a, b) => a.seq - b.seq);
     const offered = evs.find((e) => e.type === 'commitment.offered');
-    if (!offered) continue; // offered before the read started
+    if (!offered) continue;
     const offeredMs = Date.parse(offered.at);
     if (offeredMs < windowFrom || offeredMs > nowMs) continue;
     all.push({ commitmentId, evs, offeredMs });
@@ -241,7 +221,6 @@ export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0,
   };
 }
 
-/** The distinct blocks the window's events name. */
 export function blocksToRead(events, nowMs, windowDays = WINDOW_DAYS) {
   const from = nowMs - (windowDays + 1) * 86_400_000;
   const out = new Set();
@@ -252,13 +231,11 @@ export function blocksToRead(events, nowMs, windowDays = WINDOW_DAYS) {
   return [...out];
 }
 
-/** Block timestamps in ms, from eth_getBlockByNumber, trying each RPC in turn for what is still missing. */
 export async function readBlockTimes(sources, rpcs, blocks) {
   const times = new Map();
   for (const [i, url] of rpcs.entries()) {
     const missing = blocks.filter((b) => !times.has(b));
     if (!missing.length) break;
-    // 20 blocks a request: a Sepolia block lists its transaction hashes, so 50 can pass the 1 MiB cap (measured).
     const results = await sources.rpc(i === 0 ? 'sepolia-blocks' : 'sepolia-blocks-fallback', url, missing.map((b) => ({ method: 'eth_getBlockByNumber', params: [`0x${BigInt(b).toString(16)}`, false] })), { batch: 20 });
     results.forEach((r, k) => {
       const ts = hexToDec(r?.timestamp);
@@ -276,7 +253,6 @@ export function loadFallbackAccounts() {
   }
 }
 
-/** Reads every source and returns the whole file. */
 export async function run({ op1 = DEFAULTS.op1, op2 = DEFAULTS.op2, rpcs = [DEFAULTS.sepoliaRpc, DEFAULTS.sepoliaRpcFallback], back = 8000, sources = new Sources(), nowMs = Date.now() } = {}) {
   const discovery = (await sources.json('discovery', `${op1}/`)) ?? (await sources.json('discovery', `${op2}/`));
   const accounts = crowAccounts(discovery, loadFallbackAccounts());
@@ -288,8 +264,6 @@ export async function run({ op1 = DEFAULTS.op1, op2 = DEFAULTS.op2, rpcs = [DEFA
   if (accounts.dealLanesSource !== 'discovery demo.relayer.dealLanes') body.gaps.push(`The deal lanes come from ${accounts.dealLanesSource}.`);
   return {
     ...envelope('deal-timing', { script: 'scripts/metrics/deal-timing.mjs', commit: gitCommit(ROOT), generatedAt: nowMs, sources: sources.list, gaps: body.gaps }),
-    // fundedDeals counts every funded deal the read holds, not only the window's: ops-cost spreads one-time setup gas
-    // over it.
     eventLog: log ? { node: log.node, from: log.from, head: log.head, events: log.events.length, complete: log.complete, fundedDeals: fundedDealsIn(log.events) } : null,
     ...Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'gaps')),
   };

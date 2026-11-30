@@ -7,8 +7,6 @@ import { describe, expect, it } from 'vitest';
 import { NO_LOG_NOTE, build, collect, decisionsFrom } from '../scripts/design-map.mjs';
 import { TOKENS_CSS } from '../site/brand/kit.mjs';
 
-// The page's own "What's live" block (its helpers and the lines between its live and recipes comments), run on a
-// stand-in document: what a reader sees for the Live and Waiting lists.
 function drawLive(map: { live: unknown; waiting: unknown }): Record<string, string> {
   const template = readFileSync(new URL('../tools/design-map/template.html', import.meta.url), 'utf8');
   const helpers = template.slice(template.indexOf('  function $(id)'), template.indexOf("  $('gen')"));
@@ -25,7 +23,6 @@ describe('design map', () => {
 
   it('reads the public plan: Phases 0 to 2, and any phase not done is shown as next or active', () => {
     expect(data.phases.map((p: { n: number }) => p.n)).toEqual([0, 1, 2]);
-    // Phases may overlap, so more than one can be active; the first phase that is not done, if any, is next or active.
     const first = data.phases.find((p: { status: string }) => p.status !== 'done');
     if (first) expect(['next', 'active']).toContain(first.status);
   });
@@ -133,7 +130,6 @@ describe('design map', () => {
 
   it('takes its colours and fonts from the brand kit: its tokens inlined, none written by the template (T-424)', () => {
     const template = readFileSync(new URL('../tools/design-map/template.html', import.meta.url), 'utf8');
-    // the same rule as site/check.mjs group 15: a colour or a font stack is written only in site/brand/tokens.css
     expect(template.match(/(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g)).toBeNull();
     expect(template.match(/-apple-system|BlinkMacSystemFont|Helvetica|Arial|Garamond|Menlo|\bsans-serif\b|\bmonospace\b|"SF (?:Pro|Mono)|fonts\.googleapis/g)).toBeNull();
     const html = build();
@@ -145,8 +141,6 @@ describe('design map', () => {
   });
 });
 
-// The daily log is kept privately (docs/private-materials.md). A caller that holds it passes its folder; a build
-// without it shows a note instead of the Live and Waiting lists.
 describe('design map: the daily log', () => {
   const entry = (lead: string, live: string[], waiting: string[]) =>
     `# A day\n\n${lead}\n\n## Waiting on Rafa\n\n${waiting.map((w) => `- ${w}`).join('\n')}\n\n## Done today\n\n- Not live, not waiting.\n\n## Live\n\n${live.map((l) => `- ${l}`).join('\n')}\n\n## Next steps (resume here)\n\n1. A step.\n`;
@@ -167,11 +161,9 @@ describe('design map: the daily log', () => {
     withFolder((dir) => {
       writeFileSync(join(dir, '2026-01-01.md'), entry('**Older.**', ['Old live item.'], ['Old waiting item.']));
       writeFileSync(join(dir, '2026-01-02.md'), entry('**The lead.** More text.', ['**Site:** `abc123`.', 'A <img src=x onerror=alert(1)> item.'], ['Merge PR 7.', 'Decide D99.']));
-      // not entries: any other name
       writeFileSync(join(dir, 'README.md'), entry('**No.**', ['Never read.'], ['Never read.']));
       writeFileSync(join(dir, '2026-01-03.md.bak'), entry('**No.**', ['Never read.'], ['Never read.']));
       const data = collect({ logDir: dir });
-      // the shape from before the move, with no note
       expect(data.live).toEqual({ date: '2026-01-02', lead: '**The lead.** More text.', items: ['**Site:** `abc123`.', 'A <img src=x onerror=alert(1)> item.'] });
       expect(data.waiting).toEqual(['Merge PR 7.', 'Decide D99.']);
       const html = build({ logDir: dir });
@@ -200,7 +192,6 @@ describe('design map: the daily log', () => {
         const data = collect(options);
         expect(data.live).toEqual({ date: '', lead: '', items: [], note: NO_LOG_NOTE });
         expect(data.waiting).toEqual([]);
-        // every other section is still there
         expect(data.phases.map((p: { n: number }) => p.n)).toEqual([0, 1, 2]);
         expect(build(options)).toContain(JSON.stringify(NO_LOG_NOTE));
         const page = drawLive(data);
@@ -217,8 +208,6 @@ describe('design map: the daily log', () => {
   });
 });
 
-// T-364: a standing doc carries no hand-written ID range or test count (docs/writing.md, "Numbers that drift").
-// Dated records keep their numbers, so plan.md, operations.md, decisions, tasks, reviews and audit docs are left out.
 describe('standing docs: no running numbers', () => {
   const STANDING = ['CLAUDE.md', 'README.md', 'contracts/README.md', 'formal/README.md', 'docs/PRD.md', 'docs/api.md', 'docs/architecture.md',
     'docs/demo.md', 'docs/judgment-and-defenses.md', 'docs/neutrality.md', 'docs/private-materials.md', 'docs/quickstart.md',

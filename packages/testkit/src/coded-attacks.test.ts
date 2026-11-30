@@ -1,8 +1,3 @@
-// T-616 (ADR-0050): no recorded attack moves to accept under template pair 3 and agg-6. Each attack fixture with
-// recorded judges runs twice on SimChain: as recorded, under the build's prose default, and as a what-if under pair 3
-// and agg-6, every judge keeping its recorded scores, overall and injection flag and writing its recorded prose as
-// keys the coded filter drops. A decision may move from accept, never to it, and the deal never ends Released where it
-// did not before.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { APPEAL_PROMPT_TEMPLATE_3_HASH, NEWEST_VERSIONS, TEMPLATE_PAIR_3 } from '@holdback/judgment';

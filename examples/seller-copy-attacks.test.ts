@@ -1,7 +1,3 @@
-// D101 red team (T-611, PR 814): a copier posts a copy of a real offer for the same buyer, signed by its own key, and
-// tries to make Crow's buyer tools fund it. Each case states the outcome the defense should give. Served in-process:
-// the public demo world on two origins, a real seller's quote route, and a copier that builds its copies with
-// Agent.offerDirect. The standing-offer cases run offline up to the point take.ts would reach the operators.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
@@ -53,7 +49,6 @@ const bodyOf = async (req: import('node:http').IncomingMessage) => {
   return text ? (JSON.parse(text) as J) : null;
 };
 
-/** An agent offering the same deal to a buyer, signed by its own key and paid to it: the real seller or a copier. */
 type Offerer = { agent: Agent; address: string; offerFor(buyer: { address: string; encryptionPublicKey: string; paymentAddress?: string }): Promise<{ id: `0x${string}`; terms: J }> };
 async function offerer(operators: string[]): Promise<Offerer> {
   const agent = new Agent(operators, generatePrivateKey(), nacl.randomBytes(32));
@@ -67,14 +62,12 @@ async function offerer(operators: string[]): Promise<Offerer> {
   };
 }
 
-/** A quote route answering with `who`'s offer for the buyer in the body; it records each request it gets. */
 type Route = { url: string; port: number; seen: Array<{ method: string; headers: IncomingHttpHeaders; body: J }>; close(): Promise<void> };
 async function quoteRoute(who: Offerer, host = '127.0.0.1'): Promise<Route> {
   const seen: Route['seen'] = [];
   const server = createServer(async (req, res) => {
     const body = await bodyOf(req);
     seen.push({ method: req.method ?? '', headers: req.headers, body });
-    // A GET after a 301, 302 or 303 carries no buyer: the copier can only offer to a buyer it made up.
     const buyer = body?.buyer ? { address: body.buyer, encryptionPublicKey: body.buyerEncryptionPublicKey, ...(body.buyerPaymentAddress ? { paymentAddress: body.buyerPaymentAddress } : {}) } : { address: privateKeyToAccount(generatePrivateKey()).address.toLowerCase(), encryptionPublicKey: Buffer.from(nacl.box.keyPair().publicKey).toString('base64url') };
     try {
       const offer = await who.offerFor(buyer);
@@ -88,7 +81,6 @@ async function quoteRoute(who: Offerer, host = '127.0.0.1'): Promise<Route> {
   return { url: `http://${shownHost}:${port}/quote`, port, seen, close: () => closeAll(server) };
 }
 
-/** The real seller's origin, whose quote route answers `status` with Location `to` (an open redirect, or a moved route). */
 async function redirector(status: number, to: () => string): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer(async (req, res) => {
     await bodyOf(req);
@@ -105,7 +97,6 @@ beforeAll(async () => {
   real = await offerer(demo.urls);
   copier = await offerer(demo.urls);
   realRoute = await quoteRoute(real);
-  // The copier's own origin, off the buyer's list of allowed hosts: quote refuses this URL when given it directly.
   copierRoute = await quoteRoute(copier, '::');
 }, 60_000);
 afterEach(() => vi.restoreAllMocks());
@@ -123,12 +114,10 @@ describe('attack 1: a copy of a quoted offer, for the same buyer', () => {
     const signer = await keys();
     const quote = await signer.quote(realRoute.url, 'rows');
     const copy = await copier.offerFor({ address: signer.address, encryptionPublicKey: signer.encryptionPublicKey });
-    // Shown (readOffer refuses nothing without a named seller), then refused at checkOffer: the key did not quote it.
     expect((await signer.readOffer(copy.id)).seller).toBe(copier.address);
     expect((await refusal(signer.checkOffer(copy.id, signer.shownOffer!)))!.message).toMatch(/^refusing to sign: seller: this key did not ask for/);
     expect((await refusal(signer.agreeAndFund(copy.id)))!.message).toMatch(/checkOffer has not passed/);
     expect((await refusal(signer.fundingFiles(copy.id)))!.message).toMatch(/checkOffer has not passed/);
-    // The real offer, read again, still passes.
     const offer = await signer.readOffer(quote.commitmentId);
     await expect(signer.checkOffer(quote.commitmentId, offer)).resolves.toMatchObject({ seller: real.address });
     expect(await stateOf(copy.id)).not.toBe('Held');
@@ -152,15 +141,12 @@ describe('attack 1: a copy of a quoted offer, for the same buyer', () => {
     for (const approval of [shown, { ...shown, seller: copier.address }, { ...shown, seller: getAddress(copier.address) }]) {
       expect((await refusal(signer.checkOffer(copy.id, approval)))!.message).toMatch(/^refusing to sign: seller: this key did not ask for/);
     }
-    // Measured today: checkOffer binds the ID in memory before it refuses, and a second readOffer saves that binding to
-    // the key file, so loadKeys finds the key by the copy's ID. Whether or not it does, the copy stays refused.
     await signer.readOffer(copy.id);
     if (JSON.parse(readFileSync(join(dir, `${signer.address}.json`), 'utf8')).commitmentId === copy.id) {
       const again = await loadKeys(dir, copy.id, { operators: demo.urls, log: () => {} });
       expect((await refusal(again.checkOffer(copy.id, again.shownOffer!)))!.message).toMatch(/seller: this key did not ask for/);
     }
     expect(await openDeals(dir, { operators: demo.urls })).toEqual([]);
-    // The approve run of buy-with-signer.ts on that key store: refused, nothing funded.
     const r = await run(['examples/buy-with-signer.ts', 'approve', dir, copy.id, '100000000']);
     expect(r.code, r.err).not.toBe(0);
     expect(r.err).toMatch(/seller: this key did not ask for|no key in .* for/);
@@ -172,7 +158,7 @@ describe('attack 1: a copy of a quoted offer, for the same buyer', () => {
     const signer = await keys({}, dir);
     const quote = await signer.quote(realRoute.url, 'rows');
     const copy = await copier.offerFor({ address: signer.address, encryptionPublicKey: signer.encryptionPublicKey });
-    await signer.readOffer(copy.id); // the last stop showed the copy
+    await signer.readOffer(copy.id);
     const byCopy = await run(['examples/buy-with-signer.ts', 'approve', dir, copy.id, '100000000']);
     expect(byCopy.code).not.toBe(0);
     expect(byCopy.err).toMatch(/no key in .* for/);
@@ -184,9 +170,7 @@ describe('attack 1: a copy of a quoted offer, for the same buyer', () => {
 });
 
 describe('attack 3: quote hosts', () => {
-  // Refused before any request: each is plain http off this machine, or not http at all.
   const refused = ['http://127.0.0.1.evil.example/quote', 'http://localhost./quote', 'http://localhost@evil.example/quote', 'http://evil.example/quote', 'HTTP://EVIL.EXAMPLE/quote', 'http://[::ffff:127.0.0.1]:1/quote', 'http://127.0.0.2:1/quote', 'http://0.0.0.0:1/quote', 'ws://localhost:1/quote', 'file:///etc/hosts'];
-  // Taken: each names this machine once WHATWG URL parsing has normalised it, so fetch connects to 127.0.0.1 or ::1.
   const local = ['HTTP://LOCALHOST:1/quote', 'http://0x7f000001:1/quote', 'http://2130706433:1/quote', 'http://127.1:1/quote', 'http://[0:0::1]:1/quote', 'http://evil.example@127.0.0.1:1/quote'];
   it('attack.quote-host-forms: refuses every plain-http host off this machine, and takes only forms that normalise to this machine', async () => {
     for (const url of refused) {
@@ -201,10 +185,6 @@ describe('attack 3: quote hosts', () => {
 });
 
 describe('attack 4: a quote route that redirects to another origin', () => {
-  /**
-   * One buy through a quote URL whose route redirects to the copier's origin, with no seller named: "refused" when
-   * quote, readOffer or checkOffer refuses; otherwise it funds and says what the hold is bound to.
-   */
   const throughRedirect = async (status: number): Promise<string> => {
     const hop = await redirector(status, () => copierRoute.url);
     process.env['SCA_QUOTE_CREDENTIAL'] = 'credential-for-the-real-seller';
@@ -220,8 +200,6 @@ describe('attack 4: a quote route that redirects to another origin', () => {
         return 'refused';
       }
       const got = copierRoute.seen.slice(before);
-      // Measured with the fix absent: one POST with this buyer's address and encryption key reached the copier, and
-      // no Authorization header (the fetch standard drops it on a cross-origin redirect).
       expect(got.map((g) => [g.method, g.body?.buyer, g.headers.authorization])).toEqual([['POST', signer.address, undefined]]);
       await signer.testFunds(signer.shownOffer!.fees.total.amount);
       await signer.agreeAndFund(id);
@@ -238,8 +216,6 @@ describe('attack 4: a quote route that redirects to another origin', () => {
   });
 
   for (const status of [307, 308]) {
-    // Found by the PR 814 red team: before the fix, quote followed the redirect (fetch's default) and the copy was
-    // funded ("Held: seller the copier, payout the copier"). quote now follows no redirect.
     it(`attack.quote-redirect-${status}: a ${status} from the seller's origin to the copier's is refused before anything is signed`, async () => {
       expect(await throughRedirect(status)).toBe('refused');
     }, 90_000);
@@ -273,7 +249,6 @@ describe('attack 4: a quote route that redirects to another origin', () => {
     }
   }, 60_000);
 
-  /** Crow's buying agent (own-buyer.ts) against a stub signer that records each signing request and signs nothing. */
   const ownBuyer = async (seller: string | undefined): Promise<{ error: string; asked: J[] }> => {
     const asked: J[] = [];
     const float = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
@@ -300,8 +275,6 @@ describe('attack 4: a quote route that redirects to another origin', () => {
     expect(r.asked).toEqual([]);
   }, 90_000);
 
-  // Same root as attack.quote-redirect-307: before the fix, own-buyer.ts's own checks passed the copy and sent the
-  // signer a payment request whose terms.seller was the copier.
   it('attack.own-buyer-redirect: own-buyer.ts with no seller named refuses the redirected copy before the signer is asked', async () => {
     const r = await ownBuyer(undefined);
     expect(r.asked.map((a) => a?.terms?.seller === copier.address ? 'copy' : 'other')).toEqual([]);
@@ -311,7 +284,6 @@ describe('attack 4: a quote route that redirects to another origin', () => {
 describe('attack 5: the seller named in another case or format', () => {
   const a = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
   const checksummed = getAddress(a);
-  // Flip the case of one letter in the checksummed form: a mixed-case address whose checksum fails.
   const i = [...checksummed].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch));
   const badSum = checksummed.slice(0, i) + (checksummed[i] === checksummed[i]!.toUpperCase() ? checksummed[i]!.toLowerCase() : checksummed[i]!.toUpperCase()) + checksummed.slice(i + 1);
   const forms = { upper0X: `0X${a.slice(2)}`, spaced: ` ${a}`, trailing: `${a}\n`, ens: 'seller.eth', short: `0x${a.slice(3)}`, badSum };
@@ -326,9 +298,7 @@ describe('attack 5: the seller named in another case or format', () => {
       expect(() => sellerOf(bad, undefined), name).toThrow(/CROW_SELLER is not an address/);
       expect(() => sellerOf(undefined, bad), name).toThrow(/the terms file's seller is not an address/);
     }
-    // A seller named in case only differs from the terms file's: one seller, taken.
     expect(sellerOf(checksummed, a)).toBe(a);
-    // An empty CROW_SELLER is no seller: the commands pass `|| undefined`.
     const empty: string = String(process.env['SCA_UNSET_SELLER'] ?? '');
     expect(sellerOf(empty || undefined, undefined)).toBeUndefined();
   });
@@ -345,7 +315,6 @@ describe('attack 5: the seller named in another case or format', () => {
 });
 
 describe('attack 2: a copied standing offer (take.ts show)', () => {
-  // The offline world of take.test.ts: a pin for a local chain, and the spec example's terms as a template.
   const A = (n: string) => `0x${n.repeat(40)}` as Address;
   const RULES = A('7'), TOKEN = A('a'), ZERO: Hex32 = `0x${'00'.repeat(32)}`;
   const pin: Pin = pinOf({ chainId: 31337, fromBlock: 0, token: { address: TOKEN, name: 'Test USDC', version: '2', symbol: 'tUSDC', decimals: 6 }, escrow: A('8'), erc3009Collector: A('9'), multicall: A('c'), rules: RULES, beacon: A('d'), expiryMarginSec: 86_400 } as J);
@@ -359,7 +328,6 @@ describe('attack 2: a copied standing offer (take.ts show)', () => {
     return { chainId: 31337, seller, key: k.address.toLowerCase() as Address, salt: ZERO, template: structuredClone(template), signature: await k.sign({ hash: templateDigest(template, seller, 31337) }) };
   };
   const cardOf = (e: StandingEntry, seller: string = e.seller) => ({ type: 'crow-agent', name: 'A seller', seller, offers: [{ id: 'csv-1', description: 'One CSV file.', standing: e }] });
-  /** Serves `card` on this machine and runs take.ts show on it with CROW_SELLER; operators that do not answer. */
   const show = async (card: J, crowSeller: string | undefined) => {
     const server = createServer((_q, res) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(card)));
     const port = await listen(server);
@@ -379,7 +347,6 @@ describe('attack 2: a copied standing offer (take.ts show)', () => {
       await closeAll(server);
     }
   };
-  /** Past the CROW_SELLER check: the next step asks the operators, which do not answer here. */
   const passed = /Stopped: (fetch failed|.*127\.0\.0\.1:1)/;
 
   it('attack.standing-copy-wholesale: the real entry copied onto another card still binds the take to the real seller contract', async () => {
@@ -394,13 +361,11 @@ describe('attack 2: a copied standing offer (take.ts show)', () => {
 
   it('attack.standing-copy-resigned: the copier\'s re-signed template passes the offline checks; CROW_SELLER refuses it, naming seller; without CROW_SELLER the card\'s origin decides', async () => {
     const realEntry = await entryBy(realKey), copy = await entryBy(copierKey);
-    await checkEntry(copy, pin); // a valid standing offer at the copier's own seller contract
+    await checkEntry(copy, pin);
     const refused = await show(cardOf(copy), realEntry.seller);
     expect(refused.code).toBe(1);
     expect(refused.err).toContain(`seller is ${copy.seller}, not the expected "${realEntry.seller}" (CROW_SELLER)`);
-    // The copier's card claiming the real seller over its own entry: refused by the card's own seller check.
     expect((await show(cardOf(copy, realEntry.seller), undefined)).err).toMatch(/the card's seller is .* and its standing entry names/);
-    // Unnamed: past the seller check, as designed (the card's origin stands for the seller).
     expect((await show(cardOf(copy), undefined)).err).toMatch(passed);
   }, 60_000);
 
@@ -410,13 +375,11 @@ describe('attack 2: a copied standing offer (take.ts show)', () => {
     const k = [...cs].findIndex((ch, n) => n > 1 && /[a-f]/i.test(ch));
     const badSum = cs.slice(0, k) + (cs[k] === cs[k]!.toUpperCase() ? cs[k]!.toLowerCase() : cs[k]!.toUpperCase()) + cs.slice(k + 1);
     for (const ok of [e.seller, cs]) expect((await show(cardOf(e), ok)).err, ok).toMatch(passed);
-    // take.ts checks CROW_SELLER as sellerOf does (PR 814 red team): an uppercase 0X and a failed checksum are refused too.
     for (const odd of [`0X${e.seller.slice(2)}`, badSum]) expect((await show(cardOf(e), odd)).err, odd).toMatch(/CROW_SELLER is not an address/);
     for (const bad of [` ${e.seller}`, 'seller.eth', `0x${e.seller.slice(3)}`]) expect((await show(cardOf(e), bad)).err, bad).toMatch(/CROW_SELLER is not an address/);
   }, 60_000);
 });
 
-/** A command from the repository root against this world's operators, as a buyer runs it. */
 function run(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, args, { cwd: root, env: { ...process.env, HOLDBACK_OPERATORS: demo.urls.join(','), ...env } });

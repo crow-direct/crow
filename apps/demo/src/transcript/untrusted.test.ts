@@ -1,5 +1,3 @@
-// Deliverables are untrusted, output surfaces (docs/team.md, Rules and checks): text that can come from a
-// deliverable or a party must not reach the terminal, Markdown or HTML as escapes, markup, links or invisible text.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,7 +30,6 @@ const HOSTILE = [
 const BAD_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]|[\u{e0000}-\u{e007f}]/u;
 
 async function hostileTranscript(): Promise<BeatTranscript> {
-  // Beat 7's own judge prompt is left out: the hostile one below is the only judge prompt in this transcript.
   const m = await measured(7);
   const t = { ...m, events: m.events.filter((e) => e.kind !== 'judge-prompt') };
   const extra: DemoEvent[] = [
@@ -40,8 +37,6 @@ async function hostileTranscript(): Promise<BeatTranscript> {
     { kind: 'screen', atMs: 2, actor: 'benchA', flagged: true, signals: ['encoded_run'], consequence: HOSTILE },
     { kind: 'panel', atMs: 3, actor: 'benchA', seed: '0xabc', seedSource: 'commit-reveal', rule: HOSTILE, judges: [{ seat: 1, model: 'placeholder-claude-a-20260601', family: 'claude', verdict: 'pass', score: 400 }], outcome: 'accept' },
     { kind: 'signed', atMs: 4, actor: 'seller', messageType: 'Offer', signer: '0x5969b88346862fcd013a8f1eee8a33e50335a684', body: { description: HOSTILE }, signature: '0xab' },
-    // The judge prompt quotes the terms and the deliverable, and the verdict is model output over them (T-019).
-    // The verdict is left raw here, so the renderers are shown safe without the source's ingestion pass.
     {
       kind: 'judge-prompt',
       atMs: 5,
@@ -55,11 +50,9 @@ async function hostileTranscript(): Promise<BeatTranscript> {
       verdict: { overall: 'pass', criteria: [{ id: HOSTILE, score: 4, evidence: HOSTILE }], injectionSuspected: true, injectionEvidence: HOSTILE, rationale: HOSTILE },
     },
   ];
-  // A registration name is party text too (x-holdback-untrusted): it reaches the proposal line and the profile (T-017).
   return withAdjudicators({ ...t, events: [...t.events.slice(0, 1), ...extra, ...t.events.slice(1)] }, HOSTILE);
 }
 
-/** CommonMark fences: a block opens on a line of 3+ backticks and closes only on a line of at least as many. */
 function splitFences(md: string): { outside: string; blocks: { fence: string; lang: string; lines: string[] }[]; open: boolean } {
   const outside: string[] = [];
   const blocks: { fence: string; lang: string; lines: string[] }[] = [];
@@ -118,31 +111,23 @@ describe('hostile deliverable-derived text on every output surface', () => {
   it('Markdown: no image, link, inline HTML, heading, table row or fence break', async () => {
     const md = renderMarkdown(await hostileTranscript());
     expect(md).not.toMatch(BAD_CHARS);
-    // Outside the signed-message fence (where the payload is inert code text), nothing forms an image or link.
     const prose = md.slice(0, md.indexOf('## Signed message'));
     expect(prose).not.toMatch(/(^|[^\\])!\[/m);
     expect(prose).not.toMatch(/(^|[^\\])\]\(/m);
-    // Outside the fenced signed message, '<' only ever appears backslash-escaped.
     expect(md.slice(0, md.indexOf('## Signed message'))).not.toMatch(/(^|[^\\])<img/m);
-    // The judge prompt keeps the payload's own line breaks, but only inside fences (T-019): outside them no line
-    // is a heading or table row from the payload, and every fence closes where the renderer closed it.
     const { outside, blocks, open: unclosed } = splitFences(md);
     expect(unclosed).toBe(false);
     expect(outside).not.toMatch(/^# pwned/m);
     expect(outside).not.toMatch(/^\| injected/m);
-    // One signed message, then the judge's system message, the head and tail of its user message, and its verdict.
     expect(blocks.map((b) => b.lang)).toEqual(['json', 'text', 'text', 'text', 'json']);
     for (const b of blocks) expect(b.fence.length).toBeGreaterThan(3);
     const judge = md.slice(md.indexOf('## Judge prompt and verdict'));
     expect(judge.split('\n').filter((l) => l.includes('HOSTILE') && !blocks.some((b) => b.lines.includes(l)))).toEqual([]);
-    // Every line that mentions the payload outside the signed-message fence has it escaped.
     const fenceAt = md.indexOf('## Signed message');
     for (const line of md.slice(0, fenceAt).split('\n').filter((l) => l.includes('HOSTILE'))) {
       expect(line).not.toContain('https://');
-      // The renderer's own code spans hold identifiers only; any other backtick or '<' must be escaped.
       expect(line.replace(/`[0-9A-Za-z._:-]+`/g, '')).not.toMatch(/(^|[^\\])[`<]/);
     }
-    // The signed body sits in a fence its own backticks cannot close.
     const signed = md.slice(fenceAt);
     const open = /^(`{3,})json$/m.exec(signed);
     expect(open?.[1]?.length).toBeGreaterThan(3);

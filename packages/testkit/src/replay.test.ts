@@ -1,6 +1,3 @@
-// ADR-0036 section 6: the record replay, and attack.kept-version-drift. Each kept policy, on each read path, rebuilds
-// the record recorded when the version was new (fixtures/replay/kept-policies.json). A changed filter, sampler or
-// screen under an unchanged label fails it.
 import { readFileSync } from 'node:fs';
 import { aggregate, KEPT, parseVerdict, type KeptTable, type ProseAggregation } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +11,6 @@ describe('the record replay: a kept version never changes under its label', () =
       it(`${label} on the ${path} read path rebuilds its recorded record`, async () => {
         const { hash } = await replay(versions, path);
         const key = `${label}/${path}`;
-        // A new version records its hash here once, in the change that adds it; a kept one never changes it.
         expect(RECORDED.records[key], `no recorded record for ${key}; a new version adds "${key}": "${hash}"`).toBeDefined();
         expect(hash, `${key} drifted under its label: make the change a new version`).toBe(RECORDED.records[key]);
       });

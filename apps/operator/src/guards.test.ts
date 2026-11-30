@@ -1,5 +1,3 @@
-// Hard rule "no real money": the operator refuses to start with a live Stripe key or off a test chain.
-// Chain IDs are an allowlist (local chains and named testnets), so an unknown mainnet fails closed.
 import { MAINNET_CHAIN_IDS as CORE_MAINNET_CHAIN_IDS } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { MAINNET_CHAIN_IDS, startupGuards, TEST_CHAIN_IDS } from './guards.js';
@@ -33,7 +31,6 @@ describe('startup guards: Stripe keys', () => {
 });
 
 describe('startup guards: chain IDs', () => {
-  // Anvil/Hardhat/SimChain, Ganache, Sepolia, Holesky, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Polygon Amoy.
   const TESTNETS = [31337, 1337, 11155111, 17000, 84532, 421614, 11155420, 80002];
 
   it.each(TESTNETS)('starts on local or named testnet chain %i', (chainId) => {
@@ -48,8 +45,6 @@ describe('startup guards: chain IDs', () => {
     expect(() => startupGuards({ env: {}, chainId })).toThrow(/mainnet/);
   });
 
-  // T-313: the backstop reads the 21 IDs in @holdback/core; its own list had 10. Gnosis, Fantom, Mantle, Celo, Blast
-  // and Polygon zkEVM answered "allowlist" before and answer "mainnet" now; either way the operator does not start.
   it.each([100, 250, 5000, 42220, 81457, 1101])('refuses mainnet chain ID %i, which only the longer list names', (chainId) => {
     expect(() => startupGuards({ env: {}, chainId })).toThrow(new RegExp(`refusing to start on mainnet chain ID ${chainId}; hard rule: no real money`));
   });
@@ -60,7 +55,6 @@ describe('startup guards: chain IDs', () => {
     for (const chainId of CORE_MAINNET_CHAIN_IDS) expect(() => startupGuards({ env: {}, chainId })).toThrow(/mainnet/);
   });
 
-  // Mainnets on no list (Sonic, World Chain, Metis, Sei, Kava, Berachain) and an unknown ID: the allowlist refuses them.
   it.each([146, 480, 1088, 1329, 2222, 80094, 999_999])('fails closed on chain ID %i, which is not an allowlisted test chain', (chainId) => {
     expect(() => startupGuards({ env: {}, chainId })).toThrow(/allowlist/);
   });

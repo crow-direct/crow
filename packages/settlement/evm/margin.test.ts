@@ -1,7 +1,3 @@
-// ADR-0032 (T-380, R8 fix 2) on anvil: the rules contract deployed with a beacon margin of 7 s, the EVM adapter and
-// core's mirror counting the same margin. A fallback decision and an escalation's decision settle for the margin
-// rounds (judgeBy + 7 and t1 + 8 on the sim beacon, whose round(t) = t), and the rounds of the rule before ADR-0032
-// (judgeBy and t1 + 1) are refused. With a margin of 0, as every other anvil suite runs, the rounds do not move.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { beaconRoundFor } from '@holdback/core';

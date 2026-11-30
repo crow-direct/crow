@@ -1,4 +1,3 @@
-// T-216: the round's keys. No network; the command runs as its own Node process on a temporary file, never on .env.
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -13,11 +12,9 @@ const cli = fileURLToPath(new URL('./e2e-keys.ts', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'e2e-keys-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-/** `node examples/e2e-keys.ts <args>` with only PATH and `env` in its environment. */
 const run = (args: string[], env: Record<string, string> = {}) =>
   spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', ...env } });
 const seedLines = (file: string) => readFileSync(file, 'utf8').split('\n').filter((l) => l.startsWith(`${SEED_VAR}=`));
-/** Neither the secret nor any key derived from it appears in what a command printed. */
 const expectNoSecret = (out: { stdout: string; stderr: string }, seed: string) => {
   const printed = out.stdout + out.stderr;
   expect(printed).not.toContain(seed.slice(2));
@@ -134,7 +131,6 @@ describe('the top-up from the master', () => {
   });
 });
 
-/** A local JSON-RPC stand-in on 127.0.0.1: `answer` gives a method's result, or an HTTP status to fail with. */
 async function rpc(answer: (method: string, params: unknown[]) => { result: unknown } | { status: number }) {
   const methods: string[] = [];
   const server = createServer((req, res) => {
@@ -150,11 +146,9 @@ async function rpc(answer: (method: string, params: unknown[]) => { result: unkn
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const close = () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); });
-  // The path stands in for a provider key, which must never be printed.
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v2/PLANTED`, methods, close };
 }
 
-/** `node examples/e2e-keys.ts topup --dry-run` against `url`, without blocking the stand-in's event loop. */
 const dryRun = (url: string) =>
   new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
     const child = spawn(process.execPath, [cli, 'topup', '--dry-run'], { env: { PATH: process.env['PATH'] ?? '', [SEED_VAR]: `0x${'11'.repeat(32)}`, SEPOLIA_RPC_URL: url } });

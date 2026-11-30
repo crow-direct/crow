@@ -1,5 +1,3 @@
-// T-614 (D103): the pattern engine reads at most MAX_SUBJECT_CHARS code points of a string. A longer string has no
-// answer, so no check may pass because of it. Before, it counted as "no match", which `not` turned into a pass.
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { UntrustedData } from '../untrusted.js';
@@ -11,7 +9,6 @@ const judge = (schema: unknown, value: unknown, required = true) =>
   runChecks([schemaCheck(schema, required)], { data: UntrustedData.wrap(JSON.stringify(value)), mime: 'application/json' });
 const passes = (schema: unknown, value: unknown) => judge(schema, value).outcomes[0]!.passed;
 
-/** `text` padded with "a" to `length` code points. */
 const padded = (text: string, length = MAX_SUBJECT_CHARS + 1) => text + 'a'.repeat(length - [...text].length);
 const NO_WORD = { not: { pattern: 'secret' } };
 const UNREAD = `a pattern met a string over ${MAX_SUBJECT_CHARS} code points`;
@@ -64,7 +61,6 @@ describe('json_schema: a string too long to match cannot pass a check', () => {
 
   it('still holds the maxLength guard: a definite failure read first needs no pattern', () => {
     expect(passes({ properties: { s: { maxLength: MAX_SUBJECT_CHARS, ...NO_WORD } } }, { s: padded('secret') })).toBe(false);
-    // Under anyOf, a branch that fails on its length before its pattern is read is truly false, so the other decides.
     const guarded = { anyOf: [{ maxLength: MAX_SUBJECT_CHARS, pattern: '^a*$' }, { minLength: MAX_SUBJECT_CHARS + 1 }] };
     expect(passes(guarded, padded(''))).toBe(true);
   });
@@ -80,8 +76,6 @@ describe('json_schema: a string too long to match cannot pass a check', () => {
 });
 
 describe('json_schema: the order of keys in the terms', () => {
-  // The commitment ID hashes the terms with sorted keys, so two nodes may hold one deal's schema in two key orders.
-  // Order can decide pass or fail only inside `not`, `anyOf` and `oneOf`, so the order is fixed there.
   const reversed = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(reversed);
     if (typeof v !== 'object' || v === null) return v;
@@ -103,8 +97,6 @@ describe('json_schema: the order of keys in the terms', () => {
     }
   });
 
-  // Elsewhere any failure fails the check, and keywords are read as written: a cheap failure the author put first still
-  // rejects, where reading later work first would run out of budget and escalate the deal.
   const costly = { items: { pattern: '((a|b)(a|b)(a|b)(a|b))*c' } };
   const work = { a: Array.from({ length: 20 }, () => `${'ab'.repeat(500)}c`) };
   const onBudget = (schema: unknown) =>
@@ -138,7 +130,6 @@ describe('regex_match_rate_min: a cell too long to match is not counted as a mat
   });
 
   it('never passes where the same rows with that cell read as a match would fail (property)', () => {
-    // A pass needs at least minBps proven matches. Reading the long cell could only add a match.
     fc.assert(
       fc.property(fc.array(fc.constantFrom('a', 'b'), { maxLength: 6 }), fc.integer({ min: 0, max: 10_000 }), (cells, minBps) => {
         if (!rate([...cells, padded('')], minBps).passed) return;
@@ -165,11 +156,9 @@ describe('the pattern engine gives no answer for a subject over the cap', () => 
   });
 
   it('charges what it charged before', () => {
-    // Between one and two caps in UTF-16 units the engine counts code points, charged at 16 characters a unit.
     const budget = new StepBudget(1_000_000);
     expect(() => engine('a').search(padded('', 16_000), budget)).toThrow(SubjectTooLong);
     expect(1_000_000 - budget.remaining).toBe(1_000);
-    // Past two caps the length alone decides, and nothing is charged.
     expect(() => engine('a').search(padded('', 2 * MAX_SUBJECT_CHARS + 1), budget)).toThrow(SubjectTooLong);
     expect(1_000_000 - budget.remaining).toBe(1_000);
   });

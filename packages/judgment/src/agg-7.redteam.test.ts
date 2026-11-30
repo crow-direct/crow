@@ -1,6 +1,3 @@
-// T-634 red team of agg-7 (ADR-0052): each valid seat votes from its own weighted score. Each block names the attack
-// and compares agg-7 with agg-6 on the same inputs. Behaviour the ADR accepts by design is pinned with plain tests;
-// gaps left open are `it.fails` with the reason.
 import type { DeterministicCheck, JudgeVerdict, MimeType } from '@holdback/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';

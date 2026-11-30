@@ -1,11 +1,3 @@
-// Writes standing-seller-code.ts from `forge build` output: the seller contract's creation code, which the node pins so
-// a live chain needs no contracts/out (ADR-0040 §4). A new pin moves every seller contract's address.
-//
-// Pin from a clean checkout with CI's submodules only (the anvil job in .github/workflows/ci.yml): forge adds a
-// remapping for every library it finds under contracts/lib, the remappings go into the metadata hash at the end of
-// the code, and a checkout with more submodules builds the same code with another hash (measured on 2026-11-25:
-// 21 remappings on a working Mac, 20 in CI). `standing-seller.test.ts` compares the code without that hash.
-//   node packages/settlement/evm/pin-standing-seller.mjs [<contracts/out of the clean checkout>]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

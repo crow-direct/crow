@@ -1,20 +1,10 @@
-// Generates validators.generated.ts: Ajv's standalone code for every schema in spec/schemas, compiled ahead of time
-// so that importing core generates no code (T-233). A Cloudflare Worker counts its start-up against a CPU limit of
-// 1 s, and compiling these schemas at import took most of it (measured, T-233); a Worker may never generate code
-// inside a request either (T-029). Run `node packages/core/scripts/validators.ts` after a schema change;
-// validators.test.ts fails while the checked-in file is stale.
-//
-// Build time only: this module compiles code, so nothing a Worker imports may import it. It imports packages only, no
-// sibling module, so Node runs it straight from the TypeScript source.
 import { readdirSync, readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import standalone from 'ajv/dist/standalone/index.js';
 import addFormats from 'ajv-formats';
 
-/** The schema annotation on party-authored strings (ADR-0017 §9); parse.ts exports it as UNTRUSTED. */
 export const UNTRUSTED_KEYWORD = 'x-holdback-untrusted';
 
-/** Every schema file, sorted by name: `common` and the 17 the parsers use. Resolves from both src/ and dist/. */
 export function schemaFiles(): { name: string; schema: { $id: string } }[] {
   const dir = new URL('../../../spec/schemas/', import.meta.url);
   return readdirSync(dir)
@@ -23,36 +13,17 @@ export function schemaFiles(): { name: string; schema: { $id: string } }[] {
     .map((file) => ({ name: file.replace('.schema.json', ''), schema: JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as { $id: string } }));
 }
 
-/** The source of validators.generated.ts. */
 export function validatorsSource(): string {
   const schemas = schemaFiles();
-  // The options parse.ts compiled with before T-233, plus what standalone code needs. allErrors stays off: input is
-  // untrusted, and the first error is enough to refuse it. The schemas are not checked against the 2020-12
-  // meta-schema here; `pnpm validate:spec` does that, in strict mode, in CI. `lines` only puts each statement on its
-  // own line, so a schema change shows as a readable diff. The generated code reads its formats from the name
-  // `formats`, the parameter of the function it is wrapped in, so one copy of the code serves both sets.
-  // ajv and ajv-formats are CommonJS; under NodeNext their default export arrives as `.default`.
   const ajv = new Ajv2020.default({ strict: true, allErrors: false, validateSchema: false, inlineRefs: false, code: { optimize: false, source: true, lines: true, formats: Ajv2020._`formats` } });
   ajv.addKeyword({ keyword: UNTRUSTED_KEYWORD, schemaType: 'boolean' });
-  // The only formats the schemas use (strict mode refuses any other). ajv-formats' definitions fix the shape the
-  // code calls: `uri` a function, `date-time` an object with `validate`. validators.ts passes the same shapes.
   addFormats.default(ajv, ['uri', 'date-time']);
   for (const { schema } of schemas) ajv.addSchema(schema);
-  // T-574: one validator per message type as well, keyed by the type it names (`messages#Decision`), so a refused message
-  // is explained by its own type: the oneOf's first error comes from whichever branch failed first. Each is a second
-  // copy of the oneOf's function for that type, about 120 KB in all; compiling refs as functions (`inlineRefs: false`)
-  // saves about 99 KB, so the file grows about 21 KB, against about 170 KB with refs inlined (measured).
   const types = messageTypes(schemas).map(({ type, def }) => [`messages#${type}`, `${def}`]);
-  // ADR-0050: one validator per verdict format as well, so a filter reads only the format its bound policy names. The
-  // prose filters of agg-3 to agg-5 check `judge-verdict#prose`, exactly the v0.14 verdict, and never accept a coded one.
   const verdict = schemas.find((x) => x.name === 'judge-verdict')!.schema.$id;
   const formats = [['judge-verdict#prose', `${verdict}#/$defs/ProseVerdict`], ['judge-verdict#coded', `${verdict}#/$defs/CodedVerdict`]];
   const code = standalone.default(ajv, Object.fromEntries([...schemas.map(({ name, schema }) => [name, schema.$id]), ...types, ...formats]));
 
-  // Standalone code is CommonJS: `exports.<name> = validateN;`, and `require("…").default` for Ajv's runtime
-  // helpers. The exports become the wrapper's return value, and each helper an import. The helpers are CommonJS
-  // modules whose function is `exports.default`: Node and wrangler's bundler hand an import the whole module, and
-  // Vitest hands it the function, so the import is read either way.
   const imports = new Map<string, string>();
   const body = code
     .replace(/^"use strict";\n?/, '')
@@ -85,7 +56,6 @@ export function validatorsSource(): string {
   ].join('\n');
 }
 
-/** Each branch of messages.schema.json's oneOf: the `type` constant it names and its `$defs` ref. Throws on a branch with none. */
 export function messageTypes(schemas: { name: string; schema: { $id: string } }[]): { type: string; def: string }[] {
   type Messages = { $id: string; oneOf: { $ref: string }[]; $defs: Record<string, { properties?: { type?: { const?: unknown } } }> };
   const messages = schemas.find((x) => x.name === 'messages')!.schema as unknown as Messages;

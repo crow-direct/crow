@@ -1,17 +1,3 @@
-// A stub of a seller's own HTTP API, for the seller adapter's tests (T-318). It stands for a service that
-// prices by quote: it quotes a job from a size number, starts the job, and returns the result when the
-// job is complete. The result is a JSON findings report in the shape of fixtures/terms/audit-report.yaml,
-// built from the sample report in fixtures/data/audit-report/report.json.
-//
-// The three calls, as seller-adapter.ts expects them:
-//   POST /quote              {scope}                         -> {quoteId, price: {token, amount}, deliverWithinSec}
-//   POST /jobs               {commitmentId, quoteId, scope}  -> {jobId}; the same Idempotency-Key gives the same job
-//   GET  /jobs/<id>/result                                   -> 202 while the job runs; 200 with the result's bytes
-//
-// The price is made up for the tests: 500.00 tUSD plus 0.50 tUSD a line, and one day plus one day for each
-// 1,000 lines started. 3,000 lines cost 2,000.00 tUSD and take 4 days. Amounts are base units (6 decimals).
-//
-//   node examples/seller-adapter-stub.ts        (listens on http://127.0.0.1:8790)
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,45 +7,29 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface StubOptions {
   port?: number;
-  /**
-   * `ok`: a report the sample deal's checks accept. `missing-file`: it leaves out the last file in scope.
-   * `own-shape`: the `ok` report in a seller's own shape (fixtures/data/audit-report/seller-shape-a.report.json),
-   * which the adapter delivers only after a mapping converts it (T-323). `fail-me`: the `ok` report with FAIL-ME in its
-   * summary, which the sim world's judges fail (T-625: a panel's reject on a deal the checks pass).
-   */
   report?: 'ok' | 'missing-file' | 'own-shape' | 'fail-me';
-  /** How many times the result answers 202 before the job is complete. Default 1. */
   pollsUntilComplete?: number;
-  /** The token the stub prices in: the settlement layer's token ID. Default `tUSD`, SimChain's; on a chain, the token's address. */
   token?: string;
-  /** Fields that replace the quote's own, to test a seller API that answers badly. */
   quoteOverride?: J;
 }
 
 export interface StubSellerApi {
   url: string;
-  /** The three addresses, as the adapter's `sellerApi` setting takes them. */
   api: { quote: string; start: string; result: string };
-  /** Requests received, repeats included. */
   calls: { quote: number; start: number; result: number };
-  /** The bodies of the quote and start calls, in order: what the adapter told the seller's API. */
   quotes: J[];
   starts: J[];
-  /** The jobs started: one for each distinct Idempotency-Key. */
   jobs(): Array<{ jobId: string; commitmentId: string }>;
-  /** Completes every job now, whatever `pollsUntilComplete` says. */
   completeAll(): void;
-  /** Answers every result from now on with this report: the seller fixed its report (T-329). */
   setReport(kind: NonNullable<StubOptions['report']>): void;
   close(): Promise<void>;
 }
 
-const BASE = 500_000_000n; // 500.00 tUSD
-const PER_LINE = 500_000n; // 0.50 tUSD
+const BASE = 500_000_000n;
+const PER_LINE = 500_000n;
 const SAMPLE = new URL('../fixtures/data/audit-report/report.json', import.meta.url);
 const OWN_SHAPE = new URL('../fixtures/data/audit-report/seller-shape-a.report.json', import.meta.url);
 
-/** The seller's own shape of the same report, rewritten for a job's scope in the same way. */
 function ownShapeFor(scope: { commit: string; files: string[] }): Uint8Array {
   const own = JSON.parse(readFileSync(OWN_SHAPE, 'utf8'));
   const from: string[] = own.audit.inScope.map((f: J) => f.path);
@@ -71,7 +41,6 @@ function ownShapeFor(scope: { commit: string; files: string[] }): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(own, null, 2)}\n`);
 }
 
-/** The sample report rewritten for a job's scope: its commit, its files, and each finding's locations moved to files in scope. */
 function reportFor(scope: { commit: string; files: string[] }, kind: 'ok' | 'missing-file' | 'own-shape' | 'fail-me'): Uint8Array {
   if (kind === 'own-shape') return ownShapeFor(scope);
   const sample = JSON.parse(readFileSync(SAMPLE, 'utf8'));
@@ -97,7 +66,7 @@ export async function startStubSellerApi(o: StubOptions = {}): Promise<StubSelle
   const calls = { quote: 0, start: 0, result: 0 };
   const quotes: J[] = [];
   const starts: J[] = [];
-  const jobs = new Map<string, { jobId: string; commitmentId: string; scope: J; polls: number }>(); // by Idempotency-Key
+  const jobs = new Map<string, { jobId: string; commitmentId: string; scope: J; polls: number }>();
   let completeAll = false;
   let report = o.report ?? 'ok';
 

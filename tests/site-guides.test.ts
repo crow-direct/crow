@@ -1,5 +1,3 @@
-// The agent guides' helpers (T-393, site/guides.mjs): the budget's count, with and without a provider key, and the
-// checks site/check.mjs runs on the guides. No network: the provider is a fake fetch.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error plain JavaScript module with no declarations
@@ -122,7 +120,6 @@ describe('the checks on the guides', () => {
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { spawnSync } = await import('node:child_process');
-    // buy.mjs imports viem and tweetnacl as packages: run it from a folder that has them, as crow-buy does.
     const dir = mkdtempSync(join(tmpdir(), 'crow-buy-'));
     mkdirSync(join(dir, 'node_modules'));
     for (const p of ['viem', 'tweetnacl']) symlinkSync(realpathSync(new URL(`../examples/node_modules/${p}`, import.meta.url)), join(dir, 'node_modules', p));
@@ -138,14 +135,12 @@ describe('the checks on the guides', () => {
     expect(approve.stderr).toMatch(/usage: node buy\.mjs <quote URL> <key store directory> '<scope as JSON>' <the most you pay, base units>/);
     expect(approve.stderr).toMatch(/node buy\.mjs approve <key store directory> <commitment ID>/);
     expect(approve.stderr).not.toMatch(/--as buyer\|seller|files <key store/);
-    // T-397: --help and -h answer with exit 0, and the buyer's example is the call buy.txt gives.
     for (const [args, name] of [[['--help'], 'buy-with-signer'], [['-h'], 'buy-with-signer'], [['pay', '--help'], 'pay-from-wallet'], [['record', '-h'], 'deal-record']] as const) {
       const r = run(...args);
       expect(r.status, `${args.join(' ')}: ${r.stderr}`).toBe(0);
       expect(r.stdout).toMatch(new RegExp(`^${name}: [^\\n]+\\nusage: node buy\\.mjs`));
       expect(r.stdout).toMatch(/\nexample: \S/);
     }
-    // Help anywhere but first is a wrong call: it prints the help, runs nothing and exits 2, never 0 ("passed").
     const late = run('record', '0x5744dce2d35d087b9bf35bd4443a99807baa5bb2b94185c0b21505e0167309f7', '--as', 'buyer', '--out', '-h');
     expect(late.status).toBe(2);
     expect(late.stderr).toMatch(/^deal-record: /);

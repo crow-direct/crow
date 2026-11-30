@@ -1,11 +1,3 @@
-// Red team, T-217 (PR 186): the service's local BLS check (quicknetValue) against DrandQuicknetBeacon itself.
-//
-// A proof the local check accepts and the contract refuses would burn the relayer's gas (up to 250,000 in the pairing);
-// a proof the contract accepts and the local check refuses would stop a valid fallback or appeal decision (liveness, and
-// neutrality: the service would sign nothing while the chain would settle). This runs one corpus through both: the
-// contract's own bytecode (contracts/out, `forge build`) on a local anvil (Prague, EIP-2537; 127.0.0.1, no network).
-//
-// Expected: the two agree on every input. Skipped when anvil or the artifact is missing.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -55,7 +47,6 @@ const relays = JSON.parse(readFileSync(new URL('../../../fixtures/beacon/drand-r
 const real: Round[] = [...vectors, ...relays.serviceRounds.rounds];
 const P = bls12_381.fields.Fp.ORDER;
 
-/** A deterministic PRNG (mulberry32), so a failure names a reproducible input. */
 function prng(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -73,7 +64,6 @@ const flipBit = (sig: string, bit: number): string => {
   bytes[bit >> 3]! ^= 1 << (7 - (bit & 7));
   return hexOf(bytes);
 };
-/** ZCash-compressed encoding of an affine point with x, y < p (compressed flag, sort flag from y). */
 const compress = (x: bigint, y: bigint): string => {
   const b = numberToBytes(x, { size: 48 });
   b[0]! |= 0x80 | (y * 2n >= P ? 0x20 : 0);
@@ -95,7 +85,6 @@ function corpus(): Array<{ name: string; round: bigint; sig: string }> {
     out.push({ name: `round ${r.round} at 2^64 - 1`, round: 2n ** 64n - 1n, sig: r.signature });
   }
   for (const r of real) {
-    // x + p, when it still fits in 381 bits (noble reduces it; the contract refuses x >= p).
     const top = parseInt(r.signature.slice(0, 2), 16);
     const x = BigInt(`0x${(top & 0x1f).toString(16).padStart(2, '0')}${r.signature.slice(2)}`) + P;
     if (x < 2n ** 381n) {
@@ -106,7 +95,6 @@ function corpus(): Array<{ name: string; round: bigint; sig: string }> {
   }
   const g = bls12_381.G1.ProjectivePoint.BASE.toAffine();
   out.push({ name: 'the G1 generator (in G1, not a signature)', round: BigInt(real[0]!.round), sig: compress(g.x, g.y) });
-  // Curve points outside G1: x^3 + 4 a square, cofactor not cleared.
   const Fp = bls12_381.fields.Fp;
   let found = 0;
   for (let x = 1n; found < 4 && x < 200n; x++) {
@@ -162,7 +150,6 @@ describe.runIf(ready)('the local check against DrandQuicknetBeacon on anvil (red
     }
     const art = JSON.parse(readFileSync(ARTIFACT, 'utf8')) as { abi: Abi; bytecode: { object: Hex } };
     const wallet = createWalletClient({ chain: foundry, transport, account: privateKeyToAccount(KEY) });
-    // The pairing gas the deploy script sets on Sepolia (T-528): 250,000.
     const hash = await wallet.deployContract({ abi: art.abi, bytecode: art.bytecode.object, args: [250_000n] });
     const address = (await pub.waitForTransactionReceipt({ hash })).contractAddress as Address;
     call = async (fn, args) => {
@@ -190,9 +177,6 @@ describe.runIf(ready)('the local check against DrandQuicknetBeacon on anvil (red
     }
     expect(disagreements).toEqual([]);
     expect(acceptedByBoth).toBe(real.length);
-    // About 150 inputs: 14 real rounds, 4 x 24 mutations, every real round re-encoded with x + p where that fits in 381 bits,
-    // 8 points outside G1, the generator, x = p - 1, two infinities, quicknet-t,
-    // 24 random compressed strings.
     expect(cases.length).toBeGreaterThanOrEqual(140);
     expect(cases.filter((c) => c.name.includes('outside G1')).length).toBe(8);
   }, 120_000);
@@ -212,11 +196,6 @@ describe.runIf(ready)('the local check against DrandQuicknetBeacon on anvil (red
   }, 120_000);
 });
 
-// ADR-0032 (T-380, R8 fix 2), the done test: the reference adjudicator decides a fallback turn and an escalation on
-// anvil, against HoldbackRules deployed with a beacon margin of 7 s over the sim beacon (round(t) = t). The fallback's
-// round is judgeBy + 7 and the escalation's t1 + 8. The service reads the margin from the settlement layer
-// (EvmSettlement.beaconMarginSec, the contract's BEACON_MARGIN()); a service that kept the old rule would sign rounds
-// judgeBy and t1 + 1, which the contract refuses with BadSeed and core with seed_mismatch. Gated like the suite above.
 const RULES_ARTIFACT = new URL('../../../contracts/out/HoldbackRules.sol/HoldbackRules.json', import.meta.url);
 describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator with a beacon margin on anvil (ADR-0032)', () => {
   const MARGIN = 7;
@@ -225,7 +204,6 @@ describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator w
   const CSV = readFileSync(new URL('../../../fixtures/data/dataset-cleaning/customers.clean.csv', import.meta.url), 'utf8');
   const secs = (ts: string) => Math.floor(Date.parse(ts) / 1000);
   const at = (t: number) => new Date(t * 1000).toISOString().replace('.000Z', 'Z');
-  /** Keys from public labels; they guard no value. */
   const actor = (name: string) => {
     const key = keccak256(stringToBytes(`holdback/t-380-margin/${name}`));
     return { name, key, address: privateKeyToAccount(key).address.toLowerCase() as CoreAddress, enc: encryptionKeyPairFromSecretKey(Uint8Array.from(Buffer.from(keccak256(stringToBytes(`enc/${name}`)).slice(2), 'hex'))) };
@@ -283,7 +261,6 @@ describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator w
       return adj;
     };
     const p = service(primary);
-    // Only one family answers at the fallback, so its panel cannot accept or reject: it escalates.
     const f = service(fallback, { 'gpt-a': 'timeout', 'gpt-b': 'timeout', 'qwen-a': 'timeout', 'qwen-b': 'timeout' });
     const a = service(appeal);
     const must = (r: { ok: boolean; problem?: { detail: string } }) => {
@@ -330,7 +307,6 @@ describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator w
     must(await evm.submit({ kind: 'deliver', delivery: (await signed(seller, { ...body, type: 'Delivery' as const })) as unknown as Delivery }, { idempotencyKey: `deliver/${id}` }));
     expect(evm.escrowState(id)?.kind).toBe('Delivered');
 
-    // The primary stays silent. At judgeBy the fallback triggers its takeover; its round, judgeBy + 7, is not out yet.
     const judgeBy = secs(terms.timing.judgeBy);
     evm.advanceTo(terms.timing.judgeBy);
     const early = await f.runOnce();
@@ -345,7 +321,6 @@ describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator w
     const t1 = secs(escalated.escalation.at);
     expect(beaconRoundFor(escalated, 'appeal', MARGIN)).toBe(t1 + MARGIN + 1);
 
-    // The appeal adjudicator waits for round t1 + 8, then decides on it; the work passes.
     evm.advanceTo(at(t1 + MARGIN));
     expect((await a.runOnce()).decided).toEqual([]);
     evm.advanceTo(at(t1 + MARGIN + 1));
@@ -354,7 +329,6 @@ describe.runIf(ready && existsSync(RULES_ARTIFACT))('the reference adjudicator w
     expect(after.kind).toBe('Released');
     const final = after.kind === 'Released' && after.via.kind === 'escalation' ? after.via.decision : (undefined as never as Decision);
     expect(final).toMatchObject({ role: 'appeal', outcome: 'accept', beacon: { source: 'sim', round: t1 + MARGIN + 1 } });
-    // Both decisions name the margin rounds in the settlement log.
     const decided = evm.log().filter((e) => e.type === 'judgment.decided' && e.commitmentId === id).map((e) => e.payload as { role?: string; beaconRound?: number });
     expect(decided.map((d) => [d.role, d.beaconRound])).toEqual([['fallback', judgeBy + MARGIN], ['appeal', t1 + MARGIN + 1]]);
   }, 120_000);

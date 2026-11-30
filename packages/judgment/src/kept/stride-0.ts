@@ -1,10 +1,5 @@
-// FROZEN: the even-stride sampler screen-0 reads a long delivery with, as released before PR 386 (commit 00be274,
-// packages/judgment/src/prompt.ts, `sample` and the stride note in `buildPrompt`). ADR-0036 section 1: `screenVersion`
-// covers everything between the delivered bytes and the prompt, the sampling included, so this is part of screen-0
-// and never changes under that label. Only its packaging as a StrideSampler differs from that commit.
 import type { StrideSampler } from '../prompt.js';
 
-/** Header plus lines at an even stride across the whole deliverable, within the budget. */
 function sample(lines: string[], max: number): string[] {
   const out = [lines[0]!];
   let used = lines[0]!.length + 1;

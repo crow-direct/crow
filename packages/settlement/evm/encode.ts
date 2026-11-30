@@ -1,7 +1,3 @@
-// Core messages as the HoldbackRules settlement view (ADR-0024 §8, contracts/src/HoldbackTypes.sol): enforced fields
-// in the clear, every other field as its EIP-712 encoding (keccak256 of a string, or a nested struct hash), so the
-// contract rebuilds the same struct hashes packages/core signs. Also the CPP PaymentInfo the contract derives from
-// the terms (ADR-0025) and the ERC-3009 digests the buyer signs for funding and the operator fee.
 import {
   bodyHashes,
   eip712Types,
@@ -27,10 +23,6 @@ const enc = <T extends Encoded = Encoded>(m: Parameters<typeof typedDataOf>[0]):
 export const ROLE = { primary: 0, fallback: 1, appeal: 2 } as const;
 export const OUTCOME = { accept: 0, reject: 1, escalate: 2 } as const;
 
-/**
- * A copy of `value` with every `token` field equal to `from`, and every `allowedTokens` entry, set to `to`: SimChain's
- * tUSD rebound to a deployed token's address (ADR-0025) in a rulebook, terms, scopes or amounts.
- */
 export function rebindToken<T>(value: T, from: string, to: string): T {
   if (from === to) return value;
   const walk = (x: unknown, key?: string): unknown => {
@@ -41,7 +33,6 @@ export function rebindToken<T>(value: T, from: string, to: string): T {
   return walk(value) as T;
 }
 
-/** The ERC-20 a terms object names: its token identifier must be the lowercase 0x-hex address (ADR-0025). */
 export function tokenAddressOf(t: AnyCommitmentTerms): Address {
   const token = t.price.token;
   if (!/^0x[0-9a-f]{40}$/.test(token)) throw new RangeError(`token ${token} is not a lowercase ERC-20 address; on EVM settlement the token identifier is the address (ADR-0025)`);
@@ -91,7 +82,6 @@ export function termsView(t: AnyCommitmentTerms) {
 }
 export type TermsView = ReturnType<typeof termsView>;
 
-// core's EncryptedKey encoding: an absent unlock is an empty kind and round 0.
 const keyHash = (k: EncryptedKey): Hex32 =>
   struct('EncryptedKey', { recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext, unlock: { kind: k.unlock?.kind ?? '', round: BigInt(k.unlock?.round ?? 0) } });
 const keysHash = (keys: readonly EncryptedKey[]): Hex32 => keccak256(keys.length ? concat(keys.map(keyHash)) : '0x');
@@ -111,7 +101,6 @@ export function deliveryView(d: Delivery) {
 }
 export const NO_DELIVERY = { attempt: 0, ciphertextHash: `0x${'00'.repeat(32)}` as Hex32, plaintextSha256Hash: `0x${'00'.repeat(32)}` as Hex32, plaintextMimeHash: `0x${'00'.repeat(32)}` as Hex32, encryptedKeysHash: `0x${'00'.repeat(32)}` as Hex32, submittedAt: 0n };
 
-/** The buyer's envelope in a delivery, with every element hash as the membership proof. Null when absent. */
 export function keyProof(d: Delivery, buyer: string) {
   const index = d.encryptedKeys.findIndex((k) => k.recipient.toLowerCase() === buyer.toLowerCase());
   if (index < 0) return null;
@@ -146,7 +135,6 @@ export function decisionView(m: Decision) {
     beaconSourceHash: str(e.beacon.source),
     beaconRound: e.beacon.round,
     beaconValue: e.beacon.value,
-    // The proof bytes themselves; the contract hashes them into the Decision and asks its beacon to verify.
     beaconSignature: e.beacon.signature,
     encryptedKeysHash: keysHash(m.encryptedKeys ?? []),
     nonce: m.nonce,
@@ -168,8 +156,6 @@ export function mutualView(m: MutualSettlement) {
     sellerSignature: m.sellerSignature,
   };
 }
-
-// CPP (ADR-0025)
 
 const PAYMENT_INFO_TYPEHASH = str(
   'PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)',
@@ -205,13 +191,12 @@ export interface PaymentInfo {
   salt: bigint;
 }
 
-/** HoldbackRules._paymentInfo: nothing chosen after the terms. authorizationExpiry = fallbackBy + appealDecideSec + margin. */
 export function paymentInfo(t: TermsView, rules: Address, commitmentId: Hex32, expiryMargin: bigint): PaymentInfo {
   const expiry = Number(t.timing.fallbackBy + t.timing.appealDecideSec + expiryMargin);
   return {
     operator: rules,
-    payer: t.buyerPaymentAddress, // ADR-0033: funds the hold, receives every void
-    receiver: t.sellerPayoutAddress, // ADR-0033: receives every capture net of the fee
+    payer: t.buyerPaymentAddress,
+    receiver: t.sellerPayoutAddress,
     token: t.token,
     maxAmount: t.price + t.fee,
     preApprovalExpiry: Number(t.timing.fundBy),
@@ -224,10 +209,8 @@ export function paymentInfo(t: TermsView, rules: Address, commitmentId: Hex32, e
   };
 }
 
-/** AuthCaptureEscrow.getHash with payer zeroed: the ERC-3009 and Permit2 nonce (payer-agnostic). */
 export const payerAgnosticHash = (pi: PaymentInfo, chainId: number, escrow: Address): Hex32 => paymentHash({ ...pi, payer: `0x${'00'.repeat(20)}` as Address }, chainId, escrow);
 
-/** AuthCaptureEscrow.getHash: the key of CPP's paymentState. */
 export function paymentHash(p: PaymentInfo, chainId: number, escrow: Address): Hex32 {
   const inner = keccak256(
     encodeAbiParameters(PAYMENT_INFO_FIELDS, [PAYMENT_INFO_TYPEHASH, p.operator, p.payer, p.receiver, p.token, p.maxAmount, p.preApprovalExpiry, p.authorizationExpiry, p.refundExpiry, p.minFeeBps, p.maxFeeBps, p.feeReceiver, p.salt]),
@@ -251,10 +234,7 @@ export interface Erc3009Auth {
 const authDigest = (typehash: Hex32, domainSeparator: Hex32, a: Erc3009Auth): Hex32 =>
   keccak256(concat(['0x1901', domainSeparator, keccak256(encodeAbiParameters(AUTH_FIELDS, [typehash, a.from, a.to, a.value, a.validAfter, a.validBefore, a.nonce]))]));
 
-/** The digest the buyer signs to fund through CPP's ERC-3009 collector (ReceiveWithAuthorization). */
 export const receiveDigest = (domainSeparator: Hex32, a: Erc3009Auth): Hex32 => authDigest(RECEIVE_WITH_AUTHORIZATION_TYPEHASH, domainSeparator, a);
-/** The digest the buyer signs for the operator fee (TransferWithAuthorization, ADR-0023 EVM mechanism). */
 export const transferDigest = (domainSeparator: Hex32, a: Erc3009Auth): Hex32 => authDigest(TRANSFER_WITH_AUTHORIZATION_TYPEHASH, domainSeparator, a);
 
-/** The operator fee's ERC-3009 nonce: keccak256(abi.encode(commitmentId, "operator_fee")) (ADR-0023 amendment). */
 export const operatorFeeNonce = (commitmentId: Hex32): Hex32 => keccak256(encodeAbiParameters([{ type: 'bytes32' }, { type: 'string' }], [commitmentId, 'operator_fee']));

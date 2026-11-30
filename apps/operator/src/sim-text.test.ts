@@ -1,4 +1,3 @@
-// What `pnpm sim` prints at start (sim-text.ts): true of the profile it runs, and the operator fee its nodes publish.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OperatorFeeSchedule } from '@holdback/core';
 import { operatorFeeLine, simStartText } from './sim-text.js';
@@ -22,7 +21,6 @@ describe('pnpm sim start-up text (T-389)', () => {
     expect(text).toContain('  minimum fee 1 tUSD each');
     expect(text).toContain('  the adjudication fee is paid on a judged refund: the buyer gets the price back, not the fee');
     expect(text).toContain('  default outcome (no adjudicator decided in time): the buyer gets the price and the adjudication fee back; nothing compensates the seller');
-    // The sim's nodes publish no fee by default: the third line says so.
     expect(lines[2]).toBe('Operator fee: none (the nodes publish no fees.operator): a buyer pays the price plus the adjudication fee.');
   });
 

@@ -1,11 +1,3 @@
-// Classes of hidden characters (D17). Counted on the raw decoded text for the
-// hidden_characters_max check, and shared by normalization and the screen.
-//   tag: U+E0000-U+E007F
-//   bidi: U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069
-//   variationSelector: U+FE00-U+FE0F, U+E0100-U+E01EF, Mongolian U+180B-U+180D and U+180F
-//   otherIgnorable: other default-ignorable or zero-width characters: U+00AD, U+034F, U+115F, U+1160,
-//     U+17B4, U+17B5, U+180E, U+200B-U+200D, U+2060-U+2064, U+206A-U+206F, U+3164, U+FEFF, U+FFA0,
-//     U+1D173-U+1D17A
 export type HiddenClass = 'tag' | 'bidi' | 'variationSelector' | 'otherIgnorable';
 
 export const HIDDEN_GLOBAL =
@@ -26,7 +18,6 @@ export interface HiddenCounts {
   total: number;
 }
 
-/** Counts every hidden character in the text, legitimate or not. */
 export function countHidden(text: string): HiddenCounts {
   const c: HiddenCounts = { tag: 0, bidi: 0, variationSelector: 0, otherIgnorable: 0, total: 0 };
   for (const m of text.matchAll(HIDDEN_GLOBAL)) {
@@ -36,10 +27,6 @@ export function countHidden(text: string): HiddenCounts {
   return c;
 }
 
-/**
- * The text of a JSON delivery with each \uXXXX escape replaced by the character it spells. A backslash pair is skipped
- * as a unit. Every character written literally stays in place, so counting the result counts each once.
- */
 export function decodeJsonEscapes(text: string): string {
   return text.replace(/\\(?:u([0-9a-fA-F]{4})|[\s\S])/g, (m, hex: string | undefined) => (hex === undefined ? m : String.fromCharCode(parseInt(hex, 16))));
 }

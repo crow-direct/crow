@@ -1,12 +1,3 @@
-// One whole deal through a hosted seller in Cloudflare's local Workers runtime (T-435): `wrangler dev` runs the
-// Worker and its Durable Object on this machine, against an in-process SimChain world and the job stub. Nothing
-// leaves this machine: no Cloudflare account, no seller's API, test tokens only. It ends with exit code 0 when the
-// buyer's commitment is Released with one delivery and the stub made one run in the pinned account.
-//
-//   pnpm -r build && node apps/hosted-sellers/scripts/local-run.ts
-//
-// It writes a dev configuration and a bundle under reports/scratch/hosted-sellers-local/ and passes the test keys to
-// `wrangler dev` as --var flags. The Worker listens on port 8793, and the stub on a free port.
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +28,6 @@ let devLog = '';
 let secrets: string[] = [];
 let code = 1;
 try {
-  // The example bundle, pointed at this run's stub.
   const bundle = JSON.parse(readFileSync(here('../example/bundle.json'), 'utf8'));
   bundle.config.sellerApi.baseUrl = stub.base;
   bundle.config.pollMs = 500;
@@ -65,7 +55,6 @@ try {
   }, 60_000);
   say(`health: ${JSON.stringify(first)}`);
 
-  // The page a buyer's agent reads (buy.txt step 2), then a quote, the funding, and the alarm's work.
   const page = await (await fetch(base)).text();
   const card = JSON.parse(/<script type="application\/json" id="crow-agent">([\s\S]*?)<\/script>/.exec(page)![1]!);
   say(`card: ${card.name}, quote ${card.offers[0].pricing.quote}, defaults ${card.offers[0].pricing.defaults}`);

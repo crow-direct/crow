@@ -1,5 +1,3 @@
-// T-066: every metrics file and both price tables validate against their schemas (Ajv 2020-12, strict), and the
-// schemas refuse what the data format forbids: floats for money, an unknown basis, a local path as a source.
 import { describe, expect, it } from 'vitest';
 import { check, loadSchemas } from '../../scripts/metrics/check.mjs';
 import { buildDealTiming } from '../../scripts/metrics/deal-timing.mjs';
@@ -23,12 +21,10 @@ const opsCost = wrap('ops-cost', buildOpsCost({ dealTiming, prices: config('ops-
 
 const oneClick = sampleRun();
 
-/** The files as they read when no operator served its event log and discovery could not be read. */
 const noLog = { ...wrap('deal-timing', buildDealTiming({ events: null, blockTimes: new Map(), crow: new Set([LANE]), nowMs: NOW })), eventLog: null };
 const noLogThroughput = wrap('throughput', buildThroughput({ discovery: json('discovery.json'), agent: json('test-seller-agent.json'), dealTiming: noLog, blockTimesMs: [0, 12_000, 24_000], code, nowMs: NOW }));
 const noDiscoveryOpsCost = wrap('ops-cost', buildOpsCost({ dealTiming, prices: config('ops-cost-prices.json'), modelPrices: config('model-prices.json'), discovery: null }));
 
-/** The path of every leaf that reads 0 or "0". */
 function zeroPaths(value: unknown, path: string[] = []): string[] {
   if (value === 0 || value === '0') return [path.join('.')];
   if (Array.isArray(value)) return value.flatMap((v, i) => zeroPaths(v, [...path, String(i)]));
@@ -36,8 +32,6 @@ function zeroPaths(value: unknown, path: string[] = []): string[] {
   return [];
 }
 
-// A missing source reads unknown (null), never 0 (T-066 brief; PR 215's review found five places that broke it). With
-// every source missing, a 0 may appear only where it is a constant or counts the samples behind a null median.
 describe('a missing source never reads 0', () => {
   it('deal-timing.json with no event log', () => {
     expect(zeroPaths(buildDealTiming({ events: null, blockTimes: new Map(), crow: new Set(), nowMs: NOW }))).toEqual([]);
@@ -45,18 +39,17 @@ describe('a missing source never reads 0', () => {
 
   it('throughput.json with no source at all', () => {
     const out = buildThroughput({ discovery: null, agent: null, dealTiming: null, blockTimesMs: [], code: { dealLanes: null, mintsPerDay: null, commit: 'unknown' }, nowMs: NOW });
-    // blocks: the block times behind blockTimeMs's null median.
     expect(zeroPaths(out)).toEqual(['config.blockTimeMs.blocks']);
   });
 
   it('ops-cost.json with no source at all', () => {
     const out = buildOpsCost({ dealTiming: null, prices: null, modelPrices: null, discovery: null });
     expect(zeroPaths(out)).toEqual([
-      'perDeal.gas.faucetMintNewVisitor.mints', // the mints behind a null median
-      'perDeal.judges.checksOnly.usdMicros', // a constant: a checks-only deal has no panel
-      'perDeal.rpc.usdMicros', // a constant: keyless public endpoints
-      'perDeal.operatorFee.deals', // the fees behind a null amount
-      'runway.effectiveGasPriceWei.txs', // the receipts behind a null median
+      'perDeal.gas.faucetMintNewVisitor.mints',
+      'perDeal.judges.checksOnly.usdMicros',
+      'perDeal.rpc.usdMicros',
+      'perDeal.operatorFee.deals',
+      'runway.effectiveGasPriceWei.txs',
     ]);
   });
 });

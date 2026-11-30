@@ -1,10 +1,3 @@
-// sim:check: the invariants of one simulated run, computed from the settlement layer's own record and the
-// operators' public answers. Nothing here trusts a party's report, an operator's state view, an unsigned event
-// field or a SimChain helper. It re-verifies the hash chain and every signature (each signed message backs one
-// event only), replays each commitment's state machine from the log with deadlines from the signed terms,
-// re-derives each posting from the signed terms, the signed decisions and the club rulebook, replays the
-// postings from genesis into its own ledger, and compares. Party reports only add findings.
-// The sim runs on SimChain, which keeps the full protocol: party appeals, appeal bonds, adjudicator bonds and the
 // offer expiry. The checks for those are SimChain only; the phase-one contracts have none of them (ADR-0031).
 import {
   canonicalKeccak,
@@ -41,10 +34,8 @@ export interface CommitmentSummary {
   seller: string;
   price: string;
   fee: string;
-  /** Replayed from the log, not taken from an operator. */
   escrowState: string;
   appealState: string;
-  /** final: no protocol step can change who got what. open: a named party or trigger can still move it. */
   status: 'final' | 'open' | 'unexplained';
   explanation: string;
 }
@@ -53,12 +44,10 @@ export interface CheckResult {
   kind: 'holdback-sim-check';
   runId: string;
   ok: boolean;
-  /** Settlement-layer time of the audit. */
   now: string;
   invariants: Invariant[];
   commitments: CommitmentSummary[];
   totals: Array<{ token: string; minted: string; ledger: string }>;
-  /** Not violations: where a party's own report disagrees with the record, or could not be read. */
   findings: string[];
 }
 
@@ -97,22 +86,16 @@ interface Ctx {
   buyer: string;
   seller: string;
   adjudicators: Record<Role, string>;
-  /** The escrow state, replayed from the log. */
   state: string;
   settledAt?: string;
-  /** How a Released or Refunded state was reached; only a first-instance decision is appealable. */
   via?: 'first_instance' | 'escalation' | 'early_accept' | 'reclaim' | 'default_outcome';
   escalationDecideBy?: string;
   defaultedFrom?: 'FallbackJudging' | 'Escalated';
-  /** A signed accept or reject waiting for its settlement event, in the same submission. */
   pending?: { by: string; role: Role; outcome: 'accept' | 'reject' } | undefined;
-  /** The first-instance decision that moved the escrow. */
   first?: { by: string; outcome: 'accept' | 'reject' };
   /** A party appeal, SimChain only. */
   appeal: { state: 'none' | 'open' | 'upheld' | 'overturned' | 'expired'; appealBy?: string; decideBy?: string; closedAt?: string; appellant?: string };
-  /** An overturn whose bond payout has not been seen yet. */
   owedOverturn: boolean;
-  /** The buyer has paid for the work, so its content key may be released. */
   paid: boolean;
   slashed: bigint;
   lastRecordHash?: string;
@@ -134,7 +117,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
   const domain = holdbackDomain(audit.chainId);
   const token = audit.token;
 
-  // 1. Log integrity
   let prev: string = ZERO_HASH;
   let lastAt = -Infinity;
   for (const [i, e] of audit.log.entries()) {
@@ -147,7 +129,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     prev = hash;
   }
 
-  // 2. Replay from genesis
   const ledger = new Map<string, bigint>();
   const add = (k: string, n: bigint) => ledger.set(k, (ledger.get(k) ?? 0n) + n);
   let minted = 0n;
@@ -167,11 +148,9 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     if ((ledger.get(p.from) ?? 0n) < 0n) v.conservation.push(`event ${e.seq} (${e.type}) takes ${ledger.get(p.from)! + p.amount} below zero: ${p.from} pays ${p.amount}`);
   };
 
-  // Signed submissions. The journal holds only what the chain accepted; each signed message backs one event.
   const subs = audit.journal.flatMap((j) => (j.op === 'submit' ? [j.submission] : []));
   const used = new Set<string>();
   const signedBy = async (m: SignableMessage, signer: string) => verifyMessage(domain, m, signer as Address);
-  /** The first unused signed message of this kind for this commitment that passes `ok`; marks it used. */
   async function take<K extends Submission['kind'], M>(kind: K, id: string, pick: (s: Extract<Submission, { kind: K }>) => M, ok: (m: M) => boolean | Promise<boolean>, slot = ''): Promise<M | null> {
     for (const [n, s] of subs.entries()) {
       const tag = `${n}:${slot}`;
@@ -183,7 +162,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           return m;
         }
       } catch {
-        // a malformed message verifies as nothing
       }
     }
     return null;
@@ -191,7 +169,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
 
   const ctxs = new Map<string, Ctx>();
   const within = (e: SettlementEvent, what: string) => v['within-terms'].push(`event ${e.seq} (${e.type}${e.commitmentId ? ` on ${short(e.commitmentId)}` : ''}): ${what}`);
-  /** Moves the replayed state; an event the state does not allow is outside the terms. */
   const step = (c: Ctx, e: SettlementEvent, from: readonly string[], to: string) => {
     if (!from.includes(c.state)) within(e, `not allowed in state ${c.state} (only from ${from.join(', ')})`);
     c.state = to;
@@ -417,7 +394,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         before(e, c!.appeal.decideBy, 'appealDecideBy');
         const m = await take('decide', id, (s) => s.message, (d: Decision) => lc(d.adjudicator) === appealAdj && d.role === 'appeal' && d.outcome !== 'escalate' && signedBy(d, appealAdj));
         if (!m) within(e, `no unused appeal decision signed by ${appealAdj}`);
-        // The verdict follows from the signed outcome against the first decision, never from the event.
         const verdict = m && c!.first ? (m.outcome === c!.first.outcome ? 'upheld' : 'overturned') : 'upheld';
         if (e.payload['appealState'] !== verdict) within(e, `the event says ${String(e.payload['appealState'])}; the signed appeal decision makes it ${verdict}`);
         if (m && e.payload['recordHash'] !== m.judgmentRecordHash) within(e, 'the event names another judgment record than the signed decision');
@@ -470,7 +446,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
           if (c!.slashed > c!.price) within(e, `overturn payouts of ${c!.slashed} exceed the price ${c!.price}`);
         } else if (reason === 'default') {
           if (c!.via !== 'default_outcome') within(e, 'a default payout without the default outcome applied');
-          // Mirrors the settlement rule: after an escalation the appeal adjudicator pays; else primary and fallback.
           const liable = c!.defaultedFrom === 'Escalated' ? [c!.adjudicators.appeal] : [c!.adjudicators.primary, c!.adjudicators.fallback];
           if (!liable.includes(a)) within(e, `slashes ${a}, who is not liable for a default from ${c!.defaultedFrom ?? 'nowhere'}`);
           to = c!.seller;
@@ -489,7 +464,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
         step(c!, e, ['Delivered'], 'FallbackJudging');
         break;
       case 'default.triggered':
-        // Only from FallbackJudging after fallbackBy, or from Escalated after its appeal deadline.
         if (c!.state === 'FallbackJudging') notBefore(e, c!.terms.timing.fallbackBy, 'fallbackBy');
         else if (c!.state === 'Escalated') notBefore(e, c!.escalationDecideBy, 'appealDecideBy');
         c!.defaultedFrom = c!.state === 'Escalated' ? 'Escalated' : 'FallbackJudging';
@@ -523,7 +497,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     if (c.owedOverturn) v['within-terms'].push(`commitment ${short(id)}: the appeal overturned the decision but no bond paid the wronged party`);
   }
 
-  // 3. Conservation
   const sum = (xs: Iterable<bigint>) => [...xs].reduce((a, b) => a + b, 0n);
   const chainLedger = new Map(Object.entries(audit.ledger).map(([k, n]) => [k, BigInt(n)]));
   const ledgerTotal = sum(chainLedger.values());
@@ -536,7 +509,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     if (held < 0n) v.conservation.push(`account ${k} is negative: ${held}`);
   }
 
-  // 4. Terminal or explained (replayed state), and 5. records match
   const now = ms(audit.now);
   const commitments: CommitmentSummary[] = [];
   for (const [id, c] of ctxs) {
@@ -587,7 +559,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
     }
   }
 
-  // Party reports: findings only
   const claims = new Map<string, Array<{ party: string; state: string }>>();
   for (const rep of input.reports ?? []) {
     for (const cl of rep.commitments) {
@@ -623,7 +594,6 @@ export async function checkRun(input: CheckInput): Promise<CheckResult> {
   };
 }
 
-/** Final, open for a stated reason (who acts next, or which permissionless trigger is due), or unexplained. Deadlines come from the signed terms and the replayed log. */
 function classify(c: Ctx, now: number): ['final' | 'open' | 'unexplained', string] {
   const t = c.terms.timing;
   const until = (deadline: string | undefined, waiting: string, trigger: string): ['open', string] =>

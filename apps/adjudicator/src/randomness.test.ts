@@ -1,5 +1,3 @@
-// The seed encodings must match T-006's SimChain and core: a mismatch would make every fallback and
-// appeal decision fail the settlement layer's seed check.
 import { beaconRoundFor, DRAND_QUICKNET, SIM_BEACON, type EscrowState, type Hex32 } from '@holdback/core';
 import { SimChain, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
 import { concat, keccak256, numberToBytes, stringToBytes, toBytes } from 'viem';
@@ -36,7 +34,7 @@ describe('ADR-0018 encodings', () => {
     for (const [judgeBy, at] of [
       ['2026-11-01T10:02:00Z', '2026-11-01T10:01:30Z'],
       ['2026-11-01T10:02:01Z', '2026-11-01T10:01:32Z'],
-      ['2023-08-23T15:09:26Z', '2023-08-23T15:09:27Z'], // a second before quicknet's genesis, and genesis itself
+      ['2023-08-23T15:09:26Z', '2023-08-23T15:09:27Z'],
     ] as const) {
       const fallback = { kind: 'Delivered', beaconSource, terms: { timing: { judgeBy } } } as unknown as EscrowState;
       const escalated = { kind: 'Escalated', beaconSource, escalation: { at } } as unknown as EscrowState;
@@ -44,9 +42,6 @@ describe('ADR-0018 encodings', () => {
       expect(roundFor('appeal', at, clock)).toBe(beaconRoundFor(escalated, 'appeal'));
     }
   });
-  // ADR-0032 §3.6, the test that catches a service left without the margin (red team RT-1): the service's roundFor and
-  // core's beaconRoundFor give the same round for every second of 300, for both panels and for margins of 0 and 29 s
-  // on the drand clock. The contract's side of the same rule is the delay property in `contracts/test/unit/BeaconMargin.t.sol`.
   it("roundFor agrees with core's beaconRoundFor over 300 seconds of drand clock, for margins of 0 and 29 s", () => {
     for (const margin of [0, 29]) {
       for (let t = 1_790_000_000; t < 1_790_000_300; t++) {
@@ -57,8 +52,8 @@ describe('ADR-0018 encodings', () => {
         expect(roundFor('appeal', ts, DRAND_QUICKNET, margin)).toBe(beaconRoundFor(escalated, 'appeal', margin));
       }
     }
-    expect(roundFor('appeal', '2026-09-21T14:13:20Z', DRAND_QUICKNET, 29)).toBe(32_398_889); // 1,790,000,000 s
-    expect(roundFor('fallback', '2026-09-23T14:13:20Z', DRAND_QUICKNET, 29)).toBe(32_456_489); // judgeBy 1,790,172,800 s
+    expect(roundFor('appeal', '2026-09-21T14:13:20Z', DRAND_QUICKNET, 29)).toBe(32_398_889);
+    expect(roundFor('fallback', '2026-09-23T14:13:20Z', DRAND_QUICKNET, 29)).toBe(32_456_489);
   });
   it("simBeacon matches T-006's SimChain beacon round for round", async () => {
     const cast = simCast('t009-beacon');

@@ -1,5 +1,3 @@
-// T-626: the operator's quota hook (OperatorOptions.quota). A node asks it just before it relays a write or stores a
-// ciphertext. Its refusal is a problem like any other and is not stored, and a take is settled with the outcome.
 import { MemoryCiphertextStore, StoreError } from '@holdback/core/store';
 import { requestOf, type Operation } from '@holdback/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,7 +19,6 @@ const send = (base: string, op: Operation, key: string, query = '') => {
 };
 const upload = (base: string, bytes: Uint8Array, key: string) => fetch(`${base}/v1/ciphertext`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': key }, body: bytes });
 
-/** A quota that records what it is asked and how each take is settled. `first` answers before it does, when it answers. */
 function recorder(first?: (about: QuotaSubject) => QuotaTake) {
   const asked: QuotaSubject[] = [];
   const settled: boolean[] = [];
@@ -48,7 +45,6 @@ describe('the quota on a write', () => {
     const r = recorder();
     const { url } = await w.operator('op-1', { quota: r.quota });
     const hold = await holdOf(w.deal);
-    // The buyer's Agree signature in the funding's place: well formed, and not the funding's signature.
     const response = await send(url, { ...hold, funding: { ...hold.funding, signature: hold.agree.signature } }, 'h-1');
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect({ asked: r.asked.length, settled: r.settled }).toEqual({ asked: 1, settled: [false] });

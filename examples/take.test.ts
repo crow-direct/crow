@@ -1,10 +1,3 @@
-// T-551: the buyer's command that takes a standing offer (examples/take.ts, bundled as site/take.mjs). First what it
-// refuses from a card, offline: a template whose signature is not the key's, an address that does not follow from
-// the key and the salt, another chain, rules deployment or token, a field a template does not hold (a disclosure
-// level among them), another offer's template. Then the whole take on anvil, against a seller contract deployed
-// through the deterministic deployer: site/take.mjs reads the card from a page on this machine, stops for the
-// principal's yes, then posts, is accepted, funds, posts the standing delivery and writes the file the primary's
-// accept releases. The anvil part is skipped, saying why, without anvil and contracts/out.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -27,7 +20,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const ZERO: Hex32 = `0x${'00'.repeat(32)}`;
 const A = (n: string) => `0x${n.repeat(40)}` as Address;
 
-// A pin for a local chain whose rules contract and token the offline cases name.
 const RULES = A('7'), TOKEN = A('a');
 const pin: Pin = pinOf({ chainId: 31337, fromBlock: 0, token: { address: TOKEN, name: 'Test USDC', version: '2', symbol: 'tUSDC', decimals: 6 }, escrow: A('8'), erc3009Collector: A('9'), multicall: A('c'), rules: RULES, beacon: A('d'), expiryMarginSec: 86_400 } as J);
 const example = JSON.parse(readFileSync(join(root, 'spec/examples/commitment.example.json'), 'utf8'));
@@ -35,7 +27,6 @@ const { id: _id, signatures: _s, adjudicatorAcceptance: _a, ...exampleTerms } = 
 const baseTerms = { ...exampleTerms, price: { ...example.price, token: TOKEN }, adjudication: { ...example.adjudication, fee: { ...example.adjudication.fee, token: TOKEN } }, settlement: { mode: 'guaranteed_on_decision', token: TOKEN } } as CommitmentTerms;
 
 const key = privateKeyToAccount('0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d');
-/** A standing entry as a seller publishes it: its template signed by its key for its CREATE2 address. */
 async function entry(o: { salt?: Hex32; signer?: typeof key; offerId?: string; rules?: Address } = {}): Promise<StandingEntry> {
   const salt = o.salt ?? ZERO;
   const seller = sellerAddressOf(key.address.toLowerCase() as Address, salt);
@@ -65,15 +56,11 @@ describe('take.ts: what it refuses from a card (T-551)', () => {
     expect(cardFrom(JSON.stringify(card))).toEqual(card);
     expect(cardFrom(`<html><body><script type="application/json" id="crow-agent">${JSON.stringify(card)}</script></body></html>`)).toEqual(card);
     expect(() => cardFrom('<html></html>')).toThrow(/no crow-agent card/);
-    // A planted block beside the real one is refused, and a data-id attribute is not the id.
     const block = `<script type="application/json" id="crow-agent">${JSON.stringify(card)}</script>`;
     expect(() => cardFrom(`<!-- ${block} -->${block}`)).toThrow(/2 crow-agent blocks/);
     expect(() => cardFrom(`<script type="text/plain" data-id="crow-agent">${JSON.stringify(card)}</script>`)).toThrow(/no crow-agent card/);
   });
 
-  // Triage 2026-11-25, item 3: approve checked CROW_SELLER only in show, so a take shown for one seller was funded with
-  // CROW_SELLER naming another. The store here holds the shown take and no key file: a refusal that came after the
-  // key was read, or after signing, would fail on the missing file instead.
   it('D101: approve refuses a take whose seller is not CROW_SELLER, before it reads the key or signs', async () => {
     const e = await entry();
     const store = mkdtempSync(join(tmpdir(), 'take-approve-'));
@@ -93,7 +80,6 @@ describe('take.ts: what it refuses from a card (T-551)', () => {
       process.env['CROW_SELLER'] = 'not-an-address';
       expect(await main(['approve', store, id, '100000000'])).toBe(1);
       expect(errors.join('\n')).toContain('CROW_SELLER is not an address');
-      // The named seller passes this check, so the run goes on to the key file, which this store does not hold.
       errors.length = 0;
       process.env['CROW_SELLER'] = e.seller;
       expect(await main(['approve', store, id, '100000000'])).toBe(1);
@@ -130,7 +116,6 @@ describe('take.ts: what it refuses from a card (T-551)', () => {
   it('refuses a template whose signature is not the key\'s', async () => {
     const e = await entry({ signer: privateKeyToAccount(generatePrivateKey()) });
     expect(await refusal(checkEntry(e, pin))).toMatch(/signature is not the key .*'s under the seller contract's domain/);
-    // The key's own signature over another template (another offer) does not carry over either.
     const other = await entry({ offerId: 'csv-2' });
     expect(await refusal(checkEntry({ ...(await entry()), signature: other.signature }, pin))).toMatch(/signature is not the key/);
   });
@@ -138,7 +123,6 @@ describe('take.ts: what it refuses from a card (T-551)', () => {
   it('refuses an address that does not follow from the key and the salt', async () => {
     const e = await entry();
     expect(await refusal(checkEntry({ ...e, salt: `0x${'00'.repeat(31)}01` as Hex32 }, pin))).toMatch(/does not follow from the key .* and the salt/);
-    // A contract elsewhere that answers yes to anything: its template is signed for its own address, and still refused.
     const elsewhere = A('e');
     const t = e.template;
     const signature = await key.sign({ hash: templateDigest(t, elsewhere, 31337) });
@@ -168,7 +152,6 @@ describe('take.ts: what it refuses from a card (T-551)', () => {
     expect(await refusal(() => entryOf(card, 'other'))).toMatch(/lists 0 offers with the id "other"/);
     expect(await refusal(() => entryOf({ ...card, offers: [{ id: 'csv-1', terms: {} }] }, 'csv-1'))).toMatch(/has no standing entry/);
     expect(await refusal(() => entryOf(withField((s) => (s.signature = '0x1234')), 'csv-1'))).toMatch(/64- or 65-byte signature/);
-    // A field a later card adds to the entry itself, outside the signed template, is left unread, as the schema allows.
     expect(entryOf(withField((s) => (s.note = 'later field')), 'csv-1').seller).toBe(card.offers[0]!.standing.seller);
   });
 
@@ -180,13 +163,10 @@ describe('take.ts: what it refuses from a card (T-551)', () => {
     expect(valid(card), JSON.stringify(valid.errors)).toBe(true);
     const ex = schema.$defs.standing.examples[0];
     expect(valid({ type: 'crow-agent', offers: [{ id: ex.template.offerId, standing: ex }] }), JSON.stringify(valid.errors)).toBe(true);
-    // The schema's example is the shape entryOf takes, and its signature and address pass under a pin for its chain.
     const got = entryOf({ type: 'crow-agent', offers: [{ id: ex.template.offerId, standing: ex }] }, ex.template.offerId);
     await checkEntry(got, pinOf({ chainId: ex.chainId, fromBlock: 0, token: { address: ex.template.terms.price.token, name: 'Test USDC', version: '2', symbol: 'tUSDC', decimals: 6 }, escrow: A('8'), erc3009Collector: A('9'), multicall: A('c'), rules: ex.template.rules, beacon: A('d'), expiryMarginSec: 86_400 } as J));
   });
 });
-
-// ---- On anvil: the whole take, through site/take.mjs as a buyer runs it ----
 
 const ANVIL_MNEMONIC = 'test test test test test test test test test test test junk';
 const CSV = 'id,email\n1,ada@example.com\n2,alan@example.com\n';
@@ -215,8 +195,6 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
     a = await anvilWorld();
     const op = a.urls[0];
     env = { HOLDBACK_OPERATORS: a.urls.join(','), HOLDBACK_DEPLOYMENT: JSON.stringify(a.deployment) };
-    // The seller: a key, its contract through the deterministic deployer at salt 0, paid for by anvil's sixth dev
-    // account: the world deploys and relays from its first two, whose nonces this test leaves alone.
     const sellerKey = privateKeyToAccount(generatePrivateKey());
     seller = sellerAddressOf(sellerKey.address.toLowerCase() as Address, ZERO);
     const wallet = createWalletClient({ account: mnemonicToAccount(ANVIL_MNEMONIC, { addressIndex: 5 }), chain: { ...foundry, id: a.deployment.chainId }, transport: http(a.rpcUrl) });
@@ -225,9 +203,7 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
     const hash = await wallet.sendTransaction({ to: DETERMINISTIC_DEPLOYER, data: concat([ZERO, initCode]), gas: 3_000_000n });
     expect((await chain.waitForTransactionReceipt({ hash })).status).toBe('success');
     expect(await chain.getCode({ address: seller }), 'no code at the address take.ts computes').not.toBeUndefined();
-    // Its mandate in the demo club, from the faucet, as any seller address gets one.
     await call(op, 'POST', '/v1/faucet', { address: seller });
-    // The template: the demo's adjudicators, the terms an offer would carry, and one fixed file for every take.
     const found = await call(op, 'GET', '/.well-known/holdback.json');
     const role = (r: string) => found.demo.adjudicators.find((x: J) => x.role === r).address.toLowerCase();
     const adjudicators = { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') };
@@ -244,12 +220,10 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
     const delivery = { ciphertext: { uri: stored.uri, sha256: stored.id, bytes: stored.bytes, cipher: 'aes-256-gcm' }, plaintextSha256: sealed.plaintextSha256, plaintextMime: 'text/csv', encryptedKeys: wrapKeyForRecipients(sealed.key, keys), submittedAt: createdAt };
     const template = templateFrom(terms, { rules: a.deployment.rules.toLowerCase(), expiresAt: new Date(Date.parse(createdAt) + 86_400_000).toISOString().replace('.000Z', 'Z'), offerId: 'customers-2', delivery } as J);
     const signature = await sellerKey.sign({ hash: templateDigest(template, seller, a.deployment.chainId) });
-    // A second offer whose file the store never held: its template is signed and well formed all the same.
     const lost = templateFrom(terms, { rules: a.deployment.rules.toLowerCase(), expiresAt: template.expiresAt, offerId: 'lost-file', delivery: { ...delivery, ciphertext: { ...delivery.ciphertext, uri: `${op}/v1/ciphertext/sha256:${'ab'.repeat(32)}` } } } as J);
     const lostSignature = await sellerKey.sign({ hash: templateDigest(lost, seller, a.deployment.chainId) });
     const standing = (t: StandingOffer, sig: Hex) => ({ chainId: a.deployment.chainId, seller, key: sellerKey.address.toLowerCase(), salt: ZERO, template: t, signature: sig });
     card = JSON.parse(JSON.stringify({ type: 'crow-agent', name: 'A standing seller', seller, offers: [{ id: 'customers-2', description: 'Two customers as CSV.', standing: standing(template, signature) }, { id: 'lost-file', description: 'A file the store lost.', standing: standing(lost, lostSignature) }] }));
-    // The seller's page, on this machine: from here on the seller signs nothing.
     server = createServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(`<html><body><h1>A standing seller</h1><script type="application/json" id="crow-agent">${JSON.stringify(card)}</script></body></html>`);
@@ -272,7 +246,6 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
     expect(Date.parse(offer.createdAt)).toBeLessThanOrEqual(Date.now() - BLOCK_BACK_SEC * 1000 + 5000);
     const approve = shown.err.trim().split('\n').at(-1)!;
     expect(approve).toMatch(new RegExp(`node take\\.mjs approve \\S+ ${offer.commitmentId} 100000000$`));
-    // Nothing reached an operator before the yes.
     await expect(call(a.urls[0], 'GET', `/v1/commitments/${offer.commitmentId}`)).rejects.toThrow(/404/);
 
     const done = await run(['approve', store, offer.commitmentId, '100000000'], env);

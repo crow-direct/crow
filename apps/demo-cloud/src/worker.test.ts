@@ -1,6 +1,3 @@
-// T-057: the World Durable Object (worker.ts) in Node, behind both Workers. A fake Durable Object state over memory
-// storage holds the alarm in a field the test fires, on a fake clock. Cloudflare bills each setAlarm as a row written
-// and each alarm as a request, so the alarm is what an idle world must not cost.
 import { readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
@@ -16,10 +13,8 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const URLS = ['http://127.0.0.1:8787', 'http://localhost:8788'];
 const MINUTE = 60_000;
-/** Live-judge variables (no real key; no call is made): the adjudicators bind another registry and refuse older deals. */
 const LIVE = { HOLDBACK_ANTHROPIC_API_KEY: 'test', HOLDBACK_OPENAI_COMPATIBLE_API_KEY: 'test', HOLDBACK_OPENAI_COMPATIBLE_BASE_URL: 'https://judges.invalid/v1', HOLDBACK_GOOGLE_API_KEY: 'test' };
 
-/** One World behind holdback-op1 (127.0.0.1) and holdback-op2 (localhost); `restart` is an eviction, or a redeploy with `env`. */
 function deploy() {
   const alarm = { at: null as number | null, sets: 0, fired: 0 };
   const storage = Object.assign(new MemoryStorage(), {
@@ -37,7 +32,6 @@ function deploy() {
     alarm,
     storage,
     restart,
-    /** Fires each alarm due by `until`, as the runtime does: cleared, then the handler, with the clock at its time. */
     async fire(until: number, info?: { isRetry?: boolean }) {
       while (alarm.at !== null && alarm.at <= until) {
         vi.setSystemTime(Math.max(alarm.at, Date.now()));
@@ -51,7 +45,6 @@ function deploy() {
 
 const agent = () => new Agent(URLS, generatePrivateKey(), nacl.randomBytes(32));
 
-/** Two funded agents and a checks-only offer between them. */
 async function offered(timing: Record<string, number> = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 }) {
   const d = ((await (await fetch(`${URLS[0]}/`)).json()) as J).demo;
   const [seller, buyer] = [agent(), agent()];
@@ -83,7 +76,6 @@ describe('the adjudicator alarm (T-057)', () => {
   it('reads and faucet grants arm no alarm; a deal arms one per adjudicator step, and none after it', async () => {
     const dep = deploy();
     const { seller, buyer, offer, state } = await offered();
-    // Discovery, registrations, the club and two faucet grants came first: none of them armed an alarm.
     expect(dep.alarm.sets).toBe(1);
     expect(dep.alarm.at).toBe(Date.now() + 1000);
     await dep.fire(Date.now() + 15 * MINUTE);
@@ -98,8 +90,6 @@ describe('the adjudicator alarm (T-057)', () => {
 
   it('a stuck case slows down; a write brings the alarm forward, and the fallback takes over at judgeBy', async () => {
     const dep = deploy();
-    // Accepted under the live registry, then redeployed without the live judges' keys before the primary's pass: no
-    // provider reaches the registry the deal bound, so it refuses the delivery on every pass (registry_mismatch, ADR-0036).
     dep.restart(LIVE);
     const timing = { offerExpiresInSec: 30, fundWithinSec: 45, deliverWithinSec: 60, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
     const { seller, buyer, offer, state } = await offered(timing);
@@ -110,18 +100,13 @@ describe('the adjudicator alarm (T-057)', () => {
     const start = Date.now();
     await dep.fire(start + 40_000);
     expect(await state()).toBe('Delivered');
-    // Passes at 1, 3, 7, 15 and 31 s; the next waits 32 s.
     expect(dep.alarm.at! - Date.now()).toBe(32_000);
 
-    // A new deal is a settlement event: the alarm comes forward to a second, and its primary accepts.
     const fresh = await offered();
     expect(dep.alarm.at).toBe(Date.now() + 1000);
     await dep.fire(Date.now() + 1000);
     expect(await fresh.state()).toBe('AcceptedByAdjudicator');
 
-    // The stuck case's fallback takes its turn at judgeBy, not at the slow cadence's next pass. On this build it cannot
-    // judge the bound registry either, so it declines the takeover at once instead of triggering one it would refuse
-    // (T-221 review). The state read has said so since the restart, before judgeBy (ADR-0036 section 5).
     const { deadlines } = await buyer.call('GET', `/v1/commitments/${offer.id}`);
     const judgeBy = Date.parse(deadlines.judgeBy);
     const said = async () => (((await buyer.call('GET', `/v1/commitments/${offer.id}`)).notices ?? []) as string[]).some((n) => /primary adjudicator .* cannot judge this deal: this build does not carry registry .*fallback adjudicator .* cannot judge it either/.test(n));
@@ -141,13 +126,10 @@ describe('the adjudicator alarm (T-057)', () => {
     await dep.fire(Date.now() + 2000);
     await buyer.agreeAndFund(offer.terms, 30_000_000n);
     await seller.deliver(offer.terms, CSV);
-    // Redeployed without the live judges' keys: the live registry the deal bound has no provider here.
     dep.restart();
-    // The primary refuses on every pass; 15 minutes on, only the takeover a day away stays scheduled.
     await dep.fire(Date.now() + 20 * MINUTE);
     const { deadlines } = await buyer.call('GET', `/v1/commitments/${offer.id}`);
     expect(dep.alarm.at).toBe(Date.parse(deadlines.judgeBy));
-    // A handler that throws leaves its alarm set, overdue, while the runtime backs off; the next request re-arms it.
     dep.alarm.at = Date.now() - 10_000;
     await buyer.call('GET', `/v1/commitments/${offer.id}`);
     expect(dep.alarm.at).toBe(Date.now() + 1000);
@@ -156,7 +138,6 @@ describe('the adjudicator alarm (T-057)', () => {
   it('a restart mid-deal resumes on the next request, and a restart with nothing due arms nothing', async () => {
     const dep = deploy();
     const { state } = await offered();
-    // Evicted with the offer pending and its alarm lost: the next request, a plain read, arms it again.
     dep.alarm.at = null;
     dep.restart();
     expect(await state()).toBe('Offered');
@@ -171,13 +152,7 @@ describe('the adjudicator alarm (T-057)', () => {
   });
 });
 
-// T-604: an alarm whose handler throws waits out the runtime's retry backoff, and a deal waits with it. So the World
-// catches a pass that throws and arms the alarm again itself, for the first few failures in a row. The count lives in
-// memory, and the runtime may drop an idle instance after 10 s. So no wait it arms reaches 10 s, and it rethrows after
-// the last one and on every retry the runtime itself starts: a failure that never clears ends with the runtime's own
-// retries, never in a loop. The fake runtime in `deploy` has no backoff and never resets an instance.
 describe('a pass that throws (T-604)', () => {
-  /** Fires the next alarm with the pass's first step throwing. Requests between passes are served as usual. */
   async function failedPass(dep: ReturnType<typeof deploy>, o: { message?: string; isRetry?: boolean; during?: () => void } = {}) {
     const tick = vi.spyOn(PublicWorld.prototype as unknown as { tick(): void }, 'tick').mockImplementationOnce(() => {
       o.during?.();
@@ -206,7 +181,6 @@ describe('a pass that throws (T-604)', () => {
   it('cuts every URL in the line to its host, also one the RPC client rewrote from the configured string', async () => {
     const warn = warnings();
     const dep = deploy();
-    // viem drops a URL's credentials and lowercases its scheme and host, so the configured string is not in its message.
     dep.restart({ SEPOLIA_RPC_URLS: 'HTTPS://user:pass-secret@RPC.invalid:443/v3/path-secret' });
     await offered();
     await failedPass(dep, { message: 'HTTP request failed. URL: https://rpc.invalid/v3/path-secret Body: {} then wss://u:ws-secret@ws.invalid/k/ws-path-secret' });
@@ -226,12 +200,10 @@ describe('a pass that throws (T-604)', () => {
       expect(await state()).toBe('Offered');
       expect(dep.alarm.at, `a read after failure ${i + 1}`).toBe(at);
     }
-    // Each is under the 10 s after which the runtime may drop an idle instance, and its count with it.
     expect(waits).toEqual([1000, 2000, 4000, 8000]);
     await expect(failedPass(dep)).rejects.toThrow('the RPC did not answer (test)');
     expect(dep.alarm.at, 'the World arms nothing for it').toBeNull();
     expect(warn.mock.calls.at(-1)![0]).toBe("demo world: an adjudicator pass failed, and the runtime's retries take it from here: the RPC did not answer (test)");
-    // A request arms it again, as after any lost alarm; that pass goes through.
     await state();
     await dep.fire(dep.alarm.at!);
     expect(await state()).toBe('AcceptedByAdjudicator');
@@ -254,14 +226,11 @@ describe('a pass that throws (T-604)', () => {
     const dep = deploy();
     await offered();
     for (let i = 0; i < 3; i++) await failedPass(dep);
-    // The fourth wait is 8 s; during that pass something arms the alarm 500 ms out.
     await failedPass(dep, { during: () => void (dep.alarm.at = Date.now() + 500) });
     expect(dep.alarm.at).toBe(Date.now() + 500);
   });
 });
 
-// T-313: a world whose storage write was rejected stays failed (world.ts, `broken`). The Durable Object drops it, so
-// the next request or alarm opens a fresh world from storage, as a restart does.
 describe('a failed storage write (T-313)', () => {
   it('fails the request or the alarm that hit it; the next one runs on a fresh world with no restart, and the journal has no gap', async () => {
     const dep = deploy();
@@ -276,21 +245,16 @@ describe('a failed storage write (T-313)', () => {
       return put(entries);
     };
 
-    // A request whose journal write is rejected fails with the storage error, as before.
     const [unlucky, third] = [agent(), agent()];
     const grant = (a: Agent) => fetch(`${URLS[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `grant-${a.address}` }, body: JSON.stringify({ address: a.address }) });
     failures = 1;
     await expect(grant(unlucky)).rejects.toThrow('storage put failed (test)');
-    // The next request, with no restart: a fresh world serves it and writes it. The pending offer is still there, and
-    // the grant no one was answered for is not.
     expect((await grant(third)).status).toBe(200);
     expect(await state()).toBe('Offered');
     const granted = (await third.call('GET', `/v1/balances/${third.address}`)).amount as string;
     expect(BigInt(granted)).toBeGreaterThan(0n);
     expect((await third.call('GET', `/v1/balances/${unlucky.address}`)).amount).toBe('0');
 
-    // An alarm whose pass hits a rejected write logs it and arms the alarm again (T-604): that pass opens a fresh world,
-    // and accepts the offer.
     expect(dep.alarm.at).not.toBeNull();
     failures = 1;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -300,7 +264,6 @@ describe('a failed storage write (T-313)', () => {
     await dep.fire(dep.alarm.at!);
     expect(await state()).toBe('AcceptedByAdjudicator');
 
-    // The stored journal has every entry in order, and a restart replays it to the same state.
     const keys = [...(await dep.storage.list({ prefix: 'j:' })).keys()];
     expect(keys.length).toBeGreaterThan(0);
     expect(keys).toEqual(keys.map((_, i) => `j:${String(i).padStart(12, '0')}`));
@@ -310,10 +273,7 @@ describe('a failed storage write (T-313)', () => {
   });
 });
 
-// T-313: SETTLEMENT has no default. A typo or a missing variable used to serve the SimChain world on the production
-// hostname; now the Worker answers 500 and forwards nothing.
 describe('the SETTLEMENT variable (T-313)', () => {
-  /** A Worker environment whose Durable Object binding records each world name asked for and each request forwarded. */
   function binding() {
     const names: string[] = [];
     const forwarded: Request[] = [];
@@ -335,7 +295,6 @@ describe('the SETTLEMENT variable (T-313)', () => {
   };
 
   it('`sim` and `sepolia` each forward to their own world, and name the settlement to it', async () => {
-    // T-383: the Sepolia world's name is the record's rules address, so a new record is a new world.
     const record = JSON.parse(readFileSync(new URL('../../../contracts/deployments/sepolia.json', import.meta.url), 'utf8')) as { rules: string };
     for (const [value, name] of [['sim', 'holdback-public-demo-sim-2026-11-12'], ['sepolia', `holdback-public-demo-sepolia-${record.rules.toLowerCase()}`]] as const) {
       const b = binding();
@@ -353,7 +312,6 @@ describe('the SETTLEMENT variable (T-313)', () => {
       expect(body.detail).toMatch(value === undefined ? /is not set/ : /is neither/);
       expect([b.names, b.forwarded]).toEqual([[], []]);
     }
-    // A caller cannot supply the settlement the Worker lacks.
     const b = binding();
     await refused(await worker.fetch(new Request('https://api.crow.direct/v1/status', { headers: { 'x-holdback-settlement': 'sim' } }), b.env()));
     expect([b.names, b.forwarded]).toEqual([[], []]);
@@ -370,15 +328,12 @@ describe('the SETTLEMENT variable (T-313)', () => {
       await refused(await object.fetch(new Request('http://127.0.0.1:8787/v1/status', { headers })));
     }
     expect(reads).toBe(0);
-    // The same object then serves a request that names its settlement.
     const r = await object.fetch(new Request('http://127.0.0.1:8787/v1/status', { headers: { 'x-holdback-settlement': 'sim' } }));
     expect(r.status).toBe(200);
     expect(reads).toBeGreaterThan(0);
   });
 });
 
-// T-574: SECURITY.md names the API hostnames in scope, and both answered 404 at /.well-known/security.txt. The Worker now
-// redirects there to the site's file, before any world is opened, so the site's build keeps the one Expires date.
 describe('security.txt on the API hostnames (T-574)', () => {
   const untouched: Env = { WORLD: { idFromName: () => { throw new Error('no world for security.txt'); }, get: () => { throw new Error('no world for security.txt'); } }, NODE_INDEX: '0' };
 
@@ -393,16 +348,12 @@ describe('security.txt on the API hostnames (T-574)', () => {
 
   it('names the file SECURITY.md points to, and redirects nothing else', async () => {
     expect(readFileSync(new URL('../../../SECURITY.md', import.meta.url), 'utf8')).toContain(SECURITY_TXT_URL);
-    // A POST there, or another well-known path, goes on as before: here, to the missing-settlement refusal.
     for (const r of [new Request('https://api.crow.direct/.well-known/security.txt', { method: 'POST', body: '{}' }), new Request('https://api.crow.direct/.well-known/security.txt.bak'), new Request('https://api.crow.direct/well-known/security.txt')]) {
       expect((await worker.fetch(r, untouched)).status, `${r.method} ${r.url}`).toBe(500);
     }
   });
 });
 
-// T-574: PR 726 exported SECURITY_TXT_URL from this entry module, and the Workers runtime refused to start it under
-// wrangler dev ("Incorrect type for map entry 'SECURITY_TXT_URL': the provided value is not of type 'function or
-// ExportedHandler'"). The entry may export only its default handler and the Durable Object classes the configs bind.
 describe('the Worker entry module (T-574)', () => {
   it('exports only the default handler and the Durable Object classes its wrangler configs name', () => {
     const classes = new Set<string>();

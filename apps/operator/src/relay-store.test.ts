@@ -1,8 +1,3 @@
-// T-372: an operator with a ciphertext store checks that store before it relays a delivery. A delivery whose ciphertext
-// the store does not hold would never be judged by an adjudicator that reads it there, so the seller hears now, with the
-// next step, not when the deal defaults. The refusal is this operator's alone (ADR-0005, D27): it changes nothing on the
-// settlement layer, and the same signed delivery still goes through any operator that holds the bytes, or straight to
-// the settlement layer.
 import type { Sha256 } from '@holdback/core';
 import { MemoryCiphertextStore, StoreError, type CiphertextStore } from '@holdback/core/store';
 import { Holdback, HoldbackError } from '@holdback/sdk';
@@ -15,7 +10,6 @@ beforeEach(async () => {
 });
 afterEach(async () => w.close());
 
-/** A store that holds one object under `id` (the sim deal's delivery names a fixed SHA-256 with no real bytes). */
 const holding = (id: string): CiphertextStore => ({
   put: async () => id as Sha256,
   get: async (want) => {

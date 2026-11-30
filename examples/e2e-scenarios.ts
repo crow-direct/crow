@@ -1,10 +1,4 @@
-// The scenarios of the first full EVM end-to-end round (docs/tasks/T-216-evm-e2e-round-1.md, Acceptance criteria),
-// and their registry. Each is one or more real deals through the public API, plus direct contract calls where the
-// task says so, and each checks that the deal ends where the signed terms say. A scenario whose prerequisite is not
-// live yet (T-217, T-218, T-219 or T-221, shipped together by T-220's deploy) stops before its first deal and is
-// recorded as waiting. This file holds the scenarios built first; the groups live in e2e-scenarios-<group>.ts (the
 // party appeals, SimChain only, in e2e-scenarios-appeal.ts), and SCENARIOS below registers all of them, in scenario
-// order.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -37,10 +31,6 @@ import { SILENT } from './e2e-scenarios-silent.ts';
 
 export type { Scenario } from './e2e-scenario-kit.ts';
 
-/**
- * The homepage command: the published bundle (site/try.mjs, as https://crow.direct/try.mjs serves it) run once
- * relayed by each operator, as a stranger runs it. With `--try-seller`, Crow's test seller is the other party.
- */
 async function homepage(r: Run): Promise<void> {
   const { round } = r;
   r.step = 'homepage';
@@ -51,15 +41,12 @@ async function homepage(r: Run): Promise<void> {
     const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
     const same = published !== null && sha(published) === sha(bundle);
     const detail = `${round.o.tryBundleUrl}: ${published ? sha(published).slice(0, 12) : `HTTP ${res.status}`}, site/try.mjs: ${sha(bundle).slice(0, 12)}`;
-    // Until T-220 deploys main, the site stays matched to the live operators (publishing main's bundle would advertise
-    // routes that answer 501 live), so a difference is expected and counts only with --t220.
     if (round.t220) r.check('the published try.mjs is the repository bundle', same, detail);
     else r.note(`the published try.mjs ${same ? 'is' : 'is not'} the repository bundle (${detail}); a difference is expected before T-220's deploy`);
   }
   for (const relay of [0, 1]) {
     const ops = [...round.operators.slice(relay), ...round.operators.slice(0, relay)];
     const out = await new Promise<{ code: number | null; out: string }>((resolve) => {
-      // As a stranger runs it: only what try.mjs reads, never the rest of the environment (the round's secret among it).
       const env = { PATH: process.env['PATH'] ?? '', HOLDBACK_OPERATORS: ops.join(','), ...(process.env['HOLDBACK_DEPLOYMENT'] ? { HOLDBACK_DEPLOYMENT: process.env['HOLDBACK_DEPLOYMENT'] } : {}) };
       const child = spawn(process.execPath, ['--input-type=module', '-', ...(round.o.trySeller ? ['--seller', round.o.trySeller] : [])], { cwd: here('.'), env });
       let text = '';
@@ -69,7 +56,6 @@ async function homepage(r: Run): Promise<void> {
       child.stdin.end(bundle);
     });
     const done = /^done +commitment (0x[0-9a-f]{64}) (\w+)$/m.exec(out.out);
-    // try.mjs says why it stopped on its "stopped at" or "refused at" line; the line after it is a general footer.
     const stop = out.out.split('\n').find((l) => /^(stopped|refused) at /.test(l)) ?? out.out.trim().split('\n').at(-1);
     r.attachments[`homepage relayed by ${new URL(ops[0]!).origin}`] = reason(out.out);
     r.check(`the homepage command passes relayed by ${new URL(ops[0]!).origin}`, out.code === 0 && done?.[2] === 'Released', done ? `${short(done[1]!)} ${done[2]}, exit ${out.code}` : `exit ${out.code}: ${reason(stop)}`);
@@ -77,7 +63,6 @@ async function homepage(r: Run): Promise<void> {
   }
 }
 
-/** The scenarios this file builds; the groups' scenarios come from their own files. */
 const BUILT: Scenario[] = [
   {
     id: '1',
@@ -124,7 +109,6 @@ const BUILT: Scenario[] = [
     async run(r) {
       const { round } = r;
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
-      // Relayed by the second operator, so the round's own deals run through both nodes.
       const deal = await openDeal(r, { label: 'checks-only, a delivery that drops a row', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, relay: 1 }, [buyer, seller, round.demo.adjudicators.primary]);
       await fund(r, deal);
       await deliver(r, deal, BAD_CSV);
@@ -161,7 +145,6 @@ const BUILT: Scenario[] = [
     async run(r) {
       const { round } = r;
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
-      // offerExpiresAt < fundBy < deliverBy (core's timing rule), with room to fund before the offer expires.
       const m = round.demo.minWindowSec;
       const timing = shortWindows(r, { offerExpiresInSec: 2 * m, fundWithinSec: 3 * m, deliverWithinSec: 4 * m });
       for (const via of round.chain ? (['api', 'direct'] as const) : (['api'] as const)) {
@@ -177,7 +160,6 @@ const BUILT: Scenario[] = [
           deal.sent.push({ step: 'reclaim (direct)', tx });
           r.say(`reclaim sent directly by the buyer: ${round.chain!.link(tx.tx)} (${tx.gasUsed} gas)`);
         }
-        // The operators follow a direct call only with T-218 (target: one sync pass, 60 s or less); until then the view lags.
         if (via === 'api' || round.t220) await until(r, deal.buyer, deal.id, ['Refunded'], 120_000).catch((e) => r.note(`the operators' view: ${reason(e)}`));
         await finish(r, deal);
         r.check(`${via}: the buyer gets the price and the adjudication fee back`, delta(deal.record, buyer) === -(deal.operatorFee ?? 0n), `buyer ${round.amount(delta(deal.record, buyer))} (the operator fee is never refunded)`);
@@ -203,13 +185,11 @@ const BUILT: Scenario[] = [
       r.say(`nobody agrees; waiting for offerExpiresAt ${deal.terms.timing.offerExpiresAt}, then for both operators to mark the offer Expired by their own clock`);
       await waitPast(r, deal.buyer, deal.terms.timing.offerExpiresAt);
       // SimChain only: its operators send no timeout of their own, so the round triggers the expiry there. On a chain
-      // the operators mark an unfunded offer Expired by their clock and send nothing (ADR-0031 §7).
       if (!round.chain) await trigger(r, deal, 'expire-offer');
       await until(r, deal.buyer, deal.id, ['Expired'], 120_000);
       await finish(r, deal);
       r.check('both operators show Expired and agree', deal.record.operators?.agree === true && deal.record.operators.views.every((v) => v.escrowState === 'Expired'), deal.record.operators?.views.map((v) => v.escrowState).join(' / ') ?? '');
       if (round.chain && deal.record.chain) {
-        // The phase-one contracts store nothing for an unfunded offer, so its expiry is the operators' record only.
         r.check('dealOf reads None: the chain holds nothing for an unfunded offer', deal.record.chain.stage === 'None', deal.record.chain.stage);
         const expired = await Promise.all(deal.buyer.sources().map(async (api) => (await eventsOf(deal.buyer, deal.id, api)).filter((e) => e.type === 'offer.expired')));
         const txs = deal.record.transactions.length;
@@ -251,10 +231,8 @@ const BUILT: Scenario[] = [
   },
 ];
 
-/** Scenario order: by number, then by letter ("3a" < "3b" < "4" < "10a"). */
 const order = (a: Scenario, b: Scenario) => parseInt(a.id, 10) - parseInt(b.id, 10) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** Every scenario once, in scenario order: the built ones here and the four groups'. Refuses an ID listed twice. */
 function registry(...lists: Scenario[][]): Scenario[] {
   const all = lists.flat();
   const twice = all.map((s) => s.id).filter((id, i, ids) => ids.indexOf(id) !== i);
@@ -264,7 +242,6 @@ function registry(...lists: Scenario[][]): Scenario[] {
 
 export const SCENARIOS: Scenario[] = registry(BUILT, SILENT, APPEAL, ESCALATION, DIRECT, ADDRESSES);
 
-/** A scenario by its ID ("1", "3a"), or every one for "all". */
 export function pick(ids: readonly string[]): Scenario[] {
   if (ids.includes('all')) return SCENARIOS;
   return ids.map((id) => {

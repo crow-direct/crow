@@ -58,10 +58,7 @@ describe('boundary parsers', () => {
     expect(parseCommitment(null).ok).toBe(false);
   });
 
-  // T-217: a chain's rules contract verifies a quicknet proof, so a Decision may carry one. Parse refuses only what no
-  // settlement could accept: an unknown verifier, a proof that is not a 48-byte G1 signature, a value it does not hash to.
   describe('Decision beacons (ADR-0018, T-217)', () => {
-    // Round 1000 of quicknet: the fixture's real signature, and randomness = sha256(signature).
     const round1000 = { signature: '0xb44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39', value: '0xfe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd' };
     const withBeacon = (beacon: Record<string, unknown>) => ({ ...example('messages.decision.example.json'), role: 'fallback', beacon });
 
@@ -228,7 +225,7 @@ describe('boundary parsers', () => {
 
 type Patch = (c: Record<string, any>) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const OVER_UINT256 = (2n ** 256n).toString(); // 78 digits, passes the schema pattern
+const OVER_UINT256 = (2n ** 256n).toString();
 
 describe('parseCommitment refuses values that cannot be signed or settled', () => {
   it.each<[string, Patch]>([
@@ -308,7 +305,6 @@ describe('parser hygiene', () => {
   });
 });
 
-// A small valid-looking change to the current value, so most mutants still parse and reach core.
 const NUDGE = Symbol('nudge');
 function nudge(v: unknown): unknown {
   if (typeof v === 'boolean') return !v;
@@ -319,10 +315,8 @@ function nudge(v: unknown): unknown {
   if (/^\d+$/.test(v)) return (BigInt(v) + 1n).toString();
   return `${v}x`;
 }
-// Fixed seed: property runs are reproducible, so the suite and the mutation sweep are deterministic.
 const SEED = 20261030;
 
-// Anything a parser accepts must be safe to hand to the rest of core: no throws downstream.
 const nasty = fc.constantFrom<unknown>(
   '2026-10-30T10:30:00.500Z',
   '1969-12-31T23:59:59Z',

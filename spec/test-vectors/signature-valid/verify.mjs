@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// A standalone verifier for the `signature_valid` check (ADR-0045). It imports Node built-ins and @noble/curves 1.9.1,
-// and nothing from this repository, so a seller can run it on its own document before it delivers. It is not the
-// adjudicator's evaluator (that is built in packages/judgment): it has no work budget.
-//
-//   node verify.mjs [vectors.json]                     every vector; exit 0 when each gives its expected result
-//   node verify.mjs --check check.json delivery.json   one document against one check; exit 0 only on a pass
-//
-// Exit 2: wrong arguments, or a file that cannot be read.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +6,6 @@ import { DER } from '@noble/curves/abstract/weierstrass';
 import { ed25519 } from '@noble/curves/ed25519';
 import { p256 } from '@noble/curves/nist';
 
-// One accepted DER SubjectPublicKeyInfo shape per algorithm: a fixed prefix, then the key (section 4, step 4).
 const ALGORITHMS = {
   'ecdsa-p256-sha256': {
     signatureFormats: ['der', 'raw'],
@@ -37,17 +28,14 @@ const fail = (detail) => ({ outcome: 'fail', detail });
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** True when `value` is an object with every `required` key and no key outside `required` and `optional`. */
 function hasShape(value, required, optional = []) {
   if (!isObject(value)) return false;
   const keys = Object.keys(value);
   return required.every((k) => keys.includes(k)) && keys.every((k) => required.includes(k) || optional.includes(k));
 }
 
-// The 512 limit counts code points, as the schema's maxLength does.
 const isPointer = (p) => typeof p === 'string' && p.length <= 2 * MAX.pointer && [...p].length <= MAX.pointer && /^(\/([^~/]|~[01])*)*$/.test(p);
 
-/** Whether the check in the terms is well formed. A malformed check is refused at offer time and never passes. */
 function wellFormed(check) {
   if (!hasShape(check, ['id', 'type', 'required', 'alg', 'publicKey', 'message', 'signature'])) return false;
   const { id, type, required, alg, publicKey, message, signature } = check;
@@ -70,7 +58,6 @@ function wellFormed(check) {
   );
 }
 
-/** The value at an RFC 6901 pointer, through own members only, as `{ value }`; `undefined` when nothing is there. */
 function resolve(document, pointer) {
   let value = document;
   for (const token of pointer.split('/').slice(1)) {
@@ -83,19 +70,16 @@ function resolve(document, pointer) {
   return { value };
 }
 
-/** RFC 4648 section 4, padded, in its one canonical spelling; `undefined` otherwise. */
 function base64(text) {
   const bytes = Buffer.from(text, 'base64');
   return bytes.toString('base64') === text ? bytes : undefined;
 }
 
-/** One PEM block labelled PUBLIC KEY, LF or CRLF, an optional final line end, nothing before or after. */
 function pemPublicKey(text) {
   const block = /^-----BEGIN PUBLIC KEY-----\r?\n((?:[A-Za-z0-9+/=]+\r?\n)+)-----END PUBLIC KEY-----(?:\r?\n)?$/.exec(text);
   return block ? base64(block[1].replace(/\r?\n/g, '')) : undefined;
 }
 
-/** Equality of two parsed JSON values (section 3). A stack, so deep nesting cannot overflow. */
 function jsonEqual(left, right) {
   const pending = [[left, right]];
   while (pending.length > 0) {
@@ -113,7 +97,6 @@ function jsonEqual(left, right) {
   return true;
 }
 
-/** The library call (section 4, step 7). Every strictness option is named, so a library default cannot change it. */
 function signatureVerifies(alg, spki, message, signature, format) {
   const key = spki.subarray(ALGORITHMS[alg].prefix.length);
   try {
@@ -134,7 +117,6 @@ function isP256Point(bytes) {
   }
 }
 
-/** DER read strictly. The library reads an empty INTEGER as 0 (and refuses DER's own 0), so a 0 here is an empty one. */
 function isDer(signature) {
   try {
     const { r, s } = DER.toSig(signature);
@@ -144,12 +126,10 @@ function isDer(signature) {
   }
 }
 
-/** The check's result on the delivered bytes, in the order of ADR-0045 section 4. */
 function evaluate(check, delivered) {
   if (!wellFormed(check)) return refused;
   let document;
   try {
-    // As stage 1 reads a delivery today: fatal UTF-8 decoding, then JSON.parse.
     document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(delivered));
   } catch {
     return fail('not a JSON document');
@@ -196,7 +176,6 @@ function evaluate(check, delivered) {
   if (Object.hasOwn(check.message, 'jsonEquals')) {
     let signed;
     try {
-      // A byte order mark stays in the text, so JSON.parse refuses it (README, open questions).
       signed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
     } catch {
       return fail('message: not JSON');

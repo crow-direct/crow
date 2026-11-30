@@ -1,6 +1,3 @@
-// ADR-0050 section 2: the coded verdict filter (agg-6). Decision fields are strict and abstain as today; evidence the
-// pipeline cannot use (a reason code, a reference, an unknown key) is dropped and counted on the seat; the canary is
-// scanned on the raw output first, keys and dropped items included. The record keeps anchors, never a locator.
 import { parseCodedJudgeVerdict } from '@holdback/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';

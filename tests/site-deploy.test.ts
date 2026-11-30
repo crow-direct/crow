@@ -1,5 +1,3 @@
-// T-313: `pnpm site:deploy` checks itself. The run is tested with stand-ins for git, the build, wrangler, the network
-// and the clock, so no test builds, uploads, fetches or waits.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,29 +36,23 @@ describe('what one read of the live site means', () => {
     expect(siteProblem({ ...GOOD, home: { status: 503, body: Buffer.alloc(0) } }, BUILT)).toBe(`${SITE} did not answer 200 (last answer: HTTP 503)`);
     expect(siteProblem({ ...GOOD, llms: { status: 0, body: Buffer.alloc(0) } }, BUILT)).toBe(`${SITE}llms.txt did not answer 200 (last answer: no answer)`);
     expect(siteProblem({ ...GOOD, llms: ok('# Crow\n\nOP1=https://api.escrow.stream\n') }, BUILT)).toBe(`${SITE}llms.txt answered 200, but its body is not the built reports/site-out/llms.txt`);
-    // One changed byte in try.mjs breaks the one command's `shasum -c` for every stranger who runs it.
     const other = Buffer.from('// try.mjs: one test deal \n');
     expect(siteProblem({ ...GOOD, tryMjs: ok(other) }, BUILT)).toBe(`${SITE}try.mjs answered 200, but its SHA-256 starts ${sha256(other).slice(0, 12)}, and the build pinned ${BUILT.trySha256.slice(0, 12)}`);
-    // A 404 page is not try.mjs, whatever its body.
     expect(siteProblem({ ...GOOD, tryMjs: { status: 404, body: TRY } }, BUILT)).toBe(`${SITE}try.mjs did not answer 200 (last answer: HTTP 404)`);
   });
 });
 
 interface Stage {
   args?: string[];
-  /** What `git status --porcelain --untracked-files=no` prints: the tracked files that differ from the commit. */
   status?: string;
   build?: number;
   check?: number;
-  /** What `wrangler deployments status` answers, call by call; the last answer repeats. null: wrangler cannot say. */
   live?: (string | null)[];
   upload?: { code: number | null; out: string };
-  /** What https://crow.direct/try.mjs answers, poll by poll; the last answer repeats. */
   tryMjs?: Answer[];
 }
 const UPLOADED = { code: 0, out: `Uploaded crow-site (2.10 sec)\nCurrent Version ID: ${AFTER}\n` };
 
-/** Runs the deploy against stand-ins and a clock that only `sleep` moves. */
 async function run(stage: Stage = {}) {
   const commands: string[] = [], probes: { url: string; at: number }[] = [], out: string[] = [], err: string[] = [];
   const next = <T,>(list: T[]) => (list.length > 1 ? list.shift()! : list[0]!);
@@ -103,7 +95,6 @@ async function run(stage: Stage = {}) {
 }
 const BUILD = 'node site/build.mjs --op1 https://api.crow.direct --op2 https://api2.crow.direct --out reports/site-out';
 const CHECK = 'node site/check.mjs';
-// The output folder is emptied first: wrangler uploads all of it, and an older build's files must not ride along.
 const CLEAN = 'empty reports/site-out';
 const STATUS = 'deployments status --name crow-site --json';
 const UPLOAD = 'deploy --config apps/site/wrangler.jsonc';
@@ -111,11 +102,9 @@ const ROLLBACK = `rollback ${BEFORE} --name crow-site --message pnpm site:deploy
 
 describe('pnpm site:deploy', () => {
   it('builds, checks, reads the live version, uploads, waits for the live files, and exits 0', async () => {
-    // The old try.mjs is still served on the first poll.
     const r = await run({ tryMjs: [ok('// the try.mjs from before\n'), ok(TRY)] });
     expect(r.code).toBe(0);
     expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD]);
-    // The pre-flight ignores files changed inside a submodule: no deploy uploads from one.
     expect(r.commands).toContain('git status --porcelain --untracked-files=no --ignore-submodules=dirty');
     expect(r.probes).toEqual([0, 0, 0, 5000, 5000, 5000].map((at, i) => ({ url: [SITE, `${SITE}llms.txt`, `${SITE}try.mjs`][i % 3], at })));
     expect(r.record).toBe(`**Site deploy 2026-11-11 09:05 UTC, commit \`016c28e\` on branch \`t-313-deploy-lib\`: pass.** crow-site \`${AFTER}\` (rollback target \`${BEFORE}\`).`);
@@ -172,7 +161,6 @@ describe('pnpm site:deploy', () => {
   });
 
   it('runs as a command: an argument is refused with exit code 2, before git or wrangler', () => {
-    // Stand-ins first on the PATH say they ran and fail, so this run cannot reach git, the build or wrangler.
     const bin = mkdtempSync(join(tmpdir(), 'crow-site-deploy-bin-'));
     try {
       for (const name of ['git', 'npx', 'pnpm', 'gh']) {

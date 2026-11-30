@@ -1,6 +1,3 @@
-// The equal_lengths check (ADR-0047 section 4): every named JSON array in the delivery has the same number of entries.
-// It serves column-oriented JSON, where each column is its own array; a CSV's parser already refuses ragged rows. It
-// reads each array's length and nothing inside it.
 import type { JudgmentCheck } from '../terms.js';
 import type { StepBudget } from './safe-regex.js';
 import { SERIES_LIMITS as MAX, readArray, validateSeries, type DataOutcome, type Sources } from './series.js';
@@ -8,7 +5,6 @@ import { hasShape } from './signature-valid.js';
 
 type EqualLengthsCheck = Extract<JudgmentCheck, { type: 'equal_lengths' }>;
 
-/** Static validation for offer time: why the terms' check is malformed, or undefined. */
 export function validateEqualLengths(check: unknown): string | undefined {
   if (!hasShape(check, ['id', 'type', 'required', 'series'])) return 'equal_lengths needs exactly id, type, required and series';
   const { series } = check;
@@ -20,7 +16,6 @@ export function validateEqualLengths(check: unknown): string | undefined {
   return undefined;
 }
 
-/** The check's result on the delivery. Throws only BudgetExhausted. */
 export function evaluateEqualLengths(check: EqualLengthsCheck, src: Pick<Sources, 'json'>, budget: StepBudget): DataOutcome {
   const invalid = validateEqualLengths(check);
   if (invalid) return { passed: false, detail: `check invalid: ${invalid}` };

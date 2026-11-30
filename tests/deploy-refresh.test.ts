@@ -1,6 +1,3 @@
-// N166: after a deploy that may have changed what runs, the deploy asks for a Crow Control build, so the page shows
-// the deploy within minutes, not after its two-hour wait. It never changes the deploy's exit code, and a refusal
-// before any upload, a dry run or a check-only run asks for none. No network: the command runner is a fake.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- a plain ESM script without type declarations
 import { CONSOLE_BUILD, finishDeploy, refreshConsole } from '../scripts/deploy-lib.mjs';

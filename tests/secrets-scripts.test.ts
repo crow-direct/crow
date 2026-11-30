@@ -1,6 +1,3 @@
-// T-480, row N137: the copy and the check, run against a made-up env-shaped file (written here, under a name that does
-// not start with .env) and a stub in place of 1Password's `op`. They prove that no value reaches the output, an
-// argument or a file, that values reach op on standard input only, and that an existing item is never changed.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +8,6 @@ const ROOT = join(import.meta.dirname, '..');
 const COPY = join(ROOT, 'scripts', 'secrets', 'copy.mjs');
 const CHECK = join(ROOT, 'scripts', 'secrets', 'check.mjs');
 
-/** Made-up values, built at run time so no secret-shaped string sits in the repository. */
 const v = (tag: string) => `made-up-${tag}-${'z9'.repeat(16)}`;
 const VALUES = { A_KEY: v('a'), B_KEY: v('b'), C_KEY: v('c'), STRAY_TOKEN: v('stray'), SHORT_KEY: 'tiny' };
 
@@ -105,7 +101,6 @@ describe('the copy', () => {
     expect(JSON.parse(creates[0].stdin).fields[0]).toMatchObject({ id: 'credential', type: 'CONCEALED', value: VALUES.A_KEY });
     for (const c of calls()) noValueIn(c.argv.join(' '));
     for (const c of creates) expect(c.argv).toEqual(['item', 'create', '--vault', 'v1', '--format', 'json', '-']);
-    // Only the check line for the file whose items all exist; two.refs names an item nobody created.
     expect(r.out).toMatch(/op run --env-file=refs\/one\.refs -- node .*check\.mjs refs\/one\.refs/);
     expect(r.out).not.toMatch(/--env-file=refs\/two\.refs/);
   });
@@ -193,7 +188,6 @@ describe('the copy', () => {
 describe('the check', () => {
   const one = () => join(refsDir, 'one.refs');
   const two = () => join(refsDir, 'two.refs');
-  // The values op run would put in the environment.
   const resolved = { A_KEY: VALUES.A_KEY, B_KEY: 'changed-in-the-vault-' + 'y8'.repeat(8), HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL: 'https://api.deepseek.com' };
 
   it('prints set and length class, same or differs, and stray names, never a value', () => {

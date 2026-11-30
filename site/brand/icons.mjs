@@ -1,25 +1,17 @@
-// Crow's favicon set (T-428): the mark (site/crow-mark.svg), unchanged, in the kit's ink, centred on a plain white
-// square, so it reads on a light and on a dark browser tab bar alike. One source, every size, no dependency: this file
-// reads the mark's one path, writes the SVG, and draws each PNG itself (even-odd fill, 4 x 4 samples a pixel).
-// Usage: node site/brand/icons.mjs        writes site/brand/icons/ (commit the result)
-//        node site/brand/icons.mjs --check exits 1 when a committed file differs from what this script writes: the
-//        text files byte for byte, the PNGs (and each PNG inside the .ico) by size and pixels, since zlib's compressed
-//        bytes may differ between machines
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { ICON_FILES, TOKENS } from './kit.mjs';
 
 const here = (f) => new URL(f, import.meta.url);
 const WHITE = '#ffffff';
-const INK = TOKENS.ink; // the mark's colour: the kit's ink
-const VIEW = 24; // the mark's viewBox is 0 0 24 24
-const MARGIN = 1.6; // white each side, in the mark's units: about 1 px at 16 px
+const INK = TOKENS.ink;
+const VIEW = 24;
+const MARGIN = 1.6;
 
 const mark = readFileSync(here('../crow-mark.svg'), 'utf8');
 const d = /<path[^>]*\sd="([^"]+)"/.exec(mark)?.[1];
 if (!d || (mark.match(/<path/g) ?? []).length !== 1 || !/fill-rule="evenodd"/.test(mark)) throw new Error('site/crow-mark.svg changed shape: expected one even-odd path');
 
-// The path as closed polygons: M starts one, Q is flattened into 8 segments, Z closes it. The mark uses only M, Q, Z.
 function polygons(path) {
   const tokens = path.match(/[MQZ]|-?\d*\.?\d+(?:e-?\d+)?/gi), out = [];
   let i = 0, cur = null, x = 0, y = 0;
@@ -39,14 +31,12 @@ function polygons(path) {
 const POLYS = polygons(d);
 const xs = POLYS.flat().map((p) => p[0]), ys = POLYS.flat().map((p) => p[1]);
 const box = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-// Fit the mark's own bounds inside the square less the margin, centred.
 const fit = (VIEW - 2 * MARGIN) / Math.max(box.x1 - box.x0, box.y1 - box.y0);
 const shift = [(VIEW - (box.x1 - box.x0) * fit) / 2 - box.x0 * fit, (VIEW - (box.y1 - box.y0) * fit) / 2 - box.y0 * fit];
 const r = (n) => Math.round(n * 1000) / 1000;
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW} ${VIEW}"><title>Crow</title><rect width="${VIEW}" height="${VIEW}" fill="${WHITE}"/><path transform="translate(${r(shift[0])} ${r(shift[1])}) scale(${r(fit)})" fill="${INK}" fill-rule="evenodd" d="${d}"/></svg>\n`;
 
-// Coverage of the mark at each pixel of an S x S image, 0 to 1: 4 x 4 sample points a pixel, even-odd rule.
 function coverage(S) {
   const N = 4, k = S / VIEW, edges = [];
   for (const poly of POLYS) for (let j = 0; j < poly.length; j++) {
@@ -71,7 +61,6 @@ const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c 
 const chunk = (type, data) => { const len = Buffer.alloc(4), sum = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type, 'latin1'), data]); len.writeUInt32BE(data.length); sum.writeUInt32BE(crc(body)); return Buffer.concat([len, body, sum]); };
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
-/** An opaque S x S PNG (8-bit RGB): the ink blended onto white by coverage. */
 function png(S) {
   const cov = coverage(S), ink = hex(INK), raw = Buffer.alloc(S * (S * 3 + 1));
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -83,7 +72,6 @@ function png(S) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** An .ico holding PNG images (every browser since 2010 reads PNG inside .ico). */
 function ico(images) {
   const head = Buffer.alloc(6 + 16 * images.length);
   head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(images.length, 4);
@@ -112,7 +100,6 @@ const files = {
 };
 if (Object.keys(files).sort().join() !== [...ICON_FILES].sort().join()) throw new Error('kit.mjs ICON_FILES and this script name different files');
 
-// What --check compares: a PNG's IHDR and its inflated pixel rows; an .ico's image count, sizes and those of each PNG.
 const pngPixels = (buf) => {
   const parts = [];
   let ihdr = '', p = 8;

@@ -1,6 +1,3 @@
-// T-574, from T-570's red team (H2): the demo's panel is live or abstaining as a whole, chosen once as it starts. Before,
-// each call chose, so a panel could mix live and scripted judges: a live seat's retry after the budget ran out, or a
-// second panel in the same pass that started with budget for one seat. A scripted pass then counted as a model family.
 import { FAKE_JUDGE_MARK, LIVE_REGISTRY_2_URI, LIVE_REGISTRY_URI, liveRegistry, liveRegistry2, placeholderRegistry } from '@holdback/adjudicator';
 import { describe, expect, it } from 'vitest';
 import { ABSTAIN_DETAIL, LIVE_DEFAULT_REGISTRY, panelConfig, type JudgeProvider } from './judges.js';
@@ -10,7 +7,6 @@ type Request = Parameters<JudgeProvider['complete']>[0];
 const request = (judgeId: string): Request => ({ judgeId, provider: 'anthropic', model: `${judgeId}@2026-11-01`, system: 'system', user: 'user', temperature: 0, maxOutputTokens: 100 });
 const verdict = JSON.stringify({ criteria: [], overall: 'pass', injectionSuspected: false, rationale: 'a live stand-in' });
 
-/** A world's panel with a stand-in for the live models, which counts its calls. */
 function world(perDay: number) {
   const live: string[] = [];
   const cfg = panelConfig({
@@ -21,11 +17,9 @@ function world(perDay: number) {
     judgeProvider: { complete: async (r) => (live.push(r.judgeId), { kind: 'ok', text: verdict }) },
   });
   cfg.allowLive = true;
-  /** How each answer was made: live (the stand-in's text), scripted (the fake-judge mark), or `abstain` (an abstaining seat: since T-574 a live world never scripts). */
   const how = async (r: Request) => {
     const a = await cfg.provider.complete(r);
     if (a.kind === 'ok') return a.text.includes(FAKE_JUDGE_MARK) ? 'scripted' : a.text === verdict ? 'live' : 'other';
-    // T-574: an abstaining seat says so, and is not retried (a transport error would be).
     return a.kind === 'error' && a.detail === ABSTAIN_DETAIL && !a.transport ? 'abstain' : a.kind;
   };
   return { cfg, live, how };
@@ -38,7 +32,6 @@ describe('the demo panel chooses live or scripted once (T-574)', () => {
     const first = await cfg.panel(3, async () => [...(await Promise.all(seats.map((s) => how(request(s))))), await how(request('deepseek-a'))]);
     expect(first).toEqual(['live', 'live', 'live', 'live']);
     expect((await cfg.budget.used()).calls).toBe(4);
-    // 2 calls left, fewer than the 6 a panel of 3 may need with its retries.
     const second = await cfg.panel(3, () => Promise.all(seats.map((s) => how(request(s)))));
     expect(second).toEqual(['abstain', 'abstain', 'abstain']);
     expect(live).toHaveLength(4);
@@ -47,8 +40,6 @@ describe('the demo panel chooses live or scripted once (T-574)', () => {
   it('a second panel in the same pass, with budget for fewer seats than it has, abstains as a whole', async () => {
     const { cfg, live, how } = world(8);
     expect(await cfg.panel(3, () => Promise.all(seats.map((s) => how(request(s)))))).toEqual(['live', 'live', 'live']);
-    // Five calls left, fewer than the 6 a panel of 3 may need with its retries: scripted as a whole, so it can never
-    // start live and finish scripted.
     expect(await cfg.panel(3, () => Promise.all(seats.map((s) => how(request(s)))))).toEqual(['abstain', 'abstain', 'abstain']);
     expect([live.length, await cfg.budget.remaining()]).toEqual([3, 5]);
   });
@@ -106,8 +97,6 @@ describe('a chain world with an incomplete live configuration fails closed (N222
     expect(lines[0]).not.toContain('secret-value');
   });
 
-  // Red team of PR 797 (L1): all three variables set, but the base URL is not https, so the live provider refuses. The
-  // world failed closed with `missing: []`: discovery, the decline reason and the warn line named no variable to fix.
   it('names the base URL when all three are set but it is not an https URL, and logs neither value', () => {
     const lines: string[] = [];
     const orig = console.warn;
@@ -125,9 +114,6 @@ describe('a chain world with an incomplete live configuration fails closed (N222
   });
 });
 
-// T-631, ADR-0036: a new default registry ships in two deploys. The carry deploy keeps config/judges-live.yaml as the
-// registry new deals bind and carries config/judges-live-2.yaml beside it, reached through the same live panel; the
-// flip deploy swaps the two. Either way a deal keeps the registry it bound, and both are judged live within one budget.
 describe('the live world carries both live registries (T-631)', () => {
   it('binds new deals to the second live registry (the flip) and carries the first with the same panel provider', async () => {
     const { cfg, live } = world(100);
@@ -135,13 +121,11 @@ describe('the live world carries both live registries (T-631)', () => {
     expect(cfg.registry.hash).toBe(liveRegistry2().hash);
     expect(cfg.registryUri).toBe(LIVE_REGISTRY_2_URI);
     expect(cfg.kept.map((k) => [k.uri, k.registry.hash])).toEqual([[LIVE_REGISTRY_URI, liveRegistry().hash]]);
-    // The carried registry's seats go through the panel: live inside a live panel, counted against the same budget.
     const kept = cfg.kept[0]!;
     const a = await cfg.panel(3, () => kept.provider.complete(request('claude-opus-5-5')));
     expect(a.kind).toBe('ok');
     expect(live).toEqual(['claude-opus-5-5']);
     expect((await cfg.budget.used()).calls).toBe(1);
-    // Outside a panel it abstains, as the default registry's seats do.
     const b = await kept.provider.complete(request('claude-opus-5-5'));
     expect(b.kind === 'error' && b.detail).toBe(ABSTAIN_DETAIL);
   });
@@ -154,9 +138,6 @@ describe('the live world carries both live registries (T-631)', () => {
   });
 });
 
-// T-632: after T-631's flip every live seat errored on the operators, because the Workers runtime refuses
-// `redirect: 'error'` (measured with wrangler 4.151.3 dev). This runs the Worker's own construction, panelConfig with
-// the live variables set, against a fetch that refuses what workerd refuses, over every seat of every carried registry.
 describe('the live panel under the Workers runtime (T-632)', () => {
   const ENV = { HOLDBACK_ANTHROPIC_API_KEY: 'ka', HOLDBACK_OPENAI_COMPATIBLE_API_KEY: 'ko', HOLDBACK_OPENAI_COMPATIBLE_BASE_URL: 'https://api.deepseek.com', HOLDBACK_GOOGLE_API_KEY: 'kg' };
   const VERDICT = JSON.stringify({ criteria: [], overall: 'pass', injectionSuspected: false, rationale: 'ok' });
@@ -182,7 +163,6 @@ describe('the live panel under the Workers runtime (T-632)', () => {
       for (const [i, a] of answers.entries()) expect(a.kind, seats[i]!.id).toBe('ok');
     }
     const day = await cfg.budget.used();
-    // Two seats per model per registry; Opus 5.5 and DeepSeek V4 Pro sit in both registries.
     for (const e of cfg.registry.active) {
       const n = 2 * [cfg.registry, ...cfg.kept.map((k) => k.registry)].filter((r) => r.active.some((x) => x.model === e.model)).length;
       expect(day.byModel?.[e.model]).toMatchObject({ calls: n, input: 10 * n, output: 5 * n });

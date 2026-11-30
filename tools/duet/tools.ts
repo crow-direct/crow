@@ -1,18 +1,3 @@
-// What a duet agent can do (T-391): only its company's installed tools. Each tool is a fence, checked here, not a rule
-// in a prompt:
-//   fetch_url    GET only, to an allowlist of origins and paths (the world's operators, the docs, the seller's page,
-//                the seller adapter's quote and defaults). No redirect is followed.
-//   run_command  one of a fixed list of the repository's client commands, from this checkout, with its arguments
-//                checked one by one: paths inside the agent's own folder, URLs on the allowlist, the buyer's key
-//                store only by its one path. The child gets a minimal environment built here; no model key is in it.
-//                A buyer may put NAME=value settings before buy-with-signer, as the docs do: only CROW_SELLER (an
-//                address) reaches the command, and HOLDBACK_OPERATORS only when it names what is already set.
-//   read_file, write_file, list_files   inside the agent's own folder, never through a symbolic link. A buyer may
-//                also read, never write, the files the buying command saves beside its key store (T-617, T-623).
-//   wait, finish
-// Keys live in files and environments the agent never reads: the buyer's key store sits outside its folder, the
-// seller's key is the child's HOLDBACK_KEY. Every tool result passes through the run's secret list before a model or
-// the record sees it. The buyer's approval stop is answered by the company's policy file, not by a person.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -24,116 +9,66 @@ import { TEMPLATE } from './review.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** One allowlist entry: an origin, and the paths under it (a path ending in "/" is a prefix; none: any path). */
 export interface Allow {
   origin: string;
   paths?: string[];
 }
 
-/** What the company pre-set for the buyer's approval stop. */
 export interface Policy {
-  /** The most the company pays for one deal, everything included, in base units. */
   budget: string;
-  /** Check IDs every offer must carry as required checks. */
   requiredChecks: string[];
-  /** The company's own copy of each required check, whole: an offer's check must equal it, not just share its ID. */
   checkBodies: Record<string, unknown>;
-  /** The latest delivery the company accepts, as seconds from now: `deliverBy` may be no later. */
   latestDeliverySec: number;
-  /** How long after that delivery date the judging may run: every other deadline must fall before both together. */
   decisionSlackSec: number;
-  /** How far an offer's `createdAt` may lie from settlement time, either way. A postdated offer would move every window. */
   createdAtBandSec: number;
 }
 
 export interface ToolboxOptions {
   role: Exclude<Role, 'runner'>;
-  /** The agent's own folder: absolute, and the one place its file tools reach. */
   work: string;
-  /** The company's folder beside it, which no tool of the agent reaches: checked configuration copies live here. */
   owner: string;
-  /** The repository checkout the client commands run from. */
   repo: string;
-  /** The operators the client commands talk to. */
   operators: string[];
   allow: Allow[];
   secrets: Secrets;
   rec: Recorder;
-  /** Buyer: the key store directory, outside `work`. */
   keyStore?: string;
-  /** Buyer: the company's pre-set answer to the approval stop. */
   policy?: Policy;
-  /** Seller: the signing key, passed to the seller's commands as HOLDBACK_KEY. */
   sellerKey?: string;
-  /** Seller: the port the adapter must listen on. */
   adapterPort?: number;
-  /** Seller: the job API's base URL, the one place the adapter's sellerApi may point. */
   jobApi?: string;
-  /** Per-command time limits in ms. */
   timeoutMs?: { short: number; long: number };
-  /** The most characters one tool result gives the model. */
   resultLimit?: number;
-  /**
-   * One origin answered from another: on a local run, https://crow.direct is answered from this machine's copy of
-   * the site, so an agent finds the guides from the front door as a visitor would. The allowlist checks the address
-   * the agent asked for; the record keeps both.
-   */
   alias?: { from: string; to: string };
-  /** Ends a running command when the run ends (SIGTERM, then SIGKILL after 3 s). */
   signal?: AbortSignal;
-  /**
-   * Commands the company installed from outside this checkout, beside the repository's own, and the environment they
-   * need. Each command brings its own fence: `check` sees every argument and refuses what it does not accept. Its
-   * environment is still built from nothing (`env()`), with `env` added: no model key reaches it unless put here.
-   */
   installed?: Installed;
-  /**
-   * One line of usage for each of the agent's commands, given to the agent once, in its brief (N215). A call with no
-   * arguments, or with only --help or -h, is refused and points back to that line, so no run probes a command to learn
-   * how to use it: what the agent must learn it learns from the guide.
-   */
   usage?: Record<string, string>;
 }
 
-/** A command from outside this checkout, with its own argument fence. */
 export interface InstalledCommand {
-  /** The script's absolute path, run as `node <script> <args>` from the agent's folder. */
   script: string;
-  /** One line for the run tool's description. */
   describe?: string;
-  /** The arguments as the command will get them, or a throw whose message the agent reads as the refusal. */
   check(args: string[], fence: Fence): string[] | Promise<string[]>;
-  /** Whether this call gets the long time limit. Default: the short one. */
   long?(args: string[]): boolean;
-  /** Exit codes besides 0 that are not errors, such as a stop that waits for approval. */
   okExits?: number[];
 }
 
 export interface Installed {
   commands: Record<string, InstalledCommand>;
-  /** Added to every command's environment, this role's own and the repository's alike: plain settings, shown as they are. */
   env?: Record<string, string>;
-  /** Added like `env`, and each value put on the run's secret list, so it is scrubbed from every result and the record. */
   secretEnv?: Record<string, string>;
-  /** The repository's own commands this company installed, a part of its role's list. Left out: all of them. */
   repository?: string[];
 }
 
-/** What an installed command's check may use: the toolbox's own fences. */
 export interface Fence {
-  /** The URL if it is on the allowlist; else a refusal. */
   url(raw: string): URL;
-  /** The absolute path if it is inside the agent's folder; else a refusal. A file argument never starts with "-". */
   file(p: string, what: string, mustExist?: boolean): string;
-  /** The company's pre-set approval policy, applied to `offer`; a refusal names every reason. */
   approve(commitmentId: string, max: string, offer: unknown): Promise<void>;
 }
 
-/** What a tool call returns to the loop: the text the model reads, and whether it failed. */
 export interface ToolResult {
   content: string;
   isError: boolean;
-  /** Set by `finish`. */
   finished?: { outcome: string; report: string };
 }
 
@@ -151,16 +86,13 @@ const COMMANDS: Record<'buyer' | 'seller', string[]> = {
   seller: ['seller-adapter', 'adapter-log', 'check-delivery', 'seal', 'deal-record'],
 };
 const ID = /^0x[0-9a-fA-F]{64}$/;
-/** JSON with sorted keys, so two checks compare by content alone. */
 const canonical = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v ?? null));
 const DEC = /^[0-9]{1,30}$/;
 
-/** A refusal of a call, with the reason the agent reads. Recorded as `refused`. */
 class Refused extends Error {}
 
 export class Toolbox {
   private adapter: { child: ChildProcess; log: string[]; read: number; exited: number | null } | undefined;
-  /** Where the commands' preloaded fetch hook writes one line per HTTP call, and how far the record has read it. */
   private get fetchLog(): string { return join(this.o.owner, 'fetches.jsonl'); }
   private fetchRead = 0;
   readonly specs: ToolSpec[];
@@ -170,30 +102,25 @@ export class Toolbox {
   constructor(o: ToolboxOptions) {
     this.o = o;
     if (o.installed) checkInstalled(o.installed, o.role as 'buyer' | 'seller', o.work);
-    // A secret the company hands a command in its environment is scrubbed like every other.
     for (const v of Object.values(o.installed?.secretEnv ?? {})) o.secrets.add(v);
     this.specs = specs(o.role, Object.entries(o.installed?.commands ?? {}), this.repositoryCommands, this.savedFiles !== undefined);
   }
 
-  /** The installed command of that name, an own key only; undefined for every other name. */
   private installedCommand(command: string): InstalledCommand | undefined {
     const c = this.o.installed?.commands;
     return c && Object.hasOwn(c, command) ? c[command] : undefined;
   }
 
-  /** The repository's commands this company installed: its role's list, or the part of it `installed.repository` names. */
   private get repositoryCommands(): string[] {
     const all = COMMANDS[this.o.role as 'buyer' | 'seller'];
     const only = this.o.installed?.repository;
     return only ? all.filter((c) => only.includes(c)) : all;
   }
 
-  /** The commands this agent may run: the repository's, then the installed ones. */
   private get commands(): string[] {
     return [...this.repositoryCommands, ...Object.keys(this.o.installed?.commands ?? {})];
   }
 
-  /** The fences an installed command's check may use. */
   private fence(command: string): Fence {
     return {
       url: (raw) => this.allowed(raw),
@@ -202,7 +129,6 @@ export class Toolbox {
         if (p.startsWith('-')) throw new Refused(`${what} is a file name, and a file name here does not start with "-": rename it`);
         return this.inside(p, { mustExist });
       },
-      // The offer must come from where the agent cannot write it, such as the key store's shown offer.
       approve: (id, max, offer) => {
         if (!ID.test(id)) throw new Refused('the commitment ID is 0x and 64 hex digits');
         if (!DEC.test(max)) throw new Refused('the most you pay is base units as a decimal string');
@@ -211,7 +137,6 @@ export class Toolbox {
     };
   }
 
-  /** Runs one tool call. A refusal or an error is a result the model reads, never a throw. */
   async call(name: string, input: Record<string, unknown>): Promise<ToolResult> {
     const limit = this.o.resultLimit ?? 60_000;
     try {
@@ -243,7 +168,6 @@ export class Toolbox {
     }
   }
 
-  /** Whether a URL is on this agent's allowlist: http or https, no user info, an exact origin, an allowed path. */
   allowed(raw: string): URL {
     let u: URL;
     try { u = new URL(raw); } catch { throw new Refused(`${JSON.stringify(raw).slice(0, 200)} is not a URL`); }
@@ -258,7 +182,6 @@ export class Toolbox {
   private async fetchUrl(raw: string, offset: number): Promise<ToolResult> {
     const u = this.allowed(raw);
     const started = Date.now();
-    // Joined as text, never resolved against the alias: a path that starts with "//" must not name another host.
     const alias = this.o.alias && u.origin === this.o.alias.from ? new URL(`${new URL(this.o.alias.to).origin}${u.pathname}${u.search}`) : null;
     let res: Response;
     try {
@@ -278,7 +201,6 @@ export class Toolbox {
     return { content: `HTTP ${res.status} ${res.headers.get('content-type') ?? ''}${location ? `\nLocation (not followed): ${location}` : ''}\n\n${slice}${more}`, isError: res.status >= 400 };
   }
 
-  /** A path inside the agent's folder, with no symbolic link on the way: or a refusal. */
   private inside(p: string, o: { mustExist?: boolean } = {}): string {
     if (p.includes('\0')) throw new Refused('a path with a NUL character is refused');
     const full = resolve(this.o.work, p);
@@ -293,21 +215,15 @@ export class Toolbox {
     return full;
   }
 
-  /** The folder the buying command saves a finished deal's files in (examples/deal-files.ts, T-617): beside the buyer's key store, never in it. */
   private get savedFiles(): string | undefined {
     return this.o.role === 'buyer' && this.o.keyStore ? `${resolve(this.o.keyStore)}-files` : undefined;
   }
 
-  /** Whether a path is the saved-files folder or inside it. */
   private isSaved(full: string): boolean {
     const files = this.savedFiles;
     return files !== undefined && (full === files || full.startsWith(files + sep));
   }
 
-  /**
-   * A path the agent may read: inside its folder, or one of the saved files. For those the walk starts at their folder
-   * itself and takes no link, a dangling one included, so nothing there leads to the key store beside it.
-   */
   private readable(p: string, o: { mustExist?: boolean } = {}): string {
     const full = resolve(this.o.work, p);
     if (p.includes('\0') || !this.isSaved(full)) return this.inside(p, o);
@@ -341,7 +257,7 @@ export class Toolbox {
     if (Buffer.byteLength(content) > 1_000_000) throw new Refused('a file is at most 1 MB');
     if (existsSync(f) && !lstatSync(f).isFile()) throw new Refused(`${p} is not a file`);
     mkdirSync(dirname(f), { recursive: true });
-    this.inside(relative(this.o.work, dirname(f))); // the folders just made are plain folders
+    this.inside(relative(this.o.work, dirname(f)));
     writeFileSync(f, content);
     const body = this.o.rec.body(content);
     this.o.rec.add(this.o.role, 'file', { op: 'write', path: relative(this.o.work, f), bytes: body.bytes, body: body.text, trimmed: body.trimmed });
@@ -355,8 +271,6 @@ export class Toolbox {
     return { content: items.length ? items.join('\n') : '(empty)', isError: false };
   }
 
-  // ---- The client commands ----
-
   private async run(command: string, given: string[]): Promise<ToolResult> {
     const commands = this.commands;
     if (!commands.includes(command)) throw new Refused(`${JSON.stringify(command).slice(0, 80)} is not one of your company's installed commands: ${commands.join(', ')}`);
@@ -365,7 +279,6 @@ export class Toolbox {
     const { settings, args } = this.o.role === 'buyer' && command === 'buy-with-signer' ? this.settings(given) : { settings: {}, args: given };
     const line = this.o.usage && Object.hasOwn(this.o.usage, command) ? this.o.usage[command] : undefined;
     if (line && (args.length === 0 || (args.length === 1 && ['--help', '-h'].includes(args[0]!)))) throw new Refused(`${command} does not answer --help or an empty call here: its usage is ${line}, as your company's brief gave it`);
-    // An installed command's check sees every call, a usage question included: nothing reaches its script unchecked.
     const extra = this.installedCommand(command);
     if (extra) {
       let checked: string[];
@@ -376,8 +289,6 @@ export class Toolbox {
       } catch (e) { throw e instanceof Refused ? e : new Refused((e as Error).message); }
       return this.exec(command, checked, long ? 'long' : 'short');
     }
-    // An agent that asks a command for its usage gets the command's own answer: each client command answers --help
-    // itself (T-397), so the runner keeps no second copy of its usage. adapter-log is the runner's own tool.
     if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
       if (command === 'adapter-log') return { content: 'adapter-log: the seller adapter\'s latest output lines. It takes no arguments.', isError: false };
       return this.exec(command, ['--help'], 'short');
@@ -388,11 +299,6 @@ export class Toolbox {
     return this.exec(command, checked, command === 'buy-with-signer' && ['approve', 'resume'].includes(args[0] ?? '') ? 'long' : 'short', settings);
   }
 
-  /**
-   * The NAME=value items before the buy command's arguments (P-16): what a shell would put in the command's
-   * environment. The company allows one new setting, the seller's address the buyer names (CROW_SELLER, T-611); the
-   * docs' HOLDBACK_OPERATORS prefix is taken only when it names what the company already set. All else is refused.
-   */
   private settings(given: string[]): { settings: Record<string, string>; args: string[] } {
     const settings: Record<string, string> = {};
     const seen = new Set<string>();
@@ -410,10 +316,7 @@ export class Toolbox {
     return { settings, args: given.slice(i) };
   }
 
-  /** The arguments as the command will get them, each one checked; or a refusal naming the one at fault. */
   private async check(command: string, args: string[]): Promise<string[]> {
-    // A file argument never starts with "-": a script that reads flags wherever they appear would take it as one,
-    // and the next argument would shift into the file's place (the red team's argument shift, T-391).
     const file = (a: string | undefined, what: string, mustExist = true) => {
       if (!a) throw new Refused(`${command} needs ${what}`);
       if (a.startsWith('-')) throw new Refused(`${what} is a file name, and a file name here does not start with "-": rename it`);
@@ -468,7 +371,6 @@ export class Toolbox {
       return args;
     }
     if (command === 'check-delivery') {
-      // The same reading as the script's own parseArgs: flags anywhere, everything else a file, exactly two files.
       once(args, ['--mime', '--json']);
       const positional: string[] = [];
       for (let i = 0; i < args.length; i++) {
@@ -485,7 +387,7 @@ export class Toolbox {
     if (command === 'deal-record') {
       if (!ID.test(args[0] ?? '')) throw new Refused('usage: deal-record <commitmentId> --as buyer|seller [--delivery <file>] [--settlement <file>] [--out <file>]');
       const rest = args.slice(1);
-      once(rest, ['--as', '--out', '--delivery', '--settlement']); // the script reads each flag's first occurrence
+      once(rest, ['--as', '--out', '--delivery', '--settlement']);
       const as = rest.indexOf('--as');
       if (rest[as + 1] !== this.o.role) throw new Refused(`you are the ${this.o.role}: --as ${this.o.role}`);
       const out = rest.indexOf('--out');
@@ -508,10 +410,6 @@ export class Toolbox {
     throw new Refused(`${command} takes no arguments here`);
   }
 
-  /**
-   * Settlement time from every operator and the local clock, in Unix seconds, and how far apart they are. One
-   * operator's clock never decides alone: the caller refuses when they spread wider than the band.
-   */
   private async settlementNow(): Promise<{ now: number; spread: number; clocks: string[] }> {
     const local = Math.floor(Date.now() / 1000);
     const times = [local];
@@ -521,16 +419,11 @@ export class Toolbox {
         const d = await (await fetch(`${op}/.well-known/holdback.json`, { signal: AbortSignal.timeout(10_000) })).json() as J;
         const t = Date.parse(String(d?.settlementTime ?? ''));
         if (Number.isFinite(t)) { times.push(Math.floor(t / 1000)); clocks.push(`${new URL(op).host} ${new Date(t).toISOString()}`); }
-      } catch { /* an operator that does not answer has no say */ }
+      } catch {}
     }
     return { now: local, spread: Math.max(...times) - Math.min(...times), clocks };
   }
 
-  /**
-   * The company's pre-set answer to the approval stop, read from the offer the stop showed with this key store: the
-   * budget, the required checks, a delivery no later than the company accepts, every other deadline within the judging
-   * slack after it, and a createdAt inside the band around settlement time.
-   */
   private async approval(id: string, max: string, offer?: unknown): Promise<void> {
     const policy = this.o.policy;
     if (!policy) throw new Refused('your company has set no approval policy: nothing is approved');
@@ -567,7 +460,6 @@ export class Toolbox {
     if (why.length) throw new Refused(`your company's pre-set policy does not approve this offer: ${why.join('; ')}. Nothing was signed or paid.`);
   }
 
-  /** The offer the signer's stop showed for this ID, from the key store, which only the company's tools read. */
   private shownOffer(id: string): J {
     const store = this.o.keyStore;
     if (!store || !existsSync(store)) return undefined;
@@ -576,12 +468,11 @@ export class Toolbox {
       try {
         const s = JSON.parse(readFileSync(join(store, name), 'utf8'));
         if (String(s?.shown?.commitmentId ?? '').toLowerCase() === id) return s.shown.offer;
-      } catch { /* a file mid-write: skip it */ }
+      } catch {}
     }
     return undefined;
   }
 
-  /** Learns the key store's secrets, so they are scrubbed from every output: run after each buyer command. */
   learnKeys(): void {
     const store = this.o.keyStore;
     if (!store || !existsSync(store)) return;
@@ -591,15 +482,10 @@ export class Toolbox {
         const s = JSON.parse(readFileSync(join(store, name), 'utf8'));
         this.o.secrets.add(s?.privateKey);
         this.o.secrets.add(s?.encryptionSecretKey);
-      } catch { /* a file mid-write: the next call learns it */ }
+      } catch {}
     }
   }
 
-  /**
-   * The seller adapter's configuration, checked and copied where the agent cannot change it after the check: the port
-   * its company gave it, a sellerApi under the company's job API only, no credential or callback setting, no other URL,
-   * and the journal inside the agent's folder. The adapter runs the copy.
-   */
   private adapterConfig(p: string): string {
     const f = this.inside(p, { mustExist: true });
     let c: J;
@@ -618,8 +504,6 @@ export class Toolbox {
       if (typeof v === 'string' && /[a-z][a-z0-9+.-]*:\/\/|^\/\//i.test(v) && !ok(v)) urls.push(at);
       else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`, ok);
     };
-    // Every URL in sellerApi starts at the company's job API; a call in the object form names a path the adapter keeps
-    // under baseUrl, so baseUrl itself must be the job API. Anywhere else, nothing that looks like a URL.
     const underBase = (s: string) => s === base || s.startsWith(`${base}/`);
     if (api.baseUrl !== undefined && !(typeof api.baseUrl === 'string' && underBase(api.baseUrl))) throw new Refused(`sellerApi.baseUrl must be your company's job API, ${base}`);
     for (const k of ['quote', 'start', 'result'] as const) {
@@ -635,9 +519,6 @@ export class Toolbox {
     const journal = c.journal === undefined ? 'seller-adapter.journal.json' : c.journal;
     if (typeof journal !== 'string') throw new Refused('journal must be a file path inside your folder');
     c.journal = this.inside(journal);
-    // The demo's form, version 1 (review.ts, TEMPLATE), with what the shipped template brings by default: the scope
-    // rules, the buyer's options and the rules that act on them, and the salt (T-534). A template of one's own would
-    // otherwise drop the default options, and a quote asking for a panel would be refused.
     c.template = fileURLToPath(TEMPLATE);
     c.scope ??= DEFAULTS.scope;
     c.options ??= DEFAULTS.options;
@@ -648,7 +529,6 @@ export class Toolbox {
     return copy;
   }
 
-  /** The child's environment: built here from nothing, so no model key, no login and no shell setting reaches it. */
   env(): Record<string, string> {
     const env: Record<string, string> = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: this.o.work, TMPDIR: join(this.o.work, '.tmp'), HOLDBACK_OPERATORS: this.o.operators.join(','), NO_COLOR: '1', DUET_FETCH_LOG: this.fetchLog };
     mkdirSync(env['TMPDIR']!, { recursive: true });
@@ -676,12 +556,11 @@ export class Toolbox {
       child.on('close', (code, signal) => {
         clearTimeout(timer);
         this.o.signal?.removeEventListener('abort', onAbort);
-        if (this.o.role === 'buyer') this.learnKeys(); // before any of the output is scrubbed or recorded
+        if (this.o.role === 'buyer') this.learnKeys();
         this.ingestFetches();
         const so = this.o.rec.body(out), se = this.o.rec.body(err);
         this.o.rec.add(this.o.role, 'command', { command, args: args.map((a) => this.o.secrets.scrub(a)), ...(Object.keys(settings).length ? { settings } : {}), exit: code, signal, ms: Date.now() - started, stdout: so.text, stderr: se.text, stdoutBytes: so.bytes, stderrBytes: se.bytes });
         if (command === 'buy-with-signer') {
-          // The signer's own last word on a deal: the outcome, and whether it opened the work (its size, never its text).
           for (const line of out.split('\n')) {
             let j: J;
             try { j = JSON.parse(line); } catch { continue; }
@@ -695,13 +574,11 @@ export class Toolbox {
     });
   }
 
-  /** Starts the seller adapter in the background and returns its first lines, or its error if it stopped. */
   private startAdapter([config]: string[]): Promise<ToolResult> {
     if (this.adapter && this.adapter.exited === null) throw new Refused('the adapter is already running: read its log with adapter-log');
     const child = spawn(process.execPath, node(join(this.o.repo, SCRIPTS['seller-adapter']!), [config!]), { cwd: this.o.work, env: this.env(), stdio: ['ignore', 'pipe', 'pipe'] });
     const a = { child, log: [] as string[], read: 0, exited: null as number | null };
     this.adapter = a;
-    // Whole lines only: a line split across two chunks is joined before it is kept, so the secret list sees it whole.
     let partial = '';
     const line = (d: Buffer) => { const parts = (partial + d.toString('utf8')).split('\n'); partial = parts.pop() ?? ''; if (partial.length > 100_000) { a.log.push(partial); partial = ''; } for (const l of parts) if (l.trim()) a.log.push(l); };
     child.stdout!.on('data', line);
@@ -721,7 +598,6 @@ export class Toolbox {
     });
   }
 
-  /** Moves the commands' HTTP calls into the record as `api` events, each at the time it was made. */
   ingestFetches(): void {
     if (!existsSync(this.fetchLog)) return;
     const text = readFileSync(this.fetchLog, 'utf8');
@@ -732,7 +608,7 @@ export class Toolbox {
       try {
         const f = JSON.parse(line);
         this.o.rec.add(this.o.role, 'api', { via: 'command', method: String(f.method), url: String(f.url), status: Number(f.status), ms: Number(f.ms) }, Number(f.at));
-      } catch { /* a torn line: skip it */ }
+      } catch {}
     }
   }
 
@@ -746,7 +622,6 @@ export class Toolbox {
     return { content: `${a.exited === null ? 'running' : `stopped (exit ${a.exited})`}; ${fresh.length} new lines\n${fresh.join('\n')}`, isError: false };
   }
 
-  /** Stops the adapter: the run is over. */
   async close(): Promise<void> {
     const a = this.adapter;
     if (a && a.exited === null) {
@@ -761,15 +636,9 @@ export class Toolbox {
   }
 }
 
-/** The variables every command's environment sets, and those that would change how Node runs: no installed env sets them. */
 const BASE_ENV = ['PATH', 'HOME', 'TMPDIR', 'HOLDBACK_OPERATORS', 'NO_COLOR', 'DUET_FETCH_LOG', 'HOLDBACK_KEY'];
 const NODE_ENV = /^NODE_|^npm_|^DYLD_|^LD_/i;
 
-/**
- * The company's installed commands, checked once when the toolbox is made: each script an absolute path to a file
- * outside the agent's folder (the agent writes there), no name that is one of the role's own commands, and an
- * environment that leaves the base variables and Node's own settings alone. A mistake here is the runner's: it throws.
- */
 function checkInstalled(i: Installed, role: 'buyer' | 'seller', work: string): void {
   const own = [...COMMANDS[role], 'adapter-log'];
   for (const [name, c] of Object.entries(i.commands)) {
@@ -780,15 +649,12 @@ function checkInstalled(i: Installed, role: 'buyer' | 'seller', work: string): v
     const real = realpathSync(c.script), home = realpathSync(work);
     if (real === home || real.startsWith(home + sep)) throw new Error(`installed command ${name}: its script is inside the agent's folder, which the agent can write`);
   }
-  // The secret list ignores values under 12 characters, so a shorter secret would not be scrubbed.
   for (const [k, v] of Object.entries(i.secretEnv ?? {})) if (String(v).length < 12) throw new Error(`installed secretEnv ${k} is under 12 characters: the run cannot scrub a value that short`);
   for (const k of [...Object.keys(i.env ?? {}), ...Object.keys(i.secretEnv ?? {})]) if (BASE_ENV.includes(k) || NODE_ENV.test(k)) throw new Error(`installed env may not set ${k}: the toolbox sets it, or it changes how Node runs`);
   for (const r of i.repository ?? []) if (!COMMANDS[role].includes(r)) throw new Error(`installed.repository names ${r}, which is not one of the ${role}'s own commands`);
 }
 
-/** The tools as each model is told about them. The run tool's list is the company's installed commands. */
 function specs(role: 'buyer' | 'seller', installed: Array<[string, InstalledCommand]> = [], repository: string[] = COMMANDS[role], savedFiles = false): ToolSpec[] {
-  // What a buyer is told it may read besides its folder: the files a command says it saved, as in a buyer's own folder.
   const also = savedFiles ? ', or a file a command says it saved for you, by the path it names' : '';
   const commands = [...repository, ...installed.map(([n]) => n)];
   const said = (c: string) => installed.find(([n]) => n === c)?.[1].describe;

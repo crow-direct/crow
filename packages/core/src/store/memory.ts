@@ -1,4 +1,3 @@
-// In-memory store with the same contract as the local one, for tests and in-process SimChain runs.
 import type { Sha256 } from '../types.js';
 import { sha256 } from '../crypto/hash.js';
 import { StoreError, checkPut, idHex, resolveMaxBytes, type CiphertextStore, type StoreOptions } from './store.js';

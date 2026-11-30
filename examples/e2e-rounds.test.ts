@@ -1,6 +1,3 @@
-// The round's beacon-round rule against core's (ADR-0032, T-386). The round's scenarios 4 and 5b expect the fallback's
-// and the appeal adjudicator's beacon rounds. On anvil the contract's BEACON_MARGIN is 0, where a rule that left the
-// margin out would still pass, so this test fixes the rule with Sepolia's 29 s margin and drand quicknet's clock.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { root } from './e2e-world.ts';
 import { fallbackRound, QUICKNET, roundAfter, SIM } from './e2e-scenarios-silent.ts';
 
-// examples/ is no workspace package: core is reached through apps/demo-cloud, as send-timeout.test.ts reaches the adapter.
 const core = await import(pathToFileURL(createRequire(join(root, 'apps/demo-cloud/package.json')).resolve('@holdback/core')).href);
 const DRAND_QUICKNET = core.DRAND_QUICKNET as { genesis: number; period: number };
 const coreRoundAfter = core.roundAfter as (c: { genesis: number; period: number }, lastChoiceSec: number, marginSec: number) => number;
@@ -36,7 +32,6 @@ describe("the round's beacon rounds equal the contract's and core's (ADR-0032)",
     expect(onSepolia).toBe(coreRoundAfter(DRAND_QUICKNET, sec(judgeBy) - 1, 29));
     expect(onSepolia - atZero).toBeGreaterThanOrEqual(9);
     expect(onSepolia - atZero).toBeLessThanOrEqual(10);
-    // The round's old expectation, the latest round at or before judgeBy, is another round once the margin is 29 s.
     const old = Math.floor((sec(judgeBy) - QUICKNET.genesis) / QUICKNET.period) + 1;
     expect(onSepolia).not.toBe(old);
   });

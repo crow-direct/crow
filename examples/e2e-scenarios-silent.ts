@@ -1,60 +1,33 @@
-// Round 1's silent-adjudicator group (T-216): the scenarios where the round's own adjudicator accepts a deal and then
-// never decides (e2e-adjudicator.ts, `serve(r, 'silent')`), so a timeout, the fallback, an early accept or a mutual
-// settlement can land first. e2e-scenarios.ts registers this list; its tests are in e2e-scenarios-silent.test.ts.
-//
-// The round's adjudicator bonds from its own key on a chain (Sepolia, anvil in the tests). On SimChain no outsider can
-// bond at run time, so there its deals are priced at 0, which needs no bond: the flow runs, and the money checks hold
-// trivially. The money is checked on a chain.
 import { RoundAdjudicator, type AdjudicatorRole, type Serving } from './e2e-adjudicator.ts';
 import { buyerKeys, buyerOpens, deliver, delta, eventsOf, finish, fund, get, logsOf, openDeal, reason, short, shortWindows, trigger, until, waitPast, type Deal, type Run } from './e2e-run.ts';
 import { closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { CHECKS, CSV, DATASET, PRICE, lastBlock, lc, paidCheck, requires, settledChecks, type J, type Scenario } from './e2e-scenario-kit.ts';
 import { deliveryHashOf, freshNonce } from './verify.ts';
 
-/** A beacon's clock (ADR-0018): round 1 at genesis, then one round per period. */
 type Clock = { genesis: number; period: number };
-/** drand quicknet, chain hash 52db9ba7…c84e971 (https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/info). */
 const QUICKNET: Clock = { genesis: 1692803367, period: 3 };
-/** SimChain's beacon: round t at unix second t. */
 const SIM: Clock = { genesis: 1, period: 1 };
-/** The latest round published at or before unix second `t`, as core's beaconRoundAt and the contract's BEACON.roundAt count it. */
 const roundAtSec = (c: Clock, t: number): number => (t < c.genesis ? 0 : Math.floor((t - c.genesis) / c.period) + 1);
 
-/**
- * The first round published strictly after `lastChoiceSec + marginSec` (ADR-0032 §3.1), as the rules contract's
- * `_roundAfter` and core's `roundAfter` compute it: `roundAt(lastChoice + margin) + 1`. The fallback's round takes
- * `lastChoice = judgeBy − 1`; the margin is the contract's `BEACON_MARGIN()`, 0 on SimChain and a local chain.
- */
 export const roundAfter = (c: Clock, lastChoiceSec: number, marginSec: number): number => roundAtSec(c, lastChoiceSec + marginSec) + 1;
 
-/** The fallback's round for a deal whose terms say `judgeBy` (HoldbackRules._fallbackRound, ADR-0032). */
 export const fallbackRound = (c: Clock, judgeBy: string, marginSec: number): number => roundAfter(c, Math.floor(Date.parse(judgeBy) / 1000) - 1, marginSec);
 
 export { QUICKNET, SIM, type Clock };
 
-/**
- * The deal's price. On a chain the round's adjudicator needs no bond (ADR-0031 §8); on SimChain it would need one, and
- * cannot bond at run time, so the deal is priced at 0.
- */
 function priceFor(r: Run): string {
   if (r.round.chain) return PRICE;
   r.note("SimChain: the round's own adjudicator cannot bond at run time, so this deal is priced at 0; the money checks run on a chain");
   return '0';
 }
 
-/** The round's adjudicator under `role`, registered through the API. */
 const adjudicator = (r: Run, role: AdjudicatorRole): Promise<RoundAdjudicator> => RoundAdjudicator.ready(r, role);
 
-/**
- * Windows short enough that a timeout comes within minutes, with room first for the round's primary to accept (it
- * reads every 3 s), the funding and the delivery: deliverBy 4 windows after the offer, then judgeBy one window later.
- */
 function timeoutWindows(r: Run, extra: Record<string, number> = {}): Record<string, number> {
   const m = r.round.demo.minWindowSec;
   return shortWindows(r, { offerExpiresInSec: Math.max(2 * m, 20), fundWithinSec: Math.max(3 * m, 30), deliverWithinSec: Math.max(4 * m, 40), ...extra });
 }
 
-/** Runs `f` with the round's silent primary serving, and stops serving whatever happens. */
 async function withSilent<T>(r: Run, primary: RoundAdjudicator, f: (serving: Serving) => Promise<T>): Promise<T> {
   const serving = await primary.serve(r, 'silent');
   try {
@@ -64,31 +37,19 @@ async function withSilent<T>(r: Run, primary: RoundAdjudicator, f: (serving: Ser
   }
 }
 
-/** The silent primary accepted the deal and never decided it; the detail lists any error its passes retried. */
 function silentCheck(r: Run, deal: Deal, serving: Serving): void {
   const mine = serving.acted.filter((a) => a.id === deal.id);
   r.check("the round's primary accepts and never decides", mine.length === 1 && mine[0]!.did === 'accepted', `${mine.map((a) => a.did).join(', ') || 'nothing'}${serving.errors.length ? `; errors: ${serving.errors.join(' | ')}` : ''}`);
 }
 
-/** The deal's state from each operator. */
 const views = (deal: Deal): Promise<J[]> => Promise.all(deal.buyer.sources().map((api) => get(deal.buyer, `/v1/commitments/${deal.id}`, api)));
 
-/** Each operator's events of one type for the deal. */
 const eventsOfType = (deal: Deal, type: string): Promise<J[][]> => Promise.all(deal.buyer.sources().map(async (api) => (await eventsOf(deal.buyer, deal.id, api)).filter((e) => e.type === type)));
 
-/** The KeyReleased logs that name the buyer. */
 const keysToBuyer = (deal: Deal) => logsOf(deal.record, 'KeyReleased').filter((l) => lc(l.args.recipient) === deal.buyer.address);
 
-/** The HoldbackRules calls of one function among the deal's transactions. */
 const callsOf = (deal: Deal, fn: string) => deal.record.transactions.flatMap((t) => t.calls).filter((c) => c.fn === fn);
 
-/**
- * A timeout trigger through the API, as any party may send it, recorded as a check. When another sender got there
- * first (the deal has left every state in `from`), it says so. When the operator fails it, the round sends the call
- * directly from the buyer's key instead (the escape hatch, ADR-0005), so the deal still ends: anvil 1.0.0 refuses to
- * estimate a call whose EIP-7623 calldata floor exceeds its execution gas, a cheap trigger among them (backlog).
- * Returns who sent it.
- */
 async function sendTrigger(r: Run, deal: Deal, kind: 'fallback' | 'default', fn: 'triggerFallback' | 'triggerDefault', from: string[]): Promise<string> {
   try {
     await trigger(r, deal, kind);
@@ -107,10 +68,6 @@ async function sendTrigger(r: Run, deal: Deal, kind: 'fallback' | 'default', fn:
   }
 }
 
-/**
- * At judgeBy, the fallback takeover (`triggerFallback` on chain), unless someone else already sent it: the demo world
- * sends it only when one of its own adjudicators is the fallback.
- */
 async function takeOver(r: Run, deal: Deal): Promise<string> {
   r.step = 'fallback';
   r.say(`the primary stays silent; waiting for judgeBy ${deal.terms.timing.judgeBy}`);
@@ -120,11 +77,6 @@ async function takeOver(r: Run, deal: Deal): Promise<string> {
   return sendTrigger(r, deal, 'fallback', 'triggerFallback', ['Delivered']);
 }
 
-/**
- * After fallbackBy, the default outcome. On SimChain `default` moves the deal to Defaulted and `apply-default` refunds
- * it; on chain `triggerDefault` does both in one transaction, so `apply-default` has nothing to send. Returns how it
- * went.
- */
 async function applyDefault(r: Run, deal: Deal): Promise<string> {
   r.step = 'default';
   r.say(`the fallback stays silent too; waiting for fallbackBy ${deal.terms.timing.fallbackBy}`);
@@ -139,10 +91,6 @@ async function applyDefault(r: Run, deal: Deal): Promise<string> {
   return `\`default\`, sent by ${by}, refunded the deal at once (on chain, triggerDefault applies the default outcome in the same transaction), so \`apply-default\` had nothing to send`;
 }
 
-/**
- * The deal names the delivery both operators posted, as the signed one hashes (D44, ADR-0029); on chain, `fn`'s
- * calldata and deliveryHashOf too. Run it after `finish`, which reads the deal's transactions back from the chain.
- */
 async function namesPosted(r: Run, deal: Deal, what: string, fn: string): Promise<void> {
   const signed = deliveryHashOf(deal.delivery);
   const posted = (await eventsOfType(deal, 'delivery.submitted')).map((es) => lc(es.at(-1)?.payload?.deliveryHash ?? 'none'));
@@ -157,7 +105,6 @@ async function namesPosted(r: Run, deal: Deal, what: string, fn: string): Promis
   }
 }
 
-/** The buyer's released key: served by both operators, on chain in a KeyReleased log, and it opens the work. */
 async function keyChecks(r: Run, deal: Deal, work: string): Promise<void> {
   const served = await buyerKeys(deal);
   r.check('both operators serve the buyer its released key', served.every((n) => n === 1), `${served.join(' and ')} envelope(s)`);
@@ -175,8 +122,6 @@ export const SILENT: Scenario[] = [
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
       const price = priceFor(r);
       const primary = await adjudicator(r, 'adjudicator-1');
-      // The fallback reserves its bond only by deciding, but a relay refuses terms whose fallback shows less free bond
-      // than the price (T-221). It never serves: no takeover, no decision.
       const fallback = await adjudicator(r, 'adjudicator-2');
       let deal!: Deal;
       let takenBy = '';
@@ -202,7 +147,6 @@ export const SILENT: Scenario[] = [
       r.check('no key reaches the buyer', keys.every((n) => n === 0), `the key read serves ${keys.join(' and ')} envelope(s) to the buyer`);
       settledChecks(r, deal, 'Refunded');
       if (round.chain) {
-        // Compensation from bonds is Phase 4 on the contract (LOCAL_EXCLUSIONS): the default pays the seller nothing.
         r.check('the seller is paid nothing (compensation from bonds is Phase 4 on the contract)', delta(deal.record, seller) === 0n, `seller ${round.amount(delta(deal.record, seller))}`);
         paidCheck(r, deal, 'the price and the adjudication fee return to the buyer on chain', buyer, BigInt(price) + BigInt(deal.terms.adjudication.fee.amount));
         const dTx = logsOf(deal.record, 'Defaulted');
@@ -227,7 +171,6 @@ export const SILENT: Scenario[] = [
       const { fallback, appeal } = round.demo.adjudicators;
       const price = priceFor(r);
       const primary = await adjudicator(r, 'adjudicator-1');
-      // The fallback decides between judgeBy and fallbackBy, after a beacon round and a block: room for both (D31).
       const timing = timeoutWindows(r, { fallbackWithinSec: Math.max(round.demo.minWindowSec, 180) });
       let deal!: Deal;
       let done: J = null;
@@ -245,7 +188,6 @@ export const SILENT: Scenario[] = [
         silentCheck(r, deal, serving);
       });
       if (!done) {
-        // Nobody decided: the default outcome ends the deal, so no money stays held for the next scenario.
         const takenBy = await takeOver(r, deal);
         const how = await applyDefault(r, deal);
         deal.record.notes.push(`the fallback did not decide; takeover sent by ${takenBy}; ${how}`);
@@ -260,7 +202,6 @@ export const SILENT: Scenario[] = [
       const { rulebook } = await deal.buyer.club(round.demo.clubId);
       const source: string = rulebook.randomness?.source ?? 'sim';
       const clock = source === 'drand-quicknet' ? QUICKNET : source === 'sim' ? SIM : null;
-      // ADR-0032: the first round after judgeBy − 1 + the contract's margin; SimChain has no margin.
       const margin = round.chain ? await round.chain.beaconMarginSec() : 0;
       const want = clock ? fallbackRound(clock, deal.terms.timing.judgeBy, margin) : null;
       const rounds = decided.map((es) => es.at(-1)?.payload?.beaconRound ?? null);
@@ -283,7 +224,6 @@ export const SILENT: Scenario[] = [
       } else {
         const actors = decided.map((es) => lc(es.at(-1)?.actor ?? 'none'));
         r.check('the demo fallback adjudicator decides', decided.every((es) => es.at(-1)?.payload?.role === 'fallback') && actors.every((a) => a === fallback), `judgment.decided by ${actors.map(short).join(' / ')}, role ${decided.map((es) => es.at(-1)?.payload?.role ?? 'none').join(' / ')}`);
-        // SimChain's beacon is the settlement layer's own clock, not drand: the drand proof is checked on a chain.
         r.check(`the fallback decision's beacon is ${source} at the fallback's round, the first after judgeBy - 1 + the margin`, want !== null && rounds.every((x) => Number(x) === want), `the fallback's round ${want ?? 'unknown'} (margin ${margin} s); both operators' judgment.decided ${rounds.join(' and ')}; drand quicknet is checked on a chain`);
       }
     },
@@ -305,14 +245,11 @@ export const SILENT: Scenario[] = [
         await fund(r, deal);
         await deliver(r, deal, CSV);
         r.step = 'accept';
-        // The seller hands the buyer its signed delivery (D32); the buyer opens its own envelope from it, checks it
-        // against the delivery both operators posted and the signed hashes, and only then signs (agent.earlyAccept).
         const accepted = await deal.buyer.earlyAccept(deal.terms, deal.delivery);
         r.say(`${accepted.escrowState}: the buyer opened its envelope from the seller's signed delivery and accepted early`);
         const done = await until(r, deal.buyer, deal.id, ['Released'], 120_000);
         r.check('the deal ends Released by the early accept', done.escrowState === 'Released', done.escrowState);
         r.step = 'late';
-        // The primary decides after all: settlement refuses a decision on a deal the early accept has closed.
         late = await primary.decide(r, deal.id, deal.terms, 'reject').then(() => 'accepted', (e: unknown) => reason(e));
         silentCheck(r, deal, serving);
       });
@@ -340,8 +277,6 @@ export const SILENT: Scenario[] = [
     async run(r) {
       await requires(r, ['T-221']);
       const { round } = r;
-      // At a price of 0 there is nothing to settle: a MutualSettlement carries one to eight payouts that sum to the price
-      // (spec/schemas/common.schema.json, Payouts), and each is positive.
       if (!round.chain) throw new Error("SimChain: the round's own adjudicator cannot bond at run time, so its deal would be priced at 0, and a settlement of a price of 0 has no payout to carry; 10b runs on a chain (anvil in the tests, Sepolia live)");
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
       const price = priceFor(r);
@@ -357,7 +292,6 @@ export const SILENT: Scenario[] = [
         const token = round.demo.token;
         const payouts = [{ to: seller, amount: { token, amount: share.toString() } }, { to: buyer, amount: { token, amount: (total - share).toString() } }];
         const nonce = freshNonce();
-        // After a delivery the settlement names the posted delivery, the one the seller signed (ADR-0029).
         const intent = { kind: 'settlement' as const, terms: deal.terms, payouts, releaseKey: true, deliveryHash: deliveryHashOf(deal.delivery), nonce };
         const prepared = await deal.buyer.call('POST', '/v1/prepare/settlement', { commitmentId: deal.id, nonce, payouts, releaseKey: true });
         const mine = await deal.buyer.sign(prepared, intent);

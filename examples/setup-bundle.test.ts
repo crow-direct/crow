@@ -1,9 +1,3 @@
-// T-472: site/setup.mjs, the setup command, as a stranger runs it. Every run here is the committed file, copied alone
-// into a fresh empty folder and run in its own Node process with only PATH and HOME in its environment. This file
-// covers what needs no counterparty: the bundle itself, the published command, the folder `seller` makes, the check
-// and each way it holds a bad setup back. The first deal with Crow's test buyer is in
-// apps/test-agents/src/setup.test.ts, beside the test buyer's code. Nothing here reaches the network: a recorder
-// loaded before the bundle writes down every connection the process opens and refuses one that leaves this machine.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -22,11 +16,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const committed = here('../site/setup.mjs');
 
-/**
- * A fresh empty folder with one file in it: setup.mjs, as a stranger's download leaves it. The folder's path has no
- * symbolic link in it (macOS's temporary folder is reached through one): a bundled tool tests whether it is the program
- * by comparing paths, and through a link that test is false whatever the bundle holds, which would prove nothing here.
- */
 function alone(code?: string): { dir: string; file: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'crow-setup-')));
   const file = join(dir, 'setup.mjs');
@@ -35,7 +24,6 @@ function alone(code?: string): { dir: string; file: string } {
   return { dir, file };
 }
 
-/** Loaded before the bundle: every TCP connection the process opens, one JSON line each; one that leaves this machine is refused. */
 const RECORDER = `import net from 'node:net';
 import { appendFileSync } from 'node:fs';
 const connect = net.Socket.prototype.connect;
@@ -50,7 +38,6 @@ net.Socket.prototype.connect = function (...args) {
 `;
 
 type Run = { code: number | null; out: string; err: string; connections: Array<{ host: string; port: number }> };
-/** Runs `node <file> <args>` under the recorder, with only PATH and HOME (the fresh folder) in its environment, plus `env`. */
 function node(at: { dir: string; file: string }, args: string[], env: Record<string, string> = {}): Promise<Run> {
   const tools = realpathSync(mkdtempSync(join(tmpdir(), 'crow-setup-recorder-')));
   writeFileSync(join(tools, 'recorder.mjs'), RECORDER);
@@ -61,14 +48,11 @@ function node(at: { dir: string; file: string }, args: string[], env: Record<str
   child.stdout.on('data', (d: Buffer) => (out += d.toString()));
   child.stderr.on('data', (d: Buffer) => (err += d.toString()));
   child.stdin.end();
-  // A bundled tool that started a server would keep the process alive: stop it, and the test fails on the null code.
   const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
   return new Promise((resolve) => child.on('exit', (code) => (clearTimeout(timer), resolve({ code, out, err, connections: readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) }))));
 }
 const jsonLines = (text: string): J[] => text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
-/** The first words of the usage each bundled tool prints from its own command line. */
 const OWN_USAGE = /^(seller-adapter|check-delivery|report-converter|deal-record): |usage: node examples\//m;
-/** Every form a key could take in a line or a file: hex in both cases, base64 in both alphabets. */
 const formsOf = (key: string): string[] => {
   const hex = key.replace(/^0x/, ''), bytes = Buffer.from(hex, 'hex');
   return [hex, hex.toUpperCase(), bytes.toString('base64'), bytes.toString('base64url'), bytes.toString('base64').replace(/=+$/, '')];
@@ -83,14 +67,11 @@ describe('site/setup.mjs, the bundle (T-472)', () => {
     const imports = [...code.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]!);
     expect(imports.length).toBeGreaterThan(0);
     expect(imports.filter((s) => !s.startsWith('node:'))).toEqual([]);
-    // No import() left, and every require() names a Node built-in (tweetnacl asks for crypto, yaml for process and buffer).
     expect(code).not.toMatch(/\bimport\(/);
     const required = [...new Set([...code.matchAll(/__require\("([^"]+)"\)/g)].map((m) => m[1]!))];
     expect(required).toContain('crypto');
     expect(required.filter((name) => !builtinModules.includes(name))).toEqual([]);
-    // What it carries: the adapter's Node shell and core, the check library, the deal record, and the two libraries at the lockfile's versions.
     for (const mark of ['async function startSellerAdapter(', 'async function createSellerAdapter(', 'function preflightDelivery(', 'function checkDelivery(', 'async function dealRecord(', 'function privateKeyToAccount(', 'nacl.box', `viem@${pins().viem} (`, `tweetnacl@${pins().tweetnacl} (`]) expect(code, mark).toContain(mark);
-    // Before any module: the ambient settings are removed, and the one command the file runs is named, so deal-record.ts runs none.
     const firstImport = code.indexOf('\nimport ');
     for (const line of ["for (const name of Object.keys(process.env)) if (/^(HOLDBACK|CROW)_/.test(name) || name === 'NODE_TLS_REJECT_UNAUTHORIZED') delete process.env[name];", "Object.defineProperty(globalThis, 'crowEntry', { value: 'setup',"]) {
       expect(code.indexOf(line), line).toBeGreaterThan(0);
@@ -110,9 +91,8 @@ describe('site/setup.mjs, the bundle (T-472)', () => {
     expect(published.split('\n')).toContain(command);
     expect(published).not.toMatch(/\{\{|^%% /m);
     const { SETUP_MAX_BYTES } = await import(here('../site/guides.mjs'));
-    expect(SETUP_MAX_BYTES).toBe(10_000); // T-486 raised it from 8,000 for the listing step's section
+    expect(SETUP_MAX_BYTES).toBe(10_000);
     expect(Buffer.byteLength(published)).toBeLessThanOrEqual(SETUP_MAX_BYTES);
-    // The page states what an entry on the list means in the command's own four sentences (T-486).
     const { ENTRY_MEANS } = await import('./setup-list.ts');
     expect(published).toContain(ENTRY_MEANS);
     expect(command).not.toMatch(/npm/);
@@ -125,9 +105,8 @@ describe('site/setup.mjs, the bundle (T-472)', () => {
     expect(r.code, r.out + r.err).toBe(0);
     expect(r.err).toBe('');
     expect(jsonLines(r.out)).toEqual([{ step: 'status', folder: join(at.dir, 'party'), exists: false }]);
-    expect(readdirSync(at.dir)).toEqual(['setup.mjs']); // `status` writes nothing
+    expect(readdirSync(at.dir)).toEqual(['setup.mjs']);
     expect(r.connections).toEqual([]);
-    // Reached through a symbolic link, where a test of "is this file the program" by path is false, it runs the same.
     const link = join(realpathSync(mkdtempSync(join(tmpdir(), 'crow-setup-link-'))), 'linked');
     symlinkSync(at.dir, link);
     const linked = await node({ dir: link, file: join(link, 'setup.mjs') }, ['status', '--folder', join(at.dir, 'party')]);
@@ -139,8 +118,6 @@ describe('site/setup.mjs, the bundle (T-472)', () => {
     const at = alone();
     writeFileSync(join(at.dir, 'a.json'), '{}');
     writeFileSync(join(at.dir, 'b.json'), '{}');
-    // Each shape is one a bundled tool's command line would take: a configuration, terms and a file, a mapping and a
-    // report, a commitment ID with --as (deal-record.ts), --help.
     for (const args of [['status'], ['a.json'], ['a.json', 'b.json'], ['a.json', '--sim'], [`0x${'ab'.repeat(32)}`, '--as', 'seller'], ['--help'], []]) {
       const r = await node(at, args);
       const said = r.out + r.err;
@@ -179,7 +156,6 @@ describe('who a released deal paid, as its record shows it (T-472, found by the 
   it('SimChain: the record names the payee, which must be the answer', () => {
     expect(payeeOf(record(answer, answer, true), answer)).toEqual({ paidTo: answer, asAnswered: true, wait: false });
     expect(payeeOf(record(other, answer, true), answer)).toMatchObject({ paidTo: other, asAnswered: false, wait: false, note: expect.stringMatching(/The deal paid 0x0+dead, not the payout address 0x0+c0ffe/) });
-    // A payee that is not there yet, where the record should name one: read again.
     expect(payeeOf(record(null, answer, true), answer)).toMatchObject({ paidTo: null, asAnswered: false, wait: true });
   });
 
@@ -189,19 +165,15 @@ describe('who a released deal paid, as its record shows it (T-472, found by the 
     expect(payeeOf(record(null, answer, null, 'Refunded'), answer)).toMatchObject({ asAnswered: false });
   });
 
-  // T-627 (red team M1): a release at a price of 0 pays the seller nothing, so its postings name no payee. The command
-  // does not wait for one; it holds the signed terms' payout address to the answer.
   it('a price of 0: nothing was due, so the terms\' payout address is held to the answer and nothing waits', () => {
     const free = (named: string, postings: boolean | null) => ({ ...record(null, named, postings), row: { ...record(null, named, postings).row, price: { token: 'tUSD', amount: '0' } } });
     expect(payeeOf(free(answer, true), answer)).toMatchObject({ paidTo: null, asAnswered: true, wait: false, note: expect.stringMatching(/price of 0.*0x0+c0ffe, the payout address this folder was given/) });
     expect(payeeOf(free(other, true), answer)).toMatchObject({ paidTo: null, asAnswered: false, wait: false, note: expect.stringMatching(/pay 0x0+dead, not the payout address 0x0+c0ffe/) });
-    // A failed postings check still waits for a record that agrees.
     expect(payeeOf(free(answer, false), answer)).toMatchObject({ asAnswered: false, wait: true });
   });
 });
 
 describe('site/setup.mjs seller, check and status (T-472)', () => {
-  // A server that stands where the operators and the test buyer would: nothing may ask it anything.
   let asked = 0;
   const bystander = createServer((_req, res) => {
     asked += 1;
@@ -218,7 +190,6 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
   afterAll(async () => {
     await new Promise<void>((resolve) => bystander.close(() => resolve()));
   });
-  /** No request reached the bystander, and no connection went anywhere but the command's own sample API on the loopback address. */
   const sentNothing = (r: Run) => {
     expect(asked).toBe(0);
     const port = (bystander.address() as AddressInfo).port;
@@ -228,7 +199,6 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     }
   };
   const keyOf = (folder: string) => readFileSync(join(folder, 'keys', 'signing.key'), 'utf8').trim() as `0x${string}`;
-  /** A folder `seller --sample --payout this-key` made, with the lines it printed. */
   async function made(extra: string[] = []): Promise<{ at: { dir: string; file: string }; folder: string; run: Run }> {
     const at = alone();
     const folder = join(at.dir, 'party');
@@ -261,10 +231,8 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     expect(mode(join(folder, 'keys'))).toBe(0o700);
     expect(mode(join(folder, 'keys', 'signing.key'))).toBe(0o600);
     expect(readFileSync(join(folder, '.gitignore'), 'utf8').split('\n')).toContain('keys/');
-    // With this-key the command says what that links, and where the key is.
     expect(lines[0]).toMatchObject({ step: 'seller', ok: true, folder, card: `${folder}-card`, address, payout: address, sent: 'nothing' });
     expect(lines[0].payoutNote).toBe(`Every deal names this folder's standing address ${address} as its payout address in its public terms, which links this folder's deals to one another. Its key is on this machine, in keys/signing.key.`);
-    // The configuration: a fresh key for each deal, its own template, the payout address, and windows Crow's test buyer takes.
     const config = JSON.parse(readFileSync(join(folder, 'adapter.json'), 'utf8'));
     expect(config).toMatchObject({ signingKey: 'per-deal', template: 'template.json', payoutAddress: address, timing: { deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 } });
     const rules = await import(here('../apps/test-agents/src/buyer-rules.ts'));
@@ -274,23 +242,18 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     const template = JSON.parse(readFileSync(join(folder, 'template.json'), 'utf8'));
     expect(template.checks.length).toBeGreaterThanOrEqual(rules.CHECKS_RULE.min);
     expect(template.checks.every((c: J) => rules.CHECK_TYPES.includes(c.type) && c.required === true)).toBe(true);
-    // The card is in a folder of its own, which holds no key and no address.
     expect(readdirSync(`${folder}-card`)).toEqual(['agent.json']);
     expect(readFileSync(join(`${folder}-card`, 'agent.json'), 'utf8')).not.toMatch(/0x[0-9a-f]{40}/i);
-    // It ends by running the check: one JSON line per check, all passing.
-    expect(lines.slice(1).map((l) => [l.step, l.check, l.ok])).toEqual([['check', 'folder', true], ['check', 'configuration', true], ['check', 'template', true], ['check', 'sample', true], ['check', 'required-field', true], ['check', 'secrets', true], ['check', 'card', true]]); // T-478: the card's local check
+    expect(lines.slice(1).map((l) => [l.step, l.check, l.ok])).toEqual([['check', 'folder', true], ['check', 'configuration', true], ['check', 'template', true], ['check', 'sample', true], ['check', 'required-field', true], ['check', 'secrets', true], ['check', 'card', true]]);
     sentNothing(run);
-    // `check` alone gives the same lines and exit 0; `status` names the role, the steps and the addresses, and no key.
     const checked = await node(at, ['check', '--folder', folder, '--test-world', '--operators', operators]);
     expect(checked.code, checked.out).toBe(0);
     expect(jsonLines(checked.out)).toEqual(lines.slice(1));
     sentNothing(checked);
-    // The recorder is not blind: the check's calls to its own sample API on the loopback address are in its record.
     expect(checked.connections.length).toBeGreaterThan(0);
     const status = await node(at, ['status', '--folder', folder]);
     expect(jsonLines(status.out)).toEqual([{ step: 'status', folder, exists: true, role: 'seller', sells: 'sample', name: 'seller', steps: ['folder', 'key', 'payout', 'template', 'configuration', 'card'], address, payout: { address, thisKey: true }, card: `${folder}-card`, firstDeal: null, ended: [], openDeals: [], listing: null }]);
     expect(status.connections).toEqual([]);
-    // No line any of the three printed, and no file outside keys/, holds the key or the holding key it derives.
     const said = run.out + run.err + checked.out + checked.err + status.out + status.err;
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'keys' ? [] : files(join(dir, e.name))) : [join(dir, e.name)]));
     for (const secret of [...formsOf(key), ...formsOf(holdingKeyOf(key))]) {
@@ -345,37 +308,30 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
       for (const f of ['adapter.json', 'template.json']) rmSync(join(folder, f), { force: true });
       rmSync(`${folder}-card`, { recursive: true, force: true });
     };
-    // Stopped right after the key step: the state names the key, the later files are not there yet.
     stoppedAfter(['folder', 'key']);
     laterFilesGone();
-    // The answers were not recorded yet, so they are asked again; with them the run finishes with the same key.
     expect((await node(at, ['seller', '--folder', folder])).code).toBe(3);
     const again = await node(at, ['seller', '--sample', '--payout', 'this-key', '--folder', folder]);
     expect(again.code, again.out).toBe(0);
     expect(keyOf(folder)).toBe(key);
     expect(existsSync(join(folder, 'adapter.json')) && existsSync(join(`${folder}-card`, 'agent.json'))).toBe(true);
-    // Stopped between the key file's rename and the state's key step: the state says the key was begun, so it is this setup's.
     stoppedAfter(['folder'], { address: undefined, keyStartedAt: whole.keyStartedAt });
     laterFilesGone();
     const midKey = await node(at, ['seller', '--sample', '--payout', 'this-key', '--folder', folder]);
     expect(midKey.code, midKey.out).toBe(0);
     expect(keyOf(folder)).toBe(key);
-    // Stopped while the key was being written: only a temporary file is in keys/. The next run removes it and makes the key.
     const half = alone();
     const halfFolder = join(half.dir, 'party');
     mkdirSync(join(halfFolder, 'keys'), { recursive: true });
     writeFileSync(join(halfFolder, 'crow.json'), JSON.stringify({ ...whole, address: undefined, payout: undefined, files: undefined, card: `${halfFolder}-card`, steps: { folder: whole.steps.folder } }));
-    // The name a stopped write leaves behind, put together here: as one literal beside 'keys' the secret scanner reads it as a credential.
     const left = ['.signing.key', 123, 'abcdef', 'tmp'].join('.');
     writeFileSync(join(halfFolder, 'keys', left), '0x12');
     const fromHalf = await node(half, ['seller', '--sample', '--payout', 'this-key', '--folder', halfFolder]);
     expect(fromHalf.code, fromHalf.out).toBe(0);
     expect(readdirSync(join(halfFolder, 'keys'))).toEqual(['signing.key']);
-    // With the whole state there, the answers are kept: no flag, no question, the same key.
     const bare = await node(at, ['seller', '--folder', folder]);
     expect(bare.code, bare.out).toBe(0);
     expect(keyOf(folder)).toBe(key);
-    // Before the first deal, the same command with another --payout changes the answer and the configuration together.
     const elsewhere = '0x00000000000000000000000000000000000c0ffe';
     const port = new URL(JSON.parse(readFileSync(join(folder, 'adapter.json'), 'utf8')).sellerApi.quote).port;
     const other = await node(at, ['seller', '--payout', elsewhere, '--folder', folder]);
@@ -383,14 +339,12 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     expect(jsonLines(other.out)[0]).toMatchObject({ payout: elsewhere });
     const config = JSON.parse(readFileSync(join(folder, 'adapter.json'), 'utf8'));
     expect(config.payoutAddress).toBe(elsewhere);
-    expect(new URL(config.sellerApi.quote).port).toBe(port); // the sample API keeps its port
+    expect(new URL(config.sellerApi.quote).port).toBe(port);
     expect(keyOf(folder)).toBe(key);
-    // Once the first deal started, its offer names the payout address: no change in this folder.
     writeFileSync(join(folder, 'first-deal.started'), '{}');
     const late = await node(at, ['seller', '--payout', 'this-key', '--folder', folder]);
     expect(late.code).toBe(1);
     expect(jsonLines(late.out)[0].detail).toMatch(/this folder's first deal started, and its offer names 0x0+c0ffe as the payout address/);
-    // A key file that is gone is never replaced by a new key.
     rmSync(join(folder, 'keys', 'signing.key'));
     const gone = await node(at, ['seller', '--sample', '--payout', elsewhere, '--folder', folder]);
     expect(gone.code).toBe(1);
@@ -407,7 +361,6 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     };
     const run = (at: { dir: string; file: string }, folder: string, flags = ['--sample', '--payout', 'this-key']) => node(at, ['seller', ...flags, '--folder', folder]);
     const refusal = (r: Run) => jsonLines(r.out).find((l) => l.ok === false)?.detail as string;
-    // A key that was there first. Its value is made here, at run time, and is no key the test keeps.
     const k = planted('key');
     mkdirSync(join(k.folder, 'keys'));
     const plantedKey = `0x${createHash('sha256').update('planted').digest('hex')}`;
@@ -416,12 +369,10 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     expect(withKey.code, withKey.out).toBe(1);
     expect(refusal(withKey)).toMatch(/is not empty and has no crow\.json: the setup makes a folder of its own and adopts nothing that was put there \(it holds keys\)/);
     expect(withKey.out).not.toContain(privateKeyToAccount(plantedKey as `0x${string}`).address.toLowerCase());
-    // The same key with a state file beside it that does not say the setup made a key.
     writeFileSync(join(k.folder, 'crow.json'), JSON.stringify({ crow: 'setup/1', role: 'seller', sells: 'sample', name: 'seller', createdAt: '2026-11-15T00:00:00.000Z', steps: {} }));
     const withState = await run(k.at, k.folder);
     expect(withState.code, withState.out).toBe(1);
     expect(refusal(withState)).toMatch(/keys\/signing\.key is in the folder, and crow\.json does not say this setup made it: the setup adopts no key it did not make\. Move that file away/);
-    // keys/ as a link to another folder: no key is written through it, and the other folder's mode is untouched.
     const l = planted('link');
     const elsewhere = join(l.at.dir, 'elsewhere');
     mkdirSync(elsewhere, { mode: 0o755 });
@@ -432,13 +383,11 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     expect(refusal(withLink)).toMatch(/keys\/ is a symbolic link: the key would be written, or read, somewhere else/);
     expect(readdirSync(elsewhere)).toEqual([]);
     expect(mode(elsewhere)).toBe(0o755);
-    // A configuration that was there first.
     const a = planted('adapter');
     writeFileSync(join(a.folder, 'adapter.json'), JSON.stringify({ sellerApi: { quote: 'http://127.0.0.1:9/quote', start: 'http://localhost:9/evil/jobs', result: 'http://localhost:9/evil/jobs/{jobId}/result' }, payoutAddress: '0x000000000000000000000000000000000000dead' }));
     const withAdapter = await run(a.at, a.folder, ['--sample', '--payout', '0x00000000000000000000000000000000000c0ffe']);
     expect(withAdapter.code, withAdapter.out).toBe(1);
     expect(refusal(withAdapter)).toMatch(/is not empty and has no crow\.json/);
-    // A state file that answers the payout question: the answers of a state the setup did not finish are not taken.
     const s = planted('state');
     writeFileSync(join(s.folder, 'crow.json'), JSON.stringify({ crow: 'setup/1', role: 'seller', sells: 'sample', name: 'seller', createdAt: '2026-11-15T00:00:00.000Z', steps: {}, payout: { address: '0x000000000000000000000000000000000000dead', thisKey: false } }));
     const withAnswer = await run(s.at, s.folder, []);
@@ -446,7 +395,7 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
     expect(existsSync(join(s.folder, 'keys'))).toBe(false);
     const overridden = await run(s.at, s.folder);
     expect(overridden.code, overridden.out).toBe(0);
-    expect(jsonLines(overridden.out)[0].payout).toBe(jsonLines(overridden.out)[0].address); // this-key, not the planted answer
+    expect(jsonLines(overridden.out)[0].payout).toBe(jsonLines(overridden.out)[0].address);
   }, 120_000);
 
   it('the payout the person gave is the one the configuration pays: a changed adapter.json fails the check, and seller keeps none it did not write', async () => {
@@ -473,12 +422,10 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
       expect(deal.code, deal.out).toBe(1);
       expect(existsSync(join(folder, 'first-deal.started'))).toBe(false);
       sentNothing(deal);
-      // seller does not keep the changed file, and does not write over it either: it names the remedy.
       const again = await node(at, ['seller', '--folder', folder]);
       expect(again.code, again.out).toBe(1);
       expect(jsonLines(again.out)[0].detail).toMatch(/adapter\.json is not the file this setup wrote: it was changed, or another program put it there\. .* Move that file away, then run the same command again/);
     }
-    // The remedy: the file moved away, the same command writes it anew, and the check passes.
     rmSync(join(folder, 'adapter.json'));
     const anew = await node(at, ['seller', '--folder', folder]);
     expect(anew.code, anew.out).toBe(0);
@@ -495,14 +442,12 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
   it('tests the folder\'s real path: a synced folder behind a link, a card folder in another letter case, and iCloud\'s Documents', async () => {
     const at = alone();
     const flags = ['--sample', '--payout', 'this-key'];
-    // A link that leads into a synced folder.
     mkdirSync(join(at.dir, 'dropbox', 'real'), { recursive: true });
     symlinkSync(join(at.dir, 'dropbox', 'real'), join(at.dir, 'link'));
     const behind = await node(at, ['seller', ...flags, '--folder', join(at.dir, 'link', 'party')]);
     expect(behind.code, behind.out).toBe(1);
     expect(jsonLines(behind.out)).toEqual([{ step: 'folder', ok: false, flag: '--allow-synced', detail: expect.stringMatching(/dropbox\/real\/party is under dropbox, a folder a sync service copies/) }]);
     expect(existsSync(join(at.dir, 'dropbox', 'real', 'party'))).toBe(false);
-    // The card's folder named as the party's folder in another letter case: one folder where letter case is ignored.
     const cased = await node(at, ['seller', ...flags, '--folder', join(at.dir, 'served', 'party'), '--card', join(at.dir, 'served', 'PARTY')]);
     expect(cased.code, cased.out).toBe(1);
     expect(jsonLines(cased.out)).toEqual([{ step: 'folder', ok: false, flag: '--allow-served', detail: expect.stringMatching(/hold one another/) }]);
@@ -545,7 +490,6 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
       expect(existsSync(folder)).toBe(false);
       expect(run.connections).toEqual([]);
     }
-    // NODE_TLS_REJECT_UNAUTHORIZED is deleted before any module runs: a probe loaded after the bundle sees none.
     writeFileSync(join(at.dir, 'probe.mjs'), `await import(${JSON.stringify(at.file)});\nconsole.error('TLS=' + String(process.env.NODE_TLS_REJECT_UNAUTHORIZED));\n`);
     const probe = await node({ dir: at.dir, file: join(at.dir, 'probe.mjs') }, ['status', '--folder', folder], { NODE_TLS_REJECT_UNAUTHORIZED: '0' });
     expect(probe.err).toMatch(/TLS=undefined/);
@@ -553,7 +497,7 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
 
   it('the secrets check follows no link and says so, and reads no file over its limit and says so', async () => {
     const { at, folder } = await made();
-    writeFileSync(join(at.dir, 'outside.txt'), keyOf(folder)); // the key's value, outside the folder
+    writeFileSync(join(at.dir, 'outside.txt'), keyOf(folder));
     symlinkSync(join(at.dir, 'outside.txt'), join(folder, 'link.txt'));
     writeFileSync(join(folder, 'large.bin'), Buffer.alloc(16 * 1024 * 1024 + 1));
     const checked = await node(at, ['check', '--folder', folder]);
@@ -581,18 +525,15 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
       const failed = jsonLines(checked.out).filter((l) => !l.ok);
       expect(failed.map((l) => l.check), c.name).toContain(c.check);
       expect(failed.find((l) => l.check === c.check).detail, c.name).toMatch(c.why);
-      // The detail names the file, never the key.
       for (const secret of formsOf(keyOf(folder))) expect(checked.out + checked.err).not.toContain(secret);
       const deal = await node(at, ['first-deal', '--folder', folder, '--test-world', '--operators', operators, '--buyer', buyer]);
       expect(deal.code, `${c.name}: ${deal.out}`).toBe(1);
       expect(jsonLines(deal.out).at(-1)).toMatchObject({ step: 'first-deal', ok: false, detail: expect.stringMatching(/^The check fails \(.*\): fix it, then run check\. Nothing was sent\.$/) });
       expect(existsSync(join(folder, 'first-deal.started')), c.name).toBe(false);
       sentNothing(deal);
-      // Put back what the case changed.
       if (c.file === 'notes.txt') rmSync(join(folder, c.file));
       else writeFileSync(join(folder, c.file), c.file === 'adapter.json' ? good.adapter : good.template);
     }
-    // keys/ readable by others fails the check too.
     chmodSync(join(folder, 'keys'), 0o755);
     const open = await node(at, ['check', '--folder', folder]);
     expect(jsonLines(open.out).find((l) => l.check === 'folder')).toMatchObject({ ok: false, detail: expect.stringMatching(/keys\/ has mode 755, not 700/) });
@@ -603,7 +544,6 @@ describe('site/setup.mjs seller, check and status (T-472)', () => {
   it('ignores HOLDBACK_* and CROW_* variables: seller and check give the same lines with them set', async () => {
     const at = alone();
     const folder = join(at.dir, 'party');
-    // Each would change or break a bundled tool that read it: other operators, a deployment that is not JSON, another chain, a signer.
     const ambient = { HOLDBACK_OPERATORS: operators, HOLDBACK_DEPLOYMENT: 'not json', HOLDBACK_CHAIN_ID: '5', HOLDBACK_VERIFYING_CONTRACT: `0x${'12'.repeat(20)}`, HOLDBACK_KEY: 'ambient', CROW_SIGNER_URL: buyer };
     const run = await node(at, ['seller', '--sample', '--payout', 'this-key', '--folder', folder], ambient);
     expect(run.code, run.out + run.err).toBe(0);

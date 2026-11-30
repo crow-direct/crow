@@ -9,7 +9,6 @@ import { measuredSource } from './source/measured.fixture.js';
 let out: string;
 let logs: string[];
 let errs: string[];
-/** Scripted runs share one memoized SimChain run per beat; `fresh` runs the beats again (the live switch needs it). */
 const io = (fresh = false) => ({ outDir: out, ...(fresh ? {} : { source: measuredSource() }), log: (s: string) => void logs.push(s), error: (s: string) => void errs.push(s) });
 
 beforeEach(() => {
@@ -51,7 +50,6 @@ describe('pnpm demo', () => {
     const seven = readFileSync(join(out, 'beat-7.md'), 'utf8');
     expect(seven).toContain('measured on SimChain');
     for (const b of [1, 2, 3, 4, 5, 6, 7, 10]) expect(readFileSync(join(out, `beat-${b}.md`), 'utf8')).not.toMatch(/stand-in/i);
-    // The narration goes to stdout too.
     const printed = logs.join('\n');
     expect(printed).toContain('Beat 7');
     expect(printed).toMatch(/op-1/);
@@ -77,7 +75,6 @@ describe('pnpm demo', () => {
     for (const v of LIVE_ENV) expect(e).toContain(v);
     expect(e).toMatch(/pnpm demo/);
     expect(readdirSync(out)).toEqual([]);
-    // One key set: only the others are named, and no value is printed.
     errs = [];
     expect(await main(['--live'], { ...io(), env: { [LIVE_ENV[0]!]: 'value-never-printed' } })).toBe(2);
     expect(errs.join('\n')).not.toContain(LIVE_ENV[0]);
@@ -85,7 +82,6 @@ describe('pnpm demo', () => {
   });
 
   it('--live with the keys runs the beats with the live registry, labelled live, with model IDs', async () => {
-    // markerFake stands in for the models (no network); the CLI treats it as the live provider.
     const env = Object.fromEntries(LIVE_ENV.map((v) => [v, v.endsWith('URL') ? 'https://api.example.test' : 'k']));
     expect(await main(['--live', '--beat', '3'], { ...io(true), env, liveProvider: markerFake() })).toBe(0);
     const t = JSON.parse(readFileSync(join(out, 'beat-3.json'), 'utf8'));
@@ -99,7 +95,6 @@ describe('pnpm demo', () => {
     expect(md).toContain('Mode: live');
     expect(md).toMatch(/claude-|deepseek-/);
     expect(logs.join('\n')).toMatch(/live judge calls: \d+/i);
-    // The switch is off again afterwards: a scripted run is scripted.
     expect(await main(['--beat', '3'], io(true))).toBe(0);
     expect(JSON.parse(readFileSync(join(out, 'beat-3.json'), 'utf8')).mode).toBe('scripted');
   }, 60_000);
@@ -112,9 +107,6 @@ describe('pnpm demo', () => {
 
 describe('secrets', () => {
   it('only the entry point reads the environment, and only for --live; the agents never do', () => {
-    // apps/demo/src (the CLI) and apps/demo/agents (T-012's beats it runs). The operators the agents start get
-    // `env: {}` from world.ts, so the operator's startup guard sees no keys either. bin.ts hands the environment
-    // to main() for --live only (T-028); main() passes it to the live providers and nowhere else.
     const dirs = [new URL('.', import.meta.url).pathname, new URL('../agents/', import.meta.url).pathname];
     let count = 0;
     for (const dir of dirs) {

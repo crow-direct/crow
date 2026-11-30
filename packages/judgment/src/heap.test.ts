@@ -1,12 +1,3 @@
-// T-624 (D108): a delivery's judgment must not depend on the adjudicator's memory. Intake judges at most
-// JUDGED_MAX_PLAINTEXT_BYTES; at that size stage 1 and every kept screen fit a 64 MB heap, half of a Durable Object's
-// 128 MB, so a small host and a large one give the same record. The child-process test runs intake, stage 1 and each
-// kept screen on deliveries at the limit and one byte past it, at --max-old-space-size=64, =128 and =512, and compares
-// them. At 2 MiB the base64 shape needed more than 112 MB, and at 4 MiB it exhausted 128 MB (measured, T-624).
-//
-// The shapes are the ones that needed the most memory per byte when measured (T-624, Evidence): one JSON cell of
-// numbers, JSON nested to the depth the text allows, many small JSON rows, empty objects, two-character CSV cells, plain
-// words, words in a two-byte string, and base64 runs. Before D108 a 10 MiB delivery of any of them crashed Node at 128 MB.
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +20,6 @@ describe('the judged-intake limit', () => {
 describe('the same judgment at a 64 MB, a 128 MB and a 512 MB heap', () => {
   const here = fileURLToPath(new URL('.', import.meta.url));
   const src = (f: string) => JSON.stringify(join(here, f));
-  /** The probe the child runs: every case built in the child at its size, the results to stdout. */
   const PROBE = `
     import { intake } from ${src('intake.ts')};
     import { stageOne } from ${src('pipeline.ts')};
@@ -114,7 +104,6 @@ describe('the same judgment at a 64 MB, a 128 MB and a 512 MB heap', () => {
   type Case = { shape: string; bytes: number; units?: number; reference: boolean };
   const AT: Case[] = ['cell', 'deep', 'rows', 'empties', 'csv', 'words', 'wide', 'b64', 'vs', 'vsEscaped'].map((shape) => ({ shape, bytes: LIMIT, reference: shape === 'csv' }));
   const OVER: Case[] = ['cell', 'csv', 'words'].map((shape) => ({ shape, bytes: LIMIT + 1, reference: false }));
-  // Sized by normalized length: exactly the limit, and one unit more.
   const EXPANDED: Case[] = ['nfkc', 'nfkcEscaped'].flatMap((shape) => [
     { shape, bytes: 0, units: LIMIT, reference: false },
     { shape, bytes: 0, units: LIMIT + 1, reference: false },
@@ -137,11 +126,9 @@ describe('the same judgment at a 64 MB, a 128 MB and a 512 MB heap', () => {
       } finally {
         await bundle.close();
       }
-      // One case per child, so a case that would exhaust the heap fails alone and names itself.
       const at = (mb: number) =>
         Promise.all(
           CASES.map(async (c) => {
-            // 60 s per case, far above the second or so each takes, so a superlinear path fails here (red team H2: 513 s).
             const { stdout } = await run(process.execPath, [`--max-old-space-size=${mb}`, file, JSON.stringify([c])], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 60_000 }).catch((e: { stderr?: string; killed?: boolean }) => {
               const why = e.killed ? 'over 60 s' : ((e.stderr ?? '').split('\n').find((l) => /heap|Allocation|Error/.test(l)) ?? 'no reason printed');
               throw new Error(`${c.shape} at ${c.units ?? c.bytes} ${c.units === undefined ? 'bytes' : 'units'} failed at ${mb} MB: ${why}`);
@@ -149,7 +136,6 @@ describe('the same judgment at a 64 MB, a 128 MB and a 512 MB heap', () => {
             return (JSON.parse(stdout) as unknown[])[0];
           }),
         );
-      // One heap size at a time, so the machine holds at most one set of children.
       const small = await at(64);
       const middle = await at(128);
       const large = await at(512);

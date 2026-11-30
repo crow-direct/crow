@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, canonicalKeccak } from './canonical.js';
 
-// Expected strings follow RFC 8785 (JCS): keys sorted by UTF-16 code units, ECMAScript number
-// serialization, minimal string escaping. The two RFC vectors are from its sections 3.2.2 and 3.2.3.
 const vectors: Array<[name: string, input: unknown, canonical: string]> = [
   ['key ordering', { b: 2, a: 1, c: 3 }, '{"a":1,"b":2,"c":3}'],
   ['nested objects', { z: { y: [3, { b: null, a: true }], x: {} }, a: [] }, '{"a":[],"z":{"x":{},"y":[3,{"a":true,"b":null}]}}'],
@@ -24,8 +22,6 @@ const vectors: Array<[name: string, input: unknown, canonical: string]> = [
   ['literals', [null, true, false, ''], '[null,true,false,""]'],
 ];
 
-// keccak256 of the canonical UTF-8 bytes, pinned for every vector so any change to canonicalization or
-// hashing is visible.
 const pinnedHashes: Record<string, string> = {
   'key ordering': '0x0822ab840ad717a17afbedcbc389b4c648199045b947af2f4c0f7759fb145211',
   'nested objects': '0xcb7ae558c7b666918c10166f8bf2065fb988cc220060120edb357bcdb279a17e',

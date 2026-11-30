@@ -1,5 +1,3 @@
-// pnpm sim:world <run-id> [--parties buyer-1,seller-1]: starts an isolated world for one run on free ports and
-// writes tools/sim/runs/<run-id>/world.json. Keeps running until Ctrl-C or `pnpm sim:stop <run-id>`.
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNS_DIR, startRunWorld, validRunId } from '../world.ts';

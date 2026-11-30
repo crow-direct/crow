@@ -1,11 +1,8 @@
-// Narration (docs/demo.md §Narration rules): every line states what happened and the number behind it
-// (amount, milliseconds, model ID, hash prefix). Plain statements only. Scripted mode says the judges are fake.
 import { CAST, labelOf, nameOf } from './cast.js';
 import { formatAmount } from './money.js';
 import type { BeatTranscript, CastKey, CheckResult, DemoEvent, Via } from './types.js';
 import { plain } from '@holdback/testkit';
 
-/** Words the narration never uses. Checked by narrate.test.ts over every transcript. */
 export const MARKETING_WORDS = [
   'seamless',
   'revolutionary',
@@ -25,13 +22,10 @@ export const MARKETING_WORDS = [
 
 const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-/** A weighted rubric score in hundredths of a point (0 to 400): "3.80 of 4". Integer arithmetic only. */
 export const formatScore = (h: number) => `${Math.trunc(h / 100)}.${String(h % 100).padStart(2, '0')} of 4`;
 
-/** "+1,204 ms" */
 export const formatMs = (ms: number) => `+${group(ms)} ms`;
 
-/** A hash prefix: "0x1a2b3c4d…", "sha256:1939b96f…". */
 export function short(hash: string): string {
   const m = /^(sha256:|0x)?([0-9a-fA-F]+)$/.exec(hash);
   if (!m) return hash;
@@ -49,7 +43,6 @@ function checksLine(results: CheckResult[]): string {
   return `${head}, ${failed.length} failed: ${tail}.`;
 }
 
-/** What happened, with its number, without the timestamp. */
 export const describeEvent = (e: DemoEvent): string => plain(describeRaw(e));
 
 function describeRaw(e: DemoEvent): string {
@@ -58,7 +51,6 @@ function describeRaw(e: DemoEvent): string {
   const offChain = 'Agent-to-agent; nothing on chain.';
   switch (e.kind) {
     case 'adjudicator-proposal': {
-      // One line: each excluded listing with its first reason; the rules and the rest are in the viewer.
       const excluded = e.considered.filter((c) => !c.eligible);
       const why = excluded.length
         ? `Excluded by the ${CAST.club.name} rulebook: ${excluded.map((c) => `${c.name}, ${c.reasons[0] ?? 'no reason given'}${c.reasons.length > 1 ? ` (${c.reasons.length - 1} more in the viewer)` : ''}`).join('; ')}.`
@@ -158,7 +150,6 @@ function describeRaw(e: DemoEvent): string {
   }
 }
 
-/** One narrated line: "+1,204 ms <what happened, with its number>". */
 export function narrate(e: DemoEvent): string {
   return `${formatMs(e.atMs)} ${e.standIn ? '[stand-in] ' : ''}${describeEvent(e)}`;
 }
@@ -169,12 +160,10 @@ const MODE_LINE: Readonly<Record<BeatTranscript['mode'], string>> = {
 };
 const UNITS_LINE = "Amounts are in tUSD, a test token on SimChain (1 tUSD stands for $1). Times are milliseconds since the job's first call.";
 
-/** Lines printed before the timeline of a stand-alone transcript: mode, source, litmus test, units. */
 export function header(t: BeatTranscript): string[] {
   return [MODE_LINE[t.mode], `Source: ${t.source.note}`, `Shows: ${t.litmus}.`, UNITS_LINE].map(plain);
 }
 
-/** What several transcripts share, printed once above them: the most common mode and source note. */
 export interface SharedHeader {
   mode: BeatTranscript['mode'];
   note: string;
@@ -196,7 +185,6 @@ export function sharedHeader(ts: readonly BeatTranscript[]): SharedHeader {
   return { mode, note, lines: [MODE_LINE[mode], ...(note ? [`Source: ${note}`] : []), UNITS_LINE].map(plain) };
 }
 
-/** A beat's lines under a shared header: what it shows, and its mode or source only where they differ. */
 export function beatHeader(t: BeatTranscript, shared: Pick<SharedHeader, 'mode' | 'note'>): string[] {
   return [
     ...(t.mode === shared.mode ? [] : [MODE_LINE[t.mode]]),

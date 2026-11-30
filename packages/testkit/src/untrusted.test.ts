@@ -1,5 +1,3 @@
-// Deliverables are untrusted, output surfaces (docs/team.md, Rules and checks). The helpers' own test; the hostile
-// text on the demo's four surfaces is in apps/demo/src/transcript/untrusted.test.ts, the snapshots' in render.test.ts.
 import { describe, expect, it } from 'vitest';
 import { fenced, safeJson } from './untrusted.js';
 

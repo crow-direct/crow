@@ -1,11 +1,6 @@
-// The judge registry (docs/judgment-and-defenses.md, Model registry; ADR-0006). A commitment binds the
-// keccak256 of the registry's RFC 8785 canonical JSON (`adjudication.registryHash`), and the panel is
-// drawn only from that registry's active entries. The loader takes the parsed document (the adjudicator
-// app reads config/judges.yaml) and refuses anything that could let a floating model judge.
 import { canonicalKeccak, err, ok, problem, type Hex32, type Problem, type Result } from '@holdback/core';
 import { isPinnedModelId, type JudgeRegistry } from '../pipeline.js';
 
-/** The live providers an adjudicator can reach; google since T-631. */
 export type RegistryProvider = 'anthropic' | 'openai-compatible' | 'google';
 const PROVIDERS: readonly string[] = ['anthropic', 'openai-compatible', 'google'] satisfies readonly RegistryProvider[];
 export type RegistryStatus = 'candidate' | 'active' | 'retired';
@@ -14,12 +9,9 @@ export interface RegistryEntry {
   id: string;
   provider: RegistryProvider;
   family: string;
-  /** Pinned, dated model ID. Never an alias. */
   model: string;
   status: RegistryStatus;
-  /** RFC 3339 date. */
   calibratedAt?: string;
-  /** Integer basis points (ADR-0022): no floats in a hashed body. */
   metrics?: { falseAcceptBps: number; falseRejectBps: number; n: number };
 }
 
@@ -31,9 +23,7 @@ export interface RegistryDoc {
 export interface LoadedRegistry {
   doc: RegistryDoc;
   hash: Hex32;
-  /** Active entries in id order: the population the seeded shuffle runs over. */
   active: readonly RegistryEntry[];
-  /** Active model ID to family, for runPipeline's registry check. */
   judges: JudgeRegistry;
 }
 
@@ -60,10 +50,6 @@ function entryProblem(e: unknown, k: number): string | undefined {
   return undefined;
 }
 
-/**
- * Validates and hashes a registry document. With `expectedHash`, a registry that does not hash to it is
- * refused (`registry_mismatch`). Model IDs are checked on every entry, retired ones included.
- */
 export function loadRegistry(doc: unknown, expectedHash?: Hex32): Result<LoadedRegistry, Problem> {
   const bad = (d: string) => err(problem('invalid_terms', `registry: ${d}`));
   if (!isObj(doc) || Object.keys(doc).sort().join() !== 'judges,version') return bad('must be {version, judges}');

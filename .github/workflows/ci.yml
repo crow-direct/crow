@@ -4,23 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The nightly schedule is off (Rafa, 2026-11-01); production maintenance is a backlog item.
-  # Push to main still runs the full property-test counts.
 
 permissions:
   contents: read
 
-# T-504: a newer push to a pull request cancels that pull request's run still going, since only the newest commit's
-# `check` can merge it. Pushes to main group by commit, so each one finishes.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request that changes only docs/ or root Markdown files skips the heavy jobs (Rafa, 2026-11-07: the
-  # change recipes in docs/team.md). Since T-504 a push to main that merges only such files skips the model check,
-  # forge test and the anvil suites, and keeps the static job and the test shards. Every other push to main runs
-  # everything, and so does a pull request or push whose file list can't be read.
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -107,10 +99,6 @@ jobs:
       - run: pnpm validate:spec
       - run: pnpm snap
 
-  # T-504's follow-up T-521 (Rafa, 2026-11-18: "OK"): a docs-only pull request skips the shards, but five test files
-  # read docs: the phase-one cut scan reads every tracked file, and the others read the decisions' status lines, the
-  # design map's sources, the task files and the guides. This job runs those five alone, so a docs change that breaks
-  # one fails before the merge instead of on main. Nothing heavier: no build, no other test.
   docs-tests:
     name: docs tests
     needs: changes
@@ -139,8 +127,6 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      # Pull requests cap the property-test runs (same seed, so a capped run is a prefix of the full
-      # one); push to main leaves it empty, which runs the full counts.
       HOLDBACK_PROPERTY_RUNS: ${{ github.event_name == 'pull_request' && '40' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,21 +141,16 @@ jobs:
       - run: pnpm build
       - run: pnpm test --shard=${{ matrix.shard }}/4
 
-  # T-203: the Foundry suites (unit, fuzz, and the handler-based invariants at 256 runs x depth 100). Its own
-  # job since T-313, so it runs beside the anvil suites and not before them. It always compiles from source.
   contracts:
     name: contracts (forge test)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.chain == 'true' && needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
-    # A healthy run takes about 3 minutes; a hang fails here instead of at GitHub's 6-hour default (T-035).
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Only the six repositories contracts/remappings.txt maps, at depth 1. `submodules: recursive` cloned about
-      # 100 nested test dependencies of commerce-payments: 2 to 6 minutes on 2026-11-03, then hangs past 40 (T-035).
       - name: submodules
         timeout-minutes: 5
         run: |
@@ -183,18 +164,11 @@ jobs:
         working-directory: contracts
         run: forge test
 
-  # The vitest suites that need anvil and contracts/out, which the test shards skip for lack of Foundry: the EVM
-  # adapter (T-205) and, since T-313, the public world on anvil, its lanes, registration and timeouts, the drand
-  # verifier's differential test and the round's adjudicator. Local EVM only (chain id 31337, anvil on 127.0.0.1);
-  # no public RPC endpoint is configured.
   anvil:
     name: anvil tests, ${{ matrix.suite.name }} (must not skip)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.chain == 'true'
     runs-on: ubuntu-latest
-    # Two legs, because one step with all 20 files took 7 min 20 s of tests on a 4-core runner (measured, run
-    # 42970675262): the files compete for cores, and each world suite starts its own anvil. A healthy leg takes
-    # about 5 minutes with compiled contracts in the cache, and about 7 without.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -225,12 +199,6 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.0.0
-      # Compiling takes about 131 s of this job (measured, run 42802205136). A run reuses the output when every
-      # input is the same: the Solidity under contracts/, the compiler settings, the remappings and the submodule's
-      # pinned commit. A pull request restores and never saves (the restore-only action), so only main writes an
-      # entry. Since T-504 a push to main restores too, but only an entry main itself saved for exactly these inputs
-      # (the key has no fallback prefix); it compiles and saves when none exists. The contracts job never uses the
-      # cache, so every push to main still compiles and tests the contracts from source there.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: forge-out
         with:
@@ -238,7 +206,6 @@ jobs:
             contracts/out
             contracts/cache
           key: forge-out-v1.0.0-${{ steps.submodules.outputs.pin }}-${{ hashFiles('contracts/src/**', 'contracts/script/**', 'contracts/test/**', 'contracts/foundry.toml', 'contracts/remappings.txt') }}
-      # Everything, contracts/script/ included: the anvil tests deploy LocalUSDC and LocalMulticall3 from there.
       - name: forge build
         working-directory: contracts
         run: forge build
@@ -266,9 +233,6 @@ jobs:
           # Any skipped test fails the job, whatever its name: vitest's summary prints "N skipped".
           if grep -Eq "[0-9]+ skipped" anvil-tests.log; then echo "anvil tests skipped: Foundry or contracts/out missing" >&2; exit 1; fi
 
-  # T-204's model check, when formal/check.sh exists. Pull requests run the safety config and the broken
-  # variants (each must still bite); push to main also runs the seven liveness configs. Since T-504, only when
-  # formal/ or this workflow changed: the check reads nothing else, so any other change cannot move its answer.
   formal:
     name: formal (TLC)
     needs: changes
@@ -298,10 +262,6 @@ jobs:
             bash formal/check.sh
           fi
 
-  # The one status to require: it fails unless the static job, every test shard, the contracts job, the anvil job
-  # and the formal job succeeded, or the changes job found a docs-only pull request and they were skipped, in which
-  # case the docs tests must succeed. The contracts and anvil jobs may be skipped only when the changes job said the
-  # chain side is untouched.
   check:
     needs: [changes, static, docs-tests, test, contracts, anvil, formal]
     if: always()

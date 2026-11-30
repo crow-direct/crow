@@ -1,39 +1,24 @@
-// The Holdback SDK client (docs/api.md, SDK). It relays an agent's signed messages through an ordered list of
-// operators and, when none of them accepts, submits the same messages straight to the settlement layer
-// (ADR-0005, the escape hatch). Operators add speed, never authority: the SDK treats any operator refusal as a
-// reason to try the next one, and only the settlement layer's own refusal is final. An operator's success is
-// taken as reported. The SDK returns the receipt but does not check it: neither its signature against
-// /v1/status nor its event against the settlement log (an opt-in verifyReceipts mode is in the backlog).
-// An agent that must not rely on an operator's word reads the state back from the settlement layer.
 import { randomUUID } from 'node:crypto';
 import { trimTrailingSlashes, type CommitmentStateView, type Hex32, type OperatorStatus, type Page, type Problem, type ProblemType, type Receipt, type SettlementEvent } from '@holdback/core';
 import type { Settlement, SubmitResult } from '@holdback/settlement';
 import { asDryRun, commitmentIdOf, previewSubmission, requestOf, submissionKeys, submissionsOf, unsigned, type Operation } from './operations.js';
 
-/** ADR-0017 §3: the SDK waits once per call, for at most this long, then fails over. */
 export const MAX_RETRY_AFTER_MS = 2000;
 
 export interface HoldbackOptions {
-  /** Operator base URLs in failover order. May be empty: then every call goes direct. */
   operators: readonly string[];
-  /** The direct-submit target for the escape hatch. Without it, a call fails when every operator fails. */
   settlement?: Settlement;
-  /** Per-request timeout for one operator, in milliseconds. Default 5000. */
   requestTimeoutMs?: number;
-  /** Poll interval for waitFor, in milliseconds. Default 250. */
   pollMs?: number;
-  /** Injected for tests; the Retry-After wait goes through it. */
   sleep?: (ms: number) => Promise<void>;
   fetch?: typeof fetch;
 }
 
-/** A problem as an operator or the settlement layer reported it (RFC 9457). */
 export type HoldbackProblem = Problem & { status?: number; title?: string; instance?: string };
 
 export class HoldbackError extends Error {
   constructor(
     readonly problem: HoldbackProblem,
-    /** The operator URL that answered last, or 'direct'. */
     readonly via: string,
   ) {
     super(`${problem.type}: ${problem.detail}`);
@@ -42,10 +27,8 @@ export class HoldbackError extends Error {
 }
 
 export interface Submitted {
-  /** The operator URL that relayed it, or 'direct'. */
   via: string;
   state: CommitmentStateView;
-  /** The operator's signed receipt for the last event, as received and not verified; absent on the direct path. */
   receipt?: Receipt;
 }
 
@@ -53,12 +36,10 @@ export interface Previewed {
   via: string;
   state: CommitmentStateView;
   dryRun: true;
-  /** 'skipped' for an unsigned party message (ADR-0017 §7). */
   signatureCheck: 'verified' | 'skipped' | 'none';
 }
 
 export interface SubmitCallOptions {
-  /** Reused across every operator and the direct path, so a half-relayed call completes and never doubles. */
   idempotencyKey?: string;
 }
 
@@ -68,7 +49,6 @@ type Attempt<T> = { ok: true; value: T } | { ok: false; problem: HoldbackProblem
 
 const UNAVAILABLE = (detail: string): HoldbackProblem => ({ type: 'invalid_state', detail, status: 503 });
 
-/** Retry-After as milliseconds, capped; a missing or malformed value counts as the cap. */
 export function retryAfterMs(header: string | null, now = Date.now()): number {
   if (header === null) return MAX_RETRY_AFTER_MS;
   const trimmed = header.trim();
@@ -136,10 +116,6 @@ export class Holdback {
     return res.status === 429 ? { ok: false, problem, retryAfterMs: retryAfterMs(res.headers.get('retry-after')) } : { ok: false, problem };
   }
 
-  /**
-   * Tries each operator in order. A 429 earns one wait per call (at most 2 s) and one retry of that operator;
-   * every other failure moves on at once. Returns the last problem when none succeeds.
-   */
   private async failover<T>(attempt: (base: string) => Promise<Attempt<T>>): Promise<{ ok: true; value: T; via: string } | { ok: false; problem: HoldbackProblem; via: string }> {
     let waited = false;
     let last: { problem: HoldbackProblem; via: string } = { problem: UNAVAILABLE('no operator configured'), via: 'none' };
@@ -156,7 +132,6 @@ export class Holdback {
     return { ok: false, ...last };
   }
 
-  /** Relays a signed operation, failing over across operators and then to direct submission. */
   async submit(op: Operation, options: SubmitCallOptions = {}): Promise<Submitted> {
     const key = options.idempotencyKey ?? randomUUID();
     const { path, body } = requestOf(op);
@@ -165,7 +140,6 @@ export class Holdback {
       return r.ok ? { ok: true as const, value: r.value.body as CommitmentStateView & { receipt?: Receipt } } : r;
     });
     if (relayed.ok) {
-      // Unverified: the state and receipt are what the operator answered (see the header comment).
       const { receipt, ...state } = relayed.value;
       return { via: relayed.via, state: state as CommitmentStateView, ...(receipt ? { receipt } : {}) };
     }
@@ -173,7 +147,6 @@ export class Holdback {
     return { via: 'direct', state: await this.direct(op, key) };
   }
 
-  /** The escape hatch: the operation's submissions, in order, under the keys an operator would have used. */
   private async direct(op: Operation, key: string): Promise<CommitmentStateView> {
     const subs = submissionsOf(op);
     const keys = submissionKeys(key, subs.length);
@@ -186,10 +159,6 @@ export class Holdback {
     return last!.state;
   }
 
-  /**
-   * A dry run (ADR-0017 §7): every party signature is removed before the body leaves the SDK, so no operator
-   * ever holds a usable authorization from a preview. Nothing is recorded or submitted anywhere.
-   */
   async preview(op: Operation): Promise<Previewed> {
     const bare = unsigned(op);
     const { path, body } = requestOf(bare);
@@ -208,7 +177,6 @@ export class Holdback {
     return { via: 'direct', state: r.state, dryRun: true, signatureCheck: r.signatureCheck };
   }
 
-  // Typed shorthands for each operation (docs/api.md). Every message arrives signed by its author.
   offer = (commitment: Extract<Operation, { kind: 'offer' }>['commitment'], o?: SubmitCallOptions) => this.submit({ kind: 'offer', commitment }, o);
   acceptAsAdjudicator = (message: Extract<Operation, { kind: 'acceptance' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'acceptance', message }, o);
   agree = (message: Extract<Operation, { kind: 'agree' }>['message'], fund?: Extract<Operation, { kind: 'agree' }>['fund'], o?: SubmitCallOptions) =>
@@ -220,7 +188,6 @@ export class Holdback {
   decide = (message: Extract<Operation, { kind: 'decide' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'decide', message }, o);
   // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
   appeal = (appeal: Extract<Operation, { kind: 'appeal' }>['appeal'], o?: SubmitCallOptions) => this.submit({ kind: 'appeal', appeal }, o);
-  /** A co-signed MutualSettlement (ADR-0019, D23); preview it unsigned with preview({ kind: 'settle', ... }). */
   settle = (message: Extract<Operation, { kind: 'settle' }>['message'], o?: SubmitCallOptions) => this.submit({ kind: 'settle', message }, o);
   trigger = (commitmentId: Hex32, timeout: Extract<Operation, { kind: 'trigger' }>['timeout'], o?: SubmitCallOptions) => this.submit({ kind: 'trigger', commitmentId, timeout }, o);
 
@@ -233,7 +200,6 @@ export class Holdback {
     throw new HoldbackError(r.problem, r.via);
   }
 
-  /** The commitment's read model, or null when no operator and no settlement layer knows it. */
   async commitment(id: Hex32): Promise<CommitmentStateView | null> {
     try {
       return await this.read<CommitmentStateView>(`/v1/commitments/${id}`);
@@ -246,12 +212,10 @@ export class Holdback {
     }
   }
 
-  /** A commitment's events, newest first (ADR-0017 page envelope). */
   events = (id: Hex32, page: { cursor?: string; limit?: number } = {}) => this.read<Page<SettlementEvent>>(`/v1/commitments/${id}/events${query(page)}`);
   receipts = (id: Hex32, page: { cursor?: string; limit?: number } = {}) => this.read<Page<Receipt>>(`/v1/commitments/${id}/receipts${query(page)}`);
   status = () => this.read<OperatorStatus>('/v1/status');
 
-  /** Polls until the commitment reaches one of `target`, or, for 'final', until finalAt is set (D20). */
   async waitFor(id: Hex32, target: WaitTarget, options: { timeoutMs?: number } = {}): Promise<CommitmentStateView> {
     const deadline = Date.now() + (options.timeoutMs ?? 60_000);
     let last: CommitmentStateView | null = null;

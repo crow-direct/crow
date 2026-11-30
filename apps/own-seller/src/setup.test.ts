@@ -1,6 +1,3 @@
-// T-478: what `setup.mjs cloudflare` writes is what this Worker takes. The bundle bundleFrom makes from a party's
-// configuration passes the hosted seller's own check, with the same SHA-256 the card shows; the deploy configuration
-// binds the class entry.ts exports; and `leave` signs the text the Worker checks.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

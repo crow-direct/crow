@@ -1,10 +1,3 @@
-// sim:world: one isolated world per run. Each run gets its own SimChain, operators, adjudicators and sim
-// service on free ports, its own party accounts, and its own directory: runs/<run-id>/ with world.json, a
-// mailbox per party and a reports folder. Parallel runs never share state. Party keys derive from a random
-// per-world secret, so no two runs share a key and nobody can recompute another party's key from its name;
-// the sim service publishes no secret key (sim batch 1, F1). Each party gets its own keys from its brief
-// only. The coordinator also gets an audit endpoint, which no party brief mentions: sim:check reads the
-// settlement layer's own record from it.
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,17 +10,14 @@ export const RUNS_DIR = fileURLToPath(new URL('./runs/', import.meta.url));
 export const DEFAULT_PARTIES = ['buyer-1', 'seller-1', 'buyer-2', 'seller-2'] as const;
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-/** A run id or party name: lowercase letters, digits and dashes, at most 64 characters. */
 export const validRunId = (id: string): boolean => NAME.test(id);
 
 export interface PartyAccount {
   address: string;
-  /** TEST KEY ONLY: derived from the label sim-run/<run-id>/<party> and a per-world secret; in this party's brief only. */
   privateKey: string;
   encryptionPublicKey: string;
   encryptionSecretKey: string;
   balance: string;
-  /** This party's own working directory and mailbox. */
   workdir: string;
   mailbox: string;
 }
@@ -37,17 +27,14 @@ export interface WorldFile {
   runId: string;
   pid: number;
   startedAt: string;
-  /** The sim service: GET / (where everything is; no secret keys), GET /clock, POST /advance. */
   sim: string;
   operators: string[];
-  /** The EIP-712 domain a party pins in its own configuration. */
   pinnedDomain: { name: string; version: string; chainId: number; verifyingContract: string };
   clubId: string;
   token: { symbol: string; decimals: number };
   adjudicators: Array<{ role: string; name: string; address: string }>;
   economics: Record<string, string>;
   parties: Record<string, PartyAccount>;
-  /** For the coordinator and sim:check only; never put these in a party brief. */
   coordinator: { runDir: string; auditUrl: string; reports: string; check: string };
 }
 
@@ -79,7 +66,7 @@ export async function startRunWorld(o: RunWorldOptions): Promise<RunWorld> {
   try {
     return await withAudit(o.runId, dir, parties, labels, world);
   } catch (e) {
-    await world.close(); // never leave a half-started world running
+    await world.close();
     throw e;
   }
 }

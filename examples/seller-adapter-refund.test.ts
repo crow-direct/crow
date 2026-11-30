@@ -1,7 +1,3 @@
-// T-503: the seller signs a full refund. POST /deals/<id>/refund, behind the ready credential, makes the seller sign a
-// MutualSettlement that pays the whole price back to the buyer's payment address, names no delivery and releases no
-// key, for a deal every operator reads Held. The buyer signs the same message over the public API and either party
-// submits it. Deals run on SimChain against the job stub; a failing artifacts call keeps a deal Held and undelivered.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -36,7 +32,6 @@ function api(base: string): J {
   return a;
 }
 
-/** One operator that rewrites the prepare request it relays (red team, T-503): the seller must not sign its answer. */
 interface Liar { url: string; lie?: (body: J) => J; close(): Promise<void> }
 async function liar(upstream: string): Promise<Liar> {
   const me: Liar = { url: '', close: async () => {} };
@@ -102,11 +97,6 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, timeout
   throw new Error(`timed out waiting for ${what}`);
 }
 const dealOf = (a: RunningAdapter, id: Hex) => a.deals().find((d) => d.id === id);
-/**
- * The refund route as a client calls it. A 409 `deal_busy` means the deal loop holds the deal for a moment (it still
- * works on the deal just after it records the refusal), and its detail says to send again; so does this, up to 5 s.
- * Every other answer comes back as it is (T-516).
- */
 async function refund(a: RunningAdapter, id: Hex, o: { credential?: string | null; method?: string } = {}): Promise<Response> {
   for (let tries = 0; ; tries++) {
     const res = await fetch(`${a.url}/deals/${id}/refund`, { method: o.method ?? 'POST', headers: o.credential === null ? {} : { authorization: `Bearer ${o.credential ?? READY}` } });
@@ -116,7 +106,6 @@ async function refund(a: RunningAdapter, id: Hex, o: { credential?: string | nul
     await new Promise((r) => setTimeout(r, 100));
   }
 }
-/** A funded deal the seller refused: Held, with nothing delivered. */
 async function heldAndRefused(label = 'buyer-1', operators?: string[]) {
   const made = await adapter({ notesStatus: 500 }, true, operators);
   const { buyer, id, terms } = await quote(made.running, label);
@@ -124,7 +113,6 @@ async function heldAndRefused(label = 'buyer-1', operators?: string[]) {
   await until('the refusal', () => dealOf(made.running, id)?.stage === 'refused');
   return { ...made, buyer, id, terms };
 }
-/** What the buyer does over the public API: prepare the same message, check it, sign its slot, submit both signatures. */
 async function buyerCountersigns(buyer: Agent, id: Hex, terms: J, s: J): Promise<J> {
   const prepared = await buyer.call('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: s.nonce, payouts: s.payouts, releaseKey: false, expiresAt: s.expiresAt });
   const { path, body } = await buyer.sign(prepared, { kind: 'settlement', terms, payouts: s.payouts, releaseKey: false, deliveryHash: null, nonce: s.nonce });
@@ -153,7 +141,6 @@ describe('POST /deals/<id>/refund (T-503)', () => {
     expect(log).toContain(`${id} the seller signed a full refund: ${terms.price.amount} base units`);
     expect(log).toContain(s.sellerSignature);
 
-    // Asked again, it answers the same settlement.
     const again = (await (await refund(running, id)).json()) as J;
     expect(again).toMatchObject({ replayed: true, settlement: s });
 
@@ -162,7 +149,6 @@ describe('POST /deals/<id>/refund (T-503)', () => {
     expect(settled.payload).toMatchObject({ keyReleased: false });
     expect(settled.payload.payouts).toEqual([expect.objectContaining({ to: terms.buyerPaymentAddress.toLowerCase(), amount: terms.price })]);
 
-    // Settled now: nothing more is signed.
     const after = await refund(running, id);
     expect(after.status).toBe(409);
     expect(((await after.json()) as J).type).toBe('not_held');
@@ -206,11 +192,9 @@ describe('POST /deals/<id>/refund (T-503)', () => {
     const first = await liar(world.info.operators[0]!);
     liars.push(first);
     const { running, lines, buyer, id, terms } = await heldAndRefused('buyer-1', [first.url, world.info.operators[1]!]);
-    // A consistent lie the signer's own check accepts: a full refund that expires in 15 s, not the 23 h asked for.
     first.lie = (b) => ({ ...b, expiresAt: new Date(Date.parse(b.expiresAt) - 23 * 3_600_000 + 15_000).toISOString().replace('.000Z', 'Z') });
     const a = (await (await refund(running, id)).json()) as J;
     expect((Date.parse(a.settlement.expiresAt) - Date.now()) / 3_600_000).toBeGreaterThan(22.5);
-    // And one it refuses: the whole price to the seller.
     const second = await heldAndRefused('buyer-2', [first.url, world.info.operators[1]!]);
     first.lie = (b) => ({ ...b, payouts: [{ to: second.terms.sellerPayoutAddress, amount: second.terms.price }] });
     const b = (await (await refund(second.running, second.id)).json()) as J;

@@ -1,7 +1,3 @@
-// T-066 slice 1: tools/one-click/metrics.mjs on fixtures cut from the two harness runs of 2026-11-05 (T-066 Context):
-// the SDK's init and result messages, without the assistant's text, and the harness's bookkeeping. No network, and the
-// Agent SDK is not installed in CI: metrics.mjs imports none of it, and run.mjs --dry-run (T-370) plays a script in
-// place of the SDK.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,8 +34,6 @@ describe('the run file, run "once"', () => {
   });
 
   it('prices every token at Opus 5.5 by hand', () => {
-    // Opus: 12 × 4 + 13,201 × 8 + 125,536 × 0.20 + 2,331 × 20 = 177,383.2 µUSD.
-    // Haiku at Opus prices: 1,194 × 4 + 17 × 20 = 5,116 µUSD. In all 182,499.2, rounded once to 182,499.
     expect(run.cost.atOpus55).toMatchObject({ usdMicros: '182499', byModel: { 'claude-opus-5-5': '177383', 'claude-haiku-5-5': '5116' } });
     expect(run.cost.atOpus55.priceTable).toEqual({ file: 'config/model-prices.json', model: 'claude-opus-5-5', source: 'https://platform.claude.com/docs/en/about-claude/pricing', readOn: '2026-11-05' });
   });
@@ -50,12 +44,10 @@ describe('the run file, run "once"', () => {
     const sdk = decimalToMicros(run.cost.sdk.byModel['claude-opus-5-5']) as bigint;
     expect(sdk).toBe(177_383n);
     expect(ours - sdk).toBe(0n);
-    // The whole run reads 2.81% above the SDK's total: the Haiku side call priced at Opus rates.
     expect(run.cost.deltaBps).toBe(281);
   });
 
   it('splits the wall time into model, tool, approval wait and the rest', () => {
-    // Tool spans: 1.0 + 0 + 0.3 + 0.1 + 68.3 s = 69.7 s; the rest: 106 − 36.001 − 69.7 = 0.299 s.
     expect(run.time).toEqual({ wallMs: 106_000, modelMs: 36_001, toolMs: 69_700, approvalWaitMs: 0, otherMs: 299, sdkDurationMs: 104_755 });
   });
 
@@ -78,7 +70,6 @@ describe('the run file, run "always"', () => {
   it('counts 4 approvals and prices Opus 5.5 at the SDK figure', () => {
     expect(run.approvals.total).toBe(4);
     expect(run.tokens.byModel['claude-opus-5-5']).toEqual({ input: 12, cacheWrite5m: 0, cacheWrite1h: 15_403, cacheRead: 131_507, output: 2_238, thinking: 477 });
-    // 12 × 4 + 15,403 × 8 + 131,507 × 0.20 + 2,238 × 20 = 194,333.4 µUSD; the SDK says 0.1944613 − 0.0001279 = 0.1943334.
     expect(run.cost.atOpus55.byModel['claude-opus-5-5']).toBe('194333');
     expect(run.cost.atOpus55.usdMicros).toBe('199449');
     expect(check('one-click', run).ok).toBe(true);

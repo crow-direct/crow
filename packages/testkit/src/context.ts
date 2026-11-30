@@ -1,31 +1,21 @@
-// The deterministic context every package takes instead of reading the wall clock or Math.random.
-// Production code receives a SimContext (or a structurally equal object) from its caller; the testkit
-// builds one from the fixture's @seed, so a scenario replays identically on every machine.
 import type { Hex32, Timestamp } from '@holdback/core';
 
-/** Fixed start of simulated time. Snapshots show offsets from it, never the machine's clock. */
 export const SIM_EPOCH: Timestamp = '2026-01-01T00:00:00.000Z';
 
 export interface Clock {
-  /** The current simulated instant as RFC 3339 with milliseconds. */
   now(): Timestamp;
-  /** Milliseconds since the start of this context. */
   elapsedMs(): number;
   advanceMs(ms: number): void;
   advanceSeconds(seconds: number): void;
 }
 
 export interface Rng {
-  /** The next 64-bit output of splitmix64. */
   nextU64(): bigint;
-  /** 32 random bytes as 0x-prefixed lowercase hex (nonces, seeds). */
   hex32(): Hex32;
-  /** A uniform integer in [0, maxExclusive). */
   int(maxExclusive: number): number;
 }
 
 export interface IdGen {
-  /** Sequential IDs per prefix: rcpt-0001, rcpt-0002, evt-0001, … */
   next(prefix: string): string;
 }
 
@@ -78,7 +68,6 @@ export function createContext(options: { seed: number; start?: Timestamp }): Sim
     hex32: () => `0x${[next(), next(), next(), next()].map((w) => w.toString(16).padStart(16, '0')).join('')}`,
     int: (maxExclusive) => {
       if (!Number.isSafeInteger(maxExclusive) || maxExclusive < 1) throw new RangeError(`int bound must be a positive safe integer, got ${maxExclusive}`);
-      // Rejection sampling keeps the result uniform.
       const bound = BigInt(maxExclusive);
       const limit = (1n << 64n) - ((1n << 64n) % bound);
       for (;;) {

@@ -1,20 +1,3 @@
-// `node setup.mjs check` (T-472): the conformance check. One result per check; the setup is good only when all pass,
-// and `first-deal` runs it first and refuses after a failure. It makes no request to an operator, the faucet, a test
-// agent or crow.direct, and posts no terms anywhere: it reads the folder, and asks the folder's own sample API, on the
-// loopback address inside this process, for one result.
-//
-//   folder          keys/ is mode 0700, the key file 0600, and .gitignore covers keys/
-//   configuration   the seller adapter's own loader takes adapter.json, which names its own template
-//   template        the template, filled with the sample scope and stand-in values for the club and the adjudicators,
-//                   passes the bundled commitment schema: the terms are ones the operators will take
-//   sample          a result the sample API gives passes the deal's checks, through the adjudicator's first stage
-//   required-field  the same result with a field removed fails them: the checks are not empty
-//   secrets         no key's value is in a file outside keys/, in the folder or in the card's folder
-//
-// A folder that sells the party's own work from a template (T-543) has `work` in place of `sample`: the deal's checks
-// run on a sample of the work, which is `check --work <file>` or the finished work `seller --file` named. With
-// neither, the result is one advisory line that the checks have never run on real work, and it fails nothing: what a
-// party's own checks hold is the party's to decide (D31, D32). `required-field` is advisory there too.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,32 +10,26 @@ import { SAMPLE, SAMPLE_PRICE_UNITS, sampleAddresses, startSampleApi } from './s
 import { FILES, formsOf, modeProblem, readKey, readState, type J } from './setup-seller.ts';
 import { FORMATS, keyFileOf, readWorkFile, readyPath, refuseEnvFile, workAddresses } from './setup-work-api.ts';
 
-/** The largest file the secrets check reads: 16 MiB. A key file is 67 bytes; a larger file is named, not read. */
 const MAX_SCANNED_BYTES = 16 * 1024 * 1024;
 
 export interface CheckResult {
   check: string;
   ok: boolean;
   detail: string;
-  /** A result that fails nothing: what it names is the party's own to decide (D31). */
   advisory?: true;
 }
-/** A check's result that is advice, not a pass: thrown by a check's body and recorded with `ok: true`. */
 class Advice extends Error {}
 
 const plain = (s: unknown, max = 600) => plainLine(String(s ?? '')).slice(0, max);
-/** A stand-in for the settlement layer's token: the check posts nothing, so no operator names the real one. */
 const STAND_IN_TOKEN = 'tUSD';
 const NOT_RUN = 'not run: the configuration does not load';
 
-/** The template's deliverable and acceptance for one scope, as an offer carries them. */
 function filledTerms(config: SellerAdapterConfig, scope: J): { deliverable: J; acceptance: J; fee: J } {
   const template = JSON.parse(readFileSync(config.template, 'utf8')) as J;
   const filled = fill({ deliverable: template.deliverable, checks: template.checks, rubric: template.rubric ?? { criteria: [], passThreshold: 0 } }, scope);
   return { deliverable: filled.deliverable, acceptance: { deterministicChecks: filled.checks, rubric: filled.rubric }, fee: template.fee };
 }
 
-/** One result of the folder's sample API for `scope`, by the three calls the adapter makes. */
 async function sampleResultOf(scope: J): Promise<Uint8Array> {
   const api = await startSampleApi(STAND_IN_TOKEN);
   try {
@@ -73,7 +50,6 @@ async function sampleResultOf(scope: J): Promise<Uint8Array> {
   }
 }
 
-/** `result` with one field removed, and what was removed: the last column of a CSV, or the first field of a JSON object. */
 function withoutAField(result: Uint8Array, format: string): { bytes: Uint8Array; what: string } | null {
   const text = new TextDecoder().decode(result);
   if (format === 'text/csv') {
@@ -92,10 +68,8 @@ function withoutAField(result: Uint8Array, format: string): { bytes: Uint8Array;
   return null;
 }
 
-/** True when `e` says the path is not there: another run removed it after it was listed (T-486, the CI race). */
 const gone = (e: unknown): boolean => (e as NodeJS.ErrnoException)?.code === 'ENOENT';
 
-/** Every file under `dir`, by its full path, leaving the folder `skip` out wherever it is reached. A link is listed, never followed. */
 function filesUnder(dir: string, skip: string): { files: string[]; links: string[] } {
   const files: string[] = [], links: string[] = [];
   const walk = (at: string) => {
@@ -103,7 +77,7 @@ function filesUnder(dir: string, skip: string): { files: string[]; links: string
     try {
       entries = readdirSync(at, { withFileTypes: true });
     } catch (e) {
-      if (gone(e) && at !== dir) return; // a folder another run removed after it was listed: nothing in it to read
+      if (gone(e) && at !== dir) return;
       throw e;
     }
     for (const entry of entries) {
@@ -118,37 +92,24 @@ function filesUnder(dir: string, skip: string): { files: string[]; links: string
   return { files, links };
 }
 
-/** What writeWhole needs of the file system; the test passes its own to see the order of the two steps. */
 export interface WriteIo {
   write(path: string, data: string | Uint8Array): void;
   rename(from: string, to: string): void;
 }
 const WRITE_FILE_SYSTEM: WriteIo = { write: (p, d) => writeFileSync(p, d), rename: (a, b) => renameSync(a, b) };
 
-/**
- * Writes `data` to `path` whole: to a temporary name of its own beside it, then renamed into place. Another run that
- * reads `path` at the same moment sees the file it had or the new one, never a half-written file (T-486: CI caught one
- * run's check reading sample/terms.json while another run was writing it).
- */
 export function writeWhole(path: string, data: string | Uint8Array, io: WriteIo = WRITE_FILE_SYSTEM): void {
   const part = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.part`;
   io.write(part, data);
   io.rename(part, path);
 }
 
-/** What the secrets check needs of the file system; the test passes its own to make a file vanish between two steps. */
 export interface ScanIo {
   size(path: string): number;
   read(path: string): string;
 }
 const FILE_SYSTEM: ScanIo = { size: (p) => statSync(p).size, read: (p) => readFileSync(p, 'latin1') };
 
-/**
- * Reads each listed file and fails on the first that holds one of `forms`, a key's value. A file that is gone when it is
- * read was removed after it was listed, by another run working in the same folder (its `crow.lock`, a temporary file):
- * it holds nothing now, so it is passed over and counted, not a finding. Any other error still fails the check. Every
- * file is read, `crow.lock` included: leaving one name out would make a place a key could sit unseen.
- */
 export function scanFiles(files: Iterable<string>, forms: string[], io: ScanIo = FILE_SYSTEM): { read: number; large: string[]; gone: number } {
   let read = 0, vanished = 0;
   const large: string[] = [];
@@ -171,21 +132,16 @@ export function scanFiles(files: Iterable<string>, forms: string[], io: ScanIo =
   return { read, large, gone: vanished };
 }
 
-/** The key of each deal the folder's journal holds: each is derived from the signing key and the deal's own nonce. */
 function dealKeysOf(folder: string, key: Hex): Hex[] {
   let deals: J[] = [];
   try {
     deals = Object.values((JSON.parse(readFileSync(join(folder, FILES.journal), 'utf8')) as J).deals ?? {});
   } catch {
-    return []; // no journal yet: no deal, no deal key
+    return [];
   }
   return deals.map((d) => d?.terms?.nonce).filter((n): n is Hex => typeof n === 'string' && /^0x[0-9a-f]{64}$/.test(n)).map((n) => dealKeyOf(key, n));
 }
 
-/**
- * Runs every check on the folder and returns the results in order. Writes only under the folder's sample/. `work`
- * names a sample of the party's own work, for a folder that sells from a template.
- */
 export async function runChecks(folder: string, options: { work?: string | undefined } = {}): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   const run = async (check: string, body: () => string | Promise<string>) => {
@@ -213,11 +169,9 @@ export async function runChecks(folder: string, options: { work?: string | undef
     const loaded = loadConfig(file);
     const written = JSON.parse(readFileSync(file, 'utf8')) as J;
     if (typeof written.template !== 'string') throw new Error(`${FILES.configuration} names no template: this file carries none of its own, so name the folder's`);
-    // The payout address the person gave is the one every offer will name: the adapter reads it from this file only.
     const pays = typeof written.payoutAddress === 'string' ? written.payoutAddress.toLowerCase() : undefined;
     if (!state?.payout || pays !== state.payout.address) throw new Error(`${FILES.configuration} pays ${plain(pays ?? 'the signing key, as it names no payoutAddress', 80)}, and the answer in ${FILES.state} is ${plain(state?.payout?.address ?? 'missing', 80)}: every offer would name the first. To change where you are paid, run the seller command with --payout`);
     if (state.sells === 'sample') {
-      // A folder that sells the sample calls nothing but the sample API on the loopback address, at its one port.
       const api = written.sellerApi as J;
       const port = typeof api?.quote === 'string' && URL.canParse(api.quote) ? Number(new URL(api.quote).port) : 0;
       const own = sampleAddresses(port);
@@ -225,8 +179,6 @@ export async function runChecks(folder: string, options: { work?: string | undef
       for (const field of ['alerts', 'quoteAuth', 'redelivery', 'reportMapping', 'mandate', 'clubId', 'adjudicators']) if (written[field] !== undefined) throw new Error(`${FILES.configuration} sets ${field}, which a folder that sells the sample does not use: remove it`);
     }
     if (own) {
-      // A folder that sells from a template calls nothing but the work API on the loopback address, at its one port,
-      // with the run's credential, and takes no scope.
       const api = written.sellerApi as J;
       const port = typeof api?.quote === 'string' && URL.canParse(api.quote) ? Number(new URL(api.quote).port) : 0;
       if (!(port > 0) || JSON.stringify(api) !== JSON.stringify(workAddresses(port))) throw new Error(`${FILES.configuration} does not name the work API at one port on the loopback address for all three calls, as the seller command wrote it: a job would start somewhere else`);
@@ -248,7 +200,6 @@ export async function runChecks(folder: string, options: { work?: string | undef
       adjudication: { policyId: 'stand-in-policy', fee: money(typeof t.fee?.amount === 'string' ? t.fee.amount : '1000000') },
       timing: { ...config.timing, maxSubmissions: 1 }, settlement: { mode: 'guaranteed_on_decision', token: STAND_IN_TOKEN }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
     };
-    // JSON is YAML: the testkit's loader builds a whole commitment from it with stand-in parties and runs the bundled schema.
     parseTermsYaml(JSON.stringify(terms), FILES.template);
     return own ? 'the template passes the bundled commitment schema' : 'the template, filled with the sample scope, passes the bundled commitment schema';
   });
@@ -256,7 +207,6 @@ export async function runChecks(folder: string, options: { work?: string | undef
   let result: Uint8Array | undefined;
   let format = '';
   if (own) {
-    // The party's own work: a sample the person named, or the finished work the folder holds.
     const ready = state?.work && Object.hasOwn(FORMATS, state.work.format) ? readyPath(folder, state.work.format) : undefined;
     const named = options.work ?? (ready !== undefined && existsSync(ready) ? ready : undefined);
     await run('work', () => {
@@ -274,7 +224,6 @@ export async function runChecks(folder: string, options: { work?: string | undef
       result = read.bytes;
       return `${read.bytes.length} bytes in ${plain(named, 300)}. ${r.lines[0] ?? ''}`;
     });
-    // With no sample of the work there is one advisory line, above, and no second.
     if (named !== undefined) await run('required-field', () => {
       if (!result) throw new Error('not run: there is no sample of the work that passes');
       const cut = withoutAField(result, format);
@@ -312,9 +261,7 @@ export async function runChecks(folder: string, options: { work?: string | undef
 
   await run('secrets', () => {
     const key = readKey(folder);
-    // The signing key, the faucet holding key it derives, and the key of each deal in the journal.
     const forms = [key, holdingKeyOf(key), ...dealKeysOf(folder, key)].flatMap(formsOf);
-    // The folder and the card's folder, each file once; keys/ itself is left out wherever a walk reaches it.
     const found = [folder, ...(state?.card && existsSync(state.card) ? [state.card] : [])].map((dir) => filesUnder(dir, join(folder, FILES.keys)));
     const files = new Set(found.flatMap((f) => f.files)), links = [...new Set(found.flatMap((f) => f.links))];
     const { read, large, gone: vanished } = scanFiles(files, forms);

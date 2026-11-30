@@ -1,5 +1,3 @@
-// Typed crypto failures. Messages come from a fixed table and never interpolate inputs, so key
-// material, ciphertext and caller-supplied strings cannot reach logs through an error.
 export type CryptoErrorCode =
   | 'invalid_key'
   | 'invalid_random'

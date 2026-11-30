@@ -1,9 +1,3 @@
-// T-347 (N80): a seller-signed delivery whose ciphertext no store returns. The seller never uploaded it, or the store
-// lost or withholds it; the adjudicator cannot tell which. It follows the rule a ciphertext that does not match its
-// delivery already has (mapIntakeError): the store, not only the seller, may be at fault, so the turn is not judged,
-// nothing is signed or published, and it is retried on each pass. If the bytes never come, the fallback and then the
-// default outcome follow, as for a reference the store withholds (T-327). One such deal never stops the pass for the
-// others, and the pass's report names the missing ciphertext.
 import { readFileSync } from 'node:fs';
 import { step, type Commitment } from '@holdback/core';
 import { fakeProvider, loadRegistry, type JudgeRequest, type RegistryDoc } from '@holdback/judgment';
@@ -31,7 +25,6 @@ const BUYER = party(4);
 const SELLER = party(5);
 const OTHER_SELLER = party(6);
 const EXAMPLE = JSON.parse(readFileSync(new URL('../../../spec/examples/commitment.example.json', import.meta.url), 'utf8')) as Commitment;
-/** The example's checks with an empty rubric, so stage 1 alone decides and no judge is called. */
 const CHECKS_ONLY = { deterministicChecks: EXAMPLE.acceptance.deterministicChecks, rubric: { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'];
 
 function bench(p: typeof A, name: string, s: TestSettlement) {
@@ -58,11 +51,6 @@ function bench(p: typeof A, name: string, s: TestSettlement) {
 
 const recipients = () => [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey }));
 
-/**
- * Two funded deals with the same primary, the unreadable one first in the task list. Each seller signs its delivery;
- * then the store drops the first one's ciphertext, so no store returns it (`acceptance`: the deals' acceptance, default
- * checks only).
- */
 async function twoDeals(acceptance: Commitment['acceptance'] = CHECKS_ONLY) {
   const s = new TestSettlement();
   const a = bench(A, 'bench-a', s);
@@ -101,7 +89,6 @@ describe('a delivery whose ciphertext no store returns (T-347)', () => {
     expect(s.decisions(bad.id)).toEqual([]);
     expect([...s.records.values()].map((r) => r.commitmentId)).toEqual([good.id]);
     expect(s.state(bad.id).kind).toBe('Delivered');
-    // The good deal's panel ran; the bad deal called no judge (every request names its own commitment's input).
     const panel = a.calls.length;
     expect(panel).toBeGreaterThan(0);
     await a.adj.runOnce();
@@ -130,11 +117,9 @@ describe('a delivery whose ciphertext no store returns (T-347)', () => {
   });
 
   it('never arrives: the fallback does not judge either, and the default outcome applies at fallbackBy', async () => {
-    // The example's rubric, so a fallback that judged would call judges (red team L4).
     const { s, a, b, bad } = await twoDeals(EXAMPLE.acceptance);
     await a.adj.runOnce();
     s.at(bad.timing.judgeBy);
-    // Anyone may trigger the takeover; the fallback reads the same missing bytes and does not judge them.
     if (s.state(bad.id).kind === 'Delivered') expect((await s.triggerFallback(bad.id)).ok).toBe(true);
     const turn = await b.adj.runOnce();
     expect(turn.decided).toEqual([]);

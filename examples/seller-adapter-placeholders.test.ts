@@ -1,4 +1,3 @@
-// P-10: the template filler refuses a placeholder it cannot fill, so no offer carries `{{name}}` as written.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +11,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const readJson = (path: string): J => JSON.parse(readFileSync(path, 'utf8'));
 const SCOPE: J = { orderText: { type: 'string', pattern: '^.{1,40}$' }, nonce: { type: 'string', pattern: '^[a-z]+$' }, files: { type: 'strings', min: 1, max: 5, pattern: '^[a-z.]+$' } };
 
-/** Every template file under examples/ and apps/, by name, with the scope its seller configures. */
 function shippedTemplates(): Array<[string, J, J]> {
   const found: Array<[string, J, J]> = [];
   const walk = (at: string) => {

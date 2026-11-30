@@ -1,16 +1,10 @@
-// Six small pencil studies for the landing page's value props, drawn to sit beside Thorburn's 1919 crow: period
-// objects in fine graphite line. Lines carry weight the way a draughtsman's do: light on the side the light falls,
-// heavier in shadow, and tone is built from fine parallel strokes that swell where the form turns away. Light comes
-// from the upper left. Each study is a 64 × 64 drawing in one colour; a seeded generator places every stroke, so
-// each build draws the same lines. site/build.mjs sets them into the page.
 const INK = '#33312e';
 const rng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const n = (v) => +v.toFixed(1);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const WIDTHS = [0.22, 0.34, 0.5, 0.7, 0.95]; // the pencil's five weights
-const SHADE = [0.55, 0.83]; // the direction away from the light
+const WIDTHS = [0.22, 0.34, 0.5, 0.7, 0.95];
+const SHADE = [0.55, 0.83];
 
-// --- geometry: every shape is a list of points ---
 const ell = (cx, cy, rx, ry, a0 = 0, a1 = Math.PI * 2, rot = 0) => {
   const steps = Math.max(8, Math.ceil((Math.abs(a1 - a0) * Math.max(rx, ry)) / 1.1)), c = Math.cos(rot), s = Math.sin(rot), pts = [];
   for (let i = 0; i <= steps; i++) { const a = a0 + ((a1 - a0) * i) / steps, x = rx * Math.cos(a), y = ry * Math.sin(a); pts.push([cx + x * c - y * s, cy + x * s + y * c]); }
@@ -23,8 +17,6 @@ const join = (...parts) => parts.flatMap((p, i) => (i ? p.slice(1) : p));
 const scaled = (pts, [cx, cy], k) => pts.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
 const dOf = (pts, close = true) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${n(x)} ${n(y)}`).join('') + (close ? 'Z' : '');
 
-// --- the pencil ---
-/** Segments grouped by weight: one path per weight, so a study stays small. */
 const nearest = (w) => { let k = 0; for (let i = 1; i < WIDTHS.length; i++) if (Math.abs(WIDTHS[i] - w) < Math.abs(WIDTHS[k] - w)) k = i; return k; };
 function weights() {
   const runs = WIDTHS.map(() => []);
@@ -33,10 +25,6 @@ function weights() {
     svg(o = 0.78) { return runs.map((rs, k) => (rs.length ? `<path d="${rs.map((p) => dOf(p, false)).join('')}" stroke-width="${WIDTHS[k]}" opacity="${o}"/>` : '')).join(''); },
   };
 }
-/**
- * A contour. With a centre, the line is light where the form faces the light and heavy where it turns away, and it
- * breaks here and there on the lit side, as a pencil lifts. Without one, it keeps one weight.
- */
 function contour(r, pts, { c, w = [0.24, 0.9], lost = 0.1, o = 0.8 } = {}) {
   const out = weights();
   for (let i = 1; i < pts.length; i++) {
@@ -48,14 +36,13 @@ function contour(r, pts, { c, w = [0.24, 0.9], lost = 0.1, o = 0.8 } = {}) {
   }
   return out.svg(o);
 }
-/** Tone: fine parallel strokes across a box, each as heavy as the tone under it and absent where the paper shows. */
 function tone(r, [x0, y0, x1, y1], angle, gap, f, { w = [0.2, 0.62], o = 0.62 } = {}) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = Math.hypot(x1 - x0, y1 - y0) / 2 + 1;
   const a = (angle * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, out = weights();
   for (let s = -R; s <= R; s += gap * (0.82 + r() * 0.36)) {
-    let a = null, b = null, k = -1; // the stroke so far: from a to b in weight k. A straight run in one weight is one segment
+    let a = null, b = null, k = -1;
     const end = () => { if (a && b) out.add(a, b, WIDTHS[k]); a = b = null; };
-    const lift = r() * 0.25; // each stroke starts and stops a little differently
+    const lift = r() * 0.25;
     for (let t = -R; t <= R + 1.2; t += 1.2) {
       const p = [cx + nx * s + dx * t + (r() - 0.5) * 0.12, cy + ny * s + dy * t + (r() - 0.5) * 0.12];
       const v = p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 ? f(p[0], p[1]) * (0.8 + 0.4 * r()) - lift * 0.3 : 0;
@@ -70,12 +57,9 @@ function tone(r, [x0, y0, x1, y1], angle, gap, f, { w = [0.2, 0.62], o = 0.62 } 
 const clip = (id, d) => `<clipPath id="${id}"><path d="${d}" clip-rule="evenodd"/></clipPath>`;
 const within = (id, body) => `<g clip-path="url(#${id})">${body}</g>`;
 const solid = (pts, o = 0.78) => `<path d="${dOf(pts)}" fill="${INK}" stroke="none" opacity="${o}"/>`;
-/** The shadow an object casts on the paper: a few faint strokes under it, to the right. */
 const cast = (r, x0, x1, y) => tone(r, [x0, y, x1, y + 2.6], -4, 0.85, (x) => 0.42 * Math.sin((Math.PI * (x - x0)) / (x1 - x0)), { w: [0.2, 0.4], o: 0.42 });
-/** How far a point lies toward the shadow side of a box, 0 to 1. */
 const toward = (x0, y0, x1, y1) => (x, y) => clamp((((x - x0) / (x1 - x0)) * SHADE[0] + ((y - y0) / (y1 - y0)) * SHADE[1]) / (SHADE[0] + SHADE[1]));
 
-// 1. Verifiable Settlement: a padlock. The payment is held until the work passes.
 function padlock() {
   const r = rng(11), C = [32, 41];
   const body = join(quad([17.4, 31], [17.4, 28.8], [20, 28.8]), seg([20, 28.8], [44, 28.8]), quad([44, 28.8], [46.6, 28.8], [46.6, 31]), seg([46.6, 31], [46.6, 41.5]), bez([46.6, 41.5], [46.6, 49.5], [40, 54.6], [32, 57.4]), bez([32, 57.4], [24, 54.6], [17.4, 49.5], [17.4, 41.5]), seg([17.4, 41.5], [17.4, 31]));
@@ -97,7 +81,6 @@ function padlock() {
   );
 }
 
-// 2. Made for Machines: a clock's wheel and its pinion.
 function wheel() {
   const r = rng(23), C = [28.5, 35.5], P = [48.6, 15.4], N = 44;
   const teeth = Array.from({ length: N * 2 + 1 }, (_, i) => { const a = (i * Math.PI) / N, rad = i % 2 ? 22 : 19.9; return [C[0] + rad * Math.cos(a), C[1] + rad * Math.sin(a)]; });
@@ -118,13 +101,11 @@ function wheel() {
   );
 }
 
-// 3. High Speed, Low Cost: a flight feather. Its barbs are the tone.
 function feather() {
   const r = rng(37), P = [[11.5, 56.5], [21, 44], [35, 27], [52, 8]], T0 = 0.19;
   const at = (t) => { const m = 1 - t; return [0, 1].map((k) => m * m * m * P[0][k] + 3 * m * m * t * P[1][k] + 3 * m * t * t * P[2][k] + t * t * t * P[3][k]); };
   const tan = (t) => { const m = 1 - t, v = [0, 1].map((k) => 3 * m * m * (P[1][k] - P[0][k]) + 6 * m * t * (P[2][k] - P[1][k]) + 3 * t * t * (P[3][k] - P[2][k])), l = Math.hypot(...v); return [v[0] / l, v[1] / l]; };
   const shape = (u) => Math.pow(Math.sin(Math.PI * Math.pow(u, 0.7)), 0.6);
-  // the vane's width each side of the shaft; the trailing side is wider and has parted once
   const width = (u, side) => (side < 0 ? 5.6 : 9.8) * shape(u) * (side > 0 && u > 0.47 && u < 0.53 ? 0.5 + Math.abs(u - 0.5) * 16 : 1);
   const edge = (side) => Array.from({ length: 41 }, (_, i) => { const u = i / 40, t = T0 + u * (1 - T0), [x, y] = at(t), [tx, ty] = tan(t), w = width(u, side); return [x - ty * w * side, y + tx * w * side]; });
   const L = edge(-1), Rt = edge(1), fine = weights(), deep = weights();
@@ -146,7 +127,6 @@ function feather() {
   );
 }
 
-// 4. Autonomous Adjudication: a balance, level.
 function balance() {
   const r = rng(41);
   const half = (y) => { const T = [[15, 0.6], [20, 0.75], [27, 0.95], [38, 1.75], [43, 1.9], [46.5, 1.05], [48, 1.35], [50, 2.5]]; for (let i = 1; i < T.length; i++) if (y <= T[i][0]) { const k = (y - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return T[i - 1][1] + (T[i][1] - T[i - 1][1]) * k; } return 2.5; };
@@ -173,7 +153,6 @@ function balance() {
   );
 }
 
-// 5. Spend Controls: coin, a budget counted out. A stack, and one coin leaning on it.
 function coins() {
   const r = rng(53), RX = 12.6, RY = 3.9, H = 3.1, base = 55, xs = [24.6, 25.4, 24.2, 25.2, 24.8];
   let out = '', defs = '';
@@ -181,13 +160,11 @@ function coins() {
     const y = base - H * k, low = ell(x, y, RX, RY, 0, Math.PI), topFront = ell(x, y - H, RX, RY, 0, Math.PI);
     const side = join(seg([x + RX, y - H], [x + RX, y]), low, seg([x - RX, y], [x - RX, y - H]), topFront.slice().reverse());
     defs += clip(`cn-${k}`, dOf(side));
-    // the milled edge: fine upright strokes, heavier toward the shadow
     out += within(`cn-${k}`, tone(r, [x - RX, y - H - 4, x + RX, y + RY], 90, 0.95, (px) => 0.16 + 0.8 * Math.pow(clamp((px - x + RX * 0.6) / (RX * 1.6)), 1.6), { w: [0.2, 0.55], o: 0.65 }));
     out += contour(r, low, { c: [x - 6, y - 8], w: [0.28, 0.85], lost: 0 }) + contour(r, seg([x - RX, y - H], [x - RX, y]), { w: [0.26, 0.26], o: 0.7 }) + contour(r, seg([x + RX, y - H], [x + RX, y]), { w: [0.7, 0.7] });
     if (k === xs.length - 1) out += contour(r, ell(x, y - H, RX, RY), { c: [x - 6, y - H - 6], w: [0.26, 0.7], lost: 0 }) + contour(r, ell(x, y - H, RX * 0.78, RY * 0.76), { c: [x + 8, y - H + 6], w: [0.2, 0.42], lost: 0.2, o: 0.6 });
     else out += contour(r, topFront, { w: [0.3, 0.3], o: 0.6 });
   });
-  // the leaning coin, face on: its rim, a beaded ring and a laurel sprig
   const c = [47.6, 43.4], rot = -0.2, face = ell(c[0], c[1], 9.4, 10.6, 0, Math.PI * 2, rot), back = ell(c[0] + 1.7, c[1] + 0.5, 9.4, 10.6, -1.25, 1.75, rot);
   const sprig = quad([43.4, 49], [46.4, 43.6], [51.4, 37.6], 10);
   defs += clip('cn-face', dOf(face));
@@ -201,7 +178,6 @@ function coins() {
   return `<defs>${defs}</defs>${out}${cast(r, 16, 60, 58.8)}`;
 }
 
-// 6. Private Delivery: a letter under a wax seal.
 function letter() {
   const r = rng(67), rotate = (pts) => pts.map(([x, y]) => { const a = -0.09, dx = x - 32, dy = y - 34; return [32 + dx * Math.cos(a) - dy * Math.sin(a), 34 + dx * Math.sin(a) + dy * Math.cos(a)]; });
   const sheet = rotate(join(seg([7, 17.5], [57, 17.5]), seg([57, 17.5], [57, 50.5]), seg([57, 50.5], [7, 50.5]), seg([7, 50.5], [7, 17.5])));
@@ -221,7 +197,6 @@ function letter() {
   );
 }
 
-/** The six studies, in the order of FEATURES in site/build.mjs. */
 export const STUDIES = [
   ['padlock', padlock()], ['wheel', wheel()], ['feather', feather()], ['balance', balance()], ['coins', coins()], ['letter', letter()],
 ].map(([name, body]) => ({
@@ -229,10 +204,6 @@ export const STUDIES = [
   svg: `<svg class="study" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g filter="url(#pencil)" fill="none" stroke="${INK}" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`,
 }));
 
-/**
- * The pencil: one filter shared by every study. It softens each line a touch, moves it very slightly, as a steady
- * hand does, and breaks it up with fine grain, as graphite does on laid paper.
- */
 export const PENCIL = `<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><filter id="pencil" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
 <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7" result="hand"/>
 <feDisplacementMap in="SourceGraphic" in2="hand" scale="0.7" xChannelSelector="R" yChannelSelector="G" result="drawn"/>

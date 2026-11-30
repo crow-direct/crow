@@ -37,7 +37,6 @@ describe('contract-stack page', () => {
     expect(d.chainId).toBe(live.chainId);
     expect(d.commit).toBe(live.commit);
     const byKey = Object.fromEntries(d.addresses.map((a: { key: string; address: string }) => [a.key, a.address]));
-    // Every address the record has is shown as recorded; a phase-one record has the phase-one contracts at least.
     for (const key of PHASE_ONE_ADDRESS_KEYS) expect(byKey[key], key).toBe(key === 'token' ? live.token.address : live[key]);
     for (const a of d.addresses) expect(a.address).toBe(a.key === 'token' ? live.token.address : live[a.key]);
     expect(d.domain?.version).toMatch(/^\d+\.\d+$/);
@@ -61,7 +60,6 @@ describe('contract-stack page', () => {
     for (const e of data.deployment.earlier) {
       expect(e.deployedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(e.addresses.length).toBeGreaterThan(0);
-      // The domain comes from the file name, so a one-commit checkout cannot replace it with today's.
       expect(e.file).toContain(`-domain-${e.domain.version}.json`);
       if (!shallow() && e.commit) {
         const source = execFileSync('git', ['show', `${e.commit}:contracts/src/HoldbackRules.sol`], { cwd: new URL('.', root), encoding: 'utf8' });
@@ -101,7 +99,6 @@ describe('contract-stack page', () => {
   });
 
   it('counts a T-212 item marked done as fixed, so the page follows the hardening task', () => {
-    // L-7 and I-8 fixed bond and appeal code that the phase-one contracts cut, so they show as cut, never as open.
     for (const id of ['L-1', 'L-7', 'I-8']) expect(data.findings.find((f: { id: string }) => f.id === id)?.state, id).toBe(CUT_WITH_BONDS.includes(id) ? 'cut' : 'fixed');
   });
 
@@ -127,12 +124,11 @@ describe('contract-stack page', () => {
     const v = stackVersion();
     expect(data.version).toEqual(v);
     if (shallow()) {
-      expect(v).toBeNull(); // CI's one-commit checkout: the console's job must fetch the history
+      expect(v).toBeNull();
       return;
     }
     expect(v?.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(v?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    // That commit's change against its first parent touches at least one input (a merge on main included).
     const cwd = new URL('.', root);
     const parents = execFileSync('git', ['rev-list', '--parents', '-n', '1', v.commit], { cwd, encoding: 'utf8' }).trim().split(' ');
     const args = parents.length > 1 ? ['diff', '--name-only', `${v.commit}^1`, v.commit] : ['show', '--name-only', '--format=', v.commit];
@@ -155,7 +151,6 @@ describe('contract-stack page', () => {
 
   it('takes its colours and fonts from the brand kit: its tokens inlined, none written by the template (T-424)', () => {
     const template = readFileSync(new URL('../tools/contract-stack/template.html', import.meta.url), 'utf8');
-    // the same rule as site/check.mjs group 15: a colour or a font stack is written only in site/brand/tokens.css
     expect(template.match(/(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g)).toBeNull();
     expect(template.match(/-apple-system|BlinkMacSystemFont|Helvetica|Arial|Garamond|Menlo|\bsans-serif\b|\bmonospace\b|"SF (?:Pro|Mono)|fonts\.googleapis/g)).toBeNull();
     const html = build();

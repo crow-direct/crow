@@ -1,6 +1,3 @@
-// The mandate tool (T-438): it builds a Mandate, a Delegation and an AgentRevocation for a signature made elsewhere,
-// verifies a signed one, and prints the digest. The keys here are made in memory for the test and signed with as a
-// hardware wallet would sign the file; the tool itself never sees them.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,7 +27,6 @@ const ENC = 'A'.repeat(43);
 const NOW = Date.parse('2026-11-14T12:00:00Z');
 const lc = (a: string) => a.toLowerCase();
 const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-/** spec/schemas in one Ajv instance, strict, as scripts/spec.mjs loads them. */
 const spec = (() => {
   const ajv = new Ajv2020({ strict: true, allErrors: true });
   addFormats.default(ajv);
@@ -42,7 +38,6 @@ const spec = (() => {
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-/** Signs the file as a wallet does (eth_signTypedData_v4 of the file as written). */
 const signFile = (who: typeof principal, file: J) => who.signTypedData(file);
 const mandate = () => buildMandate({ principal: principal.address, agent: agent.address, clubId: 'demo-club', role: 'buyer', maxPerDeal: '10000000', maxPerDay: '60000000', token: TOKEN, now: NOW });
 const signed = async (kind: Kind, doc: J, who = kind === 'Delegation' ? agent : principal) => ({ ...doc, signature: await signFile(who, fileOf(kind, doc, domain)) });
@@ -77,7 +72,6 @@ describe('the three messages, built for a signature made elsewhere', () => {
       const { mandateHash: _h, ...m } = served; // eslint-disable-line @typescript-eslint/no-unused-vars
       const v = await verifyDocument('Mandate', m, found.domain ?? pinFor({ sim: true }).domain);
       expect(v).toMatchObject({ kind: 'Mandate', document: { agent: who } });
-      // A field changed after signing no longer verifies.
       expect(await refusal(verifyDocument('Mandate', { ...m, clubId: 'other-club' }, found.domain ?? pinFor({ sim: true }).domain))).toMatch(/not by its principal/);
     } finally {
       await demo.close();
@@ -161,11 +155,9 @@ describe('attacks on verify: each must be refused, naming the reason', () => {
     expect(await wider({ clubId: 'other-club' })).toMatch(/for club other-club, and the mandate for demo-club/);
     expect(await wider({ expiresAt: '2026-11-21T12:00:01Z' })).toMatch(/after the mandate ends/);
     expect(await wider({ principal: privateKeyToAccount(generatePrivateKey()).address })).toMatch(/not under this mandate/);
-    // Signed by another agent key, which names itself: not the mandate's agent.
     const other = privateKeyToAccount(generatePrivateKey());
     const own = await signed('Delegation', delegation({ agent: other.address }), other);
     expect(await refusal(verifyDocument('Delegation', own, domain, { at: NOW, mandate: m }))).toMatch(/names agent 0x[0-9a-f]{40}, and the mandate is for/);
-    // The control: the same delegation inside the mandate passes.
     expect(await wider({})).toBeNull();
   });
 
@@ -298,7 +290,6 @@ describe('the command line', () => {
       expect(r.code).toBe(3);
       expect(r.err).toMatch(/this tool takes no key/);
     }
-    // The source reads no environment variable but the deployment, and no key file.
     const source = spawnSync('grep', ['-oE', "process\\.env\\['[A-Z_]+'\\]", join(here, 'mandate.ts')], { encoding: 'utf8' }).stdout.trim().split('\n');
     expect([...new Set(source)]).toEqual(["process.env['HOLDBACK_DEPLOYMENT']"]);
   });

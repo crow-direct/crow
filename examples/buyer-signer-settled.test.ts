@@ -1,6 +1,3 @@
-// A deal that ends Settled (T-390): the buyer signer's watch takes a mutual settlement as final, and the buyer's
-// command `resume` returns with its payouts, opening the work when the settlement released the key. On the public
-// demo's own world served in this process on two origins, phase one (T-378 part 3). The seller is an Agent here.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -26,9 +23,8 @@ const CHECKS = [{ id: 'cols', type: 'csv_columns_exact', required: true, columns
 const RUBRIC = { passThreshold: 300, criteria: [{ id: 'ok', description: 'The rows are customers.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] };
 const TIMING = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n';
-const TOTAL = '26010000'; // price 25, adjudication fee 1, operator fee 0.01 tUSD
+const TOTAL = '26010000';
 
-/** The judges wait at this gate, so a rubric deal stays in judging after its delivery until a test opens it. */
 let gate: { open(): void; wait: Promise<void> } = (() => {
   let open = () => {};
   const wait = new Promise<void>((r) => (open = r));
@@ -73,7 +69,6 @@ afterAll(async () => {
   for (const d of stores) rmSync(d, { recursive: true, force: true });
 });
 
-/** A funded deal: the buyer signer's keys, the terms, and the buyer's signing key as an Agent (to sign a settlement). */
 async function funded(withRubric: boolean): Promise<{ signer: BuyerSigner; id: Hex; terms: J; buyer: Agent; store: string }> {
   rubric = withRubric;
   const store = mkdtempSync(join(tmpdir(), 't390-'));
@@ -87,7 +82,6 @@ async function funded(withRubric: boolean): Promise<{ signer: BuyerSigner; id: H
   const buyer = new Agent(demo.urls, saved.privateKey, new Uint8Array(Buffer.from(saved.encryptionSecretKey, 'base64url')));
   return { signer, id: quote.commitmentId, terms: offers.get(quote.commitmentId), buyer, store };
 }
-/** Both parties sign a 70/30 settlement and the buyer submits it. `delivery`: the late work it carries. */
 async function settle(d: { id: Hex; terms: J; buyer: Agent }, o: { releaseKey: boolean; deliveryHash: Hex | null; delivery?: J }): Promise<J> {
   const nonce = freshNonce();
   const p = await d.buyer.call('POST', '/v1/prepare/settlement', { commitmentId: d.id, nonce, toSellerBps: 7000, releaseKey: o.releaseKey, ...(o.delivery ? { delivery: o.delivery } : {}) });
@@ -102,11 +96,10 @@ const resume = (store: string, id: string, extra: string[] = []) => new Promise<
   let out = '', err = '';
   child.stdout.on('data', (x: Buffer) => (out += x.toString()));
   child.stderr.on('data', (x: Buffer) => (err += x.toString()));
-  const timer = setTimeout(() => child.kill(), 40_000); // a resume that never returns fails here, not by hanging the run
+  const timer = setTimeout(() => child.kill(), 40_000);
   child.on('exit', (code) => (clearTimeout(timer), resolve({ code, out, err })));
 });
 
-/** The file the command says it saved holds the bytes the seller's signed delivery hashes. */
 async function expectSavedAs(result: J, delivery: J): Promise<Buffer> {
   expect(result.saved, JSON.stringify(result.saved)).toEqual({ work: expect.stringMatching(/\.work\.csv$/) });
   const bytes = readFileSync(result.saved.work);
@@ -149,18 +142,16 @@ describe('a deal that ends Settled finishes in the buyer\'s tools (T-390)', () =
   it('a late-work settlement: resume returns and asks for the handed-over delivery, then opens it with --delivery, and refuses another', async () => {
     const d = await funded(false);
     const { prepared, intent } = await seller.prepareDelivery(d.terms, new TextEncoder().encode(CSV));
-    const late = (await seller.sign(prepared, intent)).body; // signed, never posted
+    const late = (await seller.sign(prepared, intent)).body;
     const other = (await seller.sign(...Object.values(await seller.prepareDelivery(d.terms, new TextEncoder().encode(`${CSV}3,grace@example.com\n`))) as [J, Intent])).body;
     await settle(d, { releaseKey: true, deliveryHash: deliveryHashOf(late) as Hex, delivery: late });
     const asked = await resume(d.store, d.id);
     expect(asked.code, asked.err).toBe(0);
     expect(JSON.parse(asked.out)).toMatchObject({ outcome: 'Settled', work: null, settlement: { keyReleased: true, note: expect.stringContaining(`resume ${d.store} ${d.id} --delivery <file>`) } });
-    // T-399: with the outcome saved, a resume that names no deal says so and how to name one, instead of printing nothing.
     const none = await resume(d.store, '');
     expect(none.code, none.err).toBe(0);
     expect(none.out).toBe('');
     expect(none.err).toMatch(/No open deal in .*: no funded deal there is waiting for its outcome\. .* resume .* <commitment ID>/);
-    // An empty store gets the same line, which claims nothing about outcomes.
     const empty = mkdtempSync(join(tmpdir(), 'buy-empty-'));
     stores.push(empty);
     const bare = await resume(empty, '');
@@ -173,7 +164,6 @@ describe('a deal that ends Settled finishes in the buyer\'s tools (T-390)', () =
     const opened = await resume(d.store, d.id, ['--delivery', file]);
     expect(opened.code, opened.err).toBe(0);
     expect(JSON.parse(opened.out)).toMatchObject({ outcome: 'Settled', work: CSV, settlement: { keyReleased: true, note: null, deliveryHash: deliveryHashOf(late).toLowerCase() } });
-    // T-617: the command saves the late work it opened, as a file that hashes to the seller's signed hash.
     stores.push(`${d.store}-files`);
     await expectSavedAs(JSON.parse(opened.out), late);
     const refused = await resume(d.store, d.id, ['--delivery', wrong]);

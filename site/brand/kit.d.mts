@@ -1,4 +1,3 @@
-// Types for kit.mjs, for the TypeScript pages that read the kit (site/footer.ts, site/drawer.ts, tools/duet/replay.ts).
 export declare const TOKENS_CSS: string;
 export declare const COMPONENTS_CSS: string;
 export declare const TOKENS: Record<string, string>;

@@ -1,31 +1,12 @@
 #!/usr/bin/env node
-// The benchmark's headline numbers (T-412, roadmap B1), from the harness's records (`crow.metrics.one-click/2` and `/3`,
-// tools/one-click/bench.mjs), for Crow Control's build: approvals per deal, tokens per deal, time without the user,
-// and cost per deal. A plain script, deterministic: no model, no network, no clock but generatedAt.
-//
-//   node scripts/metrics/one-click-summary.mjs --runs control/metrics/one-click --out <out>/metrics/one-click-summary.json
-//
-// Rules:
-// - A headline number comes only from live records whose run reached its scenario's end state (an honest, completed
-//   deal). A scripted record, a failed run and a blocked scenario never fill one.
-// - Each number is the nearest-rank median of the newest 10 such records (lib.mjs quantile, as the console's medians).
-// - The headline counts records in the prompt permission mode only (a record without agent.permissions is one);
-//   sandboxAuto holds the same four numbers from sandbox-auto records (T-441). The two never share a median.
-// - With no such record a number reads state "missing" and value null, never 0.
-// - The headline and byScenario take the six deal scenarios only. The setup scenarios s7 and s8 (T-473) fill `setup`,
-//   each on its own, with the same numbers plus the medians of the requests before the first deal and of the guide
-//   files fetched over the runs that saw the first-deal marker; so adding them moves no headline number.
-// - Every file is checked against scripts/metrics/schemas/one-click.schema.json; a file that fails is counted and named
-//   in a gap line, and left out. Versions 2 and 3 are read alike (3 adds the setup block). Version 1 files (run.mjs, the
-//   homepage run) are counted and left out: they are not one of the scenarios.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, loadSchemas } from './check.mjs';
 import { ROOT, cli, envelope, gitCommit, isMain, quantile, writeJson } from './lib.mjs';
 
 export const MEDIAN_OF = 10;
-const SCENARIO_IDS = ['s1', 's2', 's3', 's4', 's5', 's6', 's9']; // the deal scenarios: the headline per deal (s9, a buyer by quote from buy.txt: T-489)
-const SETUP_IDS = ['s7', 's8']; // the setup scenarios (T-473): reported apart
+const SCENARIO_IDS = ['s1', 's2', 's3', 's4', 's5', 's6', 's9'];
+const SETUP_IDS = ['s7', 's8'];
 const MAX_BYTES = 1 << 20;
 
 const median = (values) => quantile(values.filter((v) => Number.isSafeInteger(v)).sort((a, b) => a - b), 50);
@@ -35,19 +16,13 @@ const bigMedian = (values) => {
   return q === null ? null : q.toString();
 };
 
-/**
- * The summary from parsed records. Pure.
- * @param {{ records: object[], invalid?: string[], v1?: number, generatedAtMs: number, commit: string }} input
- */
 export function buildSummary({ records, invalid = [], v1 = 0, generatedAtMs, commit }) {
   const gaps = [];
   if (invalid.length) gaps.push(`${invalid.length} file(s) failed the one-click schema and are left out: ${invalid.slice(0, 5).join(', ')}.`);
   if (v1) gaps.push(`${v1} version 1 run file(s) (the homepage run, run.mjs) are left out: they are not one of the six scenarios.`);
   const newestFirst = [...records].sort((a, b) => (a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0));
   const live = newestFirst.filter((r) => r.mode === 'live' && r.agent.kind === 'claude-code' && r.world.engine === 'sepolia');
-  // T-473: the headline per deal is the six deal scenarios'; a setup run is a fetch, a setup and a deal, so it stays apart
   const dealLive = live.filter((r) => SCENARIO_IDS.includes(r.scenario.id));
-  // T-441: the headline is Claude Code's default permission mode only; sandbox-auto records fill their own block
   const prompt = dealLive.filter((r) => permissionsOf(r) === 'prompt');
   const auto = dealLive.filter((r) => permissionsOf(r) === 'sandbox-auto');
   const deals = prompt.filter((r) => r.outcome.success).slice(0, MEDIAN_OF);
@@ -88,7 +63,6 @@ export function buildSummary({ records, invalid = [], v1 = 0, generatedAtMs, com
   return {
     ...envelope('one-click-summary', { script: 'scripts/metrics/one-click-summary.mjs', commit, generatedAt: generatedAtMs, sources: [], gaps }),
     medianOf: MEDIAN_OF,
-    // live and liveCompleted count the deal scenarios' runs, as the headline does; setup's own blocks count s7 and s8
     runs: { records: records.length, live: dealLive.length, scripted: records.filter((r) => r.mode === 'scripted').length, liveCompleted: dealLive.filter((r) => r.outcome.success).length, invalid: invalid.length, versionOne: v1 },
     headline: headlineOf(deals),
     sandboxAuto: { live: auto.length, liveCompleted: auto.filter((r) => r.outcome.success).length, headline: headlineOf(autoDeals) },
@@ -97,10 +71,6 @@ export function buildSummary({ records, invalid = [], v1 = 0, generatedAtMs, com
   };
 }
 
-/**
- * A setup scenario's numbers over its completed runs, newest first: the four of the headline, plus the medians of the
- * requests before the first deal and of the guide files fetched over the runs whose count is known. Pure.
- */
 function setupHeadlineOf(runs) {
   const known = (pick) => runs.map(pick).filter((v) => Number.isSafeInteger(v));
   const metric = (values) => ({ state: values.length ? 'measured' : 'missing', value: median(values), deals: values.length });
@@ -111,10 +81,8 @@ function setupHeadlineOf(runs) {
   };
 }
 
-/** A live record's permission mode: a record from before T-441 has none and is a prompt record. */
 export const permissionsOf = (r) => r.agent?.permissions ?? 'prompt';
 
-/** The four numbers over completed deals, newest first, at most MEDIAN_OF. Pure. */
 function headlineOf(deals) {
   const state = (n) => (n ? 'measured' : 'missing');
   const costs = deals.map((r) => r.cost.usdMicros).filter((v) => v !== null);
@@ -126,7 +94,6 @@ function headlineOf(deals) {
   };
 }
 
-/** Reads every *.json record in `dirs` (not recursive), checked against the schema. */
 export function readRecords(dirs, schemas = loadSchemas()) {
   const records = [];
   const invalid = [];

@@ -1,7 +1,3 @@
-// T-613 (D102): how deep a value may nest is a count, never the engine's stack. A JSON-table cell, enum, const and
-// uniqueItems read a delivered value through canonical(); its depth cap must give one result on every adjudicator,
-// whatever stack size each one runs with. The child-process test runs the same checks at a small and a large
-// --stack-size and compares the outcomes.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,9 +13,7 @@ import { MAX_CANONICAL_DEPTH } from './cost.js';
 import { runChecks, type CheckOutcome } from './index.js';
 
 const CAP = MAX_CANONICAL_DEPTH;
-/** A value `n` levels deep: n - 1 arrays around one number, as canonical counts depth. */
 const nested = (n: number): string => `${'['.repeat(n - 1)}0${']'.repeat(n - 1)}`;
-/** A one-row JSON table whose cell `a` nests `n` levels. */
 const table = (n: number): string => `[{"k":"1","a":${nested(n)}}]`;
 const SHALLOW = table(1);
 const TOO_DEEP = `JSON row 0 has a cell nested deeper than ${CAP} levels`;
@@ -51,7 +45,6 @@ const referenceCheck = (ref: string): JudgmentCheck => ({
   minBps: 0,
 });
 
-/** Depths around the cap, and depths that overflowed a 100 KB stack before D102 (500, 900; measured). */
 const DEPTHS = [1, 500, 900, CAP - 1, CAP, CAP + 1, 5 * CAP, 100 * CAP];
 const CASES: Case[] = DEPTHS.flatMap((n): Case[] => [
   { name: `delivery ${n}`, text: table(n), mime: 'application/json', checks: [...columnChecks(), ...schemaChecks()] },
@@ -91,7 +84,6 @@ describe('a JSON-table cell at the nesting cap', () => {
 
 describe('the same outcomes at every stack size', () => {
   const here = fileURLToPath(new URL('.', import.meta.url));
-  /** The probe the child runs: the cases from stdin, the outcomes to stdout. */
   const PROBE = `
     import { readFileSync } from 'node:fs';
     import { runChecks } from ${JSON.stringify(join(here, 'index.ts'))};

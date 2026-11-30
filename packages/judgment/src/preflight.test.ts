@@ -1,6 +1,3 @@
-// T-316: what a seller's preflight reports for its own bytes is what the adjudicator's first stage reports
-// for the same bytes. Every case runs both paths: the encrypted delivery through intake and the pipeline,
-// and preflightDelivery on the plaintext.
 import { readFileSync } from 'node:fs';
 import type { MimeType } from '@holdback/core';
 import fc from 'fast-check';
@@ -16,7 +13,6 @@ const SEATS: PanelSeat[] = [
   { judgeId: 'gpt-a', provider: 'openai-compatible', family: 'gpt', model: 'gpt-7-2026-05-01' },
   { judgeId: 'gemini-a', provider: 'google', family: 'gemini', model: 'gemini-4-pro-001' },
 ];
-/** Every judge passes every criterion, so a panel that sits accepts. */
 const passing = (acceptance: JudgmentAcceptance): JudgeProvider => ({
   async complete() {
     const criteria = acceptance.rubric.criteria.map((c) => ({ id: c.id, score: 4, evidence: 'ok' }));
@@ -35,7 +31,6 @@ type Adjudicated =
   | { refused: IntakeError }
   | { refused?: undefined; deterministic: Preflight['deterministic']; decision: string; panelRan: boolean };
 
-/** The adjudicator's path: the delivery as the seller would post it, through intake and then the pipeline. */
 async function adjudicate(c: Case): Promise<Adjudicated> {
   const ciphertext = seal(c.plaintext);
   const intaken = await intake({
@@ -60,7 +55,6 @@ async function adjudicate(c: Case): Promise<Adjudicated> {
   return { deterministic: run.value.deterministic, decision: run.value.aggregate.decision, panelRan: run.value.panel.ran };
 }
 
-/** Runs both paths and holds the preflight to the adjudicator's result. Returns the preflight. */
 async function agree(c: Case): Promise<Preflight> {
   const theirs = await adjudicate(c);
   const mine = preflightDelivery(c);
@@ -74,7 +68,6 @@ async function agree(c: Case): Promise<Preflight> {
   }
   expect(mine.refused).toBeUndefined();
   expect(mine.deterministic).toEqual(theirs.deterministic);
-  // When the checks decide alone, the preflight's result is the adjudicator's decision; otherwise the panel sat.
   if (mine.result === 'panel') expect(theirs.panelRan).toBe(true);
   else {
     expect(theirs.panelRan).toBe(false);
@@ -98,7 +91,6 @@ const CSV_CHECKS: JudgmentCheck[] = [
   { id: 'emails', type: 'regex_match_rate_min', required: false, column: 'email', pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$', minBps: 9700 },
   { id: 'hidden', type: 'hidden_characters_max', required: true, max: { total: 0 } },
 ];
-/** GOOD_CSV with an email in every row, so the optional `emails` check passes too. */
 const CLEAN_CSV = GOOD_CSV.replace('3,Alan Turing,,', '3,Alan Turing,alan@example.com,');
 const csv = (text: string, acceptance: JudgmentAcceptance = { deterministicChecks: CSV_CHECKS, rubric: NO_RUBRIC }): Case => ({ plaintext: utf8(text), mime: 'text/csv', format: 'text/csv', acceptance });
 
@@ -172,7 +164,6 @@ describe('preflightDelivery: any bytes', () => {
     const dup = await agree(csv(`${CLEAN_CSV}\n3,Alan Turing,alan@example.com,2024-03-04,false`));
     expect(dup.result).toBe('reject');
     expect(dup.deterministic.find((o) => o.checkId === 'uniq')).toMatchObject({ passed: false, detail: 'duplicate key at row 4' });
-    // A failed optional check does not reject. It seats the panel, on a rubric deal and on a checks-only deal alike.
     for (const rubric of [RUBRIC, NO_RUBRIC]) {
       const optional = await agree(csv(GOOD_CSV, { deterministicChecks: CSV_CHECKS, rubric }));
       expect(optional.deterministic.find((o) => o.checkId === 'emails')).toMatchObject({ required: false, passed: false });
@@ -198,7 +189,6 @@ describe('preflightDelivery: any bytes', () => {
   });
 
   it('escalates, as the adjudicator does, when a check runs out of its work budget', async () => {
-    // 100 cells of 9,000 characters: 900 kB, inside the judged-intake limit (D108).
     const rows = Array.from({ length: 100 }, () => 'a'.repeat(9000)).join('\n');
     const slow: JudgmentCheck = { id: 'slow', type: 'regex_match_rate_min', required: true, column: 'v', pattern: '[a-z]{0,1000}[a-z]{0,1000}Z', minBps: 0 };
     const p = await agree(csv(`v\n${rows}`, { deterministicChecks: [slow], rubric: RUBRIC }));

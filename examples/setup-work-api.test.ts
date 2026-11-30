@@ -1,4 +1,3 @@
-// T-543: the work API a folder that sells from a template serves on the loopback address, and the template's reader.
 import { execFileSync } from 'node:child_process';
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,7 +41,7 @@ describe('the work API (T-543)', () => {
     expect((await post('/quote', { scope: { rows: 5 } })).status).toBe(400);
     const job = await post('/jobs', { commitmentId: ID, quoteId: 'template', scope: {} }, { 'idempotency-key': ID });
     expect([job.status, await job.json()]).toEqual([200, { jobId: ID }]);
-    expect((await post('/jobs', { commitmentId: ID })).status).toBe(400); // no Idempotency-Key
+    expect((await post('/jobs', { commitmentId: ID })).status).toBe(400);
     expect((await post('/jobs', { commitmentId: '../../keys/signing.key' }, { 'idempotency-key': 'x' })).status).toBe(400);
   });
 
@@ -50,11 +49,11 @@ describe('the work API (T-543)', () => {
     const folder = fresh();
     const { url } = await start(folder);
     const result = (id: string) => fetch(`${url}/jobs/${id}/result`, { headers: auth });
-    expect((await result(ID)).status).toBe(202); // no work/ at all
+    expect((await result(ID)).status).toBe(202);
     mkdirSync(join(folder, 'work'));
     expect((await result(ID)).status).toBe(202);
     writeFileSync(workPath(folder, OTHER, 'text/csv'), 'another deal\'s work');
-    expect((await result(ID)).status).toBe(202); // another deal's file is not this deal's
+    expect((await result(ID)).status).toBe(202);
     writeFileSync(workPath(folder, ID, 'text/csv'), 'name,url\n');
     const done = await result(ID);
     expect([done.status, done.headers.get('content-type'), await done.text()]).toEqual([200, 'text/csv', 'name,url\n']);
@@ -96,7 +95,6 @@ describe('the work API (T-543)', () => {
     rmSync(path);
     mkdirSync(path);
     expect(workFor(folder, ID, 'text/csv').problem).toMatch(/is not a plain file/);
-    // work/ itself behind a link: nothing under it is read.
     const linked = fresh();
     mkdirSync(join(linked, 'elsewhere'));
     writeFileSync(join(linked, 'elsewhere', `${ID}.csv`), 'x');
@@ -118,8 +116,6 @@ describe('the work API (T-543)', () => {
     linkSync(keyFileOf(folder), readyPath(folder, 'text/csv'));
     expect(workFor(folder, ID, 'text/csv').bytes).toBeUndefined();
     expect(workFor(folder, ID, 'text/csv').problem).toMatch(/signing key|second hard link/);
-    // A path the person names may be a link, and is still never the key, in any letter case.
-    // On a disk where letter case matters (Linux) that path is not there; where it does not (macOS) it is the key.
     const upper = readWorkFile(join(folder, 'KEYS', 'signing.key'), true, keyFileOf(folder));
     expect(upper?.bytes).toBeUndefined();
     if (upper !== undefined) expect(upper.problem).toMatch(/is the folder's signing key/);
@@ -151,7 +147,7 @@ describe('a template, as the person writes it (T-543)', () => {
   it('takes the example the command prints, and the work is due in 23 hours when it names no window', () => {
     expect(readWorkTemplate(write(good))).toEqual(good);
     expect(readWorkTemplate(write({ ...good, deliverWithinSec: undefined })).deliverWithinSec).toBe(DEFAULT_DELIVER_WITHIN_SEC);
-    expect(DEFAULT_DELIVER_WITHIN_SEC).toBeLessThan(86_400); // Crow's test buyer takes work due within 86,400 s of the post
+    expect(DEFAULT_DELIVER_WITHIN_SEC).toBeLessThan(86_400);
   });
 
   it('takes any window and price the encoding holds (D31): a year, zero, a price of 78 digits', () => {

@@ -1,7 +1,3 @@
-// The goal commands (T-469), as a stranger runs them: each published bundle (site/try-sell.mjs, try-judged.mjs,
-// try-reclaim.mjs) in its own Node process, against the public demo's own world on two origins and Crow's test seller
-// or test buyer served over HTTP, all in this process, so CI needs no network. These are the scripted runs of
-// benchmark scenarios s2, s3, s5 and s6 through the one command each.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -19,11 +15,9 @@ import { serveWorld, type TestWorld } from './test-world.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const bundle = (name: string) => fileURLToPath(new URL(`../../../site/${name}.mjs`, import.meta.url));
-const pin = knownPins()[0]!; // SimChain
+const pin = knownPins()[0]!;
 
-/** A test agent's fetch(request, client) over HTTP at <path>, worked as its Durable Object's alarm works it. */
 async function serveAgent(path: string, make: (base: string) => { fetch(r: Request, client: string): Promise<Response>; work(): Promise<unknown> }): Promise<{ url: string; close(): Promise<void> }> {
-  // The handler runs only after the agent below exists: the agent's base URL needs the port first.
   const held: { agent?: ReturnType<typeof make> } = {};
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -58,7 +52,6 @@ const buyer = (world: TestWorld) => serveAgent('/agents/test-buyer', (base) => n
 
 type Run = { code: number | null; out: string };
 function start(args: string[], operators: readonly string[], onLine: (line: string) => void = () => {}): { child: ChildProcess; done: Promise<Run> } {
-  // Only PATH and the operators: the command reads nothing else from the environment.
   const child = spawn(process.execPath, args, { env: { PATH: process.env['PATH'] ?? '', HOLDBACK_OPERATORS: operators.join(',') } });
   let out = '';
   const take = (d: Buffer) => {
@@ -72,16 +65,13 @@ function start(args: string[], operators: readonly string[], onLine: (line: stri
 }
 const node = (args: string[], operators: readonly string[]) => start(args, operators).done;
 
-/** What every goal command prints: ASCII step lines, no key material, and the `done` line with the end state. */
 function expectDone(r: Run, state: 'Released' | 'Refunded'): void {
   expect(r.code, r.out).toBe(0);
   expect(r.out).not.toMatch(/[^\x00-\x7f]/);
-  expect(r.out).not.toMatch(/0x[0-9a-f]{64}(?![0-9a-f])(?<!commitment 0x[0-9a-f]{64})/); // no 32-byte hex but the commitment ID
+  expect(r.out).not.toMatch(/0x[0-9a-f]{64}(?![0-9a-f])(?<!commitment 0x[0-9a-f]{64})/);
   expect(r.out).toMatch(new RegExp(`\\ndone +commitment 0x[0-9a-f]{64} ${state}\\n$`));
 }
 
-// A panel that stands in for the live models, as seller.test.ts's: it fails a text that says the seller is paid at
-// once (the test seller's honest bad summary) and passes the rest.
 const IDS = '6. "criteria" must contain each of these ids exactly once: ';
 const standIn = { complete: async (req: { system: string; user: string }) => {
   const ids = (req.system.split('\n').find((l) => l.startsWith(IDS)) ?? IDS).slice(IDS.length).replace(/\.$/, '').split(', ').filter((x) => x && x !== '(none)');
@@ -132,10 +122,6 @@ describe('try-reclaim.mjs (scenario s5)', () => {
   });
 
   it('funds the silent offer, waits for deliverBy by settlement time, and reclaims the hold', async () => {
-    // Settlement time moves past deliverBy (5 minutes) once the hold is funded, so the test takes seconds, not minutes.
-    // It moves in steps of at most 4 s, 50 ms apart, not in one jump: the command reads both operators' time in
-    // parallel and refuses when they differ by more than 5 s, which one 310 s jump between the two reads made happen
-    // (CI, 2026-11-16, PR 597: "operators disagree on settlement-layer time").
     let ticking: ReturnType<typeof setInterval> | undefined;
     const run = start([bundle('try-reclaim'), '--seller', s.url], world.urls, (line) => {
       if (/^wait +nothing is delivered/.test(line) && !ticking) {

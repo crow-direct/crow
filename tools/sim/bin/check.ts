@@ -1,14 +1,9 @@
-// pnpm sim:check <run-id>: reads the run's live world (the audit endpoint and every operator), checks the
-// invariants, writes runs/<run-id>/check.json (and the audit it checked, audit.json), prints a summary and
-// exits 1 on any violation. Party reports in runs/<run-id>/reports/ are compared, never trusted.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchAudit, readReports, readRun, type Audit } from '../audit.ts';
 import { checkRun } from '../check.ts';
 import { RUNS_DIR, validRunId, type WorldFile } from '../world.ts';
 
-// --audit <file> checks a saved audit against the live operators instead (a re-check, or a tampered copy to
-// see the check catch it); it then writes check.json and audit.json nowhere.
 const runId = process.argv[2] ?? '';
 const ai = process.argv.indexOf('--audit');
 const auditFile = ai >= 0 ? process.argv[ai + 1] : undefined;

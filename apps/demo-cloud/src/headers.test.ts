@@ -1,11 +1,8 @@
-// T-451: every answer of the operator Workers carries the security headers, and nothing else about it changes: the
-// World's own headers, the body's bytes, and the absence of CORS headers (measured live on 2026-11-14) stay as they were.
 import { describe, expect, it } from 'vitest';
 import { API_HEADERS } from './headers.js';
 import { MemoryStorage } from './storage.js';
 import worker, { World, type Env } from './worker.js';
 
-/** One SimChain World behind holdback-op1, with an optional flood binding. */
 function node(extra: Partial<Env> = {}): Env {
   const storage = Object.assign(new MemoryStorage(), { getAlarm: async () => null, setAlarm: async () => undefined });
   const state = { storage, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f() };
@@ -26,7 +23,6 @@ function hasAll(r: Response) {
   for (const [k, v] of Object.entries(API_HEADERS)) expect(r.headers.get(k), k).toBe(v);
   expect(r.headers.get('strict-transport-security')).toMatch(/^max-age=31536000; includeSubDomains$/);
   expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-  // CORS stays as it was: none.
   expect([...r.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([]);
 }
 

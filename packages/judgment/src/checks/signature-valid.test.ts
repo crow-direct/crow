@@ -1,5 +1,3 @@
-// ADR-0045 build: the signature_valid evaluator against the committed vectors (spec/test-vectors/signature-valid/), the attack
-// cases the task names, the work budget, determinism, and a property test.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { ed25519 } from '@noble/curves/ed25519';
@@ -41,7 +39,6 @@ describe('signature_valid: every committed vector', () => {
   it.each(file.vectors.map((v) => [v.name, v] as const))('%s', (_, v) => {
     const out = one(v.check, v.delivery);
     if (v.expect.outcome === 'refused') {
-      // A malformed check is refused at offer time (validateCheck) and, if it ever reaches stage 1, fails closed.
       expect(validateCheck(v.check as unknown as JudgmentCheck)).toBeTypeOf('string');
       expect(out.passed).toBe(false);
       expect(out.detail).toMatch(/^check invalid: /);
@@ -98,7 +95,6 @@ describe('signature_valid: attacks fail', () => {
     expect(mutated((c) => (c.publicKey.pointer = 1.5))).toMatch(/pointer/);
     expect(mutated((c) => (c.message.pointer = 7))).toMatch(/pointer/);
     expect(mutated((c) => (c.message.jsonEquals = 1.0))).toMatch(/jsonEquals/);
-    // Second-family review (s02 C3): a null jsonEquals passed as absent here, then threw at judging; check-terms asks this.
     expect(mutated((c) => (c.message.jsonEquals = null))).toMatch(/jsonEquals must be an RFC 6901/);
     expect(mutated((c) => (c.maxBytes = 5))).toBeTypeOf('string');
     expect(mutated((c) => (c.required = 1))).toBeTypeOf('string');
@@ -106,7 +102,6 @@ describe('signature_valid: attacks fail', () => {
   });
 
   it('accepts every pointer the commitment schema accepts: the 512 limit counts code points, as the schema does', () => {
-    // Red team of PR 795: a check the schema lets into signed terms but validateCheck refuses fails every delivery.
     const example = JSON.parse(readFileSync(new URL('../../../../spec/examples/commitment.signature-valid.example.json', import.meta.url), 'utf8')) as {
       acceptance: { deterministicChecks: Record<string, unknown>[] };
     };
@@ -143,7 +138,6 @@ describe('signature_valid: attacks fail', () => {
     ['a line end', (s: string) => `${s}\n`, 'signature: not valid base64'],
     ['the URL alphabet', (s: string) => s.replace(/\+/g, '-').replace(/\//g, '_'), 'signature: not valid base64'],
   ])('malformed base64: %s', (_, edit, detail) => {
-    // Use a signature that has + or / so the URL case changes it.
     const v = named('p256/good-64-byte-der');
     const sig = (JSON.parse(v.delivery) as { manifest_sig: string }).manifest_sig;
     const edited = edit(sig);
@@ -180,8 +174,6 @@ describe('signature_valid: work budget and determinism', () => {
   });
 
   it('charges a utf8 message before scanning it, so a message refused as text still spends its length', () => {
-    // Second-family review (s07 C1): the lone-surrogate scan and the encode ran before any charge, so 20 checks over a
-    // 10 MiB message refused at the scan spent nothing (measured 692 ms on an M-series Mac).
     const doc = JSON.parse(good.delivery) as Record<string, unknown>;
     doc.manifest_text = `${'a'.repeat(100_000)}\ud800`;
     const b = new StepBudget(50_000_000);
@@ -194,7 +186,6 @@ describe('signature_valid: work budget and determinism', () => {
     const bytes = Buffer.byteLength(doc.manifest_text as string, 'utf8');
     const b = new StepBudget(50_000_000);
     expect(run(good.check, good.delivery, b).outcomes[0]!.passed).toBe(true);
-    // The jsonEquals comparison spends one unit per value on top; it is the only other charge.
     expect(50_000_000 - b.remaining - bytes - 200_000).toBeGreaterThan(0);
     expect(50_000_000 - b.remaining - bytes - 200_000).toBeLessThan(1_000);
   });
@@ -220,7 +211,6 @@ describe('signature_valid: work budget and determinism', () => {
     } finally {
       parse.mockRestore();
     }
-    // A delivery that is not JSON fails each kind with its own detail line, as before.
     const bad = runChecks([checks[0]!, checks[10]!], { data: UntrustedData.wrap('{'), mime: 'application/json' }).outcomes;
     expect(bad.map((o) => o.detail)).toEqual(['not a JSON document', 'deliverable is not valid JSON']);
   });
@@ -267,7 +257,6 @@ describe('signature_valid: fresh keys signed in Node', () => {
       fc.property(fc.integer({ min: 0, max: text.length - 1 }), (i) => !one(check, doc(der, text.slice(0, i) + (text[i] === 'z' ? 'y' : 'z') + text.slice(i + 1))).passed),
       { numRuns: 40 },
     );
-    // A changed key byte changes the fingerprint.
     fc.assert(
       fc.property(fc.integer({ min: 0, max: spki.length - 1 }), (i) => {
         const k = Uint8Array.from(spki);

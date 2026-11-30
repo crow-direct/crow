@@ -1,11 +1,8 @@
-// Fake judges for tests, fixtures and the recorded demo: deterministic, no network, no model.
-// The default fake is honest-shaped: it scores every criterion the prompt names and passes.
 import type { JudgeProvider, JudgeRequest, JudgeResponse } from '../pipeline.js';
 import { RULE_9_PAIR_3 } from '../prompt.js';
 
 const IDS_PREFIX = '6. "criteria" must contain each of these ids exactly once: ';
 
-/** The criterion ids the first-instance or appeal template lists in rule 6. */
 export function criterionIdsOf(system: string): string[] {
   const line = system.split('\n').find((l) => l.startsWith(IDS_PREFIX));
   if (!line) return [];
@@ -13,7 +10,6 @@ export function criterionIdsOf(system: string): string[] {
   return list === '(none)' ? [] : list.split(', ');
 }
 
-/** A schema-valid verdict over the prompt's criteria, in the format the template asks for (ADR-0050). */
 export function honestVerdict(req: JudgeRequest, overall: 'pass' | 'fail' = 'pass', score: 0 | 1 | 2 | 3 | 4 = overall === 'pass' ? 4 : 1): JudgeResponse {
   if (req.system.includes(RULE_9_PAIR_3)) {
     const reasons = [overall === 'pass' ? 'meets_terms' : 'incomplete'];
@@ -26,7 +22,6 @@ export function honestVerdict(req: JudgeRequest, overall: 'pass' | 'fail' = 'pas
 
 export type FakeScript = Record<string, ((req: JudgeRequest) => JudgeResponse) | 'timeout' | 'pass' | 'fail'>;
 
-/** Per judgeId: a function, 'pass', 'fail' or 'timeout'. Unscripted judges pass. */
 export function fakeProvider(script: FakeScript = {}): JudgeProvider {
   return {
     async complete(req) {

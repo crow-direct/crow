@@ -6,8 +6,6 @@ import { parsers } from '../packages/core/src/parse.ts';
 // @ts-expect-error -- plain ESM helper without type declarations
 import { loadSpec as loadSpecFresh, validateExamples as validateExamplesFresh } from '../scripts/spec.mjs';
 
-// Compile every schema once per file (T-022): the tests only read the shared Ajv instance and clone
-// the examples before changing them, so one load serves all of them.
 let spec: ReturnType<typeof loadSpecFresh> | undefined;
 let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
@@ -75,13 +73,6 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  // ADR-0023 and ADR-0024: v0.7 and v0.8 were additive and kept the signed encoding at 0.6. ADR-0029: v0.9 changes
-  // EarlyAccept and Decision, so the EIP-712 domain version and commitment.schemaVersion move to 0.7. ADR-0030: v0.10
-  // adds AdjudicatorRegistration, a new type, and keeps both at 0.7. ADR-0033: v0.11 adds the buyer's payment address
-  // and the seller's payout address to the terms, so both move to 0.8. ADR-0040 and ADR-0041: v0.12 widens the parties'
-  // signatures and changes no signed struct, so both stay at 0.8. ADR-0045: v0.13 adds the signature_valid check kind
-  // and an adjudicator's checkKinds list, and ADR-0047: v0.14 adds the three data check kinds; neither changes a signed struct, so both stay at 0.8.
-  // ADR-0050: v0.15 adds the coded judge verdict and the judgment record's coded seat; no signed struct changes.
   it('moves every schema $id to v0.15 and keeps the commitment schemaVersion at 0.8', () => {
     const { schemas, ajv } = loadSpec();
     for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.15\//);
@@ -92,8 +83,6 @@ describe('spec/', () => {
     expect(validate(c)).toBe(false);
   });
 
-  // ADR-0040 §5 and ADR-0041 (D82, D84): a buyer's and a seller's signatures are PartySignature, any non-empty bytes, so a
-  // contract signer's ERC-1271 signature travels; every other signer keeps the 65-byte Signature.
   const sig = (bytes: number) => `0x${'ab'.repeat(bytes)}`;
   const agree = () => ({ type: 'Agree', commitmentId: `0x${'11'.repeat(32)}`, buyer: `0x${'22'.repeat(20)}`, nonce: `0x${'33'.repeat(32)}`, expiresAt: '2026-11-20T00:00:00Z', signature: sig(65) });
   const offer = () => ({ type: 'Offer', commitmentId: `0x${'11'.repeat(32)}`, seller: `0x${'44'.repeat(20)}`, nonce: `0x${'33'.repeat(32)}`, expiresAt: '2026-11-20T00:00:00Z', signature: sig(65) });
@@ -150,7 +139,6 @@ describe('spec/', () => {
     expect(validate(c)).toBe(false);
   });
 
-  // ADR-0033: both money addresses are required; an appeal window of 0 is valid (§2b), and a rulebook may take it.
   it.each(['buyerPaymentAddress', 'sellerPayoutAddress'])('refuses a commitment without %s', (field) => {
     const validate = loadSpec().ajv.getSchema(`${V}/commitment.schema.json`)!;
     const c = example('commitment');
@@ -171,7 +159,6 @@ describe('spec/', () => {
     expect(ajv.getSchema(`${V}/club.schema.json`)!(club)).toBe(true);
   });
 
-  // ADR-0029: every message that pays or judges, and the judgment record, names the delivery it settles.
   it.each([
     ['messages.decision', 'messages'],
     ['messages.early-accept', 'messages'],
@@ -184,7 +171,6 @@ describe('spec/', () => {
     expect(validate(m)).toBe(false);
   });
 
-  // The EVM adapter adds its transaction to every chain event's payload (v0.9); the closed payloads admit it.
   it.each(['event.bond-slashed', 'event.fee-operator'])('admits the chain transaction fields in %s', (name) => {
     const validate = loadSpec().ajv.getSchema(`${V}/event.schema.json`)!;
     const e = example(name);
@@ -341,10 +327,6 @@ describe('spec/', () => {
     });
   });
 
-  // ADR-0017 §9, review of PR 23 item 3: every free-text string is either marked untrusted or constrained.
-  // A string with no date-time format, pattern, enum or const can carry anything, so a consumer must treat it as
-  // content, never instructions. Identifiers get a pattern instead. The allowlist is empty; adding to
-  // it needs a reason here and a note in the PR.
   const ALLOWED_UNMARKED: string[] = [];
   it('marks or constrains every free-text string field', () => {
     const { ajv, schemas } = loadSpec();
@@ -353,7 +335,6 @@ describe('spec/', () => {
     const walk = (node: any, path: string, file: string): void => {
       if (Array.isArray(node)) return node.forEach((v, i) => walk(v, `${path}/${i}`, file));
       if (node === null || typeof node !== 'object') return;
-      // Only date-time constrains a string's content; a uri can still carry prose (second review, item 3).
       const free = node.type === 'string' && node.format !== 'date-time' && !['pattern', 'enum', 'const'].some((k) => k in node);
       if (free && node['x-holdback-untrusted'] !== true && !ALLOWED_UNMARKED.includes(`${file}${path}`)) unmarked.push(`${file}${path}`);
       for (const [k, v] of Object.entries(node)) walk(v, `${path}/${k}`, file);
@@ -490,7 +471,6 @@ describe('spec/', () => {
       c.disclosure.level = 'secret';
       expect(validate(c)).toBe(false);
       c.disclosure.level = 'private';
-      // At private the plaintext bodies are refused: they travel only as ciphertext.
       expect(validate(c)).toBe(false);
       const part = { hash: '0x' + '21'.repeat(32), ciphertext: 'Y2lwaGVy', envelopes: [key(A)] };
       c.privateTerms = { deliverable: part, acceptance: part };
@@ -630,7 +610,6 @@ describe('spec/', () => {
     });
   });
 
-  // Review of PR 23, item 2: every rule in the v0.5 additions has a case that fails without it.
   describe('rejects each mutant the review found, and the same for later additions', () => {
     const schema = (name: string) => loadSpec().ajv.getSchema(`${V}/${name}.schema.json`);
     const t = (amount: string) => ({ token: 'tUSD', amount });
@@ -670,7 +649,6 @@ describe('spec/', () => {
       ['an unknown identity mode', 'club', 'club', (c) => (c.rulebook.identityModes = ['anonymous'])],
       ['a club disclosure minimum outside the levels', 'club', 'club', (c) => (c.rulebook.disclosureMin = 'secret')],
       ['an offered event whose termsHash is not a hash', 'event', 'event.offered', (e) => (e.payload.termsHash = 'abc')],
-      // Second review of PR 23, item 6.
       ['a Settled split without keyReleased', 'commitment-state', 'commitment-state', (s) => { s.escrowState = 'Settled'; s.settled = { payouts: [{ to: h('11').slice(0, 42), amount: t('1') }] }; }],
       ['a Settled split without payouts', 'commitment-state', 'commitment-state', (s) => { s.escrowState = 'Settled'; s.settled = { keyReleased: true }; }],
       ['a mutualSettlement rule without payoutsTo', 'club', 'club', (c) => delete c.rulebook.mutualSettlement.payoutsTo],
@@ -830,10 +808,6 @@ describe('spec/', () => {
     });
   });
 
-  // Derived hashes in examples must match their bodies, or a reader copying an example gets a club no
-  // settlement layer recognizes (found stale in T-012: the club example predated payoutsTo). The commitment
-  // example's rulebookHash, id and signature, and the adjudicator example's policyHash and poolTermsHash, are
-  // still stale; core pins EIP-712 vectors over the commitment example, so they move together (backlog).
   describe('private deals, v0.8 (ADR-0024, D34)', () => {
     const schema = (name: string) => loadSpec().ajv.getSchema(`${V}/${name}.schema.json`);
 
@@ -848,7 +822,7 @@ describe('spec/', () => {
       expect(validate(d)).toBe(false);
       const p = example('commitment');
       p.privateTerms = example('commitment.private').privateTerms;
-      expect(validate(p)).toBe(false); // public carries plaintext only
+      expect(validate(p)).toBe(false);
     });
 
     it('takes a salt, notes and the seller per-deal key in the deliverable body, and a salt in the acceptance', () => {
@@ -905,7 +879,6 @@ describe('spec/', () => {
     });
   });
 
-  // Each case runs under both validators: Ajv over spec/schemas, and the compiled one the operators' parsers run.
   describe('signature_valid and checkKinds, v0.13 (ADR-0045, D90)', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     type Edit = (x: any) => void;
@@ -913,7 +886,6 @@ describe('spec/', () => {
       loadSpec().ajv.getSchema(`${V}/${name}.schema.json`)(doc),
       parsers[name](doc).ok,
     ];
-    /** The example's terms with its three checks, after `edit` on the P-256 check ('ecdsa') or the Ed25519 one. */
     const terms = (which: 'ecdsa' | 'ed25519', edit: Edit = () => {}) => {
       const c = example('commitment.signature-valid');
       edit(c.acceptance.deterministicChecks[which === 'ecdsa' ? 1 : 2]);
@@ -1011,7 +983,6 @@ describe('spec/', () => {
     });
   });
 
-  // ADR-0047 (D98): each case runs under both validators, Ajv over spec/schemas and the compiled one the operators run.
   describe('the three data check kinds, v0.14 (ADR-0047)', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     type Edit = (x: any) => void;
@@ -1068,7 +1039,6 @@ describe('spec/', () => {
     });
   });
 
-  // ADR-0050 (D106): each case runs under both validators, Ajv over spec/schemas and the compiled one the operators run.
   describe('the coded verdict and the coded seat, v0.15 (ADR-0050)', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     type Edit = (x: any) => void;

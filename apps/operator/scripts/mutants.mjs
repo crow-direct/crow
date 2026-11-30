@@ -1,6 +1,3 @@
-// Mutation sweep for the idempotency and failover guards: break one guard at a time, run the operator
-// and SDK tests, and require that some test fails ("killed"). Restores every file, even on error.
-// Usage (from the repo root, after `pnpm typecheck`): node apps/operator/scripts/mutants.mjs [filter]
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +6,6 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const op = (f) => `apps/operator/src/${f}`;
 const sdk = (f) => `packages/sdk/src/${f}`;
 
-/** [group, description, file, find, replace] */
 const MUTANTS = [
   ['idempotency', 'another body replays instead of 409', op('idempotency.ts'), "seen.fingerprint === fp ? { kind: 'replay', response: seen.response } : { kind: 'conflict' }", "{ kind: 'replay', response: seen.response }"],
   ['idempotency', 'nothing is stored, so a repeat runs again', op('idempotency.ts'), 'if (response.status < 300) this.done.set', 'if (false) this.done.set'],

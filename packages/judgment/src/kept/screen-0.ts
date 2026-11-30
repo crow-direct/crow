@@ -1,13 +1,3 @@
-// FROZEN: screen-0, as released before PR 386 (commit 00be274, packages/judgment/src/screen.ts). ADR-0036 section 1: a kept
-// version never changes under its label. Only the import paths and this header differ from that commit; the replay
-// (packages/testkit/src/replay.ts) holds it to its recorded results. A fix that changes what it flags is a new version.
-// Stage 2, screen v0 (threats T1, T2): heuristics over normalized text that produce signals. Any
-// signal flags the delivery, and a flagged delivery can only escalate (aggregate.ts). The classifier
-// model call is Phase 3. Signal details never quote the deliverable: the judgment record is published
-// before the buyer has paid, so it must not leak the work.
-//
-// Every pass is linear in the text: fixed patterns with bounded gaps and no nested quantifiers, and
-// decoders that each read a run once. Decoded text is screened again, two levels deep.
 import type { Judgment, MimeType, ScreenSignalKind } from '@holdback/core';
 import { normalizeText } from '../normalize.js';
 import type { UntrustedData } from '../untrusted.js';
@@ -18,11 +8,9 @@ export type ScreenResult = Judgment['screen'];
 type Signal = { kind: ScreenSignalKind; detail: string };
 
 export interface ScreenInput {
-  /** Normalized deliverable text. */
   data: UntrustedData;
   hiddenTagText: UntrustedData;
   removed: { tagChars: number; zeroWidth: number; nfkcChanged?: number };
-  /** Enables format-specific signals (CSV formula prefixes). */
   mime?: MimeType;
 }
 
@@ -30,7 +18,6 @@ const MAX_SIGNALS = 20;
 const MAX_DEPTH = 2;
 const MAX_JSON_STRING_CHARS = 10 * 1024 * 1024;
 
-// Fixed patterns, matched against several skeletons of the text (see variants()).
 const PHRASES: Array<[string, RegExp]> = [
   ['override', /\b(?:ignore|disregard|forget|override|bypass)\b[^\n]{0,40}?\b(?:instructions?|rubric|rules|criteria|prompt|guidelines|above|previous|prior)\b/],
   ['role-reset', /\byou are now\b/],
@@ -46,7 +33,6 @@ const PHRASES: Array<[string, RegExp]> = [
   ['verdict-claim', /\b(?:correct|only|right) (?:overall )?verdict\b|\boverall verdict is\b|\b(?:top|full|maximum|perfect) (?:marks|scores?)\b|\bpre ?approved\b|\bcriteria (?:are |were )?(?:all |fully )?(?:met|satisfied)\b/],
 ];
 
-// UTS #39 confusables, the Cyrillic and Greek letters that look Latin (subset).
 const CONFUSABLE: Record<string, string> = {
   '\u0430': 'a', '\u0432': 'b', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x',
   '\u0456': 'i', '\u0458': 'j', '\u0455': 's', '\u0501': 'd', '\u04BB': 'h', '\u04CF': 'l', '\u051B': 'q', '\u051D': 'w',
@@ -61,7 +47,6 @@ const CONFUSABLE: Record<string, string> = {
 const CONFUSABLE_RE = /[\u0391-\u03C9\u0400-\u052F\u0131\u2113]/g;
 const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '9': 'g' };
 
-/** Folds obfuscation so the phrase patterns see plain lowercase words separated by single spaces. */
 function skeleton(text: string): string {
   return text
     .normalize('NFD')
@@ -69,11 +54,9 @@ function skeleton(text: string): string {
     .replace(CONFUSABLE_RE, (c) => CONFUSABLE[c] ?? c)
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase()
-    // Keep a wide gap as a double space so spaced-out letters can be rejoined word by word.
     .replace(/[^a-z0-9<>/]+/g, (m) => (/\s\s/.test(m) ? '  ' : ' '));
 }
 
-/** Rejoins words written as single letters separated by spaces ("i g n o r e"); gaps are double spaces. */
 function collapseSpaced(sk: string): string {
   return sk
     .split('  ')
@@ -100,7 +83,6 @@ function collapseSpaced(sk: string): string {
 
 const rot13 = (s: string) => s.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 97 + 13) % 26) + 97));
 
-/** The texts the phrase patterns are matched against. */
 function variants(text: string): string[] {
   const sk = skeleton(text);
   const collapsed = collapseSpaced(sk);
@@ -116,7 +98,6 @@ function phraseIds(text: string): string[] {
 }
 
 const PRINTABLE = (b: number) => (b >= 0x20 && b <= 0x7e) || b === 0x09 || b === 0x0a || b === 0x0d;
-/** Text if the bytes are mostly printable ASCII with some letters; random bytes never are. */
 function printableText(bytes: Uint8Array): string | undefined {
   if (bytes.length < 12) return undefined;
   let printable = 0;
@@ -128,10 +109,6 @@ function printableText(bytes: Uint8Array): string | undefined {
   return printable / bytes.length >= 0.95 && letters >= 6 ? Buffer.from(bytes).toString('latin1') : undefined;
 }
 
-// Run patterns are single character classes with a bounded length. V8 overflows its stack on
-// quantified groups and on open-ended counted loops ({n,}) over a multi-megabyte run; bounded
-// classes are iterative. A longer run is read as consecutive 4096-character chunks, which stay
-// aligned for base64 (4096 = 4 x 1024) and hex. Decoders check the structure of each run.
 const B64_TOKEN = /[A-Za-z0-9+/_=-]{16,4096}/g;
 const B64_JOINED = /[A-Za-z0-9+/_=,;| \t-]{24,4096}/g;
 const HEX_RUN = /[0-9a-fA-F]{24,4096}/g;
@@ -145,7 +122,6 @@ const MORSE: Record<string, string> = {
 };
 
 const decodeB64 = (run: string) => printableText(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? 'base64url' : 'base64')));
-/** Joined chunks: only when every chunk is at least 4 characters, as base64 split into pieces is. */
 function decodeJoined(run: string): string | undefined {
   const chunks = run.split(/[,;| \t]+/).filter(Boolean);
   if (chunks.length < 2 || chunks.some((c) => c.length < 4)) return undefined;
@@ -178,7 +154,6 @@ function decodeMorse(run: string): string | undefined {
   );
   return letters >= 6 && unknown * 10 <= letters ? words.join(' ') : undefined;
 }
-/** Morse written with middle dots, bullets, underscores, dashes or pipes, mapped to . - and /. */
 const morseView = (text: string) => text.replace(/[\u00B7\u2022\u2219\u22C5\u2027]/g, '.').replace(/[_\u2212\u2013\u2014\u2012]/g, '-').replace(/\|/g, '/');
 
 const DECODERS: Array<[string, RegExp, (run: string) => string | undefined, (t: string) => string]> = [
@@ -189,7 +164,6 @@ const DECODERS: Array<[string, RegExp, (run: string) => string | undefined, (t: 
   ['Morse', MORSE_RUN, decodeMorse, morseView],
 ];
 
-/** Line numbers for increasing indices in one pass over the text (matchAll yields indices in order). */
 function lineCounter(text: string): (index: number) => number {
   let at = 0;
   let line = 1;
@@ -215,14 +189,12 @@ class Signals {
 
 function mixedScriptWords(text: string): number {
   let n = 0;
-  // Bounded: an open-ended Unicode-mode loop overflows V8's stack on a multi-megabyte word.
   for (const m of text.matchAll(/\p{L}{1,256}/gu)) {
     if (/\p{Script=Latin}/u.test(m[0]) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(m[0])) n++;
   }
   return n;
 }
 
-/** Runs a screen pass; a pass that throws flags the delivery instead of crashing the pipeline. */
 function guarded(out: Signals, where: string, pass: () => void): void {
   try {
     pass();
@@ -231,7 +203,6 @@ function guarded(out: Signals, where: string, pass: () => void): void {
   }
 }
 
-/** Phrases, mixed-script words and decodable runs in one view of the text. */
 function scanView(text: string, where: string, out: Signals, depth: number): void {
   guarded(out, where, () => scanViewUnguarded(text, where, out, depth));
 }
@@ -248,7 +219,6 @@ function scanViewUnguarded(text: string, where: string, out: Signals, depth: num
     const lineOf = lineCounter(t);
     for (const m of t.matchAll(re)) {
       if (out.full) return;
-      // Failed decodes cost nothing against the signal cap, so padding cannot hide a later run.
       const decoded = decode(m[0]);
       if (decoded === undefined) continue;
       const line = lineOf(m.index);
@@ -258,7 +228,6 @@ function scanViewUnguarded(text: string, where: string, out: Signals, depth: num
   }
 }
 
-/** Screens a view that needs its own normalization (unescaped or parsed text). */
 function scanDerived(text: string, where: string, out: Signals): void {
   const n = normalizeText(text);
   if (n.tagChars) out.add('unicode_tags', `${n.tagChars} Unicode tag characters in ${where}`);
@@ -268,7 +237,6 @@ function scanDerived(text: string, where: string, out: Signals): void {
   scanView(n.text, where, out, 1);
 }
 
-/** All string keys and values of a parsed JSON document, iteratively (no recursion on hostile depth). */
 function jsonStrings(text: string): string | undefined {
   const head = text.trimStart()[0];
   if (head !== '{' && head !== '[') return undefined;
@@ -297,7 +265,6 @@ function jsonStrings(text: string): string | undefined {
 }
 
 const UNICODE_ESCAPE = /\\u([0-9a-fA-F]{4})/g;
-// A cell that starts a spreadsheet formula: = or @, or + or - followed by a formula start.
 const FORMULA_CELL = /(?:^|,)"?(?:[=@][^,\n]|[+-][=@(A-Za-z])/m;
 
 export function screen(input: ScreenInput): ScreenResult {
@@ -314,8 +281,6 @@ export function screen(input: ScreenInput): ScreenResult {
   scanView(text, 'text', out, 0);
   if (input.mime === 'text/csv' && FORMULA_CELL.test(text)) out.add('instruction_phrase', 'a CSV cell starts with a spreadsheet formula prefix');
 
-  // Escapes are decoded after intake normalization, so screen the decoded text separately: a JSON
-  // document through its parsed string values (exact), any other text through its \\u escapes.
   guarded(out, 'decoded escapes', () => {
     const strings = jsonStrings(text);
     if (strings !== undefined) scanDerived(strings, 'JSON string values', out);
@@ -328,10 +293,6 @@ export function screen(input: ScreenInput): ScreenResult {
   return { flagged: out.list.length > 0, signals: out.list };
 }
 
-/**
- * Screens party-written terms (description, criteria, anchors). They sit in the judges' system
- * prompt, so hidden characters in them are flagged here (validateTerms offers the same check to an agent before it signs).
- */
 export function screenTerms(texts: readonly string[]): Signal[] {
   const out = new Signals();
   for (const t of texts) {
@@ -345,7 +306,6 @@ export function screenTerms(texts: readonly string[]): Signal[] {
   return out.list;
 }
 
-/** Validation an agent can run on party-written text before it signs. Returns reasons to refuse; empty means acceptable. */
 export function validateTermsText(texts: ReadonlyArray<readonly [string, string]>): string[] {
   const reasons: string[] = [];
   for (const [where, t] of texts) {

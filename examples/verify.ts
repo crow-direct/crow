@@ -1,15 +1,8 @@
-// Operator proposes, agent verifies. An operator's /v1/prepare answer is a proposal: before signing, the agent
-// rebuilds the message from its own intent (what it asked for, the terms it agreed to, the hashes it computed),
-// pins the EIP-712 domain and types from its own configuration, picks its own nonces, and accepts from the
-// operator only a time within bounds of settlement-layer time. Any other difference, in the typed data, the digest, the slots or the body,
-// refuses. The agent then signs its own typed data and submits its own body. Standard libraries only (viem), and
-// tweetnacl with Web Crypto to open the buyer's own envelope before an early accept (openOwnEnvelope).
 import nacl from 'tweetnacl';
 import { encodeAbiParameters, getAddress, hashStruct, hashTypedData, keccak256, parseAbiParameters, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 
 export type Domain = { name: 'Holdback'; version: string; chainId: number; verifyingContract: Hex };
-/** SimChain's domain, as `pnpm sim` prints it. Configure yours; never take it from an operator. */
 export const SIMCHAIN_DOMAIN: Domain = { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000484f4c44' };
 export const configuredDomain = (): Domain => ({
   ...SIMCHAIN_DOMAIN,
@@ -17,23 +10,16 @@ export const configuredDomain = (): Domain => ({
   ...(process.env['HOLDBACK_VERIFYING_CONTRACT'] ? { verifyingContract: process.env['HOLDBACK_VERIFYING_CONTRACT'] as Hex } : {}),
 });
 
-/**
- * On a chain, what the buyer funds through (ADR-0025): the token's own EIP-712 domain, the escrow and its ERC-3009
- * collector, the rules contract and the expiry margin. Pinned from the deployment, never taken from an operator.
- */
 export type ChainPin = {
   tokenDomain: { name: string; version: string; chainId: number; verifyingContract: Hex };
   escrow: Hex;
   collector: Hex;
   rules: Hex;
   expiryMarginSec: number;
-  /** A block explorer, for links to the transactions a deal made. */
   explorer?: string;
 };
-/** A settlement layer this agent signs for: its domain, the token identifier deals use, and on a chain the funding pin. */
 export type Pin = { domain: Domain; token: { id: string; symbol: string; decimals: number }; chain?: ChainPin };
 
-/** A pin from a deployment file (contracts/deployments/<network>.json). */
 export function pinOf(d: DeploymentFile, explorer?: string): Pin {
   const lc = (a: string) => a.toLowerCase() as Hex;
   return {
@@ -47,10 +33,6 @@ export function pinOf(d: DeploymentFile, explorer?: string): Pin {
   };
 }
 
-/**
- * The settlement layers this agent knows: SimChain, Sepolia's deployment when it is pinned (examples/deployments.ts),
- * and HOLDBACK_DEPLOYMENT (a deployment file's JSON) for another test chain.
- */
 export function knownPins(): Pin[] {
   const env = process.env['HOLDBACK_DEPLOYMENT'];
   return [
@@ -60,12 +42,7 @@ export function knownPins(): Pin[] {
   ];
 }
 
-/** Multicall3, at one address on every chain that has it: it makes any call it is asked to (ADR-0033 section 7). */
 const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11';
-/**
- * ADR-0033 section 7's advisory warnings for one money address: the zero address, a contract of the pinned deployment,
- * Multicall3, or one of the deal's adjudicators. Warnings only: no tool refuses any of them (D31).
- */
 export function moneyAddressWarnings(role: 'payment' | 'payout', address: string, pin: Pin, adjudicators?: { primary: string; fallback: string; appeal: string }): string[] {
   const a = address.toLowerCase();
   const out: string[] = [];
@@ -80,16 +57,10 @@ export function moneyAddressWarnings(role: 'payment' | 'payout', address: string
 }
 
 const ERC3009 = ['from:address', 'to:address', 'value:uint256', 'validAfter:uint256', 'validBefore:uint256', 'nonce:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! }));
-/** USDC's ERC-3009 types, signed under the token's own domain: the funding and the operator fee on a chain. */
 export const ERC3009_TYPES = { ReceiveWithAuthorization: ERC3009, TransferWithAuthorization: ERC3009 };
 const ZERO_ADDRESS: Hex = `0x${'0'.repeat(40)}`;
 const PAYMENT_INFO_TYPEHASH = keccak256(toBytes('PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)'));
 
-/**
- * The funding nonce on a chain (ADR-0025): CPP's PaymentInfo hash with the payer zeroed. Every field comes from the
- * terms and the pinned deployment (operator = the rules contract, receiver = the seller's payout address (ADR-0033), maxAmount = price + fee,
- * preApprovalExpiry = fundBy, both other expiries = fallbackBy + appealDecideSec + margin, salt = commitment ID).
- */
 export function fundingNonceOf(t: J, id: Hex, c: ChainPin): Hex {
   const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
   const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + c.expiryMarginSec;
@@ -100,7 +71,6 @@ export function fundingNonceOf(t: J, id: Hex, c: ChainPin): Hex {
   );
   return keccak256(encodeAbiParameters(parseAbiParameters('uint256, address, bytes32'), [BigInt(c.tokenDomain.chainId), c.escrow, inner]));
 }
-/** The operator fee's ERC-3009 nonce: keccak256(abi.encode(commitmentId, "operator_fee")) (ADR-0023 amendment). */
 export const operatorFeeNonceOf = (id: Hex): Hex => keccak256(encodeAbiParameters(parseAbiParameters('bytes32, string'), [id, 'operator_fee']));
 const erc3009Typed = (primaryType: string, c: ChainPin, m: J): J => ({
   domain: c.tokenDomain,
@@ -111,7 +81,6 @@ const erc3009Typed = (primaryType: string, c: ChainPin, m: J): J => ({
 
 const f = (name: string, type: string) => ({ name, type });
 const exp = [f('nonce', 'bytes32'), f('expiresAt', 'uint64')];
-/** The EIP-712 types of schema 0.11, domain version 0.8 (packages/core/src/eip712.ts), pinned here. */
 export const TYPES = {
   TokenAmount: [f('token', 'string'), f('amount', 'uint256')],
   Adjudication: [f('adjudicator', 'address'), f('fallbackAdjudicator', 'address'), f('appealAdjudicator', 'address'), f('policyId', 'string'), f('fee', 'TokenAmount'), f('registryHash', 'bytes32'), f('policyHash', 'bytes32')],
@@ -122,9 +91,7 @@ export const TYPES = {
   CommitmentTerms: [f('schemaVersion', 'string'), f('clubId', 'string'), f('rulebookHash', 'bytes32'), f('buyer', 'address'), f('seller', 'address'), f('buyerPaymentAddress', 'address'), f('sellerPayoutAddress', 'address'), f('deliverableHash', 'bytes32'), f('acceptanceHash', 'bytes32'), f('price', 'TokenAmount'), f('adjudication', 'Adjudication'), f('timing', 'Timing'), f('settlement', 'Settlement'), f('remedy', 'Remedy'), f('disclosure', 'Disclosure'), f('buyerEncryptionPublicKey', 'string'), f('nonce', 'bytes32'), f('createdAt', 'uint64')],
   Agree: [f('commitmentId', 'bytes32'), f('buyer', 'address'), ...exp],
   FundingAuthorization: [f('scheme', 'string'), f('commitmentId', 'bytes32'), f('from', 'address'), f('value', 'uint256'), f('token', 'string'), f('validAfter', 'uint64'), f('validBefore', 'uint64'), ...exp],
-  // Schema 0.7 (ADR-0023), same domain version 0.6: the buyer's operator fee.
   TransferAuthorization: [f('scheme', 'string'), f('purpose', 'string'), f('commitmentId', 'bytes32'), f('from', 'address'), f('to', 'address'), f('value', 'uint256'), f('token', 'string'), f('validAfter', 'uint64'), f('validBefore', 'uint64'), ...exp],
-  // Schema 0.9 (ADR-0029), domain version 0.7: the accept names the delivery the buyer opened.
   EarlyAccept: [f('commitmentId', 'bytes32'), f('buyer', 'address'), f('attempt', 'uint8'), f('deliveryHash', 'bytes32'), ...exp],
   Ciphertext: [f('uri', 'string'), f('sha256', 'string'), f('bytes', 'uint64'), f('cipher', 'string')],
   KeyUnlock: [f('kind', 'string'), f('round', 'uint64')],
@@ -134,12 +101,10 @@ export const TYPES = {
   Appeal: [f('commitmentId', 'bytes32'), f('appellant', 'string'), f('appellantAddress', 'address'), f('grounds', 'string'), f('bond', 'TokenAmount'), f('filedAt', 'uint64')],
   Payout: [f('to', 'address'), f('amount', 'TokenAmount')],
   MutualSettlement: [f('commitmentId', 'bytes32'), f('hasDelivery', 'bool'), f('deliveryHash', 'bytes32'), f('payouts', 'Payout[]'), f('releaseKey', 'bool'), ...exp],
-  // Schema 0.8 (ADR-0024), same domain version 0.6: private reads, per-deal key certificates, publication.
   Scope: [f('roles', 'string[]'), f('maxPerCommitment', 'TokenAmount'), f('maxDaily', 'TokenAmount'), f('hasCategories', 'bool'), f('categories', 'string[]'), f('expiresAt', 'uint64')],
   ReadToken: [f('viewer', 'address'), f('commitmentId', 'bytes32'), f('hasAudience', 'bool'), f('audience', 'address'), ...exp],
   Delegation: [f('principal', 'address'), f('agent', 'address'), f('dealKey', 'address'), f('dealEncryptionKey', 'string'), f('clubId', 'string'), f('scope', 'Scope'), ...exp],
   Publish: [f('commitmentId', 'bytes32'), f('level', 'string'), ...exp],
-  // An adjudicator agent signs these itself: no prepare call builds an acceptance or a decision (ADR-0030).
   AdjudicatorAcceptance: [f('commitmentId', 'bytes32'), f('adjudicator', 'address'), f('seedCommitment', 'bytes32'), f('policyHash', 'bytes32'), f('registryHash', 'bytes32'), f('fee', 'TokenAmount'), f('bondReserved', 'TokenAmount'), ...exp],
   SealedKey: [f('scheme', 'string'), f('ciphertext', 'string')],
   Beacon: [f('source', 'string'), f('round', 'uint64'), f('value', 'bytes32'), f('signature', 'bytes')],
@@ -147,7 +112,6 @@ export const TYPES = {
     f('commitmentId', 'bytes32'), f('attempt', 'uint8'), f('deliveryHash', 'bytes32'), f('adjudicator', 'address'), f('role', 'string'), f('outcome', 'string'), f('seed', 'bytes32'), f('policyHash', 'bytes32'), f('registryHash', 'bytes32'),
     f('judgmentRecordHash', 'bytes32'), f('keyForBuyer', 'SealedKey'), f('appealGround', 'string'), f('beacon', 'Beacon'), f('encryptedKeys', 'EncryptedKey[]'), ...exp,
   ],
-  // Schema 0.10 (ADR-0030), same domain version 0.7: an adjudicator's self-signed registration.
   AdjudicatorRegistration: [f('adjudicator', 'address'), f('encryptionPublicKey', 'string'), f('keyId', 'string'), f('policyHash', 'bytes32'), f('registryHash', 'bytes32'), f('fee', 'TokenAmount'), f('poolTermsHash', 'bytes32'), f('bodyHash', 'bytes32'), f('issuedAt', 'uint64'), ...exp],
 };
 const DEFAULT_TIMING: Record<string, number> = { offerExpiresInSec: 900, fundWithinSec: 1800, deliverWithinSec: 86_400, judgeWithinSec: 300, fallbackWithinSec: 300, appealWindowSec: 0, appealDecideSec: 300 };
@@ -157,7 +121,6 @@ export class Refusal extends Error {}
 const refuse = (why: string): never => {
   throw new Refusal(`refusing to sign: ${why}`);
 };
-/** RFC 8785 JSON for plain JSON values, and its keccak256 (how the terms bind deliverable, acceptance, policy). */
 export const jcs = (v: J): string =>
   Array.isArray(v) ? `[${v.map(jcs).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(',')}}` : JSON.stringify(v);
 export const jcsHash = (v: J): Hex => keccak256(toBytes(jcs(v)));
@@ -166,29 +129,17 @@ const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);
 const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
 const amt = (a: J) => ({ token: a.token, amount: BigInt(a.amount) });
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
-/** A fresh random nonce for the agent to send with its prepare request. */
 export const freshNonce = (): Hex => `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`;
-/** The agent picks its nonces; the operator must echo exactly the one the agent sent. */
 const own = (mine: J, theirs: J, name: string) =>
   typeof mine !== 'string' || !HEX32.test(mine) ? refuse(`generate ${name} yourself (32 random bytes) and send it with the prepare request`) : String(theirs).toLowerCase() === mine.toLowerCase() ? mine : refuse(`${name} is not the one you sent`);
-/**
- * How far an offer's `createdAt` may sit from settlement-layer time, in seconds: a prepared offer outside it is refused
- * (verifyPrepared), and the buyer signer lists one outside it as a difference to approve (T-390, T-388 H1).
- */
 export const CREATED_AT_BAND = { behindSec: 600, aheadSec: 60 } as const;
-/** An operator-chosen time must lie within [now - behind, now + ahead] seconds of settlement-layer time. */
 const nearTo = (now: number) => (ts: J, behind: number, ahead: number, name: string) => {
   const d = (Date.parse(ts) - now) / 1000;
   return typeof ts === 'string' && d >= -behind && d <= ahead ? ts : refuse(`${name} ${ts} is not within the expected window around settlement time`);
 };
-/** An appeal bond is the rulebook's rate of the price, rounded up; the settlement layer would accept more. */
 // SimChain only (ADR-0031 section 8): phase one has no party appeal and no bond, and a chain's operators refuse one at prepare.
 export const appealBondOf = (price: J, rateBps: number): string => ((BigInt(price.amount) * BigInt(rateBps) + 9_999n) / 10_000n).toString();
 const DEC = /^(0|[1-9][0-9]{0,77})$/;
-/**
- * ADR-0023: the operator fee a published schedule (`fees.operator` in /.well-known/holdback.json) gives for a price:
- * max(min, ceil(price x bps / 10000)), capped at max, in base units; 0 in another token than the schedule's.
- */
 export const operatorFeeOf = (price: J, s: J): bigint => {
   if (!s || !/^0x[0-9a-fA-F]{40}$/.test(s.to) || !Number.isSafeInteger(s.bps) || s.bps < 0 || s.bps > 10_000 || !DEC.test(s.min) || !(s.max === null || DEC.test(s.max)) || s.refundable !== false || s.appliesAt !== 'agree-and-fund') {
     return refuse('the operator fee schedule is malformed; read fees.operator from at least two operators');
@@ -204,7 +155,6 @@ const termsMessage = (t: J) => ({
   ...t, deliverableHash: jcsHash(t.deliverable), acceptanceHash: jcsHash(t.acceptance), price: amt(t.price), adjudication: { ...t.adjudication, fee: amt(t.adjudication.fee) }, createdAt: secs(t.createdAt),
   timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: BigInt(t.timing.appealWindowSec), appealDecideSec: BigInt(t.timing.appealDecideSec), maxSubmissions: t.timing.maxSubmissions, disputeBy: 0n, disputeJudgeSec: 0n, disputeFallbackSec: 0n },
 });
-/** The commitment ID: the EIP-712 struct hash of the terms. */
 export const commitmentIdOf = (t: J): Hex => hashStruct({ types: TYPES, primaryType: 'CommitmentTerms', data: termsMessage(t) });
 const ENCODE: Record<string, (m: J) => J> = {
   CommitmentTerms: termsMessage,
@@ -222,69 +172,29 @@ const ENCODE: Record<string, (m: J) => J> = {
   }),
   Publish: (m) => ({ commitmentId: m.commitmentId, level: m.level, nonce: m.nonce, expiresAt: secs(m.expiresAt) }),
 };
-/** EIP-712 typed data for a message this agent builds itself, under its own pinned domain. */
 export const typedOf = (primaryType: string, message: J, domain: Domain): J => ({ domain, types: TYPES, primaryType, message: ENCODE[primaryType]!(message) });
 
-/** What the agent itself intends, per kind. `terms` are the commitment terms the agent signed or agreed to. */
 export type Intent =
   | { kind: 'offer'; request: J; registration: { policy: J; policyHash: Hex; registry: { hash: Hex }; fee: { min: J } }; rulebookHash: Hex }
-  /**
-   * expectedPrice: the price you negotiated, checked exactly (maxTotal alone lets a price raised within budget pass).
-   * expectedCommitmentId: optionally, the ID of the exact terms you expect (commitmentIdOf of your own copy).
-   */
-  /**
-   * operatorFee (ADR-0023): the relaying operator's `fees.operator` as at least two operators serve it, and your own
-   * nonce for the fee. Without it, no fee slot is accepted. maxTotal covers price, adjudication fee and operator fee.
-   */
-  /**
-   * chain: on a chain (ADR-0025) the funding and the fee are the token's ERC-3009 authorizations, rebuilt from this pin,
-   * and their nonces are fixed by the terms (fundingNonceOf, operatorFeeNonceOf): pass those as fundingNonce and the fee nonce.
-   */
-  /** paymentAddress (ADR-0033): your own address that funds the hold and receives every refund. Default: `me`. */
   | { kind: 'agree-and-fund'; terms: J; me: string; paymentAddress?: string; encryptionPublicKey: string; maxTotal: bigint; agreeNonce: Hex; fundingNonce: Hex; expectedPrice?: { token: string; amount: string }; expectedCommitmentId?: Hex; operatorFee?: { schedule: J; nonce: Hex } | undefined; chain?: ChainPin }
   | { kind: 'delivery'; terms: J; ciphertext: { uri: string; sha256: string; bytes: number }; plaintextSha256: string; encryptedKeys: J[] }
-  /**
-   * Run openOwnEnvelope on the seller's signed delivery first: an early accept pays for the envelope the seller filed.
-   * deliveryHash: what openOwnEnvelope returned for the delivery you opened; the accept names it (ADR-0029).
-   */
   | { kind: 'early-accept'; terms: J; nonce: Hex; deliveryHash: Hex }
-  /** appealBondRateBps: from the club rulebook as at least two operators serve it. */
   // SimChain only (ADR-0031 section 8): examples/e2e-scenarios-appeal.ts files party appeals on SimChain's full protocol.
   | { kind: 'appeal'; terms: J; me: string; grounds?: string; appealBondRateBps: number }
-  /**
-   * delivery (SC-5b, the late-work settlement): the seller-signed delivery that was never posted, which the body
-   * carries; the settlement names it by deliveryHash, which must be that delivery's hash, and it must release the key.
-   */
   | { kind: 'settlement'; terms: J; payouts: J[]; releaseKey: boolean; deliveryHash: Hex | null; nonce: Hex; delivery?: J };
-/** A slot's typed data is the message under the pinned Holdback domain, unless `typed` gives another (ERC-3009 on a chain). */
 type Plan = { path: string; body: J; slots: Array<{ slot: string; primaryType: string; signer: string; message: J; typed?: J }> };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-/**
- * An address as a person may type it: 0x and 40 hex characters, all lowercase, all uppercase, or mixed case with a
- * valid EIP-55 checksum. A mixed-case address whose checksum fails is a typo, and money sent there is lost.
- */
 export const isAddressText = (a: unknown): a is string => {
   if (typeof a !== 'string' || !ADDRESS.test(a)) return false;
   const hex = a.slice(2);
   return hex === hex.toLowerCase() || hex === hex.toUpperCase() || getAddress(a) === a;
 };
-/**
- * A money address from the party's own request (ADR-0033 section 6): the address given, lowercased, or the party's signing
- * address when none is given. Never from an operator's answer.
- */
 const moneyAddress = (given: J, signer: string, field: string): string => {
   if (given === undefined || given === null) return signer.toLowerCase();
   return isAddressText(given) ? given.toLowerCase() : refuse(`${field} must be an address: 0x and 40 hex characters, with a valid checksum if in mixed case`);
 };
 
-/**
- * The public terms an offer request gives, field for field what POST /v1/prepare/offer builds (apps/operator/src/terms.ts),
- * from the agent's own request, the club and adjudicator it read from every operator, settlement-layer time in whole
- * seconds and its own nonce. `request.buyer.paymentAddress` and `request.sellerPayoutAddress` name the money
- * addresses (ADR-0033); each left out is its party's signing address. Pure: verifyPrepared rebuilds a prepared offer
- * with it, and Agent.offerDirect signs and submits it with no prepare call at all.
- */
 export function publicOfferTerms(r: J, registration: { policy: J; policyHash: Hex; registry: { hash: Hex }; fee: { min: J } }, rulebookHash: Hex, createdAt: string, nonce: Hex): J {
   const reg = registration;
   if (jcsHash(reg.policy) !== reg.policyHash) refuse("the adjudicator's policyHash does not match its policy");
@@ -302,7 +212,6 @@ export function publicOfferTerms(r: J, registration: { policy: J; policyHash: He
   };
 }
 
-/** Builds the body the agent expects, taking from the operator's proposal only times bounded around `now`. */
 function expected(intent: Intent, op: J, now: number): Plan {
   const near = nearTo(now);
   if (intent.kind === 'offer') {
@@ -314,26 +223,21 @@ function expected(intent: Intent, op: J, now: number): Plan {
   if (intent.kind === 'agree-and-fund') {
     if (t.buyer.toLowerCase() !== intent.me.toLowerCase()) refuse('the terms name another buyer');
     if (t.buyerEncryptionPublicKey !== intent.encryptionPublicKey) refuse('the terms seal the work to a key you do not hold');
-    // ADR-0033 section 6: the payment address funds the hold and receives every refund, so it must be the buyer's own.
     const paying = (intent.paymentAddress ?? intent.me).toLowerCase();
     if (String(t.buyerPaymentAddress).toLowerCase() !== paying) refuse(`the terms name ${t.buyerPaymentAddress} as the payment address, not your ${paying}`);
     const want = intent.expectedPrice;
-    // Money is a decimal string of base units (no floats, no leading zeros): compared as strings, never parsed loosely.
     if (want && (typeof want.token !== 'string' || typeof want.amount !== 'string' || !/^(0|[1-9][0-9]*)$/.test(want.amount))) refuse('expectedPrice must be {"token", "amount"} with amount in base units as a decimal string, e.g. "25000000"');
     if (want && (t.price.token !== want.token || t.price.amount !== want.amount)) refuse(`price ${t.price.amount} ${t.price.token} is not the ${want.amount} ${want.token} you agreed`);
     if (intent.expectedCommitmentId && id.toLowerCase() !== intent.expectedCommitmentId.toLowerCase()) refuse(`the terms you were sent are not the ones you expected (commitment ${id}, expected ${intent.expectedCommitmentId})`);
     const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
-    // ADR-0023: the fee comes from the schedule you read, never from the prepared message.
     const due = intent.operatorFee ? operatorFeeOf(t.price, intent.operatorFee.schedule) : 0n;
     const asked = op.operatorFee === undefined ? undefined : DEC.test(String(op.operatorFee?.value)) ? BigInt(op.operatorFee.value) : refuse('the operator fee value is not base units');
     if (asked !== undefined && asked > due) refuse(`the operator asks for an operator fee of ${asked} base units, above the schedule you read (${due})`);
     if (total + due > intent.maxTotal) refuse(`price plus fee${due ? ' plus operator fee' : ''} ${total + due} exceeds your limit ${intent.maxTotal}`);
     if (String(intent.agreeNonce).toLowerCase() === String(intent.fundingNonce).toLowerCase()) refuse('agreeNonce and fundingNonce must differ');
     const agree = { type: 'Agree', commitmentId: id, buyer: t.buyer, nonce: own(intent.agreeNonce, op.nonce, 'agreeNonce'), expiresAt: t.timing.offerExpiresAt };
-    // On a chain the token pulls the funds on its own ERC-3009 signature: valid from 0, nonce fixed by the terms.
     const c = intent.chain;
     if (c && intent.fundingNonce.toLowerCase() !== fundingNonceOf(t, id, c).toLowerCase()) refuse('on this chain the funding nonce is fixed by the terms: pass fundingNonceOf(terms)');
-    // ADR-0033: the buyer's payment address signs the funding and the operator fee; the signing address the agreement.
     const fund = { type: 'FundingAuthorization', scheme: 'erc3009', commitmentId: id, from: t.buyerPaymentAddress, value: total.toString(), token: t.price.token, validAfter: c ? '1970-01-01T00:00:00Z' : t.createdAt, validBefore: t.timing.fundBy, nonce: own(intent.fundingNonce, op.fund?.nonce, 'fundingNonce'), expiresAt: t.timing.fundBy };
     const fundTyped = c ? erc3009Typed('ReceiveWithAuthorization', c, { from: t.buyerPaymentAddress, to: c.collector, value: total, validAfter: 0n, validBefore: secs(t.timing.fundBy), nonce: fund.nonce }) : undefined;
     const slots = [{ slot: 'signature', primaryType: 'Agree', signer: t.buyer, message: agree }, { slot: 'fund.signature', primaryType: fundTyped ? 'ReceiveWithAuthorization' : 'FundingAuthorization', signer: t.buyerPaymentAddress, message: fund, ...(fundTyped ? { typed: fundTyped } : {}) }];
@@ -357,7 +261,6 @@ function expected(intent: Intent, op: J, now: number): Plan {
     return { path: `/v1/commitments/${id}/deliveries`, body: { ...m, signature: null }, slots: [{ slot: 'signature', primaryType: 'Delivery', signer: t.seller, message: m }] };
   }
   if (intent.kind === 'early-accept') {
-    // The accept names the delivery you opened; a prepared accept for any other delivery differs here and is refused.
     const m = { type: 'EarlyAccept', commitmentId: id, buyer: t.buyer, attempt: 1, deliveryHash: String(intent.deliveryHash).toLowerCase(), nonce: own(intent.nonce, op.nonce, 'nonce'), expiresAt: near(op.expiresAt, 0, 86_400, 'expiresAt') };
     return { path: `/v1/commitments/${id}/accept`, body: { ...m, signature: null }, slots: [{ slot: 'signature', primaryType: 'EarlyAccept', signer: t.buyer, message: m }] };
   }
@@ -379,7 +282,6 @@ function expected(intent: Intent, op: J, now: number): Plan {
   return { path: `/v1/commitments/${id}/settlements`, body: { ...m, buyerSignature: null, sellerSignature: null, ...(intent.delivery !== undefined ? { delivery: intent.delivery } : {}) }, slots };
 }
 
-/** The first path where two JSON values differ, for a refusal message. */
 const diff = (a: J, b: J, at = 'body'): string | null => {
   if (jcs(a) === jcs(b)) return null;
   if (a && b && typeof a === 'object' && typeof b === 'object') for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = diff(a[k], b[k], `${at}.${k}`); if (d) return d; }
@@ -388,10 +290,6 @@ const diff = (a: J, b: J, at = 'body'): string | null => {
 const ints = (types: J, type: string, v: J): J =>
   type.endsWith('[]') ? v.map((x: J) => ints(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((x: J) => [x.name, ints(types, x.type, v?.[x.name])])) : /^u?int\d*$/.test(type) ? BigInt(v) : v;
 
-/**
- * Checks a prepared message against the agent's intent and pinned domain. Returns the body to submit and the
- * typed data the agent built itself for each slot `me` signs. Throws Refusal on any difference.
- */
 export function verifyPrepared(prepared: J, intent: Intent, me: string, domain: Domain, settlementNowMs: number): { path: string; body: J; toSign: Array<{ slot: string; typed: J }>; slots: Array<{ slot: string; signer: string; typed: J; digest: Hex }> } {
   if (prepared?.kind !== intent.kind) refuse(`expected a ${intent.kind}, got ${prepared?.kind}`);
   if (!Number.isFinite(settlementNowMs)) refuse('settlement-layer time is unknown');
@@ -401,7 +299,6 @@ export function verifyPrepared(prepared: J, intent: Intent, me: string, domain: 
   if (where) refuse(`${where} differs from what you asked for`);
   if (!Array.isArray(prepared.sign) || prepared.sign.length !== plan.slots.length) refuse(`expected ${plan.slots.length} signature slot(s), got ${prepared.sign?.length}`);
   const toSign = [];
-  // Every slot, with the typed data the agent built itself: what another signer (a payment address, ADR-0033) signs.
   const slots: Array<{ slot: string; signer: string; typed: J; digest: Hex }> = [];
   for (const [i, want] of plan.slots.entries()) {
     const got = prepared.sign[i];
@@ -423,19 +320,10 @@ export function verifyPrepared(prepared: J, intent: Intent, me: string, domain: 
   return { path: plan.path, body: plan.body, toSign, slots };
 }
 
-// ---- A message another wallet signs (ADR-0033 section 3): the typed-data file, and the holder's own check ----
-
-/** The EIP712Domain type for a domain object, in the standard field order, with only the fields it holds. */
 const domainType = (d: J) => ['name:string', 'version:string', 'chainId:uint256', 'verifyingContract:address', 'salt:bytes32'].map((s) => s.split(':')).filter(([n]) => d[n!] !== undefined).map(([name, type]) => ({ name: name!, type: type! }));
-/** The message as plain JSON: only the fields its type declares, integers as decimal strings. */
 const asJson = (types: J, type: string, v: J): J =>
   type.endsWith('[]') ? v.map((x: J) => asJson(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((x: J) => [x.name, asJson(types, x.type, v?.[x.name])])) : typeof v === 'bigint' ? v.toString() : /^u?int\d*$/.test(type) ? String(v) : v;
 
-/**
- * Typed data as the standard file `eth_signTypedData_v4` takes: `types` (with `EIP712Domain`, and only the types the
- * primary type uses), `domain`, `primaryType` and `message`, integers as decimal strings. Any wallet that signs typed
- * data signs it, and its signature is the one over `typed`.
- */
 export function typedDataFile(typed: J): J {
   const used = new Set<string>();
   const walk = (t: string) => {
@@ -450,7 +338,6 @@ export function typedDataFile(typed: J): J {
   return { types: { EIP712Domain: domainType(domain), ...types }, domain, primaryType: typed.primaryType, message: asJson(typed.types, typed.primaryType, typed.message) };
 }
 
-/** The digest of a typed-data file as a wallet hashes it. Throws Refusal when it is not one. */
 export function digestOfFile(file: J): Hex {
   try {
     const types = { ...file.types };
@@ -461,11 +348,6 @@ export function digestOfFile(file: J): Hex {
   }
 }
 
-/**
- * What a funding or operator-fee message does, in one sentence, read from the message itself: which address pays
- * which address how much, until when, and for which deal. `token` names the token; with `decimals` above 0 the
- * amount is also shown in whole units.
- */
 export function paymentSentence(file: J, commitmentId: Hex, token: { id: string; symbol?: string; decimals?: number }, terms?: J): string {
   const m = file.message;
   const units = BigInt(m.value);
@@ -473,18 +355,11 @@ export function paymentSentence(file: J, commitmentId: Hex, token: { id: string;
   const whole = d > 0n ? ` (${units / 10n ** d}.${(units % 10n ** d).toString().padStart(Number(d), '0')} ${token.symbol ?? token.id})` : '';
   const until = /^[0-9]+$/.test(String(m.validBefore)) ? new Date(Number(m.validBefore) * 1000).toISOString().replace('.000Z', 'Z') : String(m.validBefore);
   const what = file.primaryType === 'TransferWithAuthorization' || file.primaryType === 'TransferAuthorization' ? `to ${m.to}, the operator's fee` : file.primaryType === 'ReceiveWithAuthorization' ? `to ${m.to}, the escrow's collector, into the hold` : 'into the hold';
-  // With the terms: who the deal binds (ADR-0033 section 10), and the deadline that ends the offer, which comes before validBefore.
   const who = terms ? ` The terms: buyer ${String(terms.buyer).toLowerCase()} agrees, seller ${String(terms.seller).toLowerCase()} delivers, and ${String(terms.sellerPayoutAddress).toLowerCase()} is paid on a release. Sign before the offer expires at ${terms.timing?.offerExpiresAt}: after that nothing can fund it.` : '';
   return `${m.from} pays ${units} base units of ${token.id}${whole} ${what}, valid until ${until}, for deal ${commitmentId} only.${who}`;
 }
 
 const CANONICAL = /^(0|[1-9][0-9]*)$/;
-/**
- * Refuses a typed-data file that is not exactly one EIP-712 message (red team L-1): the four keys and no others,
- * `EIP712Domain` equal to the domain's own fields in the standard order, no unused type, each message (and nested
- * struct) holding exactly its type's fields, and every integer a canonical decimal string. A wallet that hashes the
- * file as written then hashes the digest the check names.
- */
 export function strictTypedDataFile(file: J): void {
   if (!file || typeof file !== 'object' || Array.isArray(file)) refuse('the file is not a JSON object');
   if (jcs(Object.keys(file).sort()) !== jcs(['domain', 'message', 'primaryType', 'types'])) refuse('the file must hold exactly domain, types, primaryType and message');
@@ -517,19 +392,10 @@ export function strictTypedDataFile(file: J): void {
   exact(primaryType, message, 'message');
 }
 
-/**
- * The check the holder of a payment address runs alone before it signs (ADR-0033 section 3 and section 10): it rebuilds the
- * message from the terms it approves and its own pinned settlement layer (`domain` and, on a chain, `chain`: the
- * rules contract, the escrow, the collector, the token's domain and the expiry margin), never from the file it checks,
- * and refuses the file unless it is exactly that message. `buyer` is the signing key the holder expects the terms to
- * name. For the operator fee, `operatorFee` is the recipient and amount the holder read from the operators.
- * Returns the one-sentence summary to show before signing. Throws Refusal naming what differs.
- */
 export function checkPaymentFile(file: J, terms: J, o: { kind: 'funding' | 'operator-fee'; domain: Domain; chain?: ChainPin | undefined; buyer: string; operatorFee?: { to: string; amount: string }; token?: Pin['token'] }): { digest: Hex; summary: string } {
   const id = commitmentIdOf(terms), c = o.chain, t = terms;
   strictTypedDataFile(file);
   if (String(t.buyer).toLowerCase() !== o.buyer.toLowerCase()) refuse(`the terms name ${t.buyer} as the buyer's signing key, not the ${o.buyer} you expect`);
-  // The terms' token is the pinned layer's (plan section 2c): on a chain, the token whose domain the funding is signed under.
   const pinnedToken = c ? c.tokenDomain.verifyingContract : o.token?.id;
   if (pinnedToken !== undefined && String(t.price.token).toLowerCase() !== pinnedToken.toLowerCase()) refuse(`the terms are in ${t.price.token}, and your pinned settlement layer holds ${pinnedToken}`);
   const payer = String(t.buyerPaymentAddress).toLowerCase();
@@ -562,12 +428,10 @@ export function checkPaymentFile(file: J, terms: J, o: { kind: 'funding' | 'oper
   }
   const digest = digestOfFile(file);
   if (digest !== hashTypedData(want)) refuse('the file is not the message these terms give on your pinned settlement layer (its domain, types or another field differ)');
-  // The pinned token formats the amount, and only when it is the terms' own token.
   const token = o.token && o.token.id.toLowerCase() === String(t.price.token).toLowerCase() ? o.token : { id: t.price.token };
   return { digest, summary: paymentSentence(file, id, token, t) };
 }
 
-/** The delivery hash the settlement layer records (EIP-712 struct hash of the delivery without its signature). */
 export const deliveryHashOf = (d: J): Hex =>
   hashStruct({
     types: TYPES,
@@ -578,35 +442,16 @@ export const deliveryHashOf = (d: J): Hex =>
     },
   });
 
-/** What the buyer gathers before an early accept. */
 export type EnvelopeMaterial = {
-  /** The terms you agreed to. */
   terms: J;
-  /** The seller's signed delivery body as the seller handed it to you: it carries your envelope. */
   delivery: J;
-  /**
-   * The `delivery.submitted` payload: what the settlement layer holds. It MUST come from at least two distinct
-   * operators that agree (Agent.envelopeMaterial reads it that way); one operator's answer could match a forged
-   * delivery, and then the check proves nothing.
-   */
   recorded: { deliveryHash: Hex; plaintextSha256: string; ciphertext: { uri: string; sha256: string } };
-  /** The ciphertext bytes fetched from `recorded.ciphertext.uri`. */
   ciphertext: Uint8Array;
-  /** Your x25519 secret key, whose public half the terms name as buyerEncryptionPublicKey. */
   encryptionSecretKey: Uint8Array;
 };
-/** What openOwnEnvelope opened: the work, for the buyer to inspect before accepting. */
 export type Opened = { commitmentId: Hex; attempt: number; deliveryHash: Hex; plaintextSha256: string; plaintext: Uint8Array };
 const sha256Of = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
 
-/**
- * Opens the buyer's own envelope before an early accept (D32). The settlement layer cannot check
- * that the seller sealed the buyer's envelope to the buyer's key, and an early accept releases exactly that
- * envelope with the payment. So, with your own key: the handed delivery must be the one the settlement layer
- * holds, your one envelope must open, the ciphertext must match its signed hash and decrypt, and the plaintext
- * must match the signed plaintextSha256. Throws Refusal saying which check failed. The plaintext is yours to
- * inspect before you accept.
- */
 export async function openOwnEnvelope(x: EnvelopeMaterial): Promise<Opened> {
   const t = x.terms, d = x.delivery, id = commitmentIdOf(t);
   if (String(d?.commitmentId).toLowerCase() !== id.toLowerCase()) refuse(`the delivery you were handed is for another commitment (${d?.commitmentId}), not ${id}`);
@@ -636,51 +481,29 @@ export async function openOwnEnvelope(x: EnvelopeMaterial): Promise<Opened> {
   return { commitmentId: id, attempt: d.attempt, deliveryHash: hash, plaintextSha256: got, plaintext: plaintext! };
 }
 
-// Private deals (ADR-0024): the client-side prepare recipe, the two-part encrypted terms, Delegation checks
-
 const SALT = /^0x[0-9a-f]{64}$/;
 const whole = (ts: J) => typeof ts === 'string' && Number.isFinite(Date.parse(ts)) && Date.parse(ts) % 1000 === 0;
 
-/** What the recipe takes. Every value is the agent's own or read from at least two operators; none is the relay's. */
 export type PrivateOfferInput = {
   clubId: string;
-  /** The club's rulebookHash, as two operators serve it and checked against the rulebook (Agent.club). */
   rulebookHash: Hex;
-  /** The seller's per-deal address. */
   seller: string;
-  /** The buyer's per-deal address and x25519 key, as its Delegation certifies them, and its payment address (ADR-0033; default: the per-deal address). */
   buyer: { address: string; encryptionPublicKey: string; paymentAddress?: string };
-  /** The seller's payout address (ADR-0033). Default: the seller's per-deal address. */
   sellerPayoutAddress?: string;
   adjudicators: { primary: string; fallback: string; appeal: string };
-  /** The primary's registration, as two operators serve it (Agent.registration). */
   registration: { policy: J; policyHash: Hex; registry: { hash: Hex }; fee: { min: J } };
   price: J;
-  /** Default: the primary's published minimum. */
   fee?: J;
-  /** kind, description, format, and optionally inputs and notes. */
   deliverable: J;
-  /** deterministicChecks and rubric (and optionally sealedChecks), written out in full: the recipe has no templates. */
   acceptance: J;
-  /** Windows in seconds, as in POST /v1/prepare/offer; defaults as there. */
   timing?: Record<string, number>;
-  /** Default private (ADR-0024). */
   level?: 'private' | 'judgment';
-  /** The seller's per-deal x25519 public key, bound in the deliverable body. */
   sellerEncryptionPublicKey: string;
-  /** Settlement-layer time in whole seconds, as at least two operators report it (Agent.settlementNow). */
   createdAt: string;
-  /** 32 random bytes each, generated by the agent. */
   nonce: Hex;
   salts: { deliverable: Hex; acceptance: Hex };
 };
 
-/**
- * The client-side prepare recipe (ADR-0024 section 4, docs/api.md "Private deals"): the plaintext terms of a private offer
- * from the agent's own inputs, with no operator call. Pure and deterministic: field for field what POST
- * /v1/prepare/offer would build, plus the level, the salts and the seller's per-deal key in the bodies. Its
- * commitmentIdOf is the ID the sealed form carries.
- */
 export function privateOfferTerms(x: PrivateOfferInput): J {
   if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse("the adjudicator's policyHash does not match its policy");
   if (!whole(x.createdAt)) refuse('createdAt must be settlement-layer time in whole seconds');
@@ -707,10 +530,8 @@ export function privateOfferTerms(x: PrivateOfferInput): J {
 
 const b64u = (b: Uint8Array) => Buffer.from(b).toString('base64url');
 const hexBytes = (h: string) => new Uint8Array(Buffer.from(h.slice(2), 'hex'));
-/** AAD for one part: the commitment ID's 32 bytes, then the part name in UTF-8 (ADR-0024 section 2). */
 const aadOf = (id: Hex, name: 'deliverable' | 'acceptance') => new Uint8Array([...hexBytes(id), ...new TextEncoder().encode(name)]);
 
-/** AES-256-GCM of the body's RFC 8785 JSON under `key`, AAD bound to the deal and part: iv || ciphertext || tag, base64url. */
 export async function sealPart(body: J, id: Hex, name: 'deliverable' | 'acceptance', key: Uint8Array): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const aes = await crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, ['encrypt']);
@@ -718,7 +539,6 @@ export async function sealPart(body: J, id: Hex, name: 'deliverable' | 'acceptan
   return b64u(new Uint8Array([...iv, ...ct]));
 }
 
-/** Opens one part and checks it is the canonical JSON whose keccak256 the terms bind. Throws Refusal. */
 export async function openPart(part: J, id: Hex, name: 'deliverable' | 'acceptance', key: Uint8Array): Promise<J> {
   const bytes = new Uint8Array(Buffer.from(String(part?.ciphertext), 'base64url'));
   let text: string;
@@ -738,7 +558,6 @@ export async function openPart(part: J, id: Hex, name: 'deliverable' | 'acceptan
   return body;
 }
 
-/** Seals a 32-byte key to one reader's x25519 key, as delivery envelopes are (x25519-xsalsa20poly1305). */
 export function sealKeyTo(key: Uint8Array, recipient: string, encryptionPublicKey: string): J {
   const eph = nacl.box.keyPair();
   const nonce = nacl.randomBytes(24);
@@ -746,7 +565,6 @@ export function sealKeyTo(key: Uint8Array, recipient: string, encryptionPublicKe
   return { recipient: recipient.toLowerCase(), scheme: 'x25519-xsalsa20poly1305', ciphertext: b64u(new Uint8Array([...eph.publicKey, ...nonce, ...box])) };
 }
 
-/** Opens this reader's one envelope among `envelopes`. Throws Refusal. */
 export function openEnvelopeKey(envelopes: J[], me: string, secretKey: Uint8Array): Uint8Array {
   const mine = (envelopes ?? []).filter((e) => String(e.recipient).toLowerCase() === me.toLowerCase());
   if (mine.length !== 1) refuse(mine.length ? 'more than one envelope names you' : 'no envelope names you');
@@ -755,10 +573,6 @@ export function openEnvelopeKey(envelopes: J[], me: string, secretKey: Uint8Arra
   return key && key.length === 32 ? key : refuse('your envelope does not open with your key');
 }
 
-/**
- * The sealed wire form (ADR-0024 section 2): both bodies encrypted under separate fresh keys and each key sealed to every
- * reader (at offer: the buyer and the primary). The keys come back for the seller to keep for later disclosure.
- */
 export async function sealPrivateTerms(terms: J, readers: Array<{ address: string; encryptionPublicKey: string }>): Promise<{ sealed: J; id: Hex; keys: { deliverable: Uint8Array; acceptance: Uint8Array } }> {
   const id = commitmentIdOf(terms);
   const keys = { deliverable: crypto.getRandomValues(new Uint8Array(32)), acceptance: crypto.getRandomValues(new Uint8Array(32)) };
@@ -767,7 +581,6 @@ export async function sealPrivateTerms(terms: J, readers: Array<{ address: strin
   return { sealed: { ...rest, privateTerms: { deliverable: await part('deliverable'), acceptance: await part('acceptance') } }, id, keys };
 }
 
-/** A reader opens the sealed terms with its own envelopes: the plaintext terms, checked to have the same ID. Throws Refusal. */
 export async function openPrivateTerms(sealed: J, id: Hex, me: string, secretKey: Uint8Array): Promise<J> {
   const p = sealed?.privateTerms ?? refuse('these terms carry no privateTerms');
   const { privateTerms: _p, id: _i, signatures: _s, adjudicatorAcceptance: _a, ...rest } = sealed; // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -778,12 +591,6 @@ export async function openPrivateTerms(sealed: J, id: Hex, me: string, secretKey
   return terms;
 }
 
-/**
- * Checks a counterparty's per-deal key certificate before you sign anything with that party (ADR-0024 section 7): signed by
- * the long-term agent it names, for exactly the per-deal keys in the terms, this club and role, the price within its
- * per-commitment cap, unexpired. Then check the agent's mandate from `principal` as two operators serve it
- * (Agent.checkDelegation does both). Throws Refusal.
- */
 export async function verifyDelegation(d: J, want: { dealKey: string; dealEncryptionKey?: string; clubId: string; role: 'buyer' | 'seller'; price: J; nowMs: number }, domain: Domain): Promise<void> {
   if (d?.type !== 'Delegation') refuse('not a Delegation');
   let signer: string;

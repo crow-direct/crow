@@ -1,7 +1,3 @@
-// The seller's invoice and credit note (T-565) from deal records of SimChain deals: a Released deal, a Refunded deal, a
-// settlement both parties signed with a split, and a deal with a price of 0. The records come from
-// examples/deal-record.ts run against the in-process SimChain world, as the seller would write them; the command itself
-// must make no network call.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,17 +11,15 @@ import { freshNonce, pinOf, SIMCHAIN_DOMAIN, type Intent } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const PRICE = '25000000'; // 25.00 tUSD
+const PRICE = '25000000';
 const CHECKS = [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }];
 const GOOD = 'customer_id,email\n1,ada@example.com\n';
 const BAD = 'name\nada\n';
-/** The seller's own words in the terms, with markup a page must not run. */
 const HOSTILE_DESCRIPTION = 'customers <script>alert("terms")</script> & <img src=x onerror=alert(1)>';
 
 let world: SimWorld;
 const dirs: string[] = [];
 const realFetch = globalThis.fetch;
-/** Set while the command runs: any fetch then fails the test. */
 let offline = false;
 const records: Record<'released' | 'refunded' | 'split' | 'free' | 'hostile', J> = {} as never;
 
@@ -52,12 +46,6 @@ async function funded(price: string, description = `customers, deal ${++n}`) {
   await buyer.waitFor(offer.id, ['Held']);
   return { offer, seller, buyer };
 }
-/**
- * Waits until every operator serves the deal as settled for good. `finalAt` alone is not enough: the settlement layer
- * derives it from the clock, so it is set the second the (zero-length) appeal window closes, while `appealState` moves
- * from `none` to `expired` only when the primary adjudicator's next pass applies the expiry. A record read in between
- * finds the two operators answering at different sides of that move, and rightly reports that they differ.
- */
 const final = async (buyer: Agent, id: Hex) => {
   const done = async () => {
     for (const api of world.info.operators) {
@@ -114,7 +102,6 @@ const SELLER = {
 };
 const BUYER = { name: 'Buyer Ltd', address: ['1 High Street', 'London'], country: 'GB', taxId: 'GB123456789', reference: 'PO-77' };
 
-/** A fresh folder with the seller file, and a runner that writes a record into it and runs the command offline. */
 function folder(seller: J = SELLER) {
   const dir = mkdtempSync(join(tmpdir(), 'invoice-'));
   dirs.push(dir);
@@ -160,14 +147,12 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
       buyer: { name: 'Buyer Ltd', taxId: 'GB123456789', reference: 'PO-77', signingAddress: t.buyer.toLowerCase(), paymentAddress: t.buyerPaymentAddress.toLowerCase() },
       deal: { commitmentId: records.released.commitmentId, outcome: 'Released', description: t.deliverable.description, price: { base: PRICE, decimal: '25.00' }, sellerShare: { base: PRICE } },
       token: { id: 'tUSD', symbol: 'tUSD', decimals: 6 },
-      // 25.00 including 19 %: net 21.008403 (25000000 × 10000 / 11900, rounded half up), tax 3.991597.
       totals: { net: { base: '21008403', decimal: '21.008403' }, tax: { base: '3991597' }, total: { base: PRICE, decimal: '25.00' } },
       tax: { treatment: 'rate', rateBps: 1900 },
       payment: { to: t.sellerPayoutAddress.toLowerCase(), amount: { base: PRICE } },
       fiat: null,
     });
     expect(BigInt(d.totals.net.base) + BigInt(d.totals.tax.base)).toBe(BigInt(PRICE));
-    // The rules contract is the one the record's operators served, never a constant.
     expect(d.deal.network.rulesContract).toBe(records.released.operators[0].domain.verifyingContract.toLowerCase());
     expect(d.notice).toMatch(/gives no tax or legal advice/);
     expect(d.notice).not.toMatch(/complies|compliant/i);
@@ -197,7 +182,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     const d = f.doc('CN-2026-0001');
     expect(d).toMatchObject({ kind: 'credit-note', number: 'CN-2026-0001', credits: { number: 'INV-2026-0003', issueDate: '2026-11-10' }, totals: { total: { base: PRICE } }, payment: { to: records.refunded.terms.signed.buyerPaymentAddress.toLowerCase() }, deal: { outcome: 'Refunded', sellerShare: { base: '0' } } });
     expect(f.html('CN-2026-0001')).toContain('Credits invoice</th><td>INV-2026-0003 of 2026-11-10');
-    // The credit note has its own series here; the invoice series did not move.
     expect(f.sellerNow().numbering).toEqual({ invoice: { prefix: 'INV-2026-', next: 5 }, creditNote: { prefix: 'CN-2026-', next: 2 } });
   });
 
@@ -207,25 +191,20 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect(r.code, r.out).toBe(0);
     expect(f.doc('INV-2026-0001')).toMatchObject({ kind: 'invoice', deal: { outcome: 'Settled', price: { base: PRICE }, sellerShare: { base: '7500000' }, refunded: { base: '17500000' } }, totals: { net: { base: '7500000' }, tax: { base: '0' }, total: { base: '7500000', decimal: '7.50' } }, tax: { treatment: 'reverse-charge', note: 'Customer to account for the VAT' } });
     expect(f.html('INV-2026-0001')).toContain('Reverse charge. Customer to account for the VAT');
-    // The share invoice covers only what the seller was paid: no credit note on top of it.
     const over = await f.run(records.split, ['--credits', 'INV-2026-0001', '--credits-date', '2026-11-19'], { buyer: BUYER });
     expect(over.code).toBe(1);
     expect(over.out).toMatch(/this command issued INV-2026-0001 for this deal, an invoice for only what you were paid, so the refunded part was never invoiced/);
 
-    // A seller that invoiced the full price elsewhere credits the 70 % instead, once.
     const g = folder({ ...SELLER, tax: { treatment: 'reverse-charge', note: 'Customer to account for the VAT' } });
     const c = await g.run(records.split, ['--credits', 'OLD-0009', '--credits-date', '2026-11-01'], { buyer: BUYER });
     expect(c.code, c.out).toBe(0);
-    // No credit-note series in this file: the credit note takes the next invoice number.
     expect(g.doc('INV-2026-0001')).toMatchObject({ kind: 'credit-note', totals: { total: { base: '17500000' } }, credits: { number: 'OLD-0009' } });
     const twice = await g.run(records.split, ['--credits', 'OLD-0042', '--credits-date', '2026-11-02'], { buyer: BUYER });
     expect(twice.code).toBe(1);
     expect(twice.out).toMatch(/credit note INV-2026-0001 already credits this deal's refund against invoice OLD-0009: a refund is credited once/);
-    // And no share invoice after that credit: the earlier invoice already covers the share.
     const share = await g.run(records.split, [], { buyer: BUYER });
     expect(share.code).toBe(1);
     expect(share.out).toMatch(/issued credit note INV-2026-0001 for this deal, crediting the refunded part of invoice OLD-0009/);
-    // A credit note naming an invoice of another deal in the register is refused.
     const h = folder();
     expect((await h.run(records.released, [], { name: 'a' })).code).toBe(0);
     const wrong = await h.run(records.refunded, ['--credits', 'INV-2026-0001', '--credits-date', '2026-11-19'], { name: 'b' });
@@ -240,7 +219,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     const r = await f.run(records.released, ['--tax', 'reverse-charge'], { buyer: { name: 'Buyer Ltd' } });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/reverse-charge document only with both parties' VAT numbers, and the buyer file gives none for the buyer \(taxId\)/);
-    // The seller's own VAT number too (EU Article 226(3) and (4); Germany §14a UStG; Peppol rule BR-AE-02).
     const g = folder({ ...SELLER, taxId: undefined });
     const s = await g.run(records.released, ['--tax', 'reverse-charge'], { buyer: BUYER });
     expect(s.code).toBe(1);
@@ -255,7 +233,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect(records.free.row.outcome).toBe('Released');
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/price is 0.*no seller's invoice or credit note is due.*adjudicator's to invoice/);
-    // With an invoice to credit, the same: nothing was paid or refunded.
     expect((await f.run(records.free, ['--credits', 'INV-1', '--credits-date', '2026-11-01'])).out).toMatch(/price is 0/);
     expect(f.documents()).toEqual([]);
     expect(f.sellerNow().numbering.invoice.next).toBe(1);
@@ -288,13 +265,11 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     const split = clone(records.split);
     split.settlement.postings[0].amount.amount = '1';
     expect((await f.run(split)).out).toMatch(/settlement pays out/);
-    // A payout below 0 that keeps the sum: refused.
     const negative = clone(records.split);
     const [a, b] = negative.settlement.postings;
     a.amount.amount = '-5';
     b.amount.amount = String(BigInt(PRICE) + 5n);
     expect((await f.run(negative, ['--credits', 'X-1', '--credits-date', '2026-11-01'])).out).toMatch(/a settlement payout is not a whole amount above 0/);
-    // A Refunded deal edited to read Released, one field at a time: each step of the edit is caught (T-565 review, H1).
     const flip = clone(records.refunded);
     flip.outcome.escrowState = 'Released';
     expect((await f.run(flip)).out).toMatch(/its outcome says Released and its row says Refunded/);
@@ -318,12 +293,10 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     const r = await f.run(records.hostile, [], { buyer: hostile });
     expect(r.code, r.out).toBe(0);
     const page = f.html('INV-2026-0001');
-    // No hostile tag or attribute survives as markup; as escaped text it is harmless.
     for (const bad of ['<script', '<img', '<iframe', "' onmouseover", '"><img', '\u202E', '</table><']) expect(page, bad).not.toContain(bad);
     expect(page).toContain('&lt;script&gt;alert(1)&lt;/script&gt;Evil &quot;Corp&quot;');
     expect(page).toContain('customers &lt;script&gt;alert(&quot;terms&quot;)&lt;/script&gt; &amp; &lt;img src=x onerror=alert(1)&gt;');
     expect(page).toContain("Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"");
-    // The page loads nothing and runs nothing: no script, no external resource.
     expect(page).not.toMatch(/<script|<link|<img|<iframe|src=["']?http/i);
     const d = f.doc('INV-2026-0001');
     expect(d.buyer.name).toBe(hostile.name);
@@ -368,7 +341,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     for (const [name, record, args] of order) {
       const r = await f.run(record, args, { name });
       expect(r.code, r.out).toBe(0);
-      // A refused run in between takes no number.
       expect((await f.run(records.free, [], { name: 'free' })).code).toBe(1);
     }
     expect(f.documents()).toEqual(['INV-2026-0001.html', 'INV-2026-0001.json', 'INV-2026-0002.html', 'INV-2026-0002.json', 'INV-2026-0003.html', 'INV-2026-0003.json', 'INV-2026-0004.html', 'INV-2026-0004.json']);
@@ -376,7 +348,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect(reg.map((e: J) => e.number)).toEqual(['INV-2026-0001', 'INV-2026-0002', 'INV-2026-0003', 'INV-2026-0004']);
     expect(f.sellerNow().numbering.invoice.next).toBe(5);
 
-    // The same deal again, on another day: the same number, the same date, the same bytes.
     const before = readFileSync(join(f.dir, 'INV-2026-0001.json'), 'utf8');
     const again = await f.run(records.released, ['--issue-date', '2026-12-01'], { name: 'a' });
     expect(again.code, again.out).toBe(0);
@@ -384,13 +355,11 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect(readFileSync(join(f.dir, 'INV-2026-0001.json'), 'utf8')).toBe(before);
     expect(f.sellerNow().numbering.invoice.next).toBe(5);
 
-    // The same deal with other content: refused, since an issued document is not changed.
     const changed = await f.run(records.released, [], { name: 'a', buyer: { name: 'Someone Else' } });
     expect(changed.code).toBe(1);
     expect(changed.out).toMatch(/INV-2026-0001 was issued for this deal on 2026-11-19 with other content/);
     expect(readFileSync(join(f.dir, 'INV-2026-0001.json'), 'utf8')).toBe(before);
 
-    // A next number set back by hand would repeat one: refused. Set forward, it is used, with a note on the gap.
     const back = f.sellerNow();
     back.numbering.invoice.next = 3;
     writeFileSync(f.sellerFile, JSON.stringify(back));
@@ -407,7 +376,7 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
 
   it('says a number is in the register when writing its files failed after it, and the next run writes them', async () => {
     const f = folder();
-    mkdirSync(join(f.dir, 'INV-2026-0001.json')); // a directory where the document goes: the rename fails
+    mkdirSync(join(f.dir, 'INV-2026-0001.json'));
     const r = await f.run(records.released);
     expect(r.code).toBe(2);
     expect(r.out).toMatch(/INV-2026-0001 is in your register, but writing its files failed: .*Run the same command again/);
@@ -448,7 +417,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect(f.documents()).toEqual([]);
     const r = await f.run(records.released, ['--rate', '0.9234', '--currency', 'EUR', '--rate-source', 'ECB reference rate', '--rate-date', '2026-11-18']);
     expect(r.code, r.out).toBe(0);
-    // 25.00 tUSD × 0.9234 = 23.085 → 23.09; tax 3.991597 × 0.9234 = 3.6858… → 3.69; net 23.09 − 3.69 = 19.40.
     expect(f.doc('INV-2026-0001').fiat).toMatchObject({ currency: 'EUR', rate: '0.9234', rateFraction: { numerator: '9234', denominator: '10000' }, rateSource: 'ECB reference rate', rateDate: '2026-11-18', total: '23.09', tax: '3.69', net: '19.40' });
     expect(f.html('INV-2026-0001')).toContain('In EUR: net 19.40, tax 3.69, total 23.09, at 0.9234 EUR for one tUSD, from ECB reference rate on 2026-11-18');
     expect(fractionOf('12.5')).toEqual({ numerator: 125n, denominator: 10n });
@@ -457,7 +425,6 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
   it('keeps the explorer links for a deal on an earlier Sepolia deployment pinned through HOLDBACK_DEPLOYMENT', () => {
     const dir = new URL('../contracts/deployments/', import.meta.url);
     const earlier = readdirSync(dir).find((f) => f.endsWith('.json') && f !== 'sepolia.json')!;
-    // pinOf without an explorer is what knownPins builds from HOLDBACK_DEPLOYMENT.
     const pin = pinOf(JSON.parse(readFileSync(new URL(earlier, dir), 'utf8')));
     expect(pin.chain?.explorer).toBeUndefined();
     expect(explorerOf(pin)).toBe('https://sepolia.etherscan.io');

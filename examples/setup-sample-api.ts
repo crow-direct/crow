@@ -1,21 +1,9 @@
-// Crow's sample product, and the small API that sells it (T-472). The setup command serves this API on the loopback
-// address, inside its own process, and runs the seller adapter against it: the same three calls a party's own API
-// answers (seller-adapter.ts), so the party's own API later takes this one's place with no other change.
-//
-//   POST /quote              {scope}                          -> {quoteId, price: {token, amount}}
-//   POST /jobs               {commitmentId, quoteId, scope}   -> {jobId}; the same Idempotency-Key gives the same job
-//   GET  /jobs/<id>/result                                    -> 200 with the result's bytes
-//
-// The product: squares.csv, the squares of the whole numbers from 1 to `rows`, for 1.00 of the settlement layer's test
-// token. It is worth nothing and says so. Nothing here reads a key or calls another host.
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** The sample's price: 1.00 of a 6-decimal test token, in base units. */
 export const SAMPLE_PRICE_UNITS = '1000000';
-/** What a buyer's scope must hold, the scope the first deal asks for, and the deal template with its placeholders. */
 export const SAMPLE = Object.freeze({
   scope: { rows: { type: 'integer', min: 3, max: 50 } } as const,
   firstScope: { rows: 5 },
@@ -29,7 +17,6 @@ export const SAMPLE = Object.freeze({
   },
 });
 
-/** The sample result for a scope: `rows` lines of n and its square, under a header. */
 export function sampleResult(scope: { rows: number }): Uint8Array {
   const lines = ['n,square'];
   for (let n = 1; n <= scope.rows; n++) lines.push(`${n},${n * n}`);
@@ -38,7 +25,6 @@ export function sampleResult(scope: { rows: number }): Uint8Array {
 
 export interface SampleApi {
   url: string;
-  /** The three addresses, as the adapter's `sellerApi` setting takes them. */
   api: { quote: string; start: string; result: string };
   close(): Promise<void>;
 }
@@ -54,7 +40,6 @@ async function json(req: IncomingMessage): Promise<J> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-/** A port on the loopback address that is free now: the system picks it, and the caller keeps it for the folder. */
 export async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve, reject) => {
@@ -66,17 +51,9 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
-/** The three addresses of a sample API on `port`, as the adapter's `sellerApi` setting takes them. */
 export const sampleAddresses = (port: number) => ({ quote: `http://127.0.0.1:${port}/quote`, start: `http://127.0.0.1:${port}/jobs`, result: `http://127.0.0.1:${port}/jobs/{jobId}/result` });
 
-/**
- * Starts the sample API on the loopback address. `token` is the settlement layer's token ID. `port` is the folder's
- * own (adapter.json names it, and the adapter starts a job only at the address its offer was priced at), or 0 for a
- * port the system picks. A port another program holds stops the start, naming it.
- */
 export async function startSampleApi(token: string, port = 0): Promise<SampleApi> {
-  // The API keeps nothing: a job's ID carries the one number its result is made from. So a run that stops between
-  // the job's start and the delivery loses nothing, and the next run's API answers for the same job.
   const rowsOf = (scope: J): number => {
     const rows = scope?.rows;
     if (!Number.isSafeInteger(rows) || rows < SAMPLE.scope.rows.min || rows > SAMPLE.scope.rows.max) throw new Error(`scope.rows must be a whole number from ${SAMPLE.scope.rows.min} to ${SAMPLE.scope.rows.max}`);

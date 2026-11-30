@@ -1,7 +1,3 @@
-// T-631 red team: a deal bound to one live registry must never be judged under the other, by a scripted judge, or
-// left unjudged across the carry deploy, the flip deploy and a rollback. Each test asserts the secure behaviour. A test
-// named "KNOWN GAP" uses it.fails: it asserts the secure behaviour and fails today; SHOW_BREAKS=1 runs it as a plain
-// test to show the failure. Every other test is a regression test for a defense that held.
 import { defaultPolicy, KEPT_POLICIES, liveRegistry, liveRegistry2, markerFake, placeholderRegistry, type KeptPolicies } from '@holdback/adjudicator';
 import { policyHash, type AdjudicatorPolicy } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
@@ -28,7 +24,6 @@ const P = policyHash(primary);
 const deal = (id: string, registryHash: string): Deal => ({ id, state: 'Held', nextDeadline: 'deliverBy 2026-12-01T10:00:00Z', policyHash: P, registryHash });
 const hashOf = policyHash as (p: AdjudicatorPolicy) => string;
 const dropReg = (k: KeptPolicies, hash: string): KeptPolicies => ({ ...k, registries: k.registries.filter((r) => r.hash !== hash) });
-/** The demo's three adjudicators all register on the world's default registry. */
 const on = (hash: string) => [1, 2, 3].map(() => ({ policy: primary, registryHash: hash }));
 
 describe('attack.registry-rollback-flip-to-pre-carry: a rollback that cannot judge a deal bound to the new registry', () => {
@@ -44,10 +39,6 @@ describe('attack.registry-rollback-flip-to-pre-carry: a rollback that cannot jud
 });
 
 describe('attack.registry-guard-blind-after-flip: the guard counts only the registry the adjudicators register on', () => {
-  // After the flip every Crow adjudicator registers on config/judges-live-2.yaml, so the guard's red-team-M3 filter
-  // ("a build judges only under a registry it has a provider for") treats config/judges-live.yaml as unreachable. Since
-  // T-631 the live build reaches it through panel.kept. A later deploy that drops it is then let through while a deal
-  // accepted before the flip still binds it: that deal is never judged and ends in its default outcome.
   breakIt('KNOWN GAP: a deploy after the flip that drops the first live registry is refused while a deal binds it', () => {
     const r = guardDecision({ live: { kept: KEPT_POLICIES, registrations: on(REG2) }, next: dropReg(KEPT_POLICIES, REG1), deals: [deal('0xb1', REG1)], hashOf });
     expect(r.refused).toMatch(/0xb1 Held.*registry 0x6dc7342b/);
@@ -59,7 +50,6 @@ describe('attack.registry-guard-blind-after-flip: the guard counts only the regi
   });
 
   breakIt('KNOWN GAP: during the carry, a deploy that drops the carried second registry is refused while an outside primary\'s deal binds it', () => {
-    // An outside primary may bind any registry Crow carries; Crow's fallback then judges it under config/judges-live-2.yaml.
     const r = guardDecision({ live: { kept: KEPT_POLICIES, registrations: on(REG1) }, next: dropReg(KEPT_POLICIES, REG2), deals: [deal('0xb3', REG2)], hashOf });
     expect(r.refused).toMatch(/0xb3 Held.*registry ${REG2.slice(0, 10)}/);
   });
@@ -109,7 +99,6 @@ describe('attack.registry-budget-bypass: a carried registry seat never calls a l
     cfg.allowLive = true;
     await cfg.panel(3, () => cfg.kept[0]!.provider.complete(req));
     expect((await cfg.budget.used()).calls).toBe(1);
-    // 5 left, a panel of 3 needs 6 with its retries: abstains as a whole.
     const r = await cfg.panel(3, () => cfg.kept[0]!.provider.complete(req));
     expect(r.kind).toBe('error');
     expect(c.calls).toHaveLength(1);

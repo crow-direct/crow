@@ -1,4 +1,3 @@
-// T-030 (D39, review F4): one table of problem types, each with its status, a title and what a caller does next.
 import { readFileSync } from 'node:fs';
 import { parseAnyCommitment, parseMessage, PROBLEM_TYPES } from '@holdback/core';
 import { TIMEOUT_KINDS } from '@holdback/settlement';

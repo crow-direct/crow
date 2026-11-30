@@ -1,5 +1,3 @@
-// ADR-0052 (T-634): agg-7 is agg-6's rule with each valid seat's vote taken from its own weighted score against the
-// terms' pass threshold. The first live calibration (fixtures/calibration/2026-11-29.json) is recomputed under it.
 import { readFileSync } from 'node:fs';
 import type { JudgeVerdict } from '@holdback/core';
 import { describe, expect, it } from 'vitest';

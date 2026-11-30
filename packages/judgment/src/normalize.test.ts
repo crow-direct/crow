@@ -1,6 +1,3 @@
-// T-624 (red team H2): normalizeText's walk back over variation selectors keeps a memo, so a long run costs linear
-// time. Every kept screen reads its output, so it must not change: this property test holds it to the walk it
-// replaced, copied below from 5a865c0a, on strings built from the characters the walk and its rules read.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { HIDDEN_GLOBAL, hiddenClass } from './hidden.js';
@@ -71,13 +68,11 @@ function before(raw: string): Normalized {
       if (LETTER.test(n)) nfkcLetters++;
     }
   }
-  // A variation-selector run carries a message only when it is long.
   const vsText = vsBytes.length >= 8 ? Buffer.from(vsBytes).toString('latin1') : '';
   const hiddenTagText = tagText && vsText ? `${tagText}\n${vsText}` : tagText || vsText;
   return { text: stripped.normalize('NFKC'), tagChars, zeroWidth, explained, nfkcChanged, nfkcLetters, hiddenTagText };
 }
 
-/** The characters the walk and its rules read: bases, both kinds of variation selector, joiners, tags, surrogates. */
 const PIECES = ['a', 'Z', '7', '#', 'ب', 'क', 'é', '́', '\u{1F600}', '\u{1F3F4}', '❤', '︎', '️', '︀', '\u{E0100}', '\u{E01EF}', '‌', '‍', '​', '‮', '\u{E0041}', '\u{E007F}', '\uD800', '\uDC00', 'ﷺ', 'ﬁ', ' ', '\n'];
 const text = fc.array(fc.constantFrom(...PIECES), { maxLength: 60 }).map((p) => p.join(''));
 
@@ -92,7 +87,6 @@ describe('normalizeText with the memo', () => {
     const run = `a${'︀'.repeat(300_000)}`;
     const t0 = performance.now();
     const n = normalizeText(run);
-    // The walk it replaced took about 20 s on 160 kB (measured); the memo takes milliseconds. 5 s leaves room for a slow host.
     expect(performance.now() - t0).toBeLessThan(5_000);
     expect(n.zeroWidth).toBe(300_000);
   });

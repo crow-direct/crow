@@ -1,6 +1,3 @@
-// ADR-0051: the operators' side of a held reject. The Durable Object wakes the holding adjudicator once, at the hold's
-// end, not on every pass; the state read says until when and what each party may do; and the end is counted as
-// rescued, signed or missed.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCommitment, type EscrowState } from '@holdback/core';

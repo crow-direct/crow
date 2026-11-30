@@ -1,6 +1,3 @@
-// The workspace guard (T-435, ADR-0037 section 5): a configuration names the account its jobs run in once, as
-// `sellerApi.workspace`. The quote and start paths must carry it as {{workspace}}, filled from that field only, and a
-// result that says its job ran in another account is never delivered. Deals run on SimChain against the job stub.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +11,7 @@ import { jobStubSellerApi, startJobStub, type JobStub, type JobStubOptions } fro
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const KEY = 'workspace-test-credential-51c0';
-const WS = 'ws-alpha+7'; // a plus, so the test sees it percent-encoded in the path
+const WS = 'ws-alpha+7';
 const SCOPE = { target: 'vault-core', depth: 2 };
 const SCOPE_RULES = { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } };
 const FIELDS = { scope: ['target', 'depth'], options: [] };
@@ -23,7 +20,6 @@ const TEMPLATE = {
   checks: [{ id: 'report', type: 'json_schema', required: true, schema: { type: 'object', required: ['summary', 'target'], properties: { target: { const: '{{target}}' } } } }],
 };
 
-/** The stub's mapping with the account in the quote and start paths, and the result read for it. */
 function pinnedApi(base: string, resultPointer: string | undefined = '/run/workspace'): J {
   const api = jobStubSellerApi(base);
   delete api.result.files;
@@ -86,7 +82,7 @@ describe('the workspace guard (T-435): deals', () => {
     const { buyer, id } = await quoteAndFund(running, 'buyer-1');
     expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     await until('the delivery', () => stageOf(running, id) === 'delivered');
-    expect(stub!.workspacesNamed).toEqual([WS, WS]); // the quote, then the start
+    expect(stub!.workspacesNamed).toEqual([WS, WS]);
     expect(stub!.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual(['/api/v2/workspaces/ws-alpha%2B7/estimates', '/api/v2/workspaces/ws-alpha%2B7/runs']);
     expect(lines.join('\n')).toContain('every quote and start runs in the pinned workspace, and a result from another is not delivered');
   }, 45_000);
@@ -95,7 +91,7 @@ describe('the workspace guard (T-435): deals', () => {
     const { running, lines } = await adapter({ reportsWorkspace: 'ws-beta' });
     const { buyer, id } = await quoteAndFund(running, 'buyer-2');
     await until('the refusal', () => stageOf(running, id) === 'refused');
-    await new Promise((r) => setTimeout(r, 300)); // more passes: the same answer raises no second alert
+    await new Promise((r) => setTimeout(r, 300));
     const alerts = lines.filter((l) => l.includes(`ALERT ${id} delivery.refused`));
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toContain('the job did not run in the pinned workspace: the job ran in account ws-beta');

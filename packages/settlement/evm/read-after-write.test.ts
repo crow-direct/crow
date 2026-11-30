@@ -1,10 +1,3 @@
-// T-232: every chain read the operators make right after a write sees that write. A load-balanced RPC such as
-// publicnode can answer a read from a node a block or more behind, which still shows the state before the write; that
-// came back five times on Sepolia (T-226, round 1's 3d and 10a, 3b's bond deposit, T-228, scenario 8). Here anvil stands
-// in for Sepolia (a block every second at wall-clock time) behind a stand-in for such an RPC (`trailing`): after each
-// receipt it hands out, a read that names no block, and its latest block, come from the block before that receipt, and
-// a read pinned past that block finds no header the first `misses` times. Each test fails on an unpinned read and passes
-// on one pinned to the write's block or later. Needs `anvil` on PATH and `forge build` output in contracts/out.
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -23,35 +16,23 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
-/** anvil's fifth well-known dev key (public; guards no value): this file's relayer secret. */
 const RELAYER: Hex = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** What `trailing`'s stand-in node does, and every state read it was asked. */
 interface Trail {
-  /** Off: every call goes to anvil as it is. */
   on: boolean;
-  /** The block an unpinned read answers from: one before the newest receipt handed out, or null before any. */
   block: bigint | null;
-  /** How many times a read pinned past `block` finds no header before it answers; Infinity: the node never catches up. */
   misses: number;
   missed: Map<bigint, number>;
-  /** Each state read (eth_call, eth_estimateGas, eth_getBalance, eth_getTransactionCount) and the block it named. */
   reads: Array<{ method: string; block: bigint | 'latest' }>;
 }
 
 const newTrail = (misses = 1): Trail => ({ on: true, block: null, misses, missed: new Map(), reads: [] });
 
-/**
- * `base` behind a stand-in for a load-balanced RPC whose nodes trail every write (round 1's 3b, 2026-11-05: a deposit
- * simulated 2 to 4 s after its approval mined, on a node without the approval). The node that answers a receipt has its
- * block; the next read lands on one a block behind it.
- */
 function trailing(base: LiveChain, t: Trail): LiveChain {
   const client = new Proxy(base.publicClient, {
     get(target, prop) {
-      // A state read: unpinned, from the trailing block; pinned past it, no header the first `t.misses` times.
       const state = (method: string, run: (args: Record<string, unknown>) => Promise<unknown>) => async (args: Record<string, unknown>) => {
         const pinned = typeof args['blockNumber'] === 'bigint' ? (args['blockNumber'] as bigint) : null;
         t.reads.push({ method, block: pinned ?? 'latest' });
@@ -93,17 +74,8 @@ function trailing(base: LiveChain, t: Trail): LiveChain {
   return c;
 }
 
-/**
- * The reads that named no block. A lane's pending nonce count has none to name: the lane's mined count at the pinned
- * block is its floor instead (the nonce test below).
- */
 const unpinned = (t: Trail) => t.reads.filter((r) => r.block === 'latest' && r.method !== 'eth_getTransactionCount');
 
-/**
- * A JSON-RPC stand-in over HTTP for a node that has no block past its head: every eth_call, eth_estimateGas and
- * eth_getBalance answers `error`, in the shapes real nodes send (the review of PR 239, 2026-11-07: viem rewraps code
- * -32603 as a revert). `asked` counts the requests per method, batches included.
- */
 async function missingBlockRpc(error: { code: number; message: string; data?: Hex }) {
   const asked: Record<string, number> = {};
   const server = createServer((req, res) => {
@@ -143,8 +115,6 @@ describe('a pinned read asks again for every shape of "no such block" a node ans
   };
   const token = file.token.address as Address;
   type Read = (c: LiveChain) => Promise<unknown>;
-  // Each read once at a block, as a caller would (`direct`), and through the chain's pinned read (`pinned`): a contract
-  // read, a lane's test ETH, and the relay's simulation (T-409 ports the archive's three methods and six shapes).
   const reads: Array<[string, Read, Read]> = [
     ['eth_call', (c) => c.publicClient.readContract({ address: token, abi: c.abis.token, functionName: 'balanceOf', args: [a], blockNumber: 100n }), (c) => c.pinned((blockNumber) => c.publicClient.readContract({ address: token, abi: c.abis.token, functionName: 'balanceOf', args: [a], blockNumber }))],
     ['eth_getBalance', (c) => c.publicClient.getBalance({ address: a, blockNumber: 100n }), (c) => c.ethBalance(a)],
@@ -164,12 +134,10 @@ describe('a pinned read asks again for every shape of "no such block" a node ans
   it.each(cases)('%s: asked again, then the node error, never an answer from latest', async (_name, shape, method, direct, pinned) => {
     const rpc = await missingBlockRpc(shape);
     try {
-      // viem retries a -32603 inside its transport, about 1 s a try: a 2 s bound (pollMs 400) leaves room for a second.
       const c = new LiveChain({ deployment: file, rpcUrls: [rpc.url], relayerKey: RELAYER, pollMs: shape.code === -32603 ? 400 : 100 });
       await expect(direct(c)).rejects.toThrow();
       const once = rpc.asked[method]!;
       await expect(pinned(c)).rejects.toThrow(/not found|unknown block/i);
-      // At least a second try at the pinned block; viem's own retries (it retries a -32603 inside the transport) count once.
       expect(rpc.asked[method]! - once).toBeGreaterThanOrEqual(2 * once);
     } finally {
       await rpc.close();
@@ -217,8 +185,6 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     for (const a of [...base.lanes.map((l) => l.address), ...Object.values(cast).map((a) => a.address)]) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
     ({ genesis, club } = await evmGenesis({ cast, token: lc(d.token), chainId: anvil.chainId, rules: d.rules, start: wholeSecond(wall()), buyer: 0n }));
     genesis = { ...genesis, simSeed: `0x${'00'.repeat(32)}` };
-    // The one-time startup check of the RPC and the contract (its reads name no block), on a node that does not trail.
-    // The bond setup ran it here before phase one removed the vault (ADR-0031 §8).
     await base.verify();
   }, 180_000);
   afterAll(async () => {
@@ -243,24 +209,19 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     const d = new EvmDeal(s, cast, club, 't232-relays');
     const price = BigInt(d.terms.price.amount);
     const fee = BigInt(d.terms.adjudication.fee.amount);
-    // The faucet's grant: the funding lane mints the buyer exactly the hold.
     await chain.mint(cast.buyer.address, price + fee);
     s.forgetBalances([cast.buyer.address]);
     expect((await s.balances([cast.buyer.address]))[cast.buyer.address]!.amount).toBe((price + fee).toString());
     await ok(s, await d.offer());
     await ok(s, await d.accept());
-    // The funding's balance check reads the buyer after the mint, not before it.
     expect((await ok(s, await d.agreeAndFund())).state.escrowState).toBe('Held');
-    // The delivery's simulation runs at the funding's block or later: a node before it would refuse it WrongStage.
     expect((await ok(s, await d.deliver())).state.escrowState).toBe('Delivered');
     const seller = BigInt((await s.balances([cast.seller.address]))[cast.seller.address]!.amount);
     const released = await ok(s, await d.decide('primary', 'accept'));
     expect(released.state.escrowState).toBe('Released');
-    // The answer's balances are read after the release.
     expect(BigInt(released.state.balances?.[cast.seller.address]?.amount ?? -1)).toBe(seller + price);
     expect(unpinned(t)).toEqual([]);
 
-    // A restart reads no earlier than the last block its saved log names (T-219's restore).
     const saved = s.drain();
     const blockOf = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? BigInt(v) : 0n);
     const last = saved.events.reduce((n, e) => (blockOf(e.payload['block']) > n ? blockOf(e.payload['block']) : n), 0n);
@@ -293,8 +254,6 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     }, 30_000);
   });
 
-  // T-349 review: with ensureBond's test gone, nothing showed that an estimate after a send from the same key names a
-  // block with that send in it. A relay that sends twice from one key (an approval, then the call it allows) needs it.
   it("a relay's estimate right after a send from the same key names a block at or after that send", async () => {
     const t = newTrail();
     const chain = trailing(base, t);
@@ -316,8 +275,6 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     const sync = new ChainSync(other, await head());
     const holder = testActor('t232-cached');
     const before = BigInt((await other.balances([holder.address]))[holder.address]!.amount);
-    // Another node's write moves the balance (op1's release, in try.mjs); this node's next pass reads the chain past it,
-    // within the 4 s a balance read is reused.
     const mined = await base.mint(holder.address, 7n);
     const r = await sync.pass();
     expect(BigInt(r!.to) >= mined.blockNumber).toBe(true);
@@ -330,7 +287,6 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     const to = testActor('t232-nonce').address;
     const first = await chain.send({ lane: FUNDING_LANE, to, data: '0x', value: 1n });
     const nonce = (await anvil.publicClient.getTransaction({ hash: first.hash })).nonce;
-    // The node refuses the next broadcast (insufficient funds): the lane forgets its nonce and reads it again.
     const raw = base.publicClient.sendRawTransaction;
     let refuse = true;
     Object.defineProperty(base.publicClient, 'sendRawTransaction', {
@@ -363,7 +319,6 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     const started = Date.now();
     await expect(s.tokenBalance(holder.address, true)).rejects.toBeInstanceOf(BlockNotFoundError);
     await expect(chain.simulate({ from: cast.buyer.address, to: deployment.token.address as Address, data: encodeFunctionData({ abi: base.abis.token, functionName: 'approve', args: [holder.address, 1n] }) })).rejects.toBeInstanceOf(BlockNotFoundError);
-    // Five tries each, within five receipt polls (pollMs 100 here; 2 s, so 10 s, on Sepolia).
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(t.reads.filter((r) => r.method === 'eth_call')).toHaveLength(5);
     expect(unpinned(t)).toEqual([]);
@@ -377,10 +332,8 @@ describe.skipIf(!ready)(`T-232: reads after a write on a node that trails it${re
     const sync = new ChainSync(s, start);
     await sleep(2_100);
     const mined = await chain.mint(testActor('t232-sync').address, 1n);
-    // The stand-in's latest block is the one before the mint, and past the cursor.
     expect(t.block).toBe(mined.blockNumber - 1n);
     expect(t.block! > BigInt(start.block)).toBe(true);
-    // Visible (red team of PR 239, finding 1; T-409): the world's pass reports it through onError, as for any RPC failure.
     await expect(sync.read()).rejects.toThrow(new RegExp(`latest block ${mined.blockNumber - 1n} trails block ${mined.blockNumber}`));
     expect(sync.cursor).toEqual(start);
     t.on = false;

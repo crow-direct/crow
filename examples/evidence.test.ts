@@ -1,5 +1,3 @@
-// The evidence bundle's offline check (T-511) on two real Sepolia deals from T-500, and the attacks it must refuse.
-// The bundles are gzipped only so the repository's secret scanner skips the public test-token address they carry.
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,8 +15,6 @@ const receiptOf = (name: string): J => JSON.parse(readFileSync(here(`${name}.rec
 const RELEASED = 'released-0x341562cc';
 const REFUNDED = 'refunded-0x9908966e';
 const ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
-// The deployment these deals ran on. After a redeploy it is a dated record in contracts/deployments/, which the
-// command takes from HOLDBACK_DEPLOYMENT like any earlier deployment; the deals and their bundles stay as they were.
 const dealRules = bundleOf(RELEASED).operator.domain.verifyingContract;
 const deployments = readdirSync(new URL('../contracts/deployments/', import.meta.url)).filter((f) => f.endsWith('.json'));
 const ranOn = deployments.find((f) => JSON.parse(readFileSync(new URL(`../contracts/deployments/${f}`, import.meta.url), 'utf8')).rules.toLowerCase() === dealRules)!;
@@ -27,7 +23,6 @@ if (!pinnedHere) process.env['HOLDBACK_DEPLOYMENT'] = readFileSync(new URL(`../c
 const pin = knownPins().find((p) => p.chain && p.domain.verifyingContract.toLowerCase() === dealRules)!;
 const clone = (x: J): J => JSON.parse(JSON.stringify(x));
 
-// The check must make no network call: any fetch fails the test that made it.
 beforeAll(() => {
   vi.stubGlobal('fetch', () => {
     throw new Error('the offline check made a network call');
@@ -38,7 +33,6 @@ afterAll(() => {
   if (!pinnedHere) delete process.env['HOLDBACK_DEPLOYMENT'];
 });
 
-/** An attacker who runs its own operator: rehashes the events and signs every receipt with its own key. */
 async function reseal(b: J, key: Hex = generatePrivateKey()): Promise<J> {
   const op = privateKeyToAccount(key);
   for (const [i, e] of b.events.entries()) {
@@ -56,12 +50,10 @@ async function reseal(b: J, key: Hex = generatePrivateKey()): Promise<J> {
   );
   return b;
 }
-/** The call in one of the bundle's transactions. */
 const callIn = (b: J, type: string) => {
   const tx = b.events.find((e: J) => e.type === type).payload.tx;
   return { tx, call: decodeFunctionData({ abi: ABI, data: parseTransaction(b.transactions[tx]).data! }) as J };
 };
-/** Replaces a transaction with one carrying other calldata, signed by any relayer key, and points the events at it. */
 async function swapCall(b: J, oldTx: string, functionName: string, args: readonly unknown[]): Promise<J> {
   const unsigned = parseTransaction(b.transactions[oldTx]) as J;
   for (const f of ['r', 's', 'v', 'yParity']) delete unsigned[f];
@@ -128,8 +120,6 @@ describe('the offline check on real deals', () => {
 describe('attacks the check must refuse', () => {
   it('one changed value anywhere in the bundle: every leaf and every key', async () => {
     const base = bundleOf(RELEASED);
-    // Each mutation changes what a value means: a hex digit to another digit, a character, a number, a boolean.
-    // Changes that leave every value the same (whitespace, the letter case of hex) are the same record.
     const mutate = (v: J): J => {
       if (v === null) return 0;
       if (typeof v === 'boolean') return !v;
@@ -171,15 +161,12 @@ describe('attacks the check must refuse', () => {
 
   it('a signature from the wrong key, in the record and in the calldata', async () => {
     const thief = privateKeyToAccount(generatePrivateKey());
-    // The judgment record signed by another key over the same record hash.
     const b1 = bundleOf(RELEASED);
     b1.judgment.signature = await thief.signMessage({ message: { raw: b1.judgment.recordHash } });
     await failsAt(b1, "deal record: adjudicator's record signature");
-    // An operator receipt signed by another key.
     const b2 = bundleOf(RELEASED);
     b2.receipts[0].signature = b1.judgment.signature;
     await failsAt(b2, 'deal record: operator receipts');
-    // The buyer's agreement signed by another key, in a transaction the attacker built and its own operator recorded.
     const b3 = bundleOf(RELEASED);
     const { tx, call } = callIn(b3, 'hold.funded');
     const [t, sellerSig, acc, ag, f] = call.args;
@@ -190,7 +177,7 @@ describe('attacks the check must refuse', () => {
   it('a receipt from another deal placed in this bundle', async () => {
     const b = bundleOf(RELEASED);
     const other = bundleOf(REFUNDED).receipts[0];
-    b.receipts[0] = other; // a genuine receipt, signed by the same operator, for another deal's event
+    b.receipts[0] = other;
     await failsAt(b, 'operator receipts');
     const b2 = bundleOf(RELEASED);
     b2.receipts[0] = { ...other, eventSeq: b2.receipts[0].eventSeq };
@@ -200,7 +187,6 @@ describe('attacks the check must refuse', () => {
   it("a decision that does not match the terms' hash", async () => {
     const other = bundleOf(REFUNDED);
     const theirs = callIn(other, 'judgment.decided');
-    // (a) Another deal's genuine decide transaction, the adjudicator's real signature, recorded by the attacker's operator.
     const a = bundleOf(RELEASED);
     const ours = callIn(a, 'judgment.decided');
     const raw = other.transactions[theirs.tx];
@@ -208,26 +194,22 @@ describe('attacks the check must refuse', () => {
     a.transactions[theirs.tx] = raw;
     for (const e of a.events) if (e.payload?.tx === ours.tx) e.payload.tx = theirs.tx;
     await failsAt(await reseal(a), 'judgment.decided transaction is for these terms');
-    // (b) That deal's signed decision inside a call with this deal's terms: signed over another commitment ID.
     const b = bundleOf(RELEASED);
     const mine = callIn(b, 'judgment.decided');
     const [t, , dv, sig] = mine.call.args;
     const [, m] = theirs.call.args;
     await swapCall(b, mine.tx, 'decide', [t, { ...m, deliveryHash: mine.call.args[1].deliveryHash, judgmentRecordHash: mine.call.args[1].judgmentRecordHash }, dv, sig]);
     await failsAt(await reseal(b), "adjudicator's signature on the decision");
-    // (c) This deal's own decision with the outcome flipped.
     const c = bundleOf(RELEASED);
     const own = callIn(c, 'judgment.decided');
     const [tc, mc, dvc, sc] = own.call.args;
     await swapCall(c, own.tx, 'decide', [tc, { ...mc, outcome: 1 }, dvc, sc]);
     await failsAt(await reseal(c), "adjudicator's signature on the decision");
-    // (d) Another deal's genuinely signed judgment record in place of this one's.
     const d = bundleOf(RELEASED);
     d.judgment = other.judgment;
     await failsAt(d, 'deal record: judgment names the delivery');
   });
 
-  // The red team's findings (T-511 review): each now fails.
   it('a term nobody signed, in a field the commitment ID ignores', async () => {
     for (const add of [(t: J) => (t.note = 'Released: 1000.00 tUSDC paid'), (t: J) => (t.timing.disputeBy = '2099-01-01T00:00:00Z'), (t: J) => (t.price.decimals = 0), (t: J) => (t.adjudication.fee.note = 'x')]) {
       const b = bundleOf(RELEASED);
@@ -264,7 +246,7 @@ describe('attacks the check must refuse', () => {
       const b = bundleOf(RELEASED);
       b.operator.domain.verifyingContract = `0x${'22'.repeat(20)}`;
       const r = await checkBundle(b);
-      expect(r.ok).toBe(false); // real signatures do not recover under another domain
+      expect(r.ok).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }

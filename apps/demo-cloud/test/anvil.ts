@@ -1,6 +1,3 @@
-// What the demo world's anvil tests share (live.test.ts, registration.anvil.test.ts): the world served as two nodes
-// over HTTP, the deployment anvil's contracts make, fresh parties, and the outside adjudicator of T-221 with the deal
-// it is named primary in. Not a test file and not in the build: only tests import it.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -20,19 +17,15 @@ import { pinOf } from '../../../examples/verify.ts';
 import type { PublicWorld } from '../src/index.js';
 
 export const root = fileURLToPath(new URL('../../../', import.meta.url));
-/** anvil on PATH and the contracts built: the anvil tests run, else they skip and say why. */
 export const ready = anvilAvailable() && existsSync(`${root}contracts/out/HoldbackRules.sol/HoldbackRules.json`);
-/** anvil's second well-known dev key (public; guards no value): the relayer's funding lane here. */
 export const RELAYER = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
-/** The demo's fee: 1 bp, minimum 0.01 tUSDC plus the 4.70 tUSDC gas quote a chain world adds (D33 as amended). */
 export const ENV = { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000', OPERATOR_FEE_GAS: '4700000' };
 
 export type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const lc = (a: string) => a.toLowerCase();
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** The terms a registration binds for its own bond pool: the adjudicator alone, no backers (ADR-0014 is Phase 4). */
 const OWN_POOL = { capitalChargeRateBps: 0, capitalChargeToPoolRateBps: 0, firstLossShareBps: 10000, noticePeriodSec: 0 };
-export const PRICE = '25000000'; // 25 tUSDC
+export const PRICE = '25000000';
 export const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n';
 const DATASET = { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' };
 const CHECKS = [
@@ -40,7 +33,6 @@ const CHECKS = [
   { id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 },
 ];
 
-/** The deployment file of the contracts anvil deployed, as Sepolia's is pinned. */
 export function deploymentOf(anvil: EvmWorld): DeploymentFile {
   const d = anvil.deployment;
   return {
@@ -57,15 +49,8 @@ export function deploymentOf(anvil: EvmWorld): DeploymentFile {
 }
 
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
-/** Serves a world as two nodes (127.0.0.1 is node 0, localhost node 1), with its passes every 200 ms. */
 export const serve = (world: PublicWorld): Promise<{ urls: [string, string]; close(): Promise<void> }> => serveTwoOrigins(world, { tickMs: 200 });
 
-/**
- * anvil 1.0.0 cannot estimate a call whose calldata floor (EIP-7623, Prague) exceeds its execution gas: it answers "gas
- * floor exceeds the gas limit" (T-217 Decision 11, measured). A relayed trigger is such a call; Sepolia's own nodes
- * estimate it. This JSON-RPC shim in front of anvil answers only that error, from eth_call: a revert stays a revert, a
- * success gets 1,000,000 gas. The same shim as apps/adjudicator/src/drand-fork.test.ts.
- */
 export async function estimateShim(upstream: string): Promise<{ url: string; close(): Promise<void> }> {
   type Rpc = { id: number; method: string; params?: unknown[] };
   const forward = (body: unknown) => fetch(upstream, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<{ result?: unknown; error?: { message?: string } }>);
@@ -94,11 +79,6 @@ export async function estimateShim(upstream: string): Promise<{ url: string; clo
   };
 }
 
-/**
- * Serves one world at a time as two nodes on fixed origins, as the Workers keep their addresses across a deploy, with
- * its passes every 200 ms (T-220). `deploy` waits for the running pass to end, then serves the world `next` opens,
- * usually from the same storage: a Worker deploy restarts the Durable Object, and the new code opens the world again.
- */
 export async function host(first: PublicWorld): Promise<{ urls: [string, string]; pause(): Promise<void>; deploy(next: () => Promise<PublicWorld>): Promise<PublicWorld>; close(): Promise<void> }> {
   let current = first;
   let paused = false;
@@ -124,7 +104,6 @@ export async function host(first: PublicWorld): Promise<{ urls: [string, string]
   })();
   return {
     urls: [`http://127.0.0.1:${port}`, `http://localhost:${port}`],
-    /** Stops the passes (requests are still served) once the running pass ends; `deploy` starts them again. */
     pause: async () => {
       paused = true;
       await pass;
@@ -145,12 +124,6 @@ export async function host(first: PublicWorld): Promise<{ urls: [string, string]
   };
 }
 
-/**
- * An outside adjudicator (T-221, ADR-0030), as an agent runs one: the reference adjudicator's code under its own key,
- * registered through POST /v1/adjudicators, and sending its acceptances, decisions and triggers through the operators'
- * HTTP API. It reads the deals from the world's settlement view, as it would from an operator's reads. The phase-one
- * contracts hold no bond (ADR-0031 §8), so it posts none and accepts with bondReserved 0.
- */
 export class Outsider {
   readonly account: TestAccount;
   adj: TestAdjudicator;
@@ -169,7 +142,6 @@ export class Outsider {
     return this.account.address;
   }
 
-  /** Runs the same adjudicator with another registry (the registry_mismatch case): a new registration must bind it. */
   rebind(registry: NonNullable<TestAdjudicatorOptions['registry']>, uri: string): void {
     this.adj = this.build(registry, uri);
   }
@@ -182,7 +154,6 @@ export class Outsider {
       const out = (await res.json()) as J;
       return res.ok ? { ok: true, state: out } : { ok: false, problem: out };
     };
-    // The world's settlement view for reads; every write goes through the operator, as an outside agent's would.
     const reads = new Proxy(evm, {
       get(target, prop) {
         if (prop === 'submit') {
@@ -214,7 +185,6 @@ export class Outsider {
         return res.ok ? ((await res.json()) as J) : null;
       },
       domain: holdbackDomain(evm.world.chainId, lc(evm.world.deployment.rules) as Address),
-      // The demo adjudicators' quote: as fallback or appeal adjudicator they decline a deal whose fee is below theirs.
       fee: { token, amount: '1000000' } as TestAdjudicatorOptions['fee'],
       registry,
       registryUri,
@@ -223,7 +193,6 @@ export class Outsider {
     });
   }
 
-  /** Its signed registration, as the llms.txt recipe builds it: the record with `pool` holding only `terms`. */
   async registration(issuedAt: string): Promise<RegisteredAdjudicator> {
     const body = { ...this.adj.registration(), pool: { terms: { ...OWN_POOL } }, poolTermsHash: canonicalKeccak(OWN_POOL), status: 'active' as const };
     const evm = this.world.chain as EvmSettlement;
@@ -231,7 +200,6 @@ export class Outsider {
     return signRegistration(this.account.privateKey, holdbackDomain(evm.world.chainId, lc(evm.world.deployment.rules) as Address), body, envelope);
   }
 
-  /** Registers through the API; `policy` changes fields of the policy it publishes (a rotation after agreement). */
   async register(issuedAt: string, policy: Partial<RegisteredAdjudicator['policy']> = {}): Promise<{ status: number; body: J }> {
     let signed = await this.registration(issuedAt);
     if (Object.keys(policy).length) {
@@ -245,20 +213,17 @@ export class Outsider {
     return { status: res.status, body: await res.json() };
   }
 
-  /** One pass of the reference adjudicator. */
   async runOnce() {
     return this.adj.runOnce();
   }
 }
 
-/** A buyer or a seller with fresh keys, pinned to the world's deployment as try.ts pins Sepolia's. */
 export function party(urls: readonly string[], deployment: DeploymentFile): { agent: Agent; key: Hex } {
   const key = generatePrivateKey();
   const pin = pinOf(deployment);
   return { key, agent: new Agent([...urls], key, crypto.getRandomValues(new Uint8Array(32)), pin.domain, pin.chain) };
 }
 
-/** Polls both nodes until each reports one of `states` under `field` (escrowState by default). */
 export async function untilBoth(agent: Agent, id: string, states: string[], timeoutMs: number, field = 'escrowState'): Promise<J> {
   let seen: J[] = [];
   for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(250)) {
@@ -268,11 +233,6 @@ export async function untilBoth(agent: Agent, id: string, states: string[], time
   throw new Error(`${id} is ${seen.map((s) => `${s.escrowState}/${s.appealState}`).join(' and ')} after ${timeoutMs / 1000} s, not ${states.join(' or ')} (${field}); notices: ${seen.flatMap((s) => s.notices ?? []).join(' | ')}`);
 }
 
-/**
- * One deal with `outsider` as primary and the demo's fallback and appeal adjudicators (unless `adjudicators` names
- * others): the seller offers, the outsider accepts with an acceptance it builds itself, the buyer funds, the seller
- * delivers. Returns once Delivered on both nodes; the outsider has not decided.
- */
 export async function outsideDeal(
   urls: readonly string[],
   deployment: DeploymentFile,
@@ -311,7 +271,6 @@ export async function outsideDeal(
   return { id: offer.id as Hex32, terms: offer.terms, offered: offer.state, buyer: b.agent, buyerKey: b.key, seller: s.agent };
 }
 
-/** Runs a script of the repository in its own process, as an agent would, and keeps its output. */
 export function runTry(env: Record<string, string>, script = 'examples/try.ts'): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [`${root}${script}`], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });

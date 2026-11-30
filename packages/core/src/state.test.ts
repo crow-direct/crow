@@ -23,10 +23,6 @@ const SIG: Hex = `0x${'ab'.repeat(65)}`;
 const ZERO32: Hex = `0x${'00'.repeat(32)}`;
 const tusd = (amount: string): TokenAmount => ({ token: 'tUSD', amount: amount as TokenAmount['amount'] });
 
-// The example's hashes are placeholders, so derive a self-consistent commitment from its terms. The example names a
-// payout address apart from its seller (ADR-0033); these tests keep both money addresses equal to the signing
-// addresses unless a test sets them apart ('two money addresses' below). The example states an appeal window of 0, as
-// phase one requires; these tests run the full protocol's party appeals, so they give it 300 s unless a test says.
 const rulebook = parsedClub.value.rulebook;
 function commitmentFor(rb: Rulebook, patch: Partial<CommitmentTerms> = {}): Commitment {
   const base = termsOf(exampleCommitment);
@@ -57,7 +53,6 @@ const T = {
   fallbackBy: '2026-11-01T10:04:00Z',
   appealFiled: '2026-11-01T10:05:00Z',
   appealDecided: '2026-11-01T10:07:00Z',
-  // decide + 300 s appeal window, then + 300 s decision window
   appealBy: '2026-11-01T10:06:00Z',
   appealDecideBy: '2026-11-01T10:11:00Z',
 };
@@ -106,9 +101,7 @@ const delivery = (over: Partial<Delivery> = {}): Delivery => ({
   ...over,
 });
 
-/** The posted delivery's hash, which every decision and early accept names (ADR-0029). */
 const DH = deliveryHash(delivery());
-/** The hash of another seller-signed attempt-1 delivery: a seller that equivocates. */
 const OTHER_DH = deliveryHash(delivery({ ciphertext: { uri: 'file:///store/y', sha256: `sha256:${'c'.repeat(64)}`, bytes: 100, cipher: 'aes-256-gcm' } }));
 
 const decision = (role: Decision['role'], outcome: Decision['outcome'], over: Partial<Decision> = {}): Decision => ({
@@ -140,7 +133,6 @@ const appeal = (over: Partial<Appeal> = {}): Appeal => ({
   ...over,
 });
 
-/** D23 payouts of the price: to the seller, then to the buyer; zero amounts left out. */
 const split = (toSeller: string, toBuyer: string) =>
   [
     { to: seller, amount: tusd(toSeller) },
@@ -195,7 +187,6 @@ const ev = {
     at,
     message: decision(role, outcome, over),
   }),
-  // Required bond: 5% of the 2000 tUSD price (example rulebook appealBondRateBps); fee: the rulebook appealFee.
   fileAppeal: (at = T.appealFiled, over: Partial<Appeal> = {}, facts: { requiredBond?: TokenAmount; requiredFee?: TokenAmount; feePaid?: TokenAmount } = {}): EscrowEvent => ({
     type: 'file_appeal',
     at,
@@ -224,15 +215,9 @@ const ev = {
   at: (type: 'reclaim' | 'trigger_fallback' | 'trigger_default' | 'expire' | 'apply_default_outcome' | 'expire_appeal', at: string): EscrowEvent => ({ type, at }),
 };
 
-// A stand-in beacon for core tests; SimChain's real one is keccak256(simSeed || round) (ADR-0018).
 const testBeacon = (round: number): Hex => keccak256(`0x${round.toString(16).padStart(16, '0')}`);
 const secondsOf = (ts: string): number => Math.floor(Date.parse(ts) / 1000);
 
-/**
- * Supplies the beacon fact a settlement layer would, and the seed an honest fallback or appeal adjudicator
- * derives from it, for a decision that names neither (the default `seed`). Tests of the seed rule build
- * their events explicitly.
- */
 function fill(s: EscrowState, e: EscrowEvent): EscrowEvent {
   if (e.type !== 'decide' || e.beacon !== undefined || e.message.role === 'primary' || e.message.seed !== seed) return e;
   const round = beaconRoundFor(s, e.message.role);
@@ -265,7 +250,7 @@ const toDelivered = [...toHeld, ev.deliver()];
 const toFallback = [...toDelivered, ev.at('trigger_fallback', T.judgeBy)];
 const toEscalated = [...toDelivered, ev.decide('primary', 'escalate', T.decide)];
 const escalatedAt = '2026-11-01T10:01:00Z';
-const escalationDecideBy = '2026-11-01T10:06:00Z'; // escalatedAt + appealDecideSec
+const escalationDecideBy = '2026-11-01T10:06:00Z';
 const toReleased = [...toDelivered, ev.decide('primary', 'accept', T.decide)];
 const toRefunded = [...toDelivered, ev.decide('primary', 'reject', T.decide)];
 const toAppealOpen = [...toReleased, ev.fileAppeal()];
@@ -313,7 +298,6 @@ describe('offer', () => {
     expect(offer(offerInput(over))).toMatchObject({ ok: false, error: { type } });
   });
 
-  // T-356 (SC-5, ADR-0031 §6): on the phase-one profile the offer is refused for what the contracts refuse at funding.
   const zero = (amount: string) => ({ token: 'tUSD', amount }) as TokenAmount;
   const phaseOne = (patch: Partial<CommitmentTerms>, rb: Rulebook = rulebook): OfferInput => offerInput({ ...withRulebook(rb, { timing: exampleCommitment.timing, ...patch }), profile: 'phase_one' });
   it.each<[string, OfferInput, RegExp]>([
@@ -329,8 +313,6 @@ describe('offer', () => {
     }
   });
 
-  // T-358 (ADR-0033 §2b): phase one has no party appeal, so its terms state an appeal window of 0, whatever the
-  // rulebook's minimum. The contract (StrictTerms.t.sol) and the prepare routes refuse with the same reason.
   it.each([1, 300, 2 ** 32])('phase one refuses an appeal window of %i s with APPEAL_WINDOW_PROBLEM', (sec) => {
     const r = offer(phaseOne({ timing: { ...exampleCommitment.timing, appealWindowSec: sec } }));
     expect(r.ok).toBe(false);
@@ -345,8 +327,6 @@ describe('offer', () => {
     expect(offer(offerInput(withRulebook(strict, { timing: { ...exampleCommitment.timing, appealWindowSec: 300 } }))).ok).toBe(true);
   });
 
-  // T-380 (R8 fix 3): core and the contract refuse the same values at the same bounds, each only because it cannot
-  // represent them (D31). The contract's side is contracts/test/unit/Unrepresentable.t.sol, value for value.
   describe('the bounds core and the contract share (T-380)', () => {
     const fee = BigInt(exampleCommitment.adjudication.fee.amount);
     const priced = (hold: bigint) => phaseOne({ price: zero((hold - fee).toString()) });
@@ -365,8 +345,6 @@ describe('offer', () => {
       expect(parsed({ appealDecideSec: 2 ** 32 - 1 }).ok).toBe(true);
       expect(parsed({ appealDecideSec: 2 ** 32 })).toMatchObject({ ok: false, error: { type: 'invalid_terms' } });
     });
-    // The last instant RFC 3339 can state is 9999-12-31T23:59:59-23:59 (a four-digit year, the largest offset): the
-    // contract's LAST_TIMESTAMP. No RFC 3339 string names a later second, so core cannot carry one (T-380 review).
     it('parses a fallbackBy at the last RFC 3339 instant, 253,402,387,139 s, and refuses a later year', () => {
       expect(parsed({ fallbackBy: '9999-12-31T23:59:59-23:59' }).ok).toBe(true);
       expect(Date.parse('9999-12-31T23:59:59-23:59') / 1000).toBe(253_402_387_139);
@@ -386,7 +364,6 @@ describe('offer', () => {
 
 type Legal = [name: string, path: EscrowEvent[], event: EscrowEvent, to: EscrowState['kind'], appeal?: string];
 
-// One row per transition in docs/architecture.md (escrow and appeal diagrams).
 const legal: Legal[] = [
   ['Offered -> AcceptedByAdjudicator (primary accepts)', [], ev.accept(), 'AcceptedByAdjudicator'],
   ['Offered -> Expired (offer expiry)', [], ev.at('expire', T.offerExpiry), 'Expired'],
@@ -477,11 +454,9 @@ describe('legal transitions', () => {
 type Illegal = [name: string, path: EscrowEvent[], event: EscrowEvent, problem: ProblemType];
 
 const illegal: Illegal[] = [
-  // ordering: adjudicator acceptance before agreement and funding (ADR-0016)
   ['buyer agrees before the adjudicator accepts', [], ev.agree(), 'acceptance_missing'],
   ['funding an offer', [], ev.fund(), 'invalid_state'],
   ['funding before the buyer agrees', toAccepted, ev.fund(), 'invalid_state'],
-  // adjudicator acceptance guards
   ['acceptance under another policy', [], ev.accept({ policyHash: ZERO32 }), 'policy_mismatch'],
   ['acceptance under another registry', [], ev.accept({ registryHash: ZERO32 }), 'registry_mismatch'],
   ['acceptance with another fee', [], ev.accept({ fee: tusd('1') }), 'acceptance_mismatch'],
@@ -489,18 +464,15 @@ const illegal: Illegal[] = [
   ['acceptance by the fallback adjudicator', [], ev.accept({ adjudicator: fallback }), 'not_your_turn'],
   ['acceptance reserving less bond than the price', [], ev.accept({ bondReserved: tusd('1999999999') }), 'coverage_exceeded'],
   ['acceptance without enough unencumbered bond', [], ev.accept({}, T.accept, tusd('1999999999')), 'coverage_exceeded'],
-  // agree guards
   ['agreement to other terms', toAccepted, ev.agree(T.agree, { commitmentId: ZERO32 }), 'invalid_terms'],
   ['agreement without the buyer role', toAccepted, ev.agree(T.agree, { buyerScope: scope(['seller']) }), 'scope_exceeded'],
   ['agreement above the daily cap', toAccepted, ev.agree(T.agree, { spentToday: tusd('7000000001') }), 'scope_exceeded'],
   ['agreement under an expired mandate', toAccepted, ev.agree(T.agree, { buyerScope: scope(['buyer'], { expiresAt: T.agree }) }), 'mandate_expired'],
   ['agreement by a non-member', toAccepted, ev.agree(T.agree, { memberAdmitted: false }), 'member_not_admitted'],
   ['agreement after offer expiry', toAccepted, ev.agree(T.offerExpiry), 'deadline_passed'],
-  // fund guards
   ['funding below price plus fee', toAgreed, ev.fund(T.fund, { value: '2049999999' }), 'insufficient_funds'],
   ['funding without the gas buffer', toAgreed, ev.fund(T.fund, { balance: tusd('2050000000') }), 'insufficient_funds'],
   ['funding from someone other than the buyer', toAgreed, ev.fund(T.fund, { from: seller }), 'invalid_signature'],
-  // deliver and reclaim guards
   ['delivery after deliverBy', toHeld, ev.deliver(T.deliverBy), 'deadline_passed'],
   ['a second submission (maxSubmissions = 1)', toHeld, ev.deliver(T.deliver, { attempt: 2 }), 'submission_limit_reached'],
   ['delivery without a key for the fallback adjudicator', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== fallback) }), 'invalid_terms'],
@@ -508,11 +480,9 @@ const illegal: Illegal[] = [
   ['reclaim before deliverBy', toHeld, ev.at('reclaim', T.deliver), 'invalid_state'],
   ['reclaim after delivery', toDelivered, ev.at('reclaim', T.deliverBy), 'invalid_state'],
   ['a second delivery', toDelivered, ev.deliver(), 'invalid_state'],
-  // early accept
   ['early acceptance before delivery', toHeld, ev.earlyAccept(), 'invalid_state'],
   ['early acceptance by the seller', toDelivered, ev.earlyAccept(T.decide, seller), 'invalid_signature'],
   ['early acceptance during fallback judging', toFallback, ev.earlyAccept(T.fallbackDecide), 'invalid_state'],
-  // decide guards
   ['the fallback deciding before judgeBy', toDelivered, ev.decide('fallback', 'accept', T.decide), 'not_your_turn'],
   ['an impostor signing as primary', toDelivered, ev.decide('primary', 'accept', T.decide, { adjudicator: seller }), 'not_your_turn'],
   ['the primary deciding at judgeBy', toDelivered, ev.decide('primary', 'accept', T.judgeBy), 'deadline_passed'],
@@ -526,7 +496,6 @@ const illegal: Illegal[] = [
   ['the appeal adjudicator escalating again', toEscalated, ev.decide('appeal', 'escalate', T.fallbackDecide), 'invalid_terms'],
   ['the appeal adjudicator deciding an escalation late', toEscalated, ev.decide('appeal', 'accept', escalationDecideBy), 'deadline_passed'],
   ['a decision before any delivery', toHeld, ev.decide('primary', 'accept', T.deliver), 'invalid_state'],
-  // timeouts
   ['fallback before judgeBy', toDelivered, ev.at('trigger_fallback', T.decide), 'invalid_state'],
   ['default before fallbackBy', toFallback, ev.at('trigger_default', T.fallbackDecide), 'invalid_state'],
   ['default of an escalation before appealDecideBy', toEscalated, ev.at('trigger_default', T.fallbackDecide), 'invalid_state'],
@@ -534,14 +503,12 @@ const illegal: Illegal[] = [
   ['expiring an offer early', [], ev.at('expire', T.accept), 'invalid_state'],
   ['expiring an agreed commitment before fundBy', toAgreed, ev.at('expire', T.offerExpiry), 'invalid_state'],
   ['applying a default outcome without a default', toFallback, ev.at('apply_default_outcome', T.fallbackBy), 'invalid_state'],
-  // appeals
   ['appealing a decision reached through escalation', [...toEscalated, ev.decide('appeal', 'accept', T.fallbackDecide)], ev.fileAppeal(), 'invalid_state'],
   ['appealing an early acceptance', [...toDelivered, ev.earlyAccept()], ev.fileAppeal(), 'invalid_state'],
   ['appealing a reclaim', [...toHeld, ev.at('reclaim', T.deliverBy)], ev.fileAppeal(T.deliverBy), 'invalid_state'],
   ['appealing at appealBy', toReleased, ev.fileAppeal(T.appealBy), 'deadline_passed'],
   ['appealing twice', toAppealOpen, ev.fileAppeal(), 'invalid_state'],
   ['appealing as the buyer from the seller address', toReleased, ev.fileAppeal(T.appealFiled, { appellantAddress: seller }), 'invalid_signature'],
-  // T-206 L-7: only the party the decision went against appeals.
   ['appealing an accept as the seller it favoured', toReleased, ev.fileAppeal(T.appealFiled, { appellant: 'seller', appellantAddress: seller }), 'invalid_terms'],
   ['appealing a reject as the buyer it refunded', toRefunded, ev.fileAppeal(T.appealFiled, { appellant: 'buyer', appellantAddress: buyer }), 'invalid_terms'],
   ['an appeal decision with no appeal open', toReleased, ev.decide('appeal', 'reject', T.appealFiled), 'invalid_state'],
@@ -549,7 +516,6 @@ const illegal: Illegal[] = [
   ['an appeal decision at appealDecideBy', toAppealOpen, ev.decide('appeal', 'reject', T.appealDecideBy), 'deadline_passed'],
   ['expiring an open appeal before appealDecideBy', toAppealOpen, ev.at('expire_appeal', T.appealDecided), 'invalid_state'],
   ['expiring the appeal window early', toReleased, ev.at('expire_appeal', T.appealFiled), 'invalid_state'],
-  // guards the first mutation sweep showed were untested (T-004 review item 2)
   ['acceptance message already expired', [], ev.accept({ expiresAt: T.offer }), 'deadline_passed'],
   ['agreement signed by the seller', toAccepted, ev.agree(T.agree, { message: { buyer: seller } }), 'invalid_signature'],
   ['an expired agreement message', toAccepted, ev.agree(T.agree, { message: { expiresAt: T.accept } }), 'deadline_passed'],
@@ -562,7 +528,6 @@ const illegal: Illegal[] = [
   ['early acceptance for another commitment', toDelivered, ev.earlyAccept(T.decide, buyer, { commitmentId: ZERO32 }), 'invalid_terms'],
   ['early acceptance of another attempt', toDelivered, ev.earlyAccept(T.decide, buyer, { attempt: 2 }), 'invalid_terms'],
   ['an expired early acceptance', toDelivered, ev.earlyAccept(T.decide, buyer, { expiresAt: T.deliver }), 'deadline_passed'],
-  // ADR-0029: every paying or judging signature names the posted delivery; a seller's second signed body never settles
   ['early acceptance of another signed delivery', toDelivered, ev.earlyAccept(T.decide, buyer, { deliveryHash: OTHER_DH }), 'invalid_terms'],
   ['a primary decision about another signed delivery', toDelivered, ev.decide('primary', 'accept', T.decide, { deliveryHash: OTHER_DH }), 'invalid_terms'],
   ['a fallback decision about another signed delivery', toFallback, ev.decide('fallback', 'reject', T.fallbackDecide, { deliveryHash: OTHER_DH }), 'invalid_terms'],
@@ -581,7 +546,6 @@ const illegal: Illegal[] = [
   ['a delivery without a key for the primary', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== primary) }), 'invalid_terms'],
   ['a delivery without a key for the fallback', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== fallback) }), 'invalid_terms'],
   ['a delivery without a key for the appeal adjudicator', toHeld, ev.deliver(T.deliver, { encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== appealAdj) }), 'invalid_terms'],
-  // second sweep: money-comparison error branches and the fundBy guard
   ['funding at fundBy with a message valid beyond it', toAgreed, ev.fund(T.fundBy, { message: { expiresAt: far, validBefore: far } }), 'deadline_passed'],
   ['the primary signing as fallback before judgeBy', toDelivered, ev.decide('fallback', 'accept', T.decide, { adjudicator: primary }), 'not_your_turn'],
   ['acceptance after offer expiry with a message valid beyond it', [], ev.accept({ expiresAt: far }, T.offerExpiry), 'deadline_passed'],
@@ -592,14 +556,12 @@ const illegal: Illegal[] = [
   ['a daily cap in another token', toAccepted, ev.agree(T.agree, { buyerScope: scope(['buyer'], { maxDaily: { token: 'tEUR', amount: '9000000000' as TokenAmount['amount'] } }) }), 'invalid_terms'],
   ['a funding value that is not canonical base units', toAgreed, ev.fund(T.fund, { message: { value: '02050000000' } }), 'invalid_terms'],
   ['a funding authorization in another token', toAgreed, ev.fund(T.fund, { message: { token: 'tEUR' } }), 'invalid_terms'],
-  // an unparseable clock must refuse, never fire a timeout (T-004 review item 5)
   ['expiring an offer with an unparseable time', [], ev.at('expire', 'garbage'), 'invalid_terms'],
   ['reclaiming with an unparseable time', toHeld, ev.at('reclaim', 'garbage'), 'invalid_terms'],
   ['triggering fallback with an unparseable time', toDelivered, ev.at('trigger_fallback', 'garbage'), 'invalid_terms'],
   ['triggering default with an empty time', toFallback, ev.at('trigger_default', ''), 'invalid_terms'],
   ['expiring an appeal with an unparseable time', toReleased, ev.at('expire_appeal', 'garbage'), 'invalid_terms'],
   ['deciding with an unparseable time', toDelivered, ev.decide('primary', 'accept', 'garbage'), 'invalid_terms'],
-  // terminal states
   ['any event after expiry', [ev.at('expire', T.offerExpiry)], ev.accept(), 'invalid_state'],
   ['deciding a released commitment again as primary', toReleased, ev.decide('primary', 'reject', T.decide), 'invalid_state'],
 ];
@@ -704,7 +666,6 @@ describe('panel seed per role (ADR-0018)', () => {
     expect(r.ok ? r.value.kind : r.error.type).toBe(expected);
   });
 
-  // T-206 H-1: panelSeed hashes the attempt, so a free attempt would give every beacon role 256 valid seeds to pick from.
   it.each<[string, EscrowEvent[], 'fallback' | 'appeal', string, number]>([
     ['the fallback', toFallback, 'fallback', T.fallbackDecide, judgeByRound],
     ['the appeal adjudicator after escalation', toEscalated, 'appeal', T.fallbackDecide, secondsOf(escalatedAt) + 1],
@@ -742,11 +703,8 @@ describe('panel seed per role (ADR-0018)', () => {
   });
 });
 
-// T-217: a commitment counts its beacon rounds on the clock of the source its club rulebook names, so core agrees with
-// the rules contract's beacon (DrandQuicknetBeacon on Sepolia) on every round.
 describe('beacon rounds on the clock the rulebook names (ADR-0018 §6, T-217)', () => {
   const drandRulebook: Rulebook = { ...rulebook, randomness: { source: 'drand-quicknet', chainHash: DRAND_QUICKNET_CHAIN_HASH } };
-  // DrandQuicknetBeacon.roundAt as the contract computes it, with the constants read from its source.
   const sol = readFileSync(new URL('../../../contracts/src/DrandQuicknetBeacon.sol', import.meta.url), 'utf8');
   const constant = (name: string) => BigInt(new RegExp(`uint256 public constant ${name} = (\\d+);`).exec(sol)![1]!);
   const GENESIS = constant('GENESIS');
@@ -790,12 +748,10 @@ describe('beacon rounds on the clock the rulebook names (ADR-0018 §6, T-217)', 
   });
 
   it('counts the fallback and appeal rounds on the quicknet clock, and the sim rounds as before', () => {
-    // ADR-0032: the fallback's round is the first published at or after judgeBy, roundAt(judgeBy − 1) + 1.
     expect(beaconRoundFor(run(toFallback, drandOffered()), 'fallback')).toBe(roundAt(secondsOf(T.judgeBy) - 1) + 1);
     expect(beaconRoundFor(run(toEscalated, drandOffered()), 'appeal')).toBe(roundAt(secondsOf(escalatedAt)) + 1);
     expect(beaconRoundFor(run(toAppealOpen, drandOffered()), 'appeal')).toBe(roundAt(secondsOf(T.appealFiled)) + 1);
     expect(beaconRoundFor(run(toFallback), 'fallback')).toBe(secondsOf(T.judgeBy));
-    // A state saved before T-217 has no source: it counts on the sim clock, as it did.
     const { beaconSource: _, ...saved } = run(toFallback); // eslint-disable-line @typescript-eslint/no-unused-vars
     expect(beaconRoundFor(saved as EscrowState, 'fallback')).toBe(secondsOf(T.judgeBy));
   });
@@ -834,9 +790,6 @@ describe('beacon rounds on the clock the rulebook names (ADR-0018 §6, T-217)', 
   });
 });
 
-// ADR-0032 (T-380): the panel round is taken BEACON_MARGIN seconds after the last choice, as the rules contract's
-// `_roundAfter` takes it: roundAt(lastChoice + margin) + 1, with lastChoice = judgeBy − 1 for the fallback and the
-// escalation's (or the filing's) second for the appeal adjudicator.
 describe('the beacon margin (ADR-0032)', () => {
   const drandOffered = (): EscrowState => ({ ...offered(), beaconSource: 'drand-quicknet' });
   const G = 1692803367;
@@ -887,7 +840,6 @@ describe('the beacon margin (ADR-0032)', () => {
   });
 });
 
-// ADR-0029: the read model's deliveryHash, exactly as commitment-state.schema.json describes it.
 describe('postedDeliveryHash', () => {
   it.each<[string, EscrowEvent[], Hex | undefined]>([
     ['Held, before a delivery', toHeld, undefined],
@@ -952,11 +904,8 @@ describe('mutual settlement (ADR-0019, D23 payouts)', () => {
   });
 });
 
-// T-357, ADR-0031 SC-5b, ADR-0019 as amended 2026-11-12: in Held, a settlement both parties signed may name a delivery
-// nobody posted and release its key, under exactly the checks of HoldbackRules.mutualSettle (:370-382). The late
-// delivery travels with the settlement, as the contract's `dv` and key proof do.
 describe('late-work settlement in Held (SC-5b)', () => {
-  const late = '2026-11-01T11:00:00Z'; // after deliverBy: no delivery can land any more
+  const late = '2026-11-01T11:00:00Z';
   const lateDelivery = delivery({ submittedAt: late, ciphertext: { uri: 'file:///store/late', sha256: `sha256:${'e'.repeat(64)}`, bytes: 120, cipher: 'aes-256-gcm' } });
   const LATE_DH = deliveryHash(lateDelivery);
   const carried = (at: string, over: Partial<MutualSettlement>, d: Delivery | undefined): EscrowEvent => {
@@ -976,7 +925,6 @@ describe('late-work settlement in Held (SC-5b)', () => {
     expect(settledView(r.value)).toEqual(expected);
   });
 
-  // Each refusal is one the contract makes too, named by its revert.
   it.each<[string, EscrowEvent, ProblemType, RegExp]>([
     ['releasing a key with no delivery named (InvalidMessage, :370)', carried(late, { releaseKey: true }, lateDelivery), 'invalid_terms', /releaseKey needs a delivery/],
     ['releasing a key with no delivery carried (BadKeyProof, :380)', carried(late, { deliveryHash: LATE_DH, releaseKey: true }, undefined), 'invalid_terms', /carries no delivery/],
@@ -1002,10 +950,6 @@ describe('late-work settlement in Held (SC-5b)', () => {
   });
 });
 
-// T-550, ADR-0040 §2: a standing delivery serves every take of one template, so it holds envelopes for the three
-// adjudicators and none for the deal's own buyer. Core takes it; the buyer's key then comes only with an adjudicator's
-// accept, and core refuses, with the reason, every path that would release the key from the delivery itself, as the
-// contract does (HoldbackRules :360 and :396-397, BadKeyProof).
 describe('a standing delivery without the buyer envelope (ADR-0040 §2)', () => {
   const standing = delivery({ encryptedKeys: delivery().encryptedKeys.filter((k) => k.recipient !== buyer) });
   const SDH = deliveryHash(standing);
@@ -1067,7 +1011,6 @@ describe('a standing delivery without the buyer envelope (ADR-0040 §2)', () => 
   });
 });
 
-// A small valid-looking change to the current value, so most mutants still parse and reach core.
 const NUDGE = Symbol('nudge');
 function nudge(v: unknown): unknown {
   if (typeof v === 'boolean') return !v;
@@ -1078,10 +1021,8 @@ function nudge(v: unknown): unknown {
   if (/^\d+$/.test(v)) return (BigInt(v) + 1n).toString();
   return `${v}x`;
 }
-// Fixed seed: property runs are reproducible, so the suite and the mutation sweep are deterministic.
 const SEED = 20261030;
 
-// Every message a parser accepts, in every reachable state, gives a state or a problem: never a throw.
 describe('step never throws on parsed input', () => {
   const states: EscrowEvent[][] = [[], toAccepted, toAgreed, toHeld, toDelivered, toFallback, toEscalated, toReleased, toAppealOpen, toDefaulted];
   const built = states.map((path) => run(path));
@@ -1130,7 +1071,7 @@ describe('step never throws on parsed input', () => {
   ];
 
   it.each(cases)('%s', (_name, base, toEvent) => {
-    expect(toEvent(base)).toBeDefined(); // the baseline itself parses
+    expect(toEvent(base)).toBeDefined();
     let accepted = 0;
     fc.assert(
       fc.property(edits, (e) => {
@@ -1148,8 +1089,6 @@ describe('step never throws on parsed input', () => {
   });
 });
 
-// T-346 (SC-7, ADR-0031 §8): the phase-one profile refuses what the phase-one contracts refuse. The full
-// protocol, above, is unchanged and stays the default.
 describe('phase_one profile', () => {
   const phaseOne = (events: EscrowEvent[], from: EscrowState = offered()): EscrowState => {
     let s = from;
@@ -1178,8 +1117,6 @@ describe('phase_one profile', () => {
     if (!r.ok) expect(r.error.type).toBe('acceptance_mismatch');
   });
 
-  // T-356 (SC-3, ADR-0031 §4): the phase-one contracts pay a mutual settlement to the parties only, whatever the
-  // rulebook's payoutsTo says.
   it('refuses a payout to a third address, even when the rulebook allows any recipient', () => {
     const held = phaseOne(toHeldP1);
     const third = ev.mutual(T.deliver, { payouts: [...split('1000000000', '500000000'), { to: outsider, amount: tusd('500000000') }] }, { allowed: true, payoutsTo: 'any' });
@@ -1190,12 +1127,10 @@ describe('phase_one profile', () => {
       expect(r.error.detail).toContain("neither the buyer's payment address nor the seller's payout address");
     }
     expect(step(held, fill(held, ev.mutual(T.deliver, { payouts: split('1500000000', '500000000') }, { allowed: true, payoutsTo: 'any' })), 'phase_one').ok).toBe(true);
-    // The full protocol keeps D23: the same payout settles there.
     const full = run([ev.accept(), ev.agree(), ev.fund()]);
     expect(step(full, fill(full, third)).ok).toBe(true);
   });
 
-  // T-356 (SC-2, ADR-0031 §3): the phase-one contracts fund by ERC-3009 only.
   it('refuses a Permit2 funding authorization, which the full protocol takes', () => {
     const agreed = phaseOne([ev.accept(zeroBond, T.accept, tusd('0')), ev.agree()]);
     const permit2 = ev.fund(T.fund, { message: { scheme: 'permit2' } });
@@ -1224,7 +1159,6 @@ describe('phase_one profile', () => {
     const s = phaseOne([...toDeliveredP1, decide]);
     expect(s.kind).toBe(kind);
     if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance') {
-      // Red team RT-3: not `none` with appealBy reached, which readers take for an appeal expiry due now.
       expect(s.via.appeal).toEqual({ kind: 'expired', appeal: null });
     } else {
       throw new Error('not a first-instance decision');
@@ -1253,7 +1187,6 @@ describe('phase_one profile', () => {
     }
   });
 
-  // T-540, from T-529's red team: the phase-one rules contract refuses both with InvalidMessage; core names why.
   it("refuses a primary's decision that carries a beacon, which the full protocol ignores", () => {
     const delivered = phaseOne(toDeliveredP1);
     const withBeacon = ev.decide('primary', 'accept', T.decide, { beacon: { source: 'sim', round: 1, value: ZERO32 } });
@@ -1289,9 +1222,6 @@ describe('phase_one profile', () => {
     if (s.kind === 'Released') expect(s.via.kind).toBe('escalation');
   });
 
-  // T-574: one rule for "no appeal ground". The phase-one rules contract refuses a decision whose appealGroundHash is not
-  // keccak256("") at every role (HoldbackRules), and the message encodes an absent ground as "". So core refuses a
-  // ground exactly when the contract would, and a decision with "" lands as the one without the field does.
   describe('no appeal ground, as the rules contract reads it (T-574)', () => {
     const EMPTY = keccak256(stringToBytes(''));
     const contractRefuses = (g: string | undefined) => keccak256(stringToBytes(g ?? '')) !== EMPTY;
@@ -1329,8 +1259,6 @@ describe('phase_one profile', () => {
   });
 });
 
-// T-358 (ADR-0033): the buyer's payment address funds the hold and the seller's payout address is paid; `buyer` and
-// `seller` keep signing. These terms set all four apart.
 describe('two money addresses (ADR-0033)', () => {
   const PAYMENT: Hex = '0x00000000000000000000000000000000000000c1';
   const PAYOUT: Hex = '0x00000000000000000000000000000000000000c2';

@@ -1,10 +1,3 @@
-// The settle command (e2e-settle.ts, `e2e-round.ts settle`), offline. It closes only one of the round's own open deals:
-// the terms must hash to the commitment ID and name the round's buyer and seller, and dealOf, read at a pinned block,
-// must show a stage a MutualSettlement closes. A dry run signs and sends nothing. Against stand-in operators and a
-// stand-in RPC pinned to Sepolia: the refusals, the dry run, and the first operator's refusal with the second relaying
-// the same signed message. On anvil, as round 1's scenario 8 left its deal on 2026-11-06 (delivered directly, so both
-// operators fall behind the chain and refuse it): the direct send from the buyer's key, and a Held deal settled
-// through the API to the seller.
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -25,16 +18,13 @@ import { commitmentIdOf, pinOf, Refusal, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-// tUSDC on Sepolia. The name is not "token": gitleaks' generic-api-key rule keys on it (PR 219).
 const ASSET = SEPOLIA!.token.address.toLowerCase();
 const DEMO_PRIMARY = '0x71f8a3e163528c773fb358a718294a0b32697c9e';
 const STRANGER = '0x59d794504087069ded88dc3c8f3ff9dda8e44e36';
-/** The delivery's hash as deliveryHashOf returns it in the stand-in. */
 const POSTED = `0x${'d1'.repeat(32)}` as Hex;
 const ZERO32 = `0x${'00'.repeat(32)}` as Hex;
 const addressOf = (seed: Hex, role: 'buyer' | 'seller') => privateKeyToAccount(roundKey(seed, role)).address.toLowerCase();
 
-/** Public terms in the shape the operators serve, on Sepolia's token: 25 tUSDC, with a 1 tUSDC adjudication fee. */
 const termsOf = (buyer: string, seller: string, nonce = `0x${'44'.repeat(32)}`) => ({
   schemaVersion: '0.8', clubId: 'demo-club', rulebookHash: `0x${'11'.repeat(32)}`, buyer, seller, buyerPaymentAddress: buyer, sellerPayoutAddress: seller,
   deliverable: { kind: 'dataset', description: 'customers.csv', format: 'text/csv' },
@@ -72,7 +62,6 @@ describe("planSettlement: only the round's own open deal, and exactly the messag
   it('pays the price back to the buyer by default, naming the delivery dealOf holds, with no key released', () => {
     const p = planSettlement(base);
     expect(p.message).toEqual({ type: 'MutualSettlement', commitmentId: id, deliveryHash: POSTED, payouts: [{ to: buyer, amount: { token: ASSET, amount: '25000000' } }], releaseKey: false, nonce: base.nonce, expiresAt: base.expiresAt });
-    // The adjudication fee returns to the buyer too: HoldbackRules' MUTUAL_FEE_SHARE_BPS is 0.
     expect([p.toBuyer, p.toSeller]).toEqual([26_000_000n, 0n]);
   });
 
@@ -113,14 +102,12 @@ describe("planSettlement: only the round's own open deal, and exactly the messag
 });
 
 const ABIS = JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as Record<'rules' | 'token' | 'escrow', Abi>;
-/** The settlement transaction in the stand-in, mined in block SETTLED_AT once an operator relays it. */
 const SETTLE_TX = `0x${'5e'.repeat(32)}` as Hex;
 const PLANNED_AT = 12_075_100n;
 const SETTLED_AT = PLANNED_AT + 1n;
 const STORE = '0x9467f22ec7623b17a1f1c34d2575eec90caaa162';
 const BEHIND = "Behind the chain: the seller's delivery landed in transaction 0xc9c0…fa0a without passing through this node, and the contract keeps only its hash, so this node holds no envelopes for the adjudicators. The state shown is the contract's.";
 
-/** How a stand-in operator answers a posted settlement: refuse it, relay it, or relay it and then answer an error. */
 type Answer = 'refuse' | 'relay' | 'relay-then-fail';
 interface StandIn {
   urls: string[];
@@ -131,12 +118,6 @@ interface StandIn {
   close(): Promise<void>;
 }
 
-/**
- * Two operator origins (127.0.0.1 is node 0, localhost node 1) serving discovery for Sepolia's pinned deployment, the
- * deal's terms and view, and answering a posted settlement as `answers` says; and an RPC on Sepolia's chain whose
- * latest block is PLANNED_AT. dealOf reads `stage`; once an operator relays, block SETTLED_AT holds the settlement:
- * dealOf Settled, CPP's capturable 0, and the transaction's logs (the hold back to the buyer).
- */
 async function standIn(o: { terms: J; stage: string; answers?: [Answer, Answer] }): Promise<StandIn> {
   const pin = pinOf(SEPOLIA!);
   const id = commitmentIdOf(o.terms);
@@ -145,7 +126,6 @@ async function standIn(o: { terms: J; stage: string; answers?: [Answer, Answer] 
   const calls: StandIn['calls'] = [];
   const asked: string[] = [];
   let settled = false;
-  /** The settlement an operator relayed: the settlement transaction's input carries it. */
   let relayed: J | undefined;
   const discovery = () => ({ domain: pin.domain, demo: { clubId: 'demo-club', token: { id: pin.token.id }, minWindowSec: 60, adjudicators: ['primary', 'fallback', 'appeal'].map((role, i) => ({ role, address: `0x${String(i + 1).repeat(40)}` })) }, fees: { operator: null }, settlementTime: new Date().toISOString() });
   const operators: Server = createServer(async (req, res) => {
@@ -218,7 +198,6 @@ async function standIn(o: { terms: J; stage: string; answers?: [Answer, Answer] 
           return reply({ result: encodeFunctionResult({ abi, functionName, result } as never) });
         }
         default:
-          // eth_estimateGas, eth_sendRawTransaction and the rest: the stand-in never sends anything.
           return reply({ error: { code: -32601, message: `${method} is not served here` } });
       }
     });
@@ -245,7 +224,6 @@ describe('settleDeal against stand-in operators and a stand-in RPC pinned to Sep
     await world?.close();
     world = undefined;
   });
-  /** A round on the stand-ins, with both party keys' signing spied on, and its printed lines. */
   const open = async (seed: Hex, o: Parameters<typeof standIn>[0]) => {
     world = await standIn(o);
     const lines: string[] = [];
@@ -283,7 +261,6 @@ describe('settleDeal against stand-in operators and a stand-in RPC pinned to Sep
     expect(text).toContain(`commitmentId ${id}`);
     expect(text).toMatch(/hasDelivery +true/);
     expect(text).toContain(`deliveryHash ${POSTED}`);
-    // The signed values themselves: base units and the token's address, with the amount in tUSDC beside them.
     expect(text).toMatch(new RegExp(`payouts +25000000 base units of ${ASSET} \\(25 tUSDC\\) to the buyer ${buyer}; the seller ${seller} gets 0 tUSDC of the price`));
     expect(text).toMatch(/releaseKey +false/);
     expect(text).toContain(`dealOf reads Delivered at block ${PLANNED_AT}`);
@@ -307,14 +284,12 @@ describe('settleDeal against stand-in operators and a stand-in RPC pinned to Sep
     const typed = typedOf('MutualSettlement', message, round.pin.domain);
     expect((await recoverTypedDataAddress({ ...typed, signature: buyerSignature })).toLowerCase()).toBe(buyer);
     expect((await recoverTypedDataAddress({ ...typed, signature: sellerSignature })).toLowerCase()).toBe(seller);
-    // Nothing went to the chain from the round's keys: the second operator relayed it.
     expect(world!.asked).not.toContain('eth_sendRawTransaction');
     const text = lines.join('\n');
     expect(text).toMatch(/127\.0\.0\.1:\d+ refused it: .*invalid_state: Behind the chain/);
     expect(text).toMatch(/localhost:\d+ relayed it: Settled/);
     expect(text).not.toMatch(/FAIL/);
     for (const name of [`dealOf reads Settled after block ${SETTLED_AT}`, 'the buyer receives 26 tUSDC', 'the seller receives 0 tUSDC', 'CPP holds nothing to capture for the deal']) expect(text).toContain(`ok   ${name}`);
-    // The evidence reads are pinned to the settlement's block.
     expect(world!.calls.filter((c) => c.fn === 'paymentState').map((c) => c.block)).toEqual([numberToHex(PLANNED_AT), numberToHex(SETTLED_AT)]);
     expect(text).toContain(`https://sepolia.etherscan.io/tx/${SETTLE_TX}`);
     expect(text).toContain('ok   the settlement is this one, with no key released: mutualSettle with this nonce');
@@ -348,7 +323,6 @@ describe('settleDeal against stand-in operators and a stand-in RPC pinned to Sep
 });
 
 describe('e2e-round.ts settle: usage', () => {
-  // Unreachable operators: a call to them would stop with exit 1, so exit 2 shows nothing was asked of them.
   const env = { E2E_SEPOLIA_SEED: generatePrivateKey(), HOLDBACK_OPERATORS: 'http://127.0.0.1:9,http://localhost:9' };
   it('refuses a bad command line with exit 2 and the usage, before any network call', async () => {
     for (const args of [['settle'], ['settle', '0x12'], ['settle', `0x${'71'.repeat(32)}`, '--to-buyer', '--to-seller'], ['settle', `0x${'71'.repeat(32)}`, '--dryrun']]) {
@@ -365,7 +339,6 @@ describe('e2e-round.ts settle: usage', () => {
   });
 });
 
-// anvil for Sepolia (e2e-world.ts): the T-202 contracts, the world's relayer lanes, a block a second.
 describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP}`, () => {
   let demo: AnvilWorld;
   const seed = generatePrivateKey();
@@ -375,7 +348,6 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
     demo = await anvilWorld();
     process.env['HOLDBACK_DEPLOYMENT'] = JSON.stringify(demo.deployment);
     env = { E2E_SEPOLIA_SEED: seed, HOLDBACK_OPERATORS: demo.urls.join(','), HOLDBACK_DEPLOYMENT: JSON.stringify(demo.deployment), SEPOLIA_RPC_URL: demo.rpcUrl, E2E_OUT: mkdtempSync(join(tmpdir(), 'e2e-settle-anvil-')) };
-    // The seller delivers directly and the buyer settles directly: each pays its own gas.
     for (const role of ['buyer', 'seller'] as const) await demo.setBalance(privateKeyToAccount(roundKey(seed, role)).address, 10n ** 18n);
     round = await Round.open({ operators: [...demo.urls], seed, rpcUrl: demo.rpcUrl, log: () => undefined });
   }, 180_000);
@@ -384,7 +356,6 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
     await demo?.close();
   });
   const settlementPosts = (id: string) => demo.requests.filter((q) => q === `POST /v1/commitments/${id}/settlements`);
-  /** A funded deal through the API, its delivery due in 10 minutes and its judging an hour after that, so no timeout moves it during the test. */
   const funded = async (label: string) => {
     const r = new Run(round, 'setup', label);
     const deal = await openDeal(r, { label, template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, timing: shortWindows(r, { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: 600, judgeWithinSec: 3600 }) }, [round.address('buyer'), round.address('seller')]);
@@ -396,8 +367,6 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
   it("closes scenario 8's stuck shape: both operators refuse a deal behind the chain, and the buyer sends the same signed settlement directly", async () => {
     const { deal } = await funded('delivered directly, with no copy to the operators');
     const chain = round.chain!;
-    // The seller delivers from its own key and posts no copy: neither operator holds the envelopes, so both fall behind
-    // the chain, as with round 1's deal 0x71f767…1197 on 2026-11-06.
     const { prepared, intent } = await deal.seller.prepareDelivery(deal.terms, new TextEncoder().encode(CSV));
     const { body } = await deal.seller.sign(prepared, intent);
     await chain.send(round.key('seller'), 'rules', 'deliver', [termsTuple(deal.terms), deliveryTuple(body), body.signature]);
@@ -410,7 +379,6 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
     const nonce = () => chain.client.getTransactionCount({ address: round.address('buyer') as Hex });
     const nonceBefore = await nonce();
 
-    // The dry run prints the plan and sends nothing.
     const dry = await driver(['settle', deal.id, '--dry-run'], env);
     expect(dry.code, dry.out).toBe(0);
     expect(dry.out).toContain(`deliveryHash ${posted}`);
@@ -419,18 +387,15 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
     expect(settlementPosts(deal.id)).toEqual([]);
     expect(await nonce()).toBe(nonceBefore);
 
-    // Another round's keys: refused, nothing posted or sent.
     const other = await driver(['settle', deal.id], { ...env, E2E_SEPOLIA_SEED: generatePrivateKey() });
     expect(other.code, other.out).toBe(3);
     expect(other.out).toMatch(new RegExp(`^refused: refusing: ${deal.id} is not one of the round's own deals`, 'm'));
     expect(settlementPosts(deal.id)).toEqual([]);
     expect((await chain.deal(deal.id, await chain.fresh())).stage).toBe('Delivered');
 
-    // The settlement: both operators refuse it, and the buyer sends it directly.
     const done = await driver(['settle', deal.id], env);
     expect(done.code, done.out).toBe(0);
     expect(settlementPosts(deal.id)).toHaveLength(2);
-    // Each operator refused because the deal is behind the chain, not for a fault in the body (PR review).
     for (const origin of demo.urls.map((u) => new URL(u).origin)) {
       const line = done.out.split('\n').find((l) => l.includes(`${origin} refused it: `));
       expect(line, `${origin} in ${done.out}`).toContain('invalid_state: Behind the chain');
@@ -442,7 +407,6 @@ describe.skipIf(!anvilReady)(`settle against the demo world on anvil${ANVIL_SKIP
     expect((await chain.deal(deal.id, await chain.fresh())).stage).toBe('Settled');
     expect(await nonce()).toBe(nonceBefore + 1);
 
-    // Run again, it refuses: the deal is closed.
     const again = await driver(['settle', deal.id], env);
     expect(again.code, again.out).toBe(3);
     expect(again.out).toMatch(new RegExp(`^refused: refusing: dealOf reads ${deal.id} Settled at block \\d+`, 'm'));

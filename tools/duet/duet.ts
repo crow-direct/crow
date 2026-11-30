@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// pnpm duet (T-391): one deal between two model-driven agents from two vendors, who meet only through Crow, with a
-// record anyone can replay. Test tokens only: SimChain locally, or a testnet world named by its operators.
-//
-//   pnpm duet list [--scenario <name>] [--buyer <vendor>] [--seller <vendor>]     what would run and what it may cost; sends nothing
-//   pnpm duet run --scenario paid|refund|bad-offer|late-offer --buyer claude|deepseek|scripted --seller claude|deepseek|scripted
-//                 [--brief guided|direct] [--buyer-model <id>] [--seller-model <id>] [--max-turns 60] [--max-tokens 3000000]
-//                 [--world <operator URL>,<operator URL>] [--docs <guide URL>,<sell URL>] [--out <dir>] [--grace 90] [--timeout 1800]
-//   pnpm duet replay <run folder>                                                 the summary and the page again, from record.jsonl
-//   pnpm duet publish <run folder> [--to <file>]                                  the page for crow.direct/demo, into site/demo/index.html
-//
-// A live side reads the agents' own key from the environment, never the live judges': HOLDBACK_AGENT_ANTHROPIC_API_KEY for
-// claude, HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY and HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL (https) for deepseek.
-// Rafa gives them with 1Password's op run (docs/operations.md, Secrets):
-//   op run --env-file=config/secrets/agents.refs -- node tools/duet/duet.ts run --buyer deepseek --seller claude --scenario paid
-// --brief picks what the company tells its agent: guided (the default) names Crow's guides and how to use them; direct
-// gives only the intent, the limits and the company's own setup, and says "through crow.direct", so the agent finds
-// the guides from the front door. A local run answers crow.direct from this machine's copy of the site.
-// Before a live run sends anything it prints the two models, the caps and the most the run can cost at list prices,
-// then waits 10 s (Ctrl-C stops it). A missing key stops it with one line, before anything is sent.
-// Exit code: 0 when the run ended as the scenario says, 1 when it did not, 2 when it could not start.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { inputPrice, measure } from './measures.ts';
@@ -37,7 +17,6 @@ const vendorOf = (v: string): 'anthropic' | 'deepseek' | 'scripted' => (v === 'c
 
 const cmd = argv[0];
 if (cmd === 'publish') {
-  // The page for crow.direct/demo, from one run's record: written to site/demo/index.html, which site/build.mjs publishes.
   const dir = resolve(argv[1] ?? fail('publish takes the run folder whose record the page shows'));
   const events = readFileSync(join(dir, 'record.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Event);
   const to = resolve(flag('to', join(REPO, 'site', 'demo', 'index.html'))!);
@@ -68,7 +47,6 @@ if (brief !== 'guided' && brief !== 'direct') fail('--brief is guided or direct'
 const graceSec = Number(flag('grace', '90')), timeoutSec = Number(flag('timeout', '1800'));
 if (!Number.isSafeInteger(graceSec) || graceSec < 0 || !Number.isSafeInteger(timeoutSec) || timeoutSec < 1) fail('--grace and --timeout are whole seconds');
 
-/** The most one agent can cost: every capped token at the dearest input price (a cache write), plus every turn's output cap at the output price. */
 const ceiling = (model: string | undefined) => {
   const p = model ? inputPrice(model) : null;
   return p ? Math.round((caps.tokens * p.input + caps.turns * MAX_OUTPUT_TOKENS * p.output) / 1_000_000) : 0;
@@ -97,12 +75,10 @@ for (const r of ['buyer', 'seller'] as const) {
   if (typeof p === 'string') fail(p);
   live[r] = p as Provider;
 }
-for (const k of [...Object.values(KEY_ENV), ...JUDGE_KEY_ENV]) if (env[k]) secrets.push(env[k]!); // scrubbed wherever they might appear
+for (const k of [...Object.values(KEY_ENV), ...JUDGE_KEY_ENV]) if (env[k]) secrets.push(env[k]!);
 if (live.buyer !== 'scripted' || live.seller !== 'scripted') {
   console.log('Sending starts in 10 s. Ctrl-C stops it.');
   await new Promise((r) => setTimeout(r, 10_000));
-  // The key check: one smallest request for each live side, before the world starts. A key the vendor refuses (not
-  // scoped to a workspace, revoked, out of credit) stops the run here, with nothing else sent.
   for (const r of ['buyer', 'seller'] as const) {
     const p = live[r];
     if (p === 'scripted') continue;

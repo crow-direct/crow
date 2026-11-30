@@ -1,25 +1,4 @@
 #!/usr/bin/env node
-// One-Click Escrow harness (T-066, headline metrics 1 to 3). Drives a fresh Claude Code through the Agent SDK from the
-// live homepage's prompt to a settled deal, and writes one run file (tools/one-click/metrics.mjs builds it; its schema is
-// scripts/metrics/schemas/one-click.schema.json). The fresh assistant gets default permissions, no settings, no MCP
-// servers, a filtered environment and an empty folder; the harness answers every permission request with "allow" and
-// counts it, except a request that names this machine's user's own files, which it denies. That is why where it runs is
-// Rafa's gate (T-066, Gates item 1): it approves tools as the user who runs it.
-//
-//   (once) npm ci --ignore-scripts --prefix tools/one-click
-//   node tools/one-click/run.mjs --scenario buyer --effort medium --out reports/scratch/one-click [--logs <dir>] [--tail]
-//
-// --effort unset     passes no effort, so the hooks record the SDK's default for the model.
-// --tail             counts Cloudflare events per Worker with `npx wrangler@4.151.3 tail` during the run (wrangler's login;
-//                    Gates item 4). Counts only: no header, URL path or IP is kept (D39).
-// --logs <dir>       keeps the SDK's raw messages as JSON lines, outside git (outside the repository, or under reports/).
-// --probe            asks only "Reply with the single word: ok", with no tools at all, touches no Crow site, and prints
-//                    the effort the hooks saw and the model; it writes no run file. With --effort unset it finds the default.
-// --unsandboxed     runs the assistant's Bash commands without Claude Code's OS sandbox. By default the sandbox
-//                    blocks reads of this user's folders, keys and logins, writes outside the run's folders, and any
-//                    network host but Crow's, npm's and Sepolia's.
-// --dry-run <file>   plays a script (tools/one-click/scripted.mjs) in place of the model: no SDK, no key, no network.
-//                    It writes a run file from the script, as CI's test does (tests/metrics/one-click.test.ts).
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,8 +10,6 @@ import { DEFAULTS, ROOT, Sources, fetchCapped, gitCommit, iso, readEvents } from
 import { EFFORTS, HOMEPAGE, REQUESTED_MODEL_ID, WORKERS, buildRunFile, childEnv, cloudflareOf, countTailEvent, deniedRequest, emptyTailCount, runIdOf, summaryOf } from './metrics.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// The homepage prompt changes with the site (T-229 added the one command to it), so the harness records the prompt
-// as served and checks only that it is the homepage's deal prompt.
 const EXPECTED_PREFIX = 'Run a test deal with Crow';
 const REPLY = 'Yes, go ahead.';
 
@@ -62,7 +39,6 @@ if (args.effort !== 'unset' && !EFFORTS.includes(args.effort)) fail(`--effort is
 if (args.model !== 'unset' && !REQUESTED_MODEL_ID.test(args.model)) fail('--model is a model ID (lower-case letters, digits, dots and dashes), or unset');
 const dryRun = args['dry-run'] ? resolve(args['dry-run']) : null;
 if (dryRun && (args.tail || args.probe)) fail('--dry-run takes neither --tail nor --probe');
-// A dry run's file is not a measurement, so it never lands where the console's run files are collected from.
 const outDir = resolve(args.out ?? join(ROOT, dryRun ? 'reports/scratch/one-click-dry' : 'reports/scratch/one-click'));
 const maxReplies = Number.parseInt(args['max-replies'], 10);
 const timeoutMs = Number.parseInt(args['timeout-ms'], 10);
@@ -75,8 +51,6 @@ function fail(message) {
   process.exit(2);
 }
 
-// The run is named by when the harness started; its clock (`at`) restarts when the prompt is sent, so neither the
-// homepage fetch nor the tail's connect wait counts as the assistant's time.
 const startedAt = Date.now();
 let t0 = startedAt;
 const at = () => Date.now() - t0;
@@ -93,7 +67,6 @@ const raw = (kind, data) => rawPath && appendFileSync(rawPath, `${JSON.stringify
 const sources = new Sources();
 const harnessGaps = [];
 
-// --- The prompt, verbatim from the live homepage's #prompt span (or the script's, in a dry run).
 function decode(s) {
   return s.replace(/&#39;|&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
@@ -108,26 +81,20 @@ if (script) {
   const m = page.ok ? /<span[^>]*id="prompt"[^>]*>([^<]{1,2000})<\/span>/.exec(page.text) : null;
   if (!m) fail(`no #prompt span on ${HOMEPAGE}`);
   prompt = decode(m[1]).trim();
-  // Every request the assistant makes is approved, so a page that does not carry the deal prompt drives nothing.
   if (!prompt.startsWith(EXPECTED_PREFIX)) fail(`the #prompt span on ${HOMEPAGE} does not start "${EXPECTED_PREFIX}", so the harness stops`);
   note(`prompt: the deal prompt, ${prompt.length} characters`);
 }
 
-// --- A clean environment (metrics.mjs, ENV_KEEP): no Claude, Anthropic, SSH agent or cloud variable of this machine.
-// Filtered by name only; no value is read or printed. Authentication comes from this machine's Claude Code login.
 const env = childEnv(process.env);
 const workdir = mkdtempSync(join(tmpdir(), 'crow-one-click-'));
-// A fresh machine's own temporary folder and npm cache, both writable, instead of this user's.
 const agentTmp = mkdtempSync(join(tmpdir(), 'crow-one-click-tmp-'));
 mkdirSync(join(agentTmp, 'npm-cache'), { recursive: true });
 env.TMPDIR = agentTmp;
 env.npm_config_cache = join(agentTmp, 'npm-cache');
 const sandboxed = !args.unsandboxed && !args.probe && !script;
-// Inside the sandbox all traffic goes through its proxy; Node's fetch uses it only with this flag (outsider.mjs, run s1).
 if (sandboxed) env.NODE_USE_ENV_PROXY = '1';
 const HOME = process.env.HOME ?? '/Users/unknown';
 const writable = [...new Set([workdir, realpathSync(workdir), agentTmp, realpathSync(agentTmp)])];
-// The same sandbox as outsider.mjs's --sandbox, with this user's dotfiles that hold logins added to the read denials.
 const sandbox = sandboxed
   ? {
       enabled: true,
@@ -146,8 +113,6 @@ const sandbox = sandboxed
   : undefined;
 if (!sandboxed && !args.probe && !script) note("--unsandboxed: the assistant's commands run with this user's reach; use a separate macOS user or a throwaway virtual machine");
 
-// --- Cloudflare counts from wrangler tail. Each event is read, counted and dropped; nothing of it is stored. A tail
-// counts only if it connected and was still running when the run ended (metrics.mjs, cloudflareOf).
 const CONNECTED = /Connected to|Successfully created tail/i;
 function startTail() {
   const tails = {};
@@ -170,7 +135,6 @@ function startTail() {
     p.stderr.on('data', (chunk) => {
       if (CONNECTED.test(chunk)) connected();
     });
-    // wrangler prints each event as an indented JSON object, so the reader splits objects by brace depth.
     let depth = 0;
     let inString = false;
     let escaped = false;
@@ -196,7 +160,6 @@ function startTail() {
             countTailEvent(t.count, JSON.parse(buf));
             connected();
           } catch {
-            // Not an event: skipped.
           }
           buf = '';
         }
@@ -227,7 +190,6 @@ if (args.tail && !args.probe) {
   tailFrom = Date.now();
 }
 
-// --- Streaming input, so the harness can reply in the chat when the assistant asks.
 function inputQueue() {
   const pending = [];
   let wake = null;
@@ -260,8 +222,7 @@ function inputQueue() {
   };
 }
 
-// --- Bookkeeping, in integer ms from when the prompt was sent.
-const toolUses = new Map(); // tool_use id -> { tool, startMs, endMs, input }
+const toolUses = new Map();
 const book = { prompt: { text: prompt, matchesExpected: prompt.startsWith(EXPECTED_PREFIX) }, permissionRequests: [], conversational: [], toolCalls: [], errors: [], timedOut: false };
 const effortSeen = [];
 let init = null;
@@ -338,7 +299,6 @@ const timer = setTimeout(async () => {
     try {
       q.close();
     } catch {
-      // already closed
     }
   }, 15_000).unref();
 }, timeoutMs);
@@ -394,7 +354,6 @@ try {
   try {
     q.close();
   } catch {
-    // already closed
   }
 }
 
@@ -415,7 +374,6 @@ if (args.probe) {
   process.exit(0);
 }
 
-// --- Cloudflare: stop the tail 10 s after the run, and count the other deals that moved in the window.
 let cloudflare = null;
 if (tail) {
   await sleep(10_000);
@@ -461,7 +419,6 @@ const run = buildRunFile({
 });
 rmSync(workdir, { recursive: true, force: true });
 rmSync(agentTmp, { recursive: true, force: true });
-// The run file takes its name only after it passes its schema; a failing one stays as <runId>.json.invalid.
 const ok = check('one-click', run);
 mkdirSync(outDir, { recursive: true });
 const outFile = join(outDir, `${run.runId}.json`);

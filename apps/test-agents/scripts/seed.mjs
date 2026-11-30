@@ -1,9 +1,3 @@
-// `node apps/test-agents/scripts/seed.mjs` (T-222): makes the test agents' Sepolia-only secret and sets it as the
-// Worker secret TEST_AGENTS_SEED on crow-test-agents. The secret is generated in memory and piped to `wrangler secret
-// bulk` on stdin: it is never printed, logged or written to disk. Only public values are printed: the intake's
-// encryption key, which the intake page serves. The test agents hold no Sepolia ETH (the operators relay and pay the
-// gas), so the secret guards test tokens and the intake's mail only. It refuses when the secret already exists, so
-// open deals keep their keys; --replace overrides.
 import { spawn, spawnSync } from 'node:child_process';
 import { generatePrivateKey } from 'viem/accounts';
 import { publicOf, SEED_VAR } from '../src/keys.ts';
@@ -23,7 +17,6 @@ if (names.includes(NAME) && !process.argv.includes('--replace')) {
 }
 
 const seed = generatePrivateKey();
-// The seller's own derivation (src/keys.ts, loaded by Node as TypeScript): the key its intake page will serve.
 const publicKey = publicOf(seed, 'seller/intake').encryptionPublicKey;
 const child = spawn('npx', ['-y', 'wrangler@4.151.3', 'secret', 'bulk', '--name', WORKER], { stdio: ['pipe', 'inherit', 'inherit'] });
 child.stdin.end(JSON.stringify({ [NAME]: seed }));

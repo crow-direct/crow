@@ -1,7 +1,3 @@
-// One seller-started deal with Crow's test buyer (T-239), played by an outside seller with a fresh key: the faucet
-// admits it, it reads the buyer's card, offers 3 rows of customer_id,email on Crow naming the buyer (site/ref/intake.txt,
-// "Sell to Crow's test buyer"), posts the commitment ID, delivers once the deal is Held, and reads the outcome.
-// scripts/sell-to-test-buyer.mjs runs it against the live operators; buyer.test.ts runs it in process.
 import nacl from 'tweetnacl';
 import type { Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
@@ -11,23 +7,19 @@ import { BAD_CSV, CHECKS, DELIVERABLE, GOOD_CSV, PRICE_UNITS } from './catalog.t
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** release: work that passes the checks; refund: work that fails the rows check; reclaim: no delivery at all. */
 export type SellOutcome = 'release' | 'refund' | 'reclaim';
 
 export interface SellOnceOptions {
   operators: string[];
   pin: Pin;
-  /** A request to the buyer, by path under its base URL (such as "/agent.json"). */
   buyer: (path: string, init?: RequestInit) => Promise<Response>;
   outcome?: SellOutcome;
-  /** The windows the seller offers; the default delivers within an hour, judged in a minute. */
   timing?: Record<string, number>;
-  /** How long to wait for the buyer's final status, in ms. Default 10 minutes. */
   timeoutMs?: number;
   log?: (line: string) => void;
 }
 
-const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 }; // phase one: no party appeal (ADR-0033 §2b)
+const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function sellOnce(o: SellOnceOptions): Promise<{ id: Hex; status: J }> {

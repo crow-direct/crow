@@ -1,7 +1,3 @@
-// The round's driver runs as Rafa runs it: a separate Node process that reaches the operators over HTTP only and
-// derives its keys from E2E_SEPOLIA_SEED. The operators here are the public demo's own world (apps/demo-cloud, the
-// code the live nodes run) served in this process on two origins: on SimChain always, and on the contracts deployed
-// to anvil, as Sepolia's stand-in, when anvil and `forge build` output are present (as apps/demo-cloud/src/live.test.ts).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -32,7 +28,6 @@ describe('e2e-round.ts', () => {
   });
 
   it("refuses with exit 3 while another run of the round's keys holds the lock, before any network call, and frees its own lock when it stops", async () => {
-    // Round 1's runs 2026-11-05T190711Z and 2026-11-05T193705Z overlapped on the same keys, each counting the other's deals.
     const seed = generatePrivateKey();
     const out = mkdtempSync(join(tmpdir(), 'e2e-round-lock-'));
     const lock = lockFile(out, privateKeyToAccount(roundKey(seed, 'master')).address);
@@ -42,7 +37,6 @@ describe('e2e-round.ts', () => {
     expect(refused.code, refused.out).toBe(3);
     expect(refused.out).toMatch(new RegExp(`^refused: refusing to start: another run of the round's keys is in progress \\(process ${process.pid}, started 2026-11-05T19:07:11Z, writing .*2026-11-05T190711Z\\)`, 'm'));
     expect(readdirSync(out)).toEqual([basename(lock)]);
-    // Once that run has ended, a run takes the lock, and gives it back when it stops (here: no operator answers).
     unlinkSync(lock);
     const stopped = await driver(['run', '1'], unreachable);
     expect(stopped.code, stopped.out).toBe(1);
@@ -51,7 +45,6 @@ describe('e2e-round.ts', () => {
   });
 
   describe('against operators pinned to Sepolia and a stand-in RPC', () => {
-    // Two origins serving the discovery document for Sepolia's pinned deployment, and an RPC that logs what it is asked.
     let operators: Server;
     let rpc: Server;
     let urls: string;
@@ -107,8 +100,6 @@ describe('e2e-round.ts', () => {
     });
   });
 
-  // T-392: CI's test shards run the SimChain cases. The deployed fee is 0, so one SimChain world charges a fee, to keep
-  // the fee's slot, the payment address's third signature and the totals that include it under test in CI.
   describe('against a demo world on SimChain whose operators charge a fee', () => {
     let demo: Served;
     beforeAll(async () => {
@@ -121,7 +112,6 @@ describe('e2e-round.ts', () => {
       const out = mkdtempSync(join(tmpdir(), 'e2e-round-sim-fee-'));
       const r = await driver(['run', '2', '12'], { E2E_SEPOLIA_SEED: seed, HOLDBACK_OPERATORS: demo.urls.join(','), E2E_OUT: out });
       expect(r.out).toMatch(/^results: 2 pass, 12 pass$/m);
-      // Three deals, each held with a fee above 0: "operator fee 0.01 tUSD", never "operator fee 0 tUSD".
       const held = r.out.split('\n').filter((l) => /Held: .* operator fee /.test(l));
       expect(held).toHaveLength(3);
       for (const l of held) expect(l).not.toMatch(/operator fee 0 /);
@@ -141,19 +131,14 @@ describe('e2e-round.ts', () => {
     it('runs scenarios 1, 2, 3a, 3d, 6, 10a and 12, fails 1 only on its scripted panel, and prints no key', async () => {
       const seed = generatePrivateKey();
       const out = mkdtempSync(join(tmpdir(), 'e2e-round-'));
-      // 3b is built in the silent group; e2e-scenarios-silent.test.ts runs it.
       const r = await driver(['run', '1', '2', '3a', '3d', '6', '10a', '12'], { E2E_SEPOLIA_SEED: seed, HOLDBACK_OPERATORS: demo.urls.join(','), E2E_OUT: out });
       const { folder, byId } = results(out);
       expect(r.out).toMatch(/^results: 1 fail, 2 pass, 3a pass, 3d pass, 6 pass, 10a pass, 12 pass$/m);
-      // Scenario 12: the two money addresses (T-381), every check, both deals.
       expect(byId['12'].checks.filter((c: J) => !c.ok)).toEqual([]);
       expect(r.code, r.out).toBe(1);
-      // Scenario 1 asks for a live panel; this world has no model keys, so its judges are scripted and the run says so.
       expect(byId['1'].checks.filter((c: J) => !c.ok).map((c: J) => c.name)).toEqual(['a live panel judged']);
-      // Released, the buyer opened the work, both homepage runs passed, both operators agree.
       expect(byId['1'].deals[0].buyerOpened).toBe(true);
       expect(byId['1'].checks.map((c: J) => c.name)).toEqual(expect.arrayContaining(['the homepage command passes relayed by ' + new URL(demo.urls[0]).origin, 'the homepage command passes relayed by ' + new URL(demo.urls[1]).origin]));
-      // Scenario 2 relays through the second node; no key reaches the buyer.
       expect(byId['2'].deals[0].relay).toBe(new URL(demo.urls[1]).origin);
       expect(byId['2'].checks.find((c: J) => c.name === 'no key reaches the buyer').ok).toBe(true);
       expect(readFileSync(join(folder, 'summary.md'), 'utf8')).toMatch(/^\| 2\. Refund on reject \(API\) \| pass \| \d+ of \d+ \|/m);
@@ -161,7 +146,6 @@ describe('e2e-round.ts', () => {
     }, 300_000);
   });
 
-  // anvil for Sepolia (e2e-world.ts): the T-202 contracts, the world's relayer lanes, a block a second.
   describe.skipIf(!anvilReady)(`against the demo world on anvil${ANVIL_SKIP}`, () => {
     let demo: AnvilWorld;
     beforeAll(async () => {
@@ -175,13 +159,10 @@ describe('e2e-round.ts', () => {
       const seed = generatePrivateKey();
       const out = mkdtempSync(join(tmpdir(), 'e2e-round-anvil-'));
       const env = { E2E_SEPOLIA_SEED: seed, HOLDBACK_OPERATORS: demo.urls.join(','), E2E_OUT: out, HOLDBACK_DEPLOYMENT: JSON.stringify(demo.deployment), SEPOLIA_RPC_URL: demo.rpcUrl };
-      // The round's buyer and seller pay their own gas for the direct calls: anvil sets their balances.
       for (const role of ['buyer', 'seller'] as const) await demo.setBalance(privateKeyToAccount(roundKey(seed, role)).address, 10n ** 18n);
       const r = await driver(['run', '1', '2', '3a', '3d', '6', '10a', '12', '--no-homepage'], env);
       expect(r.out).toMatch(/^results: 1 fail, 2 (pass|fail), 3a pass, 3d pass, 6 waits, 10a pass, 12 pass$/m);
       const { folder, byId } = results(out);
-      // Scenario 1 asks for a live panel, and this world has no model keys. On the phase-one contracts a decision is
-      // final when written, so the round sends no trigger after it.
       const known = ['a live panel judged'];
       for (const id of ['1', '2']) for (const c of byId[id].checks.filter((x: J) => !x.ok)) expect(known, `${id}: ${c.name}: ${c.detail}`).toContain(c.name);
       // 6 files a party appeal, which the phase-one contracts do not take: it runs on SimChain only (ADR-0031 §8).
@@ -191,10 +172,8 @@ describe('e2e-round.ts', () => {
       for (const t of byId['1'].deals[0].transactions) expect(Number(t.gasUsed)).toBeGreaterThan(21_000);
       expect(byId['2'].checks.find((c: J) => c.name === 'the decision names the posted delivery (D44)').ok).toBe(true);
       expect(byId['3a'].deals[1].transactions.find((t: J) => t.sentBy === 'round')?.calls[0]?.fn).toBe('reclaim');
-      // Scenario 12 (T-381): every check of both deals, the chain's Transfer logs and SettlementAddresses among them.
       expect(byId['12'].checks.filter((c: J) => !c.ok)).toEqual([]);
       expect(byId['12'].checks.map((c: J) => c.name)).toEqual(expect.arrayContaining(['the price reaches the payout address on chain', 'the price returns to the payment address on chain', 'no token transfer names a signing address on chain']));
-      // At the deployed fee (T-392): at 0, no fee transfer on either deal; above 0, one each.
       const free = [ENV.OPERATOR_FEE_BPS, ENV.OPERATOR_FEE_MIN, ENV.OPERATOR_FEE_GAS].every((v) => v === undefined || v === '0');
       expect(byId['12'].checks.filter((c: J) => c.name === (free ? 'no operator fee moves: the fee is 0' : 'the operator fee is paid once'))).toHaveLength(2);
       const fin = await driver(['finality', folder], env);
@@ -204,9 +183,6 @@ describe('e2e-round.ts', () => {
     }, 600_000);
   });
 
-  // T-392: the anvil run above uses the fee the live operators deploy (wrangler.op1.jsonc; 0 for the first pilots). Another
-  // operator may charge, so one run keeps a non-zero fee alive with its own values: the payment address pays it once,
-  // as one transfer of the quoted amount, on each of scenario 12's two deals.
   describe.skipIf(!anvilReady)(`against a demo world on anvil whose operators charge a fee${ANVIL_SKIP}`, () => {
     let demo: AnvilWorld;
     beforeAll(async () => {

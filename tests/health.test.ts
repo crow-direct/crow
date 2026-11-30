@@ -1,4 +1,3 @@
-// T-313: `pnpm health` counts what it says it counts, on small samples, and its report keeps one shape.
 import { describe, expect, it } from 'vitest';
 import { ciAnvilPaths, duplicatedFacts, gatedOutsideCi, isSource, largeFiles, moduleState, report, swallowedErrors, table, testHooks, LARGE_LINES, SCHEMA_VERSION } from '../scripts/health.mjs';
 

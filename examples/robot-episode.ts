@@ -1,23 +1,6 @@
-// try-sell's `--sample robot-episode` (T-498): one synthetic robot arm episode in Hugging Face's LeRobot v3 dataset
-// layout, and the ten deterministic checks it is sold under. Test values only. Pure: no network, no files, no new
-// import (tweetnacl and goal-kit.ts's sha256hex are already in the try-sell bundle).
-//
-// Crow carries CSV or JSON of at most 1 MiB and its checks read those formats; LeRobot v3 stores Parquet and MP4.
-// So the delivery is one JSON document that holds the same content section by section:
-//   meta.info      LeRobot v3 meta/info.json, field for field (codebase_version "v3.0", fps, features, path templates)
-//   meta.tasks     the rows of meta/tasks.parquet: task_index and task
-//   meta.episodes  the row of meta/episodes/ for episode 0
-//   meta.stats     meta/stats.json: min, max, mean, std and count per feature
-//   data           the frame table, one array per column
-//   provenance     what LeRobot has no field for: the arm's serial as a hash, the order's nonce and waypoints, the
-//                  measured pose at each waypoint, the full recording's hash, and a device signature (Ed25519) over
-//                  the nonce and the hashes
-// Joint values are in degrees, as an arm controller reports them, and carry decimals. Only the terms are hashed and
-// signed, so only the checks' bounds must be whole numbers (ADR-0022); in degrees the arm's limits are whole numbers.
 import nacl from 'tweetnacl';
 import { sha256hex } from './goal-kit.ts';
 
-/** Frames per second: the arm's controller reports its state every 8 ms. */
 export const FPS = 125;
 export const ROBOT = 'dobot_cr3a';
 export const FORMAT = 'lerobot-v3-json/0.1';
@@ -34,11 +17,9 @@ export const FEATURES = {
   index: { dtype: 'int64', shape: [1], names: null, fps: FPS },
   task_index: { dtype: 'int64', shape: [1], names: null, fps: FPS },
 };
-/** The field names of LeRobot v3's meta/info.json, in its order. */
 export const INFO_FIELDS = ['codebase_version', 'robot_type', 'total_episodes', 'total_frames', 'total_tasks', 'chunks_size', 'data_files_size_in_mb', 'video_files_size_in_mb', 'fps', 'splits', 'data_path', 'video_path', 'features'];
 const DATA_PATH = 'data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet';
 const TASK = 'Move from home through waypoints w1, w2 and w3 in order at 30% speed, then return home.';
-/** How close, in whole degrees, each measured arrival must be to its waypoint. */
 const TOLERANCE = 1;
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -46,14 +27,12 @@ const sha = (s: string) => sha256hex(new TextEncoder().encode(s));
 const unit = () => nacl.randomBytes(1)[0]! / 255;
 
 type Waypoints = Record<'w1' | 'w2' | 'w3', number[]>;
-/** The order: a random code and three waypoints in whole degrees, inside the arm's reach. */
 export interface Order { nonce: string; waypoints: Waypoints }
 export function newOrder(): Order {
   const wp = () => [Math.round(-60 + 120 * unit()), Math.round(-40 + 30 * unit()), Math.round(50 + 50 * unit()), Math.round(-60 + 40 * unit()), -90, Math.round(-90 + 180 * unit())];
   return { nonce: hex(nacl.randomBytes(16)), waypoints: { w1: wp(), w2: wp(), w3: wp() } };
 }
 
-/** The seller's simulated lab: one arm, known by its serial's hash, and a recording host with an Ed25519 device key. */
 export interface Lab { serialSha256: string; secretKey: Uint8Array; publicKey: string }
 export async function newLab(): Promise<Lab> {
   const keys = nacl.sign.keyPair();
@@ -61,14 +40,11 @@ export async function newLab(): Promise<Lab> {
 }
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
-/** A minimum-jerk move: position and speed as fractions of the leg. */
 const mj = (s: number) => 10 * s ** 3 - 15 * s ** 4 + 6 * s ** 5;
 const mjd = (s: number) => 30 * s ** 2 - 60 * s ** 3 + 30 * s ** 4;
 
-/** The faults that make the broken copies: another order's nonce, an arrival 5 degrees off w2, a position past the limit. */
 export interface Faults { nonce?: string; offWaypoint?: boolean; pastLimit?: boolean }
 
-/** The seller records the ordered run, home through w1, w2 and w3 and home, and packs it as one JSON document. */
 export async function recordEpisode(lab: Lab, order: Order, o: { seconds?: number; faults?: Faults } = {}): Promise<Uint8Array> {
   const n = Math.round((o.seconds ?? 10) * FPS);
   const home = [0, 0, 90, 0, -90, 0];
@@ -112,7 +88,6 @@ export async function recordEpisode(lab: Lab, order: Order, o: { seconds?: numbe
   }));
   const nonce = o.faults?.nonce ?? order.nonce;
   const dataSha = await sha(JSON.stringify(cols));
-  // The full recording stays with the seller; the episode carries its hash. Simulated here from the frame table.
   const recordingSha = await sha(`simulated-recording|${dataSha}`);
   const message = `${FORMAT}|${nonce}|${dataSha}|${recordingSha}`;
   const info = { codebase_version: 'v3.0', robot_type: ROBOT, total_episodes: 1, total_frames: n, total_tasks: 1, chunks_size: 1000, data_files_size_in_mb: 100, video_files_size_in_mb: 500, fps: FPS, splits: { train: '0:1' }, data_path: DATA_PATH, video_path: null, features: FEATURES };
@@ -141,7 +116,6 @@ export async function recordEpisode(lab: Lab, order: Order, o: { seconds?: numbe
   return new TextEncoder().encode(JSON.stringify(doc));
 }
 
-/** The ten checks: every one a kind Crow has, all required, every bound a whole number. */
 export function checksFor(lab: Lab, order: Order, o: { minSeconds?: number; maxSeconds?: number } = {}) {
   const maxSeconds = o.maxSeconds ?? 15;
   const minN = (o.minSeconds ?? 8) * FPS, maxN = maxSeconds * FPS;
@@ -152,7 +126,6 @@ export function checksFor(lab: Lab, order: Order, o: { minSeconds?: number; maxS
   const frames = { type: 'integer', minimum: minN, maximum: maxN };
   const arrival = (wp: number[]) => ({ type: 'object', required: ['frame_index', ...JOINTS], properties: { frame_index: { type: 'integer', minimum: 0, maximum: maxN }, ...Object.fromEntries(JOINTS.map((j, i) => [j, { type: 'number', minimum: wp[i]! - TOLERANCE, maximum: wp[i]! + TOLERANCE }])) } });
   return [
-    // additionalProperties false at the top must list every section, data and provenance included.
     { id: 'lerobot-info', type: 'json_schema', required: true, schema: { type: 'object', required: ['format', 'meta', 'data', 'provenance'], additionalProperties: false, properties: {
       format: { const: FORMAT }, data: { type: 'object' }, provenance: { type: 'object' },
       meta: { type: 'object', required: ['info', 'tasks', 'episodes', 'stats'], properties: { info: { type: 'object', required: INFO_FIELDS.filter((f) => f !== 'video_path'), properties: {
@@ -163,12 +136,8 @@ export function checksFor(lab: Lab, order: Order, o: { minSeconds?: number; maxS
       episodes: { type: 'array', minItems: 1, maxItems: 1, items: { type: 'object', required: ['episode_index', 'length', 'dataset_from_index', 'dataset_to_index'], properties: { episode_index: { const: 0 }, dataset_from_index: { const: 0 }, length: frames, dataset_to_index: frames } } },
       stats: { type: 'object', required: Object.keys(FEATURES), properties: Object.fromEntries(Object.keys(FEATURES).map((f) => [f, { type: 'object', required: ['min', 'max', 'mean', 'std', 'count'] }])) } } } } } },
     { id: 'frames', type: 'json_schema', required: true, schema: data({ timestamp: col({ type: 'number', minimum: 0, maximum: maxSeconds }), frame_index: col({ type: 'integer', minimum: 0, maximum: maxN }), index: col({ type: 'integer', minimum: 0, maximum: maxN }), episode_index: col({ const: 0 }), task_index: col({ const: 0 }) }) },
-    // The arm's limits: the third joint +-155 degrees, the others +-360. The json_schema subset has no prefixItems,
-    // so one bound holds for every joint in a vector: +-360.
     { id: 'joint-positions', type: 'json_schema', required: true, schema: data({ 'observation.state': vec(-360, 360), action: vec(-360, 360) }) },
-    // Degrees per second: 180 for the first two joints, 223 for the others; one bound, so 223.
     { id: 'joint-speeds', type: 'json_schema', required: true, schema: data({ 'observation.velocity': vec(-223, 223) }) },
-    // Amperes.
     { id: 'joint-currents', type: 'json_schema', required: true, schema: data({ 'observation.effort': vec(-10, 10) }) },
     { id: 'fresh-order', type: 'json_schema', required: true, schema: provenance(['serial_sha256', 'order', 'recording_sha256', 'calibration_sha256', 'clock'], {
       serial_sha256: { const: lab.serialSha256 }, order: { type: 'object', required: ['nonce', 'waypoints_deg'], properties: { nonce: { const: order.nonce }, waypoints_deg: { const: order.waypoints } } },

@@ -1,7 +1,3 @@
-// T-378 part 6 (ADR-0032 §3.5): the demo world wakes the fallback adjudicator, and the appeal adjudicator after an
-// escalation, when the beacon round that seeds their panel is public, not at judgeBy or at once. With the 29 s margin of
-// Sepolia the round is public 29 to 31 s after judgeBy; a wake at judgeBy and retries at 2, 6, 14 and 30 s can miss
-// a short fallback window. With a margin of 0 (SimChain, a local chain) nothing moves.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DRAND_QUICKNET, parseCommitment, type EscrowState } from '@holdback/core';
@@ -16,21 +12,17 @@ const fallback = terms.adjudication.fallbackAdjudicator.toLowerCase();
 const appeal = terms.adjudication.appealAdjudicator.toLowerCase();
 const ours = (who: string) => (a: string) => a.toLowerCase() === who;
 const state = (over: Record<string, unknown>) => ({ id: '0x' + '0'.repeat(64), terms, beaconSource: 'drand-quicknet', ...over }) as unknown as EscrowState;
-/** When drand quicknet publishes round `r`, in ms. */
 const published = (r: number) => (DRAND_QUICKNET.genesis + (r - 1) * DRAND_QUICKNET.period) * 1000;
 const roundAt = (t: number) => Math.floor((t - DRAND_QUICKNET.genesis) / DRAND_QUICKNET.period) + 1;
 
 describe('the round wake (ADR-0032 §3.5, T-378 part 6)', () => {
   it('takes over at judgeBy, before the round, and wakes the fallback to decide when its round is public', () => {
-    // The takeover needs no round and is its own transaction (PR 427 review M1): it is not held back.
     expect(workAt(state({ kind: 'Delivered' }), ours(fallback), judgeBy - 60_000, 29)).toEqual([judgeBy]);
-    // ADR-0032 §3.1: the first round published strictly after judgeBy − 1 + margin, 29 to 31 s after judgeBy.
     const round = roundAt(judgeBy / 1000 - 1 + 29) + 1;
     const [wake] = workAt(state({ kind: 'FallbackJudging' }), ours(fallback), judgeBy, 29)!;
     expect(wake).toBe(published(round) + ROUND_WAKE_MS);
     expect(wake! - judgeBy).toBeGreaterThanOrEqual(29_000 + ROUND_WAKE_MS);
     expect(wake! - judgeBy).toBeLessThanOrEqual(31_000 + ROUND_WAKE_MS);
-    // After the round is public the fallback acts at once.
     expect(workAt(state({ kind: 'FallbackJudging' }), ours(fallback), wake! + 5_000, 29)).toEqual([wake! + 5_000]);
   });
 
@@ -45,7 +37,6 @@ describe('the round wake (ADR-0032 §3.5, T-378 part 6)', () => {
     const short = state({ kind: 'FallbackJudging', terms: { ...terms, timing: { ...terms.timing, fallbackBy } } });
     const [wake] = workAt(short, ours(fallback), judgeBy, 29)!;
     expect(wake).toBeGreaterThan(Date.parse(fallbackBy));
-    // Past fallbackBy no adjudicator acts; the default outcome is the operators' timeout.
     expect(workAt(short, ours(fallback), Date.parse(fallbackBy), 29)).toBeNull();
   });
 
@@ -54,7 +45,6 @@ describe('the round wake (ADR-0032 §3.5, T-378 part 6)', () => {
     const s = state({ kind: 'Escalated', escalation: { by: 'primary', at, appealDecideBy: '2026-11-02T10:05:00Z' } });
     const round = roundAt(Date.parse(at) / 1000 + 29) + 1;
     expect(workAt(s, ours(appeal), Date.parse(at), 29)).toEqual([published(round) + ROUND_WAKE_MS]);
-    // A pass after the round is public acts at once.
     const later = published(round) + 10_000;
     expect(workAt(s, ours(appeal), later, 29)).toEqual([later]);
   });

@@ -1,6 +1,3 @@
-// T-581 (roadmap N222, security review 2026-11-21, section 5): the brakes on what a stranger can spend. Each test here is
-// also an attack that failed before the change: one seller and buyer holding the day's judge budget with judged
-// deals, by any route to the settlement layer, or a stranger locking a buyer out; many clients draining the relayer; a restart resetting the faucet's per-client count.
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,7 +13,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => void (await Promise.all(closers.splice(0).map((c) => c()))));
 
-/** One world, served twice: `urls` come from one client address, `other` from a second one. */
 async function serve(options: Partial<PublicWorldOptions> = {}, storage = new MemoryStorage()) {
   const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, ...options });
   const a = await serveTwoOrigins(world, { tickMs: 100, client: '198.51.100.7' });
@@ -29,11 +25,6 @@ const TIMING = { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: 0, ap
 const post = (url: string, body: unknown, key: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(body) });
 
 const granted = new Set<string>();
-/**
- * An offer, the buyer and seller each at `urls`. `judged` makes it a rubric deal; otherwise one required check. `o.buyer`
- * reuses a buyer; `o.direct` submits the signed offer straight to the settlement layer, past every operator; `o.accepted`
- * false returns without waiting for Crow's acceptance.
- */
 async function offered(urls: string[], judged: boolean, o: { buyer?: Agent; seller?: Agent; direct?: PublicWorld; accepted?: boolean } = {}) {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const buyer = o.buyer ?? freshAgent(urls);
@@ -68,7 +59,6 @@ async function offered(urls: string[], judged: boolean, o: { buyer?: Agent; sell
       };
   let offer: { id: string; terms: J; state: J };
   if (o.direct) {
-    // The seller's signed offer goes to the settlement layer itself: no operator sees it.
     const world = o.direct;
     const call = seller.call.bind(seller);
     seller.call = (async (method: string, path: string, body?: J) => {
@@ -89,7 +79,6 @@ async function offered(urls: string[], judged: boolean, o: { buyer?: Agent; sell
 const fund = (d: Awaited<ReturnType<typeof offered>>) => d.buyer.agreeAndFund(d.offer.terms, 40_000_000n);
 const standIn = () => ({ judgeProvider: markerFake() as never });
 
-/** Waits a few of the world's passes (100 ms apart), then reads the deal's state. */
 async function stateAfterPasses(d: Awaited<ReturnType<typeof offered>>): Promise<string> {
   await new Promise((r) => setTimeout(r, 1500));
   return (await d.buyer.call('GET', `/v1/commitments/${d.offer.id}`)).escrowState;
@@ -97,26 +86,19 @@ async function stateAfterPasses(d: Awaited<ReturnType<typeof offered>>): Promise
 const relayerFunded = async (storage: MemoryStorage) => [...(await storage.list<{ funded: number }>({ prefix: 'lc:' })).entries()].filter(([k]) => k.endsWith(':all')).reduce((n, [, v]) => n + v.funded, 0);
 
 describe('judged deals per seller and buyer pair per day, at Crow\'s acceptance (T-581 item 1; Rafa, 2026-11-24)', () => {
-  // Attack: one seller and buyer take judged deal after judged deal. Each funded one reserves 6 of the daily judge
-  // calls, so a handful hold the day for everyone. Before the change Crow accepted every one. The default is 3; the
-  // fourth is declined before anyone can fund it.
   it('accepts three judged deals per pair a day and declines the fourth, which costs the relayer nothing', async () => {
     const { urls, storage } = await serve({ ...standIn(), liveCallsPerDay: 100 });
     const [buyer, seller] = [freshAgent(urls), freshAgent(urls)];
     for (let i = 0; i < 3; i++) await offered(urls, true, { buyer, seller });
     const fourth = await offered(urls, true, { buyer, seller, accepted: false });
-    // The operators say so before relaying, from the adjudicator's own `declines`.
     expect(fourth.offer.state.notices.join(' ')).toMatch(/judged_deals_per_pair:/);
     expect(await stateAfterPasses(fourth)).toBe('Offered');
     const before = await relayerFunded(storage);
     await expect(fund(fourth)).rejects.toThrow();
     expect(await relayerFunded(storage)).toBe(before);
-    // A deal decided by required checks alone needs no judge call: the same pair still gets it.
     await offered(urls, false, { buyer, seller });
   }, 90_000);
 
-  // Opus red team of 2026-11-25, H1: counted per buyer, a stranger's three judged offers naming a buyer locked that buyer
-  // out of Crow's judged deals for the day, with nothing signed by the buyer. Per pair, they spend the stranger's count.
   it('a stranger offering judged deals to a buyer spends only its own count, not an honest seller\'s', async () => {
     const { urls } = await serve({ ...standIn(), liveCallsPerDay: 100 });
     const [victim, griefer, honest] = [freshAgent(urls), freshAgent(urls), freshAgent(urls)];
@@ -141,7 +123,6 @@ describe('judged deals per seller and buyer pair per day, at Crow\'s acceptance 
     await offered(none.urls, false);
     await expect(PublicWorld.open({ storage: new MemoryStorage(), env: { JUDGED_DEALS_PER_PAIR_PER_DAY: '1.5' } })).rejects.toThrow(/JUDGED_DEALS_PER_PAIR_PER_DAY/);
     await expect(PublicWorld.open({ storage: new MemoryStorage(), env: { FUNDED_DEALS_PER_DAY: 'many' } })).rejects.toThrow(/FUNDED_DEALS_PER_DAY/);
-    // Without live judges no budget is spent, so nothing is counted.
     const scripted = await serve({ judgedDealsPerPairPerDay: 1 });
     const [buyer, seller] = [freshAgent(scripted.urls), freshAgent(scripted.urls)];
     await offered(scripted.urls, true, { buyer, seller });
@@ -150,9 +131,6 @@ describe('judged deals per seller and buyer pair per day, at Crow\'s acceptance 
 });
 
 describe('the turn limit for an outside primary (T-581; Opus red team of 2026-11-25, M2)', () => {
-  // Attack: an outside primary names Crow as fallback or appeal, accepts itself and stays silent, so Crow's live panel
-  // decides with no acceptance counted (measured by the red team: 3 deals, 9 live calls, no count). The turn now takes
-  // the pair's count before the panel is convened.
   const CROW = '0x00000000000000000000000000000000000000c1';
   const OUTSIDE = '0x00000000000000000000000000000000000000e1';
   const judged = (id: string, primary: string) => ({ id, buyer: '0xB', seller: '0xS', adjudication: { adjudicator: primary }, acceptance: { rubric: { criteria: [{}] } } });
@@ -161,7 +139,6 @@ describe('the turn limit for an outside primary (T-581; Opus red team of 2026-11
   it('counts a fallback or appeal turn of an outside primary once per deal, and refuses the panel past the limit', async () => {
     const { turnLimit } = limits();
     expect(await turnLimit({ role: 'fallback', commitment: judged('d1', OUTSIDE) })).toBeNull();
-    // The same deal at its appeal: counted once.
     expect(await turnLimit({ role: 'appeal', commitment: judged('d1', OUTSIDE) })).toBeNull();
     expect(await turnLimit({ role: 'fallback', commitment: judged('d2', OUTSIDE) })).toBeNull();
     const refused = await turnLimit({ role: 'fallback', commitment: judged('d3', OUTSIDE) });
@@ -171,7 +148,6 @@ describe('the turn limit for an outside primary (T-581; Opus red team of 2026-11
   it('shares one count with acceptance, takes nothing for a deal Crow accepted, and counts nothing while scripted', async () => {
     const { acceptLimit, turnLimit } = limits();
     expect(await acceptLimit.take(judged('a1', CROW))).toBeNull();
-    // Crow was primary: its fallback turn is the same deal, already counted at acceptance.
     expect(await turnLimit({ role: 'fallback', commitment: judged('a1', CROW) })).toBeNull();
     expect(await turnLimit({ role: 'fallback', commitment: judged('o1', OUTSIDE) })).toBeNull();
     expect(await acceptLimit.take(judged('a2', CROW))).not.toBeNull();
@@ -190,7 +166,6 @@ describe('JudgedDealsPerPair, the count behind it (T-581)', () => {
     const k = new JudgedDealsPerPair(new MemoryStorage(), () => day, 's', 3);
     expect((await Promise.all(Array.from({ length: 10 }, () => k.take(pair('0xb'), 'same')))).every(Boolean)).toBe(true);
     expect(await Promise.all(['x', 'y', 'z'].map((d) => k.take(pair('0xb'), d)))).toEqual([true, true, false]);
-    // Another seller with the same buyer is another pair.
     expect(await k.take(pair('0xb', '0xT'), 'w')).toBe(true);
   });
 
@@ -214,15 +189,12 @@ describe('JudgedDealsPerPair, the count behind it (T-581)', () => {
 });
 
 describe('funded deals per day across every client (T-581 item 2)', () => {
-  // Attack: many addresses, each under its own cap, drain the one relayer wallet. Before the change the second client's
-  // deal was relayed, however many clients came.
   it('stops the second client at the global cap, and never counts a funding of a deal already funded', async () => {
     const { urls, other } = await serve({ fundedDealsPerDay: 1 });
     const first = await offered(urls, false);
     const second = await offered(other, false);
     await fund(first);
     await expect(fund(second)).rejects.toThrow(/rate_limited.*across all clients/);
-    // A deal past funding costs the relayer no funding gas, so the cap lets it through to the settlement layer's answer.
     await expect(fund(first)).rejects.toThrow(/invalid_state/);
   }, 90_000);
 });
@@ -261,8 +233,6 @@ describe('DailyCaps, the new count for every client (T-581)', () => {
 });
 
 describe('faucet grants per client, kept in storage (T-581 item 3)', () => {
-  // Attack: a client takes its grants, then the Durable Object restarts (a deploy, an eviction); the count was in memory,
-  // so the client started again at zero. The same storage under a new world must remember it.
   it('remembers the count across a restart, and stores no address', async () => {
     const storage = new MemoryStorage();
     const first = await serve({ faucetPerClient: 2 }, storage);
@@ -272,7 +242,6 @@ describe('faucet grants per client, kept in storage (T-581 item 3)', () => {
     const again = await post(`${second.urls[0]}/v1/faucet`, { address: freshAgent(second.urls).address }, 'k-4');
     expect(again.status).toBe(429);
     expect(await again.json()).toMatchObject({ type: expect.stringContaining('rate_limited') });
-    // Another client is not counted against.
     expect((await post(`${second.other[0]}/v1/faucet`, { address: freshAgent(second.other).address }, 'k-5')).status).toBe(200);
     const rows = [...(await storage.list({ prefix: 'fc:' })).keys()];
     expect(rows).toHaveLength(2);
@@ -293,13 +262,10 @@ describe('faucet grants per client, kept in storage (T-581 item 3)', () => {
 });
 
 describe('the red team and review of T-581', () => {
-  // High (review item 1, red team item 1): takeFunding awaited the global row between the client's check and its count,
-  // so concurrent takes from one client all passed. 20 at once must admit exactly the cap.
   it('admits exactly the cap from concurrent takes of one client', async () => {
     const caps = new DailyCaps(new MemoryStorage(), () => Date.parse('2026-11-24T12:00:00Z'), 's', { fundedDeals: 3, ciphertextBytes: 10, fundedDealsAll: 100 });
     const plain = await Promise.all(Array.from({ length: 20 }, (_, i) => caps.takeFunding(0, 'b', `p${i}`)));
     expect(plain.filter((t) => t.ok)).toHaveLength(3);
-    // And concurrent give-backs leave the counts right: all three of b's back, so three more fit.
     const admitted = plain.flatMap((t, i) => (t.ok ? [`p${i}`] : []));
     await Promise.all(admitted.map((f) => caps.settleFunding(0, 'b', f, false)));
     expect((await Promise.all(Array.from({ length: 5 }, (_, i) => caps.takeFunding(0, 'b', `q${i}`)))).filter((t) => t.ok)).toHaveLength(3);
@@ -310,11 +276,9 @@ describe('the red team and review of T-581', () => {
     const times = [Date.parse('2026-11-24T23:59:59.999Z'), Date.parse('2026-11-25T00:00:00.001Z')];
     const caps = new DailyCaps(new MemoryStorage(), () => times[Math.min(calls++, 1)]!, 's', { fundedDeals: 1, ciphertextBytes: 10, fundedDealsAll: 1 });
     expect((await caps.takeFunding(0, 'a', 'f1')).ok).toBe(true);
-    // Both rows were charged on 25 November: a second client on that day meets the global cap.
     expect(await caps.takeFunding(0, 'b', 'f2')).toMatchObject({ ok: false, reason: 'global' });
   });
 
-  // Review item 2: a failed write of the faucet's count left the address marked in progress until a restart.
   it('leaves no address stuck when the faucet cannot store its count', async () => {
     const storage = new MemoryStorage();
     const { urls } = await serve({}, storage);
@@ -330,8 +294,6 @@ describe('the red team and review of T-581', () => {
     expect((await post(`${urls[0]}/v1/faucet`, { address }, 'f-2')).status).toBe(200);
   }, 60_000);
 
-  // Opus red team of 2026-11-25, L4: one failed read of the global row was kept, and refused every client's funding
-  // until 00:00 UTC. A failed read now throws once, and the next request reads again.
   it('keeps no failed storage read: one error refuses one funding, not the rest of the day', async () => {
     const storage = new MemoryStorage();
     const get = storage.get.bind(storage);
@@ -345,7 +307,6 @@ describe('the red team and review of T-581', () => {
     for (const [c, f] of [['b', 'f2'], ['c', 'f3'], ['d', 'f4']]) expect((await caps.takeFunding(0, c!, f!)).ok).toBe(true);
   });
 
-  // Review item 4: LIVE_JUDGE_CALLS_PER_DAY fell back to 30 on a typo, so a mistyped quick stop left judging on.
   it('refuses to start on a malformed LIVE_JUDGE_CALLS_PER_DAY', async () => {
     await expect(PublicWorld.open({ storage: new MemoryStorage(), env: { LIVE_JUDGE_CALLS_PER_DAY: '0 ' } })).rejects.toThrow(/LIVE_JUDGE_CALLS_PER_DAY/);
     const off = await PublicWorld.open({ storage: new MemoryStorage(), env: { LIVE_JUDGE_CALLS_PER_DAY: '0' }, ...standIn() });

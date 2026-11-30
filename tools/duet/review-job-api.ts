@@ -1,13 +1,3 @@
-// The replay's job API (T-500): the seller's own HTTP API in the local run, in the shape the seller adapter calls
-// (examples/seller-adapter-stub.ts), answering with the demo security review of tools/duet/review.ts. The repository's
-// stub stays as it is: it is bundled into buy.mjs and setup.mjs, and its sample report names other files.
-//
-//   POST /quote              {scope}                         -> {quoteId, price: {token, amount}, deliverWithinSec}
-//   POST /jobs               {commitmentId, quoteId, scope}  -> {jobId}; the same Idempotency-Key gives the same job
-//   GET  /jobs/<id>/result                                   -> 202 while the job runs; 200 with the report
-//
-// It reviews one scope only, the demo's: a quote for any other scope answers 422. The price is the demo's quote,
-// 40.00 test tokens, due within a day.
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { StubSellerApi } from '../../examples/seller-adapter-stub.ts';
@@ -16,11 +6,8 @@ import { REVIEW_PRICE_UNITS, REVIEW_SCOPE, reviewReport, type ReportKind } from 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface ReviewJobApiOptions {
-  /** `ok`: the demo report, which the five checks pass. `missing-file`: it leaves out the last file in scope. */
   report?: Extract<ReportKind, 'ok' | 'missing-file'>;
-  /** The token the quote names: the settlement layer's token ID. Default `tUSD`, SimChain's. */
   token?: string;
-  /** How many times the result answers 202 before the job is complete. Default 1. */
   pollsUntilComplete?: number;
 }
 
@@ -38,7 +25,7 @@ export async function startReviewJobApi(o: ReviewJobApiOptions = {}): Promise<St
   const calls = { quote: 0, start: 0, result: 0 };
   const quotes: J[] = [];
   const starts: J[] = [];
-  const jobs = new Map<string, { jobId: string; commitmentId: string; polls: number }>(); // by Idempotency-Key
+  const jobs = new Map<string, { jobId: string; commitmentId: string; polls: number }>();
   let completeAll = false;
   let report: ReportKind = o.report ?? 'ok';
   const refuse = { detail: `this job API reviews one scope only: commit ${REVIEW_SCOPE.commit}, files ${REVIEW_SCOPE.files.join(', ')}, ${REVIEW_SCOPE.lines} lines` };

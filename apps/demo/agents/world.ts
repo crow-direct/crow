@@ -1,7 +1,3 @@
-// The demo world: one SimChain whose genesis carries the Data Services Club (fixtures/clubs), mandates for
-// Atlas Research's and Tidewater Data's agents, the buyer's test balance and the three benches' bonds; any
-// number of operator nodes over it; and a content-addressed ciphertext store. Clock, keys and randomness come
-// from one testkit context, so a seed replays the same commitments, deliveries and settlement log.
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { holdbackDomain, wholeSecond, type Address, type Club, type EncryptedKey, type Hex32, type SettlementEvent, type Sha256, type Timestamp } from '@holdback/core';
@@ -36,47 +32,30 @@ export { TUSD };
 export const DEMO_START: Timestamp = '2026-11-01T09:00:00.000Z';
 export const DOMAIN = holdbackDomain(SIM_CHAIN_ID);
 
-/** Keys per cast member (names and roles in cast.ts). */
 export interface Cast {
-  /** Ledger, Atlas Research's procurement agent (buyer). */
   atlas: AgentKeys;
-  /** Tide-7, Tidewater Data's cleaning agent (seller). */
   tidewater: AgentKeys;
-  /** Clearfield Adjudication (primary). */
   benchA: AgentKeys;
-  /** Northgate Review (fallback). */
   benchB: AgentKeys;
-  /** Atrium Appeals (appeal). */
   benchC: AgentKeys;
-  /** Swiftline Verdicts: listed and bonded, declined by the rulebook at beat 1. */
   swiftline: AgentKeys;
 }
 
 export type ActorName = 'atlas' | 'tidewater' | 'bench-a' | 'bench-b' | 'bench-c' | 'swiftline';
 
-/** Swiftline Verdicts' bond: real on SimChain, and enough for the price, so only the panel rules exclude it. */
 export const SWIFTLINE_BOND = 40_000n * TUSD;
 
 export interface DemoWorldOptions {
   seed?: number;
   start?: Timestamp;
-  /** Operator IDs to start, in the SDK's failover order. Default op-1, op-2. */
   operators?: readonly string[];
-  /** Atlas's starting balance in base units. Default 10,000 tUSD. */
   buyerBalance?: bigint;
-  /** Each bench's junior bond in base units. Default 25,000 tUSD. */
   bond?: bigint;
-  /**
-   * Operators that refuse to relay for some cast members (beat 7): operator ID to the actors it refuses,
-   * through the operator's own relay policy hook (`refuseParties`). Nothing on SimChain changes.
-   */
   refusals?: Readonly<Record<string, readonly ActorName[]>>;
 }
 
-/** What an operator answers when its policy refuses a call (beat 7). */
 export const refusalDetail = (operatorId: string) => `operator policy: ${operatorId} does not relay for this commitment's parties`;
 
-/** One HTTP request an operator served, as its access log records it. */
 export interface OperatorLogEntry {
   method: string;
   path: string;
@@ -90,25 +69,17 @@ export interface DemoWorld {
   readonly cast: Cast;
   readonly store: CiphertextStore;
   readonly operators: readonly RunningOperator[];
-  /** Deterministic bytes from the context's RNG. */
   readonly random: RandomSource;
   operatorUrl(id: string): string;
-  /** The requests an operator answered, oldest first (method, path and status; no bodies). */
   operatorLog(id: string): readonly OperatorLogEntry[];
-  /** Takes an operator offline: its port closes and every later call to it fails to connect. */
   stopOperator(id: string): Promise<void>;
-  /** An SDK client over the operators in order, with SimChain as the direct-submit escape hatch. */
   sdk(): Holdback;
-  /** A fresh idempotency key from the context, so reruns send the same keys. */
   call(): SubmitCallOptions;
-  /** Context time in whole seconds; always equal to SimChain's clock. */
   now(): Timestamp;
   advance(seconds: number): void;
   balance(who: ActorName): Promise<bigint>;
   addressOf(who: ActorName): Address;
-  /** The commitment's events, oldest first, read through the operators (or SimChain directly). */
   events(id: Hex32): Promise<SettlementEvent[]>;
-  /** Content-key envelopes released to a recipient: GET /v1/commitments/{id}/key, else SimChain directly. */
   keysFor(id: Hex32, recipient: Address): Promise<EncryptedKey[]>;
   close(): Promise<void>;
 }
@@ -128,8 +99,6 @@ export async function createDemoWorld(options: DemoWorldOptions = {}): Promise<D
   };
   const club = loadClubFile(CLUB_FILE);
   const expires = new Date(Date.parse(start) + 365 * 86_400_000).toISOString().replace('.000Z', 'Z');
-  // Each agent acts under a mandate its principal signed: Priya Raman for Ledger (buyer, up to 5,000 tUSD a
-  // job and 20,000 a day), Marcus Oyelaran for Tide-7 (seller).
   const tusdAmount = (v: bigint) => ({ token: TOKEN, amount: v.toString() }) as ReturnType<typeof wideScope>['maxDaily'];
   const scopes = [
     [cast.atlas, ATLAS.principal.label, { ...wideScope(['buyer'], expires), maxPerCommitment: tusdAmount(ATLAS.mandate.maxPerJob), maxDaily: tusdAmount(ATLAS.mandate.maxDaily) }],
@@ -190,7 +159,6 @@ export async function createDemoWorld(options: DemoWorldOptions = {}): Promise<D
         const res = await fetch(`${url}${path}`, { headers: { accept: 'application/json' } });
         if (res.ok) return (await res.json()) as T;
       } catch {
-        // An operator that is down or refuses is skipped; SimChain answers last (ADR-0005).
       }
     }
     return undefined;
@@ -243,7 +211,6 @@ export async function createDemoWorld(options: DemoWorldOptions = {}): Promise<D
   };
 }
 
-/** The delivery facts a party reads from the settlement log: hashes and the ciphertext pointer, never content. */
 export interface DeliveryFacts {
   attempt: number;
   deliveryHash: Hex32;

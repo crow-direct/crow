@@ -1,8 +1,3 @@
-// T-555: the published scan and fix review of Crow's contracts (docs/audit/outside-scan.md). The table on the page is
-// what table.mjs renders, every finding has a triage row, and no identifier the redaction removes is left in a
-// published file. Where Crow's private copy is on this machine (CROW_PRIVATE, or reports/crow-private in the main
-// checkout), it also checks that no identifier of the originals and no term of the private names list remains. CI has
-// no private copy, so those two checks are skipped there and run on the maintainer's machine.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +18,6 @@ const PUBLISHED = [
   'site/trust.txt',
 ];
 const text = (p: string) => readFileSync(at(p), 'utf8');
-// Fields the redaction removes; none may appear as a JSON key in a published data file.
 const REMOVED_KEYS = ['workspace_id', 'requester', 'account_id', 'display_name', 'avatar_url', 'access', 'lineage', 'comment_reads', 'context_file_ids', 'credits', 'job_id', 'parent_job_id'];
 
 describe('the published outside scan (T-555)', () => {
@@ -70,9 +64,6 @@ describe('the published outside scan (T-555)', () => {
   });
 
   it.skipIf(!privateCopy)('no term of the private names list is left (private copy)', () => {
-    // The same folding as the private roadmap's deny check: case, accents, punctuation and spacing fold, and a term
-    // of 6 or more letters and digits also matches with its spaces removed. The firm's own name is public on
-    // Rafa's word of 2026-11-19 (T-555), so its two forms are allowed.
     const fold = (s: string) => ` ${s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
     const squash = (s: string) => fold(s).replace(/ /g, '');
     const allowed = new Set(['zero cool', 'zero cool labs'].map(fold));

@@ -1,17 +1,5 @@
-// Repeated keys in a JSON text, which JSON.parse hides by keeping the last value (T-616 red team). The coded filter
-// abstains on a repeated decision key in a judge's output; a JSON delivery whose judged text repeats a key carries no
-// references, since a pointer cannot say which of the two nodes the judge read.
-//
-// Call it only on text JSON.parse accepted: it tracks strings, brackets and commas and trusts the grammar. One pass,
-// an explicit stack, so the time grows with the text's length and deep nesting cannot overflow.
-
-/** The path of an object: the key or index of each ancestor, from the root. */
 export type JsonPath = ReadonlyArray<string | number>;
 
-/**
- * Calls `onRepeat` with the path of each object that holds a key twice, and the key (once per repeat). Stops early when
- * it returns true.
- */
 export function repeatedKeys(text: string, onRepeat: (path: JsonPath, key: string) => boolean | void): void {
   type Frame = { kind: 'obj'; keys: Set<string>; awaitKey: boolean; key: string } | { kind: 'arr'; index: number };
   const stack: Frame[] = [];
@@ -41,7 +29,6 @@ export function repeatedKeys(text: string, onRepeat: (path: JsonPath, key: strin
   }
 }
 
-/** True when any object in the text holds a key twice. */
 export function hasRepeatedKey(text: string): boolean {
   let found = false;
   repeatedKeys(text, () => (found = true));

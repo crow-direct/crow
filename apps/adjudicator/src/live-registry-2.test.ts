@@ -1,7 +1,3 @@
-// T-631: config/judges-live-2.yaml, the live registry without Claude Sonnet. In the regression pass of 2026-11-26 the
-// schema filter voided claude-sonnet-5's verdict in 7 of the 8 panels that seated it since 2026-11-25 22:31 UTC, and
-// under agg-5 a voided verdict escalates. A deal keeps the registry it bound (ADR-0036), so deals bound to
-// config/judges-live.yaml are still judged by it; this registry applies to new deals only.
 import { keccak256, toBytes } from 'viem';
 import { selectPanel } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';

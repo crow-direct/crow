@@ -1,7 +1,3 @@
-// T-356 (SC-5, ADR-0031 §6): on a chain settlement the offer prepare route refuses, before the seller signs, terms
-// the phase-one contracts would refuse at funding: deadlines not in strict order, and a deal whose price and fee are
-// both 0 (the escrow refuses to hold nothing). On the full protocol (SimChain) it prepares a deal that holds nothing,
-// as before. Built from the spec's examples; the context is a stub with what the route reads.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APPEAL_WINDOW_PROBLEM, parseClub, parseCommitment, rulebookHash, ZERO_HOLD_PROBLEM, type TokenAmount } from '@holdback/core';
@@ -82,8 +78,6 @@ describe('prepare offer on the phase-one contracts (SC-5)', () => {
     expect(await outcome(true, hashOnly)).toMatchObject({ detail: ZERO_HOLD_PROBLEM });
   });
 
-  // T-358 (ADR-0033 §2b): a phase-one deal states an appeal window of 0, the default. The route refuses any other
-  // value with core's reason, before the seller signs; an operator on the full protocol takes the window named.
   it('fills an appeal window of 0 and refuses any other with APPEAL_WINDOW_PROBLEM', async () => {
     const prepared = await prepare('offer', ctx(true), body());
     expect((prepared.submit.body as { timing: { appealWindowSec: number } }).timing.appealWindowSec).toBe(0);

@@ -1,7 +1,3 @@
-// The one-approval test deal runs as a stranger runs it, a separate Node process that reaches the
-// operators over HTTP only. The operators here are the public demo's own world (apps/demo-cloud, the code the
-// live nodes run, with their 1 bp operator fee) served in this process on two origins, so CI needs no network.
-// The source (examples/try.ts) and the published bundle (site/try.mjs) both run a deal.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
@@ -16,10 +12,6 @@ import { serveTwoOrigins } from './two-origins.ts';
 
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 
-/**
- * The demo world as two nodes: http://127.0.0.1:<port> is node 0, http://localhost:<port> node 1 (world.test.ts).
- * `rewrite` alters the successful answers of the nodes listed in `lying`.
- */
 async function serve(rewrite?: (path: string, body: string) => string, lying: number[] = [0], { reports = false } = {}): Promise<{ urls: [string, string]; close(): Promise<void> }> {
   const world = await PublicWorld.open({ storage: new MemoryStorage(), env: { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000' }, ...(reports ? { feedbackStore: new MemoryFeedbackStore() } : {}) });
   return serveTwoOrigins(world, { tickMs: 100, rewrite: rewrite && ((node, path, body) => (lying.includes(node) ? rewrite(path, body) : undefined)) });
@@ -32,7 +24,6 @@ beforeAll(async () => {
 afterAll(() => demo.close());
 
 type Run = { code: number | null; out: string };
-/** Runs `args` with node against `operators`, with `stdin` piped in. */
 function node(args: string[], operators: readonly string[], opts: { stdin?: string; cwd?: string } = {}): Promise<Run> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, args, { cwd: opts.cwd ?? process.cwd(), env: { ...process.env, HOLDBACK_OPERATORS: operators.join(',') } });
@@ -44,18 +35,14 @@ function node(args: string[], operators: readonly string[], opts: { stdin?: stri
   });
 }
 
-/** What every successful run prints: one line per step, then the commitment ID and the final state. */
 function expectDeal(r: Run): string {
   expect(r.code, r.out).toBe(0);
   for (const step of ['keys', 'faucet', 'offer', 'accepted', 'check', 'fund', 'deliver', 'outcome', 'open', 'balances', 'final']) expect(r.out, step).toMatch(new RegExp(`^${step} +\\S`, 'm'));
   expect(r.out).toMatch(/^faucet +1000 tUSD each, both admitted to demo-club$/m);
-  // T-496: who runs each role, before any money moves; on other operators than Crow's it claims none for Crow.
   expect(r.out).toMatch(/^roles +buyer: this script, with fresh keys; seller: this script too; adjudicators \(primary, fallback, appeal\): 0x[0-9a-f]{6}\.\.\.[0-9a-f]{4}, 0x[0-9a-f]{6}\.\.\.[0-9a-f]{4}, 0x[0-9a-f]{6}\.\.\.[0-9a-f]{4}, as the operators' discovery names them; operators: 127\.0\.0\.1:\d+ and localhost:\d+$/m);
-  // T-390: phase one's terms have no appeal window, so the closing line says the decision is final, and names no window.
   expect(r.out).toMatch(/^final +\S.*; final at the decision, since the terms have no appeal window$/m);
   expect(r.out).not.toMatch(/appeal window closes/);
   expect(r.out).toMatch(/^offer +0x[0-9a-f]{6}\.\.\.[0-9a-f]{4} Offered: 3 rows of customer_id,email for 25 tUSD/m);
-  // T-401: an agent copies what the one command prints, so it prints "Crow" in words and only ASCII.
   expect(r.out).toMatch(/^Crow test deal on /m);
   expect(r.out).not.toMatch(/[^\x00-\x7f]/);
   expect(r.out).toMatch(/^fund +Held: 26 tUSD held \(25 price \+ 1 adjudication fee\), operator fee 0\.01 tUSD$/m);
@@ -67,7 +54,6 @@ function expectDeal(r: Run): string {
   return done![1]!;
 }
 
-/** Serves the demo with the offer's terms, as the operators serve them to the buyer, raised to 9,000 tUSD. */
 const raisedTerms = (lying: number[]) =>
   serve((path, body) => {
     if (!/^\/v1\/commitments\/0x[0-9a-f]{64}\/terms$/.test(path)) return body;
@@ -93,7 +79,6 @@ describe('try.ts', () => {
   }, 60_000);
 
   it('refuses to sign an offer an operator altered, and exits 3 naming the field', async () => {
-    // Node 0 raises the price in the offer it prepares; node 1 is honest.
     const lying = await serve((path, body) => {
       if (path !== '/v1/prepare/offer') return body;
       const prepared = JSON.parse(body);
@@ -137,23 +122,18 @@ describe('try.ts', () => {
   it('site/try.mjs is the current bundle of examples/try.ts, and that bundle runs a deal with no npm install', async () => {
     const { tryBundle, sourceCommitOf, sourceCommitProblem, tryFiles } = await import(here('../site/build.mjs'));
     const committed = readFileSync(here('../site/try.mjs'), 'utf8');
-    // The code is current for the commit its banner names (T-496). That commit is checked where the clone has it:
-    // CI's shallow clone does not, and the publish build refuses one that does not hold.
     const commit = sourceCommitOf(committed);
     expect(commit, 'site/try.mjs names no source commit: commit examples/, then run node site/build.mjs').toMatch(/^[0-9a-f]{40}$/);
     expect(committed === (await tryBundle(undefined, { commit })), 'site/try.mjs is stale: run node site/build.mjs').toBe(true);
     const problem = sourceCommitProblem(commit, tryFiles(committed));
     if (!problem?.endsWith('is not in this clone')) expect(problem).toBeNull();
     expect(tryFiles(committed)).toEqual(['examples/agent.ts', 'examples/deployments.ts', 'examples/finality.ts', 'examples/try.ts', 'examples/verify.ts']);
-    // viem and tweetnacl are inside; the one import is Node's fs, for --out (tests/site-bundles.test.ts pins the rest).
     const imports = [...committed.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
     expect(imports).toEqual(['node:fs']);
-    // As the one command runs it: one file in an empty folder, no node_modules anywhere above it, no npm.
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'crow-try-')));
     try {
       copyFileSync(here('../site/try.mjs'), join(dir, 'try.mjs'));
       expectDeal(await node([join(dir, 'try.mjs')], demo.urls, { cwd: dir }));
-      // It wrote nothing: the folder holds only the file itself.
       expect(readdirSync(dir)).toEqual(['try.mjs']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -165,16 +145,13 @@ describe('try.ts', () => {
     try {
       copyFileSync(here('../site/try.mjs'), join(dir, 'try.mjs'));
       const out = join(dir, 'record');
-      // Under the permission model without write access, --out refuses before any deal, and names the flag.
       const denied = await node(['--permission', `--allow-fs-read=${dir}`, join(dir, 'try.mjs'), '--out', out], demo.urls, { cwd: dir });
       expect(denied.code, denied.out).toBe(1);
       expect(denied.out).toContain(`create the folder first (mkdir -p ${out}), then add --allow-fs-write=${out}`);
       expect(denied.out).not.toMatch(/^faucet /m);
-      // Granted a folder that did not exist when Node started, which Node does not let it write: refused before the deal too.
       const missing = await node(['--permission', `--allow-fs-read=${dir}`, `--allow-fs-write=${out}`, join(dir, 'try.mjs'), '--out', out], demo.urls, { cwd: dir });
       expect(missing.code, missing.out).toBe(1);
       expect(missing.out).not.toMatch(/^faucet /m);
-      // With the folder made first and write access to it only, the deal runs and the record is there.
       mkdirSync(out, { recursive: true });
       const r = await node(['--permission', `--allow-fs-read=${dir}`, `--allow-fs-write=${out}`, join(dir, 'try.mjs'), '--out', out], demo.urls, { cwd: dir });
       const id = expectDeal(r);
@@ -185,7 +162,6 @@ describe('try.ts', () => {
       const record = JSON.parse(readFileSync(join(out, `${id}.json`), 'utf8'));
       expect(record).toMatchObject({ type: 'crow-try-record', commitmentId: id, state: 'Released', operators: demo.urls, transactions: [], data: { file: `${id}.csv`, format: 'text/csv', bytes: csv.length, sha256: createHash('sha256').update(csv).digest('hex') } });
       expect(record.terms.price).toEqual({ token: 'tUSD', amount: '25000000' });
-      // No key in the record.
       expect(JSON.stringify(record)).not.toMatch(/privateKey|secretKey/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -206,7 +182,6 @@ describe('try.ts', () => {
   }, 60_000);
 
   it("names the faucet's own limits when a run stops", async () => {
-    // An operator that funds nothing: the faucet answers 429, as it does past its limit per client.
     const capped = await serve((path, body) => (path === '/v1/faucet' ? '{' : body), [0, 1]);
     try {
       const r = await node([here('./try.ts')], capped.urls);
@@ -220,17 +195,13 @@ describe('try.ts', () => {
   it('llms.txt carries the one command, with the sha256 of site/try.mjs and the lockfile versions, and the homepage copies it without showing it', async () => {
     const { tryCommand, page, filled, pins } = await import(here('../site/build.mjs'));
     const sha = createHash('sha256').update(readFileSync(here('../site/try.mjs'))).digest('hex');
-    // The pins are the versions this test ran the deal with: what pnpm installed for examples/.
     const v = (name: string) => (JSON.parse(readFileSync(here(`./node_modules/${name}/package.json`), 'utf8')) as { version: string }).version;
     expect(pins()).toEqual({ viem: v('viem'), tweetnacl: v('tweetnacl') });
     const command = tryCommand();
-    // T-496: no npm. The file is checked as try.mjs.part and becomes try.mjs only when its SHA-256 matches.
     expect(command).toBe(`mkdir -p crow-try && cd crow-try && curl -fsSL https://crow.direct/try.mjs -o try.mjs.part && echo "${sha}  try.mjs.part" | shasum -a 256 -c && mv try.mjs.part try.mjs && node --permission --allow-fs-read=. try.mjs --seller https://crow.direct/agents/test-seller`);
     const md = readFileSync(here('../site/llms.txt'), 'utf8');
     const html = readFileSync(here('../site/index.html'), 'utf8');
     expect(html === page(md), 'site/index.html is stale: run node site/build.mjs').toBe(true);
-    // One-Click Escrow (D51, T-229): the copy button copies a prompt that carries the exact command on its own line,
-    // so a fresh assistant asks for one approval. The visible page shows only the Try line (Rafa, 2026-11-04).
     const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
     const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
     expect(prompt.split('\n')).toContain(command);
@@ -241,7 +212,6 @@ describe('try.ts', () => {
     const txt: string = filled(md.split('\n').filter((l) => !l.startsWith('%% CONFIRM')).join('\n'), { op1: 'https://op1.example', op2: 'https://op2.example' });
     const tryIt = txt.slice(txt.indexOf('## Try it'), txt.indexOf('\n## ', txt.indexOf('## Try it') + 3));
     expect(tryIt.split('\n').find((l) => l.startsWith('mkdir -p crow-try '))).toBe(command);
-    // Each fetch before the command is one more approval: "Try it" asks for none, and keeps the sha256 pin and the source.
     expect(tryIt).not.toMatch(/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/);
     expect(tryIt).toContain('runs it only if its SHA-256 matches the one in the command');
     expect(tryIt).toContain('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/rafaeldavid/crow');

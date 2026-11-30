@@ -1,7 +1,3 @@
-// Private reads (ADR-0024 §3). At disclosure level private or judgment, an operator serves a deal's bodies,
-// envelopes, judgment records and full events only to a party or an involved adjudicator holding a ReadToken it
-// signed. No token: the settlement projection. A token that fails any check: 401 unauthorized. The token proves
-// who reads; it guards metadata at an honest operator, while the bodies themselves stay ciphertext to the operator.
 import { isAddressEqual } from 'viem';
 import { parseReadTokenHeader, problem, verifyMessage, type Address, type CommitmentStateView, type Hex32, type HoldbackDomain, type Problem, type ReadToken, type Timestamp } from '@holdback/core';
 
@@ -15,7 +11,6 @@ export interface DealParties {
 
 export type Reader = { kind: 'anonymous' } | { kind: 'party' | 'adjudicator'; viewer: Address; token: ReadToken };
 
-/** Fallback and appeal adjudicators read once they are involved (ADR-0024 §3); the primary always. */
 export function involvedAdjudicators(p: DealParties, state: Pick<CommitmentStateView, 'escrowState' | 'appealState'> | null): Address[] {
   const out = [p.adjudicator];
   const s = state?.escrowState;
@@ -26,17 +21,13 @@ export function involvedAdjudicators(p: DealParties, state: Pick<CommitmentState
 
 export interface ReadCheck {
   domain: HoldbackDomain;
-  /** This operator's receipt-signer address: a token naming another audience is refused here. */
   operator: Address;
-  /** Settlement-layer time. */
   now: Timestamp;
-  /** The commitment the route reads. */
   commitmentId: Hex32;
   parties: DealParties;
   state: Pick<CommitmentStateView, 'escrowState' | 'appealState'> | null;
 }
 
-/** Who is reading: anonymous without a header, else the token's verified viewer, or a 401 problem. */
 export async function readerOf(header: string | undefined, c: ReadCheck): Promise<{ ok: true; reader: Reader } | { ok: false; problem: Problem }> {
   if (header === undefined || header === '') return { ok: true, reader: { kind: 'anonymous' } };
   const no = (detail: string) => ({ ok: false as const, problem: problem('unauthorized', detail) });
