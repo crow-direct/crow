@@ -44,6 +44,7 @@ Rafa, 2026-11-30: "Put all ADR references in a separate document, as this needs 
 - **`protocol.md`** cites nothing but external standards (BCP 14, RFC 8785, EIP-712, ERC-1271, ERC-3009). It defines its own terms, so it reads without this repository.
 - **`sources.md`** (`spec/protocol-sources.md` here) maps each rule to its ADR, D number, schema or contract function, says what the reference implementation runs today, and holds the OPEN items. It is informative.
 - **`lineage.md`** (`spec/protocol-lineage.md` here) places each seed rule in the history of escrow, from the reading list of 2026-11-18 (`docs/research/2026-11-18-reading-list.md`): the escrow deed, the letter of credit, the bill-broker, the merchant court, cotton arbitration, Babbage's cost of checking, Holmes on agreed words. It says what changes when both sides are machines. It is informative.
+- **`standards.md`** (`spec/protocol-standards.md` here) lists the external standards: the few the core names, those the EVM binding names, and the reference implementation's own choices (Rafa, 2026-11-30). It is informative.
 - Every MUST still has a source; the source now lives in `sources.md`.
 
 ### 2b. The seed is VM-agnostic
