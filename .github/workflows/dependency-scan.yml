@@ -1,15 +1,5 @@
 name: dependency-scan
 
-# T-518 (roadmap row N181): a pull request that changes a lockfile or a manifest is scanned for known
-# vulnerabilities and known-malicious packages before it merges. OSV-Scanner reads every lockfile in the checkout
-# (pnpm-lock.yaml and tools/one-click/package-lock.json) against the OSV database, which carries GitHub's advisories
-# and the OpenSSF malicious-packages records (MAL-… IDs). It needs no account and no token. The repository allows
-# only selected Actions, so the job downloads the scanner's release binary and refuses it unless its SHA-256 matches
-# the one pinned here: osv-scanner v2.7.0, published 2026-10-12, hash from the release's own SHA256SUMS and the
-# GitHub release asset digest, which agree. Move it only to a release public for 14 days or more.
-#
-# A finding fails the job. A known finding that does not apply gets an entry in osv-scanner.toml at the root
-# ([[IgnoredVulns]] with id, ignoreUntil and reason), reviewed in its pull request.
 on:
   pull_request:
     paths:
