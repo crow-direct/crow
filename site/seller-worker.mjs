@@ -60920,6 +60920,10 @@ const LINE_BREAKS$1 = /\r\n|[\r\n\u2028\u2029]/g;
 const plain$1 = (s) => s.replace(LINE_BREAKS$1, " ").replace(CONTROLS$1, "").replace(INVISIBLE$1, "");
 
 // examples/deployments.ts
+/**
+* Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
+* 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
+*/
 const SEPOLIA = {
 	chainId: 11155111,
 	commit: "1adfa55b7b6dabe94325b7731cbd3760f518e01d",

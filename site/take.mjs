@@ -50881,6 +50881,10 @@ const MAX_HOLD = 2n ** 120n - 1n;
 const HOLD_TOO_LARGE_PROBLEM = `price plus adjudication fee is above ${MAX_HOLD}, the largest hold the phase-one escrow can represent (a uint120; the rules contract refuses it as Unrepresentable)`;
 
 // examples/deployments.ts
+/**
+* Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
+* 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
+*/
 const SEPOLIA = {
 	chainId: 11155111,
 	commit: "1adfa55b7b6dabe94325b7731cbd3760f518e01d",

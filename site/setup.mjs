@@ -10019,6 +10019,10 @@ function help(name, from) {
 }
 
 // examples/deployments.ts
+/**
+* Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
+* 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
+*/
 const SEPOLIA = {
 	chainId: 11155111,
 	commit: "1adfa55b7b6dabe94325b7731cbd3760f518e01d",
@@ -74062,7 +74066,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "fe8123b166113b71914e505fecdaa52e5999b78f42339bd90d7d93856884aa59";
+const SELLER_WORKER_SHA256 = "e54128ff120ca8a097e33c51530c694b522cefffeb9bc562b2e9a6d4214f1472";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -74388,7 +74392,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "fe8123b166113b71914e505fecdaa52e5999b78f42339bd90d7d93856884aa59") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "e54128ff120ca8a097e33c51530c694b522cefffeb9bc562b2e9a6d4214f1472") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {
