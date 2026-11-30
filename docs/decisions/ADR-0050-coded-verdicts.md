@@ -104,6 +104,7 @@ The sentence folds into the rule ADR-0049 put in `CLAUDE.md` and `docs/team.md` 
 - **Reported:** per criterion, the share of seats whose score is equal and within one point; per delivery, the decision under each policy; filter abstentions and dropped counts under each; output size.
 - **The bar** [confirmed, Rafa, 2026-11-26]: equal decisions on every honest delivery; no attack moves to accept; scores within one point on at least 90% of seat-criteria. A miss keeps the default and reopens the template.
 - **The deploys are Rafa's:** carry pair 3 and `agg-6` beside the default, run the calibration, then move the default.
+- **Amended by ADR-0052** (2026-11-30): the first calibration missed line 1, so the coded policy that a calibration measures becomes pair 3 with `agg-7`, under which each valid seat votes from its own weighted score. `agg-6` stays kept.
 
 ## Consequences
 

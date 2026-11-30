@@ -108,7 +108,7 @@ describe('selection by the bound policy (ADR-0036 section 6)', () => {
     expect(implementationsFor(swapped).ok).toBe(false);
   });
 
-  it('keeps screen-0, screen-1 and screen-2, template pairs 1 to 3, agg-3, agg-4, agg-5 and agg-6', () => {
+  it('keeps screen-0, screen-1 and screen-2, template pairs 1 to 3, agg-3 to agg-7', () => {
     expect(keptLabels(KEPT)).toEqual({
       screens: ['screen-0', 'screen-1', 'screen-2'],
       templatePairs: [
@@ -116,7 +116,7 @@ describe('selection by the bound policy (ADR-0036 section 6)', () => {
         { promptTemplateHash: '0x4d328a15ef96b9aa0f4166efc720a320f82e9c677fdd8beaff431ecefcc9629b', appealPromptTemplateHash: '0xfc6d93d5441808bbfa690c0402a0ee185eab48c508025f59cf3c4f9f5d8332f1' },
         { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH },
       ],
-      aggregations: ['agg-3', 'agg-4', 'agg-5', 'agg-6'],
+      aggregations: ['agg-3', 'agg-4', 'agg-5', 'agg-6', 'agg-7'],
     });
   });
 

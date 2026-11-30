@@ -11,10 +11,10 @@
 // - aggregationVersion: the verdict filter, the aggregation rule and signedOutcome.
 //
 // A template pair and an aggregation each name a verdict format (ADR-0050): pairs 1 and 2 and agg-3 to agg-5 are
-// prose-1, pair 3 and agg-6 coded-1. A policy that pairs two formats is refused before any judge is called.
+// prose-1, pair 3, agg-6 and agg-7 coded-1. A policy that pairs two formats is refused before any judge is called.
 import type { AdjudicatorPolicy, CodedRecordVerdict, Hex32, JudgeVerdict, VerdictFormat } from '@holdback/core';
 import { err, ok, type Result } from '@holdback/core';
-import { aggregate, AGGREGATION_VERSION, preDecision, signedOutcome } from './aggregate.js';
+import { aggregate, aggregateByScore, AGGREGATION_VERSION, preDecision, signedOutcome } from './aggregate.js';
 import * as agg3 from './kept/agg-3.js';
 import * as agg4 from './kept/agg-4.js';
 import * as screen0 from './kept/screen-0.js';
@@ -93,6 +93,9 @@ export const scoredView = (r: CodedRecordVerdict): JudgeVerdict => ({
 // the coded filter (coded.ts); aggregate.test.ts pins its decision digests to agg-5's.
 export const AGGREGATION_VERSION_CODED = 'agg-6';
 const AGG_6: CodedAggregation = { format: 'coded-1', parseCoded: parseCodedVerdict, scored: scoredView, preDecision, aggregate, signedOutcome };
+// agg-7 (ADR-0052): agg-6 with each valid seat's vote taken from its own weighted score.
+export const AGGREGATION_VERSION_SCORED = 'agg-7';
+const AGG_7: CodedAggregation = { ...AGG_6, aggregate: aggregateByScore };
 
 export const KEPT: KeptTable = {
   screens: new Map([
@@ -106,6 +109,7 @@ export const KEPT: KeptTable = {
     [agg4.AGGREGATION_VERSION, AGG_4],
     [AGGREGATION_VERSION, AGG_5],
     [AGGREGATION_VERSION_CODED, AGG_6],
+    [AGGREGATION_VERSION_SCORED, AGG_7],
   ]),
 };
 

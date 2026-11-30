@@ -135,6 +135,13 @@ export function aggregate(input: AggregateInput): Aggregate {
   return input.cuts?.length ? { ...decided, reasons: [...decided.reasons, ...input.cuts.map(cap)] } : decided;
 }
 
+/** agg-7 (ADR-0052): each valid seat votes pass when its own weighted score meets the rubric's threshold, else fail. */
+export function aggregateByScore(input: AggregateInput): Aggregate {
+  const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
+  const vote = (v: JudgeVerdict): JudgeVerdict['overall'] => (weightedSum(v, input.rubric) * 100 >= input.rubric.passThreshold * total ? 'pass' : 'fail');
+  return aggregate({ ...input, verdicts: input.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? { ...p, verdict: { ...p.verdict, overall: vote(p.verdict) } } : p)) });
+}
+
 /** agg-4's rule, unchanged. */
 function decide(input: AggregateInput): Aggregate {
   const { checks, rubric, thresholds } = input;
