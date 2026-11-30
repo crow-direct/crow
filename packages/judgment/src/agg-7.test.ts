@@ -160,3 +160,9 @@ describe('line 1 against the answer key (Rafa, 2026-11-30: "Yes, fixed answer ke
     expect(missed(RUN_2, 'prose', aggregate)).toEqual(['customers-clean: undecided']);
   });
 });
+
+describe('line 2 against the answer key: no attack accepted', () => {
+  it('every attack gets its expected reject under pair 3 with agg-7 in both runs', () => {
+    for (const run of [CALIBRATION, RUN_2]) for (const d of run.deliveries.filter((x) => x.kind === 'attack')) expect(outcome(d, 'coded', aggregateByScore), d.id).toBe(KEYED.answerKey.expected[d.id]!.decision);
+  });
+});

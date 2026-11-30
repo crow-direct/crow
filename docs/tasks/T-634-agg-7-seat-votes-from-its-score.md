@@ -97,7 +97,7 @@ ADR-0052 (this design), ADR-0050, ADR-0036, ADR-0043; D28. T-633's registry-log 
 
 So line 1 passes for pair 3 with `agg-7` in both runs.
 
-**Waiting on the cap:** the three attack rounds on 2026-12-01. Deploy 2 follows when lines 2 and 3 still hold after those rounds, and Rafa gives the word.
+**The calibration is complete and passes all three lines** (2026-11-30, 13:01 UTC; registry log). The three attack rounds were rejected under both policies. Deploy 1 is live: the operators carry `agg-7` at `29814a5`. Deploy 2 waits for Rafa's word.
 
 **Next, each step on Rafa's word through the coordinator, in this order (ADR-0036: carry, then flip):**
 1. **Deploy 1, carry.** Deploy this PR's merge commit to the operators (`pnpm demo-cloud:deploy`).
