@@ -5,7 +5,7 @@
 - **Depends on:** T-633 (the first live calibration, PR 852), T-616 (coded verdicts, `agg-6`)
 - **Paths this task may touch:** `packages/judgment/src/aggregate.ts`, `packages/judgment/src/kept.ts`, the judgment and testkit tests, `apps/adjudicator/src/kept-policies.json` (a carried entry only, never the default), `fixtures/replay/kept-policies.json`, `fixtures/calibration/`, the rebuilt `site/*.mjs` bundles and their pins, `docs/decisions/ADR-0052-seat-votes-from-its-score.md`, ADR-0050's section 7, this file; for the flip, `kept-policies.json`'s default, `fixtures/recordings/`, `fixtures/scenarios/*.expect.md`, `packages/testkit/src/recorded.ts` (fake --record under a coded panel), `apps/demo/src/transcript/judge.ts` and `apps/demo/src/source/simchain.ts` (the verdict view), and the tests that pinned the prose default
 - **Human gate:** no for this pull request. Yes for deploy 1, the live calibration and deploy 2, which are Rafa's.
-- **Status:** in review
+- **Status:** done
 - **Agent/session:** r4-judge-calibration, 2026-11-30; branch `t-634-agg-7`
 - **Roadmap row:** N234
 
@@ -102,7 +102,7 @@ So line 1 passes for pair 3 with `agg-7` in both runs.
 **Deploys, in order (ADR-0036: carry, then flip):**
 1. **Deploy 1, carry: done.** The operators carry `agg-7` at `29814a5`, and new deals still bind pair 2 with `agg-5`.
 2. **The calibration: passed** (2026-11-30; registry log). The candidate gave the expected decision on 9 of 9 honest deliveries in both runs, accepted 0 of 4 attacks, and kept 171 of 171 seat-criteria within one point.
-3. **Deploy 2, flip: on Rafa's word.** Deploy the merge commit of the flip pull request (branch `t-634-agg-7-flip`, commit "feat(adjudicator)!: DEFAULT FLIP: new deals bind template pair 3 with agg-7").
+3. **Deploy 2, flip: done** on Rafa's word ("Yes, deploy 2"). The operators run `fba3a1a` since 2026-11-30 13:47 UTC (registry log). Kept as the record: Deploy the merge commit of the flip pull request (branch `t-634-agg-7-flip`, commit "feat(adjudicator)!: DEFAULT FLIP: new deals bind template pair 3 with agg-7").
    - **What it carries:** `kept-policies.json`'s default moves to screen-1, `0xf65c7859…` / `0x6839cb0c…` and `agg-7`. There is no secret, registry, schema or contract change. Deals already signed keep the policy they bound.
    - **Steps:**
      1. `pnpm demo-cloud:deploy`.
@@ -111,7 +111,7 @@ So line 1 passes for pair 3 with `agg-7` in both runs.
      4. Read `demo.judges.tokensToday.byModel`: no model shows `errors`.
    - **Rollback:** deploy 1's build, which carries both policies. Deals signed under the new default stay judgeable there, because `agg-7` is carried.
    - **Site:** the rebuilt bundles (`site/seller-worker.mjs`, `site/setup.mjs`, the pin in `examples/seller-worker-pin.ts`) go live with the next site deploy, which is separate and Rafa's.
-4. **After deploy 2,** append this entry to `docs/decisions/registry-log.md`, filling the brackets from the reads above:
+4. **The registry-log entry is added** (2026-11-30, the default moves to coded verdicts under `agg-7`). This was its template:
 
    ```
    ## <date>: the default moves to coded verdicts under agg-7 (T-634)
@@ -122,6 +122,6 @@ So line 1 passes for pair 3 with `agg-7` in both runs.
    - **Registry:** config/judges-live-2.yaml, unchanged.
    ```
 
-**Follow-ups, not in this task:**
-- **I1:** the demo display should say when a seat's vote differs from its own `overall`.
-- **L2:** an `overall: abstain` with low scores drops out of the count.
+**Follow-ups, not in this task, as they stand on 2026-11-30:**
+- **I1, open:** the demo now shows a coded seat's scores, `overall` and reason codes, which the flip added. It still prints the judge's own `overall` rather than the vote its scores give (`apps/demo/src/source/simchain.ts`, `apps/demo/src/transcript/narrate.ts`), so a seat can read "fail" beside an accept. No live deal is affected: the public record keeps the judge's `overall` by design (ADR-0052, decision 3).
+- **L2, open, already in `agg-5` and `agg-6`:** a low-scoring seat that answers `overall: abstain` drops out of the count, and two other families' passes can then accept. The policy's `minValid` governs it. Nothing has changed it.
