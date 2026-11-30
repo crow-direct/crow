@@ -1,3 +1,14 @@
+# T-576: known findings the dependency scan (.github/workflows/dependency-scan.yml) lets through for this folder's
+# Cargo.lock only. osv-scanner reads the osv-scanner.toml beside each lockfile it scans, so these entries cover no
+# other lockfile; methods/guest/ has its own file. tools/envelope-proof is a research prototype (T-541), part of
+# nothing deployed, stopped where it is by Rafa on 2026-11-19. Each entry ends on 2027-01-18, when the scan asks again.
+# None can be fixed by a bump: each fixed version, where one exists, is outside a range that risc0-zkvm 3.1.0's own
+# dependencies pin. No released RISC Zero version moves them either (crates.io index, 2026-11-19): rzup 0.6.0 still
+# requires rsa ^0.9, and risc0-groth16 5.0.0-rc.1 still requires ark-groth16 ^0.5, which brings tracing-subscriber 0.2.
+# The scan reports the tracing-subscriber finding under its GHSA ID, so the GHSA entry is the one that matches and the
+# RUSTSEC entry shows as unused (measured, PR 725's scan). Both stay, in case the advisory database changes which ID
+# it reports.
+
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 ignoreUntil = 2027-01-18
