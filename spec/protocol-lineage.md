@@ -1,6 +1,6 @@
 # The Holdback Protocol: lineage
 
-- **For:** `protocol.md` v0.20005.
+- **For:** `protocol.md` v0.20006.
 - **Status:** Informative. This document is not part of the protocol. It places the protocol in the history of escrow: what strangers have always needed in order to trade, and what changes when both sides are machines that trade in seconds.
 
 Each work is marked **read** (its text was read for the project on 2026-11-18) or **recalled** (drawn from general knowledge, not read for the project). Section 4 lists where each is freely readable.
@@ -25,7 +25,7 @@ Commerce has answered this the same way for centuries: put the money, or the dee
 
 | Seed rule | What history did | What changes at machine speed |
 | --- | --- | --- |
-| 1. Signed terms bind | Holmes: a contract binds by what the parties said. Defoe: plain terms in the trade's language | The terms are a typed structure both agents sign; its hash names the deal, so neither side can change a word |
+| 1. Signed terms bind, and change only by both | Holmes: a contract binds by what the parties said. Defoe: plain terms in the trade's language. A contract is varied or waived by agreement of both parties | The terms are a typed structure both agents sign; its hash names the deal. A change needs both signatures, and a replacement swaps the old hold for the new in one atomic step |
 | 2. Every state change is signed | A deed, a bill, a bank's documents: each step carries a signature someone can check | Every step is a signature a program checks in milliseconds, valid whoever carries it |
 | 3. The hold is neutral | The escrow holder: a third person with no discretion. Yet the holder was trusted, and could fail or abscond | A program with no owner holds the funds. Neutrality replaces trust in a holder |
 | 4. Every hold ends | The deed returns if its condition fails. A letter of credit expires | Deadlines are numbers in the terms, and anyone can trigger the timeout |

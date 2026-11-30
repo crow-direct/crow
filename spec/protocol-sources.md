@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20005.
+- **For:** `protocol.md` v0.20006.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -28,7 +28,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 
 | Rule | Source |
 | --- | --- |
-| 1. Signed terms bind | ADR-0016; D28 |
+| 1. Signed terms bind, and change only by both | ADR-0016; D28; ADR-0039 (changing a funded deal by agreement); Rafa, 2026-11-30 ("signed terms may be changed only with mutual agreement of buyer and seller (2 out of 2)") |
 | 2. Every state change is signed | ADR-0005 |
 | 3. The hold is neutral | ADR-0001; ADR-0002 |
 | 4. Every hold ends | ADR-0002; ADR-0007 |
@@ -72,7 +72,8 @@ All paths are in the reference implementation's repository, https://github.com/r
 | What the terms bind | `commitment.schema.json`; `HoldbackTypes.TERMS_TYPEHASH` |
 | Deadline order; escalation window at least 1 | ADR-0031 section 6; `agreeAndFund` |
 | `rejectGraceSec` | ADR-0048 section 1 |
-| `maxSubmissions` | ADR-0031 section 6; ADR-0054 (proposed) |
+| `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research `docs/research/2026-11-30-seller-retry.md`; today ADR-0031 section 6 |
+| Changing the terms: waiver and replacement | ADR-0039 sections 1 to 3; ADR-0019; `HoldbackRules.mutualSettle`; ADR-0048 section 4 (fee in `Rejected`) |
 | Steps | `agreeAndFund`, `deliver`, `decide`, `reclaim`, `triggerFallback`, `triggerDefault` |
 | Steps after a reject | ADR-0048 sections 2 to 5 |
 | Primary commit-reveal | ADR-0016 |
@@ -133,3 +134,5 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-9.** `protocol.md` lists the grace period and the attempts among the terms. The phase-one terms carry `maxSubmissions` and no `rejectGraceSec`.
 - **OPEN-10.** `protocol.md` names the state after a reject `Rejected`. The phase-one contracts have no such state; ADR-0048 adds it.
 - **OPEN-11.** `protocol.md` lets the terms name any number of fees, each with a recipient and the ends that pay it. The phase-one terms carry one fee, the adjudicator's, and settlement routes it by fixed rules. More fees change a signed structure.
+- **OPEN-12.** `protocol.md` section 7.6 makes the waiver and the replacement core. In phase one the waiver is `mutualSettle`; the replacement works through one Multicall3 transaction (ADR-0039, measured on a local chain) and is not yet offered by the operator API. An in-place variation that keeps the commitment ID is designed in ADR-0039 section 9 and not built.
+- **OPEN-13.** The primary's per-attempt seeds (`protocol.md` 7.3 rule 6) need the next contract version: today one seed per deal is revealed at the first decision (`HoldbackRules.sol:252`, `:265`).

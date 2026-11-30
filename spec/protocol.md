@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20005
+- **Version:** v0.20006
 - **Status:** Draft.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -51,9 +51,9 @@ No other party has a role. A relay, an operator node or a website is a convenien
 
 These are the non-negotiable rules. Each section after this one says how a deal meets them.
 
-1. **Signed terms bind.** A deal exists only as terms both parties signed. After signing, no one can change the work, the price, the deadlines or the adjudicators.
+1. **Signed terms bind, and change only by both.** A deal exists only as terms both parties signed. The terms change only by a change the buyer and the seller both sign: two signatures of two. No adjudicator, relay, maintainer or single party can change them (7.6).
 2. **Every state change is signed.** Each step is a domain-separated signature by the party entitled to it, or a timeout whose deadline has passed. A signature is valid whoever submits it.
-3. **The hold is neutral.** Held funds sit in a settlement program with no owner, pause, freeze, blacklist or upgrade authority. Neither party, adjudicator, relay or maintainer can move them outside the terms.
+3. **The hold is neutral.** Held funds sit in a settlement program with no owner, pause, freeze, blacklist or upgrade authority. No party, adjudicator, relay or maintainer acting alone can move them outside the terms.
 4. **Every hold ends.** Each deadline has a timeout that anyone can trigger, so funds never stay held forever.
 5. **Work is committed before it is judged.** The seller commits to the work by hash and escrows the key to read it. The buyer gets the key only with the payment.
 6. **Verification is defended.** Deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
@@ -99,7 +99,7 @@ A platform that lacks one of these cannot host a conforming deployment.
 2. The commitment ID MUST be the structure hash of the terms.
 3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideSec` MUST be at least 1 second.
 4. `rejectGraceSec` is the seconds a reject holds the price, 0 to 2^32 − 1.
-5. `maxSubmissions` is the number of delivery attempts, at least 1. The rules for an attempt after a reject are proposed.
+5. `maxSubmissions` is the number of delivery attempts, 1 or more (proposed). A count above 1 MUST come with a grace period above 0, since only a held reject leaves room for another attempt.
 
 ### 7.2 Steps
 
@@ -118,7 +118,7 @@ After a reject:
 | --- | --- | --- | --- |
 | Accept after a reject | Buyer | Rejected, before the grace period ends | Released, with the key |
 | Settle together | Buyer and seller | Rejected, before the grace period ends | Settled |
-| Redeliver (proposed) | Seller | Rejected, an attempt left, before the grace period ends | Delivered |
+| Redeliver (proposed) | Seller | Rejected, an attempt left, before the grace period ends | Delivered, judged as a first delivery (7.3) |
 | Refund | No one; a timeout | Rejected, when the grace period ends | Refunded |
 
 With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `Settled` are final when written.
@@ -129,6 +129,8 @@ With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `
 2. The fallback decides after the takeover, before `fallbackBy`. Its seed MUST come from a public beacon round fixed by `judgeBy` plus the deployment's beacon margin.
 3. The primary or the fallback MAY escalate. The appeal adjudicator then decides `accept` or `reject` within `appealDecideSec`, seeded by the beacon round after the escalation, and MUST NOT escalate again.
 4. Settlement MUST check the seed, and that the decision's policy and registry hashes equal the terms'.
+5. A redelivery is judged by the same adjudicators in the same order, with each window counted from the redelivery instead of `deliverBy` (proposed).
+6. Every attempt MUST have its own seed for each role, fixed before its delivery lands. The primary commits to all of them in its acceptance, for example as a hash chain whose k-th preimage is attempt k's seed, so revealing one reveals nothing about the next (proposed).
 
 ### 7.4 Where the money goes
 
@@ -145,9 +147,18 @@ An adjudicator that escalates earns nothing. Every other fee follows 7.5. Settle
 
 1. The hold MUST be the price plus every fee the terms name. A fee outside the terms MUST NOT be taken from the hold.
 2. Each fee MUST name its amount and token, its recipient account, and the ends of the deal at which it is paid. At every other end it returns to the buyer's payment account.
-3. The adjudicator's fee is paid to the adjudicator whose decision settles the deal, and returns to the buyer at a reclaim or a default (7.4).
-4. A fee is fixed when the terms are signed. No one can add, raise or redirect a fee after both parties sign.
+3. The adjudicator's fee is paid once, to the adjudicator whose first accept or reject settles it, and returns to the buyer at a reclaim or a default (7.4). Later attempts move the price only (proposed).
+4. A fee is fixed when the terms are signed. Only a change both parties sign (7.6) can add, raise or redirect it.
 5. A fee MAY be 0.
+
+### 7.6 Changing the terms
+
+The buyer and the seller may change a deal at any point before it is final, together and only together.
+
+1. **Waiver.** Both sign a settlement that pays the price as they agree between the buyer's payment account and the seller's payout account, and says whether the buyer receives the work's key. It is allowed in Held, Delivered, FallbackJudging, Escalated and Rejected. The adjudicator's fee returns to the buyer unless an adjudicator has already earned it.
+2. **Replacement.** Both sign new terms, and in one atomic step the old hold is released to the buyer by a settlement both sign and the new hold is funded from it. Either both steps happen or neither does. The new terms have a new commitment ID and need the primary adjudicator's acceptance, as any terms do. A binding that cannot make the two steps atomic MUST NOT offer a replacement; the parties then waive and sign new terms.
+3. A change MUST carry both parties' signatures over the same content. Settlement MUST refuse a change with one signature.
+4. A change MUST NOT pay any account that neither the old terms nor the new terms name, and MUST NOT take a fee an adjudicator has already earned.
 
 ## 8. The work
 
