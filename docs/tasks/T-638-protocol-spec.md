@@ -53,9 +53,13 @@ Labels: measured, inferred, guessed.
 
 ## Decisions
 
-- **The spec is the seed** (Rafa, 2026-11-30). Nine seed rules, then only what a deal needs to meet them. Early accept, mutual settlement, contract signers, the API's idempotency, receipts and fees, permission checks, privacy and SimChain's appeals and bonds are listed as built around the seed, not specified.
+- **The spec is the seed** (Rafa, 2026-11-30). Ten seed rules, then only what a deal needs to meet them. Early accept, mutual settlement, contract signers, the API's idempotency, receipts and fees, permission checks, privacy and SimChain's appeals and bonds are listed as built around the seed, not specified.
 - **The spec describes domain version 0.8 and names schema v0.15**, with no version number of its own (OPEN-1).
 - **The Hard-rules table lives in the ADR,** since it records what moves.
+- **Seed rule 10** (Rafa, 2026-11-30): the terms set a grace period after a reject (ADR-0048, next version) and a number of seller attempts (ADR-0054, proposed).
+- **Sole precedence** (Rafa, 2026-11-30): the seed takes precedence over every other part; schemas and code are downstream.
+- **A public home** (Rafa, 2026-11-30): `rafaeldavid/crow-v0.2`, Apache-2.0, seed only; this repository keeps a copy.
+- **VM-agnostic** (Rafa, 2026-11-30): twelve platform primitives in the seed's section 4; the EVM is binding 11.1. Amends ADR-0004 at the protocol level.
 
 ## Handoff
 
@@ -68,6 +72,9 @@ Done: `spec/protocol.md`, ADR-0053, this file.
 3. **OPEN-3, adjudicator signatures:** the schema says 65-byte ECDSA; the contract also accepts ERC-1271; operators check by key only (residual 13).
 4. **OPEN-4, acceptance wording:** `messages.schema.json` says the acceptance "reserves bond"; phase one requires 0.
 5. **OPEN-5, litmus test 3's wording:** "selected by commit-reveal" holds for the primary only.
+6. **OPEN-6, seed rule 10 not in phase one:** grace period decided (ADR-0048), retry proposed (ADR-0054); ADR-0051's held reject is the interim.
+7. **OPEN-7, VM-neutral structures:** the signed structures' fields live only in EVM code and the schemas; they move into the seed next.
+8. **OPEN-8, adjudicator accounts:** one account signs and receives the fee; buyer and seller have two each.
 
 **For Rafa's yes:**
 
@@ -75,4 +82,4 @@ Done: `spec/protocol.md`, ADR-0053, this file.
 - A D number for ADR-0053 in `docs/decisions-today.md` (the coordinator's file).
 - One-line pointers to `spec/protocol.md` in `spec/README.md` and `docs/architecture.md`, in the next docs batch.
 
-**How to resume:** each OPEN item is a small task; OPEN-1 and OPEN-2 ride on the next breaking schema version. A later task may add a check that every citation in the spec exists, and a review step that asks of each new feature whether it keeps the nine seed rules.
+**How to resume:** each OPEN item is a small task; OPEN-1 and OPEN-2 ride on the next breaking schema version. A later task may add a check that every citation in the spec exists, and a review step that asks of each new feature whether it keeps the ten seed rules.

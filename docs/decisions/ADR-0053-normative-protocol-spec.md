@@ -3,7 +3,7 @@
 - **Status:** Proposed, 2026-11-30. Adopted by T-638 under the repository's autonomy rule; Rafa may overrule any line. The change to `CLAUDE.md` in section 4 waits for his yes.
 - **Date:** 2026-11-30
 - **Raised by:** Rafa, 2026-11-30: "start a doc where we implement the foundational protocol spec in https://www.rfc-editor.org/info/rfc8174/ standard? So we'd have smart-contracts, and then this spec?" Then, on the first draft: "Can you further simplify this to only core protocol?" and "Like the minimum requirement for agent-to-agent commerce with work verification escrow to be possible? It should be the single seed that everything else wraps around, the non-negotiable pieces of the smart-contract and API and website implementation etc." He also asked whether the code rules fold into the spec or are something different, like global variable definitions.
-- **Builds on:** ADR-0001 (neutrality), ADR-0002 (the hold), ADR-0005 (signed messages and direct submission), ADR-0006 (defended judgment), ADR-0022 (integer rates), ADR-0031 (the phase-one scope); D28, D31, D35. The private research note of 2026-11-28 on another protocol's spec (kept privately, `docs/private-materials.md`), lessons 1 to 5.
+- **Builds on:** ADR-0001 (neutrality), ADR-0002 (the hold), ADR-0005 (signed messages and direct submission), ADR-0006 (defended judgment), ADR-0022 (integer rates), ADR-0031 (the phase-one scope); amends ADR-0004 (chain-agnostic EVM) at the protocol level; D28, D31, D35. The private research note of 2026-11-28 on another protocol's spec (kept privately, `docs/private-materials.md`), lessons 1 to 5.
 - **Changes:** adds `spec/protocol.md` and this record. No schema, contract, code or `CLAUDE.md` change.
 
 ## Context
@@ -17,7 +17,7 @@
 
 ### 1. The spec is the seed
 
-`spec/protocol.md` holds only what agent-to-agent commerce with a work-verifying escrow needs to be possible. Nine seed rules (its section 3): signed terms bind; every state change is signed; the hold is neutral; every hold ends; work is committed before it is judged; verification is defended; settlement happens once; money is exact; no one is required. The rest of the spec says how a deal meets them: messages, terms, steps, whose turn, where the money goes, the work's key, verification and neutrality.
+`spec/protocol.md` holds only what agent-to-agent commerce with a work-verifying escrow needs to be possible. Ten seed rules (its section 3): signed terms bind; every state change is signed; the hold is neutral; every hold ends; work is committed before it is judged; verification is defended; settlement happens once; money is exact; no one is required; a failed judgment can be revisited as the terms say (a grace period, ADR-0048, and seller retries, ADR-0054, proposed; added at Rafa's request on 2026-11-30). The rest of the spec says how a deal meets them: messages, terms, steps, whose turn, where the money goes, the work's key, verification and neutrality.
 
 Everything else wraps around the seed and MUST keep every seed rule: early acceptance, mutual settlement and contract signers in the contracts; idempotency, receipts, fees and permission checks in the API; privacy options; the judgment pipeline's defaults; and the SimChain-only appeals, bonds and clubs. The spec lists them with their ADRs (its section 10) and does not specify them.
 
@@ -25,15 +25,27 @@ Everything else wraps around the seed and MUST keep every seed rule: early accep
 
 | Layer | Holds | Normative |
 | --- | --- | --- |
-| The seed, `spec/protocol.md` | The minimum behaviour, in BCP 14 keywords (RFC 2119 as RFC 8174 clarifies it) | Yes, for behaviour |
-| Schemas, `spec/schemas/` | Every field, type and limit | Yes, for shapes |
-| Implementations: contracts, operator API, agent pages, website | The seed plus features around it | No |
-| Parameters, the deployment record | Chain ID, addresses, token, margins | No; the spec names them only |
-| Engineering rules, `CLAUDE.md` and `docs/team.md` | How this repository is built and run | No; outside the protocol |
+| The seed, `spec/protocol.md` | The one protocol definition, in BCP 14 keywords (RFC 2119 as RFC 8174 clarifies it) | Yes; it takes precedence over every other part of the project |
+| Schemas, `spec/schemas/` | Every field, type and limit, derived from the seed | Downstream: a schema that contradicts the seed is a defect in the schema |
+| Implementations: contracts, operator API, agent pages, website | The seed plus features around it | Downstream |
+| Parameters, the deployment record | Chain ID, addresses, token, margins | Downstream; the spec names them only |
+| Engineering rules, `CLAUDE.md` and `docs/team.md` | How this repository is built and run | Outside the protocol |
 
-- Shapes: the schemas win. Behaviour: the spec wins.
-- Code never wins by being code. A disagreement is a defect; until fixed, the spec writes what the code does and marks it OPEN.
+- **The seed is the sole precedence** (Rafa, 2026-11-30: "This draft should be the sole precendence of all other parts of the project so schema should be downstream from this spec in the future."). Schemas, contracts, the API and the website derive from it. On any conflict the seed wins, and the other part changes to match, through its own process (a schema version, a new contract deployment).
+- **Until the seed defines a shape itself, the schema fills the gap.** Where the seed is silent, a schema's shape stands as derived detail. A shape the seed needs to state, such as a signed struct's fields, moves into the seed, and the schema then follows it.
+- **While the seed is a draft, it records what the code does.** A disagreement found now is marked OPEN in the seed, and resolved by an ADR that says which side changes. After Rafa accepts the seed, the code is the side that changes.
 - Every MUST cites an ADR, a D number, a schema or a contract function. BCP 14's boilerplate appears exactly as RFC 8174 section 2 gives it.
+- **A home of its own.** Rafa chose on 2026-11-30 a public repository for the seed alone: `rafaeldavid/crow-v0.2`, Apache-2.0, created the same day with `protocol.md`, a README and a changelog. The definition is written there from now on; this repository's `spec/protocol.md` is a copy of it, and the copy and the commit it came from are named in each change. A later task replaces the copy with a pinned version and a check that the two match.
+
+### 2b. The seed is VM-agnostic
+
+Rafa, 2026-11-30: "The protocol spec must also be EVM agnostic, it must be able to be implemented in any VM."
+
+- The seed's rules hold for any virtual machine. Its section 4 names twelve primitives a settlement platform must provide, such as an account, program-account authorization, a domain-separated typed signature, a structure hash, a funding authorization, a clock, beacon verification and immutable programs.
+- A **binding** maps those primitives onto one platform. It defines the signature scheme, the hash functions, the integer widths and the funding message, publishes test vectors, and keeps every seed rule.
+- The EVM binding is the reference: EIP-712, keccak256, ERC-1271, ERC-3009 and Commerce Payments' escrow (seed section 11.1). Bindings for other virtual machines are written as their own documents when a deployment needs one.
+- **This amends ADR-0004 at the protocol level.** ADR-0004's "contracts target the EVM" stays true of the reference implementation; the protocol no longer assumes it.
+- **What is still EVM-shaped** (seed OPEN-7): the signed structures' field lists live only in the EVM code and the schemas. A VM-neutral list of each structure's fields moves into the seed next, so another binding encodes the same messages.
 
 ### 3. Changing the seed
 
@@ -45,16 +57,16 @@ Everything else wraps around the seed and MUST keep every seed rule: early accep
 
 | Hard rule in `CLAUDE.md` | Where it belongs | Spec |
 | --- | --- | --- |
-| No real money | Engineering: stays. The chain ID is a parameter | 11 |
-| No admin keys | Seed | 3.3, 9 |
+| No real money | Engineering: stays. The network is a parameter | 12 |
+| No admin keys | Seed | 3.3, 4.11, 10 |
 | Secrets from environment variables | Engineering: stays | none |
-| Money: base units, decimal strings, integer rates, no floats in signed data | Seed | 3.8, 4.6 |
-| Signed messages: EIP-712, settlement checks the signature, valid from any submitter | Seed | 3.2, 4 |
-| Signed messages: permission checks by operators and the counterparty, standing offers, per-deal keys | Around the seed: settlement never reads them. Stays | 10 |
+| Money: base units, decimal strings, integer rates, no floats in signed data | Seed | 3.8, 5.5 |
+| Signed messages: a domain-separated signature (EIP-712 in the EVM binding), settlement checks it, valid from any submitter | Seed | 3.2, 4.3, 5, 11.1 |
+| Signed messages: permission checks by operators and the counterparty, standing offers, per-deal keys | Around the seed: settlement never reads them. Stays | none |
 | Idempotency keys | Around the seed: an API rule. Stays. Settle-once is the seed's own rule | 3.7 |
-| Deliverables are untrusted | Seed | 3.6, 7.4 |
-| No code execution | Seed | 7.1, 9 |
-| Pinned models, never re-roll | Seed | 7.2, 7.3 |
+| Deliverables are untrusted | Seed | 3.6, 8.4 |
+| No code execution | Seed | 8.1, 10 |
+| Pinned models, never re-roll | Seed | 8.2, 8.3 |
 | `spec/schemas/` changes only by ADR and version bump | Precedence is in the seed; the process stays engineering | 1 |
 
 Rafa's "global variable definitions" are the parameters: the spec names them, and the deployment record holds the values.
@@ -64,7 +76,7 @@ Rafa's "global variable definitions" are the parameters: the spec names them, an
 ## Consequences
 
 - An implementer, auditor or outside adjudicator reads about 2,000 words to learn what cannot change.
-- The contracts, API and website gain one test for every feature: does it keep the nine rules?
+- The contracts, API and website gain one test for every feature: does it keep the ten rules?
 - A third source must stay in sync. The OPEN list records drift; a later task may check that each citation exists.
 - Two OPEN items need decisions: one version number at the next breaking version (research lesson 1, recommended), and whether to deprecate the unused `Offer` message (recommended; it changes no signed type).
 
