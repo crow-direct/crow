@@ -233,7 +233,7 @@ export const VAULT_USAGE: Record<string, string> = {
 };
 export const VAULT_DEALS = 2;
 
-export interface VaultSetup { crestRoot: string; rpc: string; vault: string; module: string; agentKeyFile: string; dealKeyFile: string; gasKeyFile: string }
+export interface VaultSetup { crestRoot: string; rpc: string; vault: string; module: string; agentKeyFile: string; dealKeyFile: string; gasKeyFile: string; store?: string }
 
 export function readVaultSetup(file: string): VaultSetup {
   const s = JSON.parse(readFileSync(file, 'utf8')) as Partial<VaultSetup>;
@@ -312,7 +312,7 @@ export function vaultScript(): ScriptStep[] {
 async function vaultRun(dir: string, providerOf: () => Provider, secrets: Secrets, setup: VaultSetup, pages: Readonly<Record<string, string>>): Promise<Event[]> {
   const work = join(dir, 'buyer', 'work'), owner = join(dir, 'buyer', 'company');
   for (const p of [work, owner]) mkdirSync(p, { recursive: true, mode: 0o700 });
-  const store = join(realpathSync(owner), 'vault-store');
+  const store = setup.store ?? join(realpathSync(owner), 'vault-store');
   const provider = providerOf();
   const rec = new Recorder(join(dir, 'record.jsonl'), secrets);
   const drafts = Object.fromEntries(Object.entries(pages).map(([path, text]) => [path, { sha256: createHash('sha256').update(text).digest('hex'), bytes: Buffer.byteLength(text) }]));
