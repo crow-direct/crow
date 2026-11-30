@@ -1,6 +1,6 @@
 # The Holdback Protocol: standards
 
-- **For:** `protocol.md` v0.20009.
+- **For:** `protocol.md` v0.20010.
 - **Status:** Informative. This document is not part of the protocol. It lists the external standards the protocol and its EVM binding use, and the ones the reference implementation chose on its own.
 
 `protocol.md` asks for properties, such as a hash secure by current industry standard. A binding names the standard that meets each property. So a standard in sections 2 and 3 below can be replaced by a later binding without changing `protocol.md`; a standard in section 1 cannot.
@@ -42,8 +42,9 @@ Everything else in the core is a property a binding meets:
 | AES-256-GCM (NIST SP 800-38D) | Authenticated encryption of the work under the content key | 8.2, 11.1 |
 | `x25519-xsalsa20poly1305`, the NaCl box construction (X25519 key agreement with XSalsa20-Poly1305) | Sealing the content key to each adjudicator and to the buyer | 8.2, 11.1 |
 | ERC-20 | The settlement token | 5.1, 11.1 |
-| ERC-3009, transfer with authorization (`ReceiveWithAuthorization`) | The funding authorization | 5.7, 11.1 |
-| Commerce Payments Protocol, `AuthCaptureEscrow` and its ERC-3009 collector | Custody, with the settlement program as the escrow's only operator | 5.8, 11.1 |
+| ERC-3009, transfer with authorization (`ReceiveWithAuthorization`) | One funding authorization, for tokens that implement it | 5.7, 11.1 |
+| Permit2 (Uniswap Labs), `permitWitnessTransferFrom` with a witness, https://github.com/Uniswap/permit2 | The other funding authorization, for any ERC-20, after a one-time approval of the canonical Permit2 contract | 5.7, 11.1 |
+| Commerce Payments Protocol, `AuthCaptureEscrow` and its ERC-3009 collector | Custody in the phase-one contracts, with the settlement program as the escrow's only operator; the v0.2 contracts hold custody themselves | 5.8, 11.1 |
 | drand quicknet beacon, scheme `bls-unchained-g1-rfc9380`: BLS signatures on BLS12-381, hashed to G1 per RFC 9380 | The public randomness beacon for the fallback's and the appeal adjudicator's seeds | 5.10, 7.3, 11.1 |
 | EIP-2537, BLS12-381 precompiles (in the Prague upgrade) | Verifying a beacon round on chain | 5.10, 11.1 |
 | Solidity event ABI: logs with indexed topics, the commitment ID first | The public event log | 5.13, 6.10, 11.1 |

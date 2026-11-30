@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20009
+- **Version:** v0.20010
 - **Status:** Draft, until section 1's rule for leaving draft is met.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -261,8 +261,8 @@ A binding maps section 5's primitives onto one platform, and names the cipher an
 | Content hash | SHA-256 |
 | Cipher for the work | AES-256-GCM |
 | Key sealing | `x25519-xsalsa20poly1305` (X25519 key agreement with XSalsa20-Poly1305, the NaCl box) |
-| Funding authorization | [ERC-3009] `ReceiveWithAuthorization` from the payment account to the custody program's collector |
-| Custody | An escrow contract whose only operator is the settlement program |
+| Funding authorization | Either of two, each with the commitment ID as its nonce: [ERC-3009] `ReceiveWithAuthorization` from the payment account, received by the settlement program's funding adapter and forwarded to custody in the same call; or [Permit2] `permitWitnessTransferFrom`, with the funding adapter as spender and the witness `HoldbackFunding(bytes32 commitmentId)`, paid straight into custody. Permit2 lets any ERC-20 fund a deal, after the payment account approves Permit2 once. An authorization MUST NOT be one that anyone could submit to the token directly, such as ERC-3009 `TransferWithAuthorization`, because funds that arrive outside a deal have no exit |
+| Custody | The settlement program itself, or an escrow contract whose only operator it is |
 | Clock and widths | Block time in seconds; deadlines `uint64`, with no calendar limit of their own; `appealDecideWindow` and `rejectGraceWindow` in seconds, each at most 2^32 − 1; amounts `uint256` |
 | Field names | Section 13's names, unchanged, in every EIP-712 type string |
 | Events | Solidity events in the contract's ABI, with the commitment ID as the first indexed topic. The settlement program's events are a deal's record; the token's own ERC-20 `Transfer` events are not part of it |
@@ -334,7 +334,8 @@ Each deployment fixes these, and publishes them in its deployment record:
 
 - the binding and the network identifier;
 - the protocol version in the signing domain;
-- the settlement program, the custody program and the token;
+- the settlement program, the custody program, the funding adapter and the token;
+- the Permit2 contract, if the deployment accepts Permit2;
 - the beacon, the beacon margin and the custody expiry margin.
 
 The judge registry and policy are bound per deal, by hash.
@@ -347,3 +348,4 @@ The judge registry and policy are bound per deal, by hash.
 - [EIP-712] "Typed structured data hashing and signing".
 - [ERC-1271] "Standard Signature Validation Method for Contracts".
 - [ERC-3009] "Transfer With Authorization".
+- [Permit2] Uniswap Labs, "Permit2", signature transfers with a witness, https://github.com/Uniswap/permit2.

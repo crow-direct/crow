@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20009.
+- **For:** `protocol.md` v0.20010.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -80,6 +80,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Deadline order; escalation window above zero, its length the platform's to bound | ADR-0031 section 6; `agreeAndFund`; Rafa, 2026-11-30 ("This doesn't have to be 1 second, it's whatever the supporting technology supports"); the EVM field is `appealDecideSec`, in seconds |
 | `rejectGraceWindow` (EVM field `rejectGraceSec`) | ADR-0048 section 1 |
 | `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research `docs/research/2026-11-30-seller-retry.md`; today ADR-0031 section 6 |
+| EVM funding by ERC-3009 or Permit2, through a funding adapter; no authorization anyone could submit to the token directly | Rafa, 2026-11-30 ("Permit2 funding beside ERC-3009, so tokens without ERC-3009 work"); the v0.2 reference contracts in rafaeldavid/crow-v0.2 (`HoldbackFunding`); x402's exact scheme also lists Permit2 as its fallback |
 | Late work: a waiver in Held naming an unposted delivery | ADR-0031 section 6b (the settlement for late work, kept by Rafa on 2026-11-11); `HoldbackRules.mutualSettle`; Rafa, 2026-11-30 ("The core should allow for late-work settlement right?") |
 | Variation: new terms with the hold carried over, in Held | ADR-0039 section 9 (the in-place variation, designed and not built); Rafa, 2026-11-30 ("the core should allow for this, since buyer and seller can agree to change") |
 | No calendar limit on deadlines; the binding's integer sets it | D31; Rafa, 2026-11-30 ("I don't think the core protocol should have any artificial limitations on dates"); the old 9999 limit came from RFC 3339 timestamps in the API and the escrow's 48-bit expiry |
@@ -164,6 +165,7 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-20.** Today's delivery fixes the cipher and the sealing scheme by constant (`aes-256-gcm`, `x25519-xsalsa20poly1305`), and the buyer's sealed key carries no scheme of its own. `protocol.md` 8.2 lets a binding move to stronger ones, which the schema's constants would refuse.
 - **OPEN-21.** The phase-one contract's events (`JobCreated`, `JobFunded`, `Decided`, `PaymentReleased`, `Refunded` and others) differ from the event set in `protocol.md` 6.10. The next contract version emits the seed's set.
 - **OPEN-22.** The variation (7.6.3) and the `Varied` event and stage are not in the phase-one contracts; ADR-0039 section 9 designs a variation there and does not build it. Late work (7.6.2) is in phase one, as `mutualSettle` in Held naming an unposted delivery. The phase-one contract still refuses deadlines past 9999-12-31 (`LAST_TIMESTAMP`), because of the escrow's 48-bit expiry.
+- **OPEN-23.** The phase-one contracts fund by ERC-3009 only, through the Commerce Payments collector (ADR-0031 section 3); Permit2 funding exists only in the v0.2 reference contracts.
 
 ## 4. Interoperation with x402
 
