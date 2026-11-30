@@ -55,12 +55,13 @@ These are the non-negotiable rules. Each section after this one says how a deal 
 2. **Every state change is signed.** Each step is a domain-separated signature by the party entitled to it, or a timeout whose deadline has passed. A signature is valid whoever submits it.
 3. **The hold is neutral.** Held funds sit in a settlement program with no owner, pause, freeze, blacklist or upgrade authority. No party, adjudicator, relay or maintainer acting alone can move them outside the terms.
 4. **Every hold ends.** Each deadline has a timeout that anyone can trigger, so funds never stay held forever.
-5. **Work is committed before it is judged, and the key must work.** The seller commits by hash to the work and to the key the buyer will receive. No payment to the seller releases any other key, and no adjudicator accepts work unless it has established that this key opens it. The buyer gets the key only with the payment (section 8).
-6. **Verification, when chosen, is defended.** The parties choose whether an adjudicator judges the work. When one does: deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
-7. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator, if any, and the fee recipients.
-8. **Money is exact.** Amounts are integers in base units; rates are integers. No floating point in money or in anything signed.
-9. **No one is required.** Any single party, relay, adjudicator or model provider can refuse or vanish, and the deal still settles by its terms (section 10).
-10. **A failed judgment can be revisited, as the terms say.** The terms set a grace period during which a reject holds the price, so the buyer can still accept or both can settle. The terms also set how many delivery attempts the seller has. Settlement MUST honour a retry whenever the terms allow one, and the terms MAY allow none. A grace period of 0 and one attempt are allowed values.
+5. **Work is committed before it is judged.** The seller commits by hash to the work and to the key the buyer will receive, before anyone judges or pays (section 8).
+6. **The key must work.** No payment to the seller releases any key but the committed one, and no adjudicator accepts work unless it has established that this key opens it. The buyer gets the key only with the payment (section 8).
+7. **Verification, when chosen, is defended.** The parties choose whether an adjudicator judges the work. When one does: deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
+8. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator, if any, and the fee recipients.
+9. **Money is exact.** Amounts are integers in base units; rates are integers. No floating point in money or in anything signed.
+10. **No one is required.** Any single party, relay, adjudicator or model provider can refuse or vanish, and the deal still settles by its terms (section 10).
+11. **A failed judgment can be revisited, as the terms say.** The terms set a grace period during which a reject holds the price, so the buyer can still accept or both can settle. The terms also set how many delivery attempts the seller has. Settlement MUST honour a retry whenever the terms allow one, and the terms MAY allow none. A grace period of 0 and one attempt are allowed values.
 
 ## 5. Primitives a platform provides
 

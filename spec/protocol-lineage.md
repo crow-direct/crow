@@ -29,12 +29,12 @@ Commerce has answered this the same way for centuries: put the money, or the dee
 | 2. Every state change is signed | A deed, a bill, a bank's documents: each step carries a signature someone can check | Every step is a signature a program checks in milliseconds, valid whoever carries it |
 | 3. The hold is neutral | The escrow holder: a third person with no discretion. Yet the holder was trusted, and could fail or abscond | A program with no owner holds the funds. Neutrality replaces trust in a holder |
 | 4. Every hold ends | The deed returns if its condition fails. A letter of credit expires | Deadlines are numbers in the terms, and anyone can trigger the timeout |
-| 5. Work committed before judged, and the key must work | Documents presented against the letter of credit; goods shipped before payment | The seller commits to the work and to the buyer's key by hash; the adjudicator opens the work with that key before it accepts, and the payment releases only that key |
-| 6. Verification is defended | Babbage: checking costs money. The bill-broker and the cotton panel: judges who knew the trade | Declarative checks run first, then models from several families judge in seconds, at a cost small enough that buying beats making again |
-| 7. Settlement happens once | A bill is paid once; a bank honours a presentation once | The program settles each deal exactly once and pays only the accounts the terms name |
-| 8. Money is exact | Ledgers in whole pennies; Defoe's punctual payment | Integers in base units; no rounding error can move money |
-| 9. No one is required | The fair, the bank and the court were each a point that could stop trade | Any relay, judge or provider can vanish and the deal still settles; the parties choose a fallback and a default in advance |
-| 10. A failed judgment can be revisited | Mann: buyers waive defects in most letters of credit. Merchants cure a bad shipment | A grace period after a reject lets the buyer accept or both settle; a second attempt lets the seller cure, as the terms allow |
+| 5 and 6. Work committed before judged; the key must work | Documents presented against the letter of credit; goods shipped before payment | The seller commits to the work and to the buyer's key by hash; the adjudicator opens the work with that key before it accepts, and the payment releases only that key |
+| 7. Verification, when chosen, is defended | Babbage: checking costs money. The bill-broker and the cotton panel: judges who knew the trade | Declarative checks run first, then models from several families judge in seconds, at a cost small enough that buying beats making again |
+| 8. Settlement happens once | A bill is paid once; a bank honours a presentation once | The program settles each deal exactly once and pays only the accounts the terms name |
+| 9. Money is exact | Ledgers in whole pennies; Defoe's punctual payment | Integers in base units; no rounding error can move money |
+| 10. No one is required | The fair, the bank and the court were each a point that could stop trade | Any relay, judge or provider can vanish and the deal still settles; the parties choose a fallback and a default in advance |
+| 11. A failed judgment can be revisited | Mann: buyers waive defects in most letters of credit. Merchants cure a bad shipment | A grace period after a reject lets the buyer accept or both settle; a second attempt lets the seller cure, as the terms allow |
 
 ## 3. What is new
 

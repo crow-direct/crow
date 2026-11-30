@@ -34,12 +34,12 @@ All paths are in the reference implementation's repository, https://github.com/r
 | 2. Every state change is signed | ADR-0005 |
 | 3. The hold is neutral | ADR-0001; ADR-0002 |
 | 4. Every hold ends | ADR-0002; ADR-0007 |
-| 5. Work committed before judged, and the key must work | D8; ADR-0012; ADR-0046 (the committed key, proposed); Rafa, 2026-11-23 ("payment is released only if the work passes the agreed checks and the key works") and 2026-11-30 ("The protocol must enforce that the key works for the encrypted work") |
-| 6. Verification is defended | ADR-0006 |
-| 7. Settlement happens once | ADR-0019; ADR-0033 |
-| 8. Money is exact | ADR-0022 |
-| 9. No one is required | ADR-0001; `docs/neutrality.md` |
-| 10. A failed judgment can be revisited | ADR-0048 (grace period, accepted); ADR-0054 (seller attempts: the principle, "the protocol must honour a retry whenever the terms allow one, and the terms may still allow none", agreed by Rafa on 2026-11-30; the mechanics proposed) |
+| 5. Work committed before judged; 6. The key must work | D8; ADR-0012; ADR-0046 (the committed key, proposed); Rafa, 2026-11-23 ("payment is released only if the work passes the agreed checks and the key works") and 2026-11-30 ("The protocol must enforce that the key works for the encrypted work") |
+| 7. Verification, when chosen, is defended | ADR-0006 |
+| 8. Settlement happens once | ADR-0019; ADR-0033 |
+| 9. Money is exact | ADR-0022 |
+| 10. No one is required | ADR-0001; `docs/neutrality.md` |
+| 11. A failed judgment can be revisited | ADR-0048 (grace period, accepted); ADR-0054 (seller attempts: the principle, "the protocol must honour a retry whenever the terms allow one, and the terms may still allow none", agreed by Rafa on 2026-11-30; the mechanics proposed) |
 
 ### Section 5, primitives
 
@@ -131,7 +131,7 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-3.** The schema allows adjudicators only 65-byte ECDSA signatures; the rules contract also accepts ERC-1271, and the operators check adjudicators by key only.
 - **OPEN-4.** `messages.schema.json` says the adjudicator's acceptance "reserves bond"; phase one requires 0.
 - **OPEN-5.** `CLAUDE.md` says panels are "selected by commit-reveal"; only the primary's seed is a commit-reveal.
-- **OPEN-6.** Seed rule 10 is not in the phase-one contracts (section 2 above).
+- **OPEN-6.** Seed rule 11 is not in the phase-one contracts (section 2 above).
 - **OPEN-7.** The signed structures' fields are defined only in the EVM binding's code and the schemas. A VM-neutral list belongs in `protocol.md`.
 - **OPEN-8.** An adjudicator has one account for signing and its fee; the buyer and the seller each have two. A separate fee account would change a signed structure.
 - **OPEN-9.** `protocol.md` lists the grace period and the attempts among the terms. The phase-one terms carry `maxSubmissions` and no `rejectGraceSec`.

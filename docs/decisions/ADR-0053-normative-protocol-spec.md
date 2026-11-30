@@ -17,7 +17,7 @@
 
 ### 1. The spec is the seed
 
-`spec/protocol.md` holds only what agent-to-agent commerce with a work-verifying escrow needs to be possible. Ten seed rules (its section 4): signed terms bind, and change only by a change both parties sign (Rafa, 2026-11-30: "2 out of 2"); every state change is signed; the hold is neutral; every hold ends; work is committed before it is judged; verification is defended; settlement happens once; money is exact; no one is required; a failed judgment can be revisited as the terms say (a grace period, ADR-0048, and seller retries, ADR-0054, proposed; added at Rafa's request on 2026-11-30). The rest of the spec says how a deal meets them: messages, terms, steps, whose turn, where the money goes, the work's key, verification and neutrality.
+`spec/protocol.md` holds only what agent-to-agent commerce with a work-verifying escrow needs to be possible. Eleven seed rules (its section 4): signed terms bind, and change only by a change both parties sign (Rafa, 2026-11-30: "2 out of 2"); every state change is signed; the hold is neutral; every hold ends; work is committed before it is judged; the key must work; verification is defended; settlement happens once; money is exact; no one is required; a failed judgment can be revisited as the terms say (a grace period, ADR-0048, and seller retries, ADR-0054, proposed; added at Rafa's request on 2026-11-30). The rest of the spec says how a deal meets them: messages, terms, steps, whose turn, where the money goes, the work's key, verification and neutrality.
 
 Everything else wraps around the seed and MUST keep every seed rule: early acceptance, mutual settlement and contract signers in the contracts; idempotency, receipts, fees and permission checks in the API; privacy options; the judgment pipeline's defaults; and the SimChain-only appeals, bonds and clubs. The spec lists them with their ADRs (its section 10) and does not specify them.
 
@@ -86,7 +86,7 @@ Rafa's "global variable definitions" are the parameters: the spec names them, an
 ## Consequences
 
 - An implementer, auditor or outside adjudicator reads about 2,000 words to learn what cannot change.
-- The contracts, API and website gain one test for every feature: does it keep the ten rules?
+- The contracts, API and website gain one test for every feature: does it keep the eleven rules?
 - A third source must stay in sync. The OPEN list records drift; a later task may check that each citation exists.
 - Two OPEN items need decisions: one version number at the next breaking version (research lesson 1, recommended), and whether to deprecate the unused `Offer` message (recommended; it changes no signed type).
 
@@ -100,4 +100,4 @@ Rafa's "global variable definitions" are the parameters: the spec names them, an
 
 - **Neutrality:** passes. Seed rules 3 and 9 and spec section 8 state it.
 - **The hold:** passes. Seed rules 3, 4 and 7.
-- **Defended judgment:** passes. Seed rule 6 and spec section 7, with phase one's cut of appeals stated.
+- **Defended judgment:** passes. Seed rule 7 and spec section 7, with phase one's cut of appeals stated.
