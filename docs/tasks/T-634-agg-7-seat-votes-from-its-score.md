@@ -84,6 +84,11 @@ ADR-0052 (this design), ADR-0050, ADR-0036, ADR-0043; D28. T-633's registry-log 
 - the red team's M1 and D1 fixed;
 - the calibration fixture and its recomputation.
 
+**The fresh calibration ran early** (2026-11-30, from this branch on the maintainer's Mac; no deploy was needed for it): line 1 fails again on `customers-clean`. With identical scores, `agg-7` rejected and the default reached no decision. The default had rejected the same scores on 2026-11-29 (registry log, second calibration). Three attacks, about 21 calls, wait for 2026-12-01 UTC:
+- `CALIBRATION_CODED_AGGREGATION=agg-7 node --env-file=/Users/rafa/Documents/escrow/.env apps/adjudicator/scripts/calibrate.mjs run <manifest.json> <out-agg7 dir>`
+
+Deploy 2 does not follow unless Rafa changes the bar or accepts this result.
+
 **Next, each step on Rafa's word through the coordinator, in this order (ADR-0036: carry, then flip):**
 1. **Deploy 1, carry.** Deploy this PR's merge commit to the operators (`pnpm demo-cloud:deploy`).
    - It carries `agg-7` in `kept-policies.json`. New deals still bind pair 2 with `agg-5`, and no secret, registry or schema changes.
