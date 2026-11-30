@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** source, test, script and config files outside `contracts/`, `formal/`, `spec/schemas/`, `docs/`, `fixtures/` and `config/`; `.github/` and `infra/party/cloud-init.yaml` (Rafa's yes, 2026-11-30); the site bundles and `site/index.html` that `node site/build.mjs` regenerates, and `examples/seller-worker-pin.ts`; `tests/cut-feature-alignment.known.json`; `scripts/strip-comments.mjs`, `scripts/strip-hash-comments.mjs`, `tests/strip-comments.test.ts`; this file
 - **Human gate:** no for this pull request. The deploy that carries the changed Workers and bundles is Rafa's.
-- **Status:** in review
+- **Status:** done
 - **Agent/session:** N263 comment strip, 2026-11-30; branch `claude/t-n263-comment-strip-5eb1dc`
 - **Roadmap row:** N263
 

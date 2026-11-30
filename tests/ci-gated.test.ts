@@ -8,7 +8,6 @@ const root = new URL('../', import.meta.url).pathname;
 const EXEMPT: Record<string, string> = {
   'apps/adjudicator/src/drand-fork.test.ts': 'needs SEPOLIA_FORK_RPC: a public RPC, which CI does not configure',
   'apps/demo-cloud/src/live-fork.test.ts': 'needs SEPOLIA_FORK_RPC: a public RPC, which CI does not configure',
-  'apps/own-seller/src/frozen.test.ts': "needs main's history, which CI's shallow checkout does not fetch; runs locally",
   'examples/e2e-round.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-direct.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
   'examples/e2e-scenarios-escalation.test.ts': "the round driver's anvil half: minutes long and load-sensitive; runs locally",
