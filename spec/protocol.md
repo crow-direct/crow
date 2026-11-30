@@ -55,7 +55,7 @@ These are the non-negotiable rules. Each section after this one says how a deal 
 2. **Every state change is signed.** Each step is a domain-separated signature by the party entitled to it, or a timeout whose deadline has passed. A signature is valid whoever submits it.
 3. **The hold is neutral.** Held funds sit in a settlement program with no owner, pause, freeze, blacklist or upgrade authority. No party, adjudicator, relay or maintainer acting alone can move them outside the terms.
 4. **Every hold ends.** Each deadline has a timeout that anyone can trigger, so funds never stay held forever.
-5. **Work is committed before it is judged.** The seller commits to the work by hash and escrows the key to read it. The buyer gets the key only with the payment.
+5. **Work is committed before it is judged, and the key must work.** The seller commits by hash to the work and to the key the buyer will receive. No payment to the seller releases any other key, and no adjudicator accepts work it could not open with that key. The buyer gets the key only with the payment (section 8).
 6. **Verification is defended.** Deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
 7. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator and the fee recipients.
 8. **Money is exact.** Amounts are integers in base units; rates are integers. No floating point in money or in anything signed.
@@ -134,21 +134,21 @@ With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `
 
 ### 7.4 Where the money goes
 
-| End | Price to | Adjudicator's fee to |
+| End | Price to | Fees to |
 | --- | --- | --- |
-| `accept` | Seller's payout account | Deciding adjudicator |
-| Accept after a reject | Seller's payout account | Deciding adjudicator |
-| `reject`, once final | Buyer's payment account | Deciding adjudicator |
-| Reclaim or default | Buyer's payment account | Buyer's payment account |
-| Waiver both parties sign (7.6) | Split as both agree between the buyer's payment account and the seller's payout account, any amount to each, summing to the price | Buyer's payment account, unless an adjudicator has already earned it |
+| `accept` | Seller's payout account | Each fee the terms pay at this end goes to its recipient; the adjudicator's fee goes to the deciding adjudicator. The rest return to the buyer's payment account |
+| Accept after a reject | Seller's payout account | As at the reject, which already paid the fees earned there |
+| `reject`, once final | Buyer's payment account | Each fee the terms pay at this end goes to its recipient; the adjudicator's fee goes to the deciding adjudicator. The rest return to the buyer's payment account |
+| Reclaim or default | Buyer's payment account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
+| Waiver both parties sign (7.6) | Split as both agree between the buyer's payment account and the seller's payout account, any amount to each, summing to the price | Fees already earned stay earned; each other fee the terms pay at this end goes to its recipient; the rest return to the buyer's payment account |
 
-At any point before the deal is final, the buyer and the seller may together split the price however they agree (7.6). Without both signatures the price goes whole to one side. An adjudicator that escalates earns nothing. Every other fee follows 7.5. Settlement MUST NOT pay any account the terms do not name.
+At any point before the deal is final, the buyer and the seller may together split the price however they agree (7.6). Without both signatures the price goes whole to one side. Every fee follows 7.5. An adjudicator that escalates earns nothing. Settlement MUST NOT pay any account the terms do not name.
 
 ### 7.5 Fees
 
 1. The hold MUST be the price plus every fee the terms name. A fee outside the terms MUST NOT be taken from the hold.
 2. Each fee MUST name its amount and token, its recipient account, and the ends of the deal at which it is paid. At every other end it returns to the buyer's payment account.
-3. The adjudicator's fee is paid once, to the adjudicator whose first accept or reject settles it, and returns to the buyer at a reclaim or a default (7.4). Later attempts move the price only (proposed).
+3. The adjudicator's fee is one fee among them. Its terms are fixed by this document: it is paid once, to the adjudicator whose first accept or reject settles it, and returns to the buyer at a reclaim, a default or a waiver before any decision. Later attempts move the price only (proposed).
 4. A fee is fixed when the terms are signed. Only a change both parties sign (7.6) can add, raise or redirect it.
 5. A fee MAY be 0.
 
@@ -163,9 +163,11 @@ The buyer and the seller may change a deal at any point before it is final, toge
 
 ## 8. The work
 
-1. The seller MUST encrypt the work under a fresh key and deliver the ciphertext's location and content hash, the plaintext's content hash, and the key encrypted to each adjudicator.
-2. An `accept` MUST release the key to the buyer in the same step as the payment. Any other decision MUST NOT carry the key.
-3. The buyer SHOULD check the plaintext against the committed hash. The signed decision and the judgment record are its evidence.
+1. The seller MUST encrypt the work under a fresh content key and deliver the ciphertext's location and content hash, the plaintext's content hash, and the content key encrypted to each adjudicator.
+2. **The key sealed to the buyer MUST be a deterministic function** of the content key, the commitment ID and the buyer's encryption key, so that anyone who holds the content key can recompute it. The signed delivery MUST carry the hash of that sealed key.
+3. **Before it accepts, the deciding adjudicator MUST open the work with the content key,** check the plaintext against its committed hash, and recompute the buyer's sealed key from the same content key against the delivery's commitment. If the work does not open, the plaintext does not match, or the sealed key does not match, the key check fails like a failed required check: the decision is `reject`.
+4. **Settlement MUST release to the buyer only the sealed key the delivery committed.** A step that pays the price to the seller MUST carry that key, and settlement MUST refuse the step if it carries any other. An `accept` releases the key in the same step as the payment. Any other decision MUST NOT carry a key.
+5. When the buyer accepts after a reject, or both parties waive (7.6), the buyer's own signature stands for the key. The buyer SHOULD open the work first. The signed decision, the delivery's commitments and the judgment record are its evidence.
 
 ## 9. Verification
 

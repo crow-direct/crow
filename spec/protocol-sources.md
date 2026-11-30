@@ -32,7 +32,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | 2. Every state change is signed | ADR-0005 |
 | 3. The hold is neutral | ADR-0001; ADR-0002 |
 | 4. Every hold ends | ADR-0002; ADR-0007 |
-| 5. Work committed before judged | D8; ADR-0012 |
+| 5. Work committed before judged, and the key must work | D8; ADR-0012; ADR-0046 (the committed key, proposed); Rafa, 2026-11-23 ("payment is released only if the work passes the agreed checks and the key works") and 2026-11-30 ("The protocol must enforce that the key works for the encrypted work") |
 | 6. Verification is defended | ADR-0006 |
 | 7. Settlement happens once | ADR-0019; ADR-0033 |
 | 8. Money is exact | ADR-0022 |
@@ -87,6 +87,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Rule | Source |
 | --- | --- |
 | The work's key released with the payment | D8; `HoldbackRules.decide` |
+| The buyer's sealed key is deterministic and committed; the adjudicator recomputes it; settlement releases only the committed key | ADR-0046 sections 1 to 5; research `docs/research/2026-11-25-two-part-release.md`; today `HoldbackRules._requireKeyProof` checks only that a released envelope is in the delivery's key list |
 | The buyer's evidence | D26 |
 | Checks first; no code execution | ADR-0006 |
 | Pinned models, two families, no one-family decision | ADR-0006; ADR-0043 |
@@ -136,3 +137,4 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-11.** `protocol.md` lets the terms name any number of fees, each with a recipient and the ends that pay it. The phase-one terms carry one fee, the adjudicator's, and settlement routes it by fixed rules. More fees change a signed structure.
 - **OPEN-12.** `protocol.md` section 7.6 makes the waiver and the replacement core. In phase one the waiver is `mutualSettle`; the replacement works through one Multicall3 transaction (ADR-0039, measured on a local chain) and is not yet offered by the operator API. An in-place variation that keeps the commitment ID is designed in ADR-0039 section 9 and not built.
 - **OPEN-13.** The primary's per-attempt seeds (`protocol.md` 7.3 rule 6) need the next contract version: today one seed per deal is revealed at the first decision (`HoldbackRules.sol:252`, `:265`).
+- **OPEN-14.** `protocol.md` section 8 requires the working-key check on every deal. Phase one does not have it: an accept carries a key the adjudicator sealed, and settlement checks only that an early accept's or settlement's envelope is one the delivery listed. ADR-0046 (proposed, next contract version, domain 0.9) builds it, and keeps today's rule as a term option (`on_decision`) for a seller's standing delivery, which holds no buyer envelope. The seed allows no such option; a standing delivery needs a design that still commits the buyer's key.

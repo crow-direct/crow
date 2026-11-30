@@ -60,6 +60,7 @@ Labels: measured, inferred, guessed.
 - **Sole precedence** (Rafa, 2026-11-30): the seed takes precedence over every other part; schemas and code are downstream.
 - **A public home** (Rafa, 2026-11-30): `rafaeldavid/crow-v0.2`, Apache-2.0, seed only; this repository keeps a copy.
 - **Retry principle** (Rafa, 2026-11-30, ADR-0054 open point 1): the protocol honours a retry whenever the terms allow one; the terms may allow none.
+- **The key must work** (Rafa, 2026-11-30): seed rule 5 and section 8 require ADR-0046's committed key on every deal (OPEN-14).
 - **Agreed split** (Rafa, 2026-11-30): seed 7.4 shows that both parties may split the price as they agree, through the waiver.
 - **VM-agnostic** (Rafa, 2026-11-30): twelve platform primitives in the seed's section 4; the EVM is binding 11.1. Amends ADR-0004 at the protocol level.
 
