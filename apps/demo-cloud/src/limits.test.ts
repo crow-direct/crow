@@ -493,13 +493,10 @@ describe('each Worker, before the World object', () => {
     expect(e.forwarded).toHaveLength(1);
   });
 
-  it('forwards its own deploy time from the version-metadata binding, replacing any a caller sent', async () => {
+  it('forwards no deploy time, and drops one a caller sent', async () => {
     const e = edge({ metadata: { id: '33fe56ea-48b0-40ce-b9eb-10846f25d3fc', timestamp: '2026-11-14T12:34:56.789Z' } });
     await worker.fetch(at('/v1/status', { headers: { 'x-holdback-deployed-at': '1999-01-01T00:00:00.000Z' } }), e.env('0'));
-    expect(e.forwarded[0]!.headers.get('x-holdback-deployed-at')).toBe('2026-11-14T12:34:56.789Z');
-    const none = edge();
-    await worker.fetch(at('/v1/status', { headers: { 'x-holdback-deployed-at': '1999-01-01T00:00:00.000Z' } }), none.env('0'));
-    expect(none.forwarded[0]!.headers.has('x-holdback-deployed-at')).toBe(false);
+    expect(e.forwarded[0]!.headers.has('x-holdback-deployed-at')).toBe(false);
   });
 
   it('binds the flood ceiling and the version metadata in both Wrangler files, each operator counting apart', () => {
@@ -513,20 +510,36 @@ describe('each Worker, before the World object', () => {
   });
 });
 
-describe('discovery names each node\'s deploy time (T-413)', () => {
-  it('serves demo.build.deployedAt from the Worker that answered, and null without the binding', async () => {
-    const storage = Object.assign(new MemoryStorage(), { getAlarm: async () => null, setAlarm: async () => undefined });
-    const state = { storage, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f() };
-    const env0 = { NODE_INDEX: '0', SETTLEMENT: 'sim', MIN_WINDOW_SEC: '2' };
-    const object = new World(state, env0 as unknown as Env);
-    const WORLD = { idFromName: (n: string) => n, get: () => object };
-    const envs = [
-      { ...env0, WORLD, CF_VERSION_METADATA: { id: 'a', timestamp: '2026-11-14T12:00:00.000Z' } },
-      { NODE_INDEX: '1', SETTLEMENT: 'sim', WORLD },
-    ] as unknown as Env[];
-    const d0 = (await (await worker.fetch(at('/.well-known/holdback.json'), envs[0]!)).json()) as J;
-    const d1 = (await (await worker.fetch(at('/.well-known/holdback.json'), envs[1]!)).json()) as J;
-    expect(d0.demo.build).toEqual({ commit: null, deployedAt: '2026-11-14T12:00:00.000Z' });
-    expect(d1.demo.build).toEqual({ commit: null, deployedAt: null });
+describe('discovery names the build the World runs, across a deploy and a rollback (ADR-0055)', () => {
+  const A = { commit: 'a'.repeat(40), id: 'a', timestamp: '2026-11-25T12:47:01.000Z' };
+  const B = { commit: 'b'.repeat(40), id: 'b', timestamp: '2026-11-26T06:19:30.000Z' };
+  const B2 = { ...B, id: 'b2', timestamp: '2026-11-26T06:20:10.000Z' };
+  type Build = typeof A;
+  const storage = Object.assign(new MemoryStorage(), { getAlarm: async () => null, setAlarm: async () => undefined });
+  const state = { storage, blockConcurrencyWhile: <T>(f: () => Promise<T>) => f() };
+  let object: World;
+  const WORLD = { idFromName: (n: string) => n, get: () => object };
+  const runWorld = (b: Build) => {
+    object = new World(state, { NODE_INDEX: '0', SETTLEMENT: 'sim', MIN_WINDOW_SEC: '2', BUILD_COMMIT: b.commit, CF_VERSION_METADATA: { id: b.id, timestamp: b.timestamp } } as unknown as Env);
+  };
+  const front = (node: '0' | '1', b: Build) => ({ WORLD, NODE_INDEX: node, SETTLEMENT: 'sim', BUILD_COMMIT: b.commit, CF_VERSION_METADATA: { id: b.id, timestamp: b.timestamp } }) as unknown as Env;
+  const builds = async (fronts: [Build, Build]) =>
+    Promise.all((['0', '1'] as const).map(async (n, i) => ((await (await worker.fetch(at('/.well-known/holdback.json'), front(n, fronts[i]!))).json()) as J).demo.build));
+  const named = (b: Build) => ({ commit: b.commit, deployedAt: b.timestamp });
+
+  it('deploy A, deploy B, roll back to A: each read names one version, commit and time together', async () => {
+    runWorld(A);
+    expect(await builds([A, A])).toEqual([named(A), named(A)]);
+    runWorld(B);
+    expect(await builds([B, B2])).toEqual([named(B), named(B)]);
+    expect(await builds([A, A])).toEqual([named(B), named(B)]);
+    runWorld(A);
+    expect(await builds([A, A])).toEqual([named(A), named(A)]);
+    expect(await builds([B, B2])).toEqual([named(A), named(A)]);
+  });
+
+  it('names a null time when the World has no version-metadata binding', async () => {
+    object = new World(state, { NODE_INDEX: '0', SETTLEMENT: 'sim', MIN_WINDOW_SEC: '2', BUILD_COMMIT: A.commit } as unknown as Env);
+    expect(await builds([A, B])).toEqual([{ commit: A.commit, deployedAt: null }, { commit: A.commit, deployedAt: null }]);
   });
 });

@@ -36,6 +36,7 @@ import { dealFacts, Telemetry, type DayFacts, type HeldRejectEvent, type Telemet
 export interface PublicWorldOptions {
   storage: WorldStorage;
   env: Readonly<Record<string, string | undefined>>;
+  deployedAt?: string | null;
   minWindowSec?: number;
   simProfile?: 'full' | 'phase_one';
   faucetAmount?: bigint;
@@ -78,7 +79,6 @@ export interface Via {
   node: 0 | 1;
   origin: string;
   client: string;
-  deployedAt?: string | null;
 }
 
 export const DEMO_CLUB_ID = 'demo-club';
@@ -517,7 +517,6 @@ export class PublicWorld {
   private due = false;
   private wake: number | null = null;
   private readonly handlers: Array<(r: Request, client?: string) => Promise<Response>>;
-  private deployedAt: Array<string | null> = [null, null];
 
   private constructor(
     private readonly o: PublicWorldOptions,
@@ -695,8 +694,7 @@ export class PublicWorld {
     const caps = new DailyCaps(storage, now, secret, capLimits);
     let ourAddresses: ReadonlySet<string> = new Set();
     const { acceptLimit, turnLimit } = judgedDealLimits({ perPair: judgedPerPair, live: () => panel.live, ours: () => ourAddresses, now });
-    const deployedAt: Array<string | null> = [null, null];
-    const demo = async (node: 0 | 1 = 0): Promise<WorldDemoFacts> => {
+    const demo = async (): Promise<WorldDemoFacts> => {
       const today = await panel.budget.used();
       return {
         clubId: club.id,
@@ -730,7 +728,7 @@ export class PublicWorld {
               }
             : { missing: panel.missing, ...(panel.closed ? { judgedDeals: { accepting: false, resumesAt: null } } : {}) }),
         },
-        build: { commit: buildCommit(o.env), deployedAt: deployedAt[node] ?? null },
+        build: { commit: buildCommit(o.env), deployedAt: o.deployedAt ?? null },
         limits: {
           client: 'an IPv4 address or an IPv6 /64, counted at each operator apart',
           floodCeiling: { limit: FLOOD_CEILING.limit, windowSec: FLOOD_CEILING.periodSec },
@@ -812,7 +810,7 @@ export class PublicWorld {
           rateLimit: rate,
           quota: dailyCapQuota(caps, i, async (id) => (await chain.state(id))?.escrowState ?? null, async (id) => (await storage.get(`ct:${id}`)) !== undefined),
           notes: notesFor(club.id, m, { amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec }, panel, operatorFee, chainFacts),
-          demo: () => demo(i === 1 ? 1 : 0),
+          demo,
           onInternal: (f) => o.onError?.(new Error(`internal on ${f.method} ${f.route} (Request-Id ${f.requestId}, node ${i + 1}${f.nothingSent ? ', nothing sent' : ''}): ${f.cause}`)),
           notices,
           ...(feedback ? { feedback } : {}),
@@ -884,7 +882,6 @@ export class PublicWorld {
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
     const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls();
-    world.deployedAt = deployedAt;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1202,7 +1199,6 @@ export class PublicWorld {
     this.tick();
     const op = this.operators[via.node]!;
     op.baseUrl = this.publicUrls[via.node] ?? via.origin;
-    if (via.deployedAt !== undefined) this.deployedAt[via.node] = via.deployedAt;
     const response = await this.handlers[via.node]!(request, via.client);
     await this.persist();
     if (await this.look()) this.stir();

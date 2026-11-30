@@ -52,7 +52,6 @@ const ORIGIN = 'x-holdback-origin';
 const CLIENT = 'x-holdback-client';
 const SETTLEMENT = 'x-holdback-settlement';
 const DEPLOYED = 'x-holdback-deployed-at';
-const ISO_UTC = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
 function deployTime(env: Env): string | null {
   const t = env.CF_VERSION_METADATA?.timestamp;
   const at = typeof t === 'string' && t !== '' ? new Date(t) : null;
@@ -112,6 +111,7 @@ export class World {
       return PublicWorld.open({
         storage: this.state.storage,
         env: strings(this.env),
+        deployedAt: deployTime(this.env),
         ...(this.env.MIN_WINDOW_SEC ? { minWindowSec: Number(this.env.MIN_WINDOW_SEC) } : {}),
         ...(this.env.FEEDBACK ? { feedbackStore: new KvFeedbackStore(this.env.FEEDBACK) } : {}),
         ...(kind === 'sepolia' ? { live: sepolia(this.env) } : {}),
@@ -151,15 +151,13 @@ export class World {
     if (!asked) return unconfigured(request.headers.has(SETTLEMENT));
     const opened = this.open(asked);
     const world = await opened;
-    const deployed = request.headers.get(DEPLOYED);
     const via: Via = {
       node: request.headers.get(NODE) === '1' ? 1 : 0,
       origin: request.headers.get(ORIGIN) ?? new URL(request.url).origin,
       client: request.headers.get(CLIENT) ?? 'unknown',
-      deployedAt: deployed !== null && ISO_UTC.test(deployed) ? deployed : null,
     };
     const headers = new Headers(request.headers);
-    for (const h of [NODE, ORIGIN, CLIENT, SETTLEMENT, DEPLOYED]) headers.delete(h);
+    for (const h of [NODE, ORIGIN, CLIENT, SETTLEMENT]) headers.delete(h);
     const response = await world.fetch(new Request(request, { headers }), via).finally(() => this.retire(opened, world));
     await this.schedule(world);
     return response;
@@ -219,9 +217,7 @@ async function forward(request: Request, env: Env): Promise<Response> {
   headers.set(ORIGIN, url.origin);
   headers.set(CLIENT, client);
   headers.set(SETTLEMENT, settlement);
-  const deployed = deployTime(env);
-  if (deployed) headers.set(DEPLOYED, deployed);
-  else headers.delete(DEPLOYED);
+  headers.delete(DEPLOYED);
   const stub = env.WORLD.get(env.WORLD.idFromName(WORLD_NAMES[settlement]));
   return stub.fetch(new Request(request, { headers }));
 }
