@@ -135,6 +135,19 @@ export function aggregate(input: AggregateInput): Aggregate {
   return input.cuts?.length ? { ...decided, reasons: [...decided.reasons, ...input.cuts.map(cap)] } : decided;
 }
 
+/**
+ * agg-7 (ADR-0052): each valid seat votes pass when its own weighted score meets the rubric's threshold, else fail. With
+ * an empty rubric a seat keeps its own overall; on a flagged appeal after an escalation it passes only when both do.
+ */
+export function aggregateByScore(input: AggregateInput): Aggregate {
+  if (input.rubric.criteria.length === 0) return aggregate(input);
+  const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
+  const filtered = input.filterAbstentions ?? 0;
+  const flagged = input.appeal === 'escalated' && (input.screenFlagged || filtered > 0 || (input.escalate?.length ?? 0) > filtered || input.verdicts.some((p) => p.verdict?.injectionSuspected));
+  const vote = (v: JudgeVerdict): JudgeVerdict['overall'] => (weightedSum(v, input.rubric) * 100 >= input.rubric.passThreshold * total && (!flagged || v.overall === 'pass') ? 'pass' : 'fail');
+  return aggregate({ ...input, verdicts: input.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? { ...p, verdict: { ...p.verdict, overall: vote(p.verdict) } } : p)) });
+}
+
 /** agg-4's rule, unchanged. */
 function decide(input: AggregateInput): Aggregate {
   const { checks, rubric, thresholds } = input;

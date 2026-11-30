@@ -85,11 +85,11 @@ describe('a policy names one verdict format', () => {
     if (!out.ok) expect(out.error.type).toBe('policy_mismatch');
     expect(calls).toHaveLength(0);
   });
-  it('pair 3 with agg-6, and every prose pair with agg-3 to agg-5, is carried', () => {
+  it('pair 3 with agg-6 or agg-7, and every prose pair with agg-3 to agg-5, is carried', () => {
     expect(implementationsFor(CODED).ok).toBe(true);
     for (const pair of keptLabels().templatePairs.slice(0, 2)) for (const a of ['agg-3', 'agg-4', 'agg-5']) expect(implementationsFor({ ...NEWEST_VERSIONS, ...pair, aggregationVersion: a }).ok).toBe(true);
     expect(KEPT.templatePairs.map((p) => p.format ?? 'prose-1')).toEqual(['prose-1', 'prose-1', 'coded-1']);
-    expect([...KEPT.aggregations].map(([k, a]) => `${k}:${a.format}`)).toEqual(['agg-3:prose-1', 'agg-4:prose-1', 'agg-5:prose-1', 'agg-6:coded-1']);
+    expect([...KEPT.aggregations].map(([k, a]) => `${k}:${a.format}`)).toEqual(['agg-3:prose-1', 'agg-4:prose-1', 'agg-5:prose-1', 'agg-6:coded-1', 'agg-7:coded-1']);
   });
   it('the default stays prose: this build offers pair 1 or 2 with a prose aggregation unless a policy names pair 3', () => {
     expect(NEWEST_VERSIONS.aggregationVersion).toBe('agg-5');
