@@ -1,12 +1,25 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentModule, encode, verify, type J } from './holdback.ts';
+import { agentModule, buyerSigner, encode, verify, type J } from './holdback.ts';
 
 export type Hex = `0x${string}`;
 const ID = /^0x[0-9a-f]{64}$/;
 const ENDED = ['Released', 'Refunded', 'Settled'];
 const FUNDED = ['Held', 'Delivered', ...ENDED];
 const lc = (s: unknown) => String(s ?? '').toLowerCase();
+const BEHIND_SEC = 600, AHEAD_SEC = 60;
+const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'] as const;
+
+export function fillDefaults(node: J, scope: J): J {
+  if (typeof node === 'string') {
+    const whole = /^\{\{(\w+)\}\}$/.exec(node);
+    if (whole && scope && Object.hasOwn(scope, whole[1]!)) return scope[whole[1]!];
+    return node.replace(/\{\{(\w+)\}\}/g, (m, k) => (scope && Object.hasOwn(scope, k) ? String(scope[k]) : m));
+  }
+  if (Array.isArray(node)) return node.map((x) => fillDefaults(x, scope));
+  if (node && typeof node === 'object') return Object.fromEntries(Object.entries(node).map(([k, x]) => [k, fillDefaults(x, scope)]));
+  return node;
+}
 
 export interface VaultBuyerOptions {
   v: J;
@@ -26,6 +39,7 @@ export interface Purchase {
   dir: string;
   commitmentId?: Hex;
   quote?: J;
+  scope?: J;
   shown?: { termsHash: Hex; total: string };
   terms?: J;
   funding?: { tx: Hex; gasUsed: string };
@@ -98,8 +112,13 @@ export class VaultBuyer {
   }
 
   async mandate(): Promise<{ held: boolean; granted?: J }> {
-    const mandates = await this.agreed(`/v1/agents/${this.o.vault}`, (x) => (Array.isArray(x?.mandates) ? x.mandates.map((m: J) => ({ clubId: m.clubId, roles: m.scope?.roles })) : [])).catch(() => [] as J[]);
-    const club = await this.agreed('/.well-known/holdback.json', (x) => x?.demo?.clubId ?? null);
+    const read = async () => {
+      const res = await Promise.all(this.o.operators.map((api) => fetch(`${api}/v1/agents/${this.o.vault}`, { signal: AbortSignal.timeout(20_000) })));
+      if (res.every((r) => r.status === 404)) return [] as J[];
+      return this.agreed(`/v1/agents/${this.o.vault}`, (x) => (Array.isArray(x?.mandates) ? x.mandates.map((m: J) => ({ clubId: m.clubId, roles: m.scope?.roles })) : []));
+    };
+    const mandates = await read();
+    const club = this.o.expect?.clubId ?? (await this.agreed('/.well-known/holdback.json', (x) => x?.demo?.clubId ?? null));
     if ((mandates as J[]).some((m) => m.clubId === club && (m.roles ?? []).includes('buyer'))) return { held: true };
     const res = await fetch(`${this.o.operators[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ address: this.o.vault, amount: '1' }) });
     const out = (await res.json().catch(() => null)) as J;
@@ -110,6 +129,7 @@ export class VaultBuyer {
   async quote(p: Purchase, url: string, scope: unknown, credential?: string): Promise<J> {
     const u = new URL(url);
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) refuse(`the quote URL must be https (or http on this machine), not ${u.protocol}//${u.hostname}`);
+    const sentAt = Date.now();
     const res = await fetch(url, {
       method: 'POST', redirect: 'manual',
       headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID(), ...(credential ? { authorization: `Bearer ${credential}` } : {}) },
@@ -122,12 +142,13 @@ export class VaultBuyer {
     const id = lc(q.commitmentId) as Hex;
     if (!ID.test(id)) refuse("the seller's quote names no commitment ID");
     p.commitmentId = id;
-    p.quote = { commitmentId: id, price: q.price, fees: q.fees ?? null, expiresAt: q.expiresAt };
+    p.quote = { commitmentId: id, price: q.price, fees: q.fees ?? null, expiresAt: q.expiresAt, sentAt: new Date(sentAt).toISOString() };
+    p.scope = scope;
     this.save(p);
     return p.quote;
   }
 
-  async served(id: Hex): Promise<{ terms: J; offer: J }> {
+  async served(id: Hex, o: { sentAt?: string; defaults?: J; scope?: J } = {}): Promise<{ terms: J; offer: J }> {
     const { agent, pin, vr } = await this.connect();
     const { id: servedId, signatures, ...terms } = (await agent.trusted(`/v1/commitments/${id}/terms`)) as J;
     if (terms.disclosure?.level !== 'public') refuse(`disclosure.level is ${JSON.stringify(terms.disclosure?.level ?? null)}, not "public"`);
@@ -158,12 +179,30 @@ export class VaultBuyer {
     const schedule = await agent.operatorFeeSchedule();
     const operatorFee = schedule ? vr.operatorFeeOf(price, schedule) : 0n;
     if (operatorFee !== 0n) refuse(`the operators charge an operator fee of ${operatorFee} base units: the vault's module pays the hold only, so this deal cannot be paid from the vault`);
+    const at = (x: unknown) => Date.parse(String(x)) / 1000;
+    const created = at(terms.createdAt), now = Date.now() / 1000;
+    if (!Number.isFinite(created)) refuse(`createdAt is ${terms.createdAt}, not a date`);
+    if (o.sentAt !== undefined && (created - now > AHEAD_SEC || now - created > BEHIND_SEC)) refuse(`createdAt is ${terms.createdAt}, not within ${BEHIND_SEC} s behind and ${AHEAD_SEC} s ahead of this machine's clock: ask the seller for a fresh quote`);
+    if (o.sentAt !== undefined && created < at(o.sentAt) - BEHIND_SEC) refuse(`the offer is dated ${terms.createdAt}, before this quote was asked for at ${o.sentAt}: it was not made for this quote`);
+    const t = terms.timing;
+    const windows: Record<string, number> = {
+      offerExpiresInSec: at(t.offerExpiresAt) - created, fundWithinSec: at(t.fundBy) - created, deliverWithinSec: at(t.deliverBy) - created,
+      judgeWithinSec: at(t.judgeBy) - at(t.deliverBy), fallbackWithinSec: at(t.fallbackBy) - at(t.judgeBy), appealWindowSec: t.appealWindowSec, appealDecideSec: t.appealDecideSec,
+    };
+    const { fromNow, differencesOf } = await buyerSigner();
+    const timeline = Object.fromEntries(['createdAt', 'offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => { const v = k === 'createdAt' ? terms.createdAt : t[k]; return [k, { at: v, fromNow: fromNow(at(v) - now) }]; }));
+    let differences: J[] | undefined;
+    if (o.defaults !== undefined) {
+      const d = fillDefaults(o.defaults, o.scope ?? {});
+      const defaults = { deliverable: d.deliverable ?? {}, checks: Array.isArray(d.checks) ? d.checks : [], timing: Object.fromEntries(WINDOWS.filter((w) => d.timing?.[w] !== undefined).map((w) => [w, d.timing[w]])), ...(d.rubric ? { rubric: d.rubric } : {}), ...(d.maxSubmissions !== undefined ? { maxSubmissions: d.maxSubmissions } : {}) };
+      differences = differencesOf(defaults, { deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, fees: { adjudication: adj }, windows, maxSubmissions: t.maxSubmissions, adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator } });
+    }
     const hold = BigInt(price.amount) + BigInt(adj.amount);
     const offer = {
       commitmentId: id, seller: lc(terms.seller), buyer: this.o.vault, paidFrom: this.o.vault, price, fees: { adjudication: adj, operator: { token: price.token, amount: '0' }, total: { token: price.token, amount: hold.toString() } },
       deliverable: terms.deliverable, checks: terms.acceptance.deterministicChecks, rubric: terms.acceptance.rubric, deadlines: terms.timing,
       adjudicators: { primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator }, sellerPayoutAddress: lc(terms.sellerPayoutAddress),
-      settlement: { mode: terms.settlement?.mode }, remedy: terms.remedy, token: pin.token,
+      settlement: { mode: terms.settlement?.mode }, remedy: terms.remedy, token: pin.token, timeline, ...(differences ? { differences } : {}),
     };
     return { terms, offer };
   }

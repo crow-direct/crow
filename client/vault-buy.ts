@@ -40,7 +40,7 @@ const args = process.argv.slice(2);
 const stopAfterFunding = args.includes('--stop-after-funding');
 const pos = args.filter((a) => a !== '--stop-after-funding');
 const say = (x: unknown) => console.error(JSON.stringify(x));
-const out = (x: unknown) => console.log(JSON.stringify(x, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
+const out = (x: unknown) => console.log(printable(JSON.stringify(x, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))));
 class Refused extends Error {}
 const env = (k: string): string => { const v = process.env[k]; if (!v) throw new Error(`${k} is not set: your company sets it`); return v; };
 const units = (n: bigint, decimals = 6) => { const s = n.toString().padStart(decimals + 1, '0'); const f = s.slice(-decimals).replace(/0+$/, ''); return `${s.slice(0, -decimals)}${f ? `.${f}` : ''}`; };
@@ -280,7 +280,7 @@ async function vaultMain(): Promise<void> {
     await vb.untilAll(id, ['Released', 'Refunded', 'Settled'], Math.max(60_000, deadline - Date.now()));
     const done = await vb.outcome(id);
     let saved: string | null = null;
-    if (typeof done.work === 'string') { saved = `${p.dir}/work`; writeFileSync(saved, done.work, { mode: 0o600, flag: 'wx' }); }
+    if (typeof done.work === 'string') { saved = `${p.dir}/work`; if (!existsSync(saved)) writeFileSync(saved, done.work, { mode: 0o600, flag: 'wx' }); }
     p.outcome = { outcome: done.outcome, transactions: done.transactions, ...(saved ? { saved } : {}) };
     vb.save(p);
     const closed = await tell().catch((e: Error) => [{ error: e.message }]);
@@ -321,29 +321,40 @@ async function vaultMain(): Promise<void> {
     }
     const est = await publicClient.estimateContractGas({ address: module, abi: MODULE, functionName: 'agreeAndFund', args: callArgs, account: helper.account });
     const tx = await helper.writeContract({ address: module, abi: MODULE, functionName: 'agreeAndFund', args: callArgs, gas: (est * 3n) / 2n });
+    p.terms = terms;
+    p.funding = { tx, gasUsed: '' };
+    vb.save(p);
     const receipt = await publicClient.waitForTransactionReceipt({ hash: tx });
     if (receipt.status !== 'success') {
+      delete p.funding;
+      vb.save(p);
       out({ refused: 'reverted on chain', commitmentId: id, tx, gasUsed: receipt.gasUsed, sent: true });
       console.error(`The funding transaction ${tx} reverted on chain after the dry run passed: nothing was paid.`);
       process.exit(5);
     }
-    p.terms = terms;
     p.funding = { tx, gasUsed: receipt.gasUsed.toString() };
     vb.save(p);
     say({ funded: id, buyer: vault, signedBy: me, hold: total.toString(), tx, gasUsed: receipt.gasUsed.toString() });
-    await vb.untilAll(id, ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'], 180_000);
+    const seen = await vb.untilAll(id, ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'], 180_000).catch((e: Error) => e.message);
+    if (typeof seen === 'string') { out({ commitmentId: id, funded: true, buyer: vault, paidFrom: vault, tx, gasUsed: receipt.gasUsed, operators: seen, follow: `vault-buy resume ${id}` }); return; }
     if (stopAfterFunding) { out({ commitmentId: id, funded: true, buyer: vault, paidFrom: vault, tx, gasUsed: receipt.gasUsed, follow: `vault-buy resume ${id}` }); return; }
     await followVault(p);
     return;
   }
-  const [quoteUrl, scopeRaw, maxRaw] = pos;
+  const [quoteUrl, scopeRaw, maxRaw, defaultsUrl] = pos;
   if (!quoteUrl || !scopeRaw || !/^[0-9]{1,30}$/.test(maxRaw ?? '')) { console.error(USAGE); process.exit(2); }
   const scope = JSON.parse(scopeRaw);
   const mandate = await vb.mandate();
   if (!mandate.held) say({ mandate: `the test service's faucet gave the vault ${vault} a buyer mandate in the demo club` });
   const p = vb.newPurchase();
   const quote = await vb.quote(p, quoteUrl, scope, process.env['CROW_QUOTE_CREDENTIAL']);
-  const { terms, offer } = await vb.served(quote.commitmentId);
+  let defaults: J;
+  if (defaultsUrl) {
+    const res = await fetch(defaultsUrl, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`the seller's defaults at ${new URL(defaultsUrl).origin} answered ${res.status}`);
+    defaults = await res.json();
+  }
+  const { terms, offer } = await vb.served(quote.commitmentId, { sentAt: quote.sentAt, scope, ...(defaults !== undefined ? { defaults } : {}) });
   const total = BigInt(offer.fees.total.amount);
   p.shown = { termsHash: await vb.termsHash(terms), total: total.toString() };
   vb.save(p);
