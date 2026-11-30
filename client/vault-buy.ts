@@ -21,11 +21,12 @@
 // HOLDBACK_DEPLOYMENT (a test chain's deployment file, as JSON) or Sepolia's pin, CREST_RPC, CREST_VAULT, CREST_MODULE,
 // CREST_KEY_FILE (the agent's key file: privateKey and encryptionSecretKey, kept where the agent cannot read it),
 // CREST_STORE (a folder for each purchase's key store), CREST_GAS_KEY (the helper that pays gas), CROW_EXPECT as for
-// Holdback's buy-with-signer, CREST_BUYER (agent, the default, or vault), and with CREST_BUYER=vault, CREST_DEAL_KEY_FILE
+// Holdback's buy-with-signer, CREST_BUYER (agent, the default, or vault: the vault is the buyer and the agent signs for it), and with CREST_BUYER=vault, CREST_DEAL_KEY_FILE
 // (the deal's decryption key, encryptionSecretKey, a copy of which the principal keeps). Exit status: 0 done, 1 error, 2 usage, 3 stopped for approval, 5 refused by the vault.
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentModule, buyerSigner, chains, crestAbi, encode, fundingErrors, verify, viem, type J } from './holdback.ts';
+import { Refusal, VaultBuyer, type Hex, type Purchase } from './vault-buyer.ts';
 
 const USAGE = `vault-buy: buy from a seller on Crow, paid from your company's Crest vault within your grant's limits.
   vault-buy <quote URL> <scope, as JSON> <the most you pay, base units> [<defaults URL>]   quote, check, show; stops (exit 3) before paying
@@ -48,7 +49,7 @@ const limitText = (n: bigint, max: bigint, unit = ' tUSDC') => (n === max ? 'no 
 // An RPC address can carry a provider key in its path: no message shows more of it than its origin.
 const RPC_RAW = process.env['CREST_RPC'] ?? '';
 const redact = (t: string) => { try { return RPC_RAW ? t.split(RPC_RAW).join(`${new URL(RPC_RAW).origin}/…`) : t; } catch { return t.split(RPC_RAW).join('<the RPC>'); } };
-const die = (e: unknown) => { console.error(redact(String((e as Error)?.message ?? e)).replace(/[^\x20-\x7e\n]/g, '?').slice(0, 2000)); process.exit(e instanceof Refused ? 5 : 1); };
+const die = (e: unknown) => { console.error(redact(String((e as Error)?.message ?? e)).replace(/[^\x20-\x7e\n]/g, '?').slice(0, 2000)); process.exit(e instanceof Refused || e instanceof Refusal ? 5 : 1); };
 process.on('uncaughtException', die);
 process.on('unhandledRejection', die);
 if (pos[0] === '--help' || pos[0] === '-h') { console.log(USAGE); process.exit(0); }
@@ -71,12 +72,6 @@ const TEST_CHAINS = [31337, 11155111];
 if (MAINNET_CHAIN_IDS.includes(chainId) || !TEST_CHAINS.includes(chainId)) throw new Error(`the RPC answers chain ${chainId}: vault-buy runs only on a local chain (31337) or Sepolia (11155111)`);
 const chain = v.defineChain({ id: chainId, name: `chain ${chainId}`, nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
 const vault = env('CREST_VAULT').toLowerCase();
-/**
- * Who the deal's buyer is: one setting. `agent` (today): the agent's key is the buyer and signs the agreement, and the vault
- * is only the payment address. `vault`: the vault itself is the buyer, so its owner can act on a funded deal; Crest's
- * next build, which Holdback's operators must also support (a contract buyer). The buyer is named in two places: the key
- * file each purchase writes (newPurchase: its key signs as the buyer) and the quote, which sends that key's address.
- */
 const BUYER = (process.env['CREST_BUYER'] || 'agent') as 'agent' | 'vault';
 if (BUYER !== 'agent' && BUYER !== 'vault') throw new Error(`CREST_BUYER is agent or vault, not ${BUYER}`);
 const module = env('CREST_MODULE').toLowerCase();
@@ -93,10 +88,6 @@ const encryptionSecretKey = BUYER === 'vault'
   ? (JSON.parse(readFileSync(env('CREST_DEAL_KEY_FILE'), 'utf8')) as { encryptionSecretKey?: string }).encryptionSecretKey ?? ''
   : keyFile.encryptionSecretKey;
 if (!encryptionSecretKey) throw new Error(BUYER === 'vault' ? 'CREST_DEAL_KEY_FILE holds no encryptionSecretKey: your company sets it' : 'CREST_KEY_FILE holds no encryptionSecretKey');
-if (BUYER === 'vault') {
-  console.error("CREST_BUYER=vault: Crest's contracts take the vault as the buyer, and Holdback's operators read a contract buyer's signature once its schema v0.12 lands (T-549). This command signs as the vault after that. Nothing is signed or paid.");
-  process.exit(2);
-}
 const agentAccount = v.accounts.privateKeyToAccount(keyFile.privateKey);
 const me = agentAccount.address.toLowerCase();
 const operators = env('HOLDBACK_OPERATORS').split(',').map((s: string) => s.trim()).filter(Boolean);
@@ -105,7 +96,7 @@ const read = (address: string, abi: J[], functionName: string, a: unknown[] = []
 // A module deployed with VAULT_IS_BUYER, the only kind Crest's deploy script deploys, refuses deals whose buyer is the
 // agent's key. An older module has no such flag and takes them.
 const vaultIsBuyer = await (read(module, MODULE, 'VAULT_IS_BUYER') as Promise<boolean>).catch(() => false);
-if (BUYER === 'agent' && vaultIsBuyer) throw new Error(`the module ${module} takes only the vault as the buyer: it needs CREST_BUYER=vault, which waits for Holdback's schema v0.12 (T-549). Nothing is signed or paid.`);
+if (BUYER === 'agent' && vaultIsBuyer) throw new Error(`the module ${module} takes only the vault as the buyer: set CREST_BUYER=vault and CREST_DEAL_KEY_FILE. Nothing is signed or paid.`);
 
 /** Each purchase keeps its own key store, a folder holding a copy of the agent's one key, so its records never mix. */
 function purchases(): Array<{ dir: string; saved: J }> {
@@ -268,12 +259,124 @@ async function follow(p: { dir: string; saved: J }, extra: J = {}) {
   out({ commitmentId: p.saved.commitmentId, buyer: me, paidFrom: vault, paid: signer.paid?.total, outcome: done.outcome, ...(done.settlement ? { settlement: done.settlement } : {}), work: done.work, transactions: done.transactions, ...extra, vaultTold: closed });
 }
 
+async function vaultMain(): Promise<void> {
+  const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey as Hex, dealSecret: encryptionSecretKey, store, expect, moduleAbi: MODULE, log: (l) => console.error(l) });
+  const tell = async (except?: string) => {
+    const done: Array<{ commitmentId: string; tx: string }> = [];
+    for (const p of vb.purchases()) {
+      if (!p.commitmentId || p.commitmentId === except || !p.funding || !p.terms) continue;
+      const open = (await read(vault, VAULT, 'getOpen', [p.commitmentId])) as J;
+      if (open.grant === 0n) continue;
+      try { await publicClient.simulateContract({ address: module, abi: MODULE, functionName: 'close', args: [enc.termsView(p.terms)], account: gas().account }); } catch { continue; }
+      const tx = await gas().writeContract({ address: module, abi: MODULE, functionName: 'close', args: [enc.termsView(p.terms)] });
+      await publicClient.waitForTransactionReceipt({ hash: tx });
+      done.push({ commitmentId: p.commitmentId, tx });
+    }
+    return done;
+  };
+  const followVault = async (p: Purchase) => {
+    const id = p.commitmentId!;
+    const deadline = Date.parse(String(p.terms.timing.fallbackBy)) + (Number(p.terms.timing.appealWindowSec) + Number(p.terms.timing.appealDecideSec) + 600) * 1000;
+    await vb.untilAll(id, ['Released', 'Refunded', 'Settled'], Math.max(60_000, deadline - Date.now()));
+    const done = await vb.outcome(id);
+    let saved: string | null = null;
+    if (typeof done.work === 'string') { saved = `${p.dir}/work`; writeFileSync(saved, done.work, { mode: 0o600, flag: 'wx' }); }
+    p.outcome = { outcome: done.outcome, transactions: done.transactions, ...(saved ? { saved } : {}) };
+    vb.save(p);
+    const closed = await tell().catch((e: Error) => [{ error: e.message }]);
+    out({ commitmentId: id, buyer: vault, signedBy: me, paidFrom: vault, paid: p.shown?.total, outcome: done.outcome, work: done.work, ...(saved ? { saved: { work: saved } } : {}), transactions: done.transactions, ...(p.funding ? { funding: p.funding } : {}), vaultTold: closed });
+  };
+  if (pos[0] === 'resume') {
+    const list = vb.purchases().filter((p) => p.funding && (!pos[1] || p.commitmentId === pos[1].toLowerCase()));
+    if (list.length === 0) console.error('No funded deal to follow.');
+    for (const p of list) await followVault(p);
+    return;
+  }
+  if (pos[0] === 'approve') {
+    const [, idRaw, maxRaw] = pos;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(idRaw ?? '') || !/^[0-9]{1,30}$/.test(maxRaw ?? '')) { console.error(`approve takes <commitment ID> <the most you pay, base units>\n${USAGE}`); process.exit(2); }
+    const id = idRaw!.toLowerCase() as Hex;
+    const p = vb.purchases().find((x) => x.commitmentId === id);
+    if (!p?.shown) throw new Refused(`no stop showed ${id} for this vault: run vault-buy with the quote URL first; nothing is approved`);
+    if (BigInt(p.shown.total) > BigInt(maxRaw!)) throw new Refused(`the offer costs ${p.shown.total} base units, above ${maxRaw}: nothing is signed or paid`);
+    if (p.funding) { await followVault(p); return; }
+    const state = String(((await (await fetch(`${operators[0]}/v1/commitments/${id}`)).json()) as J)?.escrowState ?? '');
+    const { terms } = await vb.served(id);
+    if ((await vb.termsHash(terms)) !== p.shown.termsHash) throw new Refused(`the operators now serve other terms for ${id} than the stop showed: nothing is signed or paid`);
+    if (['Held', 'Delivered', 'Released', 'Refunded', 'Settled'].includes(state)) throw new Refused(`${id} is already ${state} on the operators, and this vault-buy did not fund it: nothing is sent; run vault-buy resume ${id} if it did`);
+    await vb.untilAll(id, ['AcceptedByAdjudicator'], 90_000);
+    const closed = await tell(id);
+    const total = BigInt(p.shown.total);
+    const { args: callArgs } = await vb.fundingArgs(id, terms, total);
+    const counterparty = await counterpartyOf(terms);
+    const helper = gas();
+    try {
+      await publicClient.simulateContract({ address: module, abi: [...MODULE, ...ERRORS], functionName: 'agreeAndFund', args: callArgs, account: helper.account });
+    } catch (e) {
+      const r = decodeRevert(e);
+      const sentence = await explain(r.name, r.grant, total, counterparty);
+      out({ refused: r.name, grant: r.grant?.toString() ?? null, commitmentId: id, amount: total.toString(), counterparty, said: sentence, sent: false, ...(closed.length ? { vaultTold: closed } : {}) });
+      console.error(printable(sentence));
+      process.exit(5);
+    }
+    const est = await publicClient.estimateContractGas({ address: module, abi: MODULE, functionName: 'agreeAndFund', args: callArgs, account: helper.account });
+    const tx = await helper.writeContract({ address: module, abi: MODULE, functionName: 'agreeAndFund', args: callArgs, gas: (est * 3n) / 2n });
+    const receipt = await publicClient.waitForTransactionReceipt({ hash: tx });
+    if (receipt.status !== 'success') {
+      out({ refused: 'reverted on chain', commitmentId: id, tx, gasUsed: receipt.gasUsed, sent: true });
+      console.error(`The funding transaction ${tx} reverted on chain after the dry run passed: nothing was paid.`);
+      process.exit(5);
+    }
+    p.terms = terms;
+    p.funding = { tx, gasUsed: receipt.gasUsed.toString() };
+    vb.save(p);
+    say({ funded: id, buyer: vault, signedBy: me, hold: total.toString(), tx, gasUsed: receipt.gasUsed.toString() });
+    await vb.untilAll(id, ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'], 180_000);
+    if (stopAfterFunding) { out({ commitmentId: id, funded: true, buyer: vault, paidFrom: vault, tx, gasUsed: receipt.gasUsed, follow: `vault-buy resume ${id}` }); return; }
+    await followVault(p);
+    return;
+  }
+  const [quoteUrl, scopeRaw, maxRaw] = pos;
+  if (!quoteUrl || !scopeRaw || !/^[0-9]{1,30}$/.test(maxRaw ?? '')) { console.error(USAGE); process.exit(2); }
+  const scope = JSON.parse(scopeRaw);
+  const mandate = await vb.mandate();
+  if (!mandate.held) say({ mandate: `the test service's faucet gave the vault ${vault} a buyer mandate in the demo club` });
+  const p = vb.newPurchase();
+  const quote = await vb.quote(p, quoteUrl, scope, process.env['CROW_QUOTE_CREDENTIAL']);
+  const { terms, offer } = await vb.served(quote.commitmentId);
+  const total = BigInt(offer.fees.total.amount);
+  p.shown = { termsHash: await vb.termsHash(terms), total: total.toString() };
+  vb.save(p);
+  const counterparty = await counterpartyOf(terms);
+  const own = (await read(vault, VAULT, 'grantOf', [me])) as bigint;
+  let vaultCheck: J;
+  try {
+    await read(vault, VAULT, 'checkPath', [own, total, counterparty]);
+    vaultCheck = { allows: true, note: 'a dry run: your grant and every grant above it allow this payment now, for each limit but the period, lifetime and open-deal counts, which the funding checks' };
+  } catch (e) {
+    const r = decodeRevert(e);
+    vaultCheck = { allows: false, refused: r.name, grant: r.grant?.toString() ?? null, said: await explain(r.name, r.grant, total, counterparty) };
+  }
+  const approve = `vault-buy approve ${quote.commitmentId} ${maxRaw}`;
+  if (total > BigInt(maxRaw!)) {
+    out({ approval: 'over-budget', budget: maxRaw, ...offer, vault: { address: vault, hold: total.toString(), check: vaultCheck } });
+    console.error(printable(`The offer costs ${total} base units, above ${maxRaw}: nothing is signed or paid.`));
+    process.exit(1);
+  }
+  out({ approval: 'needed', budget: maxRaw, ...offer, vault: { address: vault, hold: total.toString(), check: vaultCheck }, approve });
+  console.error(printable(`Stopped before funding: nothing is signed or paid. ${vaultCheck.allows ? 'The vault allows this payment in a dry run.' : vaultCheck.said} To fund exactly this offer from the vault, run:`));
+  console.error(approve);
+  process.exit(3);
+}
+
 try {
   if (pos[0] === 'limits') {
     const levels = await path();
     const token = (await read(vault, VAULT, 'token')) as string;
     const balance = (await publicClient.readContract({ address: token, abi: v.erc20Abi, functionName: 'balanceOf', args: [vault] })) as bigint;
     out({ vault, balance: `${units(balance)} tUSDC`, yourKey: me, path: await Promise.all(levels.map(grantWords)), note: 'Every payment is checked at your grant and at every grant above it. Only your principal or a grant above yours can change a limit.' });
+  } else if (BUYER === 'vault') {
+    await vaultMain();
   } else if (pos[0] === 'resume') {
     const list = purchases().filter((p) => p.saved.paid && (!pos[1] || p.saved.commitmentId === pos[1].toLowerCase()));
     if (list.length === 0) console.error('No funded deal to follow.');
