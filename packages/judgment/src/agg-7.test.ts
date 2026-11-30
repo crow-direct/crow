@@ -7,7 +7,7 @@ import { criterion } from './_helpers.js';
 import { aggregate, aggregateByScore, type AggregateInput, type PanelVerdict } from './aggregate.js';
 import type { CheckOutcome } from './checks/index.js';
 import { implementationsFor, KEPT, NEWEST_VERSIONS } from './kept.js';
-import { APPEAL_PROMPT_TEMPLATE_2_HASH, TEMPLATE_PAIR_2, TEMPLATE_PAIR_3 } from './prompt.js';
+import { APPEAL_PROMPT_TEMPLATE_2_HASH, APPEAL_PROMPT_TEMPLATE_3_HASH, TEMPLATE_PAIR_2, TEMPLATE_PAIR_3 } from './prompt.js';
 import type { Fraction, JudgmentRubric } from './terms.js';
 
 const frac = (numerator: number, denominator: number): Fraction => ({ numerator, denominator });
@@ -73,7 +73,7 @@ describe('agg-7: a seat votes from its own weighted score', () => {
 describe('agg-7 in the kept table', () => {
   it('reads coded verdicts, pairs with template pair 3, and is refused with a prose pair', () => {
     expect(KEPT.aggregations.get('agg-7')?.format).toBe('coded-1');
-    expect(implementationsFor({ ...NEWEST_VERSIONS, promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR_3.appealHash, aggregationVersion: 'agg-7' }).ok).toBe(true);
+    expect(implementationsFor({ ...NEWEST_VERSIONS, promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' }).ok).toBe(true);
     expect(implementationsFor({ ...NEWEST_VERSIONS, promptTemplateHash: TEMPLATE_PAIR_2.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_2_HASH, aggregationVersion: 'agg-7' }).ok).toBe(false);
   });
   it('agg-6 is unchanged: its aggregate is still the rule that counts overall', () => {

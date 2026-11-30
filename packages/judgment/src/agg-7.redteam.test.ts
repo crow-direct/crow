@@ -9,7 +9,7 @@ import { aggregate, aggregateByScore, signedOutcome, type AggregateInput, type P
 import { intake } from './intake.js';
 import { implementationsFor, KEPT, NEWEST_VERSIONS, type PolicyVersions } from './kept.js';
 import { runPipeline, type JudgeProvider, type JudgeRequest, type PanelSeat } from './pipeline.js';
-import { APPEAL_PROMPT_TEMPLATE_2_HASH, APPEAL_PROMPT_TEMPLATE_3_HASH, TEMPLATE_PAIR, TEMPLATE_PAIR_2, TEMPLATE_PAIR_3 } from './prompt.js';
+import { APPEAL_PROMPT_TEMPLATE_2_HASH, APPEAL_PROMPT_TEMPLATE_3_HASH, APPEAL_PROMPT_TEMPLATE_HASH, TEMPLATE_PAIR, TEMPLATE_PAIR_2, TEMPLATE_PAIR_3 } from './prompt.js';
 import type { Fraction, JudgmentRubric } from './terms.js';
 
 const frac = (numerator: number, denominator: number): Fraction => ({ numerator, denominator });
@@ -158,7 +158,7 @@ describe('other paths', () => {
   });
   it('every prose pair with agg-7 is refused; agg-3 to agg-6 keep their own functions', () => {
     for (const p of [
-      { promptTemplateHash: TEMPLATE_PAIR.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR.appealHash },
+      { promptTemplateHash: TEMPLATE_PAIR.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_HASH },
       { promptTemplateHash: TEMPLATE_PAIR_2.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_2_HASH },
       { promptTemplateHash: TEMPLATE_PAIR.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH },
     ]) expect(implementationsFor({ ...NEWEST_VERSIONS, ...p, aggregationVersion: 'agg-7' }).ok).toBe(false);
