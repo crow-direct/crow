@@ -151,3 +151,29 @@ Entries are added from T-009 onward. Promotions follow the rule in `docs/judgmen
 - **Size and speed:** largest recorded verdict 860 characters under coded and 1,738 under the default. Median seat latency 3,733 ms under coded and 6,929 ms under the default.
 - **Spend:** 107 calls, about USD 7.57 at list prices. Over both calibrations: 214 calls, about USD 15.08, against the R4 budget of about USD 25 [computed from measured tokens].
 - **Next:** deploy 2 moves the default to pair 3 with `agg-7`, on Rafa's word (T-634, Handoff).
+
+## 2026-11-30: the default moves to coded verdicts under `agg-7` (T-634)
+
+- **Decision:** new deals bind template pair 3 with `agg-7` (ADR-0050, ADR-0052), on Rafa's word ("Yes, deploy 2").
+  - The operators were deployed 2026-11-30 13:47 UTC at `fba3a1a`: `holdback-op1` version `0d5392fb`, op2 `6a35248d`. The rollback targets are `addc8eb5` and `b73ae649`, deploy 1's build, which carries both policies.
+  - Deals signed before it keep the policy they bound (ADR-0036).
+- **Policy hashes** [measured on both nodes, `GET /v1/adjudicators`]. Each adjudicator names `agg-7` and `promptTemplateHash` `0xf65c7859…`, and none names `agg-5`. All three were `0x84f76534…61af` under the prose default.
+
+| Adjudicator | New policy hash |
+| --- | --- |
+| A | `0x1b0425308c5ed411de9f09c4958d8c287ed084b2213310969ec2db7497c3461c` |
+| B | `0xfa504815289c0909020b8deee8dbcaabdf6c84ff3f695b6148cbffcdc95aedd0` |
+| C | `0x4a7970ae9a9dad84fc9017a3482c0fb8d929845c0a98f682c03abc69228fa2cc` |
+
+- **Smoke deal** [measured]: `0xd56b642f…2424`, Released in 50 s.
+- **First judged deal** [measured]:
+  - Commitment `0xd457444e34614660621ad4fe3a0b6f1d455fc9c12fe9a3687b2aaf741ca57fbe`, `try-judged` against the test seller.
+  - Released in 80 s.
+  - 3 of 3 seats were `format: "coded-1"` with a valid verdict, all pass.
+  - Decided in tx `0x1aa0be06930e1a506f98533da79637f8730029d6d3e8f4621a66c79f676151b1`.
+- **Judge errors:** none on any model in `demo.judges.tokensToday.byModel` (3 live calls that day) [measured].
+- **Site and test agents** [measured]:
+  - The site (`crow-site` `4cebd02e`, 13:54 UTC) and the test agents (`cea00f04`, 13:55 UTC) were deployed at the same commit.
+  - Partner C's page is repinned to `setup.mjs` `f90cf982…`; `serve.mjs` is unchanged.
+- **Registry:** `config/judges-live-2.yaml`, unchanged.
+- **Approver:** Rafa, 2026-11-30.
