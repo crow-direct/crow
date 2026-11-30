@@ -13,7 +13,8 @@ All paths are in the reference implementation's repository, https://github.com/r
 | --- | --- |
 | Precedence of `protocol.md` over every other part | ADR-0053 section 2 |
 | VM-agnostic, with bindings | ADR-0053 section 2b; amends ADR-0004 at the protocol level |
-| The version number | ADR-0053 section 3 |
+| The version number; the domain carries `v0.2`'s number | ADR-0053 section 3; Rafa, 2026-11-30 ("implement them", on the suggestions after the comparison with x402, Blygger and TCP/IP) |
+| Leaving draft on two independent implementations | The IETF's practice of rough consensus and running code; same request |
 
 ### Section 3, the parties
 
@@ -66,6 +67,8 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Amounts and rates | ADR-0022; `common.schema.json#/$defs/TokenAmount` |
 | Unrepresentable values | D31; `HoldbackRules.agreeAndFund`, `Unrepresentable` |
 | Refuse only the malformed | D31 |
+| Robustness: ignore unknown fields when reading, refuse them when signing | Research note of 2026-11-28 on another protocol's spec, lesson 4 (kept privately); the robustness principle of the Internet protocols; same request |
+| Extensions, critical or not | Modelled on critical extensions in X.509 certificates and on TCP options; same request; no ADR yet (OPEN-19) |
 
 ### Section 7, the deal
 
@@ -99,6 +102,13 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Neutrality | ADR-0001; ADR-0005; ADR-0018; `docs/neutrality.md` |
 | Never in the protocol | ADR-0002; ADR-0005; ADR-0006; ADR-0022; D28; D31; D35; ADR-0053 section 2b |
 
+### Sections 12 and 13, conformance levels and message fields
+
+| Rule | Source |
+| --- | --- |
+| Conformance levels L0 to L2 | Modelled on another protocol's levels L0 to L3 (research note of 2026-11-28, lesson 3) and on the Internet's host requirements; same request |
+| Message fields | `contracts/src/HoldbackTypes.sol` (type strings), `packages/core/src/eip712.ts`, `spec/schemas/messages.schema.json`, `commitment.schema.json`, `delivery.schema.json`, generalized; fields new to the seed are listed in OPEN-18 |
+
 ### Section 11, the EVM binding
 
 | Row | Source |
@@ -126,13 +136,13 @@ The phase-one contracts on Sepolia, frozen for an audit, run the seed with these
 
 Each is a place where the reference implementation and `protocol.md` disagree, or a decision is not made.
 
-- **OPEN-1.** Three version numbers: this document's, the schema's (0.15) and the signing domain's (0.8).
+- **OPEN-1.** `protocol.md` now sets one rule: the signing domain carries the document's `v0.2` number, so the next deployment signs under domain `0.2`. Today's EVM deployment signs under `0.8`, and the schemas are at 0.15. A new deployment has a new verifying contract, so no signature from an earlier deployment that happened to use `0.2` can replay against it.
 - **OPEN-2.** The schemas define an `Offer` message; settlement checks the seller's signature over the terms and never reads `Offer`.
 - **OPEN-3.** The schema allows adjudicators only 65-byte ECDSA signatures; the rules contract also accepts ERC-1271, and the operators check adjudicators by key only.
 - **OPEN-4.** `messages.schema.json` says the adjudicator's acceptance "reserves bond"; phase one requires 0.
 - **OPEN-5.** `CLAUDE.md` says panels are "selected by commit-reveal"; only the primary's seed is a commit-reveal.
 - **OPEN-6.** Seed rule 11 is not in the phase-one contracts (section 2 above).
-- **OPEN-7.** The signed structures' fields are defined only in the EVM binding's code and the schemas. A VM-neutral list belongs in `protocol.md`.
+- **OPEN-7.** Resolved in v0.20007: `protocol.md` section 13 lists every signed message's fields independent of any platform.
 - **OPEN-8.** An adjudicator has one account for signing and its fee; the buyer and the seller each have two. A separate fee account would change a signed structure.
 - **OPEN-9.** `protocol.md` lists the grace period and the attempts among the terms. The phase-one terms carry `maxSubmissions` and no `rejectGraceSec`.
 - **OPEN-10.** `protocol.md` names the state after a reject `Rejected`. The phase-one contracts have no such state; ADR-0048 adds it.
@@ -143,3 +153,14 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-15.** The reference implementation's layer around the seed assumes a principal behind each agent: the glossary in `docs/architecture.md` defines an agent as acting for a principal, and mandates (ADR-0038), delegations (ADR-0024) and the operators' relay checks read a principal's signed scope. A free agent has no principal to sign a mandate. Settlement reads none of this, so a free agent can deal through direct submission today; the operators' relay policy and the glossary need a path for it. The law as backstop (D26) also assumes real-world parties a court can reach.
 - **OPEN-16.** `protocol.md` makes adjudication optional and the default outcome a term. The reference requires all three adjudicators and the primary's acceptance before funding (`HoldbackRules.agreeAndFund`), and its default outcome always refunds the buyer (`triggerDefault`). A deal without adjudication runs today only as a deal whose adjudicators never act: the buyer accepts early, both settle, or the default refunds. Building it needs an ADR and the next contract version: terms with no adjudicator, a default that can pay the seller, and a delivery that carries the buyer's sealed key when no adjudicator will.
 - **OPEN-17.** `protocol.md` requires each delivery to record its content-hash function. Today's delivery has fixed fields named `sha256` (`delivery.schema.json`, `HoldbackTypes` `Ciphertext(string uri,string sha256,...)`, `plaintextSha256`) and no algorithm field; a move off SHA-256 changes a signed structure.
+- **OPEN-18.** Section 13 names fields today's EVM types lack or name differently: `protocolVersion` (EVM `schemaVersion`), `buyerPayment` and `sellerPayout` (EVM `buyerPaymentAddress`, `sellerPayoutAddress`), a `fees` list (EVM one `fee` in `Adjudication`), `defaultOutcome`, `rejectGraceWindow`, `extensions`, `hashFunction`, `buyerSealedKeyHash`, `buyerSealedKey`, `proofs`, and a separate `Accept` used before a decision (EVM `EarlyAccept`). The EVM types also carry fields the seed does not read, which a binding may keep: `clubId`, `rulebookHash`, `settlement.mode`, `remedy`, `disclosure`, the acceptance's `bondReserved`, the decision's `appealGround`. The next contract version closes the gap.
+- **OPEN-19.** The extension rule (6.9) has no decision record yet, and no implementation reads extensions.
+
+## 4. Interoperation with x402
+
+x402 answers "pay to access": a server answers HTTP 402 with payment requirements, and the client pays at once. Holdback answers "pay when the work is shown to meet the terms". The two compose:
+
+- **The same funding primitive.** x402's EVM "exact" scheme pays with an ERC-3009 authorization, the primitive the EVM binding uses to fund a hold (`docs/PRD.md`, comparison table; ADR-0017).
+- **A sketch, not built:** a server that sells work worth checking answers a request with Holdback terms instead of a plain price. The client funds the hold with the same kind of authorization it would have sent for x402, and the deal runs under `protocol.md`. Cheap requests stay plain x402.
+- **Where it belongs:** around the seed, as an operator API feature or a binding note. It changes nothing in `protocol.md`.
+

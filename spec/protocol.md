@@ -1,23 +1,24 @@
 # The Holdback Protocol: the seed
 
 - **Version:** v0.20007
-- **Status:** Draft.
+- **Status:** Draft, until section 1's rule for leaving draft is met.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
 ## Abstract
 
 This is the minimum two agents need to trade work for money through an escrow that verifies the work. It has three parts: terms both sign, a hold no one controls alone, and a verdict from adjudicators the parties chose. It assumes no particular virtual machine or chain: section 5 names the primitives a settlement platform must provide, and a binding maps them onto one platform (section 11). Every implementation wraps around this document: settlement programs, APIs, agent pages and websites. An implementation MAY add features. A feature MUST NOT break a rule in this document.
 
-This document stands alone. It depends on no other document except the external standards in section 13.
+This document stands alone. It depends on no other document except the external standards in section 15.
 
 ## 1. Conventions
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 - **Precedence.** This document is the one protocol definition. Bindings, schemas, settlement programs, APIs and websites derive from it. A part that contradicts it is a defect in that part. Where this document states no shape, an implementation chooses one that keeps every rule here.
-- **VM-agnostic.** Sections 2 to 10 hold for any virtual machine. Platform-specific choices, such as a signature scheme, a hash function or an integer width, belong to a binding (section 11). A binding MUST define every primitive in section 5 and MUST keep every rule in this document.
-- **Version.** This document's version is `v0.2` followed by a four-digit counter. Every published change adds one to the counter. The `v0.2` part moves only by the editor's decision. The document's version is separate from the protocol version a binding puts in its signing domain.
+- **VM-agnostic.** Sections 2 to 10, 12 and 13 hold for any virtual machine. Platform-specific choices, such as a signature scheme, a hash function or an integer width, belong to a binding (section 11). A binding MUST define every primitive in section 5 and MUST keep every rule in this document.
+- **Version.** This document's version is `v0.2` followed by a four-digit counter. Every published change adds one to the counter. The `v0.2` part moves only by the editor's decision, and MUST move whenever a signed message's fields change. A binding's signing domain MUST carry that part as its protocol version: the domain version for `v0.2` is `0.2`. The counter does not enter the domain, so a counter change never invalidates a signature.
 - **Proposed.** A rule marked "(proposed)" is not yet settled in this version and may change.
+- **Leaving draft.** This document leaves draft status only when two implementations written independently of each other, for the same binding, pass that binding's test vectors and complete one deal with each other at every conformance level they claim (section 12).
 
 ## 2. Terms used
 
@@ -91,12 +92,14 @@ A platform that lacks one of these cannot host a conforming deployment.
 5. An amount MUST be a non-negative integer in base units, a decimal string beside a token identifier. A rate MUST be integer basis points (0 to 10000) or an integer fraction, compared by cross-multiplication. Applying a rate MUST create or destroy no unit.
 6. Times and windows MUST be integers in the binding's time unit. A binding states its unit and the largest value each field can carry; a larger value is unrepresentable.
 7. Settlement MUST refuse only what is malformed, unrepresentable or self-contradictory. It MUST NOT refuse a value because it is large or unusual.
+8. **Robustness.** An implementation MUST ignore fields it does not know in anything it only reads, such as a state report or an event. It MUST NOT sign, and settlement MUST NOT accept, a message with a field it does not know.
+9. **Extensions.** The terms MAY carry extensions. Each names an identifier, whether it is critical, and the hash of its body. A party, an adjudicator or settlement that does not implement a critical extension MUST refuse the deal before it is funded. A non-critical extension MAY be ignored by those that do not implement it. No extension may break a rule in this document.
 
 ## 7. The deal
 
 ### 7.1 Terms
 
-1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the adjudicators they name, if any, with the hashes of their judging policy and model registry; the default outcome; every fee (7.5); the deadlines; the grace period; the number of delivery attempts; a nonce.
+1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the adjudicators they name, if any, with the hashes of their judging policy and model registry; the default outcome; every fee (7.5); the deadlines; the grace period; the number of delivery attempts; any extensions (6.9); a nonce. Section 13 lists the fields.
 2. The commitment ID MUST be the structure hash of the terms.
 3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideWindow` MUST be greater than zero, since a window of zero can never be decided. Its smallest useful value is whatever the platform can decide within; a binding MAY state it, and MUST NOT refuse a value only because it is short.
 4. `rejectGraceWindow` is how long a reject holds the price, 0 or more, up to the largest value the binding can carry.
@@ -239,9 +242,62 @@ A binding maps section 5's primitives onto one platform. It MUST publish test ve
 
 ### 11.2 Other platforms
 
-A binding for another virtual machine is written as its own document, maps every primitive and ships test vectors. It changes nothing in sections 2 to 10.
+A binding for another virtual machine is written as its own document, maps every primitive and ships test vectors. It changes nothing in sections 2 to 10, 12 and 13.
 
-## 12. Parameters
+## 12. Conformance levels
+
+Each level contains the one before. An implementation states the highest level it meets, for each role it plays.
+
+| Level | What it adds | Sections |
+| --- | --- | --- |
+| L0, settle | Terms, the hold, delivery with the committed key, the buyer's accept, the default outcome, changes both parties sign, every timeout. No adjudicator | 3 to 8, 10, 13 |
+| L1, judge | Named adjudicators, decisions, the fallback, escalation, defended verification, the adjudicator's key check | adds 7.3, 8.3, 9 |
+| L2, revisit | The grace period after a reject and seller retries | adds rule 11 and 7.1 rules 4 and 5 |
+
+A deal's terms can be settled only by a deployment at or above the level the terms need: L0 if they name no adjudicator, L1 if they do, L2 if they set a grace period or more than one attempt.
+
+## 13. Message fields
+
+These are the signed messages, by field, independent of any platform. Types: **account**, **hash** (a structure, body or content hash, as section 5 names), **amount** (a token identifier and an integer of base units), **time** and **window** (integers in the binding's time unit), **count** (an integer, 1 or more), **bytes**, **text** and the listed choices. "Optional" fields may be empty; a binding encodes empty values so that empty and present never collide. A binding MAY add fields that no rule here reads; it MUST NOT drop or change one.
+
+**Terms** (signed by the seller as the offer; its structure hash is the commitment ID):
+
+| Field | Type |
+| --- | --- |
+| `protocolVersion` | text, the domain version (section 1) |
+| `buyer`, `seller` | account, the signing accounts |
+| `buyerPayment`, `sellerPayout` | account |
+| `deliverableHash`, `acceptanceHash` | hash, body hashes |
+| `price` | amount |
+| `primary`, `fallback`, `appeal` | account, each optional |
+| `policyHash`, `registryHash` | hash, required when `primary` is named |
+| `fees` | list of { `recipient`: account, or the deciding adjudicator; `amount`: amount; `paidAt`: a set of ends } |
+| `defaultOutcome` | `buyer` or `seller` |
+| `offerExpiresAt`, `fundBy`, `deliverBy`, `judgeBy`, `fallbackBy` | time |
+| `appealDecideWindow`, `rejectGraceWindow` | window |
+| `maxSubmissions` | count |
+| `buyerEncryptionKey` | bytes |
+| `extensions` | list of { `id`: text; `critical`: yes or no; `bodyHash`: hash }, optional |
+| `nonce` | bytes, unique per terms |
+| `createdAt` | time |
+
+**Acceptance** (signed by the primary adjudicator): `commitmentId` (hash), `adjudicator` (account), `seedCommitment` (hash: the end of the per-attempt seed chain, 7.3), `policyHash`, `registryHash` (hash), `fee` (amount), `nonce` (bytes), `expiresAt` (time).
+
+**Agreement** (signed by the buyer): `commitmentId` (hash), `buyer` (account), `nonce` (bytes), `expiresAt` (time).
+
+**Funding authorization** (signed by the buyer's payment account): defined by the binding. It MUST bind the payer, the custody program as recipient, the hold's exact amount, a validity window and a nonce unique to the commitment.
+
+**Delivery** (signed by the seller): `commitmentId` (hash), `attempt` (count), `ciphertextLocation` (text), `ciphertextHash` (hash), `ciphertextSize` (count), `cipher` (text), `plaintextHash` (hash), `plaintextType` (text), `hashFunction` (text, the content-hash function used), `adjudicatorKeys` (list of { `recipient`: account; `scheme`: text; `ciphertext`: bytes }), `buyerSealedKeyHash` (hash), `buyerSealedKey` (bytes, required by 8.2 when no adjudicator acts or the default pays the seller), `proofs` (list of bytes, optional, for proofs of correct encryption), `submittedAt` (time).
+
+**Decision** (signed by the adjudicator whose turn it is): `commitmentId` (hash), `attempt` (count), `deliveryHash` (hash), `adjudicator` (account), `role` (`primary`, `fallback` or `appeal`), `outcome` (`accept`, `reject` or `escalate`), `seed` (bytes), `policyHash`, `registryHash` (hash), `judgmentRecordHash` (hash), `buyerKey` (bytes, on `accept` only), `escalationKeys` (list as in `adjudicatorKeys`, on `escalate` only), `beacon` ({ `round`: count; `value`: bytes; `proof`: bytes }, for the fallback and the appeal adjudicator), `nonce` (bytes), `expiresAt` (time).
+
+**Accept** (signed by the buyer, before any decision or after a reject): `commitmentId` (hash), `buyer` (account), `attempt` (count), `deliveryHash` (hash), `nonce` (bytes), `expiresAt` (time).
+
+**Settlement** (the waiver; buyer and seller sign the same fields): `commitmentId` (hash), `deliveryHash` (hash, optional before a delivery), `payouts` (list of { `account`; `amount` }, summing to the price), `releaseKey` (yes or no), `nonce` (bytes), `expiresAt` (time).
+
+A **replacement** is a settlement and new terms, applied atomically (7.6); it adds no message. A **retry** is a delivery whose `attempt` is the last plus 1.
+
+## 14. Parameters
 
 Each deployment fixes these, and publishes them in its deployment record:
 
@@ -252,7 +308,7 @@ Each deployment fixes these, and publishes them in its deployment record:
 
 The judge registry and policy are bound per deal, by hash.
 
-## 13. References
+## 15. References
 
 - [RFC2119] Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC 2119, March 1997.
 - [RFC8174] Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC 8174, May 2017, https://www.rfc-editor.org/info/rfc8174/.
