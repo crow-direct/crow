@@ -287,15 +287,15 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(keptConsistency()).toEqual([]);
   });
 
-  it('carries template pair 3 and agg-6, keeps the prose default, and declines a policy that mixes the formats', () => {
+  it('carries template pair 3, agg-6 and agg-7, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
     const pair3 = KEPT_POLICIES.templatePairs.find((p) => p.promptTemplateHash === TEMPLATE_PAIR_3.firstHash);
     expect(pair3).toMatchObject({ appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, status: 'kept' });
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-6')?.status).toBe('kept');
-    expect(KEPT_POLICIES.default.aggregationVersion).not.toBe('agg-6');
-    expect(KEPT_POLICIES.default.promptTemplateHash).not.toBe(TEMPLATE_PAIR_3.firstHash);
+    expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-7')?.status).toBe('kept');
+    expect(KEPT_POLICIES.default).toMatchObject({ promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' });
     const coded = defaultPolicy('t616/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-6' });
     expect(checkPolicyBinding(coded, policyHashOf(coded)).ok).toBe(true);
-    for (const mixed of [{ ...coded, aggregationVersion: 'agg-5' }, defaultPolicy('t616/p2', { aggregationVersion: 'agg-6' })]) {
+    for (const mixed of [{ ...coded, aggregationVersion: 'agg-5' }, defaultPolicy('t616/p2', { promptTemplateHash: '0x4d328a15ef96b9aa0f4166efc720a320f82e9c677fdd8beaff431ecefcc9629b', appealPromptTemplateHash: '0xfc6d93d5441808bbfa690c0402a0ee185eab48c508025f59cf3c4f9f5d8332f1', aggregationVersion: 'agg-6' })]) {
       const r = checkPolicyBinding(mixed, policyHashOf(mixed));
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error).toMatchObject({ type: 'policy_mismatch', detail: expect.stringMatching(/a policy pairs a template and an aggregation of one format/) });

@@ -580,7 +580,7 @@ class Narrator {
         inputHash: seat.inputHash,
         scripted: !liveJudgesInUse(),
         prompt: judgePromptView(request.system, request.user),
-        ...(seat.verdict && !('format' in seat.verdict) ? { verdict: verdictView(seat.verdict) } : {}),
+        ...(seat.verdict ? { verdict: verdictView(seat.verdict) } : {}),
       });
   }
 }

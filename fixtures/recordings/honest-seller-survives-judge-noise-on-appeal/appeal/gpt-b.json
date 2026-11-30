@@ -6,8 +6,8 @@
   "provider": "openai-compatible",
   "family": "gpt",
   "model": "placeholder-gpt-b-20260601",
-  "promptTemplateHash": "0xfc6d93d5441808bbfa690c0402a0ee185eab48c508025f59cf3c4f9f5d8332f1",
-  "inputHash": "0x10833ae189b570219c0c66e4b9ec1c438b36fde4fc9eb40be0a4014377fda132",
+  "promptTemplateHash": "0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc",
+  "inputHash": "0x48bd671d291a65e1790d49bb57d1bb4293460f2a507f3e31e5f209513c967258",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "authored",
   "verdict": {

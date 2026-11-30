@@ -636,7 +636,8 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     expect(live.panel.members).toHaveLength(3);
     for (const m of live.panel.members) {
       expect(liveRegistry2().active.map((e) => e.model)).toContain(m.model);
-      expect(m.verdict.rationale).not.toMatch(/^\[fake judge, no model ran\]/);
+      expect(m.model).not.toMatch(/^placeholder-/);
+      expect(m.verdict.format).toBe('coded-1');
     }
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges.liveCallsToday).toBe(3);
 
@@ -1264,7 +1265,7 @@ describe('live judges fail closed on a chain world when a model variable is miss
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges).toMatchObject({ panel: 'scripted' });
     const d = await rubricDeal(urls, DIFF);
     const record = (await d.buyer.call('GET', `/v1/commitments/${d.id}/judgment`)) as J;
-    for (const m of record.panel.members) expect(m.verdict.rationale).toMatch(/^\[fake judge, no model ran\]/);
+    for (const m of record.panel.members) expect(m.model).toMatch(/^placeholder-/);
   }, 90_000);
 
   it('a judgment under way when the configuration turns incomplete abstains, and no scripted verdict stands in', async () => {

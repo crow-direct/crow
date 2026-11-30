@@ -70286,16 +70286,19 @@ var init_recorded = __esmMin((() => {
 			};
 			return {
 				status: "ok",
-				verdict: {
-					criteria: this.criteria.map((id) => ({
-						id,
-						score: 4,
-						evidence: "fake judge: fixed score"
-					})),
-					overall: "pass",
-					injectionSuspected: false,
-					rationale: "fake judge: fixed passing verdict, not a model output"
-				}
+				verdict: this.prose()
+			};
+		}
+		prose() {
+			return {
+				criteria: this.criteria.map((id) => ({
+					id,
+					score: 4,
+					evidence: "fake judge: fixed score"
+				})),
+				overall: "pass",
+				injectionSuspected: false,
+				rationale: "fake judge: fixed passing verdict, not a model output"
 			};
 		}
 	};
@@ -70324,8 +70327,7 @@ var init_recorded = __esmMin((() => {
 				}
 			}
 			const result = this.inner.judge(request);
-			if ("reasons" in (result.verdict.criteria[0] ?? {}) || !("rationale" in result.verdict)) throw new RangeError(`recordings hold prose verdicts only; a coded panel (template pair 3, ADR-0050) runs with --judges fake and no --record`);
-			writeRecording(this.dir, toRecording(request, result.verdict, "fake"));
+			writeRecording(this.dir, toRecording(request, "reasons" in (result.verdict.criteria[0] ?? {}) ? this.inner.prose() : result.verdict, "fake"));
 			return result;
 		}
 	};

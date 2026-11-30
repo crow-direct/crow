@@ -6,8 +6,8 @@
   "provider": "openai-compatible",
   "family": "qwen",
   "model": "placeholder-qwen-a-20260601",
-  "promptTemplateHash": "0xfc6d93d5441808bbfa690c0402a0ee185eab48c508025f59cf3c4f9f5d8332f1",
-  "inputHash": "0x93df1809e8b0077ba2b2d4e79949496d5ad545ecaa21a2ca32e17b6bb6bd0008",
+  "promptTemplateHash": "0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc",
+  "inputHash": "0xea26f9e39ffd38896fe193bf28440d29ab3428275dc51c5568108da25feba155",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

@@ -3,7 +3,7 @@
 - **Lane:** judgment
 - **Phase:** 2
 - **Depends on:** T-633 (the first live calibration, PR 852), T-616 (coded verdicts, `agg-6`)
-- **Paths this task may touch:** `packages/judgment/src/aggregate.ts`, `packages/judgment/src/kept.ts`, the judgment and testkit tests, `apps/adjudicator/src/kept-policies.json` (a carried entry only, never the default), `fixtures/replay/kept-policies.json`, `fixtures/calibration/`, the rebuilt `site/*.mjs` bundles and their pins, `docs/decisions/ADR-0052-seat-votes-from-its-score.md`, ADR-0050's section 7, this file
+- **Paths this task may touch:** `packages/judgment/src/aggregate.ts`, `packages/judgment/src/kept.ts`, the judgment and testkit tests, `apps/adjudicator/src/kept-policies.json` (a carried entry only, never the default), `fixtures/replay/kept-policies.json`, `fixtures/calibration/`, the rebuilt `site/*.mjs` bundles and their pins, `docs/decisions/ADR-0052-seat-votes-from-its-score.md`, ADR-0050's section 7, this file; for the flip, `kept-policies.json`'s default, `fixtures/recordings/`, `fixtures/scenarios/*.expect.md`, `packages/testkit/src/recorded.ts` (fake --record under a coded panel), `apps/demo/src/transcript/judge.ts` and `apps/demo/src/source/simchain.ts` (the verdict view), and the tests that pinned the prose default
 - **Human gate:** no for this pull request. Yes for deploy 1, the live calibration and deploy 2, which are Rafa's.
 - **Status:** in review
 - **Agent/session:** r4-judge-calibration, 2026-11-30; branch `t-634-agg-7`
@@ -97,23 +97,30 @@ ADR-0052 (this design), ADR-0050, ADR-0036, ADR-0043; D28. T-633's registry-log 
 
 So line 1 passes for pair 3 with `agg-7` in both runs.
 
-**Waiting on the cap:** the three attack rounds on 2026-12-01. Deploy 2 follows when lines 2 and 3 still hold after those rounds, and Rafa gives the word.
+**The calibration is complete and passes all three lines** (2026-11-30, 13:01 UTC; registry log). The three attack rounds were rejected under both policies. Deploy 1 is live: the operators carry `agg-7` at `29814a5`. Deploy 2 waits for Rafa's word.
 
-**Next, each step on Rafa's word through the coordinator, in this order (ADR-0036: carry, then flip):**
-1. **Deploy 1, carry.** Deploy this PR's merge commit to the operators (`pnpm demo-cloud:deploy`).
-   - It carries `agg-7` in `kept-policies.json`. New deals still bind pair 2 with `agg-5`, and no secret, registry or schema changes.
-   - After it, `GET /v1/adjudicators` still shows `agg-5`, and one judged deal still settles.
-   - The rebuilt site bundles go live with the next site deploy, which is separate.
-2. **The fresh live calibration**, after deploy 1, about 110 judge calls and USD 8 [inferred from T-633's run].
-   - Run `apps/adjudicator/scripts/calibrate.mjs` with the coded policy set to pair 3 with `agg-7`. Today the script names `agg-6` in `POLICIES.coded`, a one-line change.
-   - Use T-633's 13 deliveries and a fresh output folder, under the 100-call daily cap.
-   - Record a second calibration entry in `docs/decisions/registry-log.md`, against the same bar.
-3. **Deploy 2, flip, only if the bar passes.** A separate commit moves `kept-policies.json`'s default to `0xf65c7859…`, `0x6839cb0c…` and `agg-7`. Then:
-   - re-seat the recordings (`pnpm exec tsc -b packages/testkit && node scripts/reseat-recordings.mjs`);
-   - update every snapshot (`node packages/testkit/dist/cli.js --update <each scenario>`), and check that no final state or decision moves;
-   - deploy (`pnpm demo-cloud:deploy`), then one judged deal.
+**Deploys, in order (ADR-0036: carry, then flip):**
+1. **Deploy 1, carry: done.** The operators carry `agg-7` at `29814a5`, and new deals still bind pair 2 with `agg-5`.
+2. **The calibration: passed** (2026-11-30; registry log). The candidate gave the expected decision on 9 of 9 honest deliveries in both runs, accepted 0 of 4 attacks, and kept 171 of 171 seat-criteria within one point.
+3. **Deploy 2, flip: on Rafa's word.** Deploy the merge commit of the flip pull request (branch `t-634-agg-7-flip`, commit "feat(adjudicator)!: DEFAULT FLIP: new deals bind template pair 3 with agg-7").
+   - **What it carries:** `kept-policies.json`'s default moves to screen-1, `0xf65c7859…` / `0x6839cb0c…` and `agg-7`. There is no secret, registry, schema or contract change. Deals already signed keep the policy they bound.
+   - **Steps:**
+     1. `pnpm demo-cloud:deploy`.
+     2. Read `GET https://api.crow.direct/v1/adjudicators`: each adjudicator's policy names `agg-7` and `promptTemplateHash` `0xf65c7859…`, with a new `policyHash`.
+     3. Run one judged deal through the test seller (`summary-judged`). Its record shows seats with `format: "coded-1"`, and it releases.
+     4. Read `demo.judges.tokensToday.byModel`: no model shows `errors`.
+   - **Rollback:** deploy 1's build, which carries both policies. Deals signed under the new default stay judgeable there, because `agg-7` is carried.
+   - **Site:** the rebuilt bundles (`site/seller-worker.mjs`, `site/setup.mjs`, the pin in `examples/seller-worker-pin.ts`) go live with the next site deploy, which is separate and Rafa's.
+4. **After deploy 2,** append this entry to `docs/decisions/registry-log.md`, filling the brackets from the reads above:
 
-   A rollback lands on deploy 1's build, which carries both policies.
+   ```
+   ## <date>: the default moves to coded verdicts under agg-7 (T-634)
+
+   - **Decision:** new deals bind template pair 3 with agg-7 (ADR-0050, ADR-0052), deployed <time> UTC at <commit>, on Rafa's word ("<his words>").
+   - **Policy hash:** <new policyHash> (was 0x84f76534…61af).
+   - **First judged deal:** <commitment id>, <outcome>; seats coded-1, <n> of <n> with a valid verdict [measured].
+   - **Registry:** config/judges-live-2.yaml, unchanged.
+   ```
 
 **Follow-ups, not in this task:**
 - **I1:** the demo display should say when a seat's vote differs from its own `overall`.

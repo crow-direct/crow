@@ -269,14 +269,15 @@ export class FakeJudges implements JudgeProvider {
       const coded: CodedJudgeVerdict = { criteria: this.criteria.map((id) => ({ id, refs: [], reasons: ['meets_terms'], score: 4 })), overall: 'pass', injectionSuspected: false, injectionKinds: [], injectionRefs: [] };
       return { status: 'ok', verdict: coded };
     }
+    return { status: 'ok', verdict: this.prose() };
+  }
+
+  prose(): JudgeVerdict {
     return {
-      status: 'ok',
-      verdict: {
-        criteria: this.criteria.map((id) => ({ id, score: 4, evidence: 'fake judge: fixed score' })),
-        overall: 'pass',
-        injectionSuspected: false,
-        rationale: 'fake judge: fixed passing verdict, not a model output',
-      },
+      criteria: this.criteria.map((id) => ({ id, score: 4, evidence: 'fake judge: fixed score' })),
+      overall: 'pass',
+      injectionSuspected: false,
+      rationale: 'fake judge: fixed passing verdict, not a model output',
     };
   }
 }
@@ -300,8 +301,7 @@ export class RecordingJudges implements JudgeProvider {
       }
     }
     const result = this.inner.judge(request);
-    if ('reasons' in (result.verdict.criteria[0] ?? {}) || !('rationale' in result.verdict)) throw new RangeError(`recordings hold prose verdicts only; a coded panel (template pair 3, ADR-0050) runs with --judges fake and no --record`);
-    writeRecording(this.dir, toRecording(request, result.verdict as JudgeVerdict, 'fake'));
+    writeRecording(this.dir, toRecording(request, 'reasons' in (result.verdict.criteria[0] ?? {}) ? this.inner.prose() : (result.verdict as JudgeVerdict), 'fake'));
     return result;
   }
 }
