@@ -87,7 +87,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Rule | Source |
 | --- | --- |
 | The work's key released with the payment | D8; `HoldbackRules.decide` |
-| The buyer's sealed key is deterministic and committed; the adjudicator recomputes it; settlement releases only the committed key | ADR-0046 sections 1 to 5; research `docs/research/2026-11-25-two-part-release.md`; today `HoldbackRules._requireKeyProof` checks only that a released envelope is in the delivery's key list |
+| The buyer's sealed key is deterministic and committed; the adjudicator establishes, by opening the work or by a proof its policy accepts, that the key opens the work; settlement releases only the committed key | ADR-0046 sections 1 to 5 (point 7 reserves a `proofs` list for proofs); ADR-0045 (proof checks); Rafa, 2026-11-30 ("that's not true if the adjudicator can check with other proof systems"); research `docs/research/2026-11-25-two-part-release.md`; today `HoldbackRules._requireKeyProof` checks only that a released envelope is in the delivery's key list |
 | The buyer's evidence | D26 |
 | Checks first; no code execution | ADR-0006 |
 | Pinned models, two families, no one-family decision | ADR-0006; ADR-0043 |
