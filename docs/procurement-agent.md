@@ -2,7 +2,7 @@
 
 The procurement agent is a buyer's agent an organisation runs itself. The organisation brings its own model key and its own vault, writes a rules file once, and gives the agent jobs in plain words. The agent finds a seller, asks for quotes, refuses any offer outside the rules, funds the hold from the vault, follows the deal to its end and hands the work to its owner. Its limits hold where the agent cannot reach them: on chain in the vault, and in a runner the model cannot change.
 
-**State: design, not built.** ADR-0055 records the decision and its open points; roadmap row N262 is the work. The build waits for the vault client to sign a deal as the vault (row N233). Everything below is Sepolia with test tokens only.
+**State: design accepted, not built.** ADR-0055 records the decision, accepted by Rafa on 2026-11-30 with all thirteen points as recommended; roadmap row N262 is the work. The build waits for the vault client to sign a deal as the vault (row N233). Everything below is Sepolia with test tokens only.
 
 Labels: **measured** (read in the cited file), **documented** (a doc states it), **inferred**, **guessed**.
 
@@ -58,7 +58,7 @@ Three layers hold the limits. Each is enforced where the agent cannot change it,
 | 2. The vault's seller list | Which seller may be paid: its payout address with the deal's three adjudicators, as one entry | The vault's list contract, in the same transaction | The owner's key | No |
 | 3. The rules file | The expected terms, the checks every order must carry, the adjudicators it accepts, the most per job, the latest delivery, the quotes per job | The runner, before it signs anything | The owner, by writing a new file and a new grant | No: the model has no tool that writes a file, sets a variable or passes an amount |
 
-**The rules file is bound to the grant.** Setup computes the file's SHA-256 and uses it as the grant's salt, which the vault already takes as any 32 bytes. The grant's ID is the hash of the parent, the agent's key and that salt [measured: `site/vault.txt`, step 4]. Before each job the runner recomputes the grant's ID from the file on disk and refuses to run if the vault holds no such open grant. Changing the rules therefore needs the owner's signature on a new grant [inferred; open point 3 in ADR-0055].
+**The rules file is bound to the grant.** Setup computes the file's SHA-256 and uses it as the grant's salt, which the vault already takes as any 32 bytes. The grant's ID is the hash of the parent, the agent's key and that salt [measured: `site/vault.txt`, step 4]. Before each job the runner recomputes the grant's ID from the file on disk and refuses to run if the vault holds no such open grant. Changing the rules therefore needs the owner's signature on a new grant [inferred; decided point 3 in ADR-0055].
 
 **The rules file**, `rules.json`, reuses the expected-terms shape the buyer tools already check (`--expect-terms` and `CROW_EXPECT`; `checkTermsFile` in `examples/own-buyer.ts`) and adds only what a job needs:
 
@@ -149,7 +149,7 @@ The owner approves at setup only: creating the vault, the grant, the seller-list
 
 ## Related
 
-- ADR-0055: the decision and its open points.
+- ADR-0055: the decision and its decided points.
 - ADR-0041: spend controls are their own protocol; `site/vault.txt`: the owner's guide.
 - ADR-0038: mandates and their limits.
 - `site/buy.txt`: the buyer tools this agent wraps.
