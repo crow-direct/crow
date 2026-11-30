@@ -10690,29 +10690,24 @@ const TEST_BUYER = "https://crow.direct/agents/test-buyer";
 var Unavailable = class extends Error {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (h) => `${h.slice(0, 8)}...${h.slice(-4)}`;
-/** Base units of a 6-decimal token as a decimal string, in integer arithmetic. */
 const units = (base) => {
 	const v = BigInt(base);
 	const frac = (v % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
 	return `${v / 1000000n}${frac ? `.${frac}` : ""}`;
 };
 const sha256hex = async (b) => Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex");
-/** JSON with every 0x-hex string lowercased: addresses compare ignoring case. */
 const lowerHex = (v) => JSON.parse(JSON.stringify(v ?? null), (_k, x) => typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x);
 const same = (a, b) => jcs(lowerHex(a)) === jcs(lowerHex(b));
 const chars = (...ranges) => ranges.map(([a, b]) => `${String.fromCodePoint(a)}-${String.fromCodePoint(b)}`).join("");
 const LINE_BREAKS = new RegExp(`[${chars([10, 10], [13, 13], [8232, 8233])}]+`, "g");
 const CONTROLS = new RegExp(`[${chars([0, 31], [127, 159])}]`, "g");
 const INVISIBLE = new RegExp(`[${chars([1564, 1564], [8203, 8207], [8234, 8238], [8288, 8297], [65279, 65279], [917504, 917631])}]`, "gu");
-/** Text from another party as one plain line of at most `max` characters: no line breaks, controls, bidi or tags. */
 const plain = (s, max = 300) => String(s ?? "").replace(LINE_BREAKS, " ").replace(CONTROLS, "").replace(INVISIBLE, "").slice(0, max);
-/** One line per step: the step's name, padded, then the text. */
 let step = "start";
 const at = (name) => {
 	step = name;
 };
 const say = (text) => console.log(`${step.padEnd(9)} ${text}`);
-/** The command's flags: `--name value` pairs, `--help` answered before anything runs (exit 0). */
 function flags(usage, known) {
 	const args = process.argv.slice(2);
 	if (args.some((a) => a === "--help" || a === "-h")) {
@@ -10728,7 +10723,6 @@ function flags(usage, known) {
 		return i >= 0 ? args[i + 1] : void 0;
 	};
 }
-/** Discovery as every operator serves it, checked against the settlement layers this file pins (never the operator's). */
 async function connect() {
 	if (!globalThis.crypto?.subtle || typeof fetch !== "function") throw new Error(`this needs Node 20 or later (Web Crypto and fetch); this is Node ${process.versions.node}`);
 	const found = await new Agent(OPERATORS, generatePrivateKey(), crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).trusted("/.well-known/holdback.json", (x) => ({
@@ -10759,13 +10753,11 @@ async function connect() {
 		tusd: (base) => `${units(base)} ${pin.token.symbol}`
 	};
 }
-/** Test tUSDC and the demo club's mandate for `a`, from the faucet. */
 async function faucet(w, a) {
 	const grant = await a.call("POST", "/v1/faucet", { address: a.address });
 	if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${w.clubId}`);
 	say(`${w.tusd(grant.granted.amount)} from the faucet, admitted to ${plain(w.clubId, 60)}`);
 }
-/** A JSON answer from a test agent (a party, not an operator), or Unavailable with why. */
 async function fromParty(url, init = {}) {
 	let res;
 	try {
@@ -10784,7 +10776,6 @@ async function fromParty(url, init = {}) {
 		body
 	};
 }
-/** Polls every operator until each reports one of `states`. A stall names the states seen and the operators' notices. */
 async function until(agent, id, states, timeoutMs, everyMs = 1e3) {
 	let seen = [];
 	for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(everyMs)) {
@@ -10794,7 +10785,6 @@ async function until(agent, id, states, timeoutMs, everyMs = 1e3) {
 	const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
 	throw new Error(`still ${seen.map((s) => s.escrowState).join(" / ")} after ${Math.round(timeoutMs / 1e3)} s, waiting for ${states.join(" or ")}${notices.length ? `; the operators say: ${notices.map((n) => plain(n)).join(" | ")}` : ""}`);
 }
-/** The deal's transactions, one Etherscan link each, in order. */
 async function chainLines(w, a, id) {
 	if (!w.pin.chain) return;
 	at("chain");
@@ -10816,7 +10806,6 @@ async function chainLines(w, a, id) {
 		say(`${plain(what[type] ?? type).padEnd(9)} ${w.pin.chain.explorer ? `${w.pin.chain.explorer}/tx/${plain(tx)}` : plain(tx)}`);
 	}
 }
-/** Runs a command's main: exit 0 when it ended as asked, 3 when it refused to sign, 1 when anything else stopped it. */
 async function run(main) {
 	try {
 		await main();
@@ -10830,7 +10819,6 @@ async function run(main) {
 }
 
 // examples/robot-episode.ts
-/** Frames per second: the arm's controller reports its state every 8 ms. */
 const FPS = 125;
 const ROBOT = "dobot_cr3a";
 const FORMAT = "lerobot-v3-json/0.1";
@@ -10899,7 +10887,6 @@ const FEATURES = {
 		fps: 125
 	}
 };
-/** The field names of LeRobot v3's meta/info.json, in its order. */
 const INFO_FIELDS = [
 	"codebase_version",
 	"robot_type",
@@ -10917,7 +10904,6 @@ const INFO_FIELDS = [
 ];
 const DATA_PATH = "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet";
 const TASK = "Move from home through waypoints w1, w2 and w3 in order at 30% speed, then return home.";
-/** How close, in whole degrees, each measured arrival must be to its waypoint. */
 const TOLERANCE = 1;
 const hex = (b) => Buffer.from(b).toString("hex");
 const sha = (s) => sha256hex(new TextEncoder().encode(s));
@@ -10949,10 +10935,8 @@ async function newLab() {
 	};
 }
 const r3 = (x) => Math.round(x * 1e3) / 1e3;
-/** A minimum-jerk move: position and speed as fractions of the leg. */
 const mj = (s) => 10 * s ** 3 - 15 * s ** 4 + 6 * s ** 5;
 const mjd = (s) => 30 * s ** 2 - 60 * s ** 3 + 30 * s ** 4;
-/** The seller records the ordered run, home through w1, w2 and w3 and home, and packs it as one JSON document. */
 async function recordEpisode(lab, order, o = {}) {
 	const n = Math.round((o.seconds ?? 10) * 125);
 	const home = [
@@ -11086,7 +11070,6 @@ async function recordEpisode(lab, order, o = {}) {
 	};
 	return new TextEncoder().encode(JSON.stringify(doc));
 }
-/** The ten checks: every one a kind Crow has, all required, every bound a whole number. */
 function checksFor(lab, order, o = {}) {
 	const maxSeconds = o.maxSeconds ?? 15;
 	const minN = (o.minSeconds ?? 8) * 125, maxN = maxSeconds * 125;
@@ -11416,7 +11399,6 @@ const ROBOT_COLUMNS = [
 	"torque_nm"
 ];
 const robotRows = (times) => [ROBOT_COLUMNS.join(","), ...times.flatMap((t) => JOINTS.map((j, i) => `${t},${j},${((t + i) / 100).toFixed(3)},${(1.5 + i / 10).toFixed(2)}`))].join("\n") + "\n";
-/** The samples. One built at run time draws fresh keys and a fresh order, so it is built only when chosen. */
 const SAMPLES = {
 	customers: {
 		price: "25000000",
@@ -11520,7 +11502,6 @@ const SAMPLES = {
 		};
 	}
 };
-/** The windows it offers: 10 minutes to agree, 15 to fund, the work due within the hour, one minute per judging window. */
 const TIMING = {
 	offerExpiresInSec: 600,
 	fundWithinSec: 900,
@@ -11530,9 +11511,7 @@ const TIMING = {
 	appealWindowSec: 0,
 	appealDecideSec: 60
 };
-/** The largest file it reads with --work or --terms: 1 MiB. */
 const MAX_FILE = 1 << 20;
-/** The sample or your own files: price, deliverable, checks and the bytes to deliver. */
 async function whatToSell() {
 	const work = option("--work"), termsFile = option("--terms"), sample = option("--sample");
 	if (work === void 0 !== (termsFile === void 0)) throw new Error("--work and --terms go together: the work to deliver and the JSON file with its price, deliverable and checks");

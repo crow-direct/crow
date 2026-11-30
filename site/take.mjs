@@ -79,7 +79,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 
 // packages/core/dist/beacon.js
-/** The drand network DrandQuicknetBeacon verifies, which a rulebook naming drand-quicknet must name (T-217). */
 const DRAND_QUICKNET_CHAIN_HASH = "0x52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971";
 
 // node_modules/.pnpm/abitype@1.2.3_typescript@6.0.3/node_modules/abitype/dist/esm/version.js
@@ -6442,7 +6441,6 @@ function str$1(s) {
 	if (LONE_SURROGATE.test(s)) throw new TypeError("canonical JSON: lone surrogate in string");
 	return JSON.stringify(s);
 }
-/** Canonical JSON per RFC 8785. Throws TypeError on values JSON cannot represent. */
 function canonicalJson(value) {
 	if (value === null || typeof value === "boolean") return JSON.stringify(value);
 	if (typeof value === "string") return str$1(value);
@@ -6464,11 +6462,6 @@ function canonicalKeccak(value) {
 }
 
 // packages/core/dist/chains.js
-/**
-* Mainnet chain IDs nothing here runs on: Ethereum, the major L2s and sidechains. A deny list refuses only the chains
-* someone listed, so add a mainnet here when it launches; the operator also keeps an allowlist of test chains, which
-* refuses a mainnet this list misses.
-*/
 const MAINNET_CHAIN_IDS = Object.freeze([
 	1,
 	10,
@@ -6713,16 +6706,13 @@ const err = (error) => ({
 });
 
 // packages/core/dist/timing.js
-/** Milliseconds since epoch, or undefined for an unparseable or sub-second timestamp (signed as uint64 seconds). */
 function instant(ts) {
 	const ms = Date.parse(ts);
 	return Number.isNaN(ms) || ms % 1e3 !== 0 ? void 0 : ms;
 }
-/** RFC 3339 for `ms`, without the `.000` fraction on a whole second: the form signed messages carry. */
 const toTimestamp = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 
 // packages/core/dist/eip712.js
-/** Fixed placeholder verifying contract for SimChain ("HOLD" in ASCII). No contract lives here. */
 const SIMCHAIN_VERIFYING_CONTRACT = "0x00000000000000000000000000000000484f4c44";
 function holdbackDomain(chainId, verifyingContract = SIMCHAIN_VERIFYING_CONTRACT) {
 	return {
@@ -6817,7 +6807,6 @@ const termsType = [
 	field("nonce", "bytes32"),
 	stamp("createdAt")
 ];
-/** Primary types for every message in messages.schema.json plus Delivery, Appeal, Receipt and Mandate. */
 const messageTypes = {
 	Offer: [
 		field("commitmentId", "bytes32"),
@@ -7027,9 +7016,7 @@ const scope = (s) => ({
 	categories: s.categories ?? [],
 	expiresAt: seconds(s.expiresAt)
 });
-/** True for the sealed wire form (private and judgment levels, ADR-0024): bodies as privateTerms ciphertext. */
 const isSealed = (t) => t.privateTerms !== void 0;
-/** The bodies' hashes as the struct binds them: from the plaintext, or from privateTerms in the sealed form. */
 function bodyHashes(t) {
 	return isSealed(t) ? {
 		deliverableHash: t.privateTerms.deliverable.hash,
@@ -7039,7 +7026,6 @@ function bodyHashes(t) {
 		acceptanceHash: canonicalKeccak(t.acceptance)
 	};
 }
-/** The terms as EIP-712 typed values (primary type CommitmentTerms). Either form gives the same values. */
 function typedTermsOf(t) {
 	return {
 		schemaVersion: t.schemaVersion,
@@ -7080,7 +7066,6 @@ const expiry = (m) => ({
 	nonce: m.nonce,
 	expiresAt: seconds(m.expiresAt)
 });
-/** A message as EIP-712 typed values; the primary type is its `type`. Throws RangeError on unencodable values. */
 function typedDataOf(m) {
 	return {
 		primaryType: m.type,
@@ -7283,10 +7268,6 @@ function encodeMessage(m) {
 		};
 	}
 }
-/**
-* The commitment ID: the EIP-712 struct hash of the terms only (ADR-0016). It has no domain, so it
-* is the same on every chain; signatures over the terms add the domain.
-*/
 function commitmentId(terms) {
 	return hashStruct({
 		primaryType: "CommitmentTerms",
@@ -7306,7 +7287,6 @@ async function sign(privateKey, t) {
 		...t
 	});
 }
-/** A party's signature over the full terms, as held in commitment.signatures. */
 const signTerms = (privateKey, domain, terms) => sign(privateKey, typed(domain, "CommitmentTerms", typedTermsOf(terms)));
 
 // packages/core/dist/money/index.js
@@ -47861,7 +47841,6 @@ function signedTimestamp(s) {
 	return RFC3339.test(s) && Number.isFinite(ms) && ms >= 0 && ms % 1e3 === 0;
 }
 const { fullFormats } = import_formats.default;
-/** For everything an agent signs: date-time is a signable timestamp. */
 const signedValidators = schemaValidators({
 	uri: fullFormats.uri,
 	"date-time": {
@@ -47869,14 +47848,12 @@ const signedValidators = schemaValidators({
 		validate: signedTimestamp
 	}
 });
-/** For records the operators and adjudicators write: the formats as ajv-formats defines them. */
 const plainValidators = schemaValidators(fullFormats);
 
 // packages/core/dist/parse.js
 init_isAddress();
 const UINT32_MAX = 2 ** 32 - 1;
 const ADDRESS$3 = /^0x[0-9a-fA-F]{40}$/;
-/** Checks every schema leaves open: amounts within uint256, integers exact, addresses with valid checksums. */
 function walk(value, signed, path = "") {
 	if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value) ? `${path || "/"} is not an exact integer` : void 0;
 	if (typeof value === "string") return signed && ADDRESS$3.test(value) && !isAddress(value, { strict: true }) ? `${path || "/"} has an invalid address checksum` : void 0;
@@ -47901,12 +47878,6 @@ function walk(value, signed, path = "") {
 	}
 }
 const errorText = (e) => e ? `${e.instancePath || "/"} ${e.message ?? "is invalid"}` : "is invalid";
-/**
-* T-574: why a message was refused, told by the message type it names. The messages schema is a oneOf, and its first
-* error came from whichever branch failed first, so a Decision without its beacon signature was told it lacked a seller.
-* The validator of the named type alone gives that type's own first error. Only the text changes: the message was
-* already refused by the whole schema.
-*/
 function messageError(validators, value) {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return void 0;
 	const type = value.type;
@@ -47936,7 +47907,6 @@ function parserFor(key, signed, extra, label = key) {
 		return refusal === void 0 ? ok(copy) : err(problem("invalid_terms", `${name}: ${refusal}`));
 	};
 }
-/** D100: the first check id that two checks share, or undefined. */
 function repeatedCheckId(checks) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const { id } of checks ?? []) {
@@ -47956,7 +47926,6 @@ function commitmentRules(c) {
 	const sealed = c.privateTerms;
 	if (sealed) return unlockRule([...sealed.deliverable.envelopes, ...sealed.acceptance.envelopes]);
 }
-/** ADR-0020: Phase 1 releases keys at once; beacon-round unlocks need a timelock that is not built yet. */
 function unlockRule(keys) {
 	const timed = keys?.find((k) => k.unlock?.kind === "beacon-round");
 	return timed ? `key for ${timed.recipient} unlocks at a beacon round, which is not supported in Phase 1 (none only)` : void 0;
@@ -47968,11 +47937,6 @@ function clubRules(c) {
 	const share = c.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps;
 	if (share !== 0) return `rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps ${share} must be 0 in Phase 1`;
 }
-/**
-* ADR-0018, T-217: the SimChain beacon is a settlement-layer fact, not a proof. A drand quicknet round carries its
-* 48-byte G1 signature, whose sha256 is the value. Refused here: what no settlement could accept. The pairing itself is
-* checked by the adjudicator before it signs and by the rules contract, not by this parser.
-*/
 function beaconRule(b) {
 	if (b.source === "sim") return void 0;
 	if (b.source !== "drand-quicknet") return `beacon source ${b.source} has no beacon verifier (sim or drand-quicknet)`;
@@ -48003,7 +47967,6 @@ function messageRules(m) {
 		if (new Set(m.payouts.map((p) => p.amount.token)).size > 1) return "payouts must all be in one token";
 	}
 }
-/** ADR-0022: a supermajority is an exact fraction strictly above one half and at most one. */
 function adjudicatorRules(a) {
 	for (const key of ["acceptSupermajority", "rejectSupermajority"]) {
 		const { numerator: n, denominator: d } = a.policy[key];
@@ -48016,9 +47979,7 @@ const parseAgent = parserFor("agent", true);
 const parseAppeal = parserFor("appeal", true);
 const parseClub = parserFor("club", false, clubRules);
 const parseCommitmentState = parserFor("commitment-state", false);
-/** Either wire form (ADR-0024): plaintext bodies at public, privateTerms at private and judgment. */
 const parseAnyCommitment = parserFor("commitment", true, commitmentRules);
-/** The plaintext form only: refuses a sealed commitment, for callers that read the bodies. */
 const parseCommitment = (json) => {
 	const r = parseAnyCommitment(json);
 	if (r.ok && "privateTerms" in r.value) return err(problem("invalid_terms", "commitment: this reader needs the plaintext bodies; open privateTerms first (ADR-0024)"));
@@ -48028,14 +47989,8 @@ const parseDisclosure = parserFor("disclosure", true);
 const parseProjection = parserFor("projection", false);
 const parseDelivery = parserFor("delivery", true, (d) => unlockRule(d.encryptedKeys));
 const parseEvent = parserFor("event", false);
-/**
-* The prose verdict only (judge-verdict.schema.json `$defs/ProseVerdict`, the v0.14 verdict): what the prose filters of
-* agg-3 to agg-5 and the recordings read. A coded verdict is refused here (ADR-0050), so no prose policy accepts one.
-*/
 const parseJudgeVerdict = parserFor("judge-verdict#prose", false, void 0, "judge-verdict");
-/** The coded verdict after the filter's normalization (`$defs/CodedVerdict`, ADR-0050). */
 const parseCodedJudgeVerdict = parserFor("judge-verdict#coded", false, void 0, "judge-verdict");
-/** Either format: the whole judge-verdict.schema.json. */
 const parseAnyJudgeVerdict = parserFor("judge-verdict", false);
 const parseJudgment = parserFor("judgment", false, (j) => "privateRecord" in j ? "privateRecord is not supported in Phase 1" : void 0);
 const parseMandate = parserFor("mandate", true);
@@ -50419,11 +50374,6 @@ var import_nacl_fast = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
 
 // packages/core/dist/signer.js
 init_isAddressEqual(), init_size();
-/**
-* ECDSA by `signer` over `digest`, 64 or 65 bytes, as SignatureCheckerLib reads a signer without code: a 65-byte one only
-* with v of 27 or 28, since the ecrecover precompile takes no other (T-549 red team: a copy with v of 0 or 1 recovers in
-* viem, and booking it would front-run the seller's own offer). Never throws.
-*/
 async function recoversFrom(digest, signature, signer) {
 	try {
 		const n = size(signature);
@@ -50442,7 +50392,6 @@ async function recoversFrom(digest, signature, signer) {
 
 // packages/core/dist/standing.js
 /* @__PURE__ */ init_concat(), init_encodeAbiParameters(), init_getAddress(), init_keccak256(), init_toBytes();
-/** The seller contract's EIP-712 domain name and version (`HoldbackStandingSeller._domainNameAndVersion`). */
 const STANDING_SELLER_DOMAIN = {
 	name: "HoldbackStandingSeller",
 	version: "1"
@@ -50453,7 +50402,6 @@ const secs$1 = (t) => {
 	if (!Number.isFinite(ms) || ms % 1e3 !== 0) throw new RangeError(`${t} is not a whole second`);
 	return BigInt(ms / 1e3);
 };
-/** The settlement the seller contract builds into every take (HoldbackTypes: GUARANTEED_HASH and the one token). */
 const settlementOf = (o) => ({
 	mode: "guaranteed_on_decision",
 	token: o.price.token
@@ -50462,10 +50410,6 @@ const after = (createdAt, offset) => toTimestamp(Date.parse(createdAt) + offset 
 const ZERO_ADDRESS$1 = "0x0000000000000000000000000000000000000000";
 const ZERO32 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const EPOCH = "1970-01-01T00:00:00Z";
-/**
-* The template's EIP-712 types, the seller contract's own (StandingOfferVectors.t.sol). A function, so a bundle that
-* imports core and not this module (site/setup.mjs) keeps none of it.
-*/
 const standingTypes = () => ({
 	TokenAmount: eip712Types.TokenAmount,
 	Adjudication: eip712Types.Adjudication,
@@ -50555,10 +50499,6 @@ const standingTypes = () => ({
 		}
 	]
 });
-/**
-* The terms at createdAt 1970-01-01, so each date equals its offset: the template's timing as typed values, and the
-* other fields as the terms encode them. The take's own fields are placeholders that no template field reads.
-*/
 function atEpoch(o) {
 	const t = o.terms.timing;
 	return {
@@ -50586,7 +50526,6 @@ function atEpoch(o) {
 		}
 	};
 }
-/** A standing delivery's typed values (the delivery's own encoding without commitmentId and attempt). */
 function typedDelivery(d) {
 	const m = typedDataOf({
 		...d,
@@ -50602,7 +50541,6 @@ function typedDelivery(d) {
 		submittedAt: m["submittedAt"]
 	};
 }
-/** The template as EIP-712 typed values (primary type StandingOffer). */
 function standingOfferMessage(o) {
 	const typed = typedTermsOf(atEpoch(o));
 	return {
@@ -50622,13 +50560,11 @@ function standingOfferMessage(o) {
 		delivery: o.delivery ? [typedDelivery(o.delivery)] : []
 	};
 }
-/** The template's hash: what the contract's `revoked` is keyed by, and what the take's nonce binds. */
 const templateHash = (o) => hashStruct({
 	primaryType: "StandingOffer",
 	types: standingTypes(),
 	data: standingOfferMessage(o)
 });
-/** The digest the seller's key signs for the template, under the seller contract's domain. */
 const templateDigest = (o, sellerContract, chainId) => hashTypedData({
 	domain: {
 		...STANDING_SELLER_DOMAIN,
@@ -50639,9 +50575,7 @@ const templateDigest = (o, sellerContract, chainId) => hashTypedData({
 	primaryType: "StandingOffer",
 	message: standingOfferMessage(o)
 });
-/** The take's nonce: `keccak256(abi.encode(templateHash, seed))`, so each take's ID binds its template (ADR-0040 §1). */
 const takeNonce = (th, seed) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [th, seed]));
-/** The take's terms, as the contract's `termsOf` builds them: the seller contract as seller, public, the dates from createdAt. */
 function takeTerms(o, fill, sellerContract) {
 	const t = o.terms.timing;
 	const at = fill.createdAt;
@@ -50670,7 +50604,6 @@ function takeTerms(o, fill, sellerContract) {
 		}
 	};
 }
-/** The template's standing delivery for one take: attempt 1, unsigned (anyone posts it with the standing signature). */
 function standingDeliveryFor(o, id) {
 	return o.delivery ? {
 		commitmentId: id,
@@ -50678,7 +50611,6 @@ function standingDeliveryFor(o, id) {
 		...o.delivery
 	} : null;
 }
-/** `IHoldbackStandingSeller.StandingOffer` as an ABI parameter. */
 const STANDING_OFFER_ABI = {
 	type: "tuple",
 	components: [
@@ -50836,7 +50768,6 @@ const STANDING_OFFER_ABI = {
 		}
 	]
 };
-/** `IHoldbackStandingSeller.Fill` as an ABI parameter. */
 const FILL_ABI = {
 	type: "tuple",
 	components: [
@@ -50876,7 +50807,6 @@ const keyHash = (k) => struct("EncryptedKey", {
 		round: BigInt(k.unlock?.round ?? 0)
 	}
 });
-/** The template as the seller contract's ABI struct. The token identifier must be the ERC-20's lowercase address (ADR-0025). */
 function standingOfferView(o) {
 	const typed = typedTermsOf(atEpoch(o));
 	const t = o.terms;
@@ -50923,7 +50853,6 @@ function standingOfferView(o) {
 		}] : []
 	};
 }
-/** The fill as the seller contract's ABI struct. */
 function fillView(f) {
 	return {
 		buyer: getAddress(f.buyer),
@@ -50933,7 +50862,6 @@ function fillView(f) {
 		createdAt: secs$1(f.createdAt)
 	};
 }
-/** A take's (kind TAKE) or a standing delivery's (kind STANDING_DELIVERY) signature, as the seller contract decodes it on a chain. */
 function encodeStandingSignature(kind, o, keySignature, fill) {
 	return encodeAbiParameters([
 		{ type: "uint8" },
@@ -50949,13 +50877,6 @@ function encodeStandingSignature(kind, o, keySignature, fill) {
 }
 
 // packages/core/dist/state.js
-/**
-* T-380 (R8 fix 3): the phase-one escrow holds price + fee in a uint120 (`AuthCaptureEscrow.PaymentInfo.maxAmount`),
-* and the rules contract refuses a larger hold at funding (`Unrepresentable`). Core refuses it at the offer, the same
-* bound, for that reason only (D31). The contract's other two bounds (a deadline after 9999-12-31T23:59:59-23:59, the
-* last RFC 3339 instant, and an escalation window above 32 bits) are core's own encoding limits, which the parser
-* refuses (`parse.ts`).
-*/
 const MAX_HOLD = 2n ** 120n - 1n;
 const HOLD_TOO_LARGE_PROBLEM = `price plus adjudication fee is above ${MAX_HOLD}, the largest hold the phase-one escrow can represent (a uint120; the rules contract refuses it as Unrepresentable)`;
 
@@ -55056,17 +54977,11 @@ const STANDING_SELLER_CREATION_CODE = "0x6101406040523461016a57612e9760208138039
 
 // examples/take.ts
 /* @__PURE__ */ init_concat(), init_encodeAbiParameters();
-/** The public deterministic deployment proxy (ADR-0040 §4), at one address on every chain that has it. */
 const DETERMINISTIC_DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
-/** How far before the operators' time a take is dated: two 12-second Sepolia slots, so the newest block is past it. */
 const BLOCK_BACK_SEC = 24;
-/** The most of a card this file reads. */
 const CARD_MAX_BYTES = 1048576;
-/** How long after an operator takes the standing delivery this file waits to see every operator record it, per operator. */
 const DELIVERY_SEEN_MS = 9e4;
-/** The chains this file signs on: Sepolia and a local chain (CLAUDE.md, hard rule 1). */
 const TEST_CHAINS = [11155111, 31337];
-/** The files this file opens: text, which the buyer signer returns (buyer-signer.ts, openDelivery). */
 const TEXT_MIME = /^(text\/[a-z0-9.+-]+|application\/(json|xml|yaml|x-ndjson|ld\+json))(;.*)?$/i;
 const HEX32 = /^0x[0-9a-f]{64}$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
@@ -55079,7 +54994,6 @@ const refuse = (why) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sh = (s) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
-/** The seller contract's address for `key` at `salt`: CREATE2 through the deterministic deployer, of the pinned code with the key. */
 function sellerAddressOf(key, salt) {
 	const initCode = concat([STANDING_SELLER_CREATION_CODE, encodeAbiParameters([{ type: "address" }], [key])]);
 	return lc(getContractAddress({
@@ -55089,7 +55003,6 @@ function sellerAddressOf(key, salt) {
 		bytecode: initCode
 	}));
 }
-/** The card in a seller's page or its agent.json: the JSON itself, or the page's `<script type="application/json" id="crow-agent">` block. */
 function cardFrom(text) {
 	if (/^\s*\{/.test(text)) return JSON.parse(text);
 	const blocks = [...text.matchAll(/<script\b[^>]*?\sid\s*=\s*["']crow-agent["'][^>]*>([\s\S]*?)<\/script>/gi)];
@@ -55097,7 +55010,6 @@ function cardFrom(text) {
 	if (blocks.length > 1) throw new Error(`the page holds ${blocks.length} crow-agent blocks, not one: take the card from its agent.json`);
 	return JSON.parse(blocks[0][1]);
 }
-/** The body of `res`, refused once it passes `max` bytes, read no further than that. */
 async function capped(res, max, what) {
 	const parts = [];
 	let n = 0;
@@ -55108,7 +55020,6 @@ async function capped(res, max, what) {
 	}
 	return new Uint8Array(Buffer.concat(parts));
 }
-/** Fetches a card: https, or http on this machine only; no redirect, since the card's origin is who the seller is. */
 async function fetchCard(url) {
 	const u = new URL(url);
 	const local = [
@@ -55168,17 +55079,12 @@ const DELIVERY_KEYS = [
 	"encryptedKeys",
 	"submittedAt"
 ];
-/** Refuses an object with a field outside `allowed`, or without one of `required`: a take would carry an unknown field unseen. */
 function only(o, where, allowed, required = allowed) {
 	if (!isRecord(o)) return refuse(`${where} is not an object`);
 	for (const k of Object.keys(o)) if (!allowed.includes(k)) refuse(`${where}.${printable(JSON.stringify(k.slice(0, 40)))} is not a field a standing offer holds`);
 	for (const k of required) if (o[k] === void 0) refuse(`${where} has no ${k}`);
 	return o;
 }
-/**
-* The card's offer `offerId` and its standing entry, checked by shape: the entry's fields, and a template that holds
-* exactly a template's fields. Offline: the signature and the address are checkEntry's.
-*/
 function entryOf(card, offerId) {
 	if (!isRecord(card) || card["type"] !== "crow-agent") refuse("the card is not a crow-agent card");
 	if (!Array.isArray(card["offers"])) return refuse("the card lists no offers");
@@ -55212,10 +55118,6 @@ function entryOf(card, offerId) {
 		signature: e["signature"]
 	};
 }
-/**
-* The offline checks of a standing entry under `pin`: the chain and the rules deployment, the token, the address
-* from the key and the salt, and the template's signature by the key. Refuses, naming the check.
-*/
 async function checkEntry(e, pin) {
 	if (!pin.chain) refuse("take.mjs takes a standing offer on a chain: the operators serve SimChain");
 	if (!TEST_CHAINS.includes(pin.domain.chainId)) refuse(`chain ${pin.domain.chainId} is not Sepolia (11155111) or a local chain (31337): this file moves test tokens only`);
@@ -55236,7 +55138,6 @@ async function checkEntry(e, pin) {
 	const mime = String(e.template.delivery?.plaintextMime ?? "text/plain");
 	if (!TEXT_MIME.test(mime)) refuse(`the standing delivery's file is ${shown(mime)}: this file opens text files only, so it would pay for a file it cannot write`);
 }
-/** The filled take: its terms, ID, and the seller contract's take blob. Checks the take is public and passes the API's schema. */
 function takeOf(e, fill, buyerSignature = `0x${"00".repeat(65)}`) {
 	const terms = takeTerms(e.template, fill, e.seller);
 	if (terms.disclosure.level !== "public") refuse(`the take's disclosure is ${shown(terms.disclosure)}, not public`);
@@ -55282,7 +55183,6 @@ function readRecord(store, id) {
 }
 const keyFileOf = (store, address) => JSON.parse(readFileSync(join(store, `${address}.json`), "utf8"));
 const operators = () => (process.env["HOLDBACK_OPERATORS"] || "https://api.crow.direct,https://api2.crow.direct").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
-/** The agent for a key under the pinned settlement layer every operator serves, as buyer-signer.ts connects. */
 async function connect(privateKey, encryptionSecretKey) {
 	const secret = new Uint8Array(Buffer.from(encryptionSecretKey, "base64url"));
 	const found = await new Agent(operators(), privateKey, secret).trusted("/.well-known/holdback.json", (x) => x.domain);
@@ -55299,11 +55199,6 @@ async function connect(privateKey, encryptionSecretKey) {
 		pin
 	};
 }
-/**
-* The checks that need the operators: the template not expired by their time, the club, its rulebook and the primary's
-* policy and registry as every operator serves them, and a standing delivery kept on an operator with one envelope per
-* adjudicator. Refuses, naming the field.
-*/
 async function checkServed(e, agent) {
 	const t = e.template.terms;
 	if (!(await agent.settlementNow() < Date.parse(e.template.expiresAt))) refuse(`the template expired at ${e.template.expiresAt}: the seller contract approves no take of it now`);
@@ -55360,10 +55255,6 @@ async function checkServed(e, agent) {
 		if (ct.byteLength !== bytes || `sha256:${createHash("sha256").update(ct).digest("hex")}` !== d.ciphertext.sha256) refuse(`the file at ${shown(uri)} is not the one the template names (its bytes or sha256 differ)`);
 	}
 }
-/**
-* Advice, refusing nothing (D31): each adjudicator the template names that the operators' discovery does not list.
-* A seller can name an adjudicator it registered itself, and the buyer agrees to it by funding.
-*/
 async function adjudicatorNotices(e, agent) {
 	const listed = await agent.trusted("/.well-known/holdback.json", (x) => Array.isArray(x.demo?.adjudicators) ? x.demo.adjudicators.map((r) => lc(r?.address)) : []);
 	const a = e.template.terms.adjudication;
@@ -55373,7 +55264,6 @@ async function adjudicatorNotices(e, agent) {
 		["appeal", a.appealAdjudicator]
 	].filter(([, addr]) => !listed.includes(lc(addr))).map(([role, addr]) => `The ${role} adjudicator ${lc(addr)} is not one the operators' discovery lists: the seller chose it, and it decides whether you pay. Approve only if you trust it.`);
 }
-/** What the principal approves: the filled terms in full, the fees, the deadlines with their distance, the delivery. */
 async function offerOf(e, terms, id, agent, pin) {
 	const schedule = await agent.operatorFeeSchedule();
 	const operator = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
@@ -55437,7 +55327,6 @@ async function offerOf(e, terms, id, agent, pin) {
 		token: { ...pin.token }
 	};
 }
-/** Each deadline as a date and its distance from now, for a person to read. */
 function timeline(terms, nowMs) {
 	const out = {};
 	for (const k of [
@@ -55457,13 +55346,11 @@ function timeline(terms, nowMs) {
 	return out;
 }
 const say = (x) => console.error(printable(JSON.stringify(x)));
-/** With CROW_SELLER set, refuses a standing entry at any other seller address (D101). show and approve both call it. */
 function expectedSeller(seller) {
 	const expected = process.env["CROW_SELLER"];
 	if (expected && !isAddressText(expected)) refuse("CROW_SELLER is not an address: 0x and 40 hex characters, with a valid checksum if in mixed case");
 	if (expected && lc(expected) !== seller) refuse(`seller is ${seller}, not the expected ${shown(expected)} (CROW_SELLER): another key signed this standing offer, so it is not the seller you named`);
 }
-/** Reads the card, checks the standing entry, fills a take with fresh keys and shows it. Signs and pays nothing. */
 async function show(cardUrl, offerId, store, budget) {
 	if (printable(store) !== store) throw new Error("the key store path holds a control or invisible character: pick a path the approve line can carry");
 	const { origin, card } = await fetchCard(cardUrl);
@@ -55536,7 +55423,6 @@ async function show(cardUrl, offerId, store, budget) {
 	console.error(printable(approve));
 	return 3;
 }
-/** POST `path` to each operator in turn until one takes it; the last refusal if none does. */
 async function relay(agent, path, body) {
 	let last;
 	for (const api of agent.sources()) try {
@@ -55546,7 +55432,6 @@ async function relay(agent, path, body) {
 	}
 	throw last;
 }
-/** Polls every operator until each reports one of `states`, or `until` (ms) passes. */
 async function waitState(agent, id, states, until) {
 	let seen = [];
 	for (let pause = 400; Date.now() < until; await sleep(pause), pause = Math.min(pause * 1.5, 5e3)) {
@@ -55555,7 +55440,6 @@ async function waitState(agent, id, states, until) {
 	}
 	throw new Error(`${id} is ${seen.join(" / ")}, not ${states.join(" or ")}, by ${new Date(until).toISOString()}`);
 }
-/** The principal's yes: checks the shown take again, posts it, waits for the acceptance, funds, delivers, opens. */
 async function approve(store, id, budget, stopAfterFunding) {
 	const r = readRecord(store, id);
 	expectedSeller(r.entry.seller);
@@ -55623,7 +55507,6 @@ async function approve(store, id, budget, stopAfterFunding) {
 	});
 	return afterFunding(agent, store, r, signer, stopAfterFunding);
 }
-/** A funded take: its standing delivery, then (unless told to stop) its outcome and the file. */
 async function afterFunding(agent, store, r, signer, stop) {
 	if (stop) {
 		console.error(printable(`Funded ${r.commitmentId} and stopped. Later, run: ${command("take", import.meta.url)} resume ${sh(store)} ${r.commitmentId}`));
@@ -55632,14 +55515,7 @@ async function afterFunding(agent, store, r, signer, stop) {
 	await deliverStanding(agent, store, r);
 	return finish(signer, store, r);
 }
-/** Whether every operator's events show a delivery for `id`. */
 const deliveryRecorded = (agent, id) => agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => Array.isArray(x?.items) && x.items.some((e) => e.type === "delivery.submitted")).catch(() => false);
-/**
-* Posts the template's standing delivery for a funded take, to each operator in turn, until every operator's events
-* show a delivery for it: an operator that answers but relays nothing, or misreports the state, is passed over. A
-* delivery already recorded (another run's, or the seller's own) ends it too. The record says delivered only then.
-* When no operator gets it recorded, it throws with the next step; the hold is funded, and resume tries again.
-*/
 async function deliverStanding(agent, store, r) {
 	const id = r.commitmentId;
 	const d = standingDeliveryFor(r.entry.template, id);
@@ -55672,7 +55548,6 @@ async function deliverStanding(agent, store, r) {
 	if (!taken) throw new Error(`the take ${id} is funded, and every operator refused its standing delivery (${printable(why)}). Run: ${next}. It posts it again, and past deliverBy it reclaims the hold`);
 	console.error(printable(`Warning: an operator took the standing delivery of ${id}, but the operators do not agree it is recorded. Following the outcome; if it stays Held, run: ${next}`));
 }
-/** Follows a funded take to its outcome (watch, reclaim past deliverBy, open), and writes the file on a release. */
 async function finish(s, store, r) {
 	const id = s.commitmentId;
 	const done = await s.openDelivery(id, { onReport: say });
@@ -55697,7 +55572,6 @@ async function finish(s, store, r) {
 	})));
 	return 0;
 }
-/** A take record for a funded deal, when this store holds one. */
 function recordOf(store, id) {
 	try {
 		return readRecord(store, id);
@@ -55705,7 +55579,6 @@ function recordOf(store, id) {
 		return;
 	}
 }
-/** After a restart: each funded take's standing delivery when it is still to post, then its outcome. */
 async function resume(store, id) {
 	const deals = id ? [await loadKeys(store, id)] : await openDeals(store);
 	if (deals.length === 0) console.error(printable(`No funded take in ${store} is waiting for its outcome.`));
@@ -55727,7 +55600,6 @@ const USAGE = `usage:
   node take.mjs <card URL> <offer id> <key store directory> <the most you pay, base units>   show the filled take, then stop (exit 3)
   node take.mjs approve <key store directory> <commitment ID> <the most you pay, base units> [--stop-after-funding]   the principal's yes: post, fund, deliver, open
   node take.mjs resume <key store directory> [<commitment ID>]   follow each funded take to its outcome`;
-/** The command line. Returns the exit status: 0 done, 1 refused or failed, 2 usage, 3 stopped for the principal's yes. */
 async function main(args) {
 	const [first, a, b, c] = args;
 	try {

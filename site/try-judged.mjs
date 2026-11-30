@@ -10689,14 +10689,12 @@ const TEST_SELLER = "https://crow.direct/agents/test-seller";
 var Unavailable = class extends Error {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (h) => `${h.slice(0, 8)}...${h.slice(-4)}`;
-/** Base units of a 6-decimal token as a decimal string, in integer arithmetic. */
 const units = (base) => {
 	const v = BigInt(base);
 	const frac = (v % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
 	return `${v / 1000000n}${frac ? `.${frac}` : ""}`;
 };
 const sha256hex = async (b) => Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex");
-/** JSON with every 0x-hex string lowercased: addresses compare ignoring case. */
 const lowerHex = (v) => JSON.parse(JSON.stringify(v ?? null), (_k, x) => typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x);
 const same = (a, b) => jcs(lowerHex(a)) === jcs(lowerHex(b));
 const refuse = (why) => {
@@ -10706,15 +10704,12 @@ const chars = (...ranges) => ranges.map(([a, b]) => `${String.fromCodePoint(a)}-
 const LINE_BREAKS = new RegExp(`[${chars([10, 10], [13, 13], [8232, 8233])}]+`, "g");
 const CONTROLS = new RegExp(`[${chars([0, 31], [127, 159])}]`, "g");
 const INVISIBLE = new RegExp(`[${chars([1564, 1564], [8203, 8207], [8234, 8238], [8288, 8297], [65279, 65279], [917504, 917631])}]`, "gu");
-/** Text from another party as one plain line of at most `max` characters: no line breaks, controls, bidi or tags. */
 const plain = (s, max = 300) => String(s ?? "").replace(LINE_BREAKS, " ").replace(CONTROLS, "").replace(INVISIBLE, "").slice(0, max);
-/** One line per step: the step's name, padded, then the text. */
 let step = "start";
 const at = (name) => {
 	step = name;
 };
 const say = (text) => console.log(`${step.padEnd(9)} ${text}`);
-/** The command's flags: `--name value` pairs, `--help` answered before anything runs (exit 0). */
 function flags(usage, known) {
 	const args = process.argv.slice(2);
 	if (args.some((a) => a === "--help" || a === "-h")) {
@@ -10730,7 +10725,6 @@ function flags(usage, known) {
 		return i >= 0 ? args[i + 1] : void 0;
 	};
 }
-/** Discovery as every operator serves it, checked against the settlement layers this file pins (never the operator's). */
 async function connect() {
 	if (!globalThis.crypto?.subtle || typeof fetch !== "function") throw new Error(`this needs Node 20 or later (Web Crypto and fetch); this is Node ${process.versions.node}`);
 	const found = await new Agent(OPERATORS, generatePrivateKey(), crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).trusted("/.well-known/holdback.json", (x) => ({
@@ -10761,13 +10755,11 @@ async function connect() {
 		tusd: (base) => `${units(base)} ${pin.token.symbol}`
 	};
 }
-/** Test tUSDC and the demo club's mandate for `a`, from the faucet. */
 async function faucet(w, a) {
 	const grant = await a.call("POST", "/v1/faucet", { address: a.address });
 	if (grant.clubId !== w.clubId) throw new Error(`the faucet admitted to ${grant.clubId}, not ${w.clubId}`);
 	say(`${w.tusd(grant.granted.amount)} from the faucet, admitted to ${plain(w.clubId, 60)}`);
 }
-/** A JSON answer from a test agent (a party, not an operator), or Unavailable with why. */
 async function fromParty(url, init = {}) {
 	let res;
 	try {
@@ -10786,7 +10778,6 @@ async function fromParty(url, init = {}) {
 		body
 	};
 }
-/** Polls every operator until each reports one of `states`. A stall names the states seen and the operators' notices. */
 async function until(agent, id, states, timeoutMs, everyMs = 1e3) {
 	let seen = [];
 	for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(everyMs)) {
@@ -10796,7 +10787,6 @@ async function until(agent, id, states, timeoutMs, everyMs = 1e3) {
 	const notices = [...new Set(seen.flatMap((s) => s.notices ?? []))];
 	throw new Error(`still ${seen.map((s) => s.escrowState).join(" / ")} after ${Math.round(timeoutMs / 1e3)} s, waiting for ${states.join(" or ")}${notices.length ? `; the operators say: ${notices.map((n) => plain(n)).join(" | ")}` : ""}`);
 }
-/** Crow's test seller's card, checked: a crow-agent card whose intake and status sit on the seller's own origin. */
 async function sellerCard(url) {
 	const card = (await fromParty(`${url}/agent.json`)).body;
 	const origin = new URL(url).origin;
@@ -10808,11 +10798,6 @@ async function sellerCard(url) {
 		seller: card.seller.toLowerCase()
 	};
 }
-/**
-* The buyer's side of the intake convention (site/ref/intake.txt, "Two agents, two people"): seal the proposal to the
-* intake's key, store it on Crow, send the crow-request with the status token's hash, and poll the status until the
-* seller has offered. `from` is a free-text, self-asserted name of the sender; nothing checks it.
-*/
 async function requestOffer(buyer, card, seller, proposal, from) {
 	const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 	const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
@@ -10853,11 +10838,6 @@ async function requestOffer(buyer, card, seller, proposal, from) {
 	}
 	throw new Unavailable(`no offer within 120 s (status ${plain(s?.status ?? "unknown")}${s?.detail ? `: ${plain(s.detail)}` : ""})`);
 }
-/**
-* The buyer's check of an offer it was sent only the ID of: the terms as every operator serves them, the ID
-* recomputed, the seller's signature recovered to the published seller, and every field this buyer cares about
-* against what it asked for. Returns the terms; refuses (exit 3) on any difference.
-*/
 async function checkOffer(w, buyer, id, seller, want) {
 	at("accepted");
 	await until(buyer, id, ["AcceptedByAdjudicator"], 6e4);
@@ -10954,7 +10934,6 @@ async function checkOffer(w, buyer, id, seller, want) {
 	say(`same terms on every operator, ID recomputed, seller's signature recovers; price, checks, rubric and adjudicators as asked; the seller is paid at ${short(String(terms.sellerPayoutAddress).toLowerCase())}, the payout address in the terms`);
 	return terms;
 }
-/** Agree and fund: price plus adjudication fee into the hold, and the operator fee this buyer computes itself. */
 async function fund(w, buyer, terms, maxTotal) {
 	at("fund");
 	const fee = BigInt(terms.adjudication.fee.amount);
@@ -10966,7 +10945,6 @@ async function fund(w, buyer, terms, maxTotal) {
 	if (held.escrowState !== "Held" || held.hold?.amount?.amount !== hold.toString()) throw new Error(`expected Held with ${hold} base units, got ${held.escrowState} ${jcs(held.hold?.amount ?? null)}`);
 	say(`Held: ${w.tusd(hold)} held (${units(terms.price.amount)} price + ${units(fee)} adjudication fee), operator fee ${operatorFee ? w.tusd(operatorFee) : "none"}`);
 }
-/** The deal's transactions, one Etherscan link each, in order. */
 async function chainLines(w, a, id) {
 	if (!w.pin.chain) return;
 	at("chain");
@@ -10988,7 +10966,6 @@ async function chainLines(w, a, id) {
 		say(`${plain(what[type] ?? type).padEnd(9)} ${w.pin.chain.explorer ? `${w.pin.chain.explorer}/tx/${plain(tx)}` : plain(tx)}`);
 	}
 }
-/** Runs a command's main: exit 0 when it ended as asked, 3 when it refused to sign, 1 when anything else stopped it. */
 async function run(main) {
 	try {
 		await main();
@@ -11009,9 +10986,7 @@ const option = flags([
 ], ["--seller", "--outcome"]);
 const SELLER = (option("--seller") ?? "https://crow.direct/agents/test-seller").replace(/\/+$/, "");
 const OUTCOME = option("--outcome") ?? "release";
-/** The most this command pays in all, price and fees: 20 tUSDC. */
 const MAX_TOTAL = 20000000n;
-/** The windows it accepts from the test seller, in seconds: the seller's published ones. */
 const WINDOWS = {
 	offer: 1800,
 	fund: 2400,

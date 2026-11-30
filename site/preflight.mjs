@@ -102,28 +102,21 @@ const TEST_AGENTS = {
 	"test-seller": "https://crow.direct/agents/test-seller/agent.json",
 	"test-buyer": "https://crow.direct/agents/test-buyer/agent.json"
 };
-/** The Node versions the pages ask for: the goal commands need 20, buy.mjs, the seller's tools and setup 22.18. */
 const NODE_MIN = {
 	goals: [20, 0],
 	all: [22, 18]
 };
-/**
-* buy.mjs refuses an offer whose createdAt is over 60 s ahead of this machine or over 600 s behind it. The offer
-* carries the operators' time, so a machine behind them by over 60 s fails, and one ahead by over 600 s fails.
-*/
 const CLOCK = {
 	behindFailSec: 60,
 	aheadWarnSec: 60,
 	aheadFailSec: 600
 };
-/** Variables that change where the tools sign or which operators they call. */
 const REDIRECTS = {
 	HOLDBACK_DEPLOYMENT: "adds a deployment the tools accept",
 	HOLDBACK_CHAIN_ID: "changes the chain of the tools' local pin",
 	HOLDBACK_VERIFYING_CONTRACT: "changes the contract of the tools' local pin",
 	HOLDBACK_SIM_URL: "points the tools at a local SimChain"
 };
-/** What the guides pin, from the deployment file: the EIP-712 domain and the token. */
 function pinned(d = SEPOLIA) {
 	if (!d) throw new Error("examples/deployments.ts pins no Sepolia deployment");
 	return {
@@ -139,7 +132,6 @@ function pinned(d = SEPOLIA) {
 const TIMEOUT_MS = 1e4;
 const hex = (s) => typeof s === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(s) ? s.toLowerCase() : null;
 const word = (s, max = 40) => typeof s === "string" ? s.replace(/[^A-Za-z0-9._:/-]/g, "").slice(0, max) : "?";
-/** An operator's URL as printed: no user or password part, only URL-safe characters. */
 const shown = (u) => {
 	try {
 		const x = new URL(u);
@@ -177,7 +169,6 @@ async function get(f, now, url) {
 		};
 	}
 }
-/** Every check, in order. Never throws: a check that cannot run is a row that says so. */
 async function preflight(input) {
 	const rows = [];
 	const add = (level, check, text) => rows.push({
