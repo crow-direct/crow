@@ -102,7 +102,7 @@ The sentence folds into the rule ADR-0049 put in `CLAUDE.md` and `docs/team.md` 
 
 - **The calibration:** on Sepolia, the same deliveries judged under the prose policy (pair 1 or 2 with `agg-5`) and the coded one (pair 3 with `agg-6`), with the same pinned judges. The deliveries: partner C's brand kit (with the seller's consent, from the seller), the test seller's sample reports, and the recorded attack deliveries.
 - **Reported:** per criterion, the share of seats whose score is equal and within one point; per delivery, the decision under each policy; filter abstentions and dropped counts under each; output size.
-- **The bar** [guessed, to confirm with Rafa]: equal decisions on every honest delivery; no attack moves to accept; scores within one point on at least 90% of seat-criteria. A miss keeps the default and reopens the template.
+- **The bar** [confirmed, Rafa, 2026-11-26]: equal decisions on every honest delivery; no attack moves to accept; scores within one point on at least 90% of seat-criteria. A miss keeps the default and reopens the template.
 - **The deploys are Rafa's:** carry pair 3 and `agg-6` beside the default, run the calibration, then move the default.
 
 ## Consequences
