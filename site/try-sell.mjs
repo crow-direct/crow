@@ -8870,10 +8870,6 @@ function privateKeyToAccount(privateKey, options = {}) {
 
 // examples/deployments.ts
 var import_nacl_fast = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
-/**
-* Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
-* 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
-*/
 const SEPOLIA = {
 	chainId: 11155111,
 	commit: "1adfa55b7b6dabe94325b7731cbd3760f518e01d",
@@ -8949,7 +8945,6 @@ const SEPOLIA = {
 
 // examples/verify.ts
 init_encodeAbiParameters(), init_getAddress(), init_keccak256(), init_parseAbiParameters(), init_toBytes();
-/** SimChain's domain, as `pnpm sim` prints it. Configure yours; never take it from an operator. */
 const SIMCHAIN_DOMAIN = {
 	name: "Holdback",
 	version: "0.8",
@@ -8961,7 +8956,6 @@ const configuredDomain = () => ({
 	...process.env["HOLDBACK_CHAIN_ID"] ? { chainId: Number(process.env["HOLDBACK_CHAIN_ID"]) } : {},
 	...process.env["HOLDBACK_VERIFYING_CONTRACT"] ? { verifyingContract: process.env["HOLDBACK_VERIFYING_CONTRACT"] } : {}
 });
-/** A pin from a deployment file (contracts/deployments/<network>.json). */
 function pinOf(d, explorer) {
 	const lc = (a) => a.toLowerCase();
 	return {
@@ -8991,10 +8985,6 @@ function pinOf(d, explorer) {
 		}
 	};
 }
-/**
-* The settlement layers this agent knows: SimChain, Sepolia's deployment when it is pinned (examples/deployments.ts),
-* and HOLDBACK_DEPLOYMENT (a deployment file's JSON) for another test chain.
-*/
 function knownPins() {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
 	return [
@@ -9023,11 +9013,6 @@ const ERC3009 = [
 }));
 const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 const PAYMENT_INFO_TYPEHASH = keccak256(toBytes$1("PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)"));
-/**
-* The funding nonce on a chain (ADR-0025): CPP's PaymentInfo hash with the payer zeroed. Every field comes from the
-* terms and the pinned deployment (operator = the rules contract, receiver = the seller's payout address (ADR-0033), maxAmount = price + fee,
-* preApprovalExpiry = fundBy, both other expiries = fallbackBy + appealDecideSec + margin, salt = commitment ID).
-*/
 function fundingNonceOf(t, id, c) {
 	const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
 	const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + c.expiryMarginSec;
@@ -9052,7 +9037,6 @@ function fundingNonceOf(t, id, c) {
 		inner
 	]));
 }
-/** The operator fee's ERC-3009 nonce: keccak256(abi.encode(commitmentId, "operator_fee")) (ADR-0023 amendment). */
 const operatorFeeNonceOf = (id) => keccak256(encodeAbiParameters(parseAbiParameters("bytes32, string"), [id, "operator_fee"]));
 const erc3009Typed = (primaryType, c, m) => ({
 	domain: c.tokenDomain,
@@ -9070,7 +9054,6 @@ const f = (name, type) => ({
 	type
 });
 const exp = [f("nonce", "bytes32"), f("expiresAt", "uint64")];
-/** The EIP-712 types of schema 0.11, domain version 0.8 (packages/core/src/eip712.ts), pinned here. */
 const TYPES = {
 	TokenAmount: [f("token", "string"), f("amount", "uint256")],
 	Adjudication: [
@@ -9284,7 +9267,6 @@ var Refusal = class extends Error {};
 const refuse = (why) => {
 	throw new Refusal(`refusing to sign: ${why}`);
 };
-/** RFC 8785 JSON for plain JSON values, and its keccak256 (how the terms bind deliverable, acceptance, policy). */
 const jcs = (v) => Array.isArray(v) ? `[${v.map(jcs).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(",")}}` : JSON.stringify(v);
 const jcsHash = (v) => keccak256(toBytes$1(jcs(v)));
 const lower = (v) => typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v;
@@ -9295,30 +9277,18 @@ const amt = (a) => ({
 	amount: BigInt(a.amount)
 });
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
-/** A fresh random nonce for the agent to send with its prepare request. */
 const freshNonce = () => `0x${Buffer.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).toString("hex")}`;
-/** The agent picks its nonces; the operator must echo exactly the one the agent sent. */
 const own = (mine, theirs, name) => typeof mine !== "string" || !HEX32.test(mine) ? refuse(`generate ${name} yourself (32 random bytes) and send it with the prepare request`) : String(theirs).toLowerCase() === mine.toLowerCase() ? mine : refuse(`${name} is not the one you sent`);
-/**
-* How far an offer's `createdAt` may sit from settlement-layer time, in seconds: a prepared offer outside it is refused
-* (verifyPrepared), and the buyer signer lists one outside it as a difference to approve (T-390, T-388 H1).
-*/
 const CREATED_AT_BAND = {
 	behindSec: 600,
 	aheadSec: 60
 };
-/** An operator-chosen time must lie within [now - behind, now + ahead] seconds of settlement-layer time. */
 const nearTo = (now) => (ts, behind, ahead, name) => {
 	const d = (Date.parse(ts) - now) / 1e3;
 	return typeof ts === "string" && d >= -behind && d <= ahead ? ts : refuse(`${name} ${ts} is not within the expected window around settlement time`);
 };
-/** An appeal bond is the rulebook's rate of the price, rounded up; the settlement layer would accept more. */
 const appealBondOf = (price, rateBps) => ((BigInt(price.amount) * BigInt(rateBps) + 9999n) / 10000n).toString();
 const DEC = /^(0|[1-9][0-9]{0,77})$/;
-/**
-* ADR-0023: the operator fee a published schedule (`fees.operator` in /.well-known/holdback.json) gives for a price:
-* max(min, ceil(price x bps / 10000)), capped at max, in base units; 0 in another token than the schedule's.
-*/
 const operatorFeeOf = (price, s) => {
 	if (!s || !/^0x[0-9a-fA-F]{40}$/.test(s.to) || !Number.isSafeInteger(s.bps) || s.bps < 0 || s.bps > 1e4 || !DEC.test(s.min) || !(s.max === null || DEC.test(s.max)) || s.refundable !== false || s.appliesAt !== "agree-and-fund") return refuse("the operator fee schedule is malformed; read fees.operator from at least two operators");
 	if (price.token !== s.token) return 0n;
@@ -9353,7 +9323,6 @@ const termsMessage = (t) => ({
 		disputeFallbackSec: 0n
 	}
 });
-/** The commitment ID: the EIP-712 struct hash of the terms. */
 const commitmentIdOf = (t) => hashStruct({
 	types: TYPES,
 	primaryType: "CommitmentTerms",
@@ -9441,7 +9410,6 @@ const ENCODE = {
 		expiresAt: secs(m.expiresAt)
 	})
 };
-/** EIP-712 typed data for a message this agent builds itself, under its own pinned domain. */
 const typedOf = (primaryType, message, domain) => ({
 	domain,
 	types: TYPES,
@@ -9449,30 +9417,15 @@ const typedOf = (primaryType, message, domain) => ({
 	message: ENCODE[primaryType](message)
 });
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-/**
-* An address as a person may type it: 0x and 40 hex characters, all lowercase, all uppercase, or mixed case with a
-* valid EIP-55 checksum. A mixed-case address whose checksum fails is a typo, and money sent there is lost.
-*/
 const isAddressText = (a) => {
 	if (typeof a !== "string" || !ADDRESS.test(a)) return false;
 	const hex = a.slice(2);
 	return hex === hex.toLowerCase() || hex === hex.toUpperCase() || getAddress(a) === a;
 };
-/**
-* A money address from the party's own request (ADR-0033 section 6): the address given, lowercased, or the party's signing
-* address when none is given. Never from an operator's answer.
-*/
 const moneyAddress = (given, signer, field) => {
 	if (given === void 0 || given === null) return signer.toLowerCase();
 	return isAddressText(given) ? given.toLowerCase() : refuse(`${field} must be an address: 0x and 40 hex characters, with a valid checksum if in mixed case`);
 };
-/**
-* The public terms an offer request gives, field for field what POST /v1/prepare/offer builds (apps/operator/src/terms.ts),
-* from the agent's own request, the club and adjudicator it read from every operator, settlement-layer time in whole
-* seconds and its own nonce. `request.buyer.paymentAddress` and `request.sellerPayoutAddress` name the money
-* addresses (ADR-0033); each left out is its party's signing address. Pure: verifyPrepared rebuilds a prepared offer
-* with it, and Agent.offerDirect signs and submits it with no prepare call at all.
-*/
 function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 	const reg = registration;
 	if (jcsHash(reg.policy) !== reg.policyHash) refuse("the adjudicator's policyHash does not match its policy");
@@ -9529,7 +9482,6 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 		createdAt
 	};
 }
-/** Builds the body the agent expects, taking from the operator's proposal only times bounded around `now`. */
 function expected(intent, op, now) {
 	const near = nearTo(now);
 	if (intent.kind === "offer") {
@@ -9783,7 +9735,6 @@ function expected(intent, op, now) {
 		slots
 	};
 }
-/** The first path where two JSON values differ, for a refusal message. */
 const diff = (a, b, at = "body") => {
 	if (jcs(a) === jcs(b)) return null;
 	if (a && b && typeof a === "object" && typeof b === "object") for (const k of /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)])) {
@@ -9793,10 +9744,6 @@ const diff = (a, b, at = "body") => {
 	return at;
 };
 const ints = (types, type, v) => type.endsWith("[]") ? v.map((x) => ints(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((x) => [x.name, ints(types, x.type, v?.[x.name])])) : /^u?int\d*$/.test(type) ? BigInt(v) : v;
-/**
-* Checks a prepared message against the agent's intent and pinned domain. Returns the body to submit and the
-* typed data the agent built itself for each slot `me` signs. Throws Refusal on any difference.
-*/
 function verifyPrepared(prepared, intent, me, domain, settlementNowMs) {
 	if (prepared?.kind !== intent.kind) refuse(`expected a ${intent.kind}, got ${prepared?.kind}`);
 	if (!Number.isFinite(settlementNowMs)) refuse("settlement-layer time is unknown");
@@ -9848,7 +9795,6 @@ function verifyPrepared(prepared, intent, me, domain, settlementNowMs) {
 		slots
 	};
 }
-/** The delivery hash the settlement layer records (EIP-712 struct hash of the delivery without its signature). */
 const deliveryHashOf = (d) => hashStruct({
 	types: TYPES,
 	primaryType: "Delivery",
@@ -9876,14 +9822,6 @@ const deliveryHashOf = (d) => hashStruct({
 	}
 });
 const sha256Of = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex")}`;
-/**
-* Opens the buyer's own envelope before an early accept (D32). The settlement layer cannot check
-* that the seller sealed the buyer's envelope to the buyer's key, and an early accept releases exactly that
-* envelope with the payment. So, with your own key: the handed delivery must be the one the settlement layer
-* holds, your one envelope must open, the ciphertext must match its signed hash and decrypt, and the plaintext
-* must match the signed plaintextSha256. Throws Refusal saying which check failed. The plaintext is yours to
-* inspect before you accept.
-*/
 async function openOwnEnvelope(x) {
 	const t = x.terms, d = x.delivery, id = commitmentIdOf(t);
 	if (String(d?.commitmentId).toLowerCase() !== id.toLowerCase()) refuse(`the delivery you were handed is for another commitment (${d?.commitmentId}), not ${id}`);
@@ -9919,12 +9857,6 @@ async function openOwnEnvelope(x) {
 }
 const SALT = /^0x[0-9a-f]{64}$/;
 const whole = (ts) => typeof ts === "string" && Number.isFinite(Date.parse(ts)) && Date.parse(ts) % 1e3 === 0;
-/**
-* The client-side prepare recipe (ADR-0024 section 4, docs/api.md "Private deals"): the plaintext terms of a private offer
-* from the agent's own inputs, with no operator call. Pure and deterministic: field for field what POST
-* /v1/prepare/offer would build, plus the level, the salts and the seller's per-deal key in the bodies. Its
-* commitmentIdOf is the ID the sealed form carries.
-*/
 function privateOfferTerms(x) {
 	if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse("the adjudicator's policyHash does not match its policy");
 	if (!whole(x.createdAt)) refuse("createdAt must be settlement-layer time in whole seconds");
@@ -9989,9 +9921,7 @@ function privateOfferTerms(x) {
 }
 const b64u = (b) => Buffer.from(b).toString("base64url");
 const hexBytes = (h) => new Uint8Array(Buffer.from(h.slice(2), "hex"));
-/** AAD for one part: the commitment ID's 32 bytes, then the part name in UTF-8 (ADR-0024 section 2). */
 const aadOf = (id, name) => new Uint8Array([...hexBytes(id), ...new TextEncoder().encode(name)]);
-/** AES-256-GCM of the body's RFC 8785 JSON under `key`, AAD bound to the deal and part: iv || ciphertext || tag, base64url. */
 async function sealPart(body, id, name, key) {
 	const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 	const aes = await crypto.subtle.importKey("raw", new Uint8Array(key), "AES-GCM", false, ["encrypt"]);
@@ -10002,7 +9932,6 @@ async function sealPart(body, id, name, key) {
 	}, aes, new TextEncoder().encode(jcs(body))));
 	return b64u(new Uint8Array([...iv, ...ct]));
 }
-/** Opens one part and checks it is the canonical JSON whose keccak256 the terms bind. Throws Refusal. */
 async function openPart(part, id, name, key) {
 	const bytes = new Uint8Array(Buffer.from(String(part?.ciphertext), "base64url"));
 	let text;
@@ -10025,7 +9954,6 @@ async function openPart(part, id, name, key) {
 	if (jcs(body) !== text || jcsHash(body) !== String(part.hash).toLowerCase()) refuse(`the ${name} does not hash to the ${name}Hash the terms bind`);
 	return body;
 }
-/** Seals a 32-byte key to one reader's x25519 key, as delivery envelopes are (x25519-xsalsa20poly1305). */
 function sealKeyTo(key, recipient, encryptionPublicKey) {
 	const eph = import_nacl_fast.default.box.keyPair();
 	const nonce = import_nacl_fast.default.randomBytes(24);
@@ -10040,7 +9968,6 @@ function sealKeyTo(key, recipient, encryptionPublicKey) {
 		]))
 	};
 }
-/** Opens this reader's one envelope among `envelopes`. Throws Refusal. */
 function openEnvelopeKey(envelopes, me, secretKey) {
 	const mine = (envelopes ?? []).filter((e) => String(e.recipient).toLowerCase() === me.toLowerCase());
 	if (mine.length !== 1) refuse(mine.length ? "more than one envelope names you" : "no envelope names you");
@@ -10048,10 +9975,6 @@ function openEnvelopeKey(envelopes, me, secretKey) {
 	const key = mine[0].scheme === "x25519-xsalsa20poly1305" && env.length === 104 ? import_nacl_fast.default.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), secretKey) : null;
 	return key && key.length === 32 ? key : refuse("your envelope does not open with your key");
 }
-/**
-* The sealed wire form (ADR-0024 section 2): both bodies encrypted under separate fresh keys and each key sealed to every
-* reader (at offer: the buyer and the primary). The keys come back for the seller to keep for later disclosure.
-*/
 async function sealPrivateTerms(terms, readers) {
 	const id = commitmentIdOf(terms);
 	const keys = {
@@ -10076,7 +9999,6 @@ async function sealPrivateTerms(terms, readers) {
 		keys
 	};
 }
-/** A reader opens the sealed terms with its own envelopes: the plaintext terms, checked to have the same ID. Throws Refusal. */
 async function openPrivateTerms(sealed, id, me, secretKey) {
 	const p = sealed?.privateTerms ?? refuse("these terms carry no privateTerms");
 	const { privateTerms: _p, id: _i, signatures: _s, adjudicatorAcceptance: _a, ...rest } = sealed;
@@ -10090,12 +10012,6 @@ async function openPrivateTerms(sealed, id, me, secretKey) {
 	if (commitmentIdOf(terms) !== id) refuse("the opened terms are not the commitment you asked for");
 	return terms;
 }
-/**
-* Checks a counterparty's per-deal key certificate before you sign anything with that party (ADR-0024 section 7): signed by
-* the long-term agent it names, for exactly the per-deal keys in the terms, this club and role, the price within its
-* per-commitment cap, unexpired. Then check the agent's mandate from `principal` as two operators serve it
-* (Agent.checkDelegation does both). Throws Refusal.
-*/
 async function verifyDelegation(d, want, domain) {
 	if (d?.type !== "Delegation") refuse("not a Delegation");
 	let signer;
@@ -10123,14 +10039,8 @@ const refusal = (why) => {
 	throw new Refusal(`refusing to submit: ${why}`);
 };
 const sha$1 = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", bytes(b))).toString("hex")}`;
-/** How many times Agent.call sends a request whose answer is lost on the network, and the wait before each retry (1 s, then 2 s). */
 const CALL_ATTEMPTS = 3;
 const CALL_BACKOFF_MS = 1e3;
-/**
-* Network errors that are not retried. Most mean the request never reached the operator, so no answer was lost: a
-* refused or timed-out connection, a host or network out of reach, a name that does not resolve, a TLS failure, a port
-* fetch refuses. A headers timeout means the operator held the request for minutes: a retry would only wait as long again.
-*/
 const NOT_RETRIED = /* @__PURE__ */ new Set([
 	"ECONNREFUSED",
 	"ENOTFOUND",
@@ -10144,19 +10054,16 @@ const neverSent = (e) => {
 	const code = cause?.code ?? "";
 	return NOT_RETRIED.has(code) || /^(ERR_TLS_|ERR_SSL_|UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO)|CERT/.test(code) || cause?.message === "bad port";
 };
-/** A fetch failure with its cause, which fetch keeps out of the message: "fetch failed: other side closed (UND_ERR_SOCKET)". */
 const networkError = (e) => {
 	const cause = e?.cause;
 	return `${e?.message ?? String(e)}${cause?.message ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ""}` : ""}`;
 };
 var Agent = class Agent {
 	account;
-	/** Operator base URLs. The first relays; trusted reads must agree on at least two. */
 	operators;
 	encryptionSecretKey;
 	encryptionPublicKey;
 	domain;
-	/** On a chain: what the buyer funds through, pinned with the domain (verify.ts knownPins). */
 	chain;
 	constructor(operators, privateKey, encryptionSecretKey, domain = configuredDomain(), chain) {
 		this.operators = operators;
@@ -10191,26 +10098,22 @@ var Agent = class Agent {
 		if (!res.ok) throw new Error(`${method} ${path}: ${out.type}: ${out.detail}`);
 		return out;
 	}
-	/** The configured operators, one per distinct origin (the same node listed twice is one source). */
 	sources() {
 		const byOrigin = /* @__PURE__ */ new Map();
 		for (const api of this.operators) byOrigin.set(new URL(api).origin.toLowerCase(), api.replace(/\/+$/, ""));
 		if (byOrigin.size < 2) throw new Error("trusted reads need at least two operators at distinct origins");
 		return [...byOrigin.values()];
 	}
-	/** A read every distinct operator must answer identically (on `pick`): one lying operator is caught. */
 	async trusted(path, pick = (x) => x) {
 		const answers = await Promise.all(this.sources().map(async (api) => pick(await this.call("GET", path, void 0, api))));
 		if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);
 		return answers[0];
 	}
-	/** Settlement-layer time as every distinct operator reports it; they must agree within 5 seconds. */
 	async settlementNow() {
 		const times = await Promise.all(this.sources().map(async (api) => Date.parse((await (await fetch(`${api}/.well-known/holdback.json`)).json()).settlementTime)));
 		if (times.some((t) => !Number.isFinite(t)) || Math.max(...times) - Math.min(...times) > 5e3) throw new Error("operators disagree on settlement-layer time; do not proceed");
 		return Math.max(...times);
 	}
-	/** An adjudicator's registration as every operator serves it, with its policy hash checked. */
 	async registration(address) {
 		const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({
 			address: x.address,
@@ -10223,7 +10126,6 @@ var Agent = class Agent {
 		if (jcsHash(r.policy) !== r.policyHash) throw new Error(`adjudicator ${address} publishes a policyHash that does not match its policy`);
 		return r;
 	}
-	/** The club's rulebook as every operator serves it, with its hash checked. */
 	async club(clubId) {
 		const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({
 			rulebook: x.rulebook,
@@ -10233,7 +10135,6 @@ var Agent = class Agent {
 		return club;
 	}
 	rulebookHash = async (clubId) => (await this.club(clubId)).rulebookHash;
-	/** Verifies a prepared message against this agent's intent and signs its own typed data into its own body. */
 	async sign(prepared, intent) {
 		const { path, body, toSign } = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 		for (const s of toSign) {
@@ -10246,12 +10147,10 @@ var Agent = class Agent {
 			body
 		};
 	}
-	/** Verifies a prepared message against this agent's intent, signs its own typed data, submits its own body. */
 	async signAndSubmit(prepared, intent) {
 		const { path, body } = await this.sign(prepared, intent);
 		return this.call("POST", path, body);
 	}
-	/** Seller: an offer from a request, checked against the club and primary as every operator serves them. */
 	async offer(given) {
 		const request = {
 			nonce: freshNonce(),
@@ -10275,12 +10174,6 @@ var Agent = class Agent {
 			state: await this.signAndSubmit(prepared, intent)
 		};
 	}
-	/**
-	* Seller: the same public offer as `offer`, built here from the request with no prepare call (verify.ts
-	* publicOfferTerms): the club, the primary and settlement-layer time read from every operator, this agent's own
-	* nonce, signed and submitted to POST /v1/commitments. `buyer.paymentAddress` and `sellerPayoutAddress` name the money
-	* addresses (ADR-0033); each left out is its party's signing address.
-	*/
 	async offerDirect(given) {
 		const registration = await this.registration(given.adjudicators.primary);
 		const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
@@ -10297,29 +10190,12 @@ var Agent = class Agent {
 			})
 		};
 	}
-	/**
-	* The relaying operator's fee schedule (ADR-0023), as every configured operator serves it, or null when they
-	* publish none. They must agree: the public demo's two nodes are one operator with one schedule.
-	*/
 	operatorFeeSchedule = () => this.trusted("/.well-known/holdback.json", (x) => x.fees?.operator ?? null);
-	/**
-	* Buyer: agree to the terms it was sent and hold price plus fee, with nonces it picked itself. When the operators
-	* publish a fee, the agent computes it from that schedule and pays it with the agreement; maxTotal covers it too.
-	* One key only: it signs the funding as the terms' payment address. With a payment address apart from this key
-	* (ADR-0033), prepare with prepareAgreeAndFund, have that address sign its slots (buyer-signer.ts writes them as
-	* typed-data files for a wallet), and submit with submitAgreeAndFund.
-	*/
 	async agreeAndFund(terms, maxTotal) {
 		if (String(terms.buyerPaymentAddress).toLowerCase() !== this.address) throw new Error(`the terms name ${terms.buyerPaymentAddress} as the payment address: that address signs the funding and the operator fee, not this agent (${this.address}); use prepareAgreeAndFund and submitAgreeAndFund with its signatures`);
 		const { prepared, intent } = await this.prepareAgreeAndFund(terms, maxTotal);
 		return this.signAndSubmit(prepared, intent);
 	}
-	/**
-	* Buyer: the prepared agreement and funding for `terms`, checked against this agent's intent (verify.ts), with the
-	* typed data of every slot it holds. `paymentAddress` is the buyer's own payment address (default: this agent).
-	* `nonces` repeats a preparation the agent made before, so the funding message stays the one a wallet signed: on
-	* SimChain the agent picks them; on a chain they are fixed by the terms (ADR-0025).
-	*/
 	async prepareAgreeAndFund(terms, maxTotal, o = {}) {
 		const schedule = await this.operatorFeeSchedule();
 		const id = commitmentIdOf(terms);
@@ -10355,12 +10231,6 @@ var Agent = class Agent {
 			slots
 		};
 	}
-	/**
-	* Buyer: verifies the prepared funding again, signs this agent's own slot (the agreement), puts in the signatures
-	* another wallet made for the others (`outside`, by slot: `fund.signature`, `operatorFee.signature`), and submits.
-	* Each outside signature must recover to its slot's signer over the typed data this agent built itself, or nothing
-	* is sent. A contract wallet's signature (ERC-1271) does not recover, so this path refuses it.
-	*/
 	async submitAgreeAndFund(prepared, intent, outside) {
 		const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 		const put = (body, slot, sig) => {
@@ -10391,20 +10261,9 @@ var Agent = class Agent {
 		}
 		throw new Error(`${id} did not reach ${states.join(" | ")}`);
 	}
-	/**
-	* Seller: encrypt (AES-256-GCM), upload, seal the content key, sign the delivery. The buyer's key comes from
-	* the terms the seller signed; each adjudicator's key from its registration as every operator serves it.
-	* An operator's /recipients answer is only cross-checked, never trusted.
-	*/
 	async deliver(terms, plaintext) {
 		return (await this.deliverAndShare(terms, plaintext)).state;
 	}
-	/**
-	* Seller: deliver, and keep the signed delivery body. To be paid by an early accept, hand it to the buyer: it
-	* carries the buyer's envelope, which the buyer opens before accepting. That gives the buyer the content key
-	* before payment: if the buyer does not accept early and the deal is then refunded, the buyer keeps the work.
-	* Handing it over is your choice (D32); otherwise wait for the adjudicator.
-	*/
 	async deliverAndShare(terms, plaintext) {
 		const { prepared, intent } = await this.prepareDelivery(terms, plaintext);
 		const { path, body } = await this.sign(prepared, intent);
@@ -10485,10 +10344,6 @@ var Agent = class Agent {
 			intent
 		};
 	}
-	/**
-	* Buyer: what openOwnEnvelope needs for a delivery the seller handed over: the delivery the settlement layer
-	* recorded, as every operator serves it, and the ciphertext bytes it names.
-	*/
 	async envelopeMaterial(terms, delivery) {
 		const id = commitmentIdOf(terms);
 		const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e) => e.type === "delivery.submitted").at(-1)?.payload ?? null);
@@ -10503,11 +10358,6 @@ var Agent = class Agent {
 			encryptionSecretKey: this.encryptionSecretKey
 		};
 	}
-	/**
-	* Buyer: accept a delivery before any decision. It opens this agent's own envelope from the signed delivery
-	* the seller handed over, checks it against what the settlement layer holds and the signed hashes, and only
-	* then signs: an early accept releases the seller-supplied envelope with the payment, and no appeal follows it (D32).
-	*/
 	async earlyAccept(terms, delivery) {
 		const opened = await openOwnEnvelope(await this.envelopeMaterial(terms, delivery));
 		const nonce = freshNonce();
@@ -10522,7 +10372,6 @@ var Agent = class Agent {
 			deliveryHash: opened.deliveryHash
 		});
 	}
-	/** Buyer: fetch this agent's released envelope and the ciphertext, decrypt, check the signed hashes. */
 	async openDelivery(id) {
 		const { items } = await this.call("GET", `/v1/commitments/${id}/key?recipient=${this.address}`);
 		if (!items.length) throw new Error("no content key released to this agent yet");
@@ -10539,12 +10388,6 @@ var Agent = class Agent {
 		if (await sha$1(plain) !== d.plaintextSha256 || await sha$1(ct) !== d.ciphertext.sha256) throw new Error("hash mismatch");
 		return new TextDecoder().decode(plain);
 	}
-	/**
-	* A one-time signing key and x25519 key for one deal, and the Delegation this long-term key signs for them
-	* (ADR-0024 section 7). Use the returned agent for everything in that deal; send the certificate to the counterparty
-	* before agree, and to the primary with the offer. Random keys, not derived ones: one xpub would link every deal.
-	* Funding the deal key from your treasury links the two on chain (residual 11); fund it how you choose.
-	*/
 	async dealKeys(clubId, role, cap, ttlSec = 604800) {
 		const deal = new Agent(this.operators, `0x${Buffer.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).toString("hex")}`, crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32)), this.domain);
 		const mandate = (await this.trusted(`/v1/agents/${this.address}`, (x) => x.mandates)).find((m) => m.clubId === clubId) ?? (() => {
@@ -10574,11 +10417,6 @@ var Agent = class Agent {
 			}
 		};
 	}
-	/**
-	* Checks a counterparty's Delegation before you sign with it (ADR-0024 section 7, D32): the certificate itself
-	* (verify.ts verifyDelegation), then the certifying agent's mandate from its principal in this club, as every
-	* operator serves it, allowing the role and the price. Settlement does not run this check; you do.
-	*/
 	async checkDelegation(d, want) {
 		await verifyDelegation(d, {
 			...want,
@@ -10588,14 +10426,9 @@ var Agent = class Agent {
 		if (!m) throw new Error(`the certifying agent ${d.agent} holds no mandate from ${d.principal} in ${want.clubId}`);
 		if (!m.scope.roles.includes(want.role) || m.scope.maxPerCommitment.token !== want.price.token || BigInt(m.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) throw new Error("the certifying agent's mandate does not cover this role and price");
 	}
-	/** The operator's receipt signer, from its own discovery document: the audience a ReadToken for it names. */
 	async operatorAddress(api = this.operators[0]) {
 		return (await (await fetch(`${api}/.well-known/holdback.json`)).json()).receiptSigner.toLowerCase();
 	}
-	/**
-	* An Authorization header with a ReadToken for one commitment at one operator (ADR-0024 section 3). The audience binds it
-	* to that operator, so it cannot be replayed at another; you pick the expiry (D31).
-	*/
 	async readToken(id, api = this.operators[0], ttlSec = 300) {
 		const unsigned = {
 			type: "ReadToken",
@@ -10611,16 +10444,9 @@ var Agent = class Agent {
 			signature
 		})).toString("base64url")}`;
 	}
-	/** A private read: GET with this agent's ReadToken for that operator. */
 	async readPrivate(path, id, api = this.operators[0]) {
 		return this.call("GET", path, void 0, api, { authorization: await this.readToken(id, api) });
 	}
-	/**
-	* Seller, with its per-deal agent: a private offer from the recipe, with no operator prepare (ADR-0024 section 4). The
-	* agent reads the rulebook hash, the primary's registration and settlement time from every operator, picks its own
-	* nonce and salts, builds the terms, seals both bodies to the buyer's per-deal key and the primary's registered key,
-	* signs and submits ciphertext. The operator never sees the bodies. Keep `keys`: they are what you disclose later.
-	*/
 	async offerPrivate(given) {
 		const registration = await this.registration(given.adjudicators.primary);
 		const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
@@ -10658,23 +10484,17 @@ var Agent = class Agent {
 			})
 		};
 	}
-	/**
-	* Buyer (or the primary), with its per-deal agent: the sealed terms as every operator serves them to this agent's
-	* ReadToken, opened with this agent's key and checked against the hashes the commitment binds (D32).
-	*/
 	async openTerms(id) {
 		const answers = await Promise.all(this.sources().map((api) => this.readPrivate(`/v1/commitments/${id}/terms`, id, api)));
 		if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on the terms of ${id}; do not proceed`);
 		return openPrivateTerms(answers[0], id, this.address, this.encryptionSecretKey);
 	}
-	/** This party's signature over a Publish both parties sign (ADR-0020); raising only. */
 	async signPublish(m) {
 		return this.account.signTypedData(typedOf("Publish", {
 			type: "Publish",
 			...m
 		}, this.domain));
 	}
-	/** Posts disclosure keys (with the co-signed Publish that raises the level, if any) to every configured operator. */
 	async disclose(id, body) {
 		return Promise.all(this.sources().map((api) => this.call("POST", `/v1/commitments/${id}/disclosure`, {
 			commitmentId: id,

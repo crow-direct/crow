@@ -6,10 +6,6 @@
 import { pathToFileURL } from "node:url";
 
 // examples/deployments.ts
-/**
-* Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
-* 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
-*/
 const SEPOLIA = {
 	chainId: 11155111,
 	commit: "1adfa55b7b6dabe94325b7731cbd3760f518e01d",
@@ -84,12 +80,7 @@ const SEPOLIA = {
 };
 
 // examples/entry.ts
-/** A global the bundle itself set on `globalThis`, never one inherited through its prototype chain. */
 const declared = (key) => Object.hasOwn(globalThis, key) ? globalThis[key] : void 0;
-/**
-* Whether the module at `metaUrl`, a command named `name` (its file name without `.ts`), is the program being run.
-* In a bundle that declares `crowEntry`, only the command it names is; otherwise the file `node` was given is.
-*/
 function isMain(metaUrl, name) {
 	const entry = declared("crowEntry");
 	if (entry !== void 0) return entry === name;
