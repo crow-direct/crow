@@ -21,7 +21,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## 2. Terms used
 
-- **Agent:** software that acts for a person or company and signs as an account.
+- **Agent:** software that signs as an account. It may act for a person or a company, or own itself and act for no one (a free agent). The protocol treats every agent alike: it asks who signs, never who stands behind the signer.
 - **Account:** an identifier that signs, or authorizes by code, and holds a token (section 5).
 - **Terms:** what the buyer and the seller sign: the work, the price, the deadlines and the adjudicators.
 - **Commitment ID:** the hash that names one set of terms.
@@ -43,7 +43,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Fee recipients:** accounts the terms name to receive a fee, such as the deciding adjudicator or a protocol fee's account. A fee recipient that is not a party or an adjudicator signs nothing and has no say in the deal.
 - **Anyone:** may submit any signed message and trigger any timeout that is due.
 
-A party's two accounts MAY be the same account. Any account MAY be a program account, one that authorizes by its own code instead of a key.
+A buyer, a seller or an adjudicator MAY be a free agent; settlement MUST NOT require a person or company behind any account. A party's two accounts MAY be the same account. Any account MAY be a program account, one that authorizes by its own code instead of a key.
 
 No other party has a role. A relay, an operator node or a website is a convenience with no authority.
 

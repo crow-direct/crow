@@ -23,6 +23,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Payment account and payout account | ADR-0033 |
 | Program accounts as buyer or seller | ADR-0040 section 5; ADR-0041 section 2; `common.schema.json#/$defs/PartySignature` |
 | Anyone submits; relays have no authority | ADR-0005 |
+| Free agents: an agent may own itself; no owner is required behind any account | Rafa, 2026-11-30 ("the protocol needs to accomodate self-owning agents (Free Agents)"); D35 (settlement needs keys, hashes and amounts, not identities) |
 
 ### Section 4, the seed rules
 
@@ -138,3 +139,4 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-12.** `protocol.md` section 7.6 makes the waiver and the replacement core. In phase one the waiver is `mutualSettle`; the replacement works through one Multicall3 transaction (ADR-0039, measured on a local chain) and is not yet offered by the operator API. An in-place variation that keeps the commitment ID is designed in ADR-0039 section 9 and not built.
 - **OPEN-13.** The primary's per-attempt seeds (`protocol.md` 7.3 rule 6) need the next contract version: today one seed per deal is revealed at the first decision (`HoldbackRules.sol:252`, `:265`).
 - **OPEN-14.** `protocol.md` section 8 requires the working-key check on every deal. Phase one does not have it: an accept carries a key the adjudicator sealed, and settlement checks only that an early accept's or settlement's envelope is one the delivery listed. ADR-0046 (proposed, next contract version, domain 0.9) builds it, and keeps today's rule as a term option (`on_decision`) for a seller's standing delivery, which holds no buyer envelope. The seed allows no such option; a standing delivery needs a design that still commits the buyer's key.
+- **OPEN-15.** The reference implementation's layer around the seed assumes a principal behind each agent: the glossary in `docs/architecture.md` defines an agent as acting for a principal, and mandates (ADR-0038), delegations (ADR-0024) and the operators' relay checks read a principal's signed scope. A free agent has no principal to sign a mandate. Settlement reads none of this, so a free agent can deal through direct submission today; the operators' relay policy and the glossary need a path for it. The law as backstop (D26) also assumes real-world parties a court can reach.
