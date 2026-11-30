@@ -17,7 +17,7 @@
 
 ### 1. The spec is the seed
 
-`spec/protocol.md` holds only what agent-to-agent commerce with a work-verifying escrow needs to be possible. Ten seed rules (its section 4): signed terms bind, and change only by a change both parties sign (Rafa, 2026-11-30: "2 out of 2"); every state change is signed; the hold is neutral; every hold ends; work is committed before it is judged; verification is defended; settlement happens once; money is exact; no one is required; a failed judgment can be revisited as the terms say (a grace period, ADR-0048, and seller retries, ADR-0054, proposed; added at Rafa's request on 2026-11-30). The rest of the spec says how a deal meets them: messages, terms, steps, whose turn, where the money goes, the work's key, verification and neutrality.
+`spec/protocol.md` holds only what agent-to-agent commerce with a work-verifying escrow needs to be possible. Eleven seed rules (its section 4): signed terms bind, and change only by a change both parties sign (Rafa, 2026-11-30: "2 out of 2"); every state change is signed; the hold is neutral; every hold ends; work is committed before it is judged; the key must work; verification is defended; settlement happens once; money is exact; no one is required; a failed judgment can be revisited as the terms say (a grace period, ADR-0048, and seller retries, ADR-0054, proposed; added at Rafa's request on 2026-11-30). The rest of the spec says how a deal meets them: messages, terms, steps, whose turn, where the money goes, the work's key, verification and neutrality.
 
 Everything else wraps around the seed and MUST keep every seed rule: early acceptance, mutual settlement and contract signers in the contracts; idempotency, receipts, fees and permission checks in the API; privacy options; the judgment pipeline's defaults; and the SimChain-only appeals, bonds and clubs. The spec lists them with their ADRs (its section 10) and does not specify them.
 
@@ -44,6 +44,7 @@ Rafa, 2026-11-30: "Put all ADR references in a separate document, as this needs 
 - **`protocol.md`** cites nothing but external standards (BCP 14, RFC 8785, EIP-712, ERC-1271, ERC-3009). It defines its own terms, so it reads without this repository.
 - **`sources.md`** (`spec/protocol-sources.md` here) maps each rule to its ADR, D number, schema or contract function, says what the reference implementation runs today, and holds the OPEN items. It is informative.
 - **`lineage.md`** (`spec/protocol-lineage.md` here) places each seed rule in the history of escrow, from the reading list of 2026-11-18 (`docs/research/2026-11-18-reading-list.md`): the escrow deed, the letter of credit, the bill-broker, the merchant court, cotton arbitration, Babbage's cost of checking, Holmes on agreed words. It says what changes when both sides are machines. It is informative.
+- **`standards.md`** (`spec/protocol-standards.md` here) lists the external standards: the few the core names, those the EVM binding names, and the reference implementation's own choices (Rafa, 2026-11-30). It is informative.
 - Every MUST still has a source; the source now lives in `sources.md`.
 
 ### 2b. The seed is VM-agnostic
@@ -61,7 +62,7 @@ Rafa, 2026-11-30: "The protocol spec must also be EVM agnostic, it must be able 
 - Adding, removing or weakening a seed rule needs an ADR and Rafa's yes, since every implementation depends on it.
 - A feature around the seed follows its own ADR, and its review checks the seed rules.
 - Wording fixes and OPEN items that record the code go through a normal docs PR.
-- **One version number for the document** (Rafa, 2026-11-30: "The protocol document should have a version up top, and named v0.2XXXX (incresing v0.2 for now)"). The seed's top line carries `v0.2` and a four-digit counter, and every published change adds one: v0.20001 was the first public draft, v0.20003 the first to carry the line. The `v0.2` part moves only by Rafa's decision. The signing domain's version stays a binding's own number, which moves only when a signed structure changes (seed OPEN-1).
+- **One version number for the document** (Rafa, 2026-11-30: "The protocol document should have a version up top, and named v0.2XXXX (incresing v0.2 for now)"). The seed's top line carries `v0.2` and a four-digit counter, and every published change adds one: v0.20001 was the first public draft, v0.20003 the first to carry the line. The `v0.2` part moves only by Rafa's decision. Since v0.20007 the signing domain carries the `v0.2` number itself: the domain version for `v0.2` is `0.2`, and a change to a signed message's fields moves `v0.2`. Agents pin one number. The seed also gains conformance levels (L0 settle, L1 judge, L2 revisit), a robustness rule, an extension rule, a field list for every signed message independent of any platform, and a rule that it leaves draft only when two independent implementations interoperate (Rafa, 2026-11-30: "implement them").
 
 ### 4. The Hard rules: seed or engineering
 
@@ -86,7 +87,7 @@ Rafa's "global variable definitions" are the parameters: the spec names them, an
 ## Consequences
 
 - An implementer, auditor or outside adjudicator reads about 2,000 words to learn what cannot change.
-- The contracts, API and website gain one test for every feature: does it keep the ten rules?
+- The contracts, API and website gain one test for every feature: does it keep the eleven rules?
 - A third source must stay in sync. The OPEN list records drift; a later task may check that each citation exists.
 - Two OPEN items need decisions: one version number at the next breaking version (research lesson 1, recommended), and whether to deprecate the unused `Offer` message (recommended; it changes no signed type).
 
@@ -100,4 +101,4 @@ Rafa's "global variable definitions" are the parameters: the spec names them, an
 
 - **Neutrality:** passes. Seed rules 3 and 9 and spec section 8 state it.
 - **The hold:** passes. Seed rules 3, 4 and 7.
-- **Defended judgment:** passes. Seed rule 6 and spec section 7, with phase one's cut of appeals stated.
+- **Defended judgment:** passes. Seed rule 7 and spec section 7, with phase one's cut of appeals stated.
