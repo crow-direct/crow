@@ -3,7 +3,7 @@
 - **Lane:** test
 - **Phase:** 2
 - **Depends on:** none
-- **Paths this task may touch:** `apps/own-seller/src/frozen.test.ts`, this file
+- **Paths this task may touch:** `apps/own-seller/src/frozen.test.ts`, its exemption in `tests/ci-gated.test.ts`, this file
 - **Human gate:** no
 - **Status:** in review
 - **Agent/session:** N263 comment strip session, 2026-11-30; branch `t-637-remove-frozen-test`
@@ -25,6 +25,7 @@ Remove a test that guarded one finished branch and now fails on every other bran
 
 - [x] The test file is gone. Only dated task records (T-478, T-616, T-619) name it, and those stay as history.
 - [x] The other own-seller tests pass.
+- [x] `tests/ci-gated.test.ts` no longer exempts the removed file, and passes (2 tests, measured).
 
 ## Evidence
 
