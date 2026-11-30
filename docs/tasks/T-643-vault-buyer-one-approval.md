@@ -48,8 +48,21 @@ Non-goals: any change to the contracts, the operators, the schemas or `buy.mjs`;
   - The quote names the vault as buyer and payer. The faucet gave the vault its buyer mandate on Sepolia.
   - Before the seller was listed, the dry run refused with `CounterpartyNotAllowed`, naming the entry.
   - After listing, `approve` funded from the vault through the module, signed by the agent's key for the vault: transaction success, 477,189 gas. The live operators cannot see a fork, so the state stayed AcceptedByAdjudicator there.
-- **Live on Sepolia:** waits for Sepolia ETH, which the coordinator asked Rafa for.
+- **The vault on Sepolia, 2026-11-30** [measured]: `vault.txt`'s steps from the owner key `0x4287…01D4`, with gas from the coordinator. Vault `0xCA1E7727ff342644228615710eA19Ee20e0C171d` on the 2026-11-26 factory; grant `0x0e275db1…3370` for the agent key `0x4558…C4AC` reads 5 tUSDC a deal, 20 a day, 50 in total, 2 open, with the default list; the test seller is listed; the vault holds 20,000,001 base units. Each transaction has status 1:
+  - create `0xfed63b6ca4d66ecb62286e0b320d8e8cecd985ab4e6075d07b00a0befcad0050`, 1,186,287 gas;
+  - setModule `0x3d2be6ea8bce2ce8bc9096f179d11f59ea79df90daafa3f661e4c41b1274ae4f`, 136,840 gas;
+  - grant `0x8fc3948a7fab39ecccd3916209239601c96177f7c551e0460edeff67c4ef1d0f`, 698,088 gas;
+  - list `0xc1d0be564a09430a5f61a762ef54b44bad9f79fd20b567b064ec52bd0ff4ce29`, 142,161 gas;
+  - fund `0xee6c133bf536b7d4daab4353263cbee7cb809417d013610db20b90af288ac0ca`, 42,251 gas.
+  These are 4 to 5 times the fork's gas for the same calls.
+- **A vault-paid deal on Sepolia, funded but not followed** [measured]: commitment `0x53a891546e7795c930cd7fc09e605fe44cd6c9d956fc202307c5326f8352f3d9`.
+  - The quote, the offer read (no differences from the defaults) and the vault's dry run passed.
+  - `approve` funded it from the vault with the agent's key signing for the vault: tx `0xd0608900b7a494dc854e4e704f1c66de14a4ff70319b65db7cef86a0e55a0bff`, block 12,245,240, 1,467,997 gas. `dealOf` is Held, and the vault's balance fell by the 2 tUSDC hold.
+  - Both operators mark the transaction "Behind the chain": by their reading the calldata does not carry valid signatures. So they record no funding event, and the test seller does not deliver.
+- **The cause is in Crow's EVM node** [measured]: `vault.isValidSignature` returns the magic value for that Agree at the funding block and the blocks either side. The node's read (`packages/settlement/evm/signer-reads.ts`) replaces the rules contract's code with a forwarder (`RULES_CHECKER`). Made that way, the same read reverts, because the vault's answer calls the module, which calls the rules contract's `typedDataHash`. Details and two fix options are in the coordinator's notes folder, `r6-node-1271-callback.md`. The hold goes back to the vault by `rules.reclaim` after deliverBy.
 
 ## Handoff
 
-Filled in at review.
+- **Blocked:** the Released purchase and the cold buyer runs wait for the node fix above (kind 5, its own task and review), then an operator deploy on Rafa's word. After that, from this worktree: `reports/scratch/r6/vb.sh <quote URL> '{"rows":5}' 5000000 <defaults URL>`, then `vb.sh approve <id> 5000000`. Record the transactions in T-554.
+- **The cold model run** (Rafa's keys), after the fix is live: the command in the PR, with `--vault reports/scratch/r6/setup.json`. The vault and the grant are set up; the setup file shares one store, so each run closes the earlier runs' ended deals.
+- **Done here:** the client signs as the vault, proven on chain by the funding transaction above; the runner's vault mode; the guide lines.
