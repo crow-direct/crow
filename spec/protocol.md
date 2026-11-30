@@ -1,5 +1,6 @@
 # The Holdback Protocol: the seed
 
+- **Version:** v0.20003
 - **Status:** Draft. Normative under ADR-0053.
 - **Describes:** the reference implementation's EVM binding at signing-domain version 0.8, checked against schema v0.15 (OPEN-1).
 - **Started:** 2026-11-30 (T-638).
@@ -15,6 +16,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 - **Precedence.** This document is the one protocol definition and takes precedence over every other part of the project. Bindings, schemas, settlement programs, the API and the website derive from it; a part that contradicts it is a defect in that part [ADR-0053]. Where this document does not yet state a shape, the schema in `spec/schemas/` fills the gap. While this document is a draft, it writes what the code does and marks each disagreement OPEN (section 13).
 - **VM-agnostic.** Sections 2 to 10 hold for any virtual machine. Platform-specific choices, such as a signature scheme, a hash function or an integer width, belong to a binding (section 11). A binding MUST define every primitive in section 4 and MUST keep every rule in this document.
+- **Version.** This document's version is `v0.2` followed by a four-digit counter. Every published change adds one to the counter. The `v0.2` part moves only by Rafa's decision. The document's version is separate from the protocol version a binding puts in its signing domain [ADR-0053].
 - **Vocabulary.** The Glossary in `docs/architecture.md`. "Settlement program" means the on-chain program that holds funds and applies the rules; the EVM binding calls it the rules contract.
 - **Next version.** A rule marked "(next version)" is decided and binds the next version of the settlement program; the frozen phase-one contracts do not run it yet. A rule marked "(proposed)" waits on an ADR Rafa has not accepted.
 - **Sources.** Each rule cites an ADR (`docs/decisions/`), a D number (`docs/decisions-today.md`), a schema or a function of the EVM reference, `contracts/src/HoldbackRules.sol`. Every path is in the reference implementation's repository, https://github.com/rafaeldavid/crow.

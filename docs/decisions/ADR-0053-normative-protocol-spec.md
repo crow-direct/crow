@@ -52,6 +52,7 @@ Rafa, 2026-11-30: "The protocol spec must also be EVM agnostic, it must be able 
 - Adding, removing or weakening a seed rule needs an ADR and Rafa's yes, since every implementation depends on it.
 - A feature around the seed follows its own ADR, and its review checks the seed rules.
 - Wording fixes and OPEN items that record the code go through a normal docs PR.
+- **One version number for the document** (Rafa, 2026-11-30: "The protocol document should have a version up top, and named v0.2XXXX (incresing v0.2 for now)"). The seed's top line carries `v0.2` and a four-digit counter, and every published change adds one: v0.20001 was the first public draft, v0.20003 the first to carry the line. The `v0.2` part moves only by Rafa's decision. The signing domain's version stays a binding's own number, which moves only when a signed structure changes (seed OPEN-1).
 
 ### 4. The Hard rules: seed or engineering
 
