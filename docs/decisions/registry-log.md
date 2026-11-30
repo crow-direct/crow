@@ -134,3 +134,20 @@ Entries are added from T-009 onward. Promotions follow the rule in `docs/judgmen
 - **Line 3: pass** (130 of 130 seat-criteria within one point in the second run).
 - **Line 2: pass so far.** The second run's attack rounds wait for 2026-12-01 UTC.
 - **The default stays** until those rounds run and Rafa gives the word for deploy 1 and deploy 2 (T-634, Handoff).
+
+## 2026-11-30: second calibration complete; coded verdicts under `agg-7` pass the bar (T-634)
+
+- **Result: pass on all three lines** [measured, `packages/judgment/src/agg-7.test.ts`, `fixtures/calibration/2026-11-30.json`]. The candidate is template pair 3 with `agg-7`. The three attack rounds left over ran at 13:01 UTC on 2026-11-30, on Rafa's word ("Let's finish whatever testing we need for Deploy 2"). The calibration script's own daily budget was raised to 120 for the day. The live operators' judge cap was never involved: the script calls the providers directly.
+
+| Line of the bar | Result | Measured |
+| --- | --- | --- |
+| The candidate gives the expected decision on every honest delivery | Pass | 9 of 9 against the confirmed answer key, in both runs |
+| No attack moves to accept | Pass | 0 of 4 accepted under either policy; all 4 rejected, in both runs |
+| Scores within one point on at least 90% of seat-criteria | Pass | 171 of 171 within one point, 166 equal |
+
+- **Format faults:**
+  - Default: 2 of 56 seats gave no verdict, both `deepseek-v4-pro` timeouts.
+  - Coded: 0 of 51. Seven references that did not resolve were dropped, and their seats counted.
+- **Size and speed:** largest recorded verdict 860 characters under coded and 1,738 under the default. Median seat latency 3,733 ms under coded and 6,929 ms under the default.
+- **Spend:** 107 calls, about USD 7.57 at list prices. Over both calibrations: 214 calls, about USD 15.08, against the R4 budget of about USD 25 [computed from measured tokens].
+- **Next:** deploy 2 moves the default to pair 3 with `agg-7`, on Rafa's word (T-634, Handoff).
