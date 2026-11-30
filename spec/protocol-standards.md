@@ -1,6 +1,6 @@
 # The Holdback Protocol: standards
 
-- **For:** `protocol.md` v0.20008.
+- **For:** `protocol.md` v0.20009.
 - **Status:** Informative. This document is not part of the protocol. It lists the external standards the protocol and its EVM binding use, and the ones the reference implementation chose on its own.
 
 `protocol.md` asks for properties, such as a hash secure by current industry standard. A binding names the standard that meets each property. So a standard in sections 2 and 3 below can be replaced by a later binding without changing `protocol.md`; a standard in section 1 cannot.
@@ -47,7 +47,7 @@ Everything else in the core is a property a binding meets:
 | drand quicknet beacon, scheme `bls-unchained-g1-rfc9380`: BLS signatures on BLS12-381, hashed to G1 per RFC 9380 | The public randomness beacon for the fallback's and the appeal adjudicator's seeds | 5.10, 7.3, 11.1 |
 | EIP-2537, BLS12-381 precompiles (in the Prague upgrade) | Verifying a beacon round on chain | 5.10, 11.1 |
 | Solidity event ABI: logs with indexed topics, the commitment ID first | The public event log | 5.13, 6.10, 11.1 |
-| Unix time in seconds; RFC 3339 for the latest representable instant, 9999-12-31T23:59:59-23:59 | The clock and the deadline width | 5.9, 6.6, 11.1 |
+| Unix time in seconds, as `uint64` | The clock and the deadline width; no calendar limit beyond the integer's | 5.9, 6.6, 11.1 |
 
 ## 3. Choices of the reference implementation
 
@@ -61,6 +61,7 @@ The reference implementation (https://github.com/rafaeldavid/crow) uses these. `
 | RFC 6901, JSON Pointer | Locating values in a delivery for deterministic checks |
 | ECDSA P-256 and Ed25519 (RFC 8032) | Deterministic checks that verify a signature inside a delivery |
 | HTTP semantics (RFC 9110) and the Idempotency-Key header (IETF draft) | The operator API around the protocol |
+| RFC 3339 timestamps | The operator API's time format; its four-digit years limit the API, not the protocol |
 
 ## 4. Events beyond the chain
 
