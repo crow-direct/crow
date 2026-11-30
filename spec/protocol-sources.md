@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20004.
+- **For:** `protocol.md` v0.20005.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -79,6 +79,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Fallback and appeal seeds from the beacon | ADR-0018; ADR-0032 |
 | The appeal adjudicator never escalates | `HoldbackTypes.isValidOutcome` |
 | Where the money goes | ADR-0033; ADR-0031 section 4; `docs/architecture.md`, postings |
+| Fees: the hold is the price plus every fee the terms name | Rafa, 2026-11-30 ("it is price plus protocol fees, since it is not just adjudicator fees it may be others"); adjudicator fee routing: `HoldbackRules.decide`, `reclaim`, `triggerDefault` |
 
 ### Sections 8 to 10
 
@@ -114,6 +115,7 @@ The phase-one contracts on Sepolia, frozen for an audit, run the seed with these
 - **Seller attempts:** `maxSubmissions` must be 1 (ADR-0031 section 6). A retry is possible only as a settlement both parties sign. ADR-0054 proposes the rules.
 - **Party appeals, bonds and clubs:** SimChain only (D57, ADR-0031 section 8). They are not part of the seed.
 - **Built around the seed:** early acceptance, mutual settlement, one token per deployment (ADR-0019, ADR-0031); the operator API's idempotency keys, receipts, fees and permission checks (`docs/api.md`, ADR-0017, ADR-0023, ADR-0038); privacy options (ADR-0020, ADR-0024); the judgment pipeline's defaults (`docs/judgment-and-defenses.md`).
+- **Fees:** the hold is the price plus one fee, the adjudicator's (`HoldbackRules._paymentInfo`). An operator's relay fee is paid outside the hold by the buyer's own signed transfer (ADR-0023). No protocol fee exists yet.
 - **Versions:** signing domain 0.8; schema v0.15.
 
 ## 3. Open items
@@ -130,3 +132,4 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-8.** An adjudicator has one account for signing and its fee; the buyer and the seller each have two. A separate fee account would change a signed structure.
 - **OPEN-9.** `protocol.md` lists the grace period and the attempts among the terms. The phase-one terms carry `maxSubmissions` and no `rejectGraceSec`.
 - **OPEN-10.** `protocol.md` names the state after a reject `Rejected`. The phase-one contracts have no such state; ADR-0048 adds it.
+- **OPEN-11.** `protocol.md` lets the terms name any number of fees, each with a recipient and the ends that pay it. The phase-one terms carry one fee, the adjudicator's, and settlement routes it by fixed rules. More fees change a signed structure.

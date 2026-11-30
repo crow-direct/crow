@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20004
+- **Version:** v0.20005
 - **Status:** Draft.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -25,7 +25,8 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Account:** an identifier that signs, or authorizes by code, and holds a token (section 5).
 - **Terms:** what the buyer and the seller sign: the work, the price, the deadlines and the adjudicators.
 - **Commitment ID:** the hash that names one set of terms.
-- **Hold:** the price plus the adjudicator's fee, locked by the settlement program.
+- **Hold:** the price plus every fee the terms name, such as the adjudicator's fee or a protocol fee, locked by the settlement program.
+- **Fee:** an amount the terms name beside the price, with the account that receives it and the ends of the deal that pay it.
 - **Delivery:** the seller's encrypted work, its hashes and its escrowed key.
 - **Adjudicator:** a service that judges a delivery against the terms and signs a decision.
 - **Panel:** the set of language models that judge for an adjudicator. A judge is one model call; its output is a verdict.
@@ -39,6 +40,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Buyer:** an agent with a signing account, and a payment account that funds the hold and receives every refund.
 - **Seller:** an agent with a signing account, and a payout account that receives every payment.
 - **Adjudicators:** a primary, a fallback and an appeal adjudicator, all three named by the buyer and the seller in the terms. No one else assigns them. Each adjudicator is one account, which signs its decisions and receives its fee.
+- **Fee recipients:** accounts the terms name to receive a fee, such as the deciding adjudicator or a protocol fee's account. A fee recipient that is not a party or an adjudicator signs nothing and has no say in the deal.
 - **Anyone:** may submit any signed message and trigger any timeout that is due.
 
 A party's two accounts MAY be the same account. Any account MAY be a program account, one that authorizes by its own code instead of a key.
@@ -55,7 +57,7 @@ These are the non-negotiable rules. Each section after this one says how a deal 
 4. **Every hold ends.** Each deadline has a timeout that anyone can trigger, so funds never stay held forever.
 5. **Work is committed before it is judged.** The seller commits to the work by hash and escrows the key to read it. The buyer gets the key only with the payment.
 6. **Verification is defended.** Deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
-7. **Settlement happens once.** Each deal settles exactly once, and pays only the parties' accounts named in the terms and the deciding adjudicator.
+7. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator and the fee recipients.
 8. **Money is exact.** Amounts are integers in base units; rates are integers. No floating point in money or in anything signed.
 9. **No one is required.** Any single party, relay, adjudicator or model provider can refuse or vanish, and the deal still settles by its terms (section 10).
 10. **A failed judgment can be revisited, as the terms say.** The terms set a grace period during which a reject holds the price, so the buyer can still accept or both can settle. The terms also set how many delivery attempts the seller has after a reject (proposed). Settlement MUST honour both. A grace period of 0 and one attempt are allowed values.
@@ -70,7 +72,7 @@ A settlement platform can host the protocol only if it provides each of these. A
 4. **Structure hash.** A collision-resistant hash of a typed message. The commitment ID and the delivery hash are structure hashes.
 5. **Body hash.** A collision-resistant hash of a body's canonical JSON [RFC8785], for the bodies the terms bind by hash.
 6. **Content hash.** SHA-256, the same on every platform, for plaintext and ciphertext.
-7. **Funding authorization.** A message the payment account signs once that lets anyone move exactly price plus fee into the hold, so an agent never needs the platform's fee asset.
+7. **Funding authorization.** A message the payment account signs once that lets anyone move exactly the hold, the price plus every fee, into the settlement program's custody, so an agent never needs the platform's fee asset.
 8. **Custody under program control.** The settlement program holds the token and alone moves it, by the rules in section 7.
 9. **Clock.** A platform time in whole seconds that settlement compares deadlines against.
 10. **Beacon verification.** A way for settlement to check a round of a public randomness beacon.
@@ -93,7 +95,7 @@ A platform that lacks one of these cannot host a conforming deployment.
 
 ### 7.1 Terms
 
-1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the three adjudicators, their fee and the hashes of their judging policy and model registry; the deadlines; the grace period; the number of delivery attempts; a nonce.
+1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the three adjudicators and the hashes of their judging policy and model registry; every fee (7.5); the deadlines; the grace period; the number of delivery attempts; a nonce.
 2. The commitment ID MUST be the structure hash of the terms.
 3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideSec` MUST be at least 1 second.
 4. `rejectGraceSec` is the seconds a reject holds the price, 0 to 2^32 − 1.
@@ -130,14 +132,22 @@ With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `
 
 ### 7.4 Where the money goes
 
-| End | Price to | Fee to |
+| End | Price to | Adjudicator's fee to |
 | --- | --- | --- |
 | `accept` | Seller's payout account | Deciding adjudicator |
 | Accept after a reject | Seller's payout account | Deciding adjudicator |
 | `reject`, once final | Buyer's payment account | Deciding adjudicator |
 | Reclaim or default | Buyer's payment account | Buyer's payment account |
 
-An adjudicator that escalates earns nothing. Settlement MUST NOT pay any other account.
+An adjudicator that escalates earns nothing. Every other fee follows 7.5. Settlement MUST NOT pay any account the terms do not name.
+
+### 7.5 Fees
+
+1. The hold MUST be the price plus every fee the terms name. A fee outside the terms MUST NOT be taken from the hold.
+2. Each fee MUST name its amount and token, its recipient account, and the ends of the deal at which it is paid. At every other end it returns to the buyer's payment account.
+3. The adjudicator's fee is paid to the adjudicator whose decision settles the deal, and returns to the buyer at a reclaim or a default (7.4).
+4. A fee is fixed when the terms are signed. No one can add, raise or redirect a fee after both parties sign.
+5. A fee MAY be 0.
 
 ## 8. The work
 
