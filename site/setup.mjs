@@ -61912,10 +61912,16 @@ function aggregate$2(input) {
 		reasons: [...decided.reasons, ...input.cuts.map(cap$3)]
 	} : decided;
 }
-/** agg-7 (ADR-0052): each valid seat votes pass when its own weighted score meets the rubric's threshold, else fail. */
+/**
+* agg-7 (ADR-0052): each valid seat votes pass when its own weighted score meets the rubric's threshold, else fail. With
+* an empty rubric a seat keeps its own overall; on a flagged appeal after an escalation it passes only when both do.
+*/
 function aggregateByScore(input) {
+	if (input.rubric.criteria.length === 0) return aggregate$2(input);
 	const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
-	const vote = (v) => weightedSum$2(v, input.rubric) * 100 >= input.rubric.passThreshold * total ? "pass" : "fail";
+	const filtered = input.filterAbstentions ?? 0;
+	const flagged = input.appeal === "escalated" && (input.screenFlagged || filtered > 0 || (input.escalate?.length ?? 0) > filtered || input.verdicts.some((p) => p.verdict?.injectionSuspected));
+	const vote = (v) => weightedSum$2(v, input.rubric) * 100 >= input.rubric.passThreshold * total && (!flagged || v.overall === "pass") ? "pass" : "fail";
 	return aggregate$2({
 		...input,
 		verdicts: input.verdicts.map((p) => p.verdict && p.verdict.overall !== "abstain" ? {
@@ -75356,7 +75362,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "cf6f2ad22d98d3926a642b94f933e4a42db6b938e63da05bd5f50b5f448ea52d";
+const SELLER_WORKER_SHA256 = "917856d6bf32140e7bd4edbc8d2c7539d7ee5ae4f0ca1796184e73eb01dccce0";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -75720,7 +75726,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "cf6f2ad22d98d3926a642b94f933e4a42db6b938e63da05bd5f50b5f448ea52d") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "917856d6bf32140e7bd4edbc8d2c7539d7ee5ae4f0ca1796184e73eb01dccce0") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 /** The card's quote entry in the card's folder: other offers kept, the draft's marks dropped. */

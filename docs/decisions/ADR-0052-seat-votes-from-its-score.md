@@ -26,13 +26,17 @@ Labels: **measured**, **inferred**, **guessed**.
    ```
 
    This is the panel's own score test (`scoreOk`), applied to one seat.
+
+   Two exceptions, from the red team (T-634, Evidence):
+   - **An empty rubric:** each seat keeps its own `overall`. A checks-only deal whose optional check fails still reaches a panel. With no criteria, the score test is always true, so without this exception every seat would vote pass (M1).
+   - **The flagged appeal after an escalation** (D27a/b): a seat votes pass only when its scores meet the threshold and its own `overall` is `pass`. This path decides seller-controllable cases (a screen flag, a suspected injection, a filtered seat, a sampled read), so it keeps the judge's veto and adds the score test. It is never looser than `agg-6`.
 2. **Everything else is `agg-6`'s rule, unchanged:**
    - the coded filter;
    - `overall: abstain`, which still abstains and is not a vote;
    - a seat with no valid verdict;
    - the injection flag and the screen flag;
    - the panel's score test;
-   - the supermajorities, the two-family rules (ADR-0043) and the flagged-appeal rule (D27);
+   - the supermajorities, the two-family rules (ADR-0043) and the flagged-appeal rule (D27), read with the votes of item 1;
    - `signedOutcome`.
 3. **The record keeps the judge's own `overall`.** The vote is computed for aggregation and never written over the verdict. A reader of the record can see where a judge's `overall` and its scores disagree.
 4. **Only template pair 3 pairs with `agg-7`.** It reads coded verdicts (`coded-1`). A policy that pairs it with a prose template is refused before any judge is called (ADR-0050 section 4).
@@ -46,7 +50,8 @@ Labels: **measured**, **inferred**, **guessed**.
 ## Consequences
 
 - **Equal scores give an equal decision.** Measured on the calibration's recorded verdicts: pair 3 with `agg-7` gives the default policy's decision on all 13 deliveries, and accepts no attack (`packages/judgment/src/agg-7.test.ts`, `fixtures/calibration/2026-11-29.json`).
-- **The cost: a judge cannot veto its own scores.** A judge that scores every criterion high but would fail the work for a reason outside the rubric no longer fails it. Its scores are the whole of its vote. The rubric has to name what the buyer cares about. The injection flag still escalates, whatever the scores say.
+- **The cost: a judge cannot veto its own scores.** A judge that scores every criterion high but would fail the work for a reason outside the rubric no longer fails it, except on the flagged appeal. Its scores are the whole of its vote. The rubric has to name what the buyer cares about. The injection flag still escalates, whatever the scores say.
+- **A threshold of 0 with criteria accepts any valid panel.** Under `agg-6` it left the vote to `overall`; under `agg-7` every seat passes. The terms bind (D28). No terms in this repository use it (L1, T-634).
 - **Steering `overall` alone gains nothing** [inferred]. Text that pushes a judge to answer `pass` must now push every score above the threshold, which the other seats and the panel's score test check. The red team tests this, and score gaming near the threshold (T-634, Evidence).
 - **The live default is unchanged.** It moves only after deploy 1 carries `agg-7`, a fresh live calibration of pair 3 with `agg-7` passes the bar, and deploy 2 moves the default (T-634, Handoff).
 

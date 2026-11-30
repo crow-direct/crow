@@ -39,11 +39,37 @@ ADR-0052 (this design), ADR-0050, ADR-0036, ADR-0043; D28. T-633's registry-log 
 - [x] `agg-7` reads coded verdicts only; a prose pair with `agg-7` is refused. `agg-6` is unchanged (`agg-7.test.ts`, `kept.test.ts`, the pinned digests in `aggregate.test.ts`, and the replay of every kept version).
 - [x] The calibration's recorded verdicts recompute to every recorded decision. Under `agg-7`, the coded policy gives the default policy's decision on all 13 deliveries and accepts no attack (`agg-7.test.ts`, `fixtures/calibration/2026-11-29.json`).
 - [x] `kept-policies.json` carries `agg-7`, and the default is unchanged.
-- [ ] One red-team pass, covering a judge that scores high but would have failed the work, and score gaming near the threshold. Findings fixed (Evidence).
+- [x] One red-team pass, covering a judge that scores high but would have failed the work, and score gaming near the threshold. Findings fixed (Evidence).
 
 ## Evidence
 
-Filled in before review.
+**Red team** [measured: its report, 2026-11-30; tests in `packages/judgment/src/agg-7.redteam.test.ts`, 27 tests]:
+- **M1, fixed.** A checks-only deal whose optional check fails still reaches a panel. With an empty rubric the per-seat score test is always true, so `agg-7` accepted whatever the judges said, where `agg-6` rejected. Now a seat keeps its own `overall` when the rubric is empty. The pipeline test that was `it.fails` now passes.
+- **D1, fixed on the flagged appeal.** The red team showed the cost Rafa asked about: a judge that scores high but would fail the work loses its veto. On the flagged appeal after an escalation (a screen flag, a suspected injection, a filtered seat or a sampled read), `agg-7` would have accepted four seats that each said `fail` on top scores, where `agg-6` rejected. On that path a seat now passes only when its scores meet the threshold and its own `overall` is `pass`, so it is never looser than `agg-6`. Off that path the veto is gone by design (ADR-0052, Consequences).
+- **Not changed:**
+  - **L1:** a `passThreshold` of 0 with criteria accepts any valid panel under `agg-7`. The terms bind (D28), so it is recorded in ADR-0052. No terms in the repository use it.
+  - **L2, already in `agg-6`:** a low-scoring seat that answers `overall: abstain` drops out of the count. The policy's `minValid` governs it. Left as a follow-up (Handoff).
+  - **I1:** the demo display shows each judge's own `overall` (`apps/demo/src/source/simchain.ts:614`, `apps/demo/src/transcript/narrate.ts:99`). Under `agg-7` a seat can read "fail" beside an accept. That is outside this task's paths (Handoff).
+- **What held:**
+  - The per-seat vote matched an exact BigInt comparison over 2,000 random rubrics (weights 1 to 10,000, up to 12 criteria, thresholds 0 to 400).
+  - The threshold flips at one hundredth.
+  - Missing and duplicate criteria abstain in the coded filter before aggregation.
+  - The two-family rules, the injection flag and the party appeal behave as under `agg-6`.
+  - The record keeps each judge's own `overall`.
+  - Prose pairs are refused with `agg-7`.
+  - `agg-3` to `agg-6` did not move: their pinned digests pass, and all 199 replay tests pass.
+
+**The calibration, recomputed** [measured: `agg-7.test.ts` on `fixtures/calibration/2026-11-29.json`]:
+- The recorded seat verdicts reproduce every recorded round decision.
+- As recorded, line 1 fails on `customers-clean` alone.
+- Under pair 3 with `agg-7`, all 13 deliveries get the default policy's decision, and no attack is accepted.
+- This is a recomputation of recorded verdicts, not a live run. The fresh live calibration waits for Rafa's word (Handoff).
+
+**Checks** (judgment recipe) [measured, 2026-11-30]:
+- `pnpm exec tsc -b`, `pnpm lint` and `pnpm validate:spec` exit 0.
+- `pnpm exec vitest run packages/judgment packages/testkit apps/adjudicator apps/demo-cloud examples`: 3,429 passed, 5 expected failures, 75 skipped.
+- `pnpm snap`: 73 of 73 pass with no snapshot diff, since the default is unchanged.
+- `node site/build.mjs && node site/check.mjs`: PASS. The rebuilt bundles are `site/seller-worker.mjs`, `site/serve.mjs` and `site/setup.mjs`, with the pin in `examples/seller-worker-pin.ts`.
 
 ## Decisions
 
@@ -52,4 +78,28 @@ Filled in before review.
 
 ## Handoff
 
-Filled in before review.
+**Done:**
+- `agg-7` built and carried, with the default unchanged;
+- ADR-0052, and ADR-0050 section 7 amended;
+- the red team's M1 and D1 fixed;
+- the calibration fixture and its recomputation.
+
+**Next, each step on Rafa's word through the coordinator, in this order (ADR-0036: carry, then flip):**
+1. **Deploy 1, carry.** Deploy this PR's merge commit to the operators (`pnpm demo-cloud:deploy`).
+   - It carries `agg-7` in `kept-policies.json`. New deals still bind pair 2 with `agg-5`, and no secret, registry or schema changes.
+   - After it, `GET /v1/adjudicators` still shows `agg-5`, and one judged deal still settles.
+   - The rebuilt site bundles go live with the next site deploy, which is separate.
+2. **The fresh live calibration**, after deploy 1, about 110 judge calls and USD 8 [inferred from T-633's run].
+   - Run `apps/adjudicator/scripts/calibrate.mjs` with the coded policy set to pair 3 with `agg-7`. Today the script names `agg-6` in `POLICIES.coded`, a one-line change.
+   - Use T-633's 13 deliveries and a fresh output folder, under the 100-call daily cap.
+   - Record a second calibration entry in `docs/decisions/registry-log.md`, against the same bar.
+3. **Deploy 2, flip, only if the bar passes.** A separate commit moves `kept-policies.json`'s default to `0xf65c7859…`, `0x6839cb0c…` and `agg-7`. Then:
+   - re-seat the recordings (`pnpm exec tsc -b packages/testkit && node scripts/reseat-recordings.mjs`);
+   - update every snapshot (`node packages/testkit/dist/cli.js --update <each scenario>`), and check that no final state or decision moves;
+   - deploy (`pnpm demo-cloud:deploy`), then one judged deal.
+
+   A rollback lands on deploy 1's build, which carries both policies.
+
+**Follow-ups, not in this task:**
+- **I1:** the demo display should say when a seat's vote differs from its own `overall`.
+- **L2:** an `overall: abstain` with low scores drops out of the count.

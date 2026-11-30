@@ -197,7 +197,7 @@ describe('aggregate: the decision table is pinned to AGGREGATION_VERSION', () =>
     // ADR-0050: agg-5's rule over the scores of a coded verdict; the coded filter is pinned by coded.test.ts.
     'agg-6': 'ce2941a18e78b435a7c7b5011562b7e79f098db8ea6925a5702c878846b7de52',
     // ADR-0052: agg-6 with each valid seat voting from its own weighted score.
-    'agg-7': 'e74f029b2a8b336a414c126a746ea794a1d9c447cb193f36444ae667ef865517',
+    'agg-7': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
   };
   // Built inside each test: the arbitraries are declared further down this file.
   const corpus = () => fc.sample(arbInputPublic, { seed: 2718, numRuns: 3000 }).map(buildPublic);
