@@ -1,15 +1,9 @@
-// The contract deployments these examples pin (ADR-0028). An agent signs for a settlement layer it configured itself,
-// never one an operator names, so the addresses are copied here from contracts/deployments/<network>.json, and
-// deployments.test.ts fails when the copy and the file differ.
-
-/** contracts/deployments/<network>.json, as the testnet deployment writes it (T-206). */
 export type DeploymentFile = {
   chainId: number;
   commit?: string;
   compiler?: { solc: string; viaIR: boolean; optimizer: boolean; optimizerRuns: number; evmVersion: string };
   deployer?: string;
   fromBlock: number | string;
-  /** The UTC time of the deployment's first block (ISO), which names its dated copy; records from before T-383 have none. */
   deployedAt?: string;
   token: {
     address: string;
@@ -23,27 +17,18 @@ export type DeploymentFile = {
   };
   escrow: string;
   erc3009Collector: string;
-  /** The Permit2 collector of a deployment from before phase one; a phase-one record has none (ADR-0031 section 3). */
   permit2Collector?: string;
   permit2?: string;
   multicall: string;
   rules: string;
-  /** The bond vault of a deployment from before phase one; a phase-one record has none (ADR-0031 section 8). */
   bonds?: string;
   beacon: string;
   expiryMarginSec?: number;
-  /** The rules contract's beacon margin in seconds (ADR-0032); records from before phase one have none. */
   beaconMarginSec?: number;
-  /** What the deploy script checked on chain, such as the beacon's code hash. */
   checks?: Record<string, string | boolean>;
-  /** Each contract's address, transaction, block and constructor arguments. */
   contracts?: Record<string, { address: string; tx: string; block: number; args: string[]; [extra: string]: unknown }>;
 };
 
-/**
- * Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
- * 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
- */
 export const SEPOLIA: DeploymentFile | null = {
   chainId: 11155111,
   commit: '1adfa55b7b6dabe94325b7731cbd3760f518e01d',
