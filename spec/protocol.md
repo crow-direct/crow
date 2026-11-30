@@ -175,10 +175,11 @@ The buyer and the seller may change a deal at any point before it is final, toge
 ## 8. The work
 
 1. The seller MUST encrypt the work under a fresh content key and deliver the ciphertext's location and content hash, the plaintext's content hash, and the content key encrypted to each adjudicator the terms name.
-2. **The key sealed to the buyer MUST be a deterministic function** of the content key, the commitment ID and the buyer's encryption key, so that anyone who holds the content key can recompute it. The signed delivery MUST carry the hash of that sealed key. When the deal has no adjudicator, or its default outcome pays the seller, the delivery MUST also carry the sealed key itself, so settlement can release it without an adjudicator.
-3. **Before it accepts, a deciding adjudicator MUST establish three facts:** the content key decrypts the ciphertext; the plaintext matches its committed hash; and the buyer's sealed key, recomputed from that same content key, matches the delivery's commitment. It MAY establish them by opening the work itself, or by verifying a proof that shows them without the plaintext, such as a zero-knowledge proof of correct encryption, when its bound policy accepts that proof system. If any fact is not established, the key check fails like a failed required check: the decision is `reject`.
-4. **Settlement MUST release to the buyer only the sealed key the delivery committed.** A step that pays the price to the seller MUST carry that key, and settlement MUST refuse the step if it carries any other. An `accept` releases the key in the same step as the payment. Any other decision MUST NOT carry a key.
-5. When the buyer accepts, or both parties waive (7.6), the buyer's own signature stands for the key. When a default outcome pays the seller, the terms the buyer signed stand for it; no one checks the key. The buyer SHOULD open the work first. The signed decision, the delivery's commitments and the judgment record are its evidence.
+2. **The encryption MUST be authenticated encryption secure by current industry standard**, and every key sealed to a recipient MUST use a sealing scheme secure by the same standard. The binding names both. Each delivery MUST record the cipher it used, and each sealed key MUST record its scheme, so a later binding can move to stronger ones without changing this document.
+3. **The key sealed to the buyer MUST be a deterministic function** of the content key, the commitment ID and the buyer's encryption key, so that anyone who holds the content key can recompute it. The signed delivery MUST carry the hash of that sealed key. When the deal has no adjudicator, or its default outcome pays the seller, the delivery MUST also carry the sealed key itself, so settlement can release it without an adjudicator.
+4. **Before it accepts, a deciding adjudicator MUST establish three facts:** the content key decrypts the ciphertext; the plaintext matches its committed hash; and the buyer's sealed key, recomputed from that same content key, matches the delivery's commitment. It MAY establish them by opening the work itself, or by verifying a proof that shows them without the plaintext, such as a zero-knowledge proof of correct encryption, when its bound policy accepts that proof system. If any fact is not established, the key check fails like a failed required check: the decision is `reject`.
+5. **Settlement MUST release to the buyer only the sealed key the delivery committed.** A step that pays the price to the seller MUST carry that key, and settlement MUST refuse the step if it carries any other. An `accept` releases the key in the same step as the payment. Any other decision MUST NOT carry a key.
+6. When the buyer accepts, or both parties waive (7.6), the buyer's own signature stands for the key. When a default outcome pays the seller, the terms the buyer signed stand for it; no one checks the key. The buyer SHOULD open the work first. The signed decision, the delivery's commitments and the judgment record are its evidence.
 
 ## 9. Verification
 
@@ -222,7 +223,7 @@ The protocol does not contain these at any version:
 
 ## 11. Bindings
 
-A binding maps section 5's primitives onto one platform. It MUST publish test vectors for its structure hashes and signatures.
+A binding maps section 5's primitives onto one platform, and names the cipher and the key-sealing scheme section 8 requires. It MUST publish test vectors for its structure hashes and signatures.
 
 ### 11.1 The EVM binding
 
@@ -234,6 +235,8 @@ A binding maps section 5's primitives onto one platform. It MUST publish test ve
 | Structure hash | EIP-712 `hashStruct` |
 | Body hash | keccak256 of the canonical JSON |
 | Content hash | SHA-256 |
+| Cipher for the work | AES-256-GCM |
+| Key sealing | `x25519-xsalsa20poly1305` (X25519 key agreement with XSalsa20-Poly1305, the NaCl box) |
 | Funding authorization | [ERC-3009] `ReceiveWithAuthorization` from the payment account to the custody program's collector |
 | Custody | An escrow contract whose only operator is the settlement program |
 | Clock and widths | Block time in seconds; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; `appealDecideWindow` is the field `appealDecideSec` and `rejectGraceWindow` is `rejectGraceSec`, each at most 2^32 − 1 seconds; amounts `uint256` |
@@ -251,7 +254,7 @@ Each level contains the one before. An implementation states the highest level i
 | Level | What it adds | Sections |
 | --- | --- | --- |
 | L0, settle | Terms, the hold, delivery with the committed key, the buyer's accept, the default outcome, changes both parties sign, every timeout. No adjudicator | 3 to 8, 10, 13 |
-| L1, judge | Named adjudicators, decisions, the fallback, escalation, defended verification, the adjudicator's key check | adds 7.3, 8.3, 9 |
+| L1, judge | Named adjudicators, decisions, the fallback, escalation, defended verification, the adjudicator's key check | adds 7.3, 8.4, 9 |
 | L2, revisit | The grace period after a reject and seller retries | adds rule 11 and 7.1 rules 4 and 5 |
 
 A deal's terms can be settled only by a deployment at or above the level the terms need: L0 if they name no adjudicator, L1 if they do, L2 if they set a grace period or more than one attempt.
@@ -287,7 +290,7 @@ These are the signed messages, by field, independent of any platform. Types: **a
 
 **Funding authorization** (signed by the buyer's payment account): defined by the binding. It MUST bind the payer, the custody program as recipient, the hold's exact amount, a validity window and a nonce unique to the commitment.
 
-**Delivery** (signed by the seller): `commitmentId` (hash), `attempt` (count), `ciphertextLocation` (text), `ciphertextHash` (hash), `ciphertextSize` (count), `cipher` (text), `plaintextHash` (hash), `plaintextType` (text), `hashFunction` (text, the content-hash function used), `adjudicatorKeys` (list of { `recipient`: account; `scheme`: text; `ciphertext`: bytes }), `buyerSealedKeyHash` (hash), `buyerSealedKey` (bytes, required by 8.2 when no adjudicator acts or the default pays the seller), `proofs` (list of bytes, optional, for proofs of correct encryption), `submittedAt` (time).
+**Delivery** (signed by the seller): `commitmentId` (hash), `attempt` (count), `ciphertextLocation` (text), `ciphertextHash` (hash), `ciphertextSize` (count), `cipher` (text, the authenticated-encryption cipher, 8.2), `plaintextHash` (hash), `plaintextType` (text), `hashFunction` (text, the content-hash function used), `adjudicatorKeys` (list of { `recipient`: account; `scheme`: text; `ciphertext`: bytes }), `buyerSealedKeyHash` (hash), `buyerSealedKey` ({ `scheme`: text; `ciphertext`: bytes }, required by 8.3 when no adjudicator acts or the default pays the seller), `proofs` (list of bytes, optional, for proofs of correct encryption), `submittedAt` (time).
 
 **Decision** (signed by the adjudicator whose turn it is): `commitmentId` (hash), `attempt` (count), `deliveryHash` (hash), `adjudicator` (account), `role` (`primary`, `fallback` or `appeal`), `outcome` (`accept`, `reject` or `escalate`), `seed` (bytes), `policyHash`, `registryHash` (hash), `judgmentRecordHash` (hash), `buyerKey` (bytes, on `accept` only), `escalationKeys` (list as in `adjudicatorKeys`, on `escalate` only), `beacon` ({ `round`: count; `value`: bytes; `proof`: bytes }, for the fallback and the appeal adjudicator), `nonce` (bytes), `expiresAt` (time).
 

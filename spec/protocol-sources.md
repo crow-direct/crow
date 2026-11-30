@@ -92,6 +92,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Rule | Source |
 | --- | --- |
 | The work's key released with the payment | D8; `HoldbackRules.decide` |
+| Authenticated encryption and key sealing secure by industry standard, named by the binding and recorded per delivery | Rafa, 2026-11-30 ("Yes, add it", on the gap `standards.md` named); today `delivery.schema.json` fixes `cipher` to `aes-256-gcm` and each envelope's `scheme` to `x25519-xsalsa20poly1305` |
 | The buyer's sealed key is deterministic and committed; the adjudicator establishes, by opening the work or by a proof its policy accepts, that the key opens the work; settlement releases only the committed key | ADR-0046 sections 1 to 5 (point 7 reserves a `proofs` list for proofs); ADR-0045 (proof checks); Rafa, 2026-11-30 ("that's not true if the adjudicator can check with other proof systems"); research `docs/research/2026-11-25-two-part-release.md`; today `HoldbackRules._requireKeyProof` checks only that a released envelope is in the delivery's key list |
 | The buyer's evidence | D26 |
 | Checks first; no code execution | ADR-0006 |
@@ -155,6 +156,7 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-17.** `protocol.md` requires each delivery to record its content-hash function. Today's delivery has fixed fields named `sha256` (`delivery.schema.json`, `HoldbackTypes` `Ciphertext(string uri,string sha256,...)`, `plaintextSha256`) and no algorithm field; a move off SHA-256 changes a signed structure.
 - **OPEN-18.** Section 13 names fields today's EVM types lack or name differently: `protocolVersion` (EVM `schemaVersion`), `buyerPayment` and `sellerPayout` (EVM `buyerPaymentAddress`, `sellerPayoutAddress`), a `fees` list (EVM one `fee` in `Adjudication`), `defaultOutcome`, `rejectGraceWindow`, `extensions`, `hashFunction`, `buyerSealedKeyHash`, `buyerSealedKey`, `proofs`, and a separate `Accept` used before a decision (EVM `EarlyAccept`). The EVM types also carry fields the seed does not read, which a binding may keep: `clubId`, `rulebookHash`, `settlement.mode`, `remedy`, `disclosure`, the acceptance's `bondReserved`, the decision's `appealGround`. The next contract version closes the gap.
 - **OPEN-19.** The extension rule (6.9) has no decision record yet, and no implementation reads extensions.
+- **OPEN-20.** Today's delivery fixes the cipher and the sealing scheme by constant (`aes-256-gcm`, `x25519-xsalsa20poly1305`), and the buyer's sealed key carries no scheme of its own. `protocol.md` 8.2 lets a binding move to stronger ones, which the schema's constants would refuse.
 
 ## 4. Interoperation with x402
 
@@ -163,4 +165,3 @@ x402 answers "pay to access": a server answers HTTP 402 with payment requirement
 - **The same funding primitive.** x402's EVM "exact" scheme pays with an ERC-3009 authorization, the primitive the EVM binding uses to fund a hold (`docs/PRD.md`, comparison table; ADR-0017).
 - **A sketch, not built:** a server that sells work worth checking answers a request with Holdback terms instead of a plain price. The client funds the hold with the same kind of authorization it would have sent for x402, and the deal runs under `protocol.md`. Cheap requests stay plain x402.
 - **Where it belongs:** around the seed, as an operator API feature or a binding note. It changes nothing in `protocol.md`.
-

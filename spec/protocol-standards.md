@@ -21,9 +21,10 @@ Everything else in the core is a property a binding meets:
 | Program-account authorization | 5.2 |
 | A collision-resistant structure hash and body hash | 5.4, 5.5 |
 | A content hash secure by current industry standard | 5.6 |
+| Authenticated encryption and a key-sealing scheme secure by current industry standard, recorded in each delivery | 8.2 |
 | A funding authorization anyone can relay | 5.7 |
 | A verifiable public randomness beacon | 5.10 |
-| Encryption of the work under a fresh content key, and a key sealed to each recipient | 8.1, 8.2 |
+| Encryption of the work under a fresh content key, and a key sealed to each recipient | 8.1, 8.3 |
 | An atomic step for a replacement, where the binding offers one | 7.6 |
 
 ## 2. Standards the EVM binding names
@@ -37,6 +38,8 @@ Everything else in the core is a property a binding meets:
 | ERC-1271, standard signature validation for contracts | Signatures by program accounts | 5.2, 11.1 |
 | Keccak-256 (the original Keccak padding, not FIPS 202 SHA3-256) | The body hash, and EIP-712's hashing | 5.5, 11.1 |
 | SHA-256 (FIPS 180-4) | The content hash of plaintext and ciphertext | 5.6, 11.1 |
+| AES-256-GCM (NIST SP 800-38D) | Authenticated encryption of the work under the content key | 8.2, 11.1 |
+| `x25519-xsalsa20poly1305`, the NaCl box construction (X25519 key agreement with XSalsa20-Poly1305) | Sealing the content key to each adjudicator and to the buyer | 8.2, 11.1 |
 | ERC-20 | The settlement token | 5.1, 11.1 |
 | ERC-3009, transfer with authorization (`ReceiveWithAuthorization`) | The funding authorization | 5.7, 11.1 |
 | Commerce Payments Protocol, `AuthCaptureEscrow` and its ERC-3009 collector | Custody, with the settlement program as the escrow's only operator | 5.8, 11.1 |
@@ -50,8 +53,7 @@ The reference implementation (https://github.com/rafaeldavid/crow) uses these. `
 
 | Standard | Used for |
 | --- | --- |
-| AES-256-GCM (NIST SP 800-38D) | Encrypting the work under the content key, and the sealed private terms |
-| `x25519-xsalsa20poly1305`, the NaCl box construction (X25519 key agreement with XSalsa20-Poly1305) | Sealing the content key to each adjudicator and to the buyer |
+| AES-256-GCM (NIST SP 800-38D) | Also the sealed private terms, around the seed |
 | Multicall3 | Making a replacement atomic on an EVM chain |
 | Solady `SignatureCheckerLib` | Checking ECDSA and ERC-1271 signatures in the settlement contract |
 | RFC 6901, JSON Pointer | Locating values in a delivery for deterministic checks |
@@ -60,5 +62,4 @@ The reference implementation (https://github.com/rafaeldavid/crow) uses these. `
 
 ## 4. Gaps
 
-- **Encryption is not named as a property.** `protocol.md` requires the work to be encrypted under a fresh content key (8.1), but does not say how strong the encryption must be. A rule like the content hash's, "authenticated encryption secure by current industry standard, named by the binding and recorded in each delivery", would close it. The delivery already records its cipher (`cipher`, section 13).
-- **The key-sealing scheme is not recorded per recipient as a requirement.** The delivery's `adjudicatorKeys` carries a `scheme` field (section 13), but `protocol.md` does not require one.
+None open. Encryption strength and the sealing scheme became required properties in v0.20007 (`protocol.md` 8.2).
