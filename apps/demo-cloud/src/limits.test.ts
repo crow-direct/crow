@@ -21,6 +21,15 @@ async function serveWorld(options: Partial<PublicWorldOptions> = {}, storage = n
   return { world, urls: a.urls, other: b.urls };
 }
 
+function pausableClock() {
+  let paused: number | undefined;
+  return {
+    now: () => paused ?? Date.now(),
+    pause: () => (paused = Date.now()),
+    resume: () => void (paused = undefined),
+  };
+}
+
 const freshAgent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
 const post = (url: string, body: unknown, key?: string, extra: Record<string, string> = {}) =>
   fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}), ...extra }, body: JSON.stringify(body) });
@@ -77,7 +86,8 @@ const expectRateLimited = (status: number, headers: Headers, body: J, retryAfter
 
 describe('the daily cap on deals the relayer funds, per client and per operator', () => {
   it('neutrality.operator-daily-cap: refused at one operator, the same signed funding goes through the other, and the deal is Released', async () => {
-    const { urls, other } = await serveWorld({ fundedDealsPerClientPerDay: 1 });
+    const clock = pausableClock();
+    const { urls, other } = await serveWorld({ fundedDealsPerClientPerDay: 1, now: clock.now });
     const capture = captureAgrees();
     try {
       const buyer = freshAgent(urls);
@@ -86,9 +96,11 @@ describe('the daily cap on deals the relayer funds, per client and per operator'
       expect(capture.sent.at(-1)!.status).toBe(200);
 
       const second = await acceptedOffer(urls, buyer);
+      const at = clock.pause();
       await expect(buyer.agreeAndFund(second.offer.terms, 30_000_000n)).rejects.toThrow(/rate_limited/);
+      clock.resume();
       const refused = capture.sent.at(-1)!;
-      expectRateLimited(refused.status, refused.headers, refused.answer, secondsToUtcMidnight(Date.now()));
+      expectRateLimited(refused.status, refused.headers, refused.answer, secondsToUtcMidnight(at));
       expect(refused.answer.detail).toMatch(/at most 1 funded deal a day/);
       expect(refused.answer.detail).toMatch(/other operator|another operator/);
       expect(refused.answer.detail).toMatch(/settlement contract|settlement layer/);
@@ -148,14 +160,17 @@ describe('the daily cap on deals the relayer funds, per client and per operator'
 
 describe('the daily cap on ciphertext stored, per client and per operator', () => {
   it('refuses new bytes over the cap, takes bytes the store already holds, and answers a replay', async () => {
-    const { urls, other } = await serveWorld({ ciphertextBytesPerClientPerDay: 100 });
+    const clock = pausableClock();
+    const { urls, other } = await serveWorld({ ciphertextBytesPerClientPerDay: 100, now: clock.now });
     const a = new Uint8Array(80).fill(1);
     const b = new Uint8Array(80).fill(2);
     const first = await postBytes(`${urls[0]}/v1/ciphertext`, a, 'ct-a');
     expect(first.status).toBe(200);
     const firstBody = await first.json();
+    const at = clock.pause();
     const over = await postBytes(`${urls[0]}/v1/ciphertext`, b, 'ct-b');
-    expectRateLimited(over.status, over.headers, await over.json(), secondsToUtcMidnight(Date.now()));
+    clock.resume();
+    expectRateLimited(over.status, over.headers, await over.json(), secondsToUtcMidnight(at));
     const replay = await postBytes(`${urls[0]}/v1/ciphertext`, a, 'ct-a');
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual(firstBody);
