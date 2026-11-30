@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20007.
+- **For:** `protocol.md` v0.20008.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -67,6 +67,8 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Amounts and rates | ADR-0022; `common.schema.json#/$defs/TokenAmount` |
 | Unrepresentable values | D31; `HoldbackRules.agreeAndFund`, `Unrepresentable` |
 | Refuse only the malformed | D31 |
+| Events: a public log, one event per state change, replayable, append-only, skeleton only (6.10, primitive 13) | Rafa, 2026-11-30 ("agreed on your events recommendations, implement them"); the standing rule to keep events (never remove one); "no one is required" (seed rule 10) needs a deal readable without a relay; today `HoldbackRules` events and the operators' hash-chained log (`docs/architecture.md`, Events) |
+| Field names avoid reserved words; one name for each adjudicator role | Rafa, 2026-11-30 ("If 'fallback is reserved in Solidity.' then we should rename in the protocol core") |
 | Robustness: ignore unknown fields when reading, refuse them when signing | Research note of 2026-11-28 on another protocol's spec, lesson 4 (kept privately); the robustness principle of the Internet protocols; same request |
 | Extensions, critical or not | Modelled on critical extensions in X.509 certificates and on TCP options; same request; no ADR yet (OPEN-19) |
 
@@ -154,9 +156,10 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-15.** The reference implementation's layer around the seed assumes a principal behind each agent: the glossary in `docs/architecture.md` defines an agent as acting for a principal, and mandates (ADR-0038), delegations (ADR-0024) and the operators' relay checks read a principal's signed scope. A free agent has no principal to sign a mandate. Settlement reads none of this, so a free agent can deal through direct submission today; the operators' relay policy and the glossary need a path for it. The law as backstop (D26) also assumes real-world parties a court can reach.
 - **OPEN-16.** `protocol.md` makes adjudication optional and the default outcome a term. The reference requires all three adjudicators and the primary's acceptance before funding (`HoldbackRules.agreeAndFund`), and its default outcome always refunds the buyer (`triggerDefault`). A deal without adjudication runs today only as a deal whose adjudicators never act: the buyer accepts early, both settle, or the default refunds. Building it needs an ADR and the next contract version: terms with no adjudicator, a default that can pay the seller, and a delivery that carries the buyer's sealed key when no adjudicator will.
 - **OPEN-17.** `protocol.md` requires each delivery to record its content-hash function. Today's delivery has fixed fields named `sha256` (`delivery.schema.json`, `HoldbackTypes` `Ciphertext(string uri,string sha256,...)`, `plaintextSha256`) and no algorithm field; a move off SHA-256 changes a signed structure.
-- **OPEN-18.** Section 13 names fields today's EVM types lack or name differently: `protocolVersion` (EVM `schemaVersion`), `buyerPayment` and `sellerPayout` (EVM `buyerPaymentAddress`, `sellerPayoutAddress`), a `fees` list (EVM one `fee` in `Adjudication`), `defaultOutcome`, `rejectGraceWindow`, `extensions`, `hashFunction`, `buyerSealedKeyHash`, `buyerSealedKey`, `proofs`, and a separate `Accept` used before a decision (EVM `EarlyAccept`). The EVM types also carry fields the seed does not read, which a binding may keep: `clubId`, `rulebookHash`, `settlement.mode`, `remedy`, `disclosure`, the acceptance's `bondReserved`, the decision's `appealGround`. The next contract version closes the gap.
+- **OPEN-18.** Section 13 names fields today's EVM types lack or name differently: `protocolVersion` (EVM `schemaVersion`), `primaryAdjudicator` (EVM `adjudicator`), `appealDecideWindow` and `rejectGraceWindow` (EVM `appealDecideSec`, and ADR-0048's `rejectGraceSec`), `buyerPayment` and `sellerPayout` (EVM `buyerPaymentAddress`, `sellerPayoutAddress`), a `fees` list (EVM one `fee` in `Adjudication`), `defaultOutcome`, `rejectGraceWindow`, `extensions`, `hashFunction`, `buyerSealedKeyHash`, `buyerSealedKey`, `proofs`, and a separate `Accept` used before a decision (EVM `EarlyAccept`). The EVM types also carry fields the seed does not read, which a binding may keep: `clubId`, `rulebookHash`, `settlement.mode`, `remedy`, `disclosure`, the acceptance's `bondReserved`, the decision's `appealGround`. The next contract version closes the gap.
 - **OPEN-19.** The extension rule (6.9) has no decision record yet, and no implementation reads extensions.
 - **OPEN-20.** Today's delivery fixes the cipher and the sealing scheme by constant (`aes-256-gcm`, `x25519-xsalsa20poly1305`), and the buyer's sealed key carries no scheme of its own. `protocol.md` 8.2 lets a binding move to stronger ones, which the schema's constants would refuse.
+- **OPEN-21.** The phase-one contract's events (`JobCreated`, `JobFunded`, `Decided`, `PaymentReleased`, `Refunded` and others) differ from the event set in `protocol.md` 6.10. The next contract version emits the seed's set.
 
 ## 4. Interoperation with x402
 

@@ -1,6 +1,6 @@
 # The Holdback Protocol: standards
 
-- **For:** `protocol.md` v0.20007.
+- **For:** `protocol.md` v0.20008.
 - **Status:** Informative. This document is not part of the protocol. It lists the external standards the protocol and its EVM binding use, and the ones the reference implementation chose on its own.
 
 `protocol.md` asks for properties, such as a hash secure by current industry standard. A binding names the standard that meets each property. So a standard in sections 2 and 3 below can be replaced by a later binding without changing `protocol.md`; a standard in section 1 cannot.
@@ -26,6 +26,7 @@ Everything else in the core is a property a binding meets:
 | A verifiable public randomness beacon | 5.10 |
 | Encryption of the work under a fresh content key, and a key sealed to each recipient | 8.1, 8.3 |
 | An atomic step for a replacement, where the binding offers one | 7.6 |
+| A public, append-only event log anyone can read and filter by commitment ID | 5.13, 6.10 |
 
 ## 2. Standards the EVM binding names
 
@@ -45,6 +46,7 @@ Everything else in the core is a property a binding meets:
 | Commerce Payments Protocol, `AuthCaptureEscrow` and its ERC-3009 collector | Custody, with the settlement program as the escrow's only operator | 5.8, 11.1 |
 | drand quicknet beacon, scheme `bls-unchained-g1-rfc9380`: BLS signatures on BLS12-381, hashed to G1 per RFC 9380 | The public randomness beacon for the fallback's and the appeal adjudicator's seeds | 5.10, 7.3, 11.1 |
 | EIP-2537, BLS12-381 precompiles (in the Prague upgrade) | Verifying a beacon round on chain | 5.10, 11.1 |
+| Solidity event ABI: logs with indexed topics, the commitment ID first | The public event log | 5.13, 6.10, 11.1 |
 | Unix time in seconds; RFC 3339 for the latest representable instant, 9999-12-31T23:59:59-23:59 | The clock and the deadline width | 5.9, 6.6, 11.1 |
 
 ## 3. Choices of the reference implementation
@@ -60,6 +62,31 @@ The reference implementation (https://github.com/rafaeldavid/crow) uses these. `
 | ECDSA P-256 and Ed25519 (RFC 8032) | Deterministic checks that verify a signature inside a delivery |
 | HTTP semantics (RFC 9110) and the Idempotency-Key header (IETF draft) | The operator API around the protocol |
 
-## 4. Gaps
+## 4. Events beyond the chain
+
+These suit the operator API and other services around the protocol. The reference implementation does not use them yet; they are the recommended standards for an implementation that adds them.
+
+| Standard | Used for |
+| --- | --- |
+| CloudEvents 1.0 (CNCF) | The envelope for webhooks and event streams, so agents meet one shape |
+| Standard Webhooks | Signing and verifying pushed notices |
+| OpenTelemetry | An operator's own telemetry, kept apart from deal events |
+| A hash-chained log, each entry hashing the one before | Making an operator's event feed tamper-evident; the reference keeps one today |
+
+## 5. ERC-8183, the agent job-escrow draft
+
+ERC-8183 ("Agentic Commerce", Draft, read on 2026-11-30 at https://eips.ethereum.org/EIPS/eip-8183) asks implementations to emit job events (a SHOULD). Its jobs are numbered by a `uint256 jobId`; a Holdback deal is named by a `bytes32` commitment ID, so the events are not the same. A tool built for ERC-8183 can follow a Holdback deal through this mapping:
+
+| ERC-8183 event | Holdback event |
+| --- | --- |
+| `JobCreated`, `JobFunded`, `BudgetSet` | `Funded` |
+| `ProviderSet` | none: the seller is fixed in the terms |
+| `JobSubmitted` | `Delivered` |
+| `JobCompleted` | `Decided` with outcome accept, or `Accepted` |
+| `JobRejected` | `Decided` with outcome reject |
+| `JobExpired` | `Closed` with stage `Refunded`, after a reclaim |
+| `PaymentReleased`, `Refunded`, `EvaluatorFeePaid` (reference contract only) | `Paid` |
+
+## 6. Gaps
 
 None open. Encryption strength and the sealing scheme became required properties in v0.20007 (`protocol.md` 8.2).
