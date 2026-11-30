@@ -1,6 +1,6 @@
 # ADR-0055: The procurement agent is a command the organisation runs: a fenced model loop over the buyer tools and its own vault
 
-- **Status:** Proposed, 2026-11-30. Rafa approved roadmap recommendation R16 on 2026-11-26 and said "Yes, start all five" on 2026-11-30. The open points below are his; nothing is built.
+- **Status:** Accepted, 2026-11-30. Rafa approved roadmap recommendation R16 on 2026-11-26, said "Yes, start all five" on 2026-11-30, and accepted all thirteen open points as recommended the same day: "Accept all". Nothing is built; the build waits for row N233.
 - **Date:** 2026-11-30
 - **Raised by:** T-642, roadmap row N262 (R16): "A procurement agent an organisation runs from its own model key and its own vault." Its done-when asks first for an architecture note and Rafa's decisions on its open points.
 - **Design:** [`docs/procurement-agent.md`](../procurement-agent.md), the architecture this record decides.
@@ -44,7 +44,7 @@ Labels: **measured** (read in the cited file at `c8285d43`), **documented**, **i
 
 - An organisation goes from a model key and a funded vault to unattended deals within its limits, with one approval round at setup.
 - New surface is one command and three local files (`agent.json`, `rules.json`, the directory). The protocol, the API and the operators do not change.
-- The command depends on the vault client from another repository; how it pulls that code is open point 7.
+- The command depends on the vault client from another repository; it runs that code from a checkout pinned by commit (decided point 7).
 - The organisation pays its model tokens. Crow's cost is none for the first version, since Crow hosts nothing [inferred].
 
 ## Litmus tests
@@ -53,20 +53,20 @@ Labels: **measured** (read in the cited file at `c8285d43`), **documented**, **i
 - **The hold:** unchanged. The vault funds the hold through the existing rules contract; money in a hold returns only by the deal's terms.
 - **Defended judgment:** unchanged. The agent writes required checks into its orders before signing and plays no part in judging. Its own model reads seller text only as data and never reads the delivered work.
 
-## Open points for Rafa
+## Decided points
 
-Each line ends with the recommendation.
+**Decided by Rafa, 2026-11-30:** "Accept all". Each point below is adopted as recommended.
 
-1. **Who hosts the first version:** the organisation only, with Crow hosting nothing. Recommend yes; a Crow-hosted agent waits for row N255.
-2. **Seller list required:** the run refuses a grant whose seller list is empty, since an empty list lets the grant pay any address, the agent's own key included (the vault's known limit K-17). Recommend required.
-3. **Rules file bound to the grant:** use the rules file's SHA-256 as the grant's salt, so changing the rules needs the owner's signature on a new grant. Recommend yes.
-4. **Which model IDs:** any exact ID the organisation names, refusing `latest` and versionless aliases, rather than only the IDs in `config/judges-live.yaml`. Recommend any exact ID.
-5. **The model never reads delivered work** in the first version; the owner gets the file. Recommend yes; a summary for the owner can come later as a data-only step.
-6. **No early accept, settlement or take-anyway on a held reject** by the agent; the owner does those by hand. Recommend yes for the first version.
-7. **How the command uses the vault client:** run `client/vault-buy.ts` from a checkout pinned by commit, rather than copy its code into this repository. Recommend the pinned checkout.
-8. **Distribution:** a checkout of the public repository at the stable tag, with no package or bundle until row N255. Recommend yes.
-9. **Owner channel:** JSON report lines on stdout and in `report.jsonl`; the demo's Slack channel (row N257) reads the same lines. Recommend yes.
-10. **Model key variable names:** reuse the two-agent run's `HOLDBACK_AGENT_*` names rather than add new ones. Recommend reuse.
-11. **Directory:** a local file or one URL the owner names, in the discovery work's format, and until then a list of card URLs. Recommend yes.
-12. **Attended mode:** `--ask` stops before each funding for the owner's yes; the default is unattended inside the rules. Recommend yes, since the done-when asks for no approval after setup.
-13. **The selling agent stays out** of this row; the seller adapter and standing offers already sell without a model. Recommend yes, as R16 says.
+1. **Who hosts the first version:** the organisation only, with Crow hosting nothing. Decided as recommended (Rafa, 2026-11-30): yes; a Crow-hosted agent waits for row N255.
+2. **Seller list required:** the run refuses a grant whose seller list is empty, since an empty list lets the grant pay any address, the agent's own key included (the vault's known limit K-17). Decided as recommended (Rafa, 2026-11-30): required.
+3. **Rules file bound to the grant:** use the rules file's SHA-256 as the grant's salt, so changing the rules needs the owner's signature on a new grant. Decided as recommended (Rafa, 2026-11-30): yes.
+4. **Which model IDs:** any exact ID the organisation names, refusing `latest` and versionless aliases, rather than only the IDs in `config/judges-live.yaml`. Decided as recommended (Rafa, 2026-11-30): any exact ID.
+5. **The model never reads delivered work** in the first version; the owner gets the file. Decided as recommended (Rafa, 2026-11-30): yes; a summary for the owner can come later as a data-only step.
+6. **No early accept, settlement or take-anyway on a held reject** by the agent; the owner does those by hand. Decided as recommended (Rafa, 2026-11-30): yes for the first version.
+7. **How the command uses the vault client:** run `client/vault-buy.ts` from a checkout pinned by commit, rather than copy its code into this repository. Decided as recommended (Rafa, 2026-11-30): the pinned checkout.
+8. **Distribution:** a checkout of the public repository at the stable tag, with no package or bundle until row N255. Decided as recommended (Rafa, 2026-11-30): yes.
+9. **Owner channel:** JSON report lines on stdout and in `report.jsonl`; the demo's Slack channel (row N257) reads the same lines. Decided as recommended (Rafa, 2026-11-30): yes.
+10. **Model key variable names:** reuse the two-agent run's `HOLDBACK_AGENT_*` names rather than add new ones. Decided as recommended (Rafa, 2026-11-30): reuse.
+11. **Directory:** a local file or one URL the owner names, in the discovery work's format, and until then a list of card URLs. Decided as recommended (Rafa, 2026-11-30): yes.
+12. **Attended mode:** `--ask` stops before each funding for the owner's yes; the default is unattended inside the rules. Decided as recommended (Rafa, 2026-11-30): yes, since the done-when asks for no approval after setup.
+13. **The selling agent stays out** of this row; the seller adapter and standing offers already sell without a model. Decided as recommended (Rafa, 2026-11-30): yes, as R16 says.
