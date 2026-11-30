@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20011
+- **Version:** v0.20012
 - **Status:** Draft, until section 1's rule for leaving draft is met.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -42,7 +42,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Seller:** an agent with a signing account, and a payout account that receives every payment.
 - **Adjudicators (optional):** the buyer and the seller MAY name a primary, a fallback and an appeal adjudicator in the terms, or decline adjudication altogether. No one else assigns them. Each named adjudicator is one account, which signs its decisions and receives its fee.
 - **Fee recipients:** accounts the terms name to receive a fee, such as the deciding adjudicator or a protocol fee's account. A fee recipient that is not a party or an adjudicator signs nothing and has no say in the deal.
-- **Services:** the settlement program, and the judge program a deal names when it names adjudicators (7.3). Each service declares a protocol fee (7.5).
+- **Services:** the settlement program, and the verifier program a deal names when it names adjudicators (7.3). Each service declares a protocol fee (7.5).
 - **Anyone:** may submit any signed message and trigger any timeout that is due.
 
 A buyer, a seller or an adjudicator MAY be a free agent; settlement MUST NOT require a person or company behind any account. A party's two accounts MAY be the same account. Any account MAY be a program account, one that authorizes by its own code instead of a key.
@@ -154,14 +154,16 @@ With a grace period of 0, a reject refunds at once. `Released`, `Refunded`, `Set
 
 ### 7.3 Whose turn to decide
 
-This section applies when the terms name adjudicators. The terms then also name a judge program, which checks each decision: whose turn it is, the outcome, the policy and registry hashes, and the seed. A judge program holds no money, stores nothing about deals, and has no owner. Settlement checks the decision's deadline and the signature of the adjudicator the judge program names, and moves the money. Both parties sign the judge program's identity, so neither can change it.
+This section applies when the terms name adjudicators. The terms then also name a verifier program, which verifies each decision: whose turn it is, the outcome, and the policy and registry hashes. A verifier program does not judge; the adjudicator judges, by deterministic checks and, when they cannot decide, a panel. A verifier program holds no money, stores nothing about deals, and has no owner. Settlement checks the decision's deadline and the signature of the adjudicator the verifier program names, and moves the money. Both parties sign the verifier program's identity, so neither can change it.
 
-1. The primary decides before `judgeBy`. It MUST commit to its panel seed when it accepts the deal, and reveal it in its decision.
-2. The fallback decides after the takeover, before `fallbackBy`. Its seed MUST come from a public beacon round fixed by `judgeBy` plus the deployment's beacon margin.
-3. The primary or the fallback MAY escalate. The appeal adjudicator then decides `accept` or `reject` within `appealDecideWindow`, seeded by the beacon round after the escalation, and MUST NOT escalate again.
-4. Settlement MUST check the seed, and that the decision's policy and registry hashes equal the terms'.
+A deal whose rubric a panel may judge MUST name a verifier program that also proves each panel was drawn fairly (a panel-draw verifier). A deal no panel can judge, such as one decided by deterministic checks alone, MAY name a simple verifier, which checks no seed; its primary commits to no seed.
+
+1. The primary decides before `judgeBy`. When a panel may judge the deal, it MUST commit to its panel seed when it accepts the deal, and reveal it in its decision.
+2. The fallback decides after the takeover, before `fallbackBy`. When a panel may judge, its seed MUST come from a public beacon round fixed by `judgeBy` plus the deployment's beacon margin.
+3. The primary or the fallback MAY escalate. The appeal adjudicator then decides `accept` or `reject` within `appealDecideWindow`, seeded, when a panel may judge, by the beacon round after the escalation, and MUST NOT escalate again.
+4. Settlement MUST check, through the verifier program, the seed where one is required, and that the decision's policy and registry hashes equal the terms'.
 5. A redelivery is judged by the same adjudicators in the same order, with each window counted from the redelivery instead of `deliverBy` (proposed).
-6. Every attempt MUST have its own seed for each role, fixed before its delivery lands. The primary commits to all of them in its acceptance, for example as a hash chain whose k-th preimage is attempt k's seed, so revealing one reveals nothing about the next (proposed).
+6. When a panel may judge, every attempt MUST have its own seed for each role, fixed before its delivery lands. The primary commits to all of them in its acceptance, for example as a hash chain whose k-th preimage is attempt k's seed, so revealing one reveals nothing about the next (proposed).
 
 ### 7.4 Where the money goes
 
@@ -283,7 +285,7 @@ Each level contains the one before. An implementation states the highest level i
 | --- | --- | --- |
 | L0, settle | Terms, the hold, delivery with the committed key, the buyer's accept, the default outcome, changes both parties sign, every timeout. No adjudicator | 3 to 8, 10, 13 |
 | L1, revisit | The grace period after a reject and seller retries | adds rule 11 and 7.1 rules 4 and 5 |
-| L2, judge | Named adjudicators, a judge program, decisions, the fallback, escalation, defended verification, the adjudicator's key check | adds 7.3, 8.4, 9 |
+| L2, judge | Named adjudicators, a verifier program, decisions, the fallback, escalation, defended verification, the adjudicator's key check | adds 7.3, 8.4, 9 |
 
 A deal's terms can be settled only by a deployment at or above the level the terms need: L2 if they name adjudicators; otherwise L1 if they set a grace period or more than one attempt; otherwise L0.
 
@@ -301,7 +303,7 @@ These are the signed messages, by field, independent of any platform. Types: **a
 | `deliverableHash`, `acceptanceHash` | hash, body hashes |
 | `price` | amount |
 | `primaryAdjudicator`, `fallbackAdjudicator`, `appealAdjudicator` | account, each optional |
-| `judge` | account, the judge program (7.3); required when `primaryAdjudicator` is named, otherwise empty |
+| `verifier` | account, the verifier program (7.3); required when `primaryAdjudicator` is named, otherwise empty |
 | `policyHash`, `registryHash` | hash, required when `primaryAdjudicator` is named |
 | `fees` | list of { `recipient`: account, or the deciding adjudicator; `amount`: amount; `paidAt`: a set of ends } |
 | `defaultOutcome` | `buyer` or `seller` |

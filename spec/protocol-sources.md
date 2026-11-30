@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20011.
+- **For:** `protocol.md` v0.20012.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -81,7 +81,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | `rejectGraceWindow` (EVM field `rejectGraceSec`) | ADR-0048 section 1 |
 | `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research `docs/research/2026-11-30-seller-retry.md`; today ADR-0031 section 6 |
 | Protocol fees: every service declares one, fixed at deploy, which may be 0 with no recipient; settlement refuses terms that omit a non-zero one | Rafa, 2026-11-30 ("services MUST have a protocol fee and that fee MAY be 0"); the v0.2 reference contracts, branch `contracts-modular` (deployed fees 0) |
-| Judge programs; conformance levels reordered to L0 settle, L1 revisit, L2 judge | Rafa, 2026-11-30 ("Let's go with shape 2"; "switch in the protocol core adjudication to the L2 level"); `HoldbackJudge` in the v0.2 reference contracts |
+| Verifier programs (simple and panel-draw), formerly judge programs; conformance levels reordered to L0 settle, L1 revisit, L2 judge | Rafa, 2026-11-30 ("Let's go with shape 2"; "switch in the protocol core adjudication to the L2 level"); `HoldbackSimpleVerifier` and `HoldbackPanelDrawVerifier` in the v0.2 reference contracts; Rafa, 2026-11-30 ("let's split deterministic from the judging panel into two diff modules"; "HoldbackSimpleVerifier and HoldbackPanelDrawVerifier") |
 | EVM funding by ERC-3009 or Permit2, through a funding adapter (in the v0.2 reference contracts, not in phase one); no authorization anyone could submit to the token directly | Rafa, 2026-11-30 ("Permit2 funding beside ERC-3009, so tokens without ERC-3009 work"); the v0.2 reference contracts in rafaeldavid/crow-v0.2 (`HoldbackFunding`); x402's exact scheme also lists Permit2 as its fallback |
 | Late work: a waiver in Held naming an unposted delivery | ADR-0031 section 6b (the settlement for late work, kept by Rafa on 2026-11-11); `HoldbackRules.mutualSettle`; Rafa, 2026-11-30 ("The core should allow for late-work settlement right?") |
 | Variation: new terms with the hold carried over, in Held | ADR-0039 section 9 (the in-place variation, designed and not built); Rafa, 2026-11-30 ("the core should allow for this, since buyer and seller can agree to change") |
@@ -168,7 +168,7 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 - **OPEN-21.** The phase-one contract's events (`JobCreated`, `JobFunded`, `Decided`, `PaymentReleased`, `Refunded` and others) differ from the event set in `protocol.md` 6.10. The next contract version emits the seed's set.
 - **OPEN-22.** The variation (7.6.3) and the `Varied` event and stage are not in the phase-one contracts; ADR-0039 section 9 designs a variation there and does not build it. Late work (7.6.2) is in phase one, as `mutualSettle` in Held naming an unposted delivery. The phase-one contract still refuses deadlines past 9999-12-31 (`LAST_TIMESTAMP`), because of the escrow's 48-bit expiry.
 - **OPEN-23.** The phase-one contracts fund by ERC-3009 only, through the Commerce Payments collector (ADR-0031 section 3); Permit2 funding exists only in the v0.2 reference contracts.
-- **OPEN-24.** The phase-one contracts have no judge program and no declared protocol fee; judgment is checked inside `HoldbackRules`. Both exist only in the v0.2 reference contracts.
+- **OPEN-24.** The phase-one contracts have no verifier program and no declared protocol fee; judgment is checked inside `HoldbackRules`. Both exist only in the v0.2 reference contracts.
 
 ## 4. Interoperation with x402
 
