@@ -29,6 +29,10 @@ export type DeploymentFile = {
   contracts?: Record<string, { address: string; tx: string; block: number; args: string[]; [extra: string]: unknown }>;
 };
 
+/**
+ * Ethereum Sepolia (chain id 11155111): the deployment in contracts/deployments/sepolia.json, from the contracts at
+ * 1adfa55. Written by scripts/record-copies.mjs; earlier deployments are the dated records beside it.
+ */
 export const SEPOLIA: DeploymentFile | null = {
   chainId: 11155111,
   commit: '1adfa55b7b6dabe94325b7731cbd3760f518e01d',

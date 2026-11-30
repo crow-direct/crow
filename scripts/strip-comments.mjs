@@ -11,6 +11,7 @@ export const KEEP = [
   ['test or JSX directive', /@vitest-environment|@jsx(ImportSource|Frag|Runtime)?\b/],
   ['source map', /^\/\/[#@]\s*source(Mapping)?URL=/],
   ['phase-one mark', /not in (the )?phase[- ]one|simchain[- ]only/i],
+  ['record-copies anchor', /^\/\*\*\n \* Ethereum Sepolia/],
 ];
 
 export const keepReason = (comment) => KEEP.find(([, re]) => re.test(comment))?.[0] ?? null;
