@@ -72,8 +72,8 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Rule | Source |
 | --- | --- |
 | What the terms bind | `commitment.schema.json`; `HoldbackTypes.TERMS_TYPEHASH` |
-| Deadline order; escalation window at least 1 | ADR-0031 section 6; `agreeAndFund` |
-| `rejectGraceSec` | ADR-0048 section 1 |
+| Deadline order; escalation window above zero, its length the platform's to bound | ADR-0031 section 6; `agreeAndFund`; Rafa, 2026-11-30 ("This doesn't have to be 1 second, it's whatever the supporting technology supports"); the EVM field is `appealDecideSec`, in seconds |
+| `rejectGraceWindow` (EVM field `rejectGraceSec`) | ADR-0048 section 1 |
 | `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research `docs/research/2026-11-30-seller-retry.md`; today ADR-0031 section 6 |
 | Changing the terms: waiver and replacement | ADR-0039 sections 1 to 3; ADR-0019; `HoldbackRules.mutualSettle`; ADR-0048 section 4 (fee in `Rejected`) |
 | Steps | `agreeAndFund`, `deliver`, `decide`, `reclaim`, `triggerFallback`, `triggerDefault` |

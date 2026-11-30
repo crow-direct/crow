@@ -74,7 +74,7 @@ A settlement platform can host the protocol only if it provides each of these. A
 6. **Content hash.** SHA-256, the same on every platform, for plaintext and ciphertext.
 7. **Funding authorization.** A message the payment account signs once that lets anyone move exactly the hold, the price plus every fee, into the settlement program's custody, so an agent never needs the platform's fee asset.
 8. **Custody under program control.** The settlement program holds the token and alone moves it, by the rules in section 7.
-9. **Clock.** A platform time in whole seconds that settlement compares deadlines against.
+9. **Clock.** A platform time, counted in whole units the binding names, that settlement compares deadlines against.
 10. **Beacon verification.** A way for settlement to check a round of a public randomness beacon.
 11. **Immutable programs.** A deployed settlement program that no account can change, pause or upgrade. A new version is a new deployment that parties opt into by signing under its domain.
 12. **Permissionless submission.** Anyone can submit a transaction to the settlement program without a role granted by anyone.
@@ -88,7 +88,7 @@ A platform that lacks one of these cannot host a conforming deployment.
 3. Every message after the terms MUST name the commitment ID. A message about a delivery MUST also name the delivery's hash. Settlement MUST refuse a message that names another.
 4. A message with an expiry MUST NOT be applied after it.
 5. An amount MUST be a non-negative integer in base units, a decimal string beside a token identifier. A rate MUST be integer basis points (0 to 10000) or an integer fraction, compared by cross-multiplication. Applying a rate MUST create or destroy no unit.
-6. Times MUST be whole seconds. A binding states the largest value each field can carry; a larger value is unrepresentable.
+6. Times and windows MUST be integers in the binding's time unit. A binding states its unit and the largest value each field can carry; a larger value is unrepresentable.
 7. Settlement MUST refuse only what is malformed, unrepresentable or self-contradictory. It MUST NOT refuse a value because it is large or unusual.
 
 ## 7. The deal
@@ -97,8 +97,8 @@ A platform that lacks one of these cannot host a conforming deployment.
 
 1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the adjudicators they name, if any, with the hashes of their judging policy and model registry; the default outcome; every fee (7.5); the deadlines; the grace period; the number of delivery attempts; a nonce.
 2. The commitment ID MUST be the structure hash of the terms.
-3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideSec` MUST be at least 1 second.
-4. `rejectGraceSec` is the seconds a reject holds the price, 0 to 2^32 − 1.
+3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideWindow` MUST be greater than zero, since a window of zero can never be decided. Its smallest useful value is whatever the platform can decide within; a binding MAY state it, and MUST NOT refuse a value only because it is short.
+4. `rejectGraceWindow` is how long a reject holds the price, 0 or more, up to the largest value the binding can carry.
 5. `maxSubmissions` is the number of delivery attempts, 1 or more. A count above 1 MUST come with a grace period above 0, since only a held reject leaves room for another attempt (proposed).
 6. **Adjudication is optional.** The terms MAY name no adjudicator; the deal then has no judgment, and ends by the buyer's accept, a change both parties sign (7.6) or the default outcome. When the terms name a primary, they MAY leave the fallback or the appeal adjudicator unnamed; an unnamed role's turn passes to the default outcome.
 7. **The default outcome** sends the price to the buyer's payment account or to the seller's payout account, as the terms name. If the terms are silent, it is a refund to the buyer.
@@ -132,7 +132,7 @@ This section applies when the terms name adjudicators.
 
 1. The primary decides before `judgeBy`. It MUST commit to its panel seed when it accepts the deal, and reveal it in its decision.
 2. The fallback decides after the takeover, before `fallbackBy`. Its seed MUST come from a public beacon round fixed by `judgeBy` plus the deployment's beacon margin.
-3. The primary or the fallback MAY escalate. The appeal adjudicator then decides `accept` or `reject` within `appealDecideSec`, seeded by the beacon round after the escalation, and MUST NOT escalate again.
+3. The primary or the fallback MAY escalate. The appeal adjudicator then decides `accept` or `reject` within `appealDecideWindow`, seeded by the beacon round after the escalation, and MUST NOT escalate again.
 4. Settlement MUST check the seed, and that the decision's policy and registry hashes equal the terms'.
 5. A redelivery is judged by the same adjudicators in the same order, with each window counted from the redelivery instead of `deliverBy` (proposed).
 6. Every attempt MUST have its own seed for each role, fixed before its delivery lands. The primary commits to all of them in its acceptance, for example as a hash chain whose k-th preimage is attempt k's seed, so revealing one reveals nothing about the next (proposed).
@@ -231,7 +231,7 @@ A binding maps section 5's primitives onto one platform. It MUST publish test ve
 | Body hash | keccak256 of the canonical JSON |
 | Funding authorization | [ERC-3009] `ReceiveWithAuthorization` from the payment account to the custody program's collector |
 | Custody | An escrow contract whose only operator is the settlement program |
-| Clock and widths | Block time; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; amounts `uint256` |
+| Clock and widths | Block time in seconds; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; `appealDecideWindow` is the field `appealDecideSec` and `rejectGraceWindow` is `rejectGraceSec`, each at most 2^32 − 1 seconds; amounts `uint256` |
 | Beacon | A threshold-signed public beacon verified on chain |
 | Immutability | No owner, role, pause, upgrade proxy, fallback or receive function |
 
