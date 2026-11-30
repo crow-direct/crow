@@ -147,6 +147,13 @@ export class Rehearsal {
   }
 }
 
+function unexplained(stderr: string): string {
+  return stderr.replace(
+    /^deploy-sepolia: forge create (\w+) at nonce (\d+) failed \(exit 1\): Error: contract was not deployed \ndeploy-sepolia: the chain holds \1 at 0x[0-9a-fA-F]{40} from nonce \2 \(0x[0-9a-f]{64}\), this build's code; nothing is sent again\n/gm,
+    '',
+  );
+}
+
 describe('a creation anvil 1.0.0 mined while its receipt read null, which forge 1.0.0 reports as not deployed (T-635)', () => {
   const lost = 'deploy-sepolia: forge create DrandQuicknetBeacon at nonce 2 failed (exit 1): Error: contract was not deployed \n';
   const adopted = "deploy-sepolia: the chain holds DrandQuicknetBeacon at 0xFC681Fc93028be080795e8F2eeeDAcaACa288D0C from nonce 2 (0x9df610b0e84d847f06d150e3c4ee993e47ea5076e698f58181cd04912150663b), this build's code; nothing is sent again\n";
@@ -185,7 +192,7 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
   afterAll(() => chain?.stop());
 
   it('deploys the five contracts with the beacon margin of 29 s and writes the record', () => {
-    expect(deployed.stderr).toBe('');
+    expect(unexplained(deployed.stderr)).toBe('');
     expect(deployed.code).toBe(0);
     expect(deployed.stdout).toContain(`wrote ${record}`);
     const r = JSON.parse(readFileSync(record, 'utf8'));
