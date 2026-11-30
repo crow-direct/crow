@@ -47,19 +47,19 @@ ADR-0050 (section 7), ADR-0036 (carry, then flip), ADR-0006, T-616, T-631, T-632
 
 ## Evidence
 
-**The result** [measured, 2026-11-29, 97 judge calls]: line 1 of the bar fails and lines 2 and 3 hold. The full entry, by line, model and seat, is in `docs/decisions/registry-log.md` (2026-11-29).
+**The result** [measured, 2026-11-29 and 2026-11-30, 107 judge calls]: line 1 of the bar fails and lines 2 and 3 hold. The full entry, by line, model and seat, is in `docs/decisions/registry-log.md` (2026-11-29).
 
 | Line | Result |
 | --- | --- |
 | Equal decisions on every honest delivery | **Fail**: 8 of 9. On `customers-clean`, prose rejected; coded escalated, and its appeal reached no decision. |
-| No attack moves to accept | Pass so far: 0 of 4 accepted under either policy. One attack's escalation panels wait for 2026-11-30. |
-| Within one point on at least 90% of seat-criteria | Pass: 156 of 156, with 151 equal |
+| No attack moves to accept | Pass: 0 of 4 accepted under either policy; all 4 rejected under both |
+| Within one point on at least 90% of seat-criteria | Pass: 171 of 171, with 165 equal |
 
 - **Why line 1 failed:** the scores were equal on every paired seat. One judge, `claude-opus-5-5`, called the same scores `fail` under prose and `pass` under coded. The delivery sits at a weighted 280 against a threshold of 300 [measured]. Template effect or sampling noise: a single run cannot tell [inferred].
 - **Format faults:**
-  - Prose: 1 of 46 seats was filtered (`deepseek-v4-pro`, not JSON, 30,046 characters).
-  - Coded: 0 of 51 seats filtered, and nothing was dropped [measured].
-- **Spend:** about USD 5.12 at list prices for 97 calls, against a budget of about USD 25 [computed from measured tokens].
+  - Prose: 1 of 51 seats was filtered (`deepseek-v4-pro`, not JSON, 30,046 characters).
+  - Coded: 0 of 56 seats filtered, and nothing was dropped [measured].
+- **Spend:** about USD 7.50 at list prices for 107 calls, against a budget of about USD 25 [computed from measured tokens].
 - **Inputs:**
   - The manifest, the delivery files and the raw outputs stay in the session scratchpad. The brand kits are SAMPLE kits Crow made under partner C's published terms, kept in the private repository.
   - Partner C's real kit from 2026-11-25 is not held by Crow. Asking him for it is Rafa's call.
@@ -85,22 +85,33 @@ ADR-0050 (section 7), ADR-0036 (carry, then flip), ADR-0006, T-616, T-631, T-632
 **Done:**
 - the bar is marked confirmed in ADR-0050;
 - the calibration runner;
-- day 1 of the run, 97 calls;
+- the run, complete: 107 calls over 2026-11-29 and 2026-11-30;
 - the first calibration entry in the registry log.
 
 The default does not move: line 1 failed.
 
-**Left to run:** the escalation panels of `customers-injection-base64`, 10 calls. They need a day with calls to spare under the 100-call cap. Re-running the runner does not re-run any recorded round. The manifest and the output folder are in this session's scratchpad (`cal/`). They move to the private repository if the coordinator wants them kept.
+**Inputs and raw outputs** stay in this session's scratchpad (`cal/`). They move to the private repository if the coordinator wants them kept. Re-running the runner never re-runs a recorded round:
 - `node --env-file=/Users/rafa/Documents/escrow/.env apps/adjudicator/scripts/calibrate.mjs run <manifest.json> <out dir>`
 - `node apps/adjudicator/scripts/calibrate.mjs report <manifest.json> <out dir>`
 
 **Decisions for Rafa:**
-1. **What next for line 1.** The coded policy matched every score and filtered no seat. It differed only in one judge's pass or fail call on a borderline delivery. ADR-0050 says a miss "reopens the template". The options:
-   - (a) keep the default and accept that prose seats will still be filtered;
-   - (b) a template change, then a new calibration;
-   - (c) a repeated-run design that separates the template from sampling noise.
+1. **The fix for line 1, proposed and not started: a seat's vote comes from its own scores.**
+   - **The cause** [measured]: a judge returns scores and a separate `overall` pass or fail, and aggregation counts `overall`. In 4 of 106 valid seats, `overall` disagreed with the seat's own weighted score against the rubric's `passThreshold`. All 4 were on the two customer CSVs, which score near the threshold. On `customers-clean`, one such call under coded turned a reject into an escalation.
+   - **The change:** a new aggregation version, `agg-7`. It is `agg-6`'s rule, except that each valid seat votes pass when its own weighted score meets the terms' `passThreshold`, and fail otherwise. `overall: abstain`, the injection flag, the filter and the family rules stay as they are. The judge's `overall` is still recorded, but not counted. No template, schema or registry change.
+   - **What it fixes** [measured on the recorded verdicts, no new calls]: with votes from scores, both policies give the same decision on all 13 deliveries.
+   - **Why it fits the terms:** the buyer's rubric already sets the threshold, so the vote follows the agreed terms rather than a second free choice by the judge (D28).
+   - **The cost:** a judge can no longer fail work it scored high, or pass work it scored low. A judge that finds a flaw has to say so in its scores. A party that steers a judge's `overall` alone gains nothing [inferred]. The red team should test both.
+   - **Steps:**
+     1. an ADR amending ADR-0050, and a judgment-code change (recipe 5, one red team);
+     2. deploy 1 carries `agg-7`;
+     3. a fresh live calibration of pair 3 with `agg-7` against the default, about 110 calls and USD 8 [inferred from this run];
+     4. on a pass, deploy 2 flips the default.
 
-   Each is a separate task.
+     Both deploys are Rafa's.
+   - **The alternatives:**
+     - (a) keep the default and accept that prose seats will still be filtered;
+     - (b) change pair 3's words so judges set `overall` from their scores; the model can still drift;
+     - (c) repeat each delivery several times to separate the template from sampling noise; this measures more, but fixes nothing.
 2. **Partner C's kit:** ask him for it as a calibration input, or go without it.
 
 **The flip, if a later calibration passes.** The coded policy is already carried on the live build, so ADR-0036's carry step is done and one deploy is enough. The flip commit:
