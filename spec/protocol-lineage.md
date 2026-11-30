@@ -1,6 +1,6 @@
 # The Holdback Protocol: lineage
 
-- **For:** `protocol.md` v0.20010.
+- **For:** `protocol.md` v0.20012.
 - **Status:** Informative. This document is not part of the protocol. It places the protocol in the history of escrow: what strangers have always needed in order to trade, and what changes when both sides are machines that trade in seconds.
 
 Each work is marked **read** (its text was read for the project on 2026-11-18) or **recalled** (drawn from general knowledge, not read for the project). Section 4 lists where each is freely readable.

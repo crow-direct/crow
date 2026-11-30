@@ -1,6 +1,6 @@
 # The Holdback Protocol: standards
 
-- **For:** `protocol.md` v0.20010.
+- **For:** `protocol.md` v0.20012.
 - **Status:** Informative. This document is not part of the protocol. It lists the external standards the protocol and its EVM binding use, and the ones the reference implementation chose on its own.
 
 `protocol.md` asks for properties, such as a hash secure by current industry standard. A binding names the standard that meets each property. So a standard in sections 2 and 3 below can be replaced by a later binding without changing `protocol.md`; a standard in section 1 cannot.
