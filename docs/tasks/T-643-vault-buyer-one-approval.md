@@ -59,7 +59,10 @@ Non-goals: any change to the contracts, the operators, the schemas or `buy.mjs`;
   - The quote, the offer read (no differences from the defaults) and the vault's dry run passed.
   - `approve` funded it from the vault with the agent's key signing for the vault: tx `0xd0608900b7a494dc854e4e704f1c66de14a4ff70319b65db7cef86a0e55a0bff`, block 12,245,240, 1,467,997 gas. `dealOf` is Held, and the vault's balance fell by the 2 tUSDC hold.
   - Both operators mark the transaction "Behind the chain": by their reading the calldata does not carry valid signatures. So they record no funding event, and the test seller does not deliver.
-- **The cause is in Crow's EVM node** [measured]: `vault.isValidSignature` returns the magic value for that Agree at the funding block and the blocks either side. The node's read (`packages/settlement/evm/signer-reads.ts`) replaces the rules contract's code with a forwarder (`RULES_CHECKER`). Made that way, the same read reverts, because the vault's answer calls the module, which calls the rules contract's `typedDataHash`. Details and two fix options are in the coordinator's notes folder, `r6-node-1271-callback.md`. The hold goes back to the vault by `rules.reclaim` after deliverBy.
+- **The cause is in Crow's EVM node** [measured]: `vault.isValidSignature` returns the magic value for that Agree at the funding block and the blocks either side. The node's read (`packages/settlement/evm/signer-reads.ts`) replaces the rules contract's code with a forwarder (`RULES_CHECKER`). Made that way, the same read reverts, because the vault's answer calls the module, which calls the rules contract's `typedDataHash`. Details and two fix options are in the coordinator's notes folder, `r6-node-1271-callback.md`. The hold went back to the vault [measured]:
+  - after deliverBy another key's `reclaim` refunded it on chain: tx `0xc867b90bd3ca5cbe383cbe8e72b04940c504d783f76a2e1315a881d8956e2d1f`, block 12,245,527, 2,000,000 base units to the vault. This session's own reclaim, sent from the owner key in the same block, reverted, 84,888 gas;
+  - `module.close` (`0x154b78850ef6728dc13fd08aee0020e2aebdc573372e667e1c7685a683a42c36`, 95,591 gas) brought the grant's open count back to 0;
+  - the vault again holds 20,000,001 base units.
 
 ## Handoff
 
