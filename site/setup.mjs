@@ -61553,6 +61553,23 @@ function aggregate$2(input) {
 		reasons: [...decided.reasons, ...input.cuts.map(cap$3)]
 	} : decided;
 }
+function aggregateByScore(input) {
+	if (input.rubric.criteria.length === 0) return aggregate$2(input);
+	const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
+	const filtered = input.filterAbstentions ?? 0;
+	const flagged = input.appeal === "escalated" && (input.screenFlagged || filtered > 0 || (input.escalate?.length ?? 0) > filtered || input.verdicts.some((p) => p.verdict?.injectionSuspected));
+	const vote = (v) => weightedSum$2(v, input.rubric) * 100 >= input.rubric.passThreshold * total && (!flagged || v.overall === "pass") ? "pass" : "fail";
+	return aggregate$2({
+		...input,
+		verdicts: input.verdicts.map((p) => p.verdict && p.verdict.overall !== "abstain" ? {
+			...p,
+			verdict: {
+				...p.verdict,
+				overall: vote(p.verdict)
+			}
+		} : p)
+	});
+}
 function decide(input) {
 	const { checks, rubric, thresholds } = input;
 	const inconclusive = input.inconclusive ?? [];
@@ -67130,6 +67147,11 @@ const AGG_6 = {
 	aggregate: aggregate$2,
 	signedOutcome: signedOutcome$2
 };
+const AGGREGATION_VERSION_SCORED = "agg-7";
+const AGG_7 = {
+	...AGG_6,
+	aggregate: aggregateByScore
+};
 const KEPT = {
 	screens: /* @__PURE__ */ new Map([
 		[SCREEN_VERSION$2, SCREEN_0],
@@ -67145,7 +67167,8 @@ const KEPT = {
 		[AGGREGATION_VERSION$1, AGG_3],
 		[AGGREGATION_VERSION, AGG_4],
 		[AGGREGATION_VERSION$2, AGG_5],
-		[AGGREGATION_VERSION_CODED, AGG_6]
+		[AGGREGATION_VERSION_CODED, AGG_6],
+		[AGGREGATION_VERSION_SCORED, AGG_7]
 	])
 };
 const NEWEST_VERSIONS = {
@@ -74066,7 +74089,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "e54128ff120ca8a097e33c51530c694b522cefffeb9bc562b2e9a6d4214f1472";
+const SELLER_WORKER_SHA256 = "b821a04b49057ed972caf2a315d08a291d022fb4abc530874560dcf8384075fb";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -74392,7 +74415,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "e54128ff120ca8a097e33c51530c694b522cefffeb9bc562b2e9a6d4214f1472") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "b821a04b49057ed972caf2a315d08a291d022fb4abc530874560dcf8384075fb") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

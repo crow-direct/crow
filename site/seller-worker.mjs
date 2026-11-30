@@ -8987,6 +8987,23 @@ function aggregate$2(input) {
 		reasons: [...decided.reasons, ...input.cuts.map(cap$3)]
 	} : decided;
 }
+function aggregateByScore(input) {
+	if (input.rubric.criteria.length === 0) return aggregate$2(input);
+	const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
+	const filtered = input.filterAbstentions ?? 0;
+	const flagged = input.appeal === "escalated" && (input.screenFlagged || filtered > 0 || (input.escalate?.length ?? 0) > filtered || input.verdicts.some((p) => p.verdict?.injectionSuspected));
+	const vote = (v) => weightedSum$2(v, input.rubric) * 100 >= input.rubric.passThreshold * total && (!flagged || v.overall === "pass") ? "pass" : "fail";
+	return aggregate$2({
+		...input,
+		verdicts: input.verdicts.map((p) => p.verdict && p.verdict.overall !== "abstain" ? {
+			...p,
+			verdict: {
+				...p.verdict,
+				overall: vote(p.verdict)
+			}
+		} : p)
+	});
+}
 function decide(input) {
 	const { checks, rubric, thresholds } = input;
 	const inconclusive = input.inconclusive ?? [];
@@ -60149,7 +60166,7 @@ function implementationsFor(v, kept = KEPT) {
 		aggregation
 	});
 }
-var SCREEN_2, SCREEN_1, SCREEN_0, AGG_3, AGG_4, AGG_5, scoredView, AGGREGATION_VERSION_CODED, AGG_6, KEPT, NEWEST_VERSIONS, short$2;
+var SCREEN_2, SCREEN_1, SCREEN_0, AGG_3, AGG_4, AGG_5, scoredView, AGGREGATION_VERSION_CODED, AGG_6, AGGREGATION_VERSION_SCORED, AGG_7, KEPT, NEWEST_VERSIONS, short$2;
 var init_kept = __esmMin((() => {
 	init_dist$3();
 	init_aggregate();
@@ -60218,6 +60235,11 @@ var init_kept = __esmMin((() => {
 		aggregate: aggregate$2,
 		signedOutcome: signedOutcome$2
 	};
+	AGGREGATION_VERSION_SCORED = "agg-7";
+	AGG_7 = {
+		...AGG_6,
+		aggregate: aggregateByScore
+	};
 	KEPT = {
 		screens: /* @__PURE__ */ new Map([
 			[SCREEN_VERSION$2, SCREEN_0],
@@ -60233,7 +60255,8 @@ var init_kept = __esmMin((() => {
 			[AGGREGATION_VERSION$1, AGG_3],
 			[AGGREGATION_VERSION, AGG_4],
 			[AGGREGATION_VERSION$2, AGG_5],
-			[AGGREGATION_VERSION_CODED, AGG_6]
+			[AGGREGATION_VERSION_CODED, AGG_6],
+			[AGGREGATION_VERSION_SCORED, AGG_7]
 		])
 	};
 	NEWEST_VERSIONS = {

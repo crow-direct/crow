@@ -15,7 +15,7 @@ const live = JSON.parse(readFileSync(resolve(ROOT, 'apps/adjudicator/src/kept-po
 const coded = kept.templatePairs.find((p) => p.since.startsWith('T-616'));
 const POLICIES = {
   prose: { ...kept.default },
-  coded: { screenVersion: kept.default.screenVersion, promptTemplateHash: coded.promptTemplateHash, appealPromptTemplateHash: coded.appealPromptTemplateHash, aggregationVersion: 'agg-6' },
+  coded: { screenVersion: kept.default.screenVersion, promptTemplateHash: coded.promptTemplateHash, appealPromptTemplateHash: coded.appealPromptTemplateHash, aggregationVersion: process.env.CALIBRATION_CODED_AGGREGATION ?? 'agg-6' },
 };
 const RECIPIENT = '0x5d10fecab9242e66cb134b77309a3566ed75e3dd';
 
