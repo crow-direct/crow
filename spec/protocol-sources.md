@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20006.
+- **For:** `protocol.md` v0.20007.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -37,7 +37,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | 7. Settlement happens once | ADR-0019; ADR-0033 |
 | 8. Money is exact | ADR-0022 |
 | 9. No one is required | ADR-0001; `docs/neutrality.md` |
-| 10. A failed judgment can be revisited | ADR-0048 (grace period, accepted); ADR-0054 (seller attempts, proposed) |
+| 10. A failed judgment can be revisited | ADR-0048 (grace period, accepted); ADR-0054 (seller attempts: the principle, "the protocol must honour a retry whenever the terms allow one, and the terms may still allow none", agreed by Rafa on 2026-11-30; the mechanics proposed) |
 
 ### Section 5, primitives
 
@@ -79,7 +79,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | Primary commit-reveal | ADR-0016 |
 | Fallback and appeal seeds from the beacon | ADR-0018; ADR-0032 |
 | The appeal adjudicator never escalates | `HoldbackTypes.isValidOutcome` |
-| Where the money goes | ADR-0033; ADR-0031 section 4; `docs/architecture.md`, postings |
+| Where the money goes, including the agreed split | ADR-0033; ADR-0031 section 4; ADR-0019 (mutual settlement, any split); `HoldbackRules.mutualSettle`, `_payOut`; `docs/architecture.md`, postings |
 | Fees: the hold is the price plus every fee the terms name | Rafa, 2026-11-30 ("it is price plus protocol fees, since it is not just adjudicator fees it may be others"); adjudicator fee routing: `HoldbackRules.decide`, `reclaim`, `triggerDefault` |
 
 ### Sections 8 to 10

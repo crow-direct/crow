@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20006
+- **Version:** v0.20007
 - **Status:** Draft.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -60,7 +60,7 @@ These are the non-negotiable rules. Each section after this one says how a deal 
 7. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator and the fee recipients.
 8. **Money is exact.** Amounts are integers in base units; rates are integers. No floating point in money or in anything signed.
 9. **No one is required.** Any single party, relay, adjudicator or model provider can refuse or vanish, and the deal still settles by its terms (section 10).
-10. **A failed judgment can be revisited, as the terms say.** The terms set a grace period during which a reject holds the price, so the buyer can still accept or both can settle. The terms also set how many delivery attempts the seller has after a reject (proposed). Settlement MUST honour both. A grace period of 0 and one attempt are allowed values.
+10. **A failed judgment can be revisited, as the terms say.** The terms set a grace period during which a reject holds the price, so the buyer can still accept or both can settle. The terms also set how many delivery attempts the seller has. Settlement MUST honour a retry whenever the terms allow one, and the terms MAY allow none. A grace period of 0 and one attempt are allowed values.
 
 ## 5. Primitives a platform provides
 
@@ -99,7 +99,7 @@ A platform that lacks one of these cannot host a conforming deployment.
 2. The commitment ID MUST be the structure hash of the terms.
 3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideSec` MUST be at least 1 second.
 4. `rejectGraceSec` is the seconds a reject holds the price, 0 to 2^32 − 1.
-5. `maxSubmissions` is the number of delivery attempts, 1 or more (proposed). A count above 1 MUST come with a grace period above 0, since only a held reject leaves room for another attempt.
+5. `maxSubmissions` is the number of delivery attempts, 1 or more. A count above 1 MUST come with a grace period above 0, since only a held reject leaves room for another attempt (proposed).
 
 ### 7.2 Steps
 
@@ -140,8 +140,9 @@ With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `
 | Accept after a reject | Seller's payout account | Deciding adjudicator |
 | `reject`, once final | Buyer's payment account | Deciding adjudicator |
 | Reclaim or default | Buyer's payment account | Buyer's payment account |
+| Waiver both parties sign (7.6) | Split as both agree between the buyer's payment account and the seller's payout account, any amount to each, summing to the price | Buyer's payment account, unless an adjudicator has already earned it |
 
-An adjudicator that escalates earns nothing. Every other fee follows 7.5. Settlement MUST NOT pay any account the terms do not name.
+At any point before the deal is final, the buyer and the seller may together split the price however they agree (7.6). Without both signatures the price goes whole to one side. An adjudicator that escalates earns nothing. Every other fee follows 7.5. Settlement MUST NOT pay any account the terms do not name.
 
 ### 7.5 Fees
 

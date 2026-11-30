@@ -1,6 +1,6 @@
 # ADR-0054: A seller may redeliver during the grace period, as the terms allow
 
-- **Status:** Proposed, 2026-11-30. Waits for Rafa's answers to the open points below; nothing is built. Ships with the next contract version, with ADR-0048.
+- **Status:** Proposed, 2026-11-30. Open point 1 answered by Rafa the same day: "the protocol must honour a retry whenever the terms allow one, and the terms may still allow none. -- agree". Points 2 to 7 wait for his answers; nothing is built. Ships with the next contract version, with ADR-0048.
 - **Date:** 2026-11-30
 - **Raised by:** Rafa, 2026-11-30: "the protocol must accept at least one retry from seller if initial judgement failed and users have the option of agreeing a grace period." The grace period is ADR-0048 (accepted); this record is the retry.
 - **Research:** `docs/research/2026-11-30-seller-retry.md`, an independent pass at the highest effort (Fable), read at the code of this branch.
@@ -36,7 +36,7 @@
 
 Each has the research's recommended answer.
 
-1. **May a deal's terms still say one attempt?** Recommended: yes. Rafa's sentence reads two ways: every deal must allow a retry, or the protocol must honour a retry whenever the terms give one. The research recommends the second, with Crow's tools writing 2 by default. A mandatory minimum cannot bind (a pair that wants none signs a 1 s grace period), and it would make the grace period mandatory too (D31, D28).
+1. **May a deal's terms still say one attempt?** **Answered yes by Rafa, 2026-11-30.** Recommended: yes. Rafa's sentence reads two ways: every deal must allow a retry, or the protocol must honour a retry whenever the terms give one. The research recommends the second, with Crow's tools writing 2 by default. A mandatory minimum cannot bind (a pair that wants none signs a 1 s grace period), and it would make the grace period mandatory too (D31, D28).
 2. **Do Crow's tools write 2 attempts on rubric deals?** Recommended: yes.
 3. **Is the retry window the grace period itself?** Recommended: yes, one number.
 4. **Is a retry judged with no second fee?** Recommended: yes.
