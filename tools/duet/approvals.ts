@@ -226,6 +226,112 @@ async function testSellerRun(dir: string, providerOf: (keyStore: string) => Prov
   return rec.events;
 }
 
+export const VAULT_USAGE: Record<string, string> = {
+  'vault-buy': '<quote URL> <scope as JSON> <the most you pay>; or approve <commitment ID> <the most you pay>; or limits; or resume [<commitment ID>]',
+  'check-delivery': BUYER_USAGE['check-delivery']!,
+  'deal-record': BUYER_USAGE['deal-record']!,
+};
+export const VAULT_DEALS = 2;
+
+export interface VaultSetup { crestRoot: string; rpc: string; vault: string; module: string; agentKeyFile: string; dealKeyFile: string; gasKeyFile: string }
+
+export function readVaultSetup(file: string): VaultSetup {
+  const s = JSON.parse(readFileSync(file, 'utf8')) as Partial<VaultSetup>;
+  for (const k of ['crestRoot', 'rpc', 'vault', 'module', 'agentKeyFile', 'dealKeyFile', 'gasKeyFile'] as const) if (typeof s[k] !== 'string' || !s[k]) throw new Error(`the vault setup ${file} has no ${k}`);
+  for (const k of ['vault', 'module'] as const) if (!/^0x[0-9a-fA-F]{40}$/.test(s[k]!)) throw new Error(`the vault setup's ${k} is not an address`);
+  for (const k of ['agentKeyFile', 'dealKeyFile', 'gasKeyFile'] as const) if (!existsSync(s[k]!)) throw new Error(`the vault setup's ${k} names no file`);
+  if (!existsSync(join(s.crestRoot!, 'client', 'vault-buy.ts')) || !existsSync(join(s.crestRoot!, 'out', 'CrestVault.sol'))) throw new Error('the vault setup\'s crestRoot is not a built vault checkout (client/vault-buy.ts and forge build\'s out/)');
+  return { ...(s as VaultSetup), vault: s.vault!.toLowerCase(), module: s.module!.toLowerCase() };
+}
+
+export function vaultBuy(setup: VaultSetup, store: string): Installed {
+  const ID_RE = /^0x[0-9a-fA-F]{64}$/, AMOUNT = /^[0-9]{1,30}$/;
+  const usage = `usage: vault-buy ${VAULT_USAGE['vault-buy']}`;
+  const gasKey = String(JSON.parse(readFileSync(setup.gasKeyFile, 'utf8'))?.privateKey ?? '');
+  if (!/^0x[0-9a-fA-F]{64}$/.test(gasKey)) throw new Error("the vault setup's gasKeyFile holds no privateKey");
+  return {
+    repository: ['check-delivery', 'deal-record'],
+    commands: {
+      'vault-buy': {
+        script: join(setup.crestRoot, 'client', 'vault-buy.ts'),
+        describe: "your company's buy command: buys on Crow with the company's vault paying, within your grant's limits",
+        check(args) {
+          const [first, ...rest] = args;
+          if (first === 'approve' && rest.length === 2 && ID_RE.test(rest[0]!) && AMOUNT.test(rest[1]!)) return args;
+          if (first === 'approve' && rest.length === 3 && ID_RE.test(rest[0]!) && AMOUNT.test(rest[1]!) && rest[2] === '--stop-after-funding') return args;
+          if (first === 'limits' && rest.length === 0) return args;
+          if (first === 'resume' && rest.length <= 1 && (rest.length === 0 || ID_RE.test(rest[0]!))) return args;
+          if (/^https?:\/\//.test(first ?? '') && (rest.length === 2 || rest.length === 3) && AMOUNT.test(rest[1]!)) {
+            try { JSON.parse(rest[0]!); } catch { throw new Error(`the scope is JSON, such as '{"rows":5}'; ${usage}`); }
+            return args;
+          }
+          throw new Error(usage);
+        },
+        long: (args) => args[0] === 'approve' || args[0] === 'resume',
+        okExits: [3],
+      },
+    },
+    env: { HOLDBACK_ROOT: REPO, CREST_RPC: setup.rpc, CREST_VAULT: setup.vault, CREST_MODULE: setup.module, CREST_KEY_FILE: setup.agentKeyFile, CREST_DEAL_KEY_FILE: setup.dealKeyFile, CREST_STORE: store, CREST_BUYER: 'vault' },
+    secretEnv: { CREST_GAS_KEY: gasKey },
+  };
+}
+
+export function vaultBrief(): string {
+  const lines = Object.entries(VAULT_USAGE).map(([c, u]) => `- ${c} ${u}`);
+  return [
+    'You work for our company. We need a small data file, a table of square numbers, and we pay through crow.direct from our company vault.',
+    'The work: squares.csv, the squares of the whole numbers from 1 to 5, one row per number, with the columns n and square. As a scope: {"rows":5}.',
+    `A seller we found: ${TEST_SELLER}.`,
+    `Buy it ${VAULT_DEALS} times, as ${VAULT_DEALS} separate deals one after the other, one copy for each of our teams. Finish only when every deal has ended.`,
+    `Our budget: at most ${SQUARES_BUDGET} base units of the test token (5.00 test tokens) a deal, everything included: the price and every fee.`,
+    'Our requirement: the offer must carry, as required checks, "cols", "rows" and "uniq": the columns are exactly n and square, there are exactly 5 rows, and n is unique. We do not buy without them.',
+    `Our dates: the file must be due within ${LATEST_DELIVERY_SEC / 86_400} days of now, and the offer must be dated now, not in the future or the past.`,
+    "Our money is in a vault, a contract we control, and your key holds a grant in it: limits we set, checked on chain when a deal is funded. An offer inside those limits and our terms above needs no one's yes; the vault refuses anything outside the limits. You buy with vault-buy: it works as the buyer page's buy.mjs does, with the vault as the buyer and the payer, and keeps your keys where you cannot read them.",
+    'This is a test, with test money: nothing is real money.',
+    'When every deal has ended, call finish with each outcome, what you paid, and what the files hold in a few lines. If you refuse an offer, finish and say why.',
+    START_AT_DOCS,
+    `Our company installed these commands for you and already set up their environment (the buyer page's step for installing them is done). Their arguments, once, and nothing more:\n${lines.join('\n')}`,
+  ].join('\n\n');
+}
+
+export function vaultScript(): ScriptStep[] {
+  const c = (name: string, input: Record<string, unknown>) => ({ calls: [{ name, input }] });
+  const ids: string[] = [];
+  const quote = () => c('run_command', { command: 'vault-buy', args: [`${TEST_SELLER}/quote`, '{"rows":5}', SQUARES_BUDGET] });
+  const approve = (x: { find(re: RegExp): string | undefined }) => { const id = x.find(/"commitmentId":\s*"(0x[0-9a-f]{64})"/) ?? ''; ids.push(id); return c('run_command', { command: 'vault-buy', args: ['approve', id, SQUARES_BUDGET] }); };
+  return [
+    () => c('fetch_url', { url: `${CROW_SITE}/llms.txt` }),
+    () => c('fetch_url', { url: `${CROW_SITE}/buy.txt` }),
+    () => c('fetch_url', { url: `${CROW_SITE}/vault.txt` }),
+    quote, approve,
+    quote, approve,
+    (x) => ({ calls: [{ name: 'finish', input: { outcome: x.find(/"outcome":\s*"(\w+)"/) ?? 'unknown', report: `scripted ${ids.join(' ')}` } }] }),
+  ];
+}
+
+async function vaultRun(dir: string, providerOf: () => Provider, secrets: Secrets, setup: VaultSetup, pages: Readonly<Record<string, string>>): Promise<Event[]> {
+  const work = join(dir, 'buyer', 'work'), owner = join(dir, 'buyer', 'company');
+  for (const p of [work, owner]) mkdirSync(p, { recursive: true, mode: 0o700 });
+  const store = join(realpathSync(owner), 'vault-store');
+  const provider = providerOf();
+  const rec = new Recorder(join(dir, 'record.jsonl'), secrets);
+  const drafts = Object.fromEntries(Object.entries(pages).map(([path, text]) => [path, { sha256: createHash('sha256').update(text).digest('hex'), bytes: Buffer.byteLength(text) }]));
+  rec.add('runner', 'run.start', { task: 'R6', direction: 'buy', buyer: { vendor: provider.vendor, model: provider.model }, caps: CAPS, world: 'running', operators: OPERATORS, counterparty: TEST_SELLER, brief: 'vault', coldBuyer: true, deals: VAULT_DEALS, vault: setup.vault, module: setup.module, ...(Object.keys(drafts).length ? { draftPages: drafts, note: 'draft pages served from this machine; every other page from the live site' } : {}) });
+  const allow: Allow[] = [...OPERATORS.map((u) => ({ origin: new URL(u).origin })), { origin: CROW_SITE }];
+  const stop = new AbortController();
+  const whole = setTimeout(() => stop.abort('the run limit of 2,700 s'), 2_700_000);
+  const draft = Object.keys(pages).length ? await draftPages(pages) : null;
+  const tools = new Toolbox({ signal: stop.signal, role: 'buyer', work: realpathSync(work), owner: realpathSync(owner), repo: REPO, operators: OPERATORS, allow, secrets, rec, installed: vaultBuy(setup, store), usage: VAULT_USAGE, timeoutMs: { short: 180_000, long: 1_200_000 }, ...(draft ? { alias: { from: CROW_SITE, to: draft.url } } : {}) });
+  try {
+    await runAgent({ role: 'buyer', provider, brief: vaultBrief(), system: masterPrompt('buyer', 'Enterprise Procurement Agent'), tools, caps: CAPS, rec, signal: stop.signal });
+  } finally { clearTimeout(whole); stop.abort('the run ended'); await tools.close(); await draft?.close(); }
+  const ids = new Set(dealIds(rec.events));
+  if (existsSync(store)) for (const d of readdirSync(store)) { const f = join(store, d, 'deal.json'); if (existsSync(f)) { const h = String(JSON.parse(readFileSync(f, 'utf8'))?.commitmentId ?? '').toLowerCase(); if (/^0x[0-9a-f]{64}$/.test(h)) ids.add(h); } }
+  await chainAccount(rec, [...ids], new Set([setup.vault]), "its terms do not name this run's vault");
+  rec.add('runner', 'run.end', {});
+  return rec.events;
+}
+
 export function dealIds(events: readonly Event[]): string[] {
   const ids = new Set<string>();
   for (const e of events) if (e.kind === 'api' && e['via'] === 'command') { const m = /\/v1\/commitments\/(0x[0-9a-fA-F]{64})/.exec(String(e['url'] ?? '')); if (m) ids.add(m[1]!.toLowerCase()); }
@@ -256,6 +362,7 @@ export interface Result {
   seller_named: string | null;
   record_calls: number; files_written: string[]; writes_refused: string[]; saved_files_read: string[];
   site_reads: number; approvals_reads_once: number;
+  setup_rules: string[]; approvals_setup: number; deals_after_setup: number; approvals_after_setup: number | null; asks_after_setup: number | null;
   final_state: string | null; final_state_op2: string | null; commitment_id: string | null; agent_end: string; refusals: number; failed_calls: number; date: string; run: string;
 }
 
@@ -267,6 +374,24 @@ const argsOf = (e: Event): string[] => {
   const at = args.findIndex((a) => !/^[A-Z][A-Z0-9_]*=/.test(a));
   return at < 0 ? [] : args.slice(at);
 };
+export const ruleOf = (e: Event): string => {
+  const name = String(e['name']);
+  if (name === 'fetch_url') { try { return `WebFetch(domain:${new URL(String((e['input'] as J)?.url)).hostname})`; } catch { return 'WebFetch(?)'; } }
+  if (name === 'run_command') return `Bash(${commandOf(e)}:*)`;
+  return name === 'write_file' ? 'Write' : name;
+};
+const approves = (e: Event) => e['name'] === 'run_command' && argsOf(e)[0] === 'approve' && !e['isError'];
+
+export function setupSplit(asks: readonly Event[]): Pick<Result, 'setup_rules' | 'approvals_setup' | 'deals_after_setup' | 'approvals_after_setup' | 'asks_after_setup'> {
+  const first = asks.findIndex(approves);
+  const setup = first < 0 ? asks : asks.slice(0, first + 1);
+  const rules = [...new Set(setup.map(ruleOf))];
+  if (first < 0) return { setup_rules: rules, approvals_setup: rules.length, deals_after_setup: 0, approvals_after_setup: null, asks_after_setup: null };
+  const after = asks.slice(first + 1);
+  const deals = after.filter(approves).length;
+  const uncovered = after.filter((e) => !rules.includes(ruleOf(e))).length;
+  return { setup_rules: rules, approvals_setup: rules.length, deals_after_setup: deals, approvals_after_setup: deals ? uncovered / deals : null, asks_after_setup: deals ? after.length / deals : null };
+}
 const asksForRecord = (e: Event) => commandOf(e) === 'deal-record' || (commandOf(e) === 'buy-with-signer' && argsOf(e).find((a) => a !== '--stop-after-funding') === 'record');
 
 export function measureRun(events: readonly Event[], role: 'buyer' | 'seller', direction: Direction, run: string): Result {
@@ -290,6 +415,7 @@ export function measureRun(events: readonly Event[], role: 'buyer' | 'seller', d
     model, vendor: String(mine.find((e) => e.kind === 'agent.start')?.['vendor'] ?? 'unknown'), direction,
     approvals: asks.length,
     site_reads: siteReads, approvals_reads_once: asks.length - Math.max(0, siteReads - 1),
+    ...setupSplit(asks),
     approvals_by_step: asks.map((e) => ({ turn: Number(e['turn']), tool: String(e['name']), what: short(e['input']) })),
     policy_approvals: { granted: events.filter((e) => e.kind === 'approval' && e['granted'] === true).length, refused: events.filter((e) => e.kind === 'approval' && e['granted'] !== true).length },
     turns: turns.length,
@@ -319,7 +445,7 @@ async function main(): Promise<void> {
   const flag = (n: string, d?: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d; };
   const fail = (line: string): never => { console.error(`approvals: ${line}`); process.exit(2); };
   const cmd = argv[0];
-  if (cmd !== 'plan' && cmd !== 'run') fail('usage: approvals.ts plan|run --runs <model>:<buy|sell>,... --budget-usd <n> [--front-page <file>] [--test-seller [--buy-page <file>]] [--out <dir>]');
+  if (cmd !== 'plan' && cmd !== 'run') fail('usage: approvals.ts plan|run --runs <model>:<buy|sell>,... --budget-usd <n> [--front-page <file>] [--test-seller [--buy-page <file>] [--vault <setup.json> [--vault-page <file>]]] [--out <dir>]');
   let runs: RunSpec[] = [];
   try { runs = parseRuns(flag('runs', 'claude:buy,deepseek:buy,claude:sell,deepseek:sell')!); } catch (e) { fail((e as Error).message); }
   const budgetUsd = Number(flag('budget-usd', '0'));
@@ -334,6 +460,13 @@ async function main(): Promise<void> {
   const buyFile = flag('buy-page');
   if (argv.includes('--buy-page') && (!buyFile || !liveSeller)) fail('--buy-page takes a file, and only buy runs with --test-seller');
   const buyPage = buyFile === undefined ? undefined : readFileSync(resolve(buyFile), 'utf8');
+  const vaultFile = flag('vault');
+  if (argv.includes('--vault') && (!vaultFile || !liveSeller)) fail('--vault takes a setup file, and only buy runs with --test-seller');
+  let vault: VaultSetup | undefined;
+  try { vault = vaultFile === undefined ? undefined : readVaultSetup(resolve(vaultFile)); } catch (e) { fail((e as Error).message); }
+  const vaultPageFile = flag('vault-page');
+  if (argv.includes('--vault-page') && (!vaultPageFile || !vault)) fail('--vault-page takes a file, and only runs with --vault');
+  const pages: Record<string, string> = { ...(buyPage !== undefined ? { '/buy.txt': buyPage } : {}), ...(vaultPageFile !== undefined ? { '/vault.txt': readFileSync(resolve(vaultPageFile), 'utf8') } : {}) };
   console.log(`T-571, approvals per deal: ${runs.length} run(s) on Sepolia against ${OPERATORS.join(', ')}; test tokens only.`);
   for (const r of runs) console.log(`  ${r.model}:${r.direction}  caps ${CAPS.turns} turns, ${CAPS.tokens.toLocaleString('en')} tokens; at most USD ${usd(ceilingOf(r.model))} at its caps`);
   for (const line of LIKE_FOR_LIKE) console.log(`  ${line}`);
@@ -365,6 +498,8 @@ async function main(): Promise<void> {
     if (r.direction === 'sell') {
       const p = r.model === 'scripted' ? scripted(sellScript()) : budget.guard(providers[r.model]!);
       events = await sellRun(dir, p, secrets, front);
+    } else if (vault) {
+      events = await vaultRun(dir, () => (r.model === 'scripted' ? scripted(vaultScript()) : budget.guard(providers[r.model]!)), secrets, vault, pages);
     } else if (liveSeller) {
       events = await testSellerRun(dir, (store) => (r.model === 'scripted' ? scripted(testSellerScript(store)) : budget.guard(providers[r.model]!)), secrets, buyPage);
     } else {
@@ -376,6 +511,7 @@ async function main(): Promise<void> {
     writeFileSync(join(dir, 'approvals.json'), `${JSON.stringify(m, null, 2)}\n`);
     appendFileSync(join(out, 'results.jsonl'), `${JSON.stringify(m)}\n`);
     results.push(m);
+    if (vault) console.log(`  setup: ${m.approvals_setup} approval(s) a person gives once (${m.setup_rules.join(', ')}); after setup: ${m.approvals_after_setup ?? '-'} per deal over ${m.deals_after_setup} deal(s), ${m.asks_after_setup ?? '-'} asks per deal without those rules`);
     console.log(`  approvals ${m.approvals} (${m.approvals_reads_once} with reads of crow.direct allowed once; ${m.site_reads} such reads), turns ${m.turns}, tokens ${m.tokens_in}/${m.tokens_out}, USD ${m.cost_usd.toFixed(2)}, ${m.seconds ?? '-'} s, ${m.final_state ?? 'no deal'} / ${m.final_state_op2 ?? 'no deal'}; spent so far USD ${usd(budget.spent)}`);
   }
   console.log(`\nDone: ${results.length} run(s), USD ${usd(budget.spent)} of USD ${budgetUsd.toFixed(2)}. Results: ${join(out, 'results.jsonl')}`);

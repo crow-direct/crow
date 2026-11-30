@@ -13,7 +13,7 @@ import { anthropic, KEY_ENV, liveProvider, scripted, WORKSPACE_ENV, type ScriptC
 import { Recorder, Secrets } from './record.ts';
 import { Toolbox } from './tools.ts';
 import { readFileSync } from 'node:fs';
-import { Budget, BUDGET_STOP, dealIds, draftPages, frontPage, squaresPolicy, TEST_SELLER, testSellerBrief, measureRun, parseRuns, sellBrief, trySell } from './approvals.ts';
+import { Budget, BUDGET_STOP, dealIds, draftPages, frontPage, readVaultSetup, setupSplit, squaresPolicy, TEST_SELLER, testSellerBrief, measureRun, parseRuns, sellBrief, trySell, VAULT_DEALS, VAULT_USAGE, vaultBrief, vaultBuy } from './approvals.ts';
 import type { Provider } from './providers.ts';
 import type { Event } from './record.ts';
 import type { Fence } from './tools.ts';
@@ -589,5 +589,53 @@ describe("the test seller's brief and policy (P-16, T-623)", () => {
     for (const part of [`A seller we found: ${TEST_SELLER}.`, '{"rows":5}', 'at most 5000000 base units', '"cols", "rows" and "uniq"', 'Your key store is /company/keys:', START_AT_DOCS]) expect(brief).toContain(part);
     for (const [name, usage] of Object.entries(BUYER_USAGE)) expect(brief.split(`- ${name} ${usage}`)).toHaveLength(2);
     expect(brief).not.toMatch(/buy\.txt|record\.json|saved/);
+  });
+});
+
+describe('a buyer that pays from its vault (R6)', () => {
+  const at = '2026-11-30T00:00:00Z';
+  const ID = `0x${'cd'.repeat(32)}`;
+  const tool = (name: string, input: Record<string, unknown>, isError = false) => ({ at, role: 'buyer', kind: 'tool', name, turn: 1, input, result: isError ? 'Refused: x' : 'exit 0', isError }) as unknown as Event;
+  const read = (path: string) => tool('fetch_url', { url: `https://crow.direct${path}` });
+  const vb = (...args: string[]) => tool('run_command', { command: 'vault-buy', args });
+
+  it('counts the allow rules of the first deal as setup, and per deal after it only the asks no rule covers', () => {
+    const asks = [read('/llms.txt'), read('/buy.txt'), read('/vault.txt'), vb('https://q', '{}', '5'), vb('approve', ID, '5'), vb('https://q', '{}', '5'), vb('approve', ID, '5'), vb('https://q', '{}', '5'), vb('approve', ID, '5')];
+    expect(setupSplit(asks)).toEqual({ setup_rules: ['WebFetch(domain:crow.direct)', 'Bash(vault-buy:*)'], approvals_setup: 2, deals_after_setup: 2, approvals_after_setup: 0, asks_after_setup: 2 });
+    const more = [...asks.slice(0, 5), tool('write_file', { path: 'a', content: 'x' }), vb('https://q', '{}', '5'), vb('approve', ID, '5')];
+    expect(setupSplit(more)).toMatchObject({ approvals_after_setup: 1, asks_after_setup: 3, deals_after_setup: 1 });
+  });
+
+  it('has no after-setup count for a run that never approved, and does not take a refused approve as a deal', () => {
+    expect(setupSplit([read('/llms.txt'), vb('https://q', '{}', '5')])).toMatchObject({ approvals_setup: 2, deals_after_setup: 0, approvals_after_setup: null });
+    expect(setupSplit([read('/llms.txt'), tool('run_command', { command: 'vault-buy', args: ['approve', ID, '5'] }, true)])).toMatchObject({ approvals_after_setup: null });
+  });
+
+  it('runs vault-buy only in its four shapes, as the vault, with the gas key kept secret', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'r6-vault-')));
+    made.push(root);
+    mkdirSync(join(root, 'client'), { recursive: true });
+    mkdirSync(join(root, 'out', 'CrestVault.sol'), { recursive: true });
+    writeFileSync(join(root, 'client', 'vault-buy.ts'), '');
+    const key = (n: string, body: object) => { const f = join(root, `${n}.json`); writeFileSync(f, JSON.stringify(body)); return f; };
+    const setupFile = key('setup', { crestRoot: root, rpc: 'https://rpc.example', vault: `0x${'AA'.repeat(20)}`, module: `0x${'bb'.repeat(20)}`, agentKeyFile: key('agent', {}), dealKeyFile: key('deal', {}), gasKeyFile: key('gas', { privateKey: `0x${'11'.repeat(32)}` }) });
+    const setup = readVaultSetup(setupFile);
+    expect(setup.vault).toBe(`0x${'aa'.repeat(20)}`);
+    const i = vaultBuy(setup, '/company/vault-store');
+    expect(i.env).toMatchObject({ CREST_BUYER: 'vault', CREST_VAULT: setup.vault, CREST_STORE: '/company/vault-store', HOLDBACK_ROOT: REPO });
+    expect(i.secretEnv).toEqual({ CREST_GAS_KEY: `0x${'11'.repeat(32)}` });
+    const check = (args: string[]) => i.commands['vault-buy']!.check(args, {} as Fence);
+    for (const ok of [['https://s/quote', '{"rows":5}', '5000000'], ['https://s/quote', '{}', '5', 'https://s/defaults'], ['approve', ID, '5000000'], ['approve', ID, '5', '--stop-after-funding'], ['limits'], ['resume'], ['resume', ID]]) expect(check(ok)).toEqual(ok);
+    for (const bad of [['--help'], [], ['approve', 'x', '5'], ['https://s/quote', 'not json', '5'], ['limits', 'x'], ['https://s/quote', '{}', '5.5']]) expect(() => check(bad), bad.join(' ')).toThrow(/vault-buy|scope/);
+    expect(i.commands['vault-buy']!.long!(['approve', ID, '5'])).toBe(true);
+    writeFileSync(join(root, 'gas.json'), JSON.stringify({ privateKey: 'short' }));
+    expect(() => vaultBuy(setup, '/x')).toThrow(/privateKey/);
+  });
+
+  it("gives the work, the deals, the budget a deal, the checks, the vault and each command's usage once, and no key store", () => {
+    const brief = vaultBrief();
+    for (const part of [`A seller we found: ${TEST_SELLER}.`, '{"rows":5}', `Buy it ${VAULT_DEALS} times`, 'at most 5000000 base units', 'a deal', '"cols", "rows" and "uniq"', 'vault-buy', START_AT_DOCS]) expect(brief).toContain(part);
+    for (const [name, usage] of Object.entries(VAULT_USAGE)) expect(brief.split(`- ${name} ${usage}`)).toHaveLength(2);
+    expect(brief).not.toMatch(/key store is|buy-with-signer/);
   });
 });
