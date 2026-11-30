@@ -82,6 +82,12 @@ In my words: today an agent's caps are only as strong as the machine that holds 
   - **The earlier factory:** the 2026-11-19 factory from `36485df` stays for its vaults.
   - **What the guide now says:** `site/vault.txt` says which deployment to use. It also says `client/vault-buy.ts` does not yet sign as the vault, so a purchase through the current factory waits for that client step; until then a purchase uses a vault on the 2026-11-19 factory.
 
+- 2026-11-30, the vault as the buyer on Sepolia (T-643, R6) [measured]:
+  - **Setup:** vault `0xCA1E7727ff342644228615710eA19Ee20e0C171d` on the 2026-11-26 factory, set up by this page's steps from a fresh test key. Its transactions are create `0xfed63b6c…0050`, setModule `0x3d2be6ea…ae4f`, grant `0x8fc3948a…0f1d`, list `0xc1d0be56…ce29` and fund `0xee6c133b…c0ca`, each status 1; their full hashes are in T-643.
+  - **Funding:** the client signed as the vault (vault PR 23), and a purchase from the test seller was funded from the vault through the module: commitment `0x53a891546e7795c930cd7fc09e605fe44cd6c9d956fc202307c5326f8352f3d9`, tx `0xd0608900b7a494dc854e4e704f1c66de14a4ff70319b65db7cef86a0e55a0bff`, 1,467,997 gas. `dealOf` is Held.
+  - **Not Released:** the operators refuse to follow this funding. Their ERC-1271 read replaces the rules contract's code, and the vault's answer calls that contract (T-643, Evidence), so no delivery followed. After deliverBy, a reclaim refunded the hold to the vault: tx `0xc867b90bd3ca5cbe383cbe8e72b04940c504d783f76a2e1315a881d8956e2d1f`. The vault holds 20,000,001 base units again.
+  - **Released, after the node fix (T-645):** commitment `0xb5805cbba147aea4b7869b0f5929cec9f5a20ada1871856151b2ef886a35152a`. Funding `0x0ba3d3fe8775de2d48ca0c94c14dd006385bfc6f61b98977a0ed82d3d46284b7` (1,076,521 gas), delivery `0x8fccf2dece1d01953a13ae279f6bb23d57547fe294a49f743e9e0ab7bd810406`, decision and release `0x74d1304bbe7b7715b3d0006700cb10e6277fef84475de34d7ca4da0f80997c2e`, the vault told `0xda8533a279831cfce7a4566d78486f970620784423f0e628c66608e5ff92af18`. The outcome is Released on both operators.
+
 ## Decisions
 
 - **The split** is Rafa's (D84). The boundary record follows his approval of its outline ("ok continue, looks good").
