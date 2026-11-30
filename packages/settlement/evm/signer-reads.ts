@@ -1,11 +1,17 @@
 import { contractSignerRule, ERC1271_MAGIC, type SignerCheck } from '@holdback/core';
-import { concat, encodeFunctionData, pad, parseAbi, toHex, type Address, type Hex, type PublicClient } from 'viem';
+import { concat, encodeFunctionData, getAddress, keccak256, pad, parseAbi, stringToBytes, toHex, type Address, type Hex, type PublicClient } from 'viem';
 
 const ERC1271 = parseAbi(['function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)']);
 const YES_WORD = `${ERC1271_MAGIC}${'0'.repeat(56)}`;
 const EXECUTION = /execution reverted|revert|out of gas|outofgas|invalid opcode|invalidfeopcode|opcodenotfound|invalid ?jump|stack ?(under|over)flow|max call depth|calltoodeep|return ?data out of bounds|outofoffset|EVM error/i;
 
-const RULES_CHECKER: Hex = '0x6020360380602060003760206000826000600035' + '5afa3d6020111516602357600080fd5b60206000f3' as Hex;
+const RULES_CODE_AT: Address = getAddress(`0x${keccak256(stringToBytes('holdback.signer-read.rules-code')).slice(-40)}`);
+const RULES_CHECKER: Hex = concat([
+  '0x3332141560305760203603806020600037602060008260006000355afa3d6020111516602a57600080fd5b60206000f3',
+  '0x5b3660006000376000600036600073',
+  RULES_CODE_AT,
+  '0x5af43d600060003e6062573d6000fd5b3d6000f3',
+]);
 
 const CHECK_GAS = 3_000_000n;
 const CHECK_BALANCE = toHex(10n ** 24n);
@@ -46,6 +52,16 @@ export interface CheckContext {
 export function chainSignerCheck(client: PublicClient, ctx: CheckContext, at: ReadAt = {}): SignerCheck {
   let pinned: Promise<{ blockNumber?: bigint }> | undefined;
   const block = () => (pinned ??= typeof at.blockNumber === 'function' ? at.blockNumber().then((blockNumber) => ({ blockNumber })) : Promise.resolve(at.blockNumber !== undefined ? { blockNumber: at.blockNumber } : {}));
+  let rulesCode: Promise<Hex> | undefined;
+  const realRules = () => {
+    rulesCode ??= block().then(async (b) => {
+      const c = (await client.getCode({ address: ctx.rules, ...b })) ?? '0x';
+      if (c === '0x') throw new Error(`the rules contract ${ctx.rules} has no code`);
+      return c;
+    });
+    rulesCode.catch(() => (rulesCode = undefined));
+    return rulesCode;
+  };
   return contractSignerRule({
     code: async (address) => (await client.getCode({ address, ...(await block()) })) ?? '0x',
     isValidSignature: async (address, digest, signature, code?: Hex) => {
@@ -56,7 +72,7 @@ export function chainSignerCheck(client: PublicClient, ctx: CheckContext, at: Re
         data: concat([pad(address), ask]),
         gas: CHECK_GAS,
         gasPrice: await ctx.gasPrice(),
-        overrides: [{ address: ctx.rules, code: RULES_CHECKER }, { address: ctx.from, balance: CHECK_BALANCE }, ...(code ? [{ address, code }] : [])],
+        overrides: [{ address: ctx.rules, code: RULES_CHECKER }, { address: RULES_CODE_AT, code: await realRules() }, { address: ctx.from, balance: CHECK_BALANCE }, ...(code ? [{ address, code }] : [])],
       };
       try {
         const answer = at.call

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, fillView, STANDING_DELIVERY, standingDeliveryFor, type StandingDeliveryBody, holdbackDomain, signMessage, standingOfferView, TAKE, takeTerms, templateDigest, templateFrom, templateHash, templateHashOfView, type Club, type StandingOffer, type TakeFill, type Timestamp, type CommitmentTerms, type Hex32, type Mandate, type TokenAmount, type UnsignedMessage } from '@holdback/core';
-import { concat, encodeFunctionData, getContractAddress, keccak256, stringToBytes, type Abi, type Hex } from 'viem';
+import { concat, encodeFunctionData, getContractAddress, keccak256, parseAbi, stringToBytes, type Abi, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,6 +28,9 @@ const WALLET = getContractAddress({ from: contractsDeployer, nonce: 0n });
 const SELLER_CONTRACT = getContractAddress({ from: contractsDeployer, nonce: 1n });
 const FORWARDER_CODE: Hex = '0x601c8060095f395ff35f5f601436038060145f375f5f5f3560601c5af1601a575f5ffd5b00';
 const FORWARDER = getContractAddress({ from: contractsDeployer, nonce: 2n });
+const ERC1271_ABI = parseAbi(['function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)']);
+const CALLBACK_WALLET = getContractAddress({ from: contractsDeployer, nonce: 3n });
+const callbackWalletCode = (rules: Hex, expected: Hex): Hex => concat(['0x60688060095f395ff363e4ed077060e01b600052602060006024600073', rules, '0x5afa6000517f', expected, '0x1416605757600080fd5b631626ba7e60e01b60005260206000f3']);
 
 interface Setup {
   chain: EvmSettlement;
@@ -53,7 +56,7 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     const big = { token, amount: '1000000000000000' } as TokenAmount;
     const domain = holdbackDomain(world.chainId, world.deployment.rules);
     const mandates: Mandate[] = [];
-    for (const [name, agent] of [['wallet', WALLET], ['standing-seller', SELLER_CONTRACT]] as const) {
+    for (const [name, agent] of [['wallet', WALLET], ['standing-seller', SELLER_CONTRACT], ['callback-wallet', CALLBACK_WALLET]] as const) {
       const principal = testActor(`${name}-principal`);
       const body = { principal: principal.address, agent, clubId: club.id, scope: { roles: ['buyer', 'seller'], maxPerCommitment: big, maxDaily: big, expiresAt: '2027-01-01T00:00:00Z' }, nonce: keccak256(stringToBytes(`mandate/${name}`)), issuedAt: START } as Omit<Mandate, 'signature'>;
       mandates.push({ ...body, signature: await signMessage(principal.key, domain, { ...body, type: 'Mandate' } as UnsignedMessage) } as Mandate);
@@ -71,6 +74,11 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     await at();
     const fwd = await w.sendTransaction({ account: w.account!, chain: foundry, data: FORWARDER_CODE });
     expect((await world.receipt(fwd)).contractAddress?.toLowerCase()).toBe(FORWARDER.toLowerCase());
+    const domainOfZero = (await world.publicClient.readContract({ address: world.deployment.rules, abi: world.abis.rules, functionName: 'typedDataHash', args: [`0x${'0'.repeat(64)}`] })) as Hex;
+    await at();
+    const cb = await w.sendTransaction({ account: w.account!, chain: foundry, data: callbackWalletCode(world.deployment.rules, domainOfZero) });
+    expect((await world.receipt(cb)).contractAddress?.toLowerCase()).toBe(CALLBACK_WALLET.toLowerCase());
+    expect(await world.publicClient.call({ to: CALLBACK_WALLET, data: encodeFunctionData({ abi: ERC1271_ABI, functionName: 'isValidSignature', args: [`0x${'0'.repeat(64)}`, '0x'] }) }).then((r) => r.data?.slice(0, 10))).toBe('0x1626ba7e');
     expect((await world.publicClient.getCode({ address: WALLET }))?.length).toBeGreaterThan(2);
     expect((await world.publicClient.getCode({ address: SELLER_CONTRACT }))?.length).toBeGreaterThan(2);
     return { chain, cast, club, sellerAbi: seller.abi, walletAbi: wallet.abi };
@@ -193,6 +201,24 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     await mode(0);
     await must(x.chain, x.cast, s);
     expect((await x.chain.stage(d.id)).stage).toBe('Held');
+  }, 120_000);
+
+  it("a contract buyer whose ERC-1271 answer calls the rules contract is accepted off chain as on chain, at the agreement and when followed at its block (T-645)", async () => {
+    const x = await setup();
+    const sync = new ChainSync(x.chain);
+    await sync.pass();
+    const d = new EvmDeal(x.chain, x.cast, x.club, 'callback-wallet', undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer: CALLBACK_WALLET });
+    await must(x.chain, x.cast, d.offer());
+    await must(x.chain, x.cast, d.accept());
+    await must(x.chain, x.cast, d.agreeAndFund());
+    expect((await x.chain.stage(d.id)).stage).toBe('Held');
+    await sync.pass();
+    const s = await d.mutual(0n, false);
+    if (s.kind !== 'mutual_settle') throw new Error('unreachable');
+    const call = encodeFunctionData({ abi: world.abis.rules, functionName: 'mutualSettle', args: [termsView(d.terms), mutualView(s.message), NO_DELIVERY, NO_KEY] });
+    expect((await world.send({ key: x.cast.stranger.key, to: FORWARDER, data: concat([world.deployment.rules, call]) }, Math.floor(Date.parse(x.chain.now()) / 1000) + 1)).status).toBe('success');
+    expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0 });
+    expect(x.chain.escrowState(d.id)?.kind).toBe('Settled');
   }, 120_000);
 
   it("residual 13: a contract buyer's settlement sent through another contract is read at its block and followed, not left behind", async () => {
