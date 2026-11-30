@@ -72,7 +72,7 @@ A settlement platform can host the protocol only if it provides each of these. A
 3. **Domain-separated typed signature.** A signature over a typed, structured message whose domain binds the protocol name `Holdback`, the protocol version, the network's identifier and the settlement program's identifier. A signature under one domain MUST NOT verify under another.
 4. **Structure hash.** A collision-resistant hash of a typed message. The commitment ID and the delivery hash are structure hashes.
 5. **Body hash.** A collision-resistant hash of a body's canonical JSON [RFC8785], for the bodies the terms bind by hash.
-6. **Content hash.** SHA-256, the same on every platform, for plaintext and ciphertext.
+6. **Content hash.** A hash function for plaintext and ciphertext that is collision-resistant and secure by current industry standard. The binding names the function. Each delivery MUST record which function it used, so a later binding can move to a stronger one without changing this document.
 7. **Funding authorization.** A message the payment account signs once that lets anyone move exactly the hold, the price plus every fee, into the settlement program's custody, so an agent never needs the platform's fee asset.
 8. **Custody under program control.** The settlement program holds the token and alone moves it, by the rules in section 7.
 9. **Clock.** A platform time, counted in whole units the binding names, that settlement compares deadlines against.
@@ -230,6 +230,7 @@ A binding maps section 5's primitives onto one platform. It MUST publish test ve
 | Typed signature and domain | [EIP-712], domain `{name: "Holdback", version, chainId, verifyingContract}`, where `verifyingContract` is the settlement program |
 | Structure hash | EIP-712 `hashStruct` |
 | Body hash | keccak256 of the canonical JSON |
+| Content hash | SHA-256 |
 | Funding authorization | [ERC-3009] `ReceiveWithAuthorization` from the payment account to the custody program's collector |
 | Custody | An escrow contract whose only operator is the settlement program |
 | Clock and widths | Block time in seconds; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; `appealDecideWindow` is the field `appealDecideSec` and `rejectGraceWindow` is `rejectGraceSec`, each at most 2^32 − 1 seconds; amounts `uint256` |
