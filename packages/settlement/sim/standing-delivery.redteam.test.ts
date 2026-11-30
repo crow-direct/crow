@@ -1,6 +1,3 @@
-// RED TEAM (T-550, ADR-0040 §2): attacks on a standing delivery (envelopes for the three adjudicators, none for the
-// buyer) on SimChain, full profile and phase one. Each test names the attack and the expected outcome. A passing test
-// means the defense held, except where the comment says "Info": those record behaviour the parties chose by signing.
 import { deliveryHash, type Hex32 } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import type { Submission } from '../src/interface.js';
@@ -76,7 +73,6 @@ describe('RED TEAM T-550: a standing delivery on SimChain', () => {
     }
   });
 
-  // Phase one runs on the anvil red-team file (the sim Deal's terms carry a 300 s appeal window, which phase one refuses).
   for (const profile of ['full'] as const) {
     it(`[${profile}] attack: pay the seller through a path that releases the delivery's own buyer key. Expected: every one refused with the reason, nothing moves, no key`, async () => {
       const w = await world(profile);
@@ -195,7 +191,6 @@ describe('RED TEAM T-550: a standing delivery on SimChain', () => {
     const stand = ((await w.deal.deliver({ recipients: adjudicatorsOnly(w) })) as Extract<Submission, { kind: 'deliver' }>).delivery;
     await w.ok({ kind: 'deliver', delivery: stand });
     expect((await w.refused({ kind: 'deliver', delivery: perBuyer })).type).toBe('invalid_state');
-    // An early accept naming the per-buyer delivery the buyer opened: refused, it is not the posted one (ADR-0029).
     expect((await w.refused(w.deal.earlyAccept({ deliveryHash: deliveryHash(perBuyer) as Hex32 }))).type).toBe('invalid_terms');
     expect((await w.refused(w.deal.earlyAccept({ deliveryHash: deliveryHash(stand) as Hex32 }))).detail).toMatch(NO_KEY);
     await w.ok(w.deal.decide('primary', 'accept', { deliveryHash: deliveryHash(stand) as Hex32 }));

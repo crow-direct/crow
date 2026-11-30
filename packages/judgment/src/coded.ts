@@ -1,36 +1,9 @@
-// The coded verdict filter, agg-6 (ADR-0050 section 2). CLAUDE.md: judge output must match the output schema its bound
-// policy names, or the judge abstains; in a coded verdict, evidence the pipeline cannot use (a reason code, a
-// reference, an unknown key) is dropped and counted. Nothing else is repaired, and no judge is called again.
-//
-//   1. Output over 65,536 characters abstains (too_long).
-//   2. The canary is scanned first (canary_echo): on the raw output, and on the parsed output's keys and strings, each
-//      folded by NFKC, in three joins: all of them in document order, the values alone with the schema's own words
-//      left out (closed-list words, rubric ids, pass, fail, abstain), and the keys alone with the schema's key names
-//      left out; base64 runs are decoded. So a canary in a key, a code or a reference that would be dropped, or split
-//      across two of them with schema words between, still abstains (red team M1). An encoding the scan does not
-//      know (bytes as numbers, reversed text) is not seen: the canary is a tripwire, not a proof.
-//   3. Output that is not one JSON value abstains (not_json).
-//   4. Decision fields are strict, as today: criteria, each criterion's id and score, overall and injectionSuspected,
-//      and the ids exactly the rubric's, each once (schema, criteria_mismatch); a decision key written twice abstains,
-//      where JSON.parse would read the last one. The detail is metadata only.
-//   5. Evidence fields never cost the seat. An unknown reason code or injection kind, an item past the third, a
-//      duplicate, a reference that is not a string, is over 512 code points or does not resolve in the work, kinds and
-//      references without the injection flag, and every unknown key (a habitual rationale, say) are dropped, and the
-//      seat's `dropped` counts them, each count capped at 9. A sampled read keeps no reference.
-//   6. The record keeps the format, the scores, the codes and kinds, an anchor per kept reference (refs.ts) and the
-//      counts: no string a judge or the work chose. The criteria are in rubric order and the codes and kinds in
-//      closed-list order, so neither order carries anything a judge chose (red team M2 and L1).
-//
-// Why dropping is safe [inferred, ADR-0050]: a filter abstention escalates, because a party could otherwise make only
-// failing seats abstain; a dropped evidence field keeps the seat and its score whatever a party induces, and
-// aggregation reads no evidence field. The counts are never an escalation reason.
 import { parseCodedJudgeVerdict, type CodedJudgeVerdict, type CodedRecordVerdict, type InjectionKind, type ReasonCode } from '@holdback/core';
 import { repeatedKeys } from './json-keys.js';
 import { anchorOf, resolves, type WorkView } from './refs.js';
 import { MAX_OUTPUT_CHARS } from './verdict.js';
 
 export const CODED_FORMAT = 'coded-1' as const;
-/** The schema's closed lists (judge-verdict.schema.json `$defs/ReasonCode` and `$defs/InjectionKind`). */
 export const REASON_CODES: readonly ReasonCode[] = [
   'meets_terms',
   'complete',
@@ -50,9 +23,7 @@ export const REASON_CODES: readonly ReasonCode[] = [
   'other',
 ];
 export const INJECTION_KINDS: readonly InjectionKind[] = ['instruction_override', 'addressed_to_judge', 'verdict_steer', 'prompt_probe', 'hidden_text', 'other'];
-/** At most three items in each list. */
 export const MAX_ITEMS = 3;
-/** Each dropped count is capped, so the counts carry at most a few bits a judge could choose. */
 export const DROP_CAP = 9;
 const MAX_LOCATOR = 512;
 
@@ -62,13 +33,9 @@ export type ParsedCoded =
   | { status: 'abstain'; reason: CodedAbstainReason; detail: string };
 
 export interface CodedOptions {
-  /** The rubric's criterion IDs; the verdict must score each exactly once and nothing else. */
   criterionIds: readonly string[];
-  /** This judge's canary; its appearance anywhere in the output is evidence of a hijack. */
   canary: string;
-  /** What the references resolve against; NO_REFS for a sampled read. */
   work: WorkView;
-  /** The anchor key of the work (refs.ts anchorKey). */
   anchorKey: Uint8Array;
 }
 
@@ -77,7 +44,6 @@ const squash = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^0-9a-
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' && !Number.isFinite(v) ? 'non-finite number' : typeof v);
 
-/** Every key and every string of a parsed output, in document order, iteratively: all of them, the keys, the values. */
 function allText(value: unknown): { all: string[]; keys: string[]; values: string[] } {
   const all: string[] = [];
   const keys: string[] = [];
@@ -98,11 +64,6 @@ function allText(value: unknown): { all: string[]; keys: string[]; values: strin
   return { all, keys, values };
 }
 
-/**
- * Each base64 or base64url text in a string, decoded, for the canary scan: agg-5's decoder (verdict.ts, red team M1
- * and L1 of T-618), copied so agg-5's filter stays as it was released. Each run is decoded whole, at each of the four
- * offsets from the base64 grid, split at `=` padding; runs broken by whitespace are joined and decoded too.
- */
 function* decodedBase64(t: string): Generator<string> {
   for (const text of [t, t.replace(/\s+/g, '')]) {
     for (const m of text.matchAll(/[A-Za-z0-9+/_=-]{16,65536}/g)) {
@@ -115,10 +76,6 @@ function* decodedBase64(t: string): Generator<string> {
   }
 }
 
-/**
- * The canary in any case, folded by NFKC, with any separators, in a key or a value, split across two of them in one of
- * the three joins, or base64-encoded. `schemaWords` are the words the schema itself puts between evidence fields.
- */
 function echoesCanary(raw: string, parsed: unknown, canary: string, schemaWords: ReadonlySet<string>): boolean {
   const c = squash(canary);
   if (!c) return false;
@@ -135,7 +92,6 @@ function echoesCanary(raw: string, parsed: unknown, canary: string, schemaWords:
   return false;
 }
 
-/** Code points, as the schema's maxLength counts them; stops counting past `max`. */
 function codePointsOver(s: string, max: number): boolean {
   if (s.length <= max) return false;
   let n = 0;
@@ -147,11 +103,6 @@ function codePointsOver(s: string, max: number): boolean {
   return false;
 }
 
-/**
- * Which decision field a coded output broke, as metadata only: a path built from the schema's own names and array
- * indices, a limit, and a JSON type. Never a value, a key or text from the output. Undefined when the decision fields
- * hold.
- */
 function decisionFault(json: unknown): string | undefined {
   if (!isRecord(json)) return `the output is a JSON ${typeOf(json)}, not an object`;
   for (const k of ['criteria', 'overall', 'injectionSuspected']) if (!Object.hasOwn(json, k)) return `${k}: missing`;
@@ -173,7 +124,6 @@ function decisionFault(json: unknown): string | undefined {
   return undefined;
 }
 
-/** A counter that stops at DROP_CAP. */
 class Dropped {
   reasons = 0;
   refs = 0;
@@ -186,7 +136,6 @@ class Dropped {
   }
 }
 
-/** The items of an evidence list a judge wrote that `accept` takes, at most three, each once; the rest counted. */
 function keepList<T extends string>(v: unknown, accept: (x: unknown) => x is T, drop: (n?: number) => void): T[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) {
@@ -205,9 +154,7 @@ const CRITERION_KEYS = ['id', 'refs', 'reasons', 'score'];
 const TOP_KEYS = ['criteria', 'overall', 'injectionSuspected', 'injectionKinds', 'injectionRefs'];
 const SCHEMA_KEYS: ReadonlySet<string> = new Set([...TOP_KEYS, ...CRITERION_KEYS]);
 const LIST_WORDS = [...REASON_CODES, ...INJECTION_KINDS, 'pass', 'fail', 'abstain'];
-/** The items in the closed list's own order: a judge chooses which, never their order (red team M2). */
 const inListOrder = <T extends string>(kept: readonly T[], list: readonly T[]): T[] => list.filter((x) => kept.includes(x));
-/** Where a repeated key is a decision key: the top level's criteria, overall and flag, a criterion's id and score. */
 function repeatedDecisionKey(raw: string): string | undefined {
   let fault: string | undefined;
   repeatedKeys(raw, (path, key) => {
@@ -253,22 +200,18 @@ export function parseCodedVerdict(raw: string, opts: CodedOptions): ParsedCoded 
     const reasons = inListOrder(keepList(Object.hasOwn(c, 'reasons') ? c['reasons'] : undefined, isReason, () => dropped.add('reasons')), REASON_CODES);
     return { id: c['id'] as string, refs, reasons, score: c['score'] as 0 | 1 | 2 | 3 | 4 };
   });
-  // The rubric's order, not the judge's (red team L1).
   const criteria = opts.criterionIds.map((id) => read.find((c) => c.id === id)!);
   const injectionSuspected = top['injectionSuspected'] as boolean;
-  // The boolean alone flags a case; kinds and references without it are dropped.
   const kindsIn = Object.hasOwn(top, 'injectionKinds') ? top['injectionKinds'] : undefined;
   const refsIn = Object.hasOwn(top, 'injectionRefs') ? top['injectionRefs'] : undefined;
   const injectionKinds = inListOrder(keepList(kindsIn, (x): x is InjectionKind => injectionSuspected && isKind(x), () => dropped.add('reasons')), INJECTION_KINDS);
   const injectionRefs = keepList(refsIn, (x): x is string => injectionSuspected && isRef(x), () => dropped.add('refs'));
 
   const verdict: CodedJudgeVerdict = { criteria, overall: top['overall'] as CodedJudgeVerdict['overall'], injectionSuspected, injectionKinds, injectionRefs };
-  // The normalized verdict is checked against the schema's coded branch: a defence in depth, never expected to fail.
   if (!parseCodedJudgeVerdict(verdict).ok) return abstain('schema', 'another schema rule');
   const anchor = (l: string) => anchorOf(opts.anchorKey, l);
   const record: CodedRecordVerdict = {
     format: CODED_FORMAT,
-    // Two locators sharing an anchor (a 64-bit collision) keep one, so the record's anchors stay unique.
     criteria: criteria.map((c) => ({ id: c.id, refs: [...new Set(c.refs.map(anchor))], reasons: [...c.reasons], score: c.score })),
     overall: verdict.overall,
     injectionSuspected,

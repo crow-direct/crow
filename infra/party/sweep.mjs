@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Destroys party machines older than a stated age (T-485; record, section 6): what a killed run left behind.
-//
-//   infra/dev-host/with-keys.sh node infra/party/sweep.mjs --tag party --older-than 6h [--yes]
-//   node infra/party/sweep.mjs --tag run-<id> --older-than 30m --dry-run      prints the request, sends nothing
-//
-// --tag is required: "party" (every party machine) or "run-<id>" (one run). --older-than is required: a number and
-// m, h or d. A machine is deleted only when its own record carries the party tag and the stated tag, its name starts
-// with "party-", and it was created longer ago than the age (selectForDeletion in do.mjs). The rehearsal pair and any
-// machine made by hand carry no party tag, so a sweep never reaches them. Exit 0 when every chosen machine was
-// deleted, 1 when one was not, 2 on a usage error.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { attest, ROOT } from '../lib/attest.mjs';
@@ -16,7 +6,6 @@ import { client, isRun, parseAge, parseArgs, PARTY_TAG, selectForDeletion, TOKEN
 
 export const isSweepTag = (t) => t === PARTY_TAG || (typeof t === 'string' && t.startsWith('run-') && isRun(t.slice(4)));
 
-/** @param {{ tag: string, olderThanMs: number, 'dry-run'?: boolean }} o @param {{ api: ReturnType<typeof client>, log?: (l: string) => void, now?: () => number }} d */
 export async function sweep(o, d) {
   const log = d.log ?? ((l) => console.log(l));
   if (o['dry-run']) {

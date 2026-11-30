@@ -1,7 +1,3 @@
-// T-207 stage 2a (ADR-0024, D34): a private deal over HTTP against a sim, with per-deal keys and Delegation
-// certificates, ReadTokens, the client-side recipe, and two-key disclosure. Each `it` is named after ADR-0024's
-// accepted fixture list where one applies. Canary strings are planted in both terms bodies and the work; the scans
-// show where they appear.
 import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { hashTypedData, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,12 +12,11 @@ const CANARIES = [CANARY_D, CANARY_A, CANARY_W];
 const PRICE = { token: 'tUSD', amount: '5000000' };
 
 let world: SimWorld;
-let buyerLT: Agent; // long-term keys
+let buyerLT: Agent;
 let sellerLT: Agent;
 let outsider: Agent;
 let primary: string, fallback: string, appeal: string;
 
-/** Every string reachable from a value: objects, arrays, Maps, Sets and byte buffers (decoded as UTF-8). */
 function strings(v: unknown, out: string[] = [], seen = new Set<unknown>()): string[] {
   if (typeof v === 'string') out.push(v);
   else if (v instanceof Uint8Array) out.push(Buffer.from(v).toString('utf8'));
@@ -43,7 +38,6 @@ async function rawGet(url: string, headers: Record<string, string> = {}): Promis
   const res = await fetch(url, { headers });
   return { status: res.status, text: await res.text() };
 }
-/** The first chunks of the SSE stream /v1/events, read for `ms` then dropped. */
 async function sse(api: string, ms = 400): Promise<string> {
   const ctl = new AbortController();
   const res = await fetch(`${api}/v1/events?from=0`, { signal: ctl.signal });
@@ -57,7 +51,6 @@ async function sse(api: string, ms = 400): Promise<string> {
       text += Buffer.from(value).toString('utf8');
     }
   } catch {
-    // aborted
   }
   clearTimeout(stop);
   return text;
@@ -73,12 +66,10 @@ interface Deal {
   sellerDelegation: J;
 }
 
-/** The happy path, private by default: per-deal keys, the recipe, sealed bodies, early accept. */
 async function privateDeal(level: 'private' | 'judgment' = 'private'): Promise<Deal> {
   const clubId = world.info.clubId;
   const { deal: buyer, delegation: buyerDelegation } = await buyerLT.dealKeys(clubId, 'buyer', PRICE);
   const { deal: seller, delegation: sellerDelegation } = await sellerLT.dealKeys(clubId, 'seller', PRICE);
-  // The seller checks the buyer's certificate before sealing anything to its per-deal key.
   await sellerLT.checkDelegation(buyerDelegation, { dealKey: buyer.address, dealEncryptionKey: buyer.encryptionPublicKey, clubId, role: 'buyer', price: PRICE });
   const offer = await seller.offerPrivate({
     clubId,
@@ -90,11 +81,9 @@ async function privateDeal(level: 'private' | 'judgment' = 'private'): Promise<D
     level,
   });
   expect(offer.state.escrowState).toBe('Offered');
-  // The buyer opens the terms from both operators with its ReadTokens, and checks the seller's certificate (D32).
   const opened = await buyer.openTerms(offer.id);
   expect(opened).toEqual(offer.terms);
   await buyerLT.checkDelegation(sellerDelegation, { dealKey: opened.seller, dealEncryptionKey: opened.deliverable.sellerEncryptionPublicKey, clubId, role: 'seller', price: opened.price });
-  // Funding a per-deal key: here the test faucet; in practice your choice of source (residual 11).
   await buyer.call('POST', '/v1/faucet', { address: buyer.address, amount: '20000000' });
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   const held = await buyer.agreeAndFund(opened, 10_000_000n);
@@ -121,19 +110,14 @@ afterAll(() => world.close());
 
 describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
   it('pseudonymous.certificate-checked-before-agree: per-deal keys settle, and a forged or mismatched certificate is refused', async () => {
-    // The deal settled under per-deal keys that hold no mandate of their own.
     expect(deal.terms.buyer).toBe(deal.buyer.address);
     expect(deal.terms.buyer).not.toBe(buyerLT.address);
     expect(deal.terms.disclosure.level).toBe('private');
-    // A certificate signed by the deal key itself, not the long-term agent, is refused.
     const { agent: _agent, signature: _sig, ...rest } = deal.sellerDelegation; // eslint-disable-line @typescript-eslint/no-unused-vars
     const selfSigned = { ...rest, agent: deal.seller.address, signature: await deal.seller.account.signTypedData(typedOf('Delegation', { ...rest, agent: deal.seller.address }, deal.seller.domain)) };
     const want = { dealKey: deal.terms.seller, dealEncryptionKey: deal.terms.deliverable.sellerEncryptionPublicKey, clubId: world.info.clubId, role: 'seller' as const, price: PRICE };
-    // The deal key holds no mandate: the registry has no such agent.
     await expect(buyerLT.checkDelegation(selfSigned, want)).rejects.toThrow(/not_found|no mandate/);
-    // A genuine certificate for another deal key is refused.
     await expect(buyerLT.checkDelegation(deal.sellerDelegation, { ...want, dealKey: deal.buyer.address })).rejects.toThrow(Refusal);
-    // One for a price above its cap is refused.
     await expect(buyerLT.checkDelegation(deal.sellerDelegation, { ...want, price: { token: 'tUSD', amount: '5000001' } })).rejects.toThrow(/cap/);
   });
 
@@ -158,12 +142,10 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
         expect(leaks(got.text), `${api}${r}`).toEqual([]);
       }
       expect(leaks(await sse(api)), `${api}/v1/events`).toEqual([]);
-      // The terms read is the settlement projection: per-deal parties, money, deadlines, hashes.
       const projection = JSON.parse((await rawGet(`${api}/v1/commitments/${id}/terms`)).text);
       expect(Object.keys(projection).sort()).toEqual(['adjudication', 'buyer', 'commitmentId', 'disclosure', 'hashes', 'price', 'seller', 'settlement', 'timing']);
       expect(projection.hashes.deliverableHash).toBeDefined();
       expect(JSON.stringify(projection)).not.toContain('privateTerms');
-      // The judgment record of a private deal needs a token.
       expect((await rawGet(`${api}/v1/commitments/${id}/judgment`)).status).toBe(401);
     }
   });
@@ -193,7 +175,6 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
 
   it('attack.operator-reads-private-deal: no canary in the operators\' state or the settlement log, and settlement still checks every signature', async () => {
     expect(leaks([world.operators.map((o) => o.operator), world.chain])).toEqual([]);
-    // The sealed offer is still verified by settlement: a wrong signature is refused.
     const sealed = await deal.buyer.readPrivate(`/v1/commitments/${deal.id}/terms`, deal.id);
     const { id: _id, signatures: _s, ...rest } = sealed; // eslint-disable-line @typescript-eslint/no-unused-vars
     const forged = { ...rest, nonce: freshNonce().toLowerCase() };
@@ -208,7 +189,6 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     const m = { commitmentId: d.id, level: 'judgment' as const, nonce: freshNonce().toLowerCase() as Hex, expiresAt: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z') };
     const publish = { type: 'Publish', ...m, buyerSignature: await d.buyer.signPublish(m), sellerSignature: await d.seller.signPublish(m) };
     const b64 = (k: Uint8Array) => Buffer.from(k).toString('base64url');
-    // At judgment the deliverable key is refused; the acceptance key is checked and served.
     await expect(d.seller.disclose(d.id, { publish, keys: { deliverableKey: b64(d.keys.deliverable) } })).rejects.toThrow(/judgment/);
     await expect(d.seller.disclose(d.id, { publish, keys: { acceptanceKey: b64(d.keys.deliverable) } })).rejects.toThrow(/invalid_terms/);
     await d.seller.disclose(d.id, { publish, keys: { acceptanceKey: b64(d.keys.acceptance) } });
@@ -216,10 +196,8 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
     expect(view.disclosure.level).toBe('judgment');
     expect(view.disclosed.acceptance).toEqual(d.terms.acceptance);
     expect(leaks(view)).toEqual([CANARY_A]);
-    // The other operator serves the same once it has the keys; an uncosigned raise is refused.
     const lone = { ...publish, level: 'public', buyerSignature: publish.sellerSignature };
     await expect(d.seller.disclose(d.id, { publish: lone, keys: { deliverableKey: b64(d.keys.deliverable) } })).rejects.toThrow(/unauthorized|invalid_signature/);
-    // Raising to public with both keys discloses the deliverable too.
     const m2 = { ...m, level: 'public' as const, nonce: freshNonce().toLowerCase() as Hex };
     const pub = { type: 'Publish', ...m2, buyerSignature: await d.buyer.signPublish(m2), sellerSignature: await d.seller.signPublish(m2) };
     await d.buyer.disclose(d.id, { publish: pub, keys: { deliverableKey: b64(d.keys.deliverable) } });
@@ -247,7 +225,7 @@ describe('private deals over HTTP (ADR-0024, T-207 stage 2a)', () => {
       salts: { deliverable: `0x${'6b'.repeat(32)}` as Hex, acceptance: `0x${'7c'.repeat(32)}` as Hex },
     };
     const terms = privateOfferTerms(input);
-    expect(privateOfferTerms(input)).toEqual(terms); // deterministic
+    expect(privateOfferTerms(input)).toEqual(terms);
     const id = commitmentIdOf(terms);
     const digest = hashTypedData(typedOf('CommitmentTerms', terms, sellerLT.domain));
     const prepared = await sellerLT.call('POST', '/v1/prepare/offer', {

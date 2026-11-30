@@ -1,6 +1,3 @@
-// The escalation group's tests (T-216): 5a and 5b, run through the driver as e2e-round.test.ts runs its scenarios,
-// against the demo's own world on SimChain and on the contracts deployed to anvil (e2e-world.ts). On anvil the world's
-// rulebook names the sim beacon, so the driver records 5b as waiting for T-217's drand proofs, as it does scenario 6.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,13 +37,10 @@ describe('e2e-scenarios-escalation.ts', () => {
       expect(r.code, r.out).toBe(0);
       expect(failed(byId['5a'])).toEqual([]);
       expect(failed(byId['5b'])).toEqual([]);
-      // 5a: the check ran out on both instances, nobody signed after the escalation, and the default refunded.
       for (const name of ['the primary escalates with no panel: the check ran out of its work budget', 'the appeal adjudicator judges again and escalates for the same reason', 'the appeal adjudicator signs no decision after the escalation', 'the deal ends Refunded by the default outcome']) {
         expect(named(byId['5a'], name)?.ok, name).toBe(true);
       }
-      // SimChain pays the seller the rulebook's compensation from the appeal adjudicator's bond (10 % of 25 tUSD).
       expect(named(byId['5a'], 'the seller gets the default compensation')?.detail).toMatch(/^seller 2\.5 tUSD/);
-      // 5b: the screen flagged soft hyphens, the five-seat panel accepted unanimously, the later appeal was refused.
       expect(named(byId['5b'], 'the screen flags the delivery')?.detail).toMatch(/zero_width/);
       expect(named(byId['5b'], "the appeal adjudicator's five-seat panel decides (D27a/b)")?.detail).toMatch(/^accept by 5 seats/);
       expect(named(byId['5b'], 'a later appeal is refused (invalid_state)')?.detail).toMatch(/invalid_state/);
@@ -55,7 +49,6 @@ describe('e2e-scenarios-escalation.ts', () => {
     }, 300_000);
   });
 
-  // anvil for Sepolia (e2e-world.ts): the T-202 contracts, the world's relayer lanes, a block a second.
   describe.skipIf(!anvilReady)(`against the demo world on anvil${ANVIL_SKIP}`, () => {
     let demo: AnvilWorld;
     beforeAll(async () => {

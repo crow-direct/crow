@@ -1,5 +1,3 @@
-// T-032: feedback and issue reports, an operator service (D39). The dry run warns the reporter it is choosing to share
-// the report with this operator; reports land in a private store as untrusted data, with the node's own log line.
 import { canonicalKeccak, holdbackDomain, type Hex32 } from '@holdback/core';
 import { encodePublicKey, generateEncryptionKeyPair, open, seal, unwrapKey, wrapKey } from '@holdback/core/crypto';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -53,7 +51,6 @@ describe('POST /v1/feedback', () => {
     expect(first).toMatchObject({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), status: 'received', fingerprint: expect.stringMatching(/^0x[0-9a-f]{64}$/), logAttached: true, retentionUntil: expect.any(String) });
     expect(store.reports.get(first.id)!.attached.log).toEqual(lines.get(requestId));
 
-    // The same problem in other words and numbers: grouped, still received.
     const again = await json(await post(bug({ requestId, summary: 'Agree answers 409  nonce_reused on a fresh nonce' })));
     expect(again).toMatchObject({ status: 'received', fingerprint: first.fingerprint, duplicateOf: first.id });
 
@@ -84,12 +81,10 @@ describe('POST /v1/feedback', () => {
       const signature = await account.signTypedData({ domain: { ...domain, chainId: BigInt(domain.chainId) }, types: REPORT_TYPES, primaryType: 'Report', message });
       return { ...report, signer: account.address.toLowerCase() as `0x${string}`, nonce, signature };
     };
-    // More signed reports than the unsigned limit of 3: the signer's own budget of 5 applies.
     for (let i = 0; i < 4; i++) expect((await post(await sign(bug({ summary: `report ${i} about agree` })))).status).toBe(202);
     const forged = { ...(await sign(bug())), summary: 'changed after signing' };
     const r = await post(forged);
     expect([r.status, (await json(r)).type]).toEqual([401, 'invalid_signature']);
-    // Signed for another operator: a copy cannot be filed here in the reporter's name.
     const elsewhere = await post(await sign(bug(), `0x${'11'.repeat(20)}`));
     expect((await json(elsewhere)).type).toBe('invalid_signature');
     expect((await post(await sign(bug()))).status).toBe(202);
@@ -108,7 +103,6 @@ describe('POST /v1/feedback', () => {
     expect(JSON.stringify(stored)).not.toContain('price 25 tUSD');
     const s = stored.report.sealed!;
     expect(new TextDecoder().decode(await open(new Uint8Array(Buffer.from(s.ciphertext, 'base64url')), unwrapKey(s.envelope, key.secretKey), s.plaintextSha256))).toContain('price 25 tUSD');
-    // A node without a feedback key takes no sealed report.
     const plain = await w.operator('op-plain', { feedback: { store: new MemoryFeedbackStore() } });
     const refused = await fetch(`${plain.url}/v1/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'k' }, body: JSON.stringify(report) });
     expect([refused.status, (await json(refused)).field]).toEqual([400, 'sealed']);
@@ -124,14 +118,11 @@ describe('POST /v1/feedback', () => {
     expect(await field({ ...bug(), summary: 'x'.repeat(201) })).toBe('summary');
     expect(await field({ ...bug(), requestId: undefined })).toBe('requestId');
     expect(await field({ ...bug(), extra: 1 })).toBe('extra');
-    // Half an emoji, as a cut at 200 UTF-16 characters can leave: refused with its field, on the dry run too.
     expect(await field({ ...bug(), summary: `cut here \uD83D` })).toBe('summary');
     expect((await json(await post({ ...bug(), detail: `cut \uDE00 there` }, null, '?validateOnly=true'))).field).toBe('detail');
-    // The cap is bytes on the wire: every field within its length in characters, three bytes each, is over 16 KiB.
     const euros = (n: number) => '€'.repeat(n);
     const wide = { ...bug(), summary: euros(200), detail: euros(4000), observed: euros(500), expected: euros(500), client: { name: euros(100), version: euros(100), model: euros(100) } };
     expect((await post(wide)).status).toBe(413);
-    // Deep nesting, sent as text (building it as a value would overflow this test's own stack): refused, never hashed.
     const nested = `{"kind":"docs","summary":"s","detail":"d","client":${'['.repeat(5000)}${']'.repeat(5000)}}`;
     const deep = await fetch(`${base}/v1/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'k-deep' }, body: nested });
     expect([deep.status, (await json(deep)).type]).toEqual([400, 'invalid_terms']);

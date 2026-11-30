@@ -1,6 +1,3 @@
-// T-486: the secrets check and a file another run removes while it works. CI failed T-472's "eight runs at once" test
-// when one run's check listed the folder, another run removed its crow.lock, and the read of that file threw. These
-// tests make the file vanish at a chosen step through scanFiles' file-system seam, so they need no race to show it.
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +8,6 @@ import { scanFiles, writeWhole, type ScanIo, type WriteIo } from './setup-check.
 const dir = mkdtempSync(join(tmpdir(), 'crow-scan-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// A value to look for, made at run time: the check reads files for it as it reads them for a key.
 const secret = randomBytes(32).toString('hex');
 const at = (name: string, text: string) => {
   const path = join(dir, name);
@@ -53,8 +49,6 @@ describe('the secrets check, with a file that vanishes', () => {
   });
 });
 
-// T-486: the second race CI found in "eight runs at once": one run's check read sample/terms.json while another run was
-// writing it. The check now writes each sample file whole: to a name of its own, then renamed into place.
 describe('the check writes its sample files whole', () => {
   it('writes to a temporary name beside the file and renames it into place, never writing the file itself', () => {
     const steps: string[][] = [];

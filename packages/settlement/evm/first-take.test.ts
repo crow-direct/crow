@@ -1,9 +1,3 @@
-// T-549 pull request 4 (ADR-0040 §4, §9): a standing seller's contract not deployed yet, on a local anvil (chain id
-// 31337, 127.0.0.1 only). The seller's address is HoldbackStandingSeller's CREATE2 address for its key through the
-// deterministic deployer at salt 0, with no code. The node checks a take against the code that address will have,
-// deploys it alone just before the first funding, skips the deployment when the code is there, and deploys only for a
-// seller it admits, within its budget. Also red team M2 of PR 715: a contract party is asked as the rules contract asks.
-// Needs `anvil` on PATH and `forge build` output in contracts/out; skipped without.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitmentId, encodeStandingSignature, holdbackDomain, signMessage, TAKE, takeTerms, templateDigest, templateFrom, type Club, type Commitment, type CommitmentTerms, type Mandate, type StandingOffer, type TakeFill, type Timestamp, type TokenAmount, type UnsignedMessage } from '@holdback/core';
@@ -22,18 +16,14 @@ const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && existsSync(join(root, 'contracts', 'out', 'HoldbackRules.sol', 'HoldbackRules.json'));
 const START = '2026-01-01T00:00:00Z';
 
-/** A wallet's runtime that answers ERC-1271 yes when `cond` (EVM opcodes leaving 1 or 0) holds, whatever the signature. */
 const walletCode = (cond: Hex): Hex => concat([cond, '0x631626ba7e0260e01b60005260206000f3']);
-/** Init code that returns `runtime`. */
 const initOf = (runtime: Hex): Hex => concat([`0x60${size(runtime).toString(16).padStart(2, '0')}80600b6000396000f3`, runtime]);
 
 interface Setup {
   chain: EvmSettlement;
   cast: EvmCast;
   club: Club;
-  /** The seller's standing contract, not deployed. */
   seller: Address;
-  /** A second key's seller contract, for the budget. */
   other: { key: TestActor; seller: Address };
 }
 
@@ -46,7 +36,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     await world?.stop();
   });
 
-  /** A settlement whose genesis admits the two seller contracts by mandate, and `extra` agents beside them. */
   async function setup(extra: Address[] = [], sellerMandateExpiresAt = '2027-01-01T00:00:00Z'): Promise<Setup> {
     const cast = evmCast();
     const token = world.deployment.token.toLowerCase();
@@ -73,7 +62,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
   const codeAt = async (a: Address) => (await world.publicClient.getCode({ address: a })) ?? '0x';
   const at = (x: Setup) => world.rpc('evm_setNextBlockTimestamp', [Math.floor(Date.parse(x.chain.now()) / 1000)]);
 
-  /** A take by the cast's buyer of a template `key` signed for `seller` (ADR-0040 §1). */
   async function take(x: Setup, tag: string, o: { key?: TestActor; seller?: Address; template?: (t: StandingOffer) => StandingOffer; createdAt?: Timestamp } = {}) {
     const key = o.key ?? x.cast.seller;
     const seller = o.seller ?? x.seller;
@@ -93,7 +81,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     return { deal, terms, blob, offer, key };
   }
 
-  /** Sends `data` from `actor` as a plain transaction at the scenario's second (a party acting on the chain itself). */
   async function direct(x: Setup, actor: TestActor, to: Address | undefined, data: Hex): Promise<{ status: string; contractAddress?: Address | null }> {
     await at(x);
     const w = world.wallet(actor.key);
@@ -108,11 +95,9 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     const before = await txCount();
     await must(x.chain, x.cast, t.offer());
     await must(x.chain, x.cast, t.deal.accept());
-    // Nothing is sent before the funding: the offer and the acceptance are off chain, and the address still has no code.
     expect(await txCount()).toBe(before);
     expect(await codeAt(x.seller)).toBe('0x');
     await must(x.chain, x.cast, t.deal.agreeAndFund());
-    // Two transactions: the deployment alone, then the funding.
     expect(await txCount()).toBe(before + 2);
     expect(size(await codeAt(x.seller))).toBeGreaterThan(9_000);
     expect((await x.chain.stage(t.deal.id)).stage).toBe('Held');
@@ -132,7 +117,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
       const r = await submit(x, t.offer(over));
       expect(r.ok ? 'ok' : [r.problem.type, r.problem.detail]).toEqual(['invalid_signature', 'the seller did not sign these terms']);
     }
-    // A template signed by another key for this address: that key's CREATE2 address is another, so no planned code.
     const forged = await take(x, 'first-forged', { key: x.other.key });
     const r = await submit(x, forged.offer());
     expect(r.ok ? 'ok' : r.problem.type).toBe('invalid_signature');
@@ -186,13 +170,11 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
       await must(x.chain, x.cast, t.deal.accept());
     }
     const before = await txCount();
-    // Both funded at once: the node deploys once, the other funding waits for it and finds the code.
     const [ra, rb] = await Promise.all([submit(x, await a.deal.agreeAndFund()), submit(x, await b.deal.agreeAndFund())]);
     expect([ra.ok ? 'ok' : ra.problem.detail, rb.ok ? 'ok' : rb.problem.detail]).toEqual(['ok', 'ok']);
     expect(await txCount()).toBe(before + 3);
     for (const t of [a, b]) expect((await x.chain.stage(t.deal.id)).stage).toBe('Held');
 
-    // The other seller's contract, deployed by the buyer before the funding reaches the node: no deployment is sent.
     const y = await setup();
     const c = await take(y, 'front-run');
     await must(y.chain, y.cast, c.offer());
@@ -209,7 +191,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     const t = await take(x, 'front-run-late');
     await must(x.chain, x.cast, t.offer());
     await must(x.chain, x.cast, t.deal.accept());
-    // The node's deployment is preceded by the buyer's own, mined first: the node's then reverts, as a second CREATE2 does.
     const send = world.send.bind(world);
     let raced = 0;
     world.send = async (tx, s) => {
@@ -220,7 +201,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
       const before = await txCount();
       await must(x.chain, x.cast, t.deal.agreeAndFund());
       expect(raced).toBe(1);
-      // The node sent its deployment, which reverted, and the funding, which held.
       expect(await txCount()).toBe(before + 2);
       expect((await x.chain.stage(t.deal.id)).stage).toBe('Held');
     } finally {
@@ -229,7 +209,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
   }, 120_000);
 
   it('attack.deployment-gas-drain: no deployment for a seller without a mandate, past the budget, above its gas, or for a funding that would fail', async () => {
-    // A seller contract this node does not admit: the take is refused at the offer, before any creation is simulated, and nothing is sent.
     const x = await setup();
     const unknownKey = testActor('unadmitted-standing-key');
     const stranger = await take(x, 'unadmitted', { key: unknownKey, seller: standingSellerAddress(unknownKey.address) });
@@ -238,7 +217,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     expect(r.ok ? 'ok' : [r.problem.type, r.problem.detail]).toEqual(['invalid_signature', expect.stringMatching(/^this operator reads a seller contract before its deployment only for a seller it admits by mandate/)]);
     expect(await txCount()).toBe(before);
 
-    // The budget: one deployment a day. The first seller's take deploys; the second seller's is declined, with nothing sent.
     x.chain.deployBudget = { perDay: 1, maxGas: 25_000_000n };
     const first = await take(x, 'budget-1');
     const second = await take(x, 'budget-2', { key: x.other.key, seller: x.other.seller });
@@ -252,17 +230,13 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     expect(over.ok ? 'ok' : [over.problem.type, over.problem.detail]).toEqual(['relay_refused', expect.stringMatching(/^this operator deploys at most 1 standing sellers' contracts a day at its own gas and has deployed 1 today; deploy it yourself/)]);
     expect(await txCount()).toBe(mid);
     expect(await codeAt(x.other.seller)).toBe('0x');
-    // The agreement is taken back: the same signed funding goes once the seller is deployed by someone else.
     expect((await x.chain.state(second.deal.id))!.escrowState).toBe('AcceptedByAdjudicator');
 
-    // Above the gas a deployment may take: declined, nothing sent.
     x.chain.deployBudget = { perDay: 20, maxGas: 100_000n };
     const tooMuch = await submit(x, await second.deal.agreeAndFund());
     expect(tooMuch.ok ? 'ok' : [tooMuch.problem.type, tooMuch.problem.detail]).toEqual(['relay_refused', expect.stringMatching(/^the seller contract's deployment needs about \d+ gas, above this operator's budget of 100000 gas for one/)]);
     expect(await txCount()).toBe(mid);
 
-    // A funding the contract would refuse (a payment address holding nothing): refused by the simulation with the
-    // planned code, before any deployment.
     const y = await setup();
     y.chain.deployBudget = { perDay: 20, maxGas: 25_000_000n };
     const broke = await take(y, 'broke');
@@ -288,7 +262,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     const r = await submit(x, funding);
     expect(r.ok ? 'ok' : [r.problem.type, r.problem.detail]).toEqual(['relay_refused', expect.stringContaining(`deploy it yourself, one transaction to ${CREATE2_DEPLOYER} that anyone may send`)]);
     expect(await txCount()).toBe(before);
-    // The buyer sends the deployment from its own account: one public transaction, no operator, no Crow key.
     const dep = standingDeployment(x.cast.seller.address);
     expect((await direct(x, x.cast.buyer, dep.to, dep.data)).status).toBe('success');
     expect(await codeAt(x.seller)).not.toBe('0x');
@@ -300,8 +273,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
   }, 120_000);
 
   it("red team M2 of PR 715: a contract party is asked as the rules contract asks, at a gas price above 0", async () => {
-    // Two contract buyers whose answer depends only on how they are asked (no key): yes only at gas price 0, and yes
-    // only to the rules contract. Deployed through the deterministic deployer, so their addresses follow from the code.
     const codes = [walletCode('0x3a15'), walletCode(concat(['0x3373', world.deployment.rules, '0x14']))];
     const salt = `0x${'00'.repeat(32)}` as Hex;
     const [zeroPrice, onlyRules] = codes.map((c) => getContractAddress({ opcode: 'CREATE2', from: CREATE2_DEPLOYER, salt, bytecode: initOf(c) })) as [Address, Address];
@@ -309,7 +280,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     for (const c of codes) expect((await direct(x, x.cast.stranger, CREATE2_DEPLOYER, concat([salt, initOf(c)]))).status).toBe('success');
     expect(await codeAt(zeroPrice)).toBe(codes[0]);
     const dealFor = (buyer: Address, tag: string) => new EvmDeal(x.chain, x.cast, x.club, tag, undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer });
-    // Yes only at gas price 0: the node asks at the relay's gas price and refuses it before any transaction.
     const a = dealFor(zeroPrice, 'm2-zero-price');
     await must(x.chain, x.cast, a.offer());
     await must(x.chain, x.cast, a.accept());
@@ -317,7 +287,6 @@ describe.skipIf(!ready)(`a standing seller's contract not yet deployed, on anvil
     const r = await submit(x, await a.agreeAndFund());
     expect(r.ok ? 'ok' : [r.problem.type, r.problem.detail]).toEqual(['invalid_signature', `Agree signature does not recover to ${zeroPrice}`]);
     expect(await txCount()).toBe(before);
-    // Yes only to the rules contract, as the chain asks: the node now reads it as the chain does, and the deal funds.
     const b = dealFor(onlyRules, 'm2-only-rules');
     await must(x.chain, x.cast, b.offer());
     await must(x.chain, x.cast, b.accept());

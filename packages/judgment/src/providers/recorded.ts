@@ -1,6 +1,3 @@
-// Recorded judges: replay a verdict only for the same pinned model and the same rendered prompt
-// (inputHash = SHA-256 of the RFC 8785 JSON of {system, user}, the hash the judgment record carries).
-// A changed template, rubric, sample, seed or deliverable changes the input, so nothing stale replays.
 import { createHash } from 'node:crypto';
 import { canonicalJson, type Hex32 } from '@holdback/core';
 import type { JudgeProvider, JudgeRequest, JudgeResponse } from '../pipeline.js';
@@ -9,7 +6,6 @@ export interface JudgeRecording {
   judgeId: string;
   model: string;
   inputHash: Hex32;
-  /** The raw model output, parsed and filtered by the pipeline as if live. */
   text: string;
   latencyMs?: number;
 }
@@ -30,7 +26,6 @@ export function recordedProvider(recordings: readonly JudgeRecording[]): JudgePr
   };
 }
 
-/** Wraps a provider and keeps every ok answer as a recording. */
 export function recorder(inner: JudgeProvider): { provider: JudgeProvider; recordings: JudgeRecording[] } {
   const recordings: JudgeRecording[] = [];
   return {

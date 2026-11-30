@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { mutualSettlementProblem } from './mutual.js';
 import type { MutualSettlement } from './types.js';
 
-// D23 amends ADR-0019: a co-signed settlement may pay any addresses, in any split that sums to the price.
 const BUYER = '0x1111111111111111111111111111111111111111';
 const SELLER = '0x2222222222222222222222222222222222222222';
 const THIRD = '0x9999999999999999999999999999999999999999';
-// ADR-0033: a settlement pays the parties' money addresses, which these terms set equal to the signing addresses.
 const terms = { buyerPaymentAddress: BUYER, sellerPayoutAddress: SELLER, price: { token: 'tUSD', amount: '2000000000' } } as unknown as Parameters<typeof mutualSettlementProblem>[1];
 const PAYMENT = '0x3333333333333333333333333333333333333333';
 const PAYOUT = '0x4444444444444444444444444444444444444444';

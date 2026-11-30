@@ -1,11 +1,7 @@
-// What `pnpm sim` prints when its world is up (sim-bin.ts), as a pure function so a test pins it for each profile.
-// The phase-one profile (T-378, D57) has no bonds and no party appeals, so its text names no bond or appeal figure;
-// the full profile keeps both. The operator fee line is what the world's nodes publish as fees.operator (ADR-0023).
 import { operatorFeeRule, type OperatorFeeSchedule } from '@holdback/core';
 import type { SimInfo } from './sim-world.js';
 import { formatTusd } from './units.js';
 
-/** The operator fee in one line, from the schedule the nodes publish (or none). */
 export function operatorFeeLine(fee: OperatorFeeSchedule | null): string {
   if (!fee) return 'Operator fee: none (the nodes publish no fees.operator): a buyer pays the price plus the adjudication fee.';
   if (fee.bps === 0 && fee.min === '0') return 'Operator fee: 0 (fees.operator published at 0): a buyer pays the price plus the adjudication fee; no fee signature is asked for.';

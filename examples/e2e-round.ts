@@ -1,22 +1,3 @@
-// The driver of the first full EVM end-to-end round on Sepolia (docs/tasks/T-216-evm-e2e-round-1.md). It runs the
-// round's scenarios as real deals through the public API, plus direct contract calls from the round's own keys where
-// the task says so, and prints each scenario's evidence. Test tokens only: it refuses every chain but Sepolia (and
-// anvil, in its own tests). It prints addresses, never the secret or a key.
-//
-//   op run --env-file=config/secrets/e2e.refs -- node examples/e2e-round.ts list
-//   op run --env-file=config/secrets/e2e.refs -- node examples/e2e-round.ts run <scenario ...|all> [--t220] [--no-homepage] [--rerun-after <why>]
-//   op run --env-file=config/secrets/e2e.refs -- node examples/e2e-round.ts finality <run folder>
-//   op run --env-file=config/secrets/e2e.refs -- node examples/e2e-round.ts settle <commitmentId> [--to-buyer|--to-seller] [--dry-run]
-//
-// `run` writes one JSON record per scenario and summary.md to the checkout's reports/e2e-round-1/<UTC time>/ (E2E_OUT
-// names another folder): public data only, the input to the round's report in docs/reviews/. `finality`, about 20
-// minutes after the last run, re-reads every recorded transaction's block hash: a change is a reorg. `settle` closes one
-// of the round's own open deals by a MutualSettlement both round keys sign, the price back to the buyer by default
-// (e2e-settle.ts); `--dry-run` prints the message and signs nothing.
-//
-// Environment: E2E_SEPOLIA_SEED (for run and settle; e2e-keys.ts makes it), HOLDBACK_OPERATORS (default the demo's two nodes),
-// SEPOLIA_RPC_URL (default a public Sepolia node), HOLDBACK_DEPLOYMENT (a deployment file's JSON: anvil, in the tests).
-// --t220 says T-220 has deployed T-217, T-218, T-219 and T-221; no API read shows T-218 or T-219.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,10 +15,8 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const LIVE_OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 const PUBLIC_RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
-/** The checkout's reports/e2e-round-1, from whatever folder the driver runs. */
 const OUT = process.env['E2E_OUT'] || fileURLToPath(new URL('../reports/e2e-round-1', import.meta.url));
 
-/** The checkout's commit, so each record names the driver that made it; "unknown" outside a git checkout. */
 const commit = (): string => {
   try {
     return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8' }).trim();
@@ -51,17 +30,12 @@ const rpcUrl = () => process.env['SEPOLIA_RPC_URL'] || PUBLIC_RPC;
 const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '');
 const USAGE = 'usage: op run --env-file=config/secrets/e2e.refs -- node examples/e2e-round.ts <list | run <scenario ...|all> [--t220] [--no-homepage] [--rerun-after <why>] | finality <run folder> | settle <commitmentId> [--to-buyer|--to-seller] [--dry-run]>';
 
-/** The round's seed, from the environment; never printed. */
 function seedOf(): string {
   const seed = process.env[SEED_VAR];
   if (!seed) throw new Error(`${SEED_VAR} is not set; run under op run --env-file=config/secrets/e2e.refs (docs/operations.md, Secrets)`);
   return seed;
 }
 
-/**
- * Where the round's lock lives: the clone's shared reports folder, so every worktree meets it (round 1's 2026-11-05
- * runs overlapped); E2E_OUT, as the tests set it, keeps it there.
- */
 const lockDir = () => (process.env['E2E_OUT'] ? OUT : (sharedReports(fileURLToPath(new URL('.', import.meta.url))) ?? OUT));
 
 function list(): void {
@@ -69,10 +43,6 @@ function list(): void {
   for (const s of SCENARIOS) console.log(`  ${s.id.padEnd(3)} ${s.title}${s.waitsFor.length ? `; waits for ${s.waitsFor.join(', ')}` : ''}${s.needs ? `\n      needs: ${s.needs}` : ''}`);
 }
 
-/**
- * No re-rolls (T-216): once scenario 1's live panel has rejected honest work on this deployment, another deal to get
- * a pass is a re-roll. A re-run after a fix says which fix, and the record keeps it.
- */
 function rerollGuard(rules: string | null, rerunAfter: string | undefined): void {
   if (!existsSync(OUT)) return;
   for (const dir of readdirSync(OUT)) {
@@ -86,7 +56,6 @@ function rerollGuard(rules: string | null, rerunAfter: string | undefined): void
   }
 }
 
-/** The report's table: one row per scenario, then each deal's transactions with their links and gas. */
 function summary(results: J[], round: Round): string {
   const lines = [
     `# Round 1 run, ${new Date().toISOString().slice(0, 16)}Z`,
@@ -115,8 +84,6 @@ function summary(results: J[], round: Round): string {
         const now = after[a];
         const wallet = now ? { token: BigInt(now.token) - BigInt(before.token), bond: BigInt(now.bond) - BigInt(before.bond), free: BigInt(now.free) - BigInt(before.free) } : null;
         const own = d.flows?.[a] ? { token: BigInt(d.flows[a].token), bond: BigInt(d.flows[a].bond), free: BigInt(d.flows[a].free) } : null;
-        // On a chain the deal's own transfers and bond events are the evidence; the wallet's change across the deal
-        // can take in another deal of the same party, and is shown only when it differs.
         if (own) lines.push(`- \`${short(a)}\`: this deal moved ${line(own)}${wallet && line(wallet) !== line(own) ? `; the address changed by ${line(wallet)} over the deal, other deals included` : ''}`);
         else if (wallet) lines.push(`- \`${short(a)}\`: ${line(wallet)}`);
       }
@@ -132,7 +99,6 @@ async function run(ids: string[], flags: { t220: boolean; homepage: boolean; rer
   const seed = seedOf();
   const keys = roundAddresses(seed);
   const folder = join(OUT, stamp());
-  // One run of the round's keys at a time, before any network call.
   const { lock, tookOver } = takeLock(lockDir(), keys.master, { folder });
   if (tookOver) console.log(tookOver);
   try {
@@ -154,11 +120,8 @@ async function runLocked(scenarios: ReturnType<typeof pick>, seed: string, keys:
     console.log(`${role} ${a}${round.chain ? `: ${formatEther(await round.chain.ethBalance(a))} Sepolia ETH for its own direct calls and approvals` : ''}`);
   }
   if (scenarios.some((s) => s.id === '1')) rerollGuard(round.chain?.deployment.rules ?? null, flags.rerunAfter);
-  // A run from another checkout takes no lock here, but its sends show as pending on the round's keys.
   if (round.chain) await round.chain.untilIdle(Object.fromEntries(ROLES.filter((k) => k !== 'master').map((k) => [k, keys[k]])));
   const since = await retry(() => round.agent('master').settlementNow());
-  // An earlier run's deal that still holds money is closed by its timeouts first, within the gate's wait; one that
-  // changed in the last 2 minutes may be another run's, still in progress.
   const start = new Run(round, 'start', 'before the first scenario');
   const held = await heldDeals(start);
   refuseActive(held, since);
@@ -184,8 +147,6 @@ async function runLocked(scenarios: ReturnType<typeof pick>, seed: string, keys:
       console.log(`[${s.id}] ${e instanceof Waits ? 'waits' : 'stopped'} at ${r.step}: ${r.error}`);
     }
     for (const d of r.deals) ours.add(d.id.toLowerCase());
-    // The record goes to disk before the gate's wait, so a stop during it keeps the scenario, and again after it with
-    // the gate's notes; its end time stays the scenario's own.
     const ended = new Date().toISOString();
     const index = results.length;
     const save = () => {
@@ -207,13 +168,6 @@ async function runLocked(scenarios: ReturnType<typeof pick>, seed: string, keys:
   return results.some((r) => r.status === 'fail' || r.status === 'error') ? 1 : 0;
 }
 
-/**
- * The gate after a scenario. A deal it left holding money (it stopped, or failed a check before its end) is closed by
- * its timeouts through the API, within SETTLE_WAIT_MS; then a deal of the round's buyer that another run offered since
- * this run started stops the rest, since two runs of the same keys count each other's deals and their adjudicators
- * act on each other's deals. Returns why the remaining scenarios cannot run, or undefined. Its steps go into the
- * scenario's record.
- */
 async function between(r: Run, ours: ReadonlySet<string>, since: number): Promise<string | undefined> {
   if (r.deals.length) {
     try {
@@ -233,10 +187,6 @@ async function between(r: Run, ours: ReadonlySet<string>, since: number): Promis
   return why;
 }
 
-/**
- * Closes one of the round's own open deals by a MutualSettlement both round keys sign (e2e-settle.ts). It holds the
- * round's lock while it signs and sends, as a run does; a dry run only reads, and takes none.
- */
 async function settle(args: string[]): Promise<number> {
   const parsed = parseSettle(args);
   if ('error' in parsed) {
@@ -257,7 +207,6 @@ async function settle(args: string[]): Promise<number> {
   }
 }
 
-/** Re-reads the block hash of every transaction a run recorded; a changed or missing one is a reorg. */
 async function finality(folder: string): Promise<number> {
   const records = readdirSync(folder).filter((f) => f.endsWith('.json') && f !== 'finality.json').map((f) => JSON.parse(readFileSync(join(folder, f), 'utf8')) as J);
   const rules = records.find((r) => r.deployment?.rules)?.deployment.rules;
@@ -300,7 +249,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = 2;
     }
   } catch (e) {
-    // A refusal or a stop: say why, never a key.
     console.error(`${e instanceof Refusal ? 'refused' : 'stopped'}: ${reason(e)}`);
     process.exitCode = e instanceof Refusal ? 3 : 1;
   }

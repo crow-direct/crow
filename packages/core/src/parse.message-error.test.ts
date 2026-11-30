@@ -1,6 +1,3 @@
-// T-574: a refused message is told why by the message type it names. Before, the schema's first error was the oneOf's
-// first branch's, so a Decision whose drand beacon had no signature was told it lacked a seller, the Offer's field.
-// Only the text changes: every value here is refused before and after, and every example still parses.
 import { readdirSync, readFileSync } from 'node:fs';
 import { sha256 } from 'viem';
 import { describe, expect, it } from 'vitest';
@@ -18,12 +15,10 @@ const detail = (m: unknown) => {
   return r.ok ? '' : r.error.detail;
 };
 const signature = `0x${'ab'.repeat(48)}` as const;
-/** The fields a message type requires, from its own schema branch. */
 const required = (type: string): string[] => {
   const schema = JSON.parse(readFileSync(new URL('../../../spec/schemas/messages.schema.json', import.meta.url), 'utf8')) as { $defs: Record<string, { required?: string[] }> };
   return schema.$defs[type]?.required ?? [];
 };
-/** A copy of `m` without the field `k`. */
 const without = (m: Record<string, unknown>, k: string) => Object.fromEntries(Object.entries(m).filter(([f]) => f !== k));
 const fallback = (beacon: Record<string, unknown>) => ({ ...decision, role: 'fallback', beacon });
 
@@ -56,8 +51,6 @@ describe('a refused message is told why by its own type (T-574)', () => {
     for (const [file, m] of examples) expect(detail({ ...m, extra: 1 }), file).toBe('messages: / must NOT have additional properties');
   });
 
-  // The review of T-574 (Medium): Ajv checks a branch's allOf and if before its required fields, so a Dispute was told
-  // about a Decision's rule (`/ must NOT be valid`). The named type's own validator gives the field that is wrong.
   it('every example message with one field of the wrong kind is told that field', () => {
     for (const [file, m] of examples) {
       for (const field of Object.keys(m).filter((f) => f !== 'type')) {

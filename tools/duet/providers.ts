@@ -1,26 +1,17 @@
-// The model providers a duet agent talks to (T-391): Anthropic's Messages API and an OpenAI-compatible chat
-// completions API (DeepSeek), each with tool calls, plus a scripted provider for the tests. The agents' keys are their
-// own, apart from the live judges': HOLDBACK_AGENT_*, with no fallback to the judges' variables, so a run never spends
-// from or exposes the keys the adjudicators use. A key goes only into the request's own header: never into a prompt,
-// a tool result, an error or the record, and nothing of it (no prefix, no length) is ever named. Model IDs are the pinned ones in
-// config/judges-live.yaml; a trailing "@<date>" is dropped before the call, as the judges' clients do.
 import { readFileSync } from 'node:fs';
 
-/** One tool as every provider is told about it: a name, a description, and a JSON Schema for its input. */
 export interface ToolSpec {
   name: string;
   description: string;
   input: Record<string, unknown>;
 }
 
-/** A call the model asked for. `id` is the provider's, so the result can name it. */
 export interface Call {
   id: string;
   name: string;
   input: Record<string, unknown>;
 }
 
-/** The conversation, kept vendor-neutral: each provider writes it in its own wire format. */
 export type Turn =
   | { role: 'user'; text: string }
   | { role: 'assistant'; text: string; calls: Call[]; raw?: unknown }
@@ -37,37 +28,26 @@ export interface Answer {
   text: string;
   calls: Call[];
   usage: Usage;
-  /** Why the model stopped: `tool_use`, `end_turn`, `max_tokens` and the like, as the vendor says it. */
   stop: string;
-  /** The vendor's own form of this turn, kept so the next request can repeat it exactly (thinking blocks). */
   raw?: unknown;
 }
 
 export interface Provider {
   vendor: 'anthropic' | 'deepseek' | 'scripted';
-  /** The registry's model ID, with its @date. */
   model: string;
-  /** One turn. `signal` aborts the call when the run ends, retries and backoff included. */
   turn(system: string, history: readonly Turn[], tools: readonly ToolSpec[], signal?: AbortSignal): Promise<Answer>;
-  /**
-   * The key check before a live run: the smallest request the vendor takes (one input word, one output token), so a
-   * key that cannot be used stops the run before the world starts. Throws a VendorError with the vendor's message.
-   */
   ping(signal?: AbortSignal): Promise<void>;
 }
 
 export const KEY_ENV = { anthropic: 'HOLDBACK_AGENT_ANTHROPIC_API_KEY', deepseek: 'HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY' } as const;
 export const BASE_URL_ENV = 'HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL';
-/** The live judges' variables: never read for a run, only scrubbed wherever they might appear. */
 export const JUDGE_KEY_ENV = ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY'] as const;
-/** Output tokens a turn may use, thinking included. */
 export const MAX_OUTPUT_TOKENS = 8192;
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** A registry entry of config/judges-live.yaml, read as plain lines: the file is the repository's own. */
 export interface RegistryModel {
   id: string;
   provider: 'anthropic' | 'openai-compatible';
@@ -90,7 +70,6 @@ export function registry(file = new URL('../../config/judges-live.yaml', import.
   return out;
 }
 
-/** The pinned model a vendor plays by default, and any other one the registry lists for it. */
 export const DEFAULT_MODEL = { anthropic: 'claude-opus-5-5', deepseek: 'deepseek-v4-pro' } as const;
 
 export function pinnedModel(vendor: 'anthropic' | 'deepseek', id: string | undefined): RegistryModel {
@@ -104,7 +83,6 @@ export function pinnedModel(vendor: 'anthropic' | 'deepseek', id: string | undef
 const providerModelId = (model: string): string => model.replace(/@\d{4}-\d{2}-\d{2}$/, '');
 const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
-/** A vendor's refusal, with the status and the vendor's own error type: never a header, never the request. */
 export class VendorError extends Error {
   readonly status: number;
   constructor(status: number, detail: string) {
@@ -113,7 +91,6 @@ export class VendorError extends Error {
   }
 }
 
-/** POST with up to three retries on 429 and 5xx, waiting 2, 4 and 8 s. */
 async function post(url: string, headers: Record<string, string>, body: unknown, f: typeof fetch, signal?: AbortSignal): Promise<J> {
   const pause = (ms: number) => new Promise<void>((ok, fail) => {
     if (signal?.aborted) return fail(new VendorError(0, 'the run ended'));
@@ -134,7 +111,6 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
     const json: J = await res.json().catch(() => undefined);
     if (!res.ok) {
       const e = json?.error;
-      // A vendor's message may quote part of a key ("invalid key sk-…"): any key-shaped token is dropped.
       const message = typeof e?.message === 'string' ? e.message.slice(0, 300).replace(/\b(sk|ds|key)[-_][A-Za-z0-9_-]{2,}/gi, '[key]').replace(/[A-Za-z0-9_-]{24,}/g, '[redacted]') : undefined;
       const detail = [e?.type, message].filter(Boolean).join(': ');
       throw new VendorError(res.status, detail);
@@ -143,9 +119,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   }
 }
 
-/** Anthropic's Messages API with tools. The system prompt, the tools and the newest message are marked for caching. */
 export function anthropic(model: string, key: string, f: typeof fetch = fetch, workspace?: string): Provider {
-  // A key scoped to a workspace needs the workspace's ID in a header beside it (N215): an ID, not a secret.
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', ...(workspace ? { 'anthropic-workspace-id': workspace } : {}) };
   return {
     vendor: 'anthropic',
@@ -156,7 +130,6 @@ export function anthropic(model: string, key: string, f: typeof fetch = fetch, w
     async turn(system, history, tools, signal) {
       const messages: J[] = history.map((t) => {
         if (t.role === 'user') return { role: 'user', content: [{ type: 'text', text: t.text }] };
-        // An empty assistant turn is refused on the next request: it goes back as a short text.
         if (t.role === 'assistant' && Array.isArray(t.raw) && t.raw.length === 0) return { role: 'assistant', content: [{ type: 'text', text: '(no reply)' }] };
         if (t.role === 'assistant') return { role: 'assistant', content: t.raw ?? [...(t.text ? [{ type: 'text', text: t.text }] : []), ...t.calls.map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input }))] };
         return { role: 'user', content: t.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.content, is_error: r.isError })) };
@@ -177,10 +150,6 @@ export function anthropic(model: string, key: string, f: typeof fetch = fetch, w
   };
 }
 
-/**
- * An OpenAI-compatible chat completions API with tools (DeepSeek). On api.deepseek.com thinking is turned off, as
- * the judges' client does: a thinking turn with tool calls would need its reasoning sent back on every request.
- */
 export function openaiCompatible(model: string, key: string, baseUrl: string, f: typeof fetch = fetch): Provider {
   const extra = new URL(baseUrl).host === 'api.deepseek.com' ? { thinking: { type: 'disabled' } } : {};
   return {
@@ -209,30 +178,21 @@ export function openaiCompatible(model: string, key: string, baseUrl: string, f:
   };
 }
 
-/** What a scripted step sees: the conversation so far, and the text of every tool result in it. */
 export interface ScriptContext {
   history: readonly Turn[];
-  /** Every tool result's text, oldest first. */
   results(): string[];
-  /** The first capture group of `re` in the newest tool result that matches it. */
   find(re: RegExp): string | undefined;
 }
 
-/** One scripted turn: some words and the calls to make. A step may wait for a result by returning `again`. */
 export type ScriptStep = (c: ScriptContext) => { text?: string; calls: Array<{ name: string; input: Record<string, unknown> }> } | 'again';
 
-/**
- * A provider that replays a fixed sequence of tool calls, for the tests: it drives the same loop, tools, world and
- * record as a live model. It proves the harness, not that a model can do the deal. Its token counts are the
- * characters sent and returned divided by four, so the measures have something to add up.
- */
 export function scripted(steps: readonly ScriptStep[], model = 'scripted'): Provider {
   let at = 0;
   let n = 0;
   return {
     vendor: 'scripted',
     model,
-    async ping() { /* a script needs no key */ },
+    async ping() {},
     async turn(system, history) {
       const results = () => history.flatMap((t) => (t.role === 'results' ? t.results.map((r) => r.content) : []));
       const ctx: ScriptContext = { history, results, find: (re) => results().reverse().map((r) => re.exec(r)?.[1]).find((x) => x !== undefined) };
@@ -244,7 +204,6 @@ export function scripted(steps: readonly ScriptStep[], model = 'scripted'): Prov
         let wait: Array<{ name: string; input: Record<string, unknown> }> = [];
         let made = r;
         if (r === 'again') {
-          // Not ready yet: wait a second and repeat the step before this one, the call whose answer this step reads.
           at = Math.max(0, at - 1);
           made = steps[at]!(ctx);
           if (made === 'again') throw new Error(`scripted step ${at} cannot be repeated`);
@@ -259,10 +218,8 @@ export function scripted(steps: readonly ScriptStep[], model = 'scripted'): Prov
   };
 }
 
-/** The workspace ID a workspace-scoped Anthropic key needs, sent as `anthropic-workspace-id`. Left out: no header. */
 export const WORKSPACE_ENV = 'HOLDBACK_AGENT_ANTHROPIC_WORKSPACE_ID';
 
-/** A live provider for a vendor, or the one line that says which variable is missing. Nothing is sent here. */
 export function liveProvider(vendor: 'anthropic' | 'deepseek', model: string, env: Env): Provider | string {
   const key = env[KEY_ENV[vendor]];
   if (!key) return `${vendor} needs ${KEY_ENV[vendor]} in the environment: nothing was sent`;

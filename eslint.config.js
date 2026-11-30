@@ -1,6 +1,5 @@
 import tseslint from 'typescript-eslint';
 
-/** The state reads T-232's rule requires a block for (viem's public actions). */
 const READS = 'readContract|estimateGas|estimateContractGas|simulateContract|call|getBalance|getTransactionCount|getStorageAt|multicall';
 
 /**
@@ -37,7 +36,6 @@ export default tseslint.config(
   { ignores: ['**/dist/**', '**/node_modules/**', 'docs/research/**', '.worktrees/**', '.claude/worktrees/**', 'tools/sim/runs/**', 'apps/demo-cloud/.wrangler/**', 'apps/demo-cloud/reports/**', 'reports/**','apps/demo-cloud/worker/generated-files.js', 'packages/core/src/validators.generated.ts','site/try.mjs', 'site/buy.mjs', 'site/try-sell.mjs', 'site/try-judged.mjs', 'site/try-reclaim.mjs', 'site/preflight.mjs', 'site/setup.mjs', 'site/seller-worker.mjs', 'site/take.mjs', 'site/serve.mjs', 'contracts/lib/**', 'contracts/out/**', 'contracts/cache/**'] },
   ...tseslint.configs.recommended,
   {
-    // Hard rule: no code execution from inputs.
     rules: {
       'no-eval': 'error',
       'no-implied-eval': 'error',
@@ -45,11 +43,6 @@ export default tseslint.config(
     },
   },
   {
-    // ADR-0022: rates are integers (basis points, fractions, hundredths), so core source and the
-    // judgment aggregation have no fractional literals. Tests are exempt: they write fractional values
-    // to prove the parsers refuse them. The money block below replaces this list for money code.
-    // Proven by money/lint.test.ts. It does not catch a fraction written as a string ("0.5" passed to
-    // a parser) or division that produces a float at run time; integer math and the schemas cover those.
     files: ['packages/core/src/**/*.ts', 'packages/judgment/src/aggregate.ts'],
     ignores: ['packages/core/src/**/*.test.ts'],
     rules: {
@@ -63,8 +56,6 @@ export default tseslint.config(
     },
   },
   {
-    // Hard rule: money is a string-backed amount in base units, never a float.
-    // Money code uses TokenAmount (packages/core/src/money) and bigint. Proven by packages/core/src/money/lint.test.ts.
     files: ['packages/core/src/money/**/*.ts'],
     rules: {
       'no-restricted-syntax': [
@@ -83,13 +74,7 @@ export default tseslint.config(
     },
   },
   {
-    // docs/team.md, "A chain read after a transaction sees that transaction" (T-232): every read of a live chain's state
-    // names its block. A load-balanced RPC answers a read that names none from a node a block or more behind, which still
-    // shows the state before this node's own last write (five times on Sepolia, 2026-11-04 to 2026-11-06). Pin it with
-    // `chain.pinned` (the node's latest block, never before the chain's floor), or pass the receipt's block. A read that
     // cannot name one says why on an eslint-disable line. Anvil's world (world.ts) is one node and is exempt, as are tests.
-    // Proven by tests/read-after-write.lint.test.ts and tests/read-after-write.lint-bypass.test.ts, which also lists what
-    // the rule cannot see (it matches calls on objects named publicClient or client, by syntax, not by type).
     files: ['packages/settlement/evm/**/*.{ts,mts,cts}', 'apps/*/src/**/*.{ts,mts,cts}'],
     ignores: ['**/*.test.{ts,mts,cts}', 'packages/settlement/evm/world.ts', 'packages/settlement/evm/testing.ts'],
     linterOptions: { reportUnusedDisableDirectives: 'error' },
@@ -99,9 +84,6 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         {
-          // The call names `blockNumber` itself, in its own argument object, and not as `undefined`: a nested one (in
-          // `args`), one inside a spread, or `blockTag: 'latest'` alone does not count. (esquery reads a missing
-          // attribute as the string "undefined", hence the Identifier test beside the name.)
           selector: `CallExpression:matches([callee.property.name=/^(${READS})$/], [callee.property.value=/^(${READS})$/]):matches([callee.object.property.name=/^(publicClient|client)$/], [callee.object.name=/^(publicClient|client)$/]):not(:has(> ObjectExpression:has(> Property[key.name="blockNumber"]:not([value.type="Identifier"][value.name="undefined"]))))`,
           message: 'A chain read names its block (T-232): pass blockNumber from chain.pinned or the receipt, or say why on an eslint-disable line.',
         },

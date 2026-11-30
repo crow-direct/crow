@@ -44,17 +44,13 @@ function codeOf(f: () => unknown): string {
   throw new Error('expected a CryptoError, got a value');
 }
 
-// RFC 7748 section 6.1 (the same keys as Bernstein, "Cryptography in NaCl").
 const ALICE_SK = hex('77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a');
 const ALICE_PK = hex('8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a');
 const BOB_SK = hex('5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb');
 const BOB_PK = hex('de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f');
-// "Cryptography in NaCl", section 7 nonce.
 const NACL_NONCE = hex('69696ee955b62b73cd62bda875fc73d68219e0036b7a0b37');
 const CONTENT_KEY = hex('feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308');
 
-// Envelope = base64url(ephemeralPublicKey(32) || nonce(24) || box(contentKey)(48)). The ephemeral key
-// is ALICE_SK and the recipient is Bob. Computed directly with tweetnacl outside this module (measured).
 const FIXED_ENVELOPE =
   'hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmppaW7pVbYrc81ivah1_HPWghngA2t6CzeR0w0xCDCJyCcyU0M2Pcz2zmGNyPKMk7pg6Mw4vif5veTkAh_cSi5sYWOzyjK11J4';
 
@@ -93,8 +89,6 @@ describe('wrapKey / unwrapKey (x25519-xsalsa20poly1305)', () => {
     for (let bit = 0; bit < bytes.length * 8; bit++) {
       const t = Buffer.from(bytes);
       t[bit >> 3]! ^= 1 << (bit & 7);
-      // X25519 ignores the top bit of a public key, so setting it would leave the shared secret unchanged.
-      // The envelope refuses that encoding as malformed instead of silently accepting it.
       const expected = bit === 255 ? 'malformed_envelope' : 'unwrap_failed';
       expect(codeOf(() => unwrapKey({ scheme: 'x25519-xsalsa20poly1305', ciphertext: t.toString('base64url') }, BOB_SK))).toBe(expected);
     }
@@ -107,7 +101,6 @@ describe('wrapKey / unwrapKey (x25519-xsalsa20poly1305)', () => {
     expect(codeOf(() => unwrapKey({ scheme, ciphertext: `${FIXED_ENVELOPE.slice(0, -1)}=` }, BOB_SK))).toBe('malformed_envelope');
     expect(codeOf(() => unwrapKey({ scheme, ciphertext: FIXED_ENVELOPE.replace('_', '/') }, BOB_SK))).toBe('malformed_envelope');
     expect(codeOf(() => unwrapKey({ scheme, ciphertext: '' }, BOB_SK))).toBe('malformed_envelope');
-    // Non-canonical base64url: the last character carries unused bits that are not zero.
     const noncanon = FIXED_ENVELOPE.slice(0, -1) + (FIXED_ENVELOPE.endsWith('4') ? '5' : '4');
     expect(codeOf(() => unwrapKey({ scheme, ciphertext: noncanon }, BOB_SK))).toBe('malformed_envelope');
   });
@@ -121,7 +114,6 @@ describe('wrapKey / unwrapKey (x25519-xsalsa20poly1305)', () => {
     const key = ContentKey.fromBytes(CONTENT_KEY);
     expect(codeOf(() => wrapKey(key, new Uint8Array(31), { random: counter(1) }))).toBe('invalid_public_key');
     expect(codeOf(() => wrapKey(key, 'not base64url!', { random: counter(1) }))).toBe('invalid_public_key');
-    // A low-order point gives an all-zero shared secret, which anyone could compute.
     expect(codeOf(() => wrapKey(key, new Uint8Array(32), { random: counter(1) }))).toBe('invalid_public_key');
     const highBit = Uint8Array.from(BOB_PK);
     highBit[31]! |= 0x80;
@@ -219,23 +211,19 @@ describe('wrapKeyForRecipients / unwrapKeyFor (delivery.encryptedKeys)', () => {
   });
 });
 
-// ---- Ephemeral key validation on unwrap (review finding 7) ----
 const P = (1n << 255n) - 19n;
 const uBytes = (u: bigint): Uint8Array => Uint8Array.from(Buffer.from(u.toString(16).padStart(64, '0'), 'hex').reverse());
 const envelopeWith = (ephemeralPublicKey: Uint8Array, box: Uint8Array): string =>
   Buffer.from([...ephemeralPublicKey, ...NACL_NONCE, ...box]).toString('base64url');
 
 describe('unwrap refuses low-order and non-reduced ephemeral keys', () => {
-  // For these points X25519 gives an all-zero shared secret with every scalar, so anyone can open the box.
   it.each([
     ['0', 0n],
     ['1', 1n],
     ['p - 1', P - 1n],
   ])('ephemeral u = %s: a box anyone can open is refused as malformed_envelope', (_label, u) => {
     const lowOrder = uBytes(u);
-    // The "sender" uses an arbitrary secret key; the shared secret is zero either way.
     const box = nacl.box(CONTENT_KEY, NACL_NONCE, lowOrder, ALICE_SK);
-    // Show the box really is openable by an unrelated key, so the refusal is what protects the recipient.
     expect(nacl.box.open(box, NACL_NONCE, lowOrder, BOB_SK)).not.toBeNull();
     expect(codeOf(() => unwrapKey({ scheme: 'x25519-xsalsa20poly1305', ciphertext: envelopeWith(lowOrder, box) }, BOB_SK))).toBe('malformed_envelope');
   });
@@ -254,7 +242,6 @@ describe('unwrap refuses low-order and non-reduced ephemeral keys', () => {
   });
 
   it('accepts a reduced, full-order key such as the base point u = 9', () => {
-    // u = 9 is the base point: reduced, full order, accepted.
     const key = ContentKey.fromBytes(CONTENT_KEY);
     expect(wrapKey(key, uBytes(9n), { random: counter(1) }).scheme).toBe('x25519-xsalsa20poly1305');
   });

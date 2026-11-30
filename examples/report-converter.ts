@@ -1,33 +1,3 @@
-// Seller: turn your API's report into your deal template's JSON with a mapping file, and no code (T-323).
-// Your API already returns a report in its own JSON shape. The deal's checks want the template's shape. A mapping
-// file says, field by field, where each template field comes from. The seller adapter (seller-adapter.ts) converts
-// each result with it when its configuration names one (`reportMapping`), then runs the checks on the converted
-// bytes and delivers those.
-//
-// A mapping file is JSON: {"version": 1, "description"?: "…", "report": <node>}. A node is one of:
-//   "text", 12, true, null        a constant, written into the report as it stands
-//   {"field": <node>, …}          an object; a field whose node gives nothing is left out
-//   [<node>, …]                   a list of fixed length
-//   {"$path": "a.b[0].c"}         the value at that path in the report. Inside a $each item a path starts at the
-//                                 item; "$.a" starts at the report; "." is the item itself
-//     + "$as": "integer"          text such as "88" read as the whole number 88 ("string": a whole number as text)
-//     + "$map": {"high": "High"}  a value map: the report's text on the left, the template's value on the right
-//   {"$each": "path", "$item": <node>}   a list: <node> for each item of the report's list at that path
-//   {"$concat": [<node>, …]}      the lists those nodes give, one after another
-//   {"$value": <node>}            <node>, so that $when can go with it
-//   {"$const": <any JSON>}        a constant that is never read as a node
-// with these on $path and $each:
-//   "$optional": true             a missing value leaves the field out
-//   "$default": <any JSON>        a missing value gives this one
-// and this on any directive:
-//   "$when": "path"               the field is left out unless the report has a value at that path
-// A value that is absent or null is missing. A missing value with neither $optional nor $default refuses the report.
-//
-// Nothing in a mapping or a report runs as code: the converter reads values at paths, copies them and looks them
-// up in value maps. A report the mapping cannot convert is refused, and the message names the template field. The
-// converted report holds whole numbers only, never a fraction (no float in a hashed body).
-//
-//   node examples/report-converter.ts <mapping.json> <report.json>     (prints the converted report, or the refusal)
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -48,17 +18,11 @@ type Node =
   | { k: 'concat'; parts: Node[]; when?: Path }
   | { k: 'value'; node: Node; when?: Path };
 
-/** A mapping file, checked. Build one with loadReportMapping or parseReportMapping. */
 export interface ReportMapping {
   readonly description?: string;
   readonly root: Node;
 }
 
-/**
- * A report the mapping cannot convert. `field` is the template field, such as `findings[1].severity`. `safe` and
- * `safeField` say the same without any value or key taken from the report (T-502): the seller's public health page shows
- * them. Each throw writes its own safe text from the mapping's paths and type names only; there is no default.
- */
 export class ReportNotConverted extends Error {
   readonly field: string;
   readonly safe: string;
@@ -86,8 +50,6 @@ const show = (v: unknown) => {
 const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : typeof v === 'string' ? 'text' : typeof v === 'number' ? 'a number' : 'true or false');
 const key = (at: string, k: string) => (at ? `${at}.${k}` : k);
 
-// ---- Loading: a mapping is checked whole before it converts anything ----
-
 class MappingError extends Error {}
 const bad = (at: string, detail: string): never => {
   throw new MappingError(`mapping ${at}: ${detail}`);
@@ -108,7 +70,6 @@ function parsePath(at: string, text: unknown): Path {
   return { root, segs, text: t };
 }
 
-/** Plain JSON data: whole numbers only, and no key that could reach a prototype. */
 function data(at: string, v: J, depth: number): J {
   if (depth > MAX_DEPTH) bad(at, `nests deeper than ${MAX_DEPTH} levels`);
   if (typeof v === 'number' && !Number.isSafeInteger(v)) bad(at, `${v} is not a whole number`);
@@ -171,7 +132,6 @@ function parseNode(at: string, v: J, depth: number): Node {
   return node;
 }
 
-/** Checks a parsed mapping file. Throws an Error that names the mapping's field when it is not a mapping. */
 export function parseReportMapping(value: unknown): ReportMapping {
   if (!isObject(value)) throw new MappingError('mapping: a mapping is a JSON object');
   for (const k of Object.keys(value)) if (!['version', 'description', 'report'].includes(k)) throw new MappingError(`mapping: ${k} is not a field of a mapping (version, description, report)`);
@@ -181,7 +141,6 @@ export function parseReportMapping(value: unknown): ReportMapping {
   return { ...(value.description === undefined ? {} : { description: value.description as string }), root: parseNode('report', value.report, 0) };
 }
 
-/** Reads and checks a mapping file. The error names the file and the mapping's field. */
 export function loadReportMapping(file: string): ReportMapping {
   let value: unknown;
   try {
@@ -196,13 +155,10 @@ export function loadReportMapping(file: string): ReportMapping {
   }
 }
 
-// ---- Converting ----
-
 const OMIT = Symbol('omit');
 interface Ctx {
   root: J;
   item: J;
-  /** Where the item sits in the report, such as `issues[1]`; empty at the report itself. */
   where: string;
 }
 
@@ -218,9 +174,7 @@ function resolve(path: Path, ctx: Ctx): { value: J; where: string } {
 }
 const isMissing = (v: J) => v === undefined || v === null;
 
-/** A value copied from the report holds whole numbers only. */
 function wholeNumbers(v: J, field: string, top: string = field): J {
-  // Below `top` the field names keys the report holds: the safe field stops at the mapping's own (T-502).
   if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new ReportNotConverted(field, `the converted report would hold ${v}, a number that is not a whole number`, 'the converted report would hold a number that is not a whole number', top);
   if (Array.isArray(v)) v.forEach((x, i) => wholeNumbers(x, `${field}[${i}]`, top));
   else if (isObject(v)) for (const [k, x] of Object.entries(v)) wholeNumbers(x, key(field, k), top);
@@ -301,11 +255,6 @@ function evaluate(node: Node, ctx: Ctx, field: string, offset = 0): J {
   }
 }
 
-/**
- * Converts a report's bytes (UTF-8 JSON in the seller's shape) into the template's JSON, as the bytes the adapter
- * checks and delivers: two-space indented, with a closing newline. Throws ReportNotConverted, naming the template
- * field, when the mapping cannot convert the report.
- */
 export function convertReport(mapping: ReportMapping, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   let text: string;
   try {

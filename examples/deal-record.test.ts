@@ -1,6 +1,3 @@
-// T-333: the deal record, on SimChain through startSimWorld. A Released, a Refunded and a reclaimed deal each give a
-// record whose every check the running party can run passes, and whose other checks say why they could not run. An
-// operator that serves another answer is named, not merged. The program only reads, only from configured operators.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -27,7 +24,6 @@ const MONEY = /^(0|[1-9][0-9]*)$/;
 let world: SimWorld;
 const dirs: string[] = [];
 const realFetch = globalThis.fetch;
-/** Every request any code in this process sent while `watching` is on, with its method. */
 const sent: Array<{ method: string; url: string }> = [];
 let watching = false;
 
@@ -46,7 +42,6 @@ afterAll(async () => {
 
 type Deal = { id: Hex; terms: J; buyer: Agent; buyerKey: string; seller: Agent; delivery: J | null; plaintext: string | null };
 let n = 0;
-/** One funded deal: the seller delivers `work` and keeps its signed delivery body, or delivers nothing (null). */
 async function deal(work: string | null): Promise<Deal> {
   const account = async () => (await (await realFetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
   const s = await account(), b = await account();
@@ -70,19 +65,14 @@ async function deal(work: string | null): Promise<Deal> {
     await buyer.call('POST', `/v1/commitments/${offer.id}/triggers/reclaim`, {});
   }
   await buyer.waitFor(offer.id, ['Released', 'Refunded']);
-  // T-358: with an appeal window of 0 (phase one's default) the operator closes the appeal window right after the
-  // decision; the record is of a final deal, so wait for it.
   for (let i = 0; i < 100 && !(await buyer.call('GET', `/v1/commitments/${offer.id}`)).finalAt; i++) await new Promise((r) => setTimeout(r, 100));
   return { id: offer.id, terms: offer.terms, buyer, buyerKey: b.encryptionSecretKey, seller, delivery, plaintext: work };
 }
 
-/** The checks by name: ok true, false, or null with why. */
 const checks = (r: DealRecord) => Object.fromEntries(r.checks.map((c) => [c.check, c.ok]));
 const failed = (r: DealRecord) => r.checks.filter((c) => c.ok === false);
-/** Every value under a key named amount, anywhere in the record. */
 const amounts = (v: J): J[] => (Array.isArray(v) ? v.flatMap(amounts) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => (k === 'amount' && (x === null || typeof x !== 'object') ? [x] : amounts(x))) : []);
 
-/** The checks every party can run on every finished deal on SimChain, with two operators answering. */
 const ALWAYS = ['all operators answered', 'domain is pinned', 'commitment ID', "seller's terms signature", 'termsHash in events', 'event hashes', 'operator receipts', 'hold is price plus fee', 'operator fee', 'postings conserve the hold', 'postings follow the outcome'];
 const JUDGED = ['judgment recordHash', "adjudicator's record signature", 'judgment names the delivery', 'ciphertext sha256'];
 
@@ -99,7 +89,6 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
     expect(failed(r)).toEqual([]);
     const c = checks(r);
     for (const name of [...ALWAYS, ...JUDGED, 'plaintext sha256']) expect(c[name], name).toBe(true);
-    // Without the signed delivery body the delivery hash cannot be recomputed, and the record says so.
     expect(r.checks.find((x) => x.check === 'delivery hash')).toMatchObject({ ok: null, why: expect.stringContaining('delivery body') });
     expect(r.disagreements).toEqual([]);
     expect(r.outcome).toMatchObject({ escrowState: 'Released', reclaimed: false });
@@ -114,7 +103,6 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
     expect(r.steps.map((s) => s.step)).toEqual(['commitment.offered', 'adjudicator.accepted', 'commitment.agreed', 'hold.funded', 'delivery.submitted', 'key.released', 'judgment.decided', 'settlement.released', 'key.released', 'appeal.expired']);
     expect(r.row).toMatchObject({ commitmentId: released.id, buyer: released.buyer.address, seller: released.seller.address, price: PRICE, adjudicationFee: { token: 'tUSD', amount: FEE }, operatorFee: { token: 'tUSD', amount: '0' }, outcome: 'Released', panelDecision: 'accept', transactions: [] });
     for (const at of ['offeredAt', 'agreedAt', 'fundedAt', 'deliveredAt', 'decidedAt', 'settledAt']) expect(r.row[at as keyof typeof r.row], at).toMatch(/^\d{4}-\d\d-\d\dT/);
-    // The record holds no secret and no work.
     const text = JSON.stringify(r);
     expect(text).not.toContain(released.buyerKey);
     expect(text).not.toContain('ada@example.com');
@@ -166,7 +154,6 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
       expect(sent.filter((s) => s.method !== 'GET')).toEqual([]);
       const origins = new Set([new URL(world.info.operators[0]!).origin, new URL(liar.url).origin]);
       expect(sent.filter((s) => !origins.has(new URL(s.url).origin))).toEqual([]);
-      // The rewritten URI is a difference between the operators, named; the hashes still verify from a configured operator.
       expect(r.disagreements.map((d) => d.section)).toContain('delivery');
       expect(r.checks.filter((x) => x.check === 'ciphertext sha256').every((x) => x.ok === true)).toBe(true);
     } finally {
@@ -224,7 +211,6 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
   });
 });
 
-/** A proxy in front of one operator that rewrites some answers: the escrow state, the terms' price, a ciphertext URI. */
 async function proxy(target: string, lie: { state?: string; tamperPrice?: string; ciphertextUri?: string; noPostings?: boolean; txs?: Record<string, string>; refuseEvents?: { times: number; status: number }; refuseCiphertext?: boolean }): Promise<{ url: string; close(): Promise<void> }> {
   let refusals = 0;
   const server = createServer(async (req, res) => {
@@ -233,7 +219,6 @@ async function proxy(target: string, lie: { state?: string; tamperPrice?: string
       res.writeHead(503, { 'content-type': 'application/problem+json' }).end(JSON.stringify({ type: 'internal', status: 503 }));
       return;
     }
-    // T-492: the events read refused `times` times with `status` (429 names a 0 s wait), then served.
     if (lie.refuseEvents && /\/events/.test(path) && refusals < lie.refuseEvents.times) {
       refusals++;
       const s = lie.refuseEvents.status;
@@ -247,9 +232,7 @@ async function proxy(target: string, lie: { state?: string; tamperPrice?: string
       if (lie.state && /^\/v1\/commitments\/0x[0-9a-f]{64}$/.test(path)) body.escrowState = lie.state;
       if (lie.tamperPrice && /\/terms$/.test(path)) body.price.amount = lie.tamperPrice;
       if (lie.ciphertextUri && /\/events/.test(path)) for (const e of body.items) if (e.type === 'delivery.submitted') e.payload.ciphertext.uri = lie.ciphertextUri;
-      // A chain's events carry no postings (packages/settlement/evm/evm-settlement.ts:1538): the shape of the EVM world.
       if (lie.noPostings && /\/events/.test(path)) for (const e of body.items) if (e.payload) delete e.payload.postings;
-      // A chain's events carry the transaction that emitted them, and one transaction can emit several (a decision's).
       if (lie.txs && /\/events/.test(path)) for (const e of body.items) if (lie.txs[e.type]) e.payload = { ...e.payload, tx: lie.txs[e.type] };
       text = JSON.stringify(body);
     }
@@ -279,8 +262,6 @@ describe('deal-record.ts never reads a refused read as missing data (T-492)', ()
         const r = await dealRecord(refunded.id, { operators: both(busy.url), party: 'buyer' });
         expect(r.checks.find((x) => x.check === 'every read answered'), String(status)).toMatchObject({ ok: true });
         expect(r.row, String(status)).toMatchObject({ outcome: 'Refunded', refundedTo: refunded.buyer.address.toLowerCase() });
-        // The retry reads the busy operator about 1 s after the other, so `steps` may differ by the closing event
-        // the world appends in between; the money sections must agree.
         expect(r.disagreements.map((d) => d.section).filter((s) => ['terms', 'outcome', 'settlement'].includes(s)), String(status)).toEqual([]);
       } finally {
         await busy.close();
@@ -301,8 +282,6 @@ describe('deal-record.ts never reads a refused read as missing data (T-492)', ()
   }, 30_000);
 
   it("reads only the configured operators' public routes: a ciphertext ID that would leave them is never fetched", async () => {
-    // An operator's answer names the ciphertext; the record checks its form before building a path, and the read
-    // guard refuses any path outside the operators' routes. The lying operator's ID is malformed, so nothing is read.
     const liar = await proxy(world.info.operators[1]!, { ciphertextUri: 'https://elsewhere.example/x' });
     watching = true;
     sent.length = 0;
@@ -331,8 +310,6 @@ describe('deal-record.ts never reads a refused read as missing data (T-492)', ()
 });
 
 describe('deal-record.ts when a release\'s event carries no postings (T-390)', () => {
-  // A chain's events carry no postings, and there the record marks its postings checks not run (pin.chain set; not
-  // run here, since the local world pins no chain). On SimChain, which writes postings for a release, it fails closed.
   it('on SimChain, fails the postings checks when every operator drops a release\'s postings', async () => {
     const released = await deal(GOOD);
     const fronts = await Promise.all(world.info.operators.map((op) => proxy(op, { noPostings: true })));
@@ -351,7 +328,6 @@ describe('deal-record.ts when a release\'s event carries no postings (T-390)', (
 describe('deal-record.ts names who was paid after an early accept and a default outcome (T-627)', () => {
   const silence = (role: string, silent: boolean) => fetch(`${world.url}/adjudicators/${role}`, { method: 'POST', body: JSON.stringify({ silent }) });
   const TIMING = { offerExpiresInSec: 60, fundWithinSec: 90, deliverWithinSec: DELIVER_WITHIN_SEC, judgeWithinSec: 120, fallbackWithinSec: 120 };
-  /** One funded deal whose work the seller delivers while the deciding adjudicators named in `silent` stay silent. */
   async function delivered(silent: string[]) {
     const account = async () => (await (await realFetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
     const s = await account(), b = await account();
@@ -390,7 +366,6 @@ describe('deal-record.ts names who was paid after an early accept and a default 
       { to: d.seller.address.toLowerCase(), amount: PRICE, why: 'price to the seller' },
       { to: d.buyer.address.toLowerCase(), amount: { token: PRICE.token, amount: FEE }, why: expect.stringMatching(/^fee back to the buyer/) },
     ]);
-    // The seller's own record of the same deal names the same payee.
     const mine = await dealRecord(d.id, { operators: [...world.info.operators], party: 'seller', delivery: d.delivery });
     expect(failed(mine)).toEqual([]);
     expect(mine.row).toMatchObject({ paidTo: d.seller.address.toLowerCase(), refundedTo: null });
@@ -400,7 +375,7 @@ describe('deal-record.ts names who was paid after an early accept and a default 
     const d = await delivered(['primary', 'fallback']);
     try {
       world.advance(TIMING.deliverWithinSec + TIMING.judgeWithinSec + 1);
-      await d.buyer.call('POST', `/v1/commitments/${d.id}/triggers/fallback`, {}).catch(() => undefined); // the operator may have moved it already
+      await d.buyer.call('POST', `/v1/commitments/${d.id}/triggers/fallback`, {}).catch(() => undefined);
       world.advance(TIMING.fallbackWithinSec + 1);
       await d.buyer.call('POST', `/v1/commitments/${d.id}/triggers/default`, {}).catch(() => undefined);
       await d.buyer.waitFor(d.id, ['Defaulted', 'Refunded'], 20_000);
@@ -429,7 +404,6 @@ describe('deal-record.ts lists each transaction once (T-399 Finding 6)', () => {
     const fronts = await Promise.all(world.info.operators.map((op) => proxy(op, { txs })));
     try {
       const r = await dealRecord(released.id, { operators: fronts.map((f) => f.url), party: 'buyer' });
-      // The step is the first of the three in the event order the operators serve (SimChain releases the key first).
       const first = (r.steps as J[]).map((x) => x.step).find((x) => ['judgment.decided', 'settlement.released', 'key.released'].includes(x));
       expect((r.settlement as J).transactions).toEqual([{ step: 'hold.funded', tx: fund, url: null }, { step: first, tx: decide, url: null }]);
       expect(r.row.transactions).toEqual([fund, decide]);
@@ -440,8 +414,6 @@ describe('deal-record.ts lists each transaction once (T-399 Finding 6)', () => {
 });
 
 describe('deal-record.ts shows late work accepted by a mutual settlement (SC-5b)', () => {
-  // The event log as T-378's route writes it (rafaeldavid/holdback#408): no delivery.submitted, a settlement that
-  // released the key, then the key released by "mutual settlement". Newest last here, as the record sorts by seq.
   const buyer = `0x${'b1'.repeat(20)}`, hash = `0x${'de'.repeat(32)}`;
   const log = (over: { delivered?: boolean; keyReleased?: boolean } = {}) => [
     { seq: 1, type: 'commitment.offered', payload: {} },
@@ -461,7 +433,6 @@ describe('deal-record.ts shows late work accepted by a mutual settlement (SC-5b)
   it('does not call a settlement late work when a delivery was posted, or when it released no key', () => {
     expect(lateWorkOf(log({ delivered: true }))).toBeNull();
     expect(lateWorkOf(log({ keyReleased: false }))).toBeNull();
-    // A key released before the settlement is another path's, not this one.
     expect(lateWorkOf([{ seq: 2, type: 'key.released', payload: { path: 'mutual settlement', recipient: buyer } }, { seq: 6, type: 'commitment.settled', payload: { keyReleased: true } }])).toBeNull();
   });
 
@@ -479,7 +450,6 @@ describe('deal-record.ts shows late work accepted by a mutual settlement (SC-5b)
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
     await buyer.agreeAndFund(offer.terms, 10n ** 12n);
     await buyer.waitFor(offer.id, ['Held']);
-    // Two signed deliveries the seller never posts: the late work, and another one for a draft that never settles.
     const unposted = async (work: string) => {
       const { prepared, intent } = await seller.prepareDelivery(offer.terms, new TextEncoder().encode(work));
       return (await seller.sign(prepared, intent)).body;
@@ -492,33 +462,27 @@ describe('deal-record.ts shows late work accepted by a mutual settlement (SC-5b)
       const mine = await buyer.sign(p, intent), theirs = await seller.sign(p, intent);
       return { ...mine.body, sellerSignature: theirs.body.sellerSignature, path: mine.path };
     };
-    const draft = await settle(other); // signed by both, never submitted
+    const draft = await settle(other);
     const real = await settle(late);
     const { path, ...body } = real;
     expect((await buyer.call('POST', path, body)).escrowState).toBe('Settled');
     const record = (settlement: J, delivery: J) => dealRecord(offer.id, { operators: [...world.info.operators], party: 'buyer', settlement, delivery });
     const good = await record(body, late);
     expect(checks(good)).toMatchObject({ 'late work: the settlement is the one that settled': true, 'late work: settlement names the delivery': true });
-    // T-390: SimChain's settled event carries payouts and no postings; the record conserves the hold from them.
     expect(checks(good)).toMatchObject({ 'postings conserve the hold': true, 'postings follow the outcome': true });
     expect(good.row).toMatchObject({ paidTo: seller.address, refundedTo: buyer.address, outcome: 'Settled' });
     expect(good.row.lateWork).toBe(true);
     expect((good.outcome as J).lateWork).toEqual({ deliveryHash: deliveryHashOf(late).toLowerCase(), keyReleasedTo: buyer.address });
-    // A signed draft for another delivery passes the signatures and payouts, and fails on the released envelope.
     const { path: _p, ...draftBody } = draft; // eslint-disable-line @typescript-eslint/no-unused-vars
     const forged = await record(draftBody, other);
     expect(checks(forged)).toMatchObject({ 'late work: the settlement is the one that settled': true, 'late work: settlement names the delivery': false });
     expect((forged.outcome as J).lateWork).toEqual({ deliveryHash: null, keyReleasedTo: buyer.address });
-    // Changed payouts, or no settlement at all.
     const changed = await record({ ...body, payouts: [...body.payouts].reverse() }, late);
     expect(checks(changed)['late work: the settlement is the one that settled']).toBe(false);
     expect(checks(await record(null, late))['late work: the settlement is the one that settled']).toBeNull();
   }, 60_000);
 });
 
-// T-625, from the partner C rehearsal: a held reject's record is published and never signed into a decision while the
-// parties act first (ADR-0051), so no decided event carries it. The record still names the delivery, during the hold
-// and after the parties settle in it.
 describe('deal-record.ts on a held reject (T-625)', () => {
   it('passes "judgment names the delivery" for a published, unsigned record, held and after a settlement', async () => {
     const account = async () => (await (await realFetch(`${world.url}/accounts`, { method: 'POST' })).json()) as J;
@@ -542,7 +506,6 @@ describe('deal-record.ts on a held reject (T-625)', () => {
     const held = await dealRecord(offer.id, { operators: [...world.info.operators], party: 'buyer', encryptionSecretKey: b.encryptionSecretKey });
     expect(checks(held)['judgment names the delivery']).toBe(true);
     expect((held.checks.find((c) => c.check === 'judgment names the delivery') as J)?.how).toMatch(/not signed into a decision/);
-    // Both sign a split during the hold: the record stays unsigned, and it still names the delivery.
     const posted = (await buyer.call('GET', `/v1/commitments/${offer.id}/events?limit=200`)).items.find((e: J) => e.type === 'delivery.submitted').payload;
     const prepared = await buyer.call('POST', '/v1/prepare/settlement', { commitmentId: offer.id, nonce: freshNonce(), toSellerBps: 5000 });
     const intent = { kind: 'settlement', terms: offer.terms, payouts: prepared.submit.body.payouts, releaseKey: prepared.submit.body.releaseKey, deliveryHash: posted.deliveryHash, nonce: prepared.submit.body.nonce } as Intent;

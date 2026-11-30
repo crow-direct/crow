@@ -1,5 +1,3 @@
-// The club and terms fixture files (fixtures/clubs, fixtures/terms) load into schema-valid values, and the
-// settlement layer accepts an offer built from them.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitmentId, offer, parseCommitment, rulebookHash, type Hex32 } from '@holdback/core';

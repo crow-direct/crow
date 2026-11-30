@@ -1,6 +1,3 @@
-// T-478: the pilot's hosted sellers are unchanged. The second shell lives in new paths, so the branch's diff against
-// main touches none of the frozen paths (D72 to D75). The test reads the diff from git; a clone without main's
-// history (a shallow checkout) skips it and says why.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';

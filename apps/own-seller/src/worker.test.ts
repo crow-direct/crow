@@ -1,7 +1,3 @@
-// A seller's own Worker (T-478) on the in-process world, against the job stub: its card at the party's own address, a
-// whole deal driven by the object's alarm with the per-deal keys the setup writes, the export only to the owner's
-// signature, and the refusals of an address that is not the party's own. The Durable Object's state is faked with
-// MemoryStorage and an alarm, as apps/hosted-sellers' tests do.
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { MemoryStorage } from '@holdback/demo-cloud';
@@ -50,7 +46,6 @@ afterEach(async () => {
   stub = undefined;
 });
 
-/** The bundle `setup.mjs cloudflare` writes: the owner, and a seller with per-deal keys and a quote credential. */
 function bundleFor(apiBase: string, over: { config?: J } = {}): OwnBundle {
   const api = jobStubSellerApi(apiBase);
   delete api.result.files;
@@ -96,7 +91,6 @@ async function alarmsUntil(o: OwnSellerObject, storage: FakeStorage, what: strin
   throw new Error(`timed out waiting for ${what}`);
 }
 const stageOf = async (storage: FakeStorage, id: Hex) => ((await storage.get<J>(`deal:${id}`))?.stage as string | undefined);
-/** The headers `leave` sends: the owner's signature over the host and the time. */
 async function ownerHeaders(key: Hex, time = Math.floor(Date.now() / 1000), host = new URL(BASE).host) {
   return { 'x-crow-owner-time': String(time), 'x-crow-owner-signature': await privateKeyToAccount(key).signMessage({ message: exportMessage(host, time) }) };
 }
@@ -106,7 +100,7 @@ describe("a seller's own Worker (T-478): its card at the party's own address", (
     const { object } = await seller();
     const card = (await (await get(object, '/agent.json')).json()) as J;
     expect(card).toMatchObject({ type: 'crow-agent', name: 'Party reviews', testTokensOnly: true, health: `${BASE}/health` });
-    expect(card.seller).toBeUndefined(); // per-deal keys: the card lists no address
+    expect(card.seller).toBeUndefined();
     expect(card.offers).toEqual([{ id: 'review', pricing: { kind: 'quoted', quote: `${BASE}/quote`, defaults: `${BASE}/defaults` } }]);
     expect(card.operatedBy).toContain('its own Cloudflare account');
     expect(JSON.stringify(card)).not.toMatch(/crow\.direct/);
@@ -143,7 +137,6 @@ describe("a seller's own Worker (T-478): a deal", () => {
       expect(logs.join('\n')).not.toContain(secret);
       expect(shown).not.toContain(secret);
     }
-    // The export, to the owner's signature, holds the deal and no secret.
     const exported = await get(object, '/export', await ownerHeaders(OWNER_KEY));
     expect(exported.status).toBe(200);
     const body = (await exported.json()) as J;
@@ -157,7 +150,7 @@ describe("a seller's own Worker (T-478): the day's cap", () => {
     const b = bundleFor((await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 1 }).then((s) => ((stub = s), s))).base, { config: { quoteRateLimit: { overall: { requests: 2, windowSec: 86_400 } } } });
     const first = await seller({ bundle: b });
     expect((await quote(first.object, agent('buyer-1'))).status).toBe(200);
-    expect((await quote(first.object, agent('buyer-2'), 'wrong')).status).toBe(401); // a refused quote takes no place
+    expect((await quote(first.object, agent('buyer-2'), 'wrong')).status).toBe(401);
     const second = await seller({ bundle: b, storage: first.storage });
     expect((await quote(second.object, agent('buyer-2'))).status).toBe(200);
     const third = await seller({ bundle: b, storage: first.storage });
@@ -179,7 +172,7 @@ describe("a seller's own Worker (T-478): the proof", () => {
     const body = (await res.json()) as J;
     const worker = privateKeyToAccount(env.HOLDBACK_KEY as Hex).address;
     expect(await verifyMessage({ address: worker, message: proofMessage(host, nonce), signature: body.signature })).toBe(true);
-    expect((await get(object, '/proof', { ...signed, 'x-crow-proof-nonce': 'd'.repeat(64) })).status).toBe(401); // the owner signed another nonce
+    expect((await get(object, '/proof', { ...signed, 'x-crow-proof-nonce': 'd'.repeat(64) })).status).toBe(401);
     expect((await get(object, '/proof', { 'x-crow-proof-nonce': nonce })).status).toBe(401);
   }, 30_000);
 });

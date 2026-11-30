@@ -1,6 +1,3 @@
-// The adjudicator service on T-006's real SimChain, through the settlement adapter: the demo's cleaned
-// customer CSV is offered, accepted by the service, funded, delivered sealed, judged and released; the
-// seller is paid and the buyer opens the key the decision released.
 import { commitmentId, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, parseJudgment, SIM_BEACON, signTerms, verifyMessage, type Address, type AdjudicatorRegistration, type Commitment, type CommitmentTerms, type Delivery, type Judgment, type Rulebook } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, open, seal, unwrapKey, wrapKeyForRecipients, type EncryptionKeyPair } from '@holdback/core/crypto';
 import { fakeProvider, loadRegistry, type FakeScript, type JudgeProvider, type JudgeRequest, type RegistryDoc } from '@holdback/judgment';
@@ -32,11 +29,9 @@ const DEMO_CSV = readFileSync(new URL('../../../fixtures/data/dataset-cleaning/c
 const plus = (ts: string, s: number) => new Date(Date.parse(ts) + s * 1000).toISOString().replace('.000Z', 'Z');
 const encKeys = (n: number): EncryptionKeyPair => encryptionKeyPairFromSecretKey(new Uint8Array(32).fill(n));
 
-/** T-217: a club whose rulebook names another randomness source, and the drand source the adapter reads it from. */
 interface WorldOptions {
   rulebook?: Rulebook;
   drand?: RandomnessSource;
-  /** T-549: the seller's address is a SimChain wallet that the seller's key signs for (ADR-0040 §5). */
   contractSeller?: Address;
 }
 
@@ -70,7 +65,6 @@ async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_00
     ...(o.drand ? { drand: o.drand } : {}),
   });
   const calls: JudgeRequest[] = [];
-  /** What every judge answers from now on (default: pass). */
   const judges: { script: FakeScript } = { script: {} };
   const provider: JudgeProvider = { complete: (r) => (calls.push(r), fakeProvider(judges.script).complete(r)) };
   const bench = (actor: SimActor, n: number) => {
@@ -98,7 +92,6 @@ async function world(bonds = { primary: 10_000_000_000n, fallback: 10_000_000_00
   const appeal = bench(cast.appeal, 13);
   const buyerEnc = encKeys(14);
 
-  // The example commitment's deliverable and checks, on the sim club's rules and this bench.
   const now = chain.now();
   const terms: CommitmentTerms = {
     schemaVersion: '0.8',
@@ -136,13 +129,11 @@ const must = (r: { ok: boolean; problem?: { detail: string } }) => {
   if (!r.ok) throw new Error(r.problem?.detail);
 };
 
-/** Offer, acceptance by the primary service, agreement and funding, and the sealed delivery of the demo CSV. */
 async function delivered(bonds?: Parameters<typeof world>[0], o: WorldOptions = {}) {
   const w = await world(bonds, o);
   const { cast, chain, terms, id } = w;
     must(await chain.submit({ kind: 'offer', commitment: { ...terms, id, signatures: { seller: await signTerms(cast.seller.key, DOMAIN, terms) } } }));
 
-    // The service finds the offer in the event log and accepts it with its seed commitment.
     const accepted = await w.primary.adj.runOnce();
     expect(accepted.accepted).toEqual([id]);
     expect(chain.escrowState(id)?.kind).toBe('AcceptedByAdjudicator');
@@ -164,7 +155,6 @@ async function delivered(bonds?: Parameters<typeof world>[0], o: WorldOptions = 
     must(await chain.submit({ kind: 'agree_and_fund', agree, funding }));
     expect(chain.escrowState(id)?.kind).toBe('Held');
 
-    // The seller seals the CSV to the three adjudicators and the buyer.
     chain.advance(600);
     const sealed = await seal(new TextEncoder().encode(DEMO_CSV));
     const uri = `mem://ciphertext/${sealed.ciphertextSha256}`;
@@ -186,13 +176,11 @@ async function delivered(bonds?: Parameters<typeof world>[0], o: WorldOptions = 
     };
     const { signature } = await sign(cast.seller, { ...body, type: 'Delivery' as const });
     must(await chain.submit({ kind: 'deliver', delivery: { ...body, signature } }));
-    // ADR-0020: only the primary's envelope is released at delivery.
     expect(await chain.keysFor(id, cast.primary.address as Address)).toHaveLength(1);
     expect(await chain.keysFor(id, cast.fallback.address as Address)).toHaveLength(0);
     return { ...w, sealed };
 }
 
-/** Released, price to the seller, record published, and the buyer recovers exactly the delivered CSV. */
 async function expectReleased(w: Awaited<ReturnType<typeof delivered>>, sellerBefore: bigint) {
   const { chain, cast, terms, id, sealed } = w;
   const state = chain.escrowState(id)!;
@@ -215,7 +203,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
   it("accepts, judges T-012's customers.clean.csv from a seeded sample, and releases the money to the seller and the key to the buyer", async () => {
     const w = await delivered();
     const { chain, id } = w;
-    // The fallback and appeal adjudicators have nothing to do; the primary decides.
     chain.advance(30);
     expect((await w.fallback.adj.runOnce()).decided).toEqual([]);
     const sellerBefore = await sellerBalance(w);
@@ -227,7 +214,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     const decision = await expectReleased(w, sellerBefore);
     expect(decision.role).toBe('primary');
 
-    // A second run does nothing: no new judge calls, no resubmission.
     const again = await w.primary.adj.runOnce();
     expect(again.decided).toEqual([]);
     expect(w.calls).toHaveLength(3);
@@ -237,7 +223,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     const wallet: Address = '0x00000000000000000000000000000000000c0de1';
     const w = await delivered(undefined, { contractSeller: wallet });
     const { chain, id } = w;
-    // Without the rule, an ECDSA recovery never reaches the wallet's address (ADR-0040 §6).
     const task = (await w.settlement.tasks(w.cast.primary.address)).find((t) => t.commitment.id === id)!;
     expect(await verifyMessage(DOMAIN, { ...task.delivery, type: 'Delivery' }, wallet)).toBe(false);
     expect(await verifyMessage(DOMAIN, { ...task.delivery, type: 'Delivery' }, wallet, w.settlement.signerCheck())).toBe(true);
@@ -252,7 +237,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
   it('attack.take-with-bad-buyer-key: the primary declines an offer whose buyer encryption key does not decode, before any work', async () => {
     const w = await world();
     const { cast, chain } = w;
-    // Not a key at all, and a low-order point that decodes but no key can be wrapped to (32 zero bytes).
     for (const [i, key] of ['bm90LWEta2V5', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'].entries()) {
       const bad = { ...w.terms, buyerEncryptionPublicKey: key, nonce: keccak256(stringToBytes(`bad-buyer-key-${i}`)) };
       const badId = commitmentId(bad);
@@ -279,13 +263,10 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(await chain.keysFor(id, cast.fallback.address as Address)).toHaveLength(1);
     const decision = await expectReleased(w, sellerBefore);
     expect(decision.role).toBe('fallback');
-    // SimChain checked the beacon seed through core: the round at judgeBy.
     expect(decision.beacon?.round).toBe(Date.parse(terms.timing.judgeBy) / 1000);
-    // The primary, back too late, finds nothing to decide.
     expect((await w.primary.adj.runOnce()).decided).toEqual([]);
   });
 
-  // T-211: SimChain reserves the fallback's bond at takeover (T-210 item 3); the contract only when it decides (T-206 M-3).
   it("a fallback bonded at exactly the price: the bond SimChain reserved at takeover counts once toward the fallback's cover", async () => {
     const price = 2_000_000_000n;
     const w = await delivered({ primary: 10_000_000_000n, fallback: price, appeal: 10_000_000_000n });
@@ -302,7 +283,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(report.decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'accept' }]);
   });
 
-  // T-211 (T-206 H-2), through the real adapter, whose firstOutcome the key rule reads (review of PR #175).
   it('a seller appeal that overturns a reject: the appeal pays the seller from the bond, and no key reaches the refunded buyer', async () => {
     const w = await delivered();
     const { chain, cast, terms, id } = w;
@@ -323,7 +303,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(s.kind === 'Refunded' && s.via.kind === 'first_instance' && s.via.appeal.kind).toBe('overturned');
     expect(s.kind === 'Refunded' && s.via.kind === 'first_instance' && s.via.appeal.kind === 'overturned' && s.via.appeal.decision.keyForBuyer).toBeUndefined();
     expect(await chain.keysFor(id, cast.buyer.address as Address)).toEqual([]);
-    // The price from the primary's bond, and the appeal bond back.
     expect((await sellerBalance(w)) - sellerBefore).toBe(BigInt(terms.price.amount) + 100_000_000n);
   });
 
@@ -344,12 +323,11 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect((await sellerBalance(w)) - sellerBefore).toBe(BigInt(w.terms.price.amount));
   });
 
-  // Review of PR #175, round 4 nit: the appeal task names whoever escalated as the first decider (T-211, Decision 10).
   it('after the fallback escalates, the appeal task names the fallback as its first decider', async () => {
     const w = await delivered();
     const { chain, cast, terms, id } = w;
     w.judges.script = { 'gpt-a': 'timeout', 'gpt-b': 'timeout', 'qwen-a': 'timeout', 'qwen-b': 'timeout' };
-    chain.advanceTo(terms.timing.judgeBy); // the primary is silent
+    chain.advanceTo(terms.timing.judgeBy);
     expect((await w.fallback.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'fallback', outcome: 'escalate' }]);
     chain.advance(5);
     expect((await w.settlement.tasks(cast.appeal.address)).map((t) => [t.role, t.firstDecider?.toLowerCase()])).toEqual([['appeal', cast.fallback.address.toLowerCase()]]);
@@ -361,7 +339,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(await w.fallback.adj.runOnce()).toMatchObject({ triggered: [], refused: [], decided: [] });
   });
 
-  // Red team of PR #175, F3: nobody else closes a sham deal's appeal, so the service expires its own decisions' appeals.
   it("expires the appeal of its own decision once appealBy passes, which releases SimChain's reservation", async () => {
     const w = await delivered();
     const { chain, cast, terms, id } = w;
@@ -369,7 +346,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect((await w.fallback.adj.runOnce()).decided.map((d) => d.role)).toEqual(['fallback']);
     expect(chain.pool(cast.fallback.address as Address).reserved).toBe(2_000_000_000n);
     chain.advance(299);
-    // Not due yet: no trigger sent (on chain each one costs gas), not only one the settlement layer refuses.
     expect(await w.settlement.appealExpiriesDue(cast.fallback.address)).toEqual([]);
     expect((await w.fallback.adj.runOnce()).expired).toEqual([]);
     chain.advance(1);
@@ -379,8 +355,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(chain.pool(cast.fallback.address as Address).reserved).toBe(0n);
   });
 
-  // Red team K5: an unfunded offer that the fallback accepts as primary reserves its bond on SimChain. Draining it at the
-  // takeover, so the takeover reserves nothing, must not let a party force the default once the bond is free again.
   it('a fallback drained only at the takeover decides once its bond is free again', async () => {
     const w = await delivered({ primary: 10_000_000_000n, fallback: 2_000_000_000n, appeal: 10_000_000_000n });
     const { chain, cast, terms, id } = w;
@@ -396,7 +370,7 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     must(await chain.submit({ kind: 'offer', commitment: { ...drain, id: drainId, signatures: { seller: await signTerms(cast.seller.key, DOMAIN, drain) } } }));
     expect((await w.fallback.adj.runOnce()).accepted).toEqual([drainId]);
     chain.advanceTo(judgeBy);
-    must(await chain.trigger(id, 'fallback')); // at the drained moment: SimChain reserves nothing for the fallback
+    must(await chain.trigger(id, 'fallback'));
     chain.advanceTo(drain.timing.offerExpiresAt);
     // SimChain only: this test drives the adapter on SimChain, whose operators' clock expires the unfunded offer.
     must(await chain.trigger(drainId, 'expire_offer'));
@@ -417,16 +391,13 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     must(await chain.submit({ kind: 'appeal', appeal: { ...body, signature } }));
     const s = chain.escrowState(id)!;
     const decideBy = s.kind === 'Released' && s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' ? s.via.appeal.appealDecideBy : '';
-    chain.advanceTo(plus(decideBy, -1)); // the appeal adjudicator is silent
+    chain.advanceTo(plus(decideBy, -1));
     expect(await w.settlement.appealExpiriesDue(cast.primary.address)).toEqual([]);
     chain.advanceTo(decideBy);
     expect(await w.settlement.appealExpiriesDue(cast.primary.address)).toEqual([id]);
     expect((await w.primary.adj.runOnce()).expired).toEqual([id]);
   });
 
-  // T-217, T-209 decision 9: SimChain has no BLS verifier, so it keeps sim only. A SimChain club that names drand-quicknet
-  // gets drand rounds from the adapter, never SimChain's sim beacon, and SimChain refuses the proven decision, since its
-  // beacon fact is a sim value; the deal then takes its default path.
   it('SimChain keeps sim only: a club naming drand-quicknet reads drand rounds, and SimChain refuses the decision it cannot verify', async () => {
     const net = fakeRelays();
     const rulebook: Rulebook = { ...SIM_RULEBOOK, randomness: { source: 'drand-quicknet', chainHash: DRAND_QUICKNET_CHAIN_HASH } };
@@ -438,7 +409,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     expect(report.triggered).toEqual([id]);
     expect(report.decided).toEqual([]);
     expect(report.refused).toEqual([{ commitmentId: id, problem: expect.objectContaining({ type: 'seed_mismatch', detail: expect.stringContaining('the signed beacon differs from the settlement layer beacon') }) }]);
-    // The quicknet round at judgeBy 10:10:00Z, asked once.
     expect(net.requests).toEqual(['https://api2.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/public/33574812']);
     chain.advanceTo(terms.timing.fallbackBy);
     must(await chain.trigger(id, 'default'));
@@ -475,8 +445,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     });
   });
 
-  // The contract's test at the decision (free bond plus the deal's own hold), with SimChain's reservations as the hold.
-  // Counting only the reservation after the takeover would let a party force the default (red team K5, below).
   describe("on SimChain: the free bond plus the deal's own reservations, counted once", () => {
     const F = `0x${'f1'.repeat(20)}` as Address;
     it.each([
@@ -496,7 +464,6 @@ describe('the adjudicator service on the real SimChain (T-006)', () => {
     });
   });
 
-  // ADR-0031 §8: every chain settlement runs the phase-one contracts, which hold no bond and take no party appeal.
   describe('phase one on a chain settlement, the full protocol on SimChain', () => {
     const port = (kind: string) => new SettlementAdapter({ chain: { kind, escrowState: () => null } as unknown as SettlementReads, store: { ciphertext: async () => new Uint8Array(), publishRecord: async () => '' }, registration: async () => null });
     it('is phase one on kind local and testnet, and not on sim', () => {

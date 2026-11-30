@@ -1,6 +1,3 @@
-// Buyer: opens delivered work once its key is released. Usage: node examples/open.ts <commitmentId>
-// Env: HOLDBACK_OPERATORS (first one is used), HOLDBACK_KEY (gives the address) and HOLDBACK_ENCRYPTION_KEY
-// (x25519 secret key, base64url), as the sim hands them out.
 import type { Hex } from 'viem';
 import { Agent } from './agent.ts';
 

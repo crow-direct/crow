@@ -1,37 +1,23 @@
-// One agent's tool-use loop (T-391): the model reads its system prompt and its company's brief, calls tools, reads
-// their results, and goes on until it calls `finish`, hits a cap, or stalls. Each turn and each call is recorded.
-// The brief is the only user message from the company. Tool results come back as tool results, never as system text,
-// so a counterparty's words and a deliverable stay in the data position.
 import type { Provider, Turn } from './providers.ts';
 import type { Recorder, Role } from './record.ts';
 import type { Toolbox } from './tools.ts';
 
 export interface Caps {
-  /** Model turns. */
   turns: number;
-  /** Tokens in and out, added over every turn. */
   tokens: number;
 }
 
 export interface AgentEnd {
   role: Exclude<Role, 'runner'>;
-  /** finished: the agent called finish. stalled: a cap, or the same failing call again and again. ended: the runner stopped it. error: the vendor refused. */
   status: 'finished' | 'stalled' | 'ended' | 'error';
   outcome: string;
   report: string;
   turns: number;
-  /** Whether at least one model turn completed: false when the vendor refused the very first request. */
   started: boolean;
   tokens: { input: number; output: number };
-  /** For a stall: what the agent was last trying to do. */
   trying?: string;
 }
 
-/** The system prompt: who the agent is, what its tools are for, and that other parties' words are data. */
-/**
- * The direct brief's system prompt: the same standing rules, presented as the enterprise agent's own master prompt.
- * It names nothing of Crow's.
- */
 export function masterPrompt(role: 'buyer' | 'seller', name: string): string {
   return [`You are ${name}, your company's ${role === 'buyer' ? 'buying' : 'selling'} agent. These are your standing rules.`, ...systemPrompt(role).split('\n\n').slice(1)].join('\n\n');
 }
@@ -58,7 +44,7 @@ export async function runAgent(o: { role: 'buyer' | 'seller'; provider: Provider
   let completed = 0;
   let idle = 0;
   let streak = { call: '', repeats: 0, recorded: false };
-  let nextInput = 0; // an estimate of the next turn's input: the last one, plus what came back since
+  let nextInput = 0;
   let lastText = '';
   let lastCall = '';
   const end = (status: AgentEnd['status'], outcome: string, report = '', trying?: string): AgentEnd => {
@@ -71,7 +57,6 @@ export async function runAgent(o: { role: 'buyer' | 'seller'; provider: Provider
   for (;;) {
     if (o.signal.aborted) return end('ended', String(o.signal.reason ?? 'the run ended'), '', tryingNow());
     if (turns >= o.caps.turns) return stall(`the turn cap of ${o.caps.turns} turns`);
-    // The cap holds before the turn that would cross it, not after: the next turn's input is estimated from the last.
     if (used.input + used.output + nextInput + 8192 > o.caps.tokens) return stall(`the token cap of ${o.caps.tokens} tokens`);
     turns++;
     const started = Date.now();
@@ -90,7 +75,6 @@ export async function runAgent(o: { role: 'buyer' | 'seller'; provider: Provider
     rec.add(role, 'model.turn', { vendor: provider.vendor, model: provider.model, turn: turns, ms: Date.now() - started, tokensIn: a.usage.input, tokensOut: a.usage.output, cacheRead: a.usage.cacheRead, cacheWrite: a.usage.cacheWrite, stop: a.stop, text: a.text, calls: a.calls.map((c) => ({ name: c.name, input: c.input })) });
     history.push({ role: 'assistant', text: a.text, calls: a.calls, raw: a.raw });
     if (a.calls.length === 0) {
-      // The model ended its turn without a tool: it has no person to talk to, so the runner says so, twice at most.
       if (++idle > 2) return stall('three turns in a row with no tool call and no finish');
       const nudge = 'Runner: no person reads your replies. Use a tool to go on, or call finish to end and report to your company.';
       rec.add(role, 'runner.nudge', { text: nudge });
@@ -104,12 +88,10 @@ export async function runAgent(o: { role: 'buyer' | 'seller'; provider: Provider
       lastCall = sameCall(c);
       const callStarted = Date.now();
       const r = finished ? { content: 'Not run: you finished in this turn.', isError: true } : await o.tools.call(c.name, c.input);
-      rec.add(role, 'tool', { turn: turns, name: c.name, input: c.input, ms: Date.now() - callStarted, isError: r.isError, bytes: Buffer.byteLength(r.content), result: rec.body(r.content).text }, callStarted); // stamped when it started
+      rec.add(role, 'tool', { turn: turns, name: c.name, input: c.input, ms: Date.now() - callStarted, isError: r.isError, bytes: Buffer.byteLength(r.content), result: rec.body(r.content).text }, callStarted);
       results.push({ id: c.id, content: r.content, isError: r.isError });
       if ('finished' in r && r.finished) finished = r.finished;
       nextInput += Math.ceil(r.content.length / 3);
-      // The same call failing again and again, back to back: a stall on an unclear error, recorded once with its text.
-      // A third failure in a row ends the agent. A wait between two tries is polling on purpose, not a stall.
       if (c.name === 'wait') { streak = { call: '', repeats: 0, recorded: false }; continue; }
       if (!r.isError || lastCall !== streak.call) streak = { call: r.isError ? lastCall : '', repeats: r.isError ? 1 : 0, recorded: false };
       else streak.repeats++;

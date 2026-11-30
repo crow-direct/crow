@@ -1,6 +1,3 @@
-// The seller adapter's core on its own (T-434): no Node server and no journal file. A deal runs through `handle`
-// and `wake` with an in-memory journal, the way apps/hosted-sellers runs it in a Durable Object. Then the core
-// refuses a configuration that names one variable for two credentials.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Hex } from 'viem';
@@ -37,7 +34,6 @@ afterEach(async () => {
   stub = undefined;
 });
 
-/** A journal kept in memory, as a structured clone, the way Durable Object storage keeps a value. */
 function memoryJournal(): AdapterIO & { saved(): Journal | undefined; saves: number } {
   let kept: Journal | undefined;
   const io = {
@@ -70,7 +66,6 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, timeout
   for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (await ok()) return;
   throw new Error(`timed out waiting for ${what}`);
 }
-/** Passes on the shell's schedule, as an alarm would run them, until `ok`. */
 async function passUntil(c: SellerAdapterCore, what: string, ok: () => boolean): Promise<void> {
   await until(what, async () => {
     c.wake();
@@ -116,7 +111,7 @@ describe('seller adapter core (T-434): a deal with no server and no journal file
     const buyer = agent('buyer-2');
     const asked = await one.core.handle(new Request('https://hosted.example/quote', { method: 'POST', body: JSON.stringify({ buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, scope: SCOPE }) }), '/quote');
     const id = ((await asked.json()) as J).commitmentId as Hex;
-    await one.core.close(); // the object is reset: nothing in memory survives, the storage does
+    await one.core.close();
     await buyer.waitFor(id, ['AcceptedByAdjudicator']);
     const terms = await buyer.call('GET', `/v1/commitments/${id}/terms`);
     delete terms.id;
@@ -209,7 +204,7 @@ describe('seller adapter, the Node shell (T-434): requests it answers itself', (
         res.on('data', (c) => (b += c));
         res.on('end', () => {
           resolve({ status: res.statusCode ?? 0, ms: Date.now() - t, body: b });
-          req.destroy(); // the answer is in: stop uploading the rest
+          req.destroy();
         });
       });
       const quiet = (e: NodeJS.ErrnoException) => (['ECONNRESET', 'EPIPE'].includes(e.code ?? '') ? undefined : reject(e));
@@ -225,7 +220,7 @@ describe('seller adapter, the Node shell (T-434): requests it answers itself', (
   it('refuses an oversized body without reading it all, and a 500 names no internal detail', async () => {
     const a = await shell({ quoteAuth: { kind: 'bearer', env: 'QUOTE_KEYS' } }, { QUOTE_KEYS: 'quote-one' });
     const answer = await raw(`${a.url}/quote`, 'POST', Buffer.alloc(20 * 1024 * 1024, 0x61));
-    expect(answer.status).toBe(401); // the credential is checked first, on the first 65,537 bytes
+    expect(answer.status).toBe(401);
     expect(answer.ms).toBeLessThan(2000);
   }, 30_000);
 });

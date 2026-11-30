@@ -1,4 +1,3 @@
-// Hard rule "no real money": one list of mainnet chain IDs, read by the EVM adapter's guard, SimChain and the operator.
 import { describe, expect, it } from 'vitest';
 import { MAINNET_CHAIN_IDS } from './index.js';
 
@@ -14,7 +13,6 @@ describe('the mainnet chain IDs every guard refuses (hard rule: no real money)',
   });
 
   it('names no local chain and no testnet the operator starts on', () => {
-    // Anvil, Ganache, Sepolia, Holesky, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Polygon Amoy.
     for (const id of [31337, 1337, 11155111, 17000, 84532, 421614, 11155420, 80002]) expect(MAINNET_CHAIN_IDS).not.toContain(id);
   });
 

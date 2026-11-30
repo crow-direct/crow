@@ -1,5 +1,3 @@
-// D26: both parties hold the same record. The comparison is measured: any difference between the two copies
-// turns `match` false, and the narration says the copies differ.
 import type { CommitmentStateView, Hex32, Judgment, Receipt, SettlementEvent } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { sharedRecordEvent, type PartyView } from './record.js';

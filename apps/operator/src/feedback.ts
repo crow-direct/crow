@@ -1,10 +1,3 @@
-// Feedback and issue reports (T-032; D39; docs/reviews/2026-11-02-api-agent-review.md §8): an operator service, not
-// protocol. An agent reports a bug, a docs problem, feedback or a feature request, naming the Request-Id of the call
-// it is about; the operator attaches its own log line for that request, groups reports by fingerprint, and answers
-// with a status and replies the reporter reads back by ID. Reports land in a private store; none is filed publicly.
-// Sharing a report is the reporter's choice: the dry run says so, naming this operator. A report that may carry deal
-// details is sealed to the operator's feedback key, built like a delivery, and only its holder can open it.
-// Report text is untrusted content: kept and shown as data, never placed in a model's instruction position or run.
 import { randomUUID } from 'node:crypto';
 import { canonicalKeccak, type Address, type HoldbackDomain, type Hex32, type SealedKey, type Sha256, type Timestamp } from '@holdback/core';
 import { ENVELOPE_SCHEME } from '@holdback/core/crypto';
@@ -16,17 +9,11 @@ export const REPORT_STATUSES = ['received', 'triaged', 'fixed', 'wontfix', 'dupl
 export type ReportKind = (typeof REPORT_KINDS)[number];
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
-/** The largest report body, in bytes on the wire. */
 export const MAX_REPORT_BYTES = 16_384;
-/** How long the store keeps a report. */
 export const RETENTION_DAYS = 90;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-/**
- * EIP-712: the optional signature over a report, under the Holdback domain the agent pins. `operator` is the receipt
- * signer of the node it is sent to, so a copy cannot be filed elsewhere in the reporter's name.
- */
 export const REPORT_TYPES = {
   Report: [
     { name: 'reporter', type: 'address' },
@@ -46,14 +33,12 @@ export interface Report {
   expected?: string;
   client?: { name: string; version?: string; model?: string };
   schemaVersion?: string;
-  /** `{detail, observed?, expected?}` as JSON, encrypted like a delivery to the operator's feedback key. */
   sealed?: { ciphertext: string; plaintextSha256: Sha256; envelope: SealedKey };
   signer?: Address;
   nonce?: Hex32;
   signature?: `0x${string}`;
 }
 
-/** This node's log line for a request (route template, status, problem type, timing), as the operator keeps it. */
 export interface LogLine {
   requestId: string;
   at: number;
@@ -71,21 +56,15 @@ export interface StoredReport {
   status: ReportStatus;
   fingerprint: Hex32;
   duplicateOf?: string;
-  /** The report as sent: untrusted content. */
   report: Report;
-  /** The verified signer, when the report was signed. */
   signer?: Address;
-  /** What the operator attached: its log line for `requestId`, and the context the report was received in. */
   attached: { log: LogLine | null; operatorId: string; schemaVersion: string; eventSeq: number; commitment?: { escrowState: string; lastEventSeq: number } | null };
-  /** Written by the operator when it triages: also untrusted for any other reader. */
   replies: Array<{ at: Timestamp; text: string }>;
   fixedIn?: string;
 }
 
-/** The private store: an operator's own (the demo uses Workers KV). Reports expire after RETENTION_DAYS. */
 export interface FeedbackStore {
   get(id: string): Promise<StoredReport | undefined>;
-  /** The first report with this fingerprint still in the store. */
   firstWith(fingerprint: Hex32): Promise<string | undefined>;
   add(report: StoredReport): Promise<void>;
 }
@@ -112,31 +91,23 @@ const refuse = (type: ApiProblem['type'], detail: string, members: Omit<ApiProbl
   throw new FeedbackError({ type, detail, ...members });
 };
 
-/** Abuse limits: reports per client (IP, in memory) and per verified signer, per hour, and a cap per UTC day. */
 export interface FeedbackLimits {
   unsignedPerClientPerHour: number;
   signedPerSignerPerHour: number;
-  /** A report costs the store at most two writes, so 150 keep Workers KV's Free plan (1,000 writes a day, per account) clear. */
   perDay: number;
 }
 export const DEFAULT_FEEDBACK_LIMITS: FeedbackLimits = { unsignedPerClientPerHour: 10, signedPerSignerPerHour: 60, perDay: 150 };
 
-/**
- * The limits' counters, in memory: one per operator, shared by its nodes, so two nodes over one store do not double
- * them. A client IP stays here until the next report or status read after its hour, or until the process ends.
- */
 export class ReportLimiter {
   private readonly windows = new Map<string, { start: number; count: number }>();
   private today = { day: '', count: 0 };
 
   constructor(readonly limits: FeedbackLimits = DEFAULT_FEEDBACK_LIMITS) {}
 
-  /** Drops the windows whose hour has passed. */
   sweep(now: number): void {
     for (const [k, v] of this.windows) if (now - v.start >= HOUR_MS) this.windows.delete(k);
   }
 
-  /** Refuses with 429 when the bucket or the day is spent; counts the report only when `charge`. */
   admit(bucket: string, budget: number, what: string, now: number, charge: boolean): void {
     this.sweep(now);
     let w = this.windows.get(bucket);
@@ -154,11 +125,8 @@ export class ReportLimiter {
 
 export interface FeedbackOptions {
   store: FeedbackStore;
-  /** The operator's feedback encryption key (x25519, base64url), when it takes sealed reports. Its secret stays off the node. */
   encryptionPublicKey?: string;
-  /** This node's log line for a Request-Id, when it keeps a request log. */
   requestLog?: (requestId: string) => Promise<LogLine | undefined>;
-  /** Counters shared by the operator's nodes. Default: one per node, with DEFAULT_FEEDBACK_LIMITS. */
   limiter?: ReportLimiter;
 }
 
@@ -175,18 +143,15 @@ export interface FeedbackContext {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HEX32 = /^0x[0-9a-f]{64}$/;
 const B64URL = /^[A-Za-z0-9_-]+$/;
-/** Half a surrogate pair: what cutting a string at a UTF-16 length can leave of an emoji. It cannot be hashed. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const wholeSecond = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
 
-/** A bounded, non-blank, well-formed string, or a refusal naming `field`. */
 function bounded(v: unknown, field: string, max: number): string {
   if (typeof v !== 'string' || v.trim() === '' || v.length > max) refuse('invalid_terms', `${field} is a non-empty string of at most ${max} characters`, { field });
   if (LONE_SURROGATE.test(v as string)) refuse('invalid_terms', `${field} holds half a surrogate pair (a character cut in two); send well-formed Unicode`, { field });
   return v as string;
 }
 
-/** The fields a report may carry, with their limits: everything a reporter writes is a bounded string. */
 export function parseReport(raw: unknown): Report {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) refuse('invalid_terms', 'a report is a JSON object');
   const r = raw as Record<string, unknown>;
@@ -249,7 +214,6 @@ export function parseReport(raw: unknown): Report {
   return report;
 }
 
-/** The hash a signed report's `bodyHash` commits to: keccak256 of the report's RFC 8785 JSON without the three signature fields. */
 export function reportBodyHash(report: Report): Hex32 {
   const body: Partial<Report> = { ...report };
   delete body.signer;
@@ -258,13 +222,11 @@ export function reportBodyHash(report: Report): Hex32 {
   return canonicalKeccak(body) as Hex32;
 }
 
-/** Groups reports of one problem: kind, the route and problem type of the call, the pinned schema, and the summary without numbers or hex. */
 export function fingerprintOf(report: Report, log: LogLine | null): Hex32 {
   const summary = report.summary.toLowerCase().replace(/0x[0-9a-f]+/g, '0x').replace(/[0-9]+/g, '0').replace(/\s+/g, ' ').trim();
   return canonicalKeccak({ kind: report.kind, route: log ? `${log.method} ${log.route}` : null, problem: log?.problem ?? null, schemaVersion: report.schemaVersion ?? null, summary }) as Hex32;
 }
 
-/** One operator node's report desk: the warning, abuse limits, the attached log line and the private store. */
 export class FeedbackDesk {
   private readonly limiter: ReportLimiter;
 
@@ -275,7 +237,6 @@ export class FeedbackDesk {
     this.limiter = o.limiter ?? new ReportLimiter();
   }
 
-  /** What the reporter is told before it sends: it chooses to share the report with this operator. */
   get warning(): string {
     const sealing = this.o.encryptionPublicKey
       ? 'If it must carry deal details, put detail, observed and expected in sealed, encrypted to feedback.encryptionPublicKey in discovery; a sealed report is still shared with this operator, which holds that key.'
@@ -283,7 +244,6 @@ export class FeedbackDesk {
     return `Sending a report is your choice to share it with operator ${this.c.operatorId} (receipt signer ${this.c.receiptSigner}), which keeps it ${RETENTION_DAYS} days in its private store with this node's log line for the requestId. Never include secret keys, signatures you have not yet submitted, plaintext work or terms bodies; the requestId is usually enough. ${sealing}`;
   }
 
-  /** Discovery's `feedback` object. */
   discovery(): Record<string, unknown> {
     return {
       path: '/v1/feedback',
@@ -293,14 +253,12 @@ export class FeedbackDesk {
     };
   }
 
-  /** The dry run of a parsed report (parseReport): checked as it would be stored, nothing kept, the warning as a notice. */
   async check(report: Report, client: string): Promise<Record<string, unknown>> {
     const signer = await this.admit(report, client, false);
     const log = report.requestId ? ((await this.o.requestLog?.(report.requestId)) ?? null) : null;
     return { valid: true, kind: report.kind, ...(signer ? { signer } : {}), fingerprint: fingerprintOf(report, log), logAttached: log !== null, notices: [this.warning] };
   }
 
-  /** Files a parsed report: 202 with its ID, status, fingerprint and the report it duplicates, if any. */
   async submit(report: Report, client: string): Promise<Record<string, unknown>> {
     const signer = await this.admit(report, client, true);
     const log = report.requestId ? ((await this.o.requestLog?.(report.requestId)) ?? null) : null;
@@ -328,10 +286,6 @@ export class FeedbackDesk {
     return { id: stored.id, status: stored.status, fingerprint, ...(duplicateOf ? { duplicateOf } : {}), logAttached: log !== null, retentionUntil: wholeSecond(now + RETENTION_DAYS * DAY_MS) };
   }
 
-  /**
-   * GET /v1/feedback/{id}: the status and the operator's replies; the report itself stays private. A duplicate's ID
-   * reads the first report's replies, so a reply never quotes a report.
-   */
   async status(id: string): Promise<Record<string, unknown>> {
     this.limiter.sweep(this.c.now());
     if (!UUID.test(id)) refuse('not_found', `no report ${id}`);
@@ -339,7 +293,6 @@ export class FeedbackDesk {
     return { id: r.id, kind: r.report.kind, status: r.status, fingerprint: r.fingerprint, ...(r.duplicateOf ? { duplicateOf: r.duplicateOf } : {}), receivedAt: r.receivedAt, replies: r.replies, ...(r.fixedIn ? { fixedIn: r.fixedIn } : {}) };
   }
 
-  /** Verifies a signature and applies the limits (charging them only when `charge`); returns the verified signer. */
   private async admit(report: Report, client: string, charge: boolean): Promise<Address | undefined> {
     if (report.sealed && !this.o.encryptionPublicKey) refuse('invalid_terms', 'this node publishes no feedback key, so it takes no sealed report; send it without deal details, or to another operator', { field: 'sealed' });
     let signer: Address | undefined;

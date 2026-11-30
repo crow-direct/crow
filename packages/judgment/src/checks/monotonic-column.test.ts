@@ -1,5 +1,3 @@
-// ADR-0047 section 3: the monotonic_column check. Shuffled, repeated and spliced rows fail, every bound is an integer,
-// and the work budget bounds the scan.
 import type { MimeType } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import type { JudgmentCheck } from '../terms.js';
@@ -54,7 +52,6 @@ describe('monotonic_column: the series never decreases', () => {
 
   it('compares exactly at the ends of the safe range', () => {
     expect(one(check(), doc([-MAX, MAX])).passed).toBe(true);
-    // The step is 2^54 - 2: beyond any safe maxStep.
     expect(one(check({ maxStep: MAX }), doc([-MAX, MAX])).passed).toBe(false);
     expect(one(check({ maxStep: MAX }), doc([0, MAX])).passed).toBe(true);
     expect(one(check({ minStep: MAX }), doc([0, MAX - 1])).passed).toBe(false);
@@ -93,7 +90,6 @@ describe('monotonic_column: work budget', () => {
   it('charges the series, its pointer, each entry read and each step compared', () => {
     const budget = new StepBudget(1_000);
     run(check(), doc(T), 'application/json', budget);
-    // 1 for the series, 1 for its 5-character pointer, 6 entries and 5 steps.
     expect(1_000 - budget.remaining).toBe(2 + 6 + 5);
   });
 

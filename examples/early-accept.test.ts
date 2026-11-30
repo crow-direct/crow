@@ -1,7 +1,3 @@
-// T-024 (sim batch 1, F2; D32): an early accept releases the seller-supplied buyer envelope with the payment,
-// nothing checks that envelope at delivery, and no appeal follows an early accept. So the buyer's agent opens its
-// own envelope before signing one: from the signed delivery the seller hands it, bound to the delivery the
-// settlement layer holds, with the plaintext hash matching the signed one.
 import { startSimWorld, type SimWorld } from '@holdback/operator';
 import nacl from 'tweetnacl';
 import { hexToBytes, keccak256, toBytes, type Hex } from 'viem';
@@ -12,7 +8,6 @@ import { commitmentIdOf, deliveryHashOf, freshNonce, openOwnEnvelope, Refusal, t
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64url');
 const sha = async (b: Uint8Array) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex')}`;
-/** A key the buyer does not hold, derived from a public label (no key literal in source). */
 const STRANGER_PUBLIC_KEY = b64(nacl.box.keyPair.fromSecretKey(hexToBytes(keccak256(toBytes('holdback/test/t-024-stranger')))).publicKey);
 const WORK = new TextEncoder().encode('a\n1\n');
 
@@ -34,7 +29,6 @@ afterAll(async () => {
 
 const silence = (role: string, silent: boolean) => fetch(`${world.url}/adjudicators/${role}`, { method: 'POST', body: JSON.stringify({ silent }) });
 let deals = 0;
-/** A funded deal; the primary is silenced by the caller to keep it in Delivered. */
 async function held(): Promise<{ id: Hex; terms: J }> {
   const a = world.info.adjudicators;
   const offer = await seller.offer({
@@ -50,14 +44,9 @@ async function held(): Promise<{ id: Hex; terms: J }> {
   return offer;
 }
 
-/**
- * A seller that seals the buyer's envelope to `buyerKey` while naming the right recipient (batch 1, F2). It
- * builds the delivery itself, as agent.ts does, but swaps the buyer's key; the settlement layer accepts it.
- */
 async function misdirectedDelivery(terms: J, buyerKey: string): Promise<J> {
   const { intent } = await seller.prepareDelivery(terms, WORK);
   const d = intent as Extract<Intent, { kind: 'delivery' }>;
-  // Re-seal a fresh content key, so the adjudicators' envelopes stay consistent with the ciphertext.
   const key = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const aes = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
@@ -75,7 +64,6 @@ async function misdirectedDelivery(terms: J, buyerKey: string): Promise<J> {
   return body;
 }
 
-/** The material an honest buyer gathers: the handed delivery, what settlement holds, the ciphertext bytes. */
 async function material(terms: J, delivery: J): Promise<EnvelopeMaterial> {
   return buyer.envelopeMaterial(terms, delivery);
 }
@@ -87,10 +75,9 @@ describe('early accept opens the buyer envelope first (T-024)', () => {
     try {
       const { state, delivery } = await seller.deliverAndShare(terms, WORK);
       expect(state.escrowState).toBe('Delivered');
-      // The buyer's held envelope is not readable before payment: it opens only from the handed delivery.
       expect((await buyer.call('GET', `/v1/commitments/${id}/key?recipient=${buyer.address}`)).items).toHaveLength(0);
       const m = await material(terms, delivery);
-      expect(deliveryHashOf(delivery)).toBe(m.recorded.deliveryHash); // verify.ts computes the settlement layer's hash
+      expect(deliveryHashOf(delivery)).toBe(m.recorded.deliveryHash);
       const opened = await openOwnEnvelope(m);
       expect(new TextDecoder().decode(opened.plaintext)).toBe('a\n1\n');
       const accepted = await buyer.earlyAccept(terms, delivery);
@@ -106,7 +93,7 @@ describe('early accept opens the buyer envelope first (T-024)', () => {
     await silence('primary', true);
     try {
       const delivery = await misdirectedDelivery(terms, STRANGER_PUBLIC_KEY);
-      expect((await seller.call('POST', `/v1/commitments/${id}/deliveries`, delivery)).escrowState).toBe('Delivered'); // settlement cannot tell
+      expect((await seller.call('POST', `/v1/commitments/${id}/deliveries`, delivery)).escrowState).toBe('Delivered');
       await expect(buyer.earlyAccept(terms, delivery)).rejects.toThrow(/envelope does not open with your encryption key/);
       expect((await buyer.call('GET', `/v1/commitments/${id}`)).escrowState).toBe('Delivered');
     } finally {
@@ -120,7 +107,6 @@ describe('early accept opens the buyer envelope first (T-024)', () => {
     try {
       const { delivery } = await seller.deliverAndShare(terms, WORK);
       const good = await material(terms, delivery);
-      // Each case changes one thing; where the delivery changes, `recorded` follows it, so only that check fails.
       const rebind = (d: J): EnvelopeMaterial => ({ ...good, delivery: d, recorded: { ...good.recorded, deliveryHash: deliveryHashOf(d) } });
       const cases: Array<[string, EnvelopeMaterial, RegExp]> = [
         ['wrong ciphertext bytes', { ...good, ciphertext: new Uint8Array([...good.ciphertext.slice(0, -1), good.ciphertext.at(-1)! ^ 1]) }, /ciphertext you fetched/],

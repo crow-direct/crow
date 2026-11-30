@@ -1,5 +1,3 @@
-// T-605: site/ref/standing.txt is all an outside client has to publish or take a standing offer, so every value and
-// encoding it states is read back from the page and compared with the code Crow runs. No network.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { commitmentId, deliveryHash, encodeStandingSignature, FILL_ABI, recoversFrom, standingDeliveryFor, STANDING_DELIVERY, STANDING_OFFER_ABI, STANDING_SELLER_DOMAIN, standingTypes, TAKE, takeTerms, templateDigest, templateHash, type StandingOffer, type TakeFill } from '@holdback/core';
@@ -17,7 +15,6 @@ const block = (lang: string, after: string) => {
   const start = page.indexOf(`\`\`\`${lang}\n`, at) + lang.length + 4;
   return page.slice(start, page.indexOf('\n```', start));
 };
-/** The value the page gives right after `label`, in backticks. */
 const stated = (label: string, from = 0) => {
   const at = page.indexOf(label, from);
   expect(at, `the page no longer says "${label}"`).toBeGreaterThanOrEqual(0);
@@ -72,7 +69,6 @@ describe('ref/standing.txt against the code (T-605)', () => {
     expect(page).toContain(`the kind 1 blob is ${size(take)} bytes`);
     expect(stated('the kind 1 blob is')).toBe(keccak256(take));
 
-    // The delivery vector: the values the page takes from ref/http-seller.txt's table.
     const row = (name: string) => new RegExp(`^\\| ${name} \\| \`([^\`]+)\` \\|$`, 'm').exec(seller)![1]!;
     const sha = row('ciphertext sha256');
     const a = ex.template.terms.adjudication;
@@ -91,7 +87,6 @@ describe('ref/standing.txt against the code (T-605)', () => {
     const blob = encodeStandingSignature(STANDING_DELIVERY, withDelivery, ex.signature, fill);
     expect(page).toContain(`a kind 2 blob of ${size(blob)} bytes`);
     expect(stated('a kind 2 blob of', at)).toBe(keccak256(blob));
-    // The posted delivery is the template's five fields with the take's ID and attempt 1.
     const d = standingDeliveryFor(withDelivery, commitmentId(takeTerms(withDelivery, fill, ex.seller)))!;
     expect(Object.keys(d).sort()).toEqual(['attempt', 'ciphertext', 'commitmentId', 'encryptedKeys', 'plaintextMime', 'plaintextSha256', 'submittedAt']);
     expect(deliveryHash({ ...d, signature: '0x00' } as never)).toMatch(/^0x[0-9a-f]{64}$/);

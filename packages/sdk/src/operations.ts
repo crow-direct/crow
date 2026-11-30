@@ -1,7 +1,3 @@
-// The mutating calls of docs/api.md, as one table shared by the SDK and the operator. Each operation has one
-// HTTP route and becomes one or more settlement submissions. The operator relays exactly those submissions, and
-// the SDK's direct path (the escape hatch, ADR-0005) submits the same ones under the same idempotency keys, so a
-// call that an operator half-relayed is completed, never doubled, by the direct path.
 import {
   problem,
   type AdjudicatorAcceptance,
@@ -22,12 +18,9 @@ import {
 import { TIMEOUT_KINDS, type DryRunSubmission, type Submission, type TimeoutKind } from '@holdback/settlement';
 
 export type Operation =
-  /** Either wire form; at private and judgment the bodies travel only as privateTerms ciphertext (ADR-0024). */
   | { kind: 'offer'; commitment: AnyCommitment }
   | { kind: 'acceptance'; message: AdjudicatorAcceptance }
-  /** Agree, optionally funding in the same step (`Held` at once), and with funding an operator fee (ADR-0023). */
   | { kind: 'agree'; message: Agree; fund?: FundingAuthorization; operatorFee?: TransferAuthorization }
-  /** One-shot hold: offer, adjudicator acceptance, agreement and funding. */
   | { kind: 'hold'; commitment: AnyCommitment; acceptance: AdjudicatorAcceptance; agree: Agree; funding: FundingAuthorization }
   | { kind: 'fund'; message: FundingAuthorization }
   | { kind: 'deliver'; delivery: Delivery }
@@ -35,15 +28,10 @@ export type Operation =
   | { kind: 'decide'; message: Decision }
   // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
   | { kind: 'appeal'; appeal: Appeal }
-  /**
-   * A mutual settlement. In Held it may carry the late work it names (SC-5b, T-357), the seller-signed delivery that was
-   * never posted, so the settlement layer can release the buyer's envelope in it; the body carries it as `delivery`.
-   */
   | { kind: 'settle'; message: MutualSettlement; delivery?: Delivery }
   | { kind: 'trigger'; commitmentId: Hex32; timeout: TimeoutKind };
 
 // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-/** Trigger kinds as they appear in a path: `expire-offer`, `appeal-expiry`, ... */
 export const triggerPath = (t: TimeoutKind): string => t.replace(/_/g, '-');
 
 export function commitmentIdOf(op: Operation): Hex32 {
@@ -62,7 +50,6 @@ export function commitmentIdOf(op: Operation): Hex32 {
   }
 }
 
-/** The HTTP request for an operation: POST to `path` with `body` as JSON. */
 export function requestOf(op: Operation): { path: string; body: unknown } {
   const c = (suffix: string) => `/v1/commitments/${commitmentIdOf(op)}/${suffix}`;
   switch (op.kind) {
@@ -93,10 +80,6 @@ export function requestOf(op: Operation): { path: string; body: unknown } {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/**
- * The operator's side of `requestOf`: path segments and a JSON body back to an operation. It checks the route and
- * that the body names the commitment in the path; the operator checks the bodies against spec/schemas.
- */
 export function operationOf(segments: readonly string[], body: unknown): Result<Operation, Problem> {
   const fail = (type: Problem['type'], detail: string) => ({ ok: false as const, error: problem(type, detail) });
   if (segments[0] !== 'v1') return fail('not_found', 'no such route');
@@ -151,7 +134,6 @@ export function operationOf(segments: readonly string[], body: unknown): Result<
       op = { kind: 'appeal', appeal: b as unknown as Appeal };
       break;
     case 'settlements': {
-      // SC-5b (T-378): the late delivery travels beside the settlement's own fields, as `fund` does beside an Agree.
       const { delivery, ...message } = b as Record<string, unknown>;
       if (delivery !== undefined && !isObject(delivery)) return fail('invalid_terms', 'delivery, when given, is the seller-signed delivery the settlement names (delivery.schema.json)');
       op = { kind: 'settle', message: message as unknown as MutualSettlement, ...(delivery !== undefined ? { delivery: delivery as unknown as Delivery } : {}) };
@@ -164,7 +146,6 @@ export function operationOf(segments: readonly string[], body: unknown): Result<
   return { ok: true, value: op };
 }
 
-/** The settlement submissions an operation becomes, in order. */
 export function submissionsOf(op: Operation): Submission[] {
   switch (op.kind) {
     case 'offer':
@@ -197,17 +178,12 @@ export function submissionsOf(op: Operation): Submission[] {
   }
 }
 
-/** One settlement idempotency key per submission. A single submission keeps the caller's key. */
 export function submissionKeys(key: string, count: number): string[] {
   return count === 1 ? [key] : Array.from({ length: count }, (_, i) => `${key}#${i}`);
 }
 
 const drop = <T extends object>(o: T, ...keys: string[]): T => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as T;
 
-/**
- * The operation with every party signature removed, for a preview (ADR-0017 §7): an operator never receives an
- * authorization it could submit. Adjudicator messages keep theirs, because they are previewed only when signed.
- */
 export function unsigned(op: Operation): Operation {
   switch (op.kind) {
     case 'offer':
@@ -237,13 +213,8 @@ export function unsigned(op: Operation): Operation {
   }
 }
 
-/** A submission as Settlement.validate takes it; unsigned party messages are allowed there. */
 export const asDryRun = (s: Submission): DryRunSubmission => s as DryRunSubmission;
 
-/**
- * The submission a preview validates. Settlement.validate sees only committed state, so a one-shot hold previews
- * its first step not yet applied: the offer, then the acceptance, then agreement and funding.
- */
 export function previewSubmission(op: Operation, current: string | null): Submission {
   const subs = submissionsOf(op);
   if (op.kind !== 'hold' || current === null) return subs[0]!;

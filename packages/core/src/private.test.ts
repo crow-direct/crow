@@ -1,4 +1,3 @@
-// ADR-0024 (D34), stage 2a: two-part encrypted terms, the settlement projection, and the three new typed messages.
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, canonicalKeccak } from './canonical.js';
@@ -207,7 +206,7 @@ describe('ReadToken, Delegation, KeyRegistration (ADR-0024 §3, §6, §7)', () =
     expect(parseMessage(d).ok).toBe(true);
     const ok = await verifyDelegation(domain, d, { dealKey: buyer, dealEncryptionKey: unsigned.dealEncryptionKey, clubId: 'sim-club', role: 'buyer', price: { token: 'tUSD', amount: '5000000' } as CommitmentTerms['price'], at: '2026-11-01T10:00:00Z' });
     expect(ok).toEqual({ ok: true, value: true });
-    const forged: Delegation = { ...d, signature: await signMessage(BUYER_KEY, domain, unsigned) }; // signed by the deal key itself
+    const forged: Delegation = { ...d, signature: await signMessage(BUYER_KEY, domain, unsigned) };
     expect((await verifyDelegation(domain, forged, { dealKey: buyer, clubId: 'sim-club', role: 'buyer', price: { token: 'tUSD', amount: '1' } as CommitmentTerms['price'], at: '2026-11-01T10:00:00Z' })).ok).toBe(false);
     const other = await verifyDelegation(domain, d, { dealKey: seller, clubId: 'sim-club', role: 'buyer', price: { token: 'tUSD', amount: '1' } as CommitmentTerms['price'], at: '2026-11-01T10:00:00Z' });
     expect(other.ok).toBe(false);

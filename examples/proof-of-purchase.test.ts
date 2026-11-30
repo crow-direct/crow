@@ -1,4 +1,3 @@
-// The ledger row and proof of purchase (T-538) on the two real Sepolia deals the evidence check's tests use.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,14 +12,12 @@ const raw = (name: string) => gunzipSync(readFileSync(here(`${name}.json.gz`))).
 const RELEASED = 'released-0x341562cc';
 const REFUNDED = 'refunded-0x9908966e';
 const ABI = (JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as { rules: Abi }).rules;
-// The deployment these deals ran on, as in evidence.test.ts: after a redeploy it comes from HOLDBACK_DEPLOYMENT.
 const dealRules = JSON.parse(raw(RELEASED)).operator.domain.verifyingContract;
 const ranOn = readdirSync(new URL('../contracts/deployments/', import.meta.url)).filter((f) => f.endsWith('.json'))
   .find((f) => JSON.parse(readFileSync(new URL(`../contracts/deployments/${f}`, import.meta.url), 'utf8')).rules.toLowerCase() === dealRules)!;
 const pinnedHere = ranOn === 'sepolia.json';
 if (!pinnedHere) process.env['HOLDBACK_DEPLOYMENT'] = readFileSync(new URL(`../contracts/deployments/${ranOn}`, import.meta.url), 'utf8');
 
-// Nothing may be fetched: any fetch fails the test that made it.
 beforeAll(() => {
   vi.stubGlobal('fetch', () => {
     throw new Error('proof-of-purchase made a network call');
@@ -35,7 +32,6 @@ const quiet = () => {
   const lines: string[] = [];
   return { lines, io: { out: (s: string) => lines.push(s), err: (s: string) => lines.push(s) } };
 };
-/** Writes the fixture into a fresh directory and runs the command on it, with the deal's chain read unless `--no-receipt`. */
 async function run(name: string, args: string[], text = raw(name)) {
   const dir = mkdtempSync(join(tmpdir(), 'proof-'));
   const file = join(dir, `${name}.json`);
@@ -51,14 +47,13 @@ async function run(name: string, args: string[], text = raw(name)) {
     page: existsSync(proof) ? readFileSync(proof, 'utf8') : undefined,
   };
 }
-/** The amount the chain receipt's payment event moved: PaymentReleased on a release, Refunded on a refund. */
 const paidOnChain = (name: string, event: string) => {
   const receipt = JSON.parse(readFileSync(here(`${name}.receipt.json`), 'utf8')).result;
   for (const l of receipt.logs) {
     try {
       const d = decodeEventLog({ abi: ABI, data: l.data, topics: l.topics }) as J;
       if (d.eventName === event) return (d.args.amount as bigint).toString();
-    } catch { /* another contract's log */ }
+    } catch {}
   }
   throw new Error(`no ${event} in the receipt`);
 };
@@ -84,7 +79,6 @@ describe('the ledger row on real deals', () => {
     expect(row.transactions.settlement).toMatchObject({ hash: '0xe47168fad7058cb2b164c7bceb297510cb3e2582a4ded02c6ffc88946194ae96', block: '12153293', confirmedByChainRead: true });
     expect(row.token.symbol).toBe('tUSDC');
     expect(Object.values(row.stated).every((v) => v === null)).toBe(true);
-    // No float anywhere: every amount is a decimal string.
     for (const k of ['price', 'adjudicationFee', 'operatorFee', 'paid', 'received']) expect(typeof row[k].base).toBe('string');
   });
   it('a refunded deal, as the buyer: the price came back, the fee did not', async () => {
@@ -113,8 +107,8 @@ describe('the proof of purchase page', () => {
     expect(page).toContain('It is not an invoice and not tax or legal advice');
     expect(page).toContain('Sepolia, a test network (chain 11155111)');
     for (const h of ['## The order', '## The acceptance', '## The payment', '## Who signed what', '## Check it yourself']) expect(page).toContain(h);
-    expect(page).toContain('0x4714ce862bc0ec3b11588906fd5880188a5ab115ff66d8c169a8c74f12daa27d'); // the delivery hash
-    expect(page).toContain('0xbdd591ceae09b86bf307df4c2bef6b4d1f21fa4f1a8a204a3cede459a64e55ea'); // the judgment record hash
+    expect(page).toContain('0x4714ce862bc0ec3b11588906fd5880188a5ab115ff66d8c169a8c74f12daa27d');
+    expect(page).toContain('0xbdd591ceae09b86bf307df4c2bef6b4d1f21fa4f1a8a204a3cede459a64e55ea');
     expect(page).toContain('41.00 tUSDC (41000000 base units)');
     expect(page).toContain(`node examples/evidence.ts check ${RELEASED}.json`);
     expect(page).toContain(r.row.evidence.sha256);
@@ -138,12 +132,11 @@ describe('the proof of purchase page', () => {
     const dir = mkdtempSync(join(tmpdir(), 'facts-'));
     writeFileSync(join(dir, 'f.json'), JSON.stringify({ vatNumber: 'x' }));
     expect((await run(RELEASED, ['--as', 'buyer', '--facts', join(dir, 'f.json')])).code).toBe(2);
-    expect((await run(RELEASED, [])).code).toBe(2); // no role
+    expect((await run(RELEASED, [])).code).toBe(2);
   });
   it('escapes Markdown in text it did not write, and forms no autolink', async () => {
     const r = await run(RELEASED, ['--as', 'buyer', '--name', 'A | B [x](http://e.invalid) `c` www.e.invalid']);
     expect(r.page).toContain('A \\| B \\[x\\](http\\://e.invalid) \\`c\\` www\\.e.invalid');
-    // The seller's description carries a URL too.
     expect(r.page).toContain('Repository: https\\://github.com/theredguild');
   });
   it('says the settlement succeeded in its block, as the chain read shows', async () => {

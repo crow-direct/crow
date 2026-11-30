@@ -1,15 +1,3 @@
-// Partner C's appeal of 2026-11-25, replayed from its own record (ADR-0049). The record lives in the maintainers'
-// private repository (docs/private-materials.md), so this runs only where CROW_PARTNER_C_DEAL names the deal's folder,
-// and says so when skipped; template-limits.test.ts carries a public model of the same panel that runs everywhere.
-//
-// The record keeps the two DeepSeek seats' verdicts and no output for the three Claude seats. The cause of their
-// abstention is inferred, not measured: an evidence over its 300-character cap. So each Claude seat is rebuilt as the
-// DeepSeek flash verdict with its first evidence run to 340 code points. Under agg-4 the replay must give the
-// recorded decision and reasons; under agg-5 the same outputs must accept.
-//
-// T-616 (ADR-0050): under template pair 3 and agg-6 each seat answers in codes. The DeepSeek seats keep their recorded
-// scores, overall and flag; each Claude seat answers as DeepSeek flash did and adds a habitual rationale, the
-// evidence of the prose it was used to. The rationale is an unknown key: dropped and counted, and the seat counts.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JudgeVerdict } from '@holdback/core';
@@ -60,7 +48,6 @@ function replayUnder(version: 'agg-4' | 'agg-5') {
   });
 }
 
-/** The record's panel under pair 3 and agg-6: coded outputs built from the recorded verdicts, read by agg-6's filter. */
 function replayCoded() {
   const record = json('judgment-latest.json');
   const rubric = json('quote.json').rubric as JudgmentRubric;

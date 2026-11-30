@@ -1,6 +1,3 @@
-// T-391: the two-agent run's harness, with no model key. The scripted provider drives the same loop, tools, world and
-// record a live model would, so these tests prove the runner, the tools' limits, the record, the measures and the
-// replay page. They do not show that a model can do the deal from the docs: only a live run shows that.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -24,11 +21,8 @@ import { Toolbox, type ToolboxOptions } from './tools.ts';
 const made: string[] = [];
 const tmp = (name: string) => { const d = realpathSync(mkdtempSync(join(tmpdir(), `duet-${name}-`))); made.push(d); return d; };
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
-/** What a reader sees: the page without its style, script, engineers' section and "Exact call" disclosures, or its tags. */
 const readerText = (html: string) => html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<title>[\s\S]*?<\/title>/gi, '').replace(/<details class="engineers"[\s\S]*?<\/details>/g, '').replace(/<details>[\s\S]*?<\/details>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&#34;/g, '"').replace(/&#38;/g, '&');
 const BANNED: Array<[string, RegExp]> = [['commitment', /\bcommitments?\b/i], ['escrowState', /escrowstate/i], ['adjudicator', /adjudicat/i], ['EIP-712', /eip-?712/i], ['Released', /\bReleased\b/], ['Refunded', /\bRefunded\b/], ['hold as a noun', /\b(the|a|an|its|this|that|your) hold\b/i], ['settlement layer', /settlement layer/i], ['escrow', /\bescrow\b/i]];
-// The ontology's calming claims refused until a fact backs them (crow-private strategy note of 2026-11-14), and the
-// phrase that names the buyer's worry instead of its answer.
 const REFUSED = /\bindependent\b|\bsecure\b|\baudited\b|\bguarantee|\bprivate deals?\b|\bno one can\b|Neither side can take it|agent-native|\binsurance\b|\barbitration\b/i;
 const banned = (text: string) => BANNED.filter(([, re]) => re.test(text)).map(([w]) => `${w}: …${text.slice(Math.max(0, text.search(BANNED.find(([x]) => x === w)![1]) - 60), text.search(BANNED.find(([x]) => x === w)![1]) + 60)}…`);
 const lines = (file: string) => readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -37,8 +31,6 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
   for (const [name, state] of [['paid', 'Released'], ['refund', 'Refunded'], ['bad-offer', 'no hold'], ['late-offer', 'no hold']] as const) {
     it(`${name} ends ${state}, with a record, a summary of the seven measures and a replay page`, async () => {
       const fakeModelKey = 'sk-ant-test-0123456789abcdefghijklmnop';
-      // The refund run is held to a token limit below its real count, so it must write a ticket. paid and bad-offer get
-      // a work allowance far above their counts, so they write none. late-offer keeps limits.json's and writes one.
       const r = await runDuet({ scenario: name, buyer: 'scripted', seller: 'scripted', out: join(tmp(name), 'run'), caps: { turns: 400, tokens: 50_000_000 }, graceSec: 30, timeoutSec: 180, secrets: [fakeModelKey], ...(name === 'refund' ? { limits: { workTokensPerAgent: 1000 } } : name === 'late-offer' ? {} : { limits: { workTokensPerAgent: 5_000_000 } }) });
       const s = r.summary;
       expect(s.outcome.state).toBe(state);
@@ -50,15 +42,12 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(r.ends.map((e) => e.status)).toEqual(['finished', 'finished']);
       if (name === 'paid') {
         expect(s.outcome).toMatchObject({ keyToBuyer: true, buyerOpened: true });
-        // The simulator settles the decision and the payment in the same second: the time reads "not measured" there.
         expect(s.workPassesToPaidSec).toBeNull();
         expect(s.workPassesToPaidNote).toMatch(/^Not measured on the local simulator/);
         expect(readFileSync(r.page, 'utf8')).toContain('Not measured on the local simulator');
-        // The buyer starts once the seller's page is served, so it never probes for a page that is not there yet.
         const ev = lines(r.record);
         expect(ev.find((e) => e.kind === 'buyer.start')).toMatchObject({ sellerPagePublished: true });
         expect(ev.filter((e) => e.kind === 'http' && e.role === 'buyer' && e.status === 404)).toEqual([]);
-        // Tokens by kind add up, with peak context per agent; a scripted run has no price.
         expect(s.tokens.split.fresh + s.tokens.split.cacheRead + s.tokens.split.cacheWrite + s.tokens.split.output).toBe(s.tokens.deal);
         expect(s.peakContext.buyer).toBeGreaterThan(0);
         expect(s.costPerDealMicroUsd).toBeNull();
@@ -73,7 +62,6 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
         expect(s.ownerApprovals[0]!.reasons.join(' ')).toMatch(/delivery is due by .* after the latest the company accepts/);
       }
 
-      // The record: model turns with vendor, model and tokens; tool calls with sizes; API calls with status; chain events.
       const events = lines(r.record);
       expect(events.filter((e) => e.kind === 'model.turn').every((e) => e.vendor === 'scripted' && Number.isInteger(e.tokensIn) && Number.isInteger(e.tokensOut))).toBe(true);
       expect(events.some((e) => e.kind === 'tool' && typeof e.bytes === 'number')).toBe(true);
@@ -81,34 +69,22 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(events.filter((e) => e.kind === 'chain.event').map((e) => e.type)).toContain('commitment.offered');
       expect(JSON.parse(readFileSync(join(r.dir, 'summary.json'), 'utf8'))).toMatchObject(JSON.parse(JSON.stringify(s)));
 
-      // The page: one file, from the record, with no script loaded from anywhere and no key in it.
       const page = readFileSync(r.page, 'utf8');
-      // The demo page: Crow and its descriptor in the header, the headline, the early-access button, the self-playing
-      // demo with its one label, and everything else in the Learn more view.
       const q = (t: string) => t.replace(/'/g, '&#39;');
-      // The header as on the home page: the mark and the word Crow, no subtitle, linking home (Rafa, 2026-11-13).
       expect(page).toContain('<a class="app" href="https://crow.direct/"><svg class="mark"');
       expect(page).toContain('<span>Crow</span></a>');
       expect(page).not.toContain(`<small>${q(PITCH.descriptor)}</small>`);
-      // Light only, in either system mode.
       expect(page).not.toMatch(/prefers-color-scheme:\s*dark/);
-      // On desktop the words and the demo share the first screen; the "after" line sits in the words' column.
-      // No "What was checked, what each side paid…" line under the demo's words (Rafa, 2026-11-13).
       expect(page).not.toContain('What was checked, what each side paid');
-      // Request early access opens a drawer with the sign-up form, posting to the home page's sign-up service.
       expect(page.match(/data-join rel=/g)?.length).toBe(3);
       expect(page).toContain("querySelectorAll('[data-join]')");
       expect(page).toContain(`fetch('${JOIN}'`);
       expect(JOIN).toBe('https://join.crow.direct/early-access');
-      // Learn more reads without the demo: its headings name the demo deal.
       expect(page).toContain('<h3 class="block-title">The demo deal</h3>');
       expect(page).not.toMatch(/This sample purchase|Who made this sample/);
-      // Money is said in test dollars, never as "tokens", which a reader could take for AI model tokens.
       expect(readerText(page)).not.toMatch(/test tokens/);
-      // Whole amounts show no decimals, and one dollar is singular (T-400).
       if (name === 'paid') expect(readerText(page)).toMatch(/40 test dollars/);
       expect(readerText(page)).not.toMatch(/\d\.00 test dollar|\b1 test dollars/);
-      // Where a reader checks a payment record, the token keeps its real name (in the demo deal's facts).
       expect(page).toMatch(/<dt>Test money<\/dt><dd>Test dollars: the test token [A-Za-z0-9]+, with six decimals\./);
       expect(page).toContain(`<h1 class="headline">${q(HERO.headline)}</h1>`);
       expect(page).toContain(`href="${EARLY_ACCESS}"`);
@@ -116,16 +92,11 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(page.indexOf('id="demo-run"')).toBeLessThan(page.indexOf('id="learn-more"'));
       expect(page.indexOf('id="learn-more"')).toBeLessThan(page.indexOf('beat-label">Problem'));
       expect(page.slice(page.indexOf('id="demo-view"'), page.indexOf('id="learn-more"'))).not.toMatch(/Exact call|test money|scripted stand-in/);
-      // The opening comes from PITCH, so a change of its words breaks no test here.
-      // The agents' names, each introduced once with its side; the record keeps the roles buyer and seller.
       expect(page).toContain('<dt>Enterprise Procurement Agent</dt><dd>Acting for the buyer.');
       expect(page).toContain('<dt>Enterprise Sales Agent</dt><dd>Acting for the seller.');
       expect(page).not.toMatch(/buying agent|selling agent/i);
-      // The ontology's words (T-418, T-427): no calming claim without a fact behind it, and the payment hold said
-      // with its release rule, the refund included, since the buyer's worry is getting the money back.
       expect(readerText(page)).not.toMatch(REFUSED);
       expect(readerText(page)).toMatch(/If the work never arrives, the buyer takes the whole payment back after the deadline/);
-      // Three ways a deal ends (T-427): under the player, inside the demo view, with its styles and its switch.
       expect(page).toContain(endingsSection());
       expect(page).toContain(ENDINGS_CSS);
       expect(page).toContain(ENDINGS_SCRIPT);
@@ -133,35 +104,28 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(page.indexOf('id="endings"')).toBeLessThan(page.indexOf('<main id="learn-more">'));
       expect(events.some((e) => e.role === 'buyer') && events.some((e) => e.role === 'seller')).toBe(true);
       for (const b of PITCH.beats) expect(page).toContain(`<span class="beat-label">${b.label}</span>`);
-      // The proof beat tells what this run did: Rafa's sentence when the work passed, what happened instead otherwise.
       const ending = name === 'paid' ? 'paid' : name === 'refund' ? 'refunded' : 'declined';
       expect(page).toContain(PITCH.proof(ending, ITEM).replace(/'/g, '&#39;'));
       expect(page.indexOf('beat-label">Proof')).toBeLessThan(page.indexOf('<h3 class="block-title">How the payment is held</h3>'));
-      // One accent: the filled button is the primary action; no chat bubble uses it.
       expect(page).not.toMatch(/#007aff|#0a84ff/i);
       expect(page).toContain('This demo is a test run on a local test setup, with test money.');
       expect(page).toContain('This run used a local test setup, so it has no public payment records to link.');
       expect(page).not.toMatch(/href="http:\/\/(127\.0\.0\.1|localhost)/);
       expect(page).toContain('href="https://crow.direct/llms.txt"');
-      // T-400: For engineers is one Resources card linking to the run tool's README; the site's footer closes the
-      // page, and the record sentence is gone.
       expect(page).toContain(`href="${ENGINEERS}"`);
       expect(page).not.toContain('<details class="engineers"');
       expect(page).toMatch(/This run: code <code>[0-9a-f]+<\/code>/);
       expect(readerText(page)).not.toMatch(/SimChain/);
       expect(page).toContain('<footer class="ck-foot">');
-      expect(page).not.toContain('Testing Now Live'); // Rafa, 2026-11-13: the pill left the footer
+      expect(page).not.toContain('Testing Now Live');
       expect(page).not.toContain("Made from this run's own record");
       expect(page).toContain('<meta property="og:title" content="Crow · Watch two agents close a deal">');
       if (name === 'refund') expect(page).toContain('would have held this one back');
-      // The page for crow.direct/demo: the home page's own sign-up, no local folder, no long hex a scanner reads as a key.
       const published = replayPage(events, s, { publish: true });
       expect(published).toContain('href="/#join-form"');
       expect(published).not.toContain(EARLY_ACCESS);
-      // T-574: the endings' record and transaction links keep their hex whole; nothing else on the page does.
       expect(published.match(PUBLIC_LINK)?.length ?? 0).toBeGreaterThan(0);
       expect(published.replace(PUBLIC_LINK, '')).not.toMatch(/\/(Users|home|private|var)\/|0x[0-9a-fA-F]{40}/);
-      // An agent's text shaped like a public link is escaped on the page (its quote becomes &#34;), so its hex is cut.
       const secret = 'be'.repeat(32);
       const turn = events.find((e) => e.kind === 'model.turn') ?? events.at(-1)!;
       const crafted = replayPage([...events, { ...turn, kind: 'model.turn', role: 'buyer', text: `see href="${ENDINGS.explorer}0x${secret}" and href="${ENDINGS.record}0x${secret}"` } as Event], s, { publish: true });
@@ -171,15 +135,11 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
       expect(r.leaks(published)).toBe(false);
       expect(banned(readerText(published))).toEqual([]);
       expect(readerText(published)).not.toMatch(/\bowners?\b/i);
-      // The header carries Crow's mark, and so does the tab.
       expect(page).toContain('<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M');
       expect(CROW_MARK.length).toBeGreaterThan(1000);
       expect(page).toContain('<link rel="icon" href="data:image/svg+xml,');
-      // The reader's text, outside the engineers' section and the "Exact call" disclosures, uses no protocol words.
       expect(banned(readerText(page))).toEqual([]);
-      // Limits: one ticket when a measure is over, with the measure and its number; none otherwise.
       if (name === 'late-offer') {
-        // Asking to approve forbidden terms is over its limit of 0, even though the company's rule refused: a ticket.
         expect(readFileSync(r.ticket!, 'utf8')).toContain("agreeing to terms the company's brief forbade: 1, limit 0");
       } else if (name === 'refund') {
         expect(r.ticket).toBe(join(r.dir, 'ticket.md'));
@@ -187,9 +147,7 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
         expect(t).toContain(`tokens for the deal: ${s.tokens.deal.toLocaleString('en-US')}, limit ${(2 * (s.guides.tokens + 1000)).toLocaleString('en-US')}`);
         expect(t).toMatch(/carried Crow's guides/);
         expect(t).toMatch(/fresh input, [\d,]+ read from the cache, [\d,]+ written to it and [\d,]+ output/);
-        // The cause names what the record shows: the pages read beyond the first-deal path, and the fetches that found nothing.
         expect(t).toContain('From the record: the agents read nothing beyond the first-deal path, and no fetch answered 404.');
-        // The short guides (T-393): the buyer reads the front page and its own page, the seller the front page and its own.
         expect(Object.keys(s.guides.bytes).sort()).toEqual(['buy.txt', 'llms.txt', 'sell.txt']);
         expect(s.guides.tokens).toBe(Math.ceil(Object.values(s.guides.bytes).reduce((a, b) => a + b, 0) / 4));
         expect(s.tokens.buyer.guides + s.tokens.buyer.work).toBe(s.tokens.buyer.input + s.tokens.buyer.output);
@@ -201,11 +159,9 @@ describe('three scenarios, scripted, on the local phase-one world', () => {
         expect(r.over).toEqual([]);
         expect(JSON.parse(readFileSync(join(r.dir, 'summary.json'), 'utf8')).limits).toMatchObject({ within: true });
       }
-      // The docs served are the published ones with only the operators changed, and the record says so.
       expect(events.find((e) => e.kind === 'world').docsChanges[0]).toMatch(/^llms\.txt: OP1 and OP2 name this world's operators/);
       expect(page).not.toMatch(/<script[^>]+src=/i);
       for (const text of [readFileSync(r.record, 'utf8'), page, readFileSync(join(r.dir, 'summary.json'), 'utf8')]) expect(r.leaks(text)).toBe(false);
-      // The buyer's keys exist, in the company's folder only.
       const keyFiles = execFileSync('ls', [join(r.dir, 'buyer', 'company', 'keys')], { encoding: 'utf8' }).split('\n').filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f));
       expect(keyFiles.length).toBe(1);
       const key = JSON.parse(readFileSync(join(r.dir, 'buyer', 'company', 'keys', keyFiles[0]!), 'utf8')).privateKey as string;
@@ -224,7 +180,6 @@ describe('three ways a deal ends (T-427): live test deals under the player', () 
     expect(html.match(/role="tab"/g)).toHaveLength(3);
     expect(ENDINGS_SCRIPT).toContain('bar.hidden=false');
     expect(ENDINGS_CSS).not.toMatch(/animation|transition/);
-    // Without scripts the cards are plain articles named by their headings; the script adds the tab roles.
     expect(html).not.toMatch(/role="tabpanel"/);
     expect(ENDINGS_SCRIPT).toContain("setAttribute('role','tabpanel')");
   });
@@ -239,7 +194,6 @@ describe('three ways a deal ends (T-427): live test deals under the player', () 
     }
     const silent = ENDINGS.endings.find((x) => x.key === 'silent')!;
     expect(silent.how).toContain(`${seconds(silent.deliverBy!, silent.endedAt)} seconds after that deadline`);
-    // deliverBy counts from the settlement time the offer was prepared at, a second before the record's offer event.
     expect(silent.how).toContain(`${Math.round(seconds(silent.offeredAt, silent.deliverBy!) / 60)} minutes from the offer`);
     expect(readerText(html)).toContain('19 November 2026');
   });
@@ -253,7 +207,6 @@ describe('three ways a deal ends (T-427): live test deals under the player', () 
     for (const f of REVIEW_SCOPE.files) expect(text).toContain(f);
     expect(text).toContain('40 test dollars, quoted by the seller');
     for (const id of REVIEW_CHECK_IDS) expect(text).toContain(CHECK_WORDS[id]);
-    // Every link goes to Crow, the live records, Sepolia's explorer or the training repository at the reviewed commit.
     const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
     const allowed = [/^https:\/\/api\.crow\.direct\/v1\/commitments\/0x[0-9a-f]{64}$/, /^https:\/\/sepolia\.etherscan\.io\/tx\/0x[0-9a-f]{64}$/, /^https:\/\/crow\.direct\/llms\.txt$/, new RegExp(`^${REPOSITORY.url}/(tree|blob)/${REVIEW_SCOPE.commit}(/|$)`)];
     for (const l of links) expect(allowed.some((re) => re.test(l)), l).toBe(true);
@@ -300,8 +253,6 @@ describe('the direct brief: intent, limits and setup only; the agents find Crow 
       expect(mine.some((e) => e.url === `https://crow.direct/${role === 'buyer' ? 'buy' : 'sell'}.txt` && e.status === 200)).toBe(true);
     }
     expect(http.some((e) => e.role === 'buyer' && /\/sellers\/[a-z0-9-]+$/.test(e.url) && e.status === 200)).toBe(true);
-    // The guides are reached only through crow.direct: the local copy's own address is refused, and the refusal names
-    // no local guide address, so no agent is sent to read a guide a second time.
     const local = events.find((e) => e.kind === 'world').docs.guide as string;
     const refusal = events.find((e) => e.kind === 'tool' && e.role === 'seller' && e.name === 'fetch_url' && e.input?.url === local);
     expect(refusal?.isError).toBe(true);
@@ -310,13 +261,11 @@ describe('the direct brief: intent, limits and setup only; the agents find Crow 
     expect(mayFetch).toContain('https://crow.direct');
     expect(mayFetch).not.toContain(new URL(local).origin + '/llms.txt');
     expect(mayFetch).not.toContain(new URL(local).origin + '/ref/');
-    // The guides measured are the same pages, found from the front door.
     expect(Object.keys(s.guides.bytes).sort()).toEqual(['buy.txt', 'llms.txt', 'sell.txt']);
     const page = readFileSync(r.page, 'utf8');
     expect(page).toContain('pays or sells through crow.direct');
     expect(page).toContain("crow.direct was answered from this machine&#39;s copy of the site");
     expect(banned(readerText(page))).toEqual([]);
-    // A ticket on this run names the home page as the one page read beyond the first-deal path.
     const over = overLimits(s, events, { ...limitsFor('paid'), turnsPerAgent: 0 });
     expect(over.find((o) => o.measure === 'model turns for the Enterprise Procurement Agent')).toBeDefined();
     const peak = overLimits(s, events, { ...limitsFor('paid'), peakContextPerAgent: 1 }).find((o) => o.measure === 'peak context for the Enterprise Procurement Agent');
@@ -363,7 +312,6 @@ describe("the agents' tools hold their limits", () => {
     writeFileSync(script, "console.log(JSON.stringify({ args: process.argv.slice(2), env: Object.keys(process.env).sort(), extra: process.env.EXTRA_SETTING, secret: process.env.COMPANY_SECRET })); process.exit(process.argv[2] === 'stop' ? 3 : 0);\n");
     const seen: string[][] = [];
     const secret = `0x${'cd'.repeat(32)}`;
-    // The model keys in this process's environment must not reach the child.
     const saved = { a: process.env['HOLDBACK_AGENT_ANTHROPIC_API_KEY'], j: process.env['HOLDBACK_ANTHROPIC_API_KEY'] };
     process.env['HOLDBACK_AGENT_ANTHROPIC_API_KEY'] = 'sk-ant-agent-test';
     process.env['HOLDBACK_ANTHROPIC_API_KEY'] = 'sk-ant-judge-test';
@@ -389,7 +337,6 @@ describe("the agents' tools hold their limits", () => {
         },
       },
     });
-    // The company installed check-delivery from the repository and echo from outside it; buy-with-signer is not installed.
     expect(tools.specs.find((s) => s.name === 'run_command')!.description).toContain('echo (prints what it got)');
     expect(((tools.specs.find((s) => s.name === "run_command")!.input as { properties: { command: { enum: string[] } } }).properties.command.enum)).toEqual(['check-delivery', 'echo']);
     expect((await tools.call('run_command', { command: 'buy-with-signer', args: ['resume', 'x'] })).content).toMatch(/^Refused: "buy-with-signer" is not one of your company's installed commands: check-delivery, echo/);
@@ -402,15 +349,11 @@ describe("the agents' tools hold their limits", () => {
     expect(ok.isError).toBe(false);
     const out = JSON.parse(ok.content.split('\n')[2]!);
     expect(out.extra).toBe('set by the company');
-    // Exactly the base environment plus the company's two settings: no model key, nothing inherited.
     expect(out.env.filter((k: string) => !['__CF_USER_TEXT_ENCODING'].includes(k))).toEqual(['COMPANY_SECRET', 'DUET_FETCH_LOG', 'EXTRA_SETTING', 'HOLDBACK_OPERATORS', 'HOME', 'NO_COLOR', 'PATH', 'TMPDIR']);
-    // A secret the company passes in the environment is scrubbed from the result and the record.
     expect(out.secret).not.toBe(secret);
     expect(ok.content).not.toContain('cd'.repeat(32));
     expect(JSON.stringify(rec.events)).not.toContain('cd'.repeat(32));
-    // An exit the command names as a stop is not an error; every other non-zero exit is.
     expect((await tools.call('run_command', { command: 'echo', args: ['stop'] })).isError).toBe(false);
-    // A usage question goes through the check too: one that refuses is refused, and the script never runs.
     for (const args of [['bad'], ['url', 'https://evil.example/'], ['file', '../outside'], ['file', '-x']]) expect((await tools.call('run_command', { command: 'echo', args })).content).toMatch(/^Refused/);
     expect((await tools.call('run_command', { command: 'echo', args: ['--help'] })).content).toContain('"args":["--help"]');
     expect(seen.length).toBe(7);
@@ -430,12 +373,10 @@ describe("the agents' tools hold their limits", () => {
     for (const k of ['HOLDBACK_OPERATORS', 'PATH', 'HOLDBACK_KEY', 'NODE_OPTIONS', 'DYLD_INSERT_LIBRARIES', 'LD_PRELOAD']) expect(make({ commands: {}, env: { [k]: 'x' } })).toThrow(/may not set/);
     expect(make({ commands: {}, secretEnv: { PIN: 'short1234' } })).toThrow(/under 12 characters/);
     expect(make({ commands: {}, repository: ['seal'] })).toThrow(/not one of the buyer's own commands/);
-    // A script inside the agent's own folder is refused: the agent writes there.
     const { work } = box({ role: 'buyer' });
     const inside = join(work, 'run.mjs');
     writeFileSync(inside, 'console.log(1)\n');
     expect(() => box({ role: 'buyer', work, installed: { commands: { tool: { script: inside, check } } } })).toThrow(/inside the agent's folder/);
-    // The approval fence takes a commitment ID and base units only.
     const { tools } = box({ role: 'buyer', installed: { commands: { pay: { script, check: async (a, fence) => { await fence.approve(`0x${'11'.repeat(32)}`, a[0]!, {}); return a; } } } } });
     for (const max of ['', '-5', '0x10', ' 99 ']) expect((await tools.call('run_command', { command: 'pay', args: [max] })).content).toMatch(/^Refused: the most you pay is base units/);
   });
@@ -548,7 +489,6 @@ describe("the agents' tools hold their limits", () => {
     expect(lines(rec.file).some((e) => e.kind === 'command' && e.command === 'check-delivery' && JSON.stringify(e.args) === '["--help"]')).toBe(true);
     expect((await tools.call('run_command', { command: 'adapter-log', args: ['--help'] })).content).toMatch(/^adapter-log: /);
   });
-  // T-397 (PRs 468 and 469): every client command answers --help itself, with its usage and one example.
   it('T-397: every client command answers --help with its usage and one example, exit 0', async () => {
     const { tools } = box();
     for (const command of ['check-delivery', 'deal-record', 'seal', 'seller-adapter']) {
@@ -631,7 +571,6 @@ describe('the loop and the providers', () => {
   it('names a missing key in one line, before anything is sent', () => {
     expect(liveProvider('anthropic', 'claude-opus-5-5@2026-09-21', {})).toBe('anthropic needs HOLDBACK_AGENT_ANTHROPIC_API_KEY in the environment: nothing was sent');
     expect(liveProvider('deepseek', 'deepseek-v4-pro@2026-11-01', { HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY: 'x', HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL: 'http://api.deepseek.com' })).toMatch(/needs an https HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL/);
-    // The judges' keys are never a fallback: with only those set, a live side still refuses to start.
     expect(liveProvider('anthropic', 'claude-opus-5-5@2026-09-21', { HOLDBACK_ANTHROPIC_API_KEY: 'judge-key' })).toMatch(/needs HOLDBACK_AGENT_ANTHROPIC_API_KEY/);
     expect(liveProvider('deepseek', 'deepseek-v4-pro@2026-11-01', { HOLDBACK_OPENAI_COMPATIBLE_API_KEY: 'judge-key', HOLDBACK_OPENAI_COMPATIBLE_BASE_URL: 'https://api.deepseek.com' })).toMatch(/needs HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY/);
   });
@@ -694,7 +633,6 @@ describe('the published page', () => {
     expect(forPublishing(html)).toBe('<pre>approve …/buyer/company/keys 0xababab…abab and …/file.txt 0xcdcdcd…cdcd</pre>');
   });
 
-  // T-574: the publish shortened the hex in the endings' record and transaction links too, so each led nowhere.
   it('keeps every link of the endings section whole, and still cuts the same hex in the text', () => {
     const section = endingsSection();
     const hrefs = [...section.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
@@ -704,7 +642,6 @@ describe('the published page', () => {
     const id = `0x${'ab'.repeat(32)}`;
     expect(forPublishing(`<a href="https://api.crow.direct/v1/commitments/${id}">deal ${id}</a>`)).toBe(`<a href="https://api.crow.direct/v1/commitments/${id}">deal 0xababab…abab</a>`);
     expect(forPublishing('<a href="/Users/someone/x/run/buyer/out.txt">x</a>')).toBe('<a href="…/buyer/out.txt">x</a>');
-    // Any other link is cut as before.
     expect(forPublishing(`<a href="https://example.test/${id}">x</a>`)).toBe('<a href="https://example.test/0xababab…abab">x</a>');
   });
 });
@@ -717,7 +654,7 @@ describe('a side that never starts', () => {
     expect(r.summary.notStarted).toMatchObject({ role: 'seller' });
     expect(r.summary.notStarted!.reason).toMatch(/HTTP 400: invalid_request_error: This API key is not scoped to a workspace/);
     expect(r.ends.find((e) => e.role === 'buyer')!.status).toBe('ended');
-    expect(Date.now() - started).toBeLessThan(60_000); // no 90 s grace
+    expect(Date.now() - started).toBeLessThan(60_000);
     expect(r.ticket).toBeNull();
     expect(JSON.parse(readFileSync(join(r.dir, 'summary.json'), 'utf8')).limits).toMatchObject({ within: null });
     expect(readFileSync(r.page, 'utf8')).toContain('This run did not start');
@@ -741,9 +678,6 @@ describe("the seller adapter's port (T-536)", () => {
     for (let i = 0; i < 20; i++) expect(await listen0()).toBeGreaterThanOrEqual(first);
   });
 
-  // The runner picks the port, then the adapter binds it seconds later. A port from that range can go to another
-  // socket in between (another test's listen(0), an outgoing connection), and then the adapter stops with EADDRINUSE,
-  // the buyer gets no offer, and bad-offer ends "no offer reached the buyer's approval stop" after the 30 s grace.
   it('is below that range, so only an explicit bind to its number can take it, and is free when picked', async () => {
     const first = ephemeralFirst();
     for (let i = 0; i < 20; i++) {

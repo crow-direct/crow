@@ -1,8 +1,3 @@
-// Checks one HTTP exchange against spec/openapi.json (T-015): the route and method are documented, the status
-// is one the operation lists, every required header is present and valid, the content type is a documented
-// one, and a JSON body validates against its schema. With `request`, a JSON request body that the operator
-// accepted is checked against the operation's request schema too, so a request schema tighter than the
-// operator would show up (D31: no bounds the operator does not have).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error -- plain ESM helper without type declarations
@@ -16,7 +11,6 @@ const { validator, ajv } = openApiValidators(DOC) as { validator: (pointer: stri
 const esc = (k: string) => k.replace(/~/g, '~0').replace(/\//g, '~1');
 const METHODS = ['get', 'post'];
 
-/** Literal templates first, so /v1/prepare/offer never matches a parameterized sibling. */
 const ROUTES = Object.keys(DOC.paths)
   .map((template) => ({ template, params: (template.match(/\{/g) ?? []).length, re: new RegExp(`^${template.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\?\{[^}]+\\?\}/g, '([^/]+)')}$`) }))
   .sort((a, b) => a.params - b.params);
@@ -29,7 +23,6 @@ export function routeOf(method: string, pathname: string): { template: string; o
   return undefined;
 }
 
-/** Follows non-schema $refs (responses, headers); returns the node and the pointer it lives at. */
 function deref(node: J, pointer: string): { node: J; pointer: string } {
   while (node && typeof node.$ref === 'string') {
     pointer = node.$ref.slice(1);
@@ -49,7 +42,6 @@ export interface Exchange {
   url: URL;
   status: number;
   headers: Headers;
-  /** Undefined for a stream whose body is checked separately. */
   body?: Buffer;
   request?: { contentType?: string; body?: string };
 }
@@ -105,14 +97,12 @@ export function checkExchange(x: Exchange): Checked {
   return { operationId: route.op.operationId, template: route.template, errors };
 }
 
-/** Validates a value against a schema pointer of the document (for stream items and unit checks). */
 export function checkValue(pointer: string, value: unknown): string[] {
   const errors: string[] = [];
   validate(pointer, value, pointer, errors);
   return errors;
 }
 
-/** Every operation in the document as `METHOD template`, with its operationId. */
 export const OPERATIONS: Array<{ key: string; operationId: string }> = Object.entries<J>(DOC.paths).flatMap(([template, item]) =>
   Object.entries<J>(item).map(([method, op]) => ({ key: `${method.toUpperCase()} ${template}`, operationId: op.operationId as string })),
 );

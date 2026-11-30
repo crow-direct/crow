@@ -1,30 +1,3 @@
-// One seller-started deal on the Crow demo (T-469), the goal of benchmark scenarios s3 and s6. Test tokens only.
-//
-// The seller, with fresh keys, sells to Crow's test buyer: the faucet admits it to the demo club, it reads the buyer's
-// card, offers a checks-only deal on Crow naming the buyer (site/ref/http-seller.txt, "Offer"), posts the commitment
-// ID to the buyer's intake, delivers the work encrypted once every operator shows Held, and reads the outcome. It is
-// paid at its own signing address: the offer names no separate payout address, so the terms' sellerPayoutAddress is
-// the seller's address.
-//
-// What it sells:
-//   --sample customers   (the default) 3 rows of customer_id,email for 25 tUSDC, under three checks
-//   --sample robot-log   one robot run's data log for 10 tUSDC, a CSV with one row per joint reading, under five
-//                        checks that state its format: the four columns, 6 to 600 rows, one reading per joint and
-//                        time, no empty position, and a joint name from base, shoulder, elbow and wrist
-//   --sample robot-episode   one robot arm episode in the LeRobot v3 layout (10 s at 125 Hz, one JSON document) for
-//                        20 tUSDC, under ten checks (robot-episode.ts); the seller draws the order's nonce and
-//                        waypoints itself, because the test buyer issues no orders yet
-//   --work <file> --terms <file>   your own work, and a JSON file {"price": "<base units>", "deliverable":
-//                        {"kind", "description", "format"}, "checks": [...]}; the test buyer takes 1 to 10 checks,
-//                        at least one required, and a price of at most 1,000 tUSDC
-//   --outcome refund     deliver work that fails a check (the samples only), to see the buyer refunded
-//
-// It calls only the two operators and the test buyer, keeps its keys in memory and reads only the two files you name.
-// Exit 0 when the deal ends as asked (Released, or Refunded with --outcome refund), 3 when it refuses to sign, 1
-// otherwise.
-//
-//   node try-sell.mjs [--buyer <url>] [--sample customers|robot-log|robot-episode] [--work <file> --terms <file>] [--outcome refund]
-//   node examples/try-sell.ts ...   from the repository
 import { readFileSync, statSync } from 'node:fs';
 import type { Hex } from 'viem';
 import { checksFor, DELIVERABLE, FPS, newLab, newOrder, recordEpisode } from './robot-episode.ts';
@@ -41,9 +14,7 @@ const OUTCOME = option('--outcome') ?? 'release';
 const JOINTS = ['base', 'shoulder', 'elbow', 'wrist'];
 const ROBOT_COLUMNS = ['t_ms', 'joint', 'position_rad', 'torque_nm'];
 const robotRows = (times: number[]) => [ROBOT_COLUMNS.join(','), ...times.flatMap((t) => JOINTS.map((j, i) => `${t},${j},${((t + i) / 100).toFixed(3)},${(1.5 + i / 10).toFixed(2)}`))].join('\n') + '\n';
-/** A sample: what is sold, under which checks, the work that passes them and the work that fails one, and a note it prints before the offer. */
 type Sample = { price: string; deliverable: J; checks: J[]; good: string | Uint8Array; bad: string | Uint8Array; says: string; note?: string };
-/** The samples. One built at run time draws fresh keys and a fresh order, so it is built only when chosen. */
 const SAMPLES: Record<string, Sample | (() => Promise<Sample>)> = {
   customers: {
     price: '25000000',
@@ -68,7 +39,7 @@ const SAMPLES: Record<string, Sample | (() => Promise<Sample>)> = {
       { id: 'joints', type: 'regex_match_rate_min', required: true, column: 'joint', pattern: '^(base|shoulder|elbow|wrist)$', minBps: 10000 },
     ],
     good: robotRows([0, 20, 40]),
-    bad: robotRows([0]), // 4 readings: the rows check (6 to 600) fails
+    bad: robotRows([0]),
     says: "one robot run's data log, 12 joint readings",
   },
   'robot-episode': async () => {
@@ -81,24 +52,20 @@ const SAMPLES: Record<string, Sample | (() => Promise<Sample>)> = {
       deliverable: DELIVERABLE,
       checks: checksFor(lab, order),
       good: await recordEpisode(lab, order, { seconds }),
-      bad: await recordEpisode(lab, order, { seconds, faults: { nonce: newOrder().nonce } }), // another order's run: fresh-order and device-key fail
+      bad: await recordEpisode(lab, order, { seconds, faults: { nonce: newOrder().nonce } }),
       says: `one robot arm episode in the LeRobot v3 layout, ${seconds * FPS} frames (${seconds} s at ${FPS} Hz)`,
       note: `the seller drew the order itself, because the test buyer issues no orders yet: nonce ${order.nonce}; waypoints in degrees w1 ${wp(order.waypoints.w1)}, w2 ${wp(order.waypoints.w2)}, w3 ${wp(order.waypoints.w3)}`,
     };
   },
 };
-/** The windows it offers: 10 minutes to agree, 15 to fund, the work due within the hour, one minute per judging window. */
 const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
-/** The largest file it reads with --work or --terms: 1 MiB. */
 const MAX_FILE = 1 << 20;
 
-/** The sample or your own files: price, deliverable, checks and the bytes to deliver. */
 async function whatToSell(): Promise<{ price: string; deliverable: J; checks: J[]; work: Uint8Array; says: string; note?: string }> {
   const work = option('--work'), termsFile = option('--terms'), sample = option('--sample');
   if ((work === undefined) !== (termsFile === undefined)) throw new Error('--work and --terms go together: the work to deliver and the JSON file with its price, deliverable and checks');
   if (work !== undefined) {
     if (sample !== undefined || OUTCOME !== 'release') throw new Error('--work and --terms take neither --sample nor --outcome: the checks you wrote decide');
-    // A regular file of at most 1 MiB, checked again on the bytes read: a device or a FIFO reports size 0.
     const readSmall = (f: string): Buffer => {
       if (!statSync(f).isFile()) throw new Error(`${plain(f)} is not a regular file`);
       const b = readFileSync(f);
@@ -137,7 +104,7 @@ await run(async () => {
   const buyer = String(card.buyer).toLowerCase();
   say(`Crow's test buyer at ${plain(BUYER)}: it buys from ${short(buyer)}`);
 
-  at('offer'); // the operator fills the terms; the seller rebuilds them from its request before signing (verify.ts)
+  at('offer');
   if (sale.note) say(sale.note);
   const { id, terms } = await seller.offer({
     template: 'checks-only', clubId: w.clubId, seller: seller.address,
@@ -166,7 +133,6 @@ await run(async () => {
   } catch {
     say(`${done.escrowState}: no judgment record served`);
   }
-  // The buyer's own status, as a party reports it: informative only; the operators' state above is what settled.
   for (let i = 0; i < 10; i += 1, await sleep(2000)) {
     const s = (await fromParty(`${BUYER}/status/${id}`).catch(() => null))?.body;
     if (s && !['accepted', 'funded'].includes(s.status)) {

@@ -1,8 +1,3 @@
-// T-422: the operators' limits on abuse of the public API (docs/operator-threat-model.md). Each Worker refuses a flood
-// and an oversized body before the World object; the World caps, per client and per operator, the deals the relayer
-// funds and the ciphertext bytes it stores each UTC day; and no service limit refuses a replay of an accepted request.
-// The limits are one operator's service protection: `neutrality.operator-daily-cap` shows a party one operator
-// refuses completing its deal through the other.
 import { readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -18,7 +13,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => void (await Promise.all(closers.splice(0).map((c) => c()))));
 
-/** One world served twice over HTTP: each server's requests count under its own client. */
 async function serveWorld(options: Partial<PublicWorldOptions> = {}, storage = new MemoryStorage()) {
   const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, ...options });
   const a = await serveTwoOrigins(world, { tickMs: 100, client: '198.51.100.7' });
@@ -32,9 +26,7 @@ const post = (url: string, body: unknown, key?: string, extra: Record<string, st
   fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}), ...extra }, body: JSON.stringify(body) });
 const postBytes = (url: string, bytes: Uint8Array, key: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': key }, body: bytes });
 
-/** Addresses the faucet granted: one grant per address an hour. */
 const granted = new Set<string>();
-/** A checks-only offer from a fresh seller to `buyer`, accepted by the demo primary; both agents hold faucet tokens. */
 async function acceptedOffer(urls: string[], buyer: Agent) {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const seller = freshAgent(urls);
@@ -59,7 +51,6 @@ async function acceptedOffer(urls: string[], buyer: Agent) {
   return { offer, seller };
 }
 
-/** Records the signed body and the answer of each funded agree the agents send, so a test can send the same one again. */
 function captureAgrees(): { sent: Array<{ url: string; key: string; body: string; status: number; headers: Headers; answer: J }>; restore(): void } {
   const original = globalThis.fetch;
   const sent: Array<{ url: string; key: string; body: string; status: number; headers: Headers; answer: J }> = [];
@@ -89,13 +80,11 @@ describe('the daily cap on deals the relayer funds, per client and per operator'
     const { urls, other } = await serveWorld({ fundedDealsPerClientPerDay: 1 });
     const capture = captureAgrees();
     try {
-      // The first deal of the day funds at node 0.
       const buyer = freshAgent(urls);
       const first = await acceptedOffer(urls, buyer);
       await buyer.agreeAndFund(first.offer.terms, 30_000_000n);
       expect(capture.sent.at(-1)!.status).toBe(200);
 
-      // The second is refused at node 0, with when to retry and where else to go.
       const second = await acceptedOffer(urls, buyer);
       await expect(buyer.agreeAndFund(second.offer.terms, 30_000_000n)).rejects.toThrow(/rate_limited/);
       const refused = capture.sent.at(-1)!;
@@ -104,13 +93,11 @@ describe('the daily cap on deals the relayer funds, per client and per operator'
       expect(refused.answer.detail).toMatch(/other operator|another operator/);
       expect(refused.answer.detail).toMatch(/settlement contract|settlement layer/);
 
-      // Another client funds through node 0 at the same moment: the cap is this client's alone.
       const stranger = freshAgent(other);
       const theirs = await acceptedOffer(other, stranger);
       await stranger.agreeAndFund(theirs.offer.terms, 30_000_000n);
       expect(capture.sent.at(-1)!.status).toBe(200);
 
-      // The same signed funding, sent unchanged to node 1, funds the deal; the seller delivers and it is Released.
       const at1 = await post(refused.url.replace(urls[0], urls[1]), JSON.parse(refused.body), 'retry-at-node-1');
       expect(at1.status).toBe(200);
       await second.seller.deliver(second.offer.terms, new TextEncoder().encode('customer_id,email\n1,ada@example.com\n'));
@@ -144,7 +131,6 @@ describe('the daily cap on deals the relayer funds, per client and per operator'
     const capture = captureAgrees();
     try {
       const deal = await acceptedOffer(first.urls, buyer);
-      // A dry run of the funding first: no gas, so no count.
       const prepared = await buyer.prepareAgreeAndFund(deal.offer.terms, 30_000_000n);
       expect(prepared.prepared).toBeTruthy();
       await buyer.agreeAndFund(deal.offer.terms, 30_000_000n);
@@ -170,12 +156,10 @@ describe('the daily cap on ciphertext stored, per client and per operator', () =
     const firstBody = await first.json();
     const over = await postBytes(`${urls[0]}/v1/ciphertext`, b, 'ct-b');
     expectRateLimited(over.status, over.headers, await over.json(), secondsToUtcMidnight(Date.now()));
-    // A replay, and the same bytes under a new key, store nothing new.
     const replay = await postBytes(`${urls[0]}/v1/ciphertext`, a, 'ct-a');
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual(firstBody);
     expect((await postBytes(`${urls[0]}/v1/ciphertext`, a, 'ct-a-again')).status).toBe(200);
-    // The other operator and the other client each count apart.
     expect((await postBytes(`${urls[1]}/v1/ciphertext`, b, 'ct-b-1')).status).toBe(200);
     expect((await postBytes(`${other[0]}/v1/ciphertext`, new Uint8Array(80).fill(3), 'ct-c')).status).toBe(200);
   });
@@ -193,17 +177,14 @@ describe('no service limit refuses a replay (the operator\'s throttle)', () => {
     const uploadBody = await upload.json();
     const spent = await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'grant-2');
     expectRateLimited(spent.status, spent.headers, await spent.json());
-    // The replays, with the same keys and bodies, are answered as before.
     const again = await post(`${urls[0]}/v1/faucet`, { address: a.address }, 'grant-1');
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual(grantedBody);
     const reupload = await postBytes(`${urls[0]}/v1/ciphertext`, new Uint8Array(10).fill(7), 'up-1');
     expect(reupload.status).toBe(200);
     expect(await reupload.json()).toEqual(uploadBody);
-    // A known key with another body is no way around the throttle.
     const otherBody = await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'grant-1');
     expect(otherBody.status).toBe(429);
-    // Nor is a dry run under a known key.
     const dry = await post(`${urls[0]}/v1/faucet?validateOnly=true`, { address: a.address }, 'grant-1');
     expect(dry.status).toBe(429);
   });
@@ -218,11 +199,9 @@ describe('the replay path is bounded and opens no way around a limit (the coordi
     for (let i = 0; i < 3; i++) expect((await post(`${urls[0]}/v1/faucet`, body, 'flood-1')).status, `replay ${i + 1}`).toBe(200);
     const stopped = await post(`${urls[0]}/v1/faucet`, body, 'flood-1');
     expectRateLimited(stopped.status, stopped.headers, await stopped.json());
-    // The flood spent only its own client's replay budget: another client writes and replays in the same window.
     const b = freshAgent(other);
     expect((await post(`${other[0]}/v1/faucet`, { address: b.address }, 'b-1')).status).toBe(200);
     expect((await post(`${other[0]}/v1/faucet`, { address: b.address }, 'b-1')).status).toBe(200);
-    // And the flooding client's own write budget is untouched by its replays.
     expect((await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'flood-2')).status).toBe(200);
   });
 
@@ -233,10 +212,7 @@ describe('the replay path is bounded and opens no way around a limit (the coordi
     const conflict = await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'k-a');
     expect(conflict.status).toBe(409);
     expect((await conflict.json()).type).toBe('idempotency_conflict');
-    // Two writes are spent (the grant and the conflict), so the next one is refused.
     expect((await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'k-c')).status).toBe(429);
-    // Another client that guesses the key gets the stored answer only by sending the very same request, which is public
-    // anyway (the faucet's answer names the address it granted); any other body under that key is a 409.
     const guess = await post(`${other[0]}/v1/faucet`, { address: freshAgent(other).address }, 'k-a');
     expect(guess.status).toBe(409);
   });
@@ -252,7 +228,6 @@ describe('the replay path is bounded and opens no way around a limit (the coordi
   });
 });
 
-/** The four routes the daily caps count (limits.ts), each with a body of its shape. */
 const DEAL = `0x${'ab'.repeat(32)}`;
 const CAPPED_ROUTES: Array<{ path: string; body: Uint8Array }> = [
   { path: '/v1/holds', body: new TextEncoder().encode(JSON.stringify({ commitment: { id: DEAL }, acceptance: {}, agree: {}, funding: {} })) },
@@ -261,7 +236,6 @@ const CAPPED_ROUTES: Array<{ path: string; body: Uint8Array }> = [
   { path: '/v1/ciphertext', body: new Uint8Array(64).fill(5) },
 ];
 
-/** One world called directly, with no HTTP between. `bodyReads()` and `capWrites()` say what its requests cost. */
 async function directWorld(writes: number) {
   const storage = new MemoryStorage();
   let capRows = 0;
@@ -270,7 +244,6 @@ async function directWorld(writes: number) {
     capRows += Object.keys(entries).filter((k) => k.startsWith('lc:')).length;
     return put(entries);
   };
-  // A window longer than any test here, so no count opens again however slowly a loaded machine runs (T-622).
   const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, rateLimit: { writes, reads: 1000, windowMs: 3_600_000 } });
   let bodyReads = 0;
   const send = async (path: string, bytes: Uint8Array, key: string) => {
@@ -297,7 +270,6 @@ describe('each operator asks the daily caps as its quota (T-626)', () => {
   it('the write budget answers first on the four capped routes', async () => {
     const { send, bodyReads, capWrites } = await directWorld(2);
     for (const key of ['spend-1', 'spend-2']) expect((await send('/v1/faucet', faucetBody(privateKeyToAccount(generatePrivateKey()).address), key)).status).toBe(200);
-    // The two grants show that the counter counts.
     expect(bodyReads()).toBe(2);
     for (const { path, body } of CAPPED_ROUTES) {
       const before = { reads: bodyReads(), rows: capWrites() };
@@ -311,7 +283,6 @@ describe('each operator asks the daily caps as its quota (T-626)', () => {
     const { send, bodyReads, capWrites } = await directWorld(2);
     const known = faucetBody(privateKeyToAccount(generatePrivateKey()).address);
     expect((await send('/v1/faucet', known, 'known')).status).toBe(200);
-    // Two replays spend the replay budget; the grant and one more write spend the write budget.
     for (let i = 0; i < 2; i++) expect((await send('/v1/faucet', known, 'known')).status).toBe(200);
     expect((await send('/v1/faucet', faucetBody(privateKeyToAccount(generatePrivateKey()).address), 'second')).status).toBe(200);
     for (const { path, body } of CAPPED_ROUTES) {
@@ -342,7 +313,6 @@ describe('each operator asks the daily caps as its quota (T-626)', () => {
       const upload = await postBytes(`${urls[0]}/v1/ciphertext`, bytes, 'last-bytes');
       expect(upload.status).toBe(200);
       const uploaded = await upload.json();
-      // Spend what is left of this client's write budget.
       let status = 0;
       for (let i = 0; i < 20 && status !== 429; i++) status = (await post(`${urls[0]}/v1/faucet`, {}, `drain-${i}`)).status;
       expect(status).toBe(429);
@@ -373,13 +343,10 @@ describe('each operator asks the daily caps as its quota (T-626)', () => {
     expect(accepted.status).toBe(200);
     expect((await postBytes(`${first.urls[0]}/v1/ciphertext`, bytes, 'kept-bytes')).status).toBe(200);
     for (const c of closers.splice(0)) await c();
-    // The reopened world holds no stored answer, so both replays take the operator's whole write path to the caps. The
-    // other client has no row there, so only the deal's state and the stored bytes keep them from being counted.
     const second = await serveWorld({ fundedDealsPerClientPerDay: 0, ciphertextBytesPerClientPerDay: 0 }, storage);
     const again = await post(accepted.url.replace(first.urls[0], second.other[0]), JSON.parse(accepted.body), accepted.key);
     expect({ status: again.status, escrowState: ((await again.json()) as J).escrowState }).toEqual({ status: 200, escrowState: 'Held' });
     expect((await postBytes(`${second.other[0]}/v1/ciphertext`, bytes, 'kept-bytes')).status).toBe(200);
-    // Anything new is refused there, so the caps do allow nothing.
     expect((await postBytes(`${second.other[0]}/v1/ciphertext`, new Uint8Array(10).fill(8), 'new-bytes')).status).toBe(429);
   }, 60_000);
 
@@ -427,13 +394,11 @@ describe('DailyCaps', () => {
     expect((await caps.takeFunding(0, '198.51.100.7', 'fp-1')).ok).toBe(true);
     const refused = await caps.takeFunding(0, '198.51.100.7', 'fp-2');
     expect(refused).toEqual({ ok: false, retryAfterSec: 60, reason: 'client' });
-    // A replay of the accepted one is no new funding.
     expect((await caps.takeFunding(0, '198.51.100.7', 'fp-1')).ok).toBe(true);
     now = Date.parse('2026-11-15T00:00:01Z');
     expect((await caps.takeFunding(0, '198.51.100.7', 'fp-2')).ok).toBe(true);
     const rows = [...(await storage.list({ prefix: 'lc:' })).keys()];
     expect(rows.every((k) => k.startsWith('lc:2026-11-15:'))).toBe(true);
-    // The rows name no address: the client is hashed with the world's secret.
     expect(rows.join()).not.toContain('198.51.100.7');
   });
 
@@ -456,7 +421,6 @@ describe('clientKey', () => {
   });
 });
 
-/** The two Workers over one fake World object (as worker.test.ts), with a flood binding the test controls. */
 function edge(o: { flood?: boolean[]; metadata?: { id: string; timestamp: string } } = {}) {
   const forwarded: Request[] = [];
   const keys: string[] = [];
@@ -478,7 +442,6 @@ describe('each Worker, before the World object', () => {
   });
 
   it('a flood from one client, replays included, stops at the ceiling while another client is forwarded', async () => {
-    // A fixed-window stand-in for Cloudflare's binding: FLOOD_CEILING.limit per client per window.
     const counts = new Map<string, number>();
     const FLOOD = { limit: async ({ key }: { key: string }) => ({ success: (counts.set(key, (counts.get(key) ?? 0) + 1).get(key) ?? 0) <= FLOOD_CEILING.limit }) };
     const forwarded: string[] = [];

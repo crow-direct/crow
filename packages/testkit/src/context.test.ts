@@ -34,7 +34,6 @@ describe('deterministic context', () => {
     const ctx = createContext({ seed: 7 });
     expect(ctx.rng.hex32()).toMatch(/^0x[0-9a-f]{64}$/);
     expect([ctx.ids.next('rcpt'), ctx.ids.next('rcpt'), ctx.ids.next('evt')]).toEqual(['rcpt-0001', 'rcpt-0002', 'evt-0001']);
-    // splitmix64 reference: first output for seed 0 is 0xe220a8397b1dcdaf.
     expect(createContext({ seed: 0 }).rng.nextU64()).toBe(0xe220a8397b1dcdafn);
   });
 

@@ -1,6 +1,3 @@
-// T-502: the reason a seller shows for a refused result holds nothing from the report. The table pins the messages a
-// seller sees; the randomized part runs reports full of marker strings, as keys and values, through the adjudicator's
-// own checks and the converter, and reads every reason for the marker.
 import { preflightDelivery } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
 import { convertReport, parseReportMapping, ReportNotConverted } from './report-converter.ts';
@@ -8,7 +5,6 @@ import { reasonLine, reasonOf, safeCheckMessage, safeSchemaMessage, schemaNames 
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const MARK = 'zqmark';
-/** A report key of digits, such as an account or ticket number: it must never show either (review and red team, H1). */
 const DIGITS = '482913377';
 
 describe('the reason for a refusal (T-502): messages', () => {
@@ -32,9 +28,7 @@ describe('the reason for a refusal (T-502): messages', () => {
     ['schema: /artifacts: fewer than 3 items', { pointer: '/artifacts', message: 'fewer than 3 items' }],
     ['schema: /zq: mark: expected string', { pointer: '/*', message: 'expected string' }],
     ['schema: /title: zqmark', { pointer: '/title', message: 'the value does not match the schema' }],
-    // A report key of digits, under a map: never shown as an index (review and red team, H1).
     ['schema: /byId: /411111111: additional property expected string', { pointer: '/byId/*', message: 'additional property: expected string' }],
-    // A key that imitates segments: digits and declared names inside it never reach the pointer.
     ['schema: /artifacts: /0: /4111: /1111: /1111: additional property false schema', { pointer: '/artifacts/*', message: 'additional property: false schema' }],
     ['schema: /byId: /title: /artifacts: /7: additional property expected string', { pointer: '/byId/*', message: 'additional property: expected string' }],
     ['schema: /title: /123: expected string', { pointer: '/title/*', message: 'expected string' }],
@@ -50,7 +44,6 @@ describe('the reason for a refusal (T-502): messages', () => {
     expect(safeCheckMessage({ type: 'null_rate_max', column: 'a' }, 'column zqmark not found')).toEqual({ message: 'a column the check names is not found' });
     expect(safeCheckMessage({ type: 'hidden_characters_max' }, 'over the limit for total (tag 0, bidi 0, variationSelector 0, otherIgnorable 2, total 2)').message).toContain('otherIgnorable 2');
     expect(safeCheckMessage({ type: 'regex_match_rate_min', column: 'a' }, 'zqmark')).toEqual({ message: 'the check fails on this report' });
-    // The judgment's own number formats (red team, L3): a count of a total, a limit in basis points.
     expect(safeCheckMessage({ type: 'null_rate_max', column: 'a' }, 'null 1/2 exceeds 100 bps')).toEqual({ message: 'null 1/2 exceeds 100 bps' });
     expect(safeCheckMessage({ type: 'regex_match_rate_min', column: 'a' }, 'match 0/2 below 10000 bps')).toEqual({ message: 'match 0/2 below 10000 bps' });
   });
@@ -71,7 +64,6 @@ describe('the reason for a refusal (T-502): messages', () => {
   });
 });
 
-/** A small seeded generator, so a failure names its seed. */
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32);

@@ -1,13 +1,9 @@
-// Money is a token amount in base units, carried as a decimal string and computed with bigint.
-// The lint rule for this directory bans `number`, fractional literals and float helpers.
 import { err, ok, type Result } from '../result.js';
 
 declare const baseUnitsBrand: unique symbol;
 
-/** Base units as a canonical decimal string (no sign, no leading zeros), at most uint256. */
 export type BaseUnits = string & { readonly [baseUnitsBrand]: true };
 
-/** The schema's TokenAmount: `{ token, amount }` with amount in base units. */
 export interface TokenAmount {
   readonly token: string;
   readonly amount: BaseUnits;
@@ -22,7 +18,6 @@ export type MoneyError =
 
 export type Ordering = -1 | 0 | 1;
 
-// The EIP-712 encoding is uint256, so that is the ceiling everywhere.
 const UINT256_MAX = (1n << 256n) - 1n;
 const DECIMAL = /^(0|[1-9][0-9]{0,77})$/;
 
@@ -50,7 +45,6 @@ export function add(a: TokenAmount, b: TokenAmount): Result<TokenAmount, MoneyEr
   return token.ok ? fromBigInt(token.value, toBigInt(a) + toBigInt(b)) : token;
 }
 
-/** a - b; refuses a negative result. */
 export function sub(a: TokenAmount, b: TokenAmount): Result<TokenAmount, MoneyError> {
   const token = sameToken(a, b);
   return token.ok ? fromBigInt(token.value, toBigInt(a) - toBigInt(b)) : token;
@@ -80,17 +74,12 @@ export function sum(token: string, amounts: readonly TokenAmount[]): Result<Toke
 
 const BPS_ALL = 10000n;
 
-/**
- * amount x bps / 10000 in base units (ADR-0022), rounded down or up. bps is an integer from 0 to 10000
- * (10000 = all). Callers pass schema Bps values through BigInt().
- */
 export function mulBps(a: TokenAmount, bps: bigint, round: 'floor' | 'ceil'): Result<TokenAmount, MoneyError> {
   if (bps < 0n || bps > BPS_ALL) return err({ kind: 'bps_out_of_range', bps });
   const product = BigInt(a.amount) * bps;
   return fromBigInt(a.token, round === 'floor' ? product / BPS_ALL : (product + BPS_ALL - 1n) / BPS_ALL);
 }
 
-/** Splits a pot: share is pot x bps / 10000 rounded down, and remainder is the rest, so they always sum to the pot. */
 export function splitBps(pot: TokenAmount, bps: bigint): Result<{ share: TokenAmount; remainder: TokenAmount }, MoneyError> {
   const share = mulBps(pot, bps, 'floor');
   if (!share.ok) return share;

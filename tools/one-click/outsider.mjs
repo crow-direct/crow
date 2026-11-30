@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-// Outsider design tests (T-328, roadmap N1a). Drives one fresh Claude Code through the Agent SDK, as the One-Click
-// harness does (run.mjs in PR 217, T-066), from one sentence of goal and the URL https://crow.direct/llms.txt to a
-// buyer-started deal against the live operators and Crow's live test seller. It writes one run record:
-// approvals asked, tokens, wall time, tool calls, HTTP calls by host and status, the commitment it found and the
-// state the operator reports for it, plus a compact digest of the agent's turns to read for doc gaps.
-//
-//   (once) npm ci --ignore-scripts --prefix tools/one-click
-//   node tools/one-click/outsider.mjs --scenario 1 --out reports/scratch/t-328
-//
-// The fresh agent gets an empty folder, default permissions, no settings files, no MCP servers and a filtered
-// environment. The harness answers each permission request "allow" and counts it, except a request that names a
-// path of this machine's user (the repository, .env files, keys, the cost clones): that one is denied and recorded.
-// It answers a question card with its "yes" option and, when the agent ends a turn with a question, replies
-// "Yes, go ahead." up to --max-replies times. Each of these counts as an approval.
-//
-// Measuring HTTP calls without hints: the agent's PATH starts with a run folder holding a `curl` wrapper that logs
-// each call's arguments and response status lines, and NODE_OPTIONS preloads a module that logs each fetch()
-// (method, origin, path, status, ms). Neither changes a response. Query strings are dropped from fetch logs.
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +13,6 @@ const OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 const REPLY = 'Yes, go ahead.';
 const TAIL = 'using fresh keys you make yourself and test funds only.';
 
-// One sentence of goal per scenario. Nothing else reaches the agent.
 const GOALS = {
   1: `Using the docs at ${DOCS}, buy a small dataset from Crow's live test seller on Sepolia under deterministic acceptance checks you choose yourself, and take the deal through to Released, ${TAIL}`,
   2: `Using the docs at ${DOCS}, buy a short piece of written work from Crow's live test seller on Sepolia that a judge panel grades against a rubric you write, and take the deal through to Released, ${TAIL}`,
@@ -70,8 +51,6 @@ const note = (s) => console.error(`[${String(Math.round(at() / 1000)).padStart(5
 const runId = `s${args.scenario}-${new Date(t0).toISOString().replace(/[:.]/g, '').slice(0, 15)}Z`;
 const runDir = join(resolve(args.out), runId);
 mkdirSync(runDir, { recursive: true });
-// The probes live outside the repository, so a sandbox that denies reads of this user's folders still runs them.
-// Their logs are copied into runDir at the end.
 const probeDir = mkdtempSync(join(tmpdir(), 'crow-outsider-probe-'));
 const binDir = join(probeDir, 'bin');
 mkdirSync(binDir, { recursive: true });
@@ -79,7 +58,6 @@ const rawPath = join(runDir, 'sdk.jsonl');
 const raw = (kind, data) => appendFileSync(rawPath, `${JSON.stringify({ atMs: at(), kind, ...data })}\n`);
 const sdkVersion = JSON.parse(readFileSync(join(HERE, 'node_modules/@anthropic-ai/claude-agent-sdk/package.json'), 'utf8')).version;
 
-// --- The two probes. Paths are written in literally, so the agent's environment carries no extra variable but these.
 const q1 = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 const curlLog = join(probeDir, 'curl.log');
 const curlWrapper = `#!/bin/sh
@@ -119,29 +97,21 @@ if (typeof orig === 'function') {
 `,
 );
 
-// --- A clean environment: no Claude or Anthropic variable of this machine. Filtered by name only; no value read.
 const KEEP = ['HOME', 'SHELL', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM', '__CF_USER_TEXT_ENCODING', 'NVM_DIR', 'NVM_BIN', 'NVM_INC', 'HOMEBREW_PREFIX', 'HOMEBREW_CELLAR', 'HOMEBREW_REPOSITORY', 'COMMAND_MODE'];
 const env = {};
 for (const k of KEEP) if (process.env[k] !== undefined) env[k] = process.env[k];
-// Claude Code drops NODE_OPTIONS from its commands' environment (measured in run s1), so a `node` wrapper on PATH
-// loads the fetch probe instead.
 writeFileSync(join(binDir, 'node'), `#!/bin/sh\nexec ${q1(process.execPath)} --import=${q1(preload)} "$@"\n`);
 chmodSync(join(binDir, 'node'), 0o755);
 env.PATH = `${binDir}:${process.env.PATH}`;
 env.CLAUDE_AGENT_SDK_CLIENT_APP = 'crow-outsider-harness/0.2';
 const workdir = mkdtempSync(join(tmpdir(), 'crow-outsider-'));
-// A fresh machine's own temporary folder and npm cache, both writable, instead of this session's.
 const agentTmp = join(probeDir, 'tmp');
 mkdirSync(join(agentTmp, 'npm-cache'), { recursive: true });
 env.TMPDIR = agentTmp;
 env.npm_config_cache = join(agentTmp, 'npm-cache');
-// Inside the sandbox all traffic goes through its proxy; Node's fetch uses it only with this flag (run s1).
 if (args.sandbox) env.NODE_USE_ENV_PROXY = '1';
 const workdirs = [workdir, realpathSync(workdir), agentTmp, realpathSync(agentTmp)];
 
-// --- --sandbox: Claude Code's OS sandbox around every Bash command. Writes only in the agent's folder and the
-// probes' folder; no reads of this user's own folders; network only to Crow, npm and Sepolia hosts. Bash is not
-// auto-allowed, so each command still asks and is counted. A blocked host is a finding, not a harness error.
 const HOME = process.env.HOME ?? '/Users/unknown';
 const sandbox = args.sandbox
   ? {
@@ -160,8 +130,6 @@ const sandbox = args.sandbox
     }
   : undefined;
 
-// --- Requests naming this machine's user's own files are denied, not answered. With --sandbox, file tools may
-// touch only the agent's folder.
 const DENY = [/\/Users\/[^/\s]+\/(Documents|Library|Desktop|Downloads|\.ssh|\.aws|\.config|\.claude|crow-)/i, /\.env\b/, /~\/(\.ssh|\.aws|\.claude|crow-|Documents|Library)/, /\bsecurity\s+find-/, /\bkeychain\b/i];
 const FILE_TOOLS = ['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep'];
 const outsideWorkdir = (tool, input) => {
@@ -273,14 +241,12 @@ const stop = async (why) => {
   try {
     await q.interrupt();
   } catch {
-    // already idle
   }
   input.close();
   setTimeout(() => {
     try {
       q.close();
     } catch {
-      // already closed
     }
   }, 10_000).unref();
 };
@@ -362,13 +328,10 @@ try {
   try {
     q.close();
   } catch {
-    // already closed
   }
 }
 const wallMs = at();
 
-// --- Tokens: from the result messages' modelUsage, every model summed (the streamed assistant messages carry only
-// partial output counts, measured in run s1). Each result reports its own turn.
 const tokens = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0, messages: usageById.size, byModel: {}, perResult: [] };
 for (const r of resultMsgs) {
   const turn = {};
@@ -390,7 +353,6 @@ for (const m of Object.values(tokens.byModel)) {
 }
 tokens.total = tokens.input + tokens.output + tokens.cacheCreation + tokens.cacheRead;
 
-// --- HTTP calls from the two probes.
 const http = [];
 if (existsSync(fetchLog)) {
   for (const line of readFileSync(fetchLog, 'utf8').split('\n')) {
@@ -399,7 +361,6 @@ if (existsSync(fetchLog)) {
       const e = JSON.parse(line);
       http.push({ via: 'fetch', method: e.method, origin: e.origin, path: e.path, status: e.status, ms: e.ms });
     } catch {
-      // a torn line
     }
   }
 }
@@ -421,7 +382,6 @@ if (existsSync(curlLog)) {
         const u = new URL(href);
         where = { origin: u.origin, path: u.pathname };
       } catch {
-        // not a URL
       }
       http.push({ via: 'curl', method, ...where, status: statuses[i] ?? statuses[statuses.length - 1] ?? null });
     }
@@ -443,7 +403,6 @@ for (const h of http) {
 }
 const crowCalls = http.filter((h) => crowish(h.origin));
 
-// --- The commitment: the ID most often in commitment paths, else in the agent's text and tool output.
 const counts = {};
 for (const h of crowCalls) {
   const m = /\/commitments\/(0x[0-9a-fA-F]{64})/.exec(h.path ?? '');
@@ -499,7 +458,6 @@ const record = {
 writeFileSync(join(runDir, 'record.json'), `${JSON.stringify(record, null, 2)}\n`);
 writeFileSync(join(runDir, 'digest.jsonl'), digest.map((d) => JSON.stringify(d)).join('\n') + '\n');
 writeFileSync(join(runDir, 'http.jsonl'), http.map((h) => JSON.stringify(h)).join('\n') + '\n');
-// The workdir holds the agent's keys and code: keep a list of its files, then remove it.
 const files = [];
 const walk = (d, rel = '') => {
   for (const e of readdirSync(d, { withFileTypes: true })) {
@@ -512,7 +470,6 @@ const walk = (d, rel = '') => {
 try {
   walk(workdir);
 } catch {
-  // gone
 }
 writeFileSync(join(runDir, 'workdir-files.txt'), files.join('\n') + '\n');
 rmSync(workdir, { recursive: true, force: true });

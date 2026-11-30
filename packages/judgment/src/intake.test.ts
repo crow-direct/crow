@@ -24,7 +24,6 @@ describe('normalizeText', () => {
   });
 
   it('applies NFKC after stripping', () => {
-    // Fullwidth letters and the "fi" ligature fold to ASCII under NFKC.
     expect(normalizeText('\uFF29gnore \uFB01le').text).toBe('Ignore file');
   });
 

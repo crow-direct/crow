@@ -1,9 +1,3 @@
-// Club and terms fixture files (fixtures/clubs, fixtures/terms). Both are declarative YAML read with the core
-// schema only (no custom tags, bounded aliases), like scenario files, so they can describe a club or a job but
-// never carry code. A club file is a club.schema.json object without rulebookHash, which is computed here.
-// A terms file is a terms template: the commitment fields that describe the job, with windows in seconds
-// instead of absolute times and without parties, adjudicator addresses, keys or nonces. termsFromTemplate
-// fills those in; every load is validated against spec/schemas through @holdback/core's parsers.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
@@ -25,7 +19,6 @@ import {
 import { parseDocument } from 'yaml';
 import { ScenarioError } from './scenario.js';
 
-/** Windows in whole seconds: the first three count from createdAt, judge from deliverBy, fallback from judgeBy. */
 export interface RelativeTiming {
   offerExpiresInSec: number;
   fundWithinSec: number;
@@ -50,12 +43,10 @@ export interface TermsTemplate {
   disclosure: CommitmentTerms['disclosure'];
 }
 
-/** What an offer adds to a template: who, which club, the adjudicator's bound hashes, and when. */
 export interface TermsParams {
   club: Club;
   buyer: Address;
   seller: Address;
-  /** ADR-0033: the buyer's payment address and the seller's payout address; each defaults to its signing address. */
   buyerPaymentAddress?: Address;
   sellerPayoutAddress?: Address;
   adjudicator: Address;
@@ -65,7 +56,6 @@ export interface TermsParams {
   registryHash: Hex32;
   buyerEncryptionPublicKey: Base64Url;
   nonce: Hex32;
-  /** Whole seconds. */
   createdAt: Timestamp;
 }
 
@@ -99,7 +89,6 @@ function closed(o: unknown, where: string, file: string, keys: readonly string[]
   return rec;
 }
 
-/** A club file: club.schema.json without rulebookHash, which is computed from the rulebook. */
 export function parseClubYaml(source: string, file: string): Club {
   const data = readYaml(source, file);
   if ('rulebookHash' in data) fail(file, 'rulebookHash is computed by the loader; do not write it in the file');
@@ -112,7 +101,6 @@ export function parseClubYaml(source: string, file: string): Club {
 
 export const loadClubFile = (path: string): Club => parseClubYaml(readFileSync(path, 'utf8'), basename(path));
 
-/** Fills a template in. Throws when the club is not the one the template names. */
 export function termsFromTemplate(t: TermsTemplate, p: TermsParams): CommitmentTerms {
   if (p.club.id !== t.clubId) throw new ScenarioError(`terms name clubId ${t.clubId}, but the club supplied is ${p.club.id}`);
   const ms = Date.parse(p.createdAt);
@@ -159,11 +147,9 @@ export function termsFromTemplate(t: TermsTemplate, p: TermsParams): CommitmentT
   };
 }
 
-// Placeholder parties and times, used only to validate a template against commitment.schema.json at load.
 const PLACEHOLDER_SIGNATURE = `0x${'11'.repeat(65)}` as const;
 const placeholderAddress = (b: string): Address => `0x${b.repeat(20)}` as Address;
 
-/** A terms file: the job's commitment fields with relative windows. Validated as a full commitment. */
 export function parseTermsYaml(source: string, file: string): TermsTemplate {
   const data = closed(readYaml(source, file), 'terms', file, TEMPLATE_KEYS);
   closed(data['adjudication'], 'adjudication', file, ADJUDICATION_KEYS);
@@ -190,7 +176,6 @@ export function parseTermsYaml(source: string, file: string): TermsTemplate {
       nonce: `0x${'03'.repeat(32)}` as Hex32,
       createdAt: '2026-01-01T00:00:00Z',
     });
-    // Validate the shape first: hashing a malformed value can throw before the schema names the field.
     const shape = parseCommitment({ ...terms, id: `0x${'00'.repeat(32)}`, signatures: { seller: PLACEHOLDER_SIGNATURE } });
     if (!shape.ok) return fail(file, shape.error.detail);
     id = commitmentId(terms);

@@ -1,5 +1,3 @@
-// The operator fee on SimChain (ADR-0023): a buyer-signed TransferAuthorization in the agree-and-fund
-// submission moves to the operator's address in the same step, outside the hold, and is never refunded.
 import { parseEvent, type Address, type ProblemType } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import type { Submission, SubmitResult } from '../src/interface.js';

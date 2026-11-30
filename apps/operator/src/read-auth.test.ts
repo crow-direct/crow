@@ -1,4 +1,3 @@
-// ADR-0024 §3: who may read a private deal at this operator. Named after the accepted fixture list where one applies.
 import { holdbackDomain, readTokenHeader, signMessage, type Address, type ReadToken } from '@holdback/core';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';

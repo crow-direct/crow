@@ -1,7 +1,3 @@
-// Mutation sweep for the judgment defenses: break one defense at a time, run the judgment tests,
-// and require that some test fails ("killed"). Restores every file, even on error.
-// Usage (from the repo root): node packages/judgment/scripts/mutants.mjs [filter]
-// With a filter, only mutants whose group or description contains it run.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +8,6 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const SAMPLING_TESTS = ['packages/judgment/src/sample.test.ts', 'packages/judgment/src/pipeline.test.ts', 'packages/judgment/src/prompt.test.ts'];
 const PANEL_TESTS = ['packages/judgment/src/panel.test.ts'];
 
-/** [group, description, file, find, replace, tests?] */
 const MUTANTS = [
   ["injection screen", "screen never flags", "screen.ts", "return { flagged: out.list.length > 0, signals: out.list };", "return { flagged: false, signals: out.list };"],
   ["injection screen", "override phrase pattern dropped", "screen.ts", "['override', /", "['override-off', /^$/, /"],
@@ -97,7 +92,6 @@ const MUTANTS = [
   ["intake", "MIME allowlist off", "intake.ts", "if (!ALLOWED_MIME.includes(mime))", "if (false)"],
   ["intake", "agreed format not bound at intake", "intake.ts", "if (input.format !== undefined && mime !== input.format) return fail", "if (false) return fail"],
   ["intake", "agreed format not bound in the pipeline", "pipeline.ts", "if (input.deliverable.format !== undefined && input.deliverable.format !== input.intake.mime)", "if (false)"],
-  // Seeded sampling. Run against the sampling and pipeline tests only (6th element).
   ["seeded sampling", "seeded sample never used", "prompt.ts", "const seeded = records ? sampleCsv(records, max, input.sample!.seed) : null;", "const seeded = null as ReturnType<typeof sampleCsv>;", SAMPLING_TESTS],
   ["seeded sampling", "random rows ignore the seed", "sample.ts", "const j = i + seededIndex(seed, SAMPLE_VERSION, i, middle.length - i);", "const j = i + seededIndex(`0x${'00'.repeat(32)}`, SAMPLE_VERSION, i, middle.length - i);", SAMPLING_TESTS],
   ["seeded sampling", "no head rows", "sample.ts", "export const SAMPLE_HEAD = 20;", "export const SAMPLE_HEAD = 0;", SAMPLING_TESTS],
@@ -112,7 +106,6 @@ const MUTANTS = [
   ["seeded sampling", "non-CSV row-sampled", "prompt.ts", "truncated && input.sample?.mime === 'text/csv' ? csvRecords(text) : null", "truncated && input.sample ? csvRecords(text) : null", SAMPLING_TESTS],
   ["seeded sampling", "seeded sample still escalates", "pipeline.ts", "if (rs.some((r) => r.strided)) escalate.push(", "if (rs.some((r) => r.strided || r.member.status === 'ok')) escalate.push(", SAMPLING_TESTS],
   ["seeded sampling", "sample seed not passed to the prompt", "pipeline.ts", "...(input.sampleSeed ? { sample:", "...(false ? { sample:", SAMPLING_TESTS],
-  // Seat selection and registry.
   ["seat selection", "no shuffle", "panel.ts", "    const j = i + seededIndex(key, label, i, out.length - i);", "    const j = i;", PANEL_TESTS],
   ["seat selection", "commitment ID not in the key", "panel.ts", "keccak256(concat([toBytes(seed), toBytes(commitmentId)]))", "keccak256(concat([toBytes(seed)]))", PANEL_TESTS],
   ["seat selection", "family minimum not reserved", "panel.ts", "    if (distinctAfter + seatsLeftAfter < minFamilies) continue;\n", "", PANEL_TESTS],
@@ -135,8 +128,6 @@ function runTests(paths = ['packages/judgment']) {
   return { failed: r.status !== 0, failedCount: m ? `${m[1]} tests` : files ? `${files[1]} files` : 'suite' };
 }
 
-// A journal of the file under mutation, written before each mutation and removed after its restore,
-// so a sweep killed mid-run (where finally never runs) is undone by the next start.
 const JOURNAL = `${root}reports/mutant-inflight.json`;
 if (existsSync(JOURNAL)) {
   const j = JSON.parse(readFileSync(JOURNAL, 'utf8'));

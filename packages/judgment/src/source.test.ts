@@ -1,6 +1,3 @@
-// Source scan: the judgment package must not execute code from inputs, call the network, read
-// secrets, or put nondeterminism into its outputs. ESLint enforces no-eval repo-wide; this adds
-// the judgment-specific bans.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

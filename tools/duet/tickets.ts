@@ -1,7 +1,3 @@
-// Tickets (T-391): when a run goes over a limit in limits.json, or an agent stalls, the runner writes one ticket in
-// plain words beside the record: each measure that was over, its number against its limit, where in the run it
-// happened, a likely cause (a guess, said to be one) and a proposed owner. Whoever reads the run folder sends the
-// ticket to the coordinator, who routes it.
 import { readFileSync } from 'node:fs';
 import type { Summary } from './measures.ts';
 import type { Event } from './record.ts';
@@ -10,19 +6,13 @@ import { AGENT_NAME } from './scenarios.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Side = 'buyer' | 'seller';
 
-/**
- * An agent's token limit has two parts: Crow's guides read once (their size as this run served them, measured) and an
- * allowance for the work (a guess). The deal's limit is the two agents' limits together.
- */
 export interface Limits {
   workTokensPerAgent: number;
   turnsPerAgent: number;
   toolCallsPerAgent: number;
   apiCallsPerAgent: number;
   workPassesToPaidSec: number;
-  /** The largest input of any one turn, per agent, in tokens. */
   peakContextPerAgent?: number;
-  /** The deal's list-price cost in micro-USD, both agents together; not checked when neither side was priced. */
   costPerDealMicroUsd?: number;
 }
 
@@ -37,9 +27,7 @@ export interface Over {
   measure: string;
   value: number;
   limit: number;
-  /** Where in the run it happened, in plain words. */
   where: string[];
-  /** A guess at the cause, and who should own the fix. */
   cause: string;
   owner: string;
 }
@@ -47,7 +35,6 @@ export interface Over {
 const n = (x: number) => x.toLocaleString('en-US');
 const cut = (s: string, k: number) => (s.length > k ? `${s.slice(0, k)} …` : s);
 
-/** A plain-words guess at what a failing call was, and who owns the fix. */
 function blame(call: string, error: string): { cause: string; owner: string } {
   if (/^run_command .*"command":"([\w-]+)"/.test(call) || /^run_command/.test(call)) {
     const cmd = /"command":"([\w-]+)"/.exec(call)?.[1] ?? 'a client command';
@@ -62,9 +49,7 @@ function blame(call: string, error: string): { cause: string; owner: string } {
   return { cause: 'Guess: the agent repeated a call that kept failing; read the error below for what it lacked.', owner: 'the runner (tools/duet)' };
 }
 
-/** Every measure over its limit, with where it happened and a guess at why. */
 export function overLimits(s: Summary, events: readonly Event[], l: Limits): Over[] {
-  // A run where one side never started has no deal to measure: no ticket blames the docs, the tools or the limits.
   if (s.notStarted) return [];
   const ev = events as J[];
   const out: Over[] = [];
@@ -72,23 +57,18 @@ export function overLimits(s: Summary, events: readonly Event[], l: Limits): Ove
   const costly = (role?: Side) =>
     ev.filter((e) => e.kind === 'model.turn' && (!role || e.role === role)).sort((a, b) => b.tokensIn + b.tokensOut - (a.tokensIn + a.tokensOut)).slice(0, 3)
       .map((t) => `The ${AGENT_NAME[t.role as Side] ?? t.role}'s turn ${t.turn} used ${n(t.tokensIn + t.tokensOut)} tokens${t.calls?.length ? `, calling ${t.calls.map((c: J) => c.name === 'run_command' ? `run_command ${c.input?.command}` : c.name === 'fetch_url' ? `fetch_url ${String(c.input?.url ?? '')}` : c.name).join(', ')}` : ''}.`);
-  // What the record shows about reading: the pages read beyond the first-deal path (llms.txt plus the role's own page),
-  // and the fetches that found nothing. The seller's own page is the deal, not the docs, so it is not counted as extra.
   const FIRST_PATH: Record<Side, string[]> = { buyer: ['/llms.txt', '/buy.txt'], seller: ['/llms.txt', '/sell.txt'] };
   const fetches = (role?: Side) => ev.filter((e) => e.kind === 'http' && e.via === 'fetch_url' && (!role || e.role === role));
   const pathOf = (url: string) => { try { return new URL(url).pathname; } catch { return url; } };
   const uniq = (xs: string[]) => [...new Set(xs)];
-  // Pages on the docs' own site only (wherever llms.txt was read): operator and job API reads are the deal's work.
   const docSites = new Set(fetches().filter((e) => pathOf(String(e.url)) === '/llms.txt').map((e) => { try { return new URL(String(e.url)).origin; } catch { return ''; } }));
   const onDocSite = (url: string) => { try { return docSites.has(new URL(url).origin); } catch { return false; } };
   const beyond = (role?: Side) => uniq(fetches(role).filter((e) => e.status === 200 && onDocSite(String(e.url)) && !(role ? FIRST_PATH[role] : [...FIRST_PATH.buyer, ...FIRST_PATH.seller]).includes(pathOf(String(e.url))) && !pathOf(String(e.url)).startsWith('/sellers/')).map((e) => pathOf(String(e.url))));
-  // A guide read again (the same page, from any address): each copy is carried on every later turn.
   const twice = (role?: Side) => {
     const seen = new Map<string, number>();
     for (const e of fetches(role).filter((x) => x.status === 200 && /\.txt$|^\/$|^\/index\.html$/.test(pathOf(String(x.url))) && !pathOf(String(x.url)).startsWith('/sellers/'))) seen.set(`${e.role}:${pathOf(String(e.url))}`, (seen.get(`${e.role}:${pathOf(String(e.url))}`) ?? 0) + 1);
     return uniq([...seen.entries()].filter(([, c]) => c > 1).map(([k]) => k.slice(k.indexOf(':') + 1)));
   };
-  // A probe off the docs' site names its host too, so a job API's root does not read as the site's.
   const probes = (role?: Side) => fetches(role).filter((e) => e.status === 404).map((e) => { const u = String(e.url); if (onDocSite(u)) return pathOf(u); try { const x = new URL(u); return `${x.host}${x.pathname}`; } catch { return u; } });
   const list = (xs: string[], k = 6) => (xs.length > k ? `${xs.slice(0, k).join(', ')} and ${xs.length - k} more` : xs.join(', '));
   const usd = (micro: number | null) => (micro === null ? '' : `, about $${(micro / 1e6).toFixed(4)} at list price`);

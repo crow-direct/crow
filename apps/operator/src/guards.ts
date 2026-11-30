@@ -1,44 +1,31 @@
-// Hard rule "no real money" (CLAUDE.md): an operator refuses to start with a Stripe key that is not a test key,
-// or off a test chain. Chain IDs are an allowlist, so a mainnet nobody listed fails closed. Keys are read by
-// prefix only and never printed.
 import { MAINNET_CHAIN_IDS as MAINNETS } from '@holdback/core';
 
-/** Local chains (Anvil/Hardhat, Ganache) and named testnets. */
 export const TEST_CHAIN_IDS: ReadonlySet<number> = new Set([
-  31337, // Anvil, Hardhat, SimChain
-  1337, // Ganache, geth --dev
-  11155111, // Sepolia
-  17000, // Holesky
-  84532, // Base Sepolia
-  421614, // Arbitrum Sepolia
-  11155420, // OP Sepolia
-  80002, // Polygon Amoy
+  31337,
+  1337,
+  11155111,
+  17000,
+  84532,
+  421614,
+  11155420,
+  80002,
 ]);
 
-/**
- * The mainnets in @holdback/core's list, refused even when named in the opt-in list. This is a backstop, not the
- * guard: the allowlist is, so a mainnet missing from that list still fails closed unless the opt-in names it.
- */
 export const MAINNET_CHAIN_IDS: ReadonlySet<number> = new Set(MAINNETS);
 
-/** Comma-separated chain IDs of further testnets an operator explicitly opts into. */
 export const ALLOW_ENV = 'HOLDBACK_ALLOW_TEST_CHAIN_IDS';
 
-/** Variables that must hold a Stripe test secret key. */
 const SECRET_KEY_NAME = /^STRIPE_(?:SECRET_|API_)?KEY$/;
-/** Values that look like a Stripe secret, restricted or publishable key. */
 const STRIPE_KEY_VALUE = /^(?:sk|rk|pk)_/;
 const ALLOWED_VALUE = /^(?:sk_test_|pk_test_)/;
 
 export interface GuardInput {
   env: Readonly<Record<string, string | undefined>>;
-  /** The settlement target's chain ID (SimChain's genesis chain ID). */
   chainId: number;
 }
 
 const CHAIN_ID = /^[1-9][0-9]{0,19}$/;
 
-/** Throws when the operator must not start. */
 export function startupGuards({ env, chainId }: GuardInput): void {
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith('STRIPE_') || value === undefined) continue;

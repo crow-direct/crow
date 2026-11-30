@@ -1,8 +1,3 @@
-// T-549 (ADR-0040 §1, §9): takes of a standing offer on SimChain. The seller's address is a standing seller account
-// (genesis.contracts, kind standing_seller) whose key signs one template; any buyer's take is checked by core's
-// standingApproval, the rule of HoldbackStandingSeller.isValidSignature. Named tests for ADR-0040 §9's scenario rows:
-// attack.take-changes-a-fixed-field, attack.take-replayed, attack.take-backdated; and the template's ends (revoked,
-// retired, expired), and its standing delivery to a take.
 import { commitmentId, encodeSimStandingSignature, SIMCHAIN_VERIFYING_CONTRACT, STANDING_DELIVERY, TAKE, takeTerms, templateDigest, templateFrom, templateHash, type Address, type Commitment, type CommitmentTerms, type Delivery, type Hex32, type StandingOffer, type TakeFill, type Timestamp } from '@holdback/core';
 import { keccak256, stringToBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -20,10 +15,8 @@ async function world(o: { revoked?: (th: Hex32) => boolean; retired?: boolean; t
   const cast: Cast = { ...base, seller: { ...base.seller, address: SELLER } };
   const club = simClub(simActor('club-operator').address);
   const genesis = await simGenesis({ cast, club, start: START, balances: { buyer: 50_000_000_000n }, bonds: { primary: 25_000_000_000n, fallback: 25_000_000_000n, appeal: 25_000_000_000n } });
-  // The template: a draft deal's fixed terms, dates counted from each take.
   const draftChain = new SimChain(genesis);
   const draft = new Deal(draftChain, cast, { club, tag: 'template' });
-  // It pays the seller's own key address: a template that pays the contract is refused (ADR-0040 §1).
   const made = templateFrom({ ...draft.terms, sellerPayoutAddress: base.seller.address }, { rules: SIMCHAIN_VERIFYING_CONTRACT, expiresAt: plus(START, 7 * 86_400), offerId: 'sim-standing' });
   const template = o.template ? o.template(made) : made;
   const th = templateHash(template);
@@ -37,7 +30,6 @@ async function world(o: { revoked?: (th: Hex32) => boolean; retired?: boolean; t
     chain.advance(1);
     return r;
   };
-  /** A take by the cast's buyer: its terms, a Deal that signs its later steps, and its offer. */
   const take = (seed: string, createdAt: Timestamp = chain.now()) => {
     const fill: TakeFill = { buyer: cast.buyer.address, buyerPaymentAddress: cast.buyer.address, buyerEncryptionPublicKey: draft.terms.buyerEncryptionPublicKey, nonceSeed: keccak256(stringToBytes(seed)), createdAt };
     const terms = takeTerms(template, fill, SELLER);
@@ -92,7 +84,6 @@ describe('takes of a standing offer on SimChain (T-549)', () => {
     w.chain.advance(5);
     const r = await w.submit(t.deal.agreeAndFund());
     expect(r.ok ? 'ok' : `${r.problem.type}: ${r.problem.detail}`).toMatch(/^invalid_signature: the seller's signature on these terms no longer holds at funding/);
-    // Its offer window is still open: only the template's expiry refuses it, and nothing was held.
     expect(Date.parse(w.chain.now())).toBeLessThan(Date.parse(t.terms.timing.offerExpiresAt));
     expect((await w.chain.state(commitmentId(t.terms)))!.escrowState).toBe('AcceptedByAdjudicator');
   });
@@ -105,7 +96,6 @@ describe('takes of a standing offer on SimChain (T-549)', () => {
     await w.ok(t.deal.agreeAndFund());
     const again = await w.submit(t.offer());
     expect(again.ok ? 'ok' : again.problem.type).toMatch(/invalid_state|nonce_reused/);
-    // Another seed is another take of the same template, with its own commitment ID.
     const other = w.take('replayed-2');
     expect(other.terms.nonce).not.toBe(t.terms.nonce);
     await w.ok(other.offer());
@@ -117,7 +107,6 @@ describe('takes of a standing offer on SimChain (T-549)', () => {
     const old = w.take('backdated', plus(w.chain.now(), -(w.template.terms.timing.offerExpiresAt + 1)));
     const r = await w.submit(old.offer());
     expect(r.ok ? 'ok' : r.problem.type).toBe('deadline_passed');
-    // Backdated by less than the offer window, it is offered and the seller keeps deliverBy minus that window.
     const recent = w.take('backdated-recent', plus(w.chain.now(), -60));
     await w.ok(recent.offer());
   });
@@ -137,7 +126,6 @@ describe('takes of a standing offer on SimChain (T-549)', () => {
       await w.ok(t.deal.accept());
       await w.ok(t.deal.agreeAndFund());
     }
-    // The seller delivers nothing: past deliverBy anyone reclaims each hold, price and fee.
     w.chain.advanceTo(plus(takes[2]!.terms.timing.deliverBy, 1));
     for (const t of takes) expect((await w.ok(t.deal.trigger('reclaim'))).state.escrowState).toBe('Refunded');
     expect(BigInt((await w.chain.balances([w.cast.buyer.address]))[w.cast.buyer.address]!.amount)).toBe(before);
@@ -191,7 +179,6 @@ describe('takes of a standing offer on SimChain (T-549)', () => {
     await w.ok(t.deal.accept());
     await w.ok(t.deal.agreeAndFund());
     const d: Delivery = { commitmentId: t.deal.id, attempt: 1, ...w.template.delivery!, signature: encodeSimStandingSignature(STANDING_DELIVERY, w.template, w.keySignature, t.fill) as Hex };
-    // A delivery of another file under the same signature is refused (attack.standing-delivery-other-file).
     const other = await w.submit({ kind: 'deliver', delivery: { ...d, plaintextSha256: `sha256:${'e'.repeat(64)}` } });
     expect(other.ok ? 'ok' : other.problem.type).toBe('invalid_signature');
     await w.ok({ kind: 'deliver', delivery: d });

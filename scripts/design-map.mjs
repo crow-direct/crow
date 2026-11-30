@@ -1,6 +1,3 @@
-// Builds the read-only design map (reports/design-map.html) from the repository's sources of truth.
-// Run at each milestone: `pnpm map`, then republish the page (see .claude/commands/map.md). Colours, type and the
-// header bar come from Crow's brand kit (site/brand/), inlined at build time so the page stays one file (T-424).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -30,7 +27,6 @@ export function workFeed() {
     .filter(Boolean)
     .map((record) => {
       const [sha, date, subject, body] = record.split('\x1f');
-      // a merge commit ("Merge pull request #12 …") or a squash merge ("feat: … (#12)")
       const merged = subject.match(/^Merge pull request #(\d+)/);
       const squashed = subject.match(/ \(#(\d+)\)$/);
       const pr = merged ?? squashed;
@@ -42,7 +38,6 @@ export function workFeed() {
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Turns "A, and the only mode in Phase 1." into the text of option A plus the rest, so the map never shows a bare letter.
 function outcome(body, decided) {
   const note = decided.replace(/\s*\(ADR-\d{4}[^)]*\)/g, '').trim();
   const recommendation = body.match(/^\*\*Recommendation:\*\*\s*(.+)$/m)?.[1] ?? '';
@@ -54,11 +49,6 @@ function outcome(body, decided) {
   return { choice: option ?? `Option ${letter[1]}`, detail: rest ? capitalize(rest) : '' };
 }
 
-// The first line that is not blank under each "## Dnn." heading is "**Status:** <state>, <YYYY-MM-DD>." (T-413). The
-// state sets the status: "needs Rafa" or "open" waits on Rafa (open), "deferred" is deferred, and "adopted", "decided"
-// and "superseded" are settled (decided). An entry without a Status line in that form falls back to its bold
-// "Decided …" or "Open." lead, as entries were read before T-413. The Status line wins over the lead, so a Decided line
-// that says something stays "deferred" (D70) does not make the entry deferred.
 const STATUS_LINE = /^\*\*Status:\*\* ([a-zA-Z ]+?), (\d{4}-\d{2}-\d{2})\.$/;
 const STATE_STATUS = { 'needs rafa': 'open', open: 'open', deferred: 'deferred', adopted: 'decided', decided: 'decided', superseded: 'decided' };
 
@@ -76,7 +66,6 @@ export function decisionsFrom(text) {
     let status = 'open';
     if (state && STATE_STATUS[state]) status = STATE_STATUS[state];
     else if (decided) status = /deferred/i.test(decided[1]) ? 'deferred' : 'decided';
-    // the lead paragraph after the Status line ("**Proposed 2026-11-14 by T-407; …**"), for an entry with no Decided line
     const lead = body.split('\n').map((l) => l.trim()).find((l) => /^\*\*/.test(l) && !/^\*\*Status:\*\*/.test(l))?.replace(/\*\*/g, '') ?? '';
     let choice = '';
     let detail = open?.[1] ?? '';
@@ -110,7 +99,6 @@ export function tasks() {
       title: head?.[2] ?? file,
       lane: field('Lane'),
       phase: Number(field('Phase').match(/\d+/)?.[0] ?? -1),
-      // A status may carry a note: "in progress (first slice merged)", "done for Phase 1 (…)". The leading keyword counts.
       status: field('Status').toLowerCase().match(/^(done|in progress|review|todo|blocked)\b/)?.[1] ?? field('Status').toLowerCase().replace(/\s*\(.*$/, ''),
       dependsOn: [...dependsText.matchAll(/T-\d{3}/g)].map((m) => m[0]),
       dependsOnAll: /^all\b/i.test(dependsText),
@@ -118,10 +106,6 @@ export function tasks() {
   });
 }
 
-// The public repo holds the current build and its record only (Rafa, 2026-11-07): later phases, proposed rows and
-// the backlog are planned privately, so the map reads none of them.
-
-// docs/team.md, Change recipes: one row per kind of change.
 export function recipes() {
   const body = section(read('docs/team.md'), '## Change recipes');
   return [...body.matchAll(/^\| (\d+)\. (.+?) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|$/gm)].map((m) => ({
@@ -129,13 +113,8 @@ export function recipes() {
   }));
 }
 
-// The daily log is not part of this repository: the maintainers keep it privately (docs/private-materials.md). A
-// caller that holds the log passes its folder as { logDir }, absolute or relative to the repository root. Without the
-// option the map reads docs/log/ when the checkout has that folder. With no folder, or no entry in it, the Live and
-// Waiting lists are empty and the page shows NO_LOG_NOTE in their place; nothing throws.
 export const NO_LOG_NOTE = 'This build has no daily log, so the map shows no live list and no waiting list. The maintainers keep the log privately.';
 
-// The newest entry of the daily log, by file name (YYYY-MM-DD.md): its date and its text, or null without one.
 function newestLog({ logDir } = {}) {
   const dir = logDir ? resolve(root, logDir) : join(root, 'docs/log');
   if (!existsSync(dir)) return null;
@@ -143,7 +122,6 @@ function newestLog({ logDir } = {}) {
   return name ? { date: name.slice(0, 10), text: readFileSync(join(dir, name), 'utf8') } : null;
 }
 
-// The newest daily log entry: its date, its lead paragraph and its "## Live" bullets.
 export function live(options) {
   const log = newestLog(options);
   if (!log) return { date: '', lead: '', items: [], note: NO_LOG_NOTE };
@@ -163,8 +141,6 @@ export function phases(allTasks) {
     const own = allTasks.filter((t) => t.phase === n);
     const done = own.length > 0 && own.every((t) => t.status === 'done');
     const active = own.some((t) => t.status === 'in progress' || t.status === 'review');
-    // every planned line of the phase ("- T-201 …", "- [x] T-013 …", "- D4 decided …"); a phase with no task IDs shows
-    // all its lines
     const plan = body.split('**Exit:**')[0];
     const lines = [...plan.matchAll(/^- (?:\[([ x])\] )?(.+)$/gm)]
       .map((m) => ({ checked: m[1] === 'x', id: m[2].match(/^(T-\d+[a-z]?)\b/)?.[1] ?? null, text: m[2].replace(/^T-\d+[a-z]?\b\s*/, '').replace(/\s+/g, ' ').trim() }));
@@ -214,13 +190,11 @@ export function reviews() {
     });
 }
 
-// The newest daily log entry's "## Waiting on Rafa" bullets; none without a log.
 export function waiting(options) {
   const log = newestLog(options);
   return log ? bullets(section(log.text, '## Waiting on Rafa')) : [];
 }
 
-// options.logDir: the daily log's folder (see newestLog)
 export function collect(options = {}) {
   const allTasks = tasks();
   return {
@@ -247,7 +221,6 @@ export function build(options = {}) {
   return withKit(template).replace(marker, () => data);
 }
 
-/** The template with the brand kit's CSS (tokens, base, header bar) and its header bar, Crow's mark inlined. */
 export function withKit(template) {
   for (const m of ['/*__KIT_CSS__*/', '<!--__KIT_HEADER__-->']) if (!template.includes(m)) throw new Error(`template is missing ${m}`);
   return template
@@ -259,7 +232,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const outDir = join(root, 'reports');
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
   const out = join(outDir, 'design-map.html');
-  // --log-dir <folder>: the daily log's folder, for a maintainer who holds it
   const at = process.argv.indexOf('--log-dir');
   const options = at > 0 && process.argv[at + 1] ? { logDir: resolve(process.argv[at + 1]) } : {};
   writeFileSync(out, build(options));

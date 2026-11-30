@@ -7,7 +7,6 @@ const vectors = JSON.parse(readFileSync(new URL('../../../fixtures/beacon/drand-
   info: { genesisTime: number; period: number };
 };
 
-/** The verifier's own constants, read from its Solidity source. */
 const sol = readFileSync(new URL('../../../contracts/src/DrandQuicknetBeacon.sol', import.meta.url), 'utf8');
 const solConstant = (name: string): number => Number(new RegExp(`uint256 public constant ${name} = (\\d+);`).exec(sol)![1]);
 
@@ -35,9 +34,7 @@ describe('beacon round arithmetic (ADR-0018, T-209)', () => {
     expect(beaconRoundAt(DRAND_QUICKNET, g + 2)).toBe(1);
     expect(beaconRoundAt(DRAND_QUICKNET, g + 3)).toBe(2);
     expect(beaconRoundAt(DRAND_QUICKNET, g + (20_000_000 - 1) * 3)).toBe(20_000_000);
-    // api.drand.sh/public/latest returned round 33600306 at unix time 1793604284 (the fixture's roundFormula.check).
     expect(beaconRoundAt(DRAND_QUICKNET, 1_793_604_284)).toBe(33_600_306);
-    // The forge suites' rounds: judgeBy 1790172800 and the round after an escalation at 1790000000.
     expect(beaconRoundAt(DRAND_QUICKNET, 1_790_172_800)).toBe(32_456_478);
     expect(beaconRoundAt(DRAND_QUICKNET, 1_790_000_000) + 1).toBe(32_398_879);
   });

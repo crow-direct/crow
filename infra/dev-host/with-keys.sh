@@ -1,12 +1,4 @@
 #!/bin/bash
-# Runs one command with the development host's keys (T-485). It reads the service account's token from the session
-# user's Keychain (macOS) or its file (Ubuntu), and gives it to `op run` only, which resolves
-# config/secrets/dev-host.refs into that one command's environment. The command itself never sees the token.
-#
-#   infra/dev-host/with-keys.sh [--yes] node infra/party/up.mjs --role buyer --run <id> --yes
-#
-# It prints the commit and the SHA-256 of itself, the references file and the command's file when that file is in
-# the repository, and waits for a typed yes; a session, which has no terminal, passes --yes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

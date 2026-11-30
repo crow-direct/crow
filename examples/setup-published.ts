@@ -1,18 +1,3 @@
-// `node setup.mjs check --published <URL> [--other-origin <origin>,...]` (T-478, taking over T-477's criteria 5 to 7):
-// reads a live seller's card and its defaults, as an outside buyer's agent would, and says whether the buyer finds
-// what the party meant to publish. It runs against any address, so a seller built from the spec can use it too, and
-// is made safe to point anywhere:
-//
-//   - https only; the card comes from agent.json beside the page, never from the HTML page;
-//   - no redirect is followed: a redirect fails the check;
-//   - every address is resolved first, and one that resolves to a loopback, private, link-local or other
-//     non-public address is refused; the connection goes to the address that was checked, never a second lookup;
-//   - at most 1,048,576 bytes of a card (T-474's cap) and of a defaults answer are read;
-//   - a quote or defaults address on another origin than the card's fails, unless --other-origin names it (a card on
-//     a domain's apex with a Worker on workers.dev or a subdomain needs it);
-//   - each result is pass or fail with a reason from a fixed list: no word of what an address answered is printed,
-//     and no address the card names, only the offer's place in the card;
-//   - no quote is sent: asking for a price makes an offer and spends a faucet grant. `first-deal` makes a deal.
 import { lookup as dnsLookup } from 'node:dns';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
@@ -20,34 +5,29 @@ import { randomBytes } from 'node:crypto';
 import { recoverMessageAddress, type Hex } from 'viem';
 import type { CheckResult } from './setup-check.ts';
 
-/** The most bytes of a card or a defaults answer the check reads (T-474: a reading agent caps a whole card). */
 export const PUBLISHED_MAX_BYTES = 1_048_576;
 const TIMEOUT_MS = 15_000;
 const MAX_OFFERS = 32;
 
-/** Addresses no public seller has: loopback, private, link-local, shared, documentation, multicast, reserved. */
 const NOT_PUBLIC = new BlockList();
 for (const [net, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) NOT_PUBLIC.addSubnet(net, prefix, 'ipv4');
 for (const [net, prefix] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8], ['2001:db8::', 32], ['2001::', 32], ['2001:10::', 28], ['5f00::', 16], ['64:ff9b:1::', 48], ['100::', 64]] as const) NOT_PUBLIC.addSubnet(net, prefix, 'ipv6');
 
-/** Whether `ip` is an address a public seller may have. An IPv4 address carried in an IPv6 one is judged as itself. */
 export function isPublicAddress(ip: string): boolean {
   const family = isIP(ip);
   if (family === 4) return !NOT_PUBLIC.check(ip, 'ipv4');
   if (family !== 6) return false;
   const v6 = ip.toLowerCase();
   if (NOT_PUBLIC.check(v6, 'ipv6')) return false;
-  // ::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::a.b.c.d (NAT64) and 2002:XXXX:XXXX:: (6to4) carry an IPv4 address.
   const words = expand(v6);
   if (!words) return false;
   const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
   if (words.slice(0, 5).every((w) => w === 0) && (words[5] === 0xffff || words[5] === 0)) return isPublicAddress(v4(words[6]!, words[7]!));
-  if (words.slice(0, 4).every((w) => w === 0) && words[4] === 0xffff && words[5] === 0) return isPublicAddress(v4(words[6]!, words[7]!)); // SIIT, ::ffff:0:a.b.c.d
+  if (words.slice(0, 4).every((w) => w === 0) && words[4] === 0xffff && words[5] === 0) return isPublicAddress(v4(words[6]!, words[7]!));
   if (words[0] === 0x64 && words[1] === 0xff9b && words.slice(2, 6).every((w) => w === 0)) return isPublicAddress(v4(words[6]!, words[7]!));
   if (words[0] === 0x2002) return isPublicAddress(v4(words[1]!, words[2]!));
   return true;
 }
-/** The eight 16-bit words of an IPv6 address, or undefined when it is not one. */
 function expand(ip: string): number[] | undefined {
   let text = ip;
   const tail = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
@@ -63,9 +43,7 @@ function expand(ip: string): number[] | undefined {
   return words.length === 8 && words.every((w) => Number.isInteger(w) && w >= 0 && w <= 0xffff) ? words : undefined;
 }
 
-/** Why a GET was refused or failed, from a fixed list; or the answer. */
 export type Got = { ok: true; status: number; location: boolean; contentType: string; body: Buffer } | { ok: false; reason: string };
-/** How the check reads an address. The default resolves, refuses a non-public address, and connects to the one it checked. */
 export type Getter = (url: URL, headers?: Record<string, string>) => Promise<Got>;
 
 const REASONS = {
@@ -76,16 +54,10 @@ const REASONS = {
   big: `is over ${PUBLISHED_MAX_BYTES.toLocaleString('en-US')} bytes`,
 };
 
-/**
- * A GET with every rule above: one lookup, checked, the connection made to that address only, at most
- * PUBLISHED_MAX_BYTES read and at most TIMEOUT_MS in all. `o` is for a test: another request function (node:http's,
- * against a local server) and another address rule.
- */
 export function makeGetter(o: { request?: typeof request; allow?: (ip: string) => boolean } = {}): Getter {
   const send = o.request ?? request, allow = o.allow ?? isPublicAddress;
   return (url, extra = {}) => new Promise((resolveGot) => {
     let settled = false;
-    // The whole exchange, not only each wait for a byte, ends at TIMEOUT_MS.
     const timer = setTimeout(() => {
       req.destroy();
       done({ ok: false, reason: REASONS.slow });
@@ -108,8 +80,6 @@ export function makeGetter(o: { request?: typeof request; allow?: (ip: string) =
         method: 'GET',
         agent: false,
         headers: { ...extra, accept: 'application/json', 'user-agent': 'crow-setup-check' },
-        // Called by the connection itself: the address checked is the address connected to.
-        // Node asks for every address (`all`) when it tries both families; the answer keeps the shape it asked for.
         lookup: ((host: string, opts: { all?: boolean }, cb: (err: Error | null, address: unknown, family?: number) => void) =>
           dnsLookup(host, { all: true }, (err, addrs) => {
             if (err || addrs.length === 0) return (refused = REASONS.unresolved), cb(err ?? new Error('no address'), opts?.all ? [] : '', 4);
@@ -136,10 +106,8 @@ export function makeGetter(o: { request?: typeof request; allow?: (ip: string) =
     req.end();
   });
 }
-/** The getter check --published uses. */
 export const safeGet: Getter = makeGetter();
 
-/** The card's address from the address the person gave: agent.json beside the page. */
 export function cardUrlOf(target: string): URL | string {
   let u: URL;
   try {
@@ -155,7 +123,6 @@ export function cardUrlOf(target: string): URL | string {
   return u;
 }
 
-/** One JSON object from a GET: the fixed reason it is not one, or the value. */
 async function jsonAt(get: Getter, url: URL, headers?: Record<string, string>): Promise<{ value?: unknown; reason?: string }> {
   const got = await get(url, headers);
   if (!got.ok) return { reason: got.reason };
@@ -179,7 +146,6 @@ const https = (v: unknown): URL | undefined => {
   }
 };
 
-/** Origins named with --other-origin: https origins, comma-separated. Throws on anything else. */
 export function otherOriginsOf(text: string | undefined): string[] {
   if (text === undefined) return [];
   return text.split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
@@ -189,16 +155,9 @@ export function otherOriginsOf(text: string | undefined): string[] {
   });
 }
 
-/** The checks of a live card, each with a reason from a fixed list. */
-/** What the folder's key signs to ask its Worker for a proof, and what the Worker's own key signs back (apps/own-seller/src/worker.ts). */
 export const proofRequestMessage = (host: string, time: number, nonce: string) => `crow own-seller proof ${host} ${time} ${nonce}`;
 export const proofMessage = (host: string, nonce: string) => `crow own-seller worker ${host} ${nonce}`;
 
-/**
- * The folder's own Worker, for `check --published` run from the folder: its origin, its bundle's SHA-256, the address
- * of the key `cloudflare --key` set, and a signer with the folder's key. A public value such as the bundle's SHA-256 can
- * be echoed by anyone; a signature of the Worker's key over a fresh nonce cannot.
- */
 export interface OwnWorker {
   origin: string;
   configSha256: string;
@@ -251,8 +210,6 @@ export async function checkPublished(target: string, o: { otherOrigins?: string[
     const d = await jsonAt(get, defaults);
     say('published-defaults', d.value !== undefined, d.value !== undefined ? `${at}: the defaults address answers one JSON object.` : `${at}: the defaults address ${d.reason}.`);
   }
-  // From a folder with a Worker: the Worker at the card's quote address must be this folder's, proved by its own key,
-  // and must run this folder's bundle.
   if (o.ours) {
     const ours = o.ours;
     const named = quoted.some(({ x }) => https((x.pricing as Record<string, unknown>).quote)?.origin === ours.origin);
@@ -275,11 +232,6 @@ export async function checkPublished(target: string, o: { otherOrigins?: string[
   return out;
 }
 
-/**
- * The card's local check (T-477's criterion 4, taken over here): the card file in the card's folder, before it goes on
- * the party's site. A published card must be a crow-agent card, under the size cap, whose
- * every quoted offer names https quote and defaults addresses. A draft passes. It reads nothing over the network.
- */
 export function checkCardFile(text: string | undefined): CheckResult {
   if (text === undefined) return { check: 'card', ok: true, detail: 'The card folder holds no agent.json yet.' };
   if (Buffer.byteLength(text) > PUBLISHED_MAX_BYTES) return { check: 'card', ok: false, detail: `agent.json ${REASONS.big}: a buyer's agent reads no more.` };

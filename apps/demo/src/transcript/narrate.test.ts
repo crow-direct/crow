@@ -12,7 +12,6 @@ describe('narrate', () => {
       for (const e of t.events) {
         const line = narrate(e);
         expect(line, `${t.beat}/${e.kind}`).toMatch(/^\+\d[\d,]* ms /);
-        // The number behind the event, beyond the timestamp (a decision carries its judging time, T-019).
         expect(line.replace(/^\+[\d,]+ ms /, ''), `${t.beat}/${e.kind}`).toMatch(/\d/);
       }
     }

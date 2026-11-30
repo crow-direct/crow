@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// docs/what-a-deal-can-do.md stays true to the API contract (T-517): every route it names exists in
-// spec/openapi.json, and every operation the spec tags `core` appears on the page. Path parameters
-// compare by position only, so `{id}` and `{commitmentId}` are the same route.
 const page = readFileSync(new URL('../docs/what-a-deal-can-do.md', import.meta.url), 'utf8');
 const spec = JSON.parse(readFileSync(new URL('../spec/openapi.json', import.meta.url), 'utf8')) as {
   paths: Record<string, Record<string, { tags?: string[] }>>;
@@ -30,7 +27,6 @@ describe('what a deal can do', () => {
   });
 
   it('names only routes the spec has', () => {
-    // Only operator routes are in the spec; the seller adapter's and the hosted seller's own routes are not.
     const operator = [...named].filter((r) => / \/(v1|\.well-known)\//.test(r));
     expect(operator.length).toBeGreaterThan(0);
     expect(operator.filter((r) => !inSpec.has(r))).toEqual([]);

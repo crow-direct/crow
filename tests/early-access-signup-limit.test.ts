@@ -1,5 +1,3 @@
-// T-581 (roadmap N222): the sign-up's write limit. The attack is a script posting addresses without end; before the
-// change every post was stored.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM Worker without type declarations
 import join from '../apps/early-access/worker.js';
@@ -7,7 +5,6 @@ import join from '../apps/early-access/worker.js';
 type Fetcher = { fetch(request: Request, env: unknown): Promise<Response> };
 const J = 'https://join.crow.direct';
 const sign = (email: string, ip = '198.51.100.7') => new Request(`${J}/early-access`, { method: 'POST', headers: { origin: 'https://crow.direct', 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: JSON.stringify({ email }) });
-/** A KV store and a rate-limit binding that admits `limit` calls per key, as Cloudflare's does per period. */
 const env = (limit: number | null) => {
   const store = new Map<string, string>();
   const seen = new Map<string, number>();
@@ -28,7 +25,6 @@ describe('the sign-up write limit (T-581 item 4)', () => {
     expect(over.headers.get('retry-after')).toBe('60');
     expect(over.headers.get('access-control-allow-origin')).toBe('https://crow.direct');
     expect([...e.store.keys()].sort()).toEqual(['email:a1@example.com', 'email:a2@example.com']);
-    // Another client is counted apart.
     expect((await call(sign('b1@example.com', '203.0.113.9'), e)).status).toBe(200);
   });
 

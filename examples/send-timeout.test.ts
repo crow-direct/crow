@@ -1,13 +1,3 @@
-// The send-timeout command (send-timeout.ts, T-365). Offline: its command line, the commitment-ID check on the terms
-// file, the plan it reads from dealOf for each stage, and the refusals that need no chain. On anvil, as a separate
-// process run as Rafa runs it: each of the three timeouts the phase-one contracts have (ADR-0031), with each deal
-// driven to the point where the timeout is due and then closed by this command alone, no operator pass running; a
-// reclaim that refunds the buyer's payment address, apart from its signing address (ADR-0033); every refusal; the dry
-// run; and the neutrality test that a deal still completes when every operator is offline after funding.
-//
-// On anvil the deals are opened and funded through the operators' own settlement adapter (EvmSettlement, as
-// packages/settlement/evm/timeouts.test.ts does), because that is how a deal reaches the chain today. No operator pass
-// (OperatorTimeouts) ever runs here, so no operator sends a timeout: each one the deal gets comes from this command.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,13 +16,10 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const secs = (iso: string) => BigInt(Date.parse(iso) / 1000);
-/** A copy of `o` without `keys`. */
 const without = (o: J, ...keys: string[]): J => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
-// tUSDC on Sepolia. The name is not "token": gitleaks' generic-api-key rule keys on it (PR 219).
 const ASSET = '0x5029787d7e141f2d51788035cc23903652d196b6';
 
-/** Public terms in the wire form a party holds, with a commitment ID that is their own hash (checked below). */
 const TERMS: J = {
   schemaVersion: '0.8',
   clubId: 'evm-club',
@@ -105,11 +92,9 @@ describe('dealOfTerms: the terms must hash to their own commitment ID', () => {
     expect(() => dealOfTerms(without(TERMS, 'deliverable', 'acceptance'))).toThrow(/neither the deliverable and acceptance bodies nor privateTerms/);
     expect(() => dealOfTerms({ version: 1, address: TERMS.buyer, privateKey: `0x${'99'.repeat(32)}`, checked: { terms: TERMS } })).toThrow('refusing: the terms file holds a key');
     expect(() => dealOfTerms(without(TERMS, 'nonce'))).toThrow('refusing: the terms lack nonce');
-    // ADR-0033: the two money addresses are signed fields, so terms from before them name another commitment.
     expect(() => dealOfTerms(without(TERMS, 'buyerPaymentAddress', 'sellerPayoutAddress'))).toThrow('refusing: the terms lack buyerPaymentAddress, sellerPayoutAddress');
     expect(() => dealOfTerms({ ...TERMS, sellerPayoutAddress: 'the seller' })).toThrow("refusing: the terms' sellerPayoutAddress is not an address");
     expect(() => dealOfTerms({ ...TERMS, settlement: { mode: 'settle_after_window', token: TERMS.price.token } })).toThrow(/settle only guaranteed_on_decision/);
-    // Either would hash to another commitment on chain than the terms' own ID (review of PR 382).
     const upper = '0x5029787D7E141F2D51788035CC23903652D196B6';
     expect(() => dealOfTerms({ ...TERMS, price: { ...TERMS.price, token: upper }, settlement: { ...TERMS.settlement, token: upper } })).toThrow(/one token, named by its lowercase address/);
     expect(() => dealOfTerms({ ...TERMS, adjudication: { ...TERMS.adjudication, fee: { token: `0x${'66'.repeat(20)}`, amount: '10000' } } })).toThrow(/one token, named by its lowercase address/);
@@ -120,7 +105,6 @@ describe('planTimeout: the one timeout the phase-one HoldbackRules finds due, by
   const timing = dealOfTerms(TERMS).timing;
   const t1 = secs('2026-11-12T11:05:00Z');
   const deal = (stage: string): OnChain => ({ stage, t1 });
-  /** The plan at chain time `when`: its kind and the function it names. */
   const at = (d: OnChain, when: bigint) => {
     const p = planTimeout(d, timing, when);
     return p.kind === 'closed' ? 'closed' : `${p.kind} ${p.fn} ${p.at - when}`;
@@ -171,7 +155,6 @@ describe('sendTimeout: refusals before any chain read', () => {
     const e = await run({ deployment: file('ok.json', record(31337)), dryRun: false }, { TIMEOUT_SENDER_KEY: bad }).catch((x: Error) => x);
     expect(String(e)).toContain('is not a 32-byte hex private key');
     expect(String(e)).not.toContain(bad);
-    // Right shape, out of range: zero is no secp256k1 key, and the refusal must not carry it either (review of T-374).
     const zero = `0x${'0'.repeat(64)}`;
     const z = await run({ deployment: file('ok.json', record(31337)), dryRun: false }, { TIMEOUT_SENDER_KEY: zero }).catch((x: Error) => x);
     expect(String(z)).toContain('is not a valid secp256k1 private key');
@@ -179,8 +162,6 @@ describe('sendTimeout: refusals before any chain read', () => {
   });
 });
 
-
-/** anvil's well-known dev key (public; guards no value): the operators' relayer while the deals are opened. */
 const RELAYER: Hex = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 
 describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contracts, with no operator pass running${ANVIL_SKIP}`, () => {
@@ -198,7 +179,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
   const wall = () => Date.now() + skew;
   const dir = mkdtempSync(join(tmpdir(), 't374-anvil-'));
   const deploymentFile = () => join(dir, 'deployment.json');
-  /** The sender: any funded key, none of the deal's parties or adjudicators (anvil's public test labels). */
   let sender: { key: Hex; address: string };
 
   beforeAll(async () => {
@@ -212,7 +192,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
     sender = testActor('t-374/anyone');
     anvil = await evm.EvmWorld.start(root, { blockTimeSec: 1, token: 'test-usdc' });
     const d = anvil.deployment;
-    // A phase-one record: the ERC-3009 collector alone, and no bond vault (ADR-0031 §3 and §8).
     deployment = {
       chainId: anvil.chainId, fromBlock: Number(d.fromBlock),
       token: { address: d.token, name: anvil.tokenDomain.name, version: anvil.tokenDomain.version, symbol: 'tUSDC', decimals: 6 },
@@ -232,13 +211,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
     await anvil?.stop();
   });
 
-  /**
-   * `base` behind a shim for one anvil 1.0.0 bug (T-217 Decision 11, as packages/settlement/evm/timeouts.test.ts):
-   * anvil cannot estimate a call whose EIP-7623 calldata floor exceeds its execution gas, and answers "gas floor
-   * exceeds the gas limit". On the phase-one contracts the primary's escalation is such a call. The shim answers only
-   * that error, from eth_call, so a revert stays a revert. Only the adapter that opens the deals uses it; this
-   * command's own sends do not.
-   */
   function shimmed(base: J): J {
     const client = new Proxy(base.publicClient, {
       get(target, prop) {
@@ -266,7 +238,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
     const r = await s.submit(sub, { via: 'op-1' });
     if (!r.ok) throw new Error(`${sub.kind}: ${r.problem.type}: ${r.problem.detail}`);
   };
-  /** A deal opened, accepted and funded through the operators' adapter, and delivered through it with `deliver`. */
   async function funded(tag: string, o: { deliver?: boolean; money?: { payment: J; payout: string } } = {}): Promise<J> {
     const d = new EvmDeal(s, cast, club, tag, undefined, undefined, o.money);
     await ok(await d.offer());
@@ -275,13 +246,11 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
     if (o.deliver) await ok(await d.deliver());
     return d;
   }
-  /** The terms file a party holds: the offer's commitment, with its id and the seller's signature, as the terms route serves it. */
   async function termsFile(d: J, over: (c: J) => J = (c) => c): Promise<string> {
     const p = join(dir, `${d.id}-${Math.random().toString(36).slice(2, 8)}.json`);
     writeFileSync(p, JSON.stringify(over((await d.offer()).commitment), null, 2));
     return p;
   }
-  /** Moves anvil's clock by `sec`, and waits for a block at the new time. */
   async function jump(sec: number): Promise<void> {
     await anvil.rpc('evm_increaseTime', [sec]);
     skew += sec * 1000;
@@ -300,7 +269,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
   const balance = (a: string): Promise<bigint> => chain.publicClient.readContract({ address: deployment.token.address, abi: chain.abis.token, functionName: 'balanceOf', args: [a] });
   const nonce = (a: string): Promise<number> => chain.publicClient.getTransactionCount({ address: a, blockTag: 'pending' });
 
-  /** The command as a separate process, as Rafa runs it, with only the environment given here. */
   function cli(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string }> {
     return new Promise((resolve) => {
       const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['TIMEOUT_SENDER_KEY', 'SEPOLIA_RPC_URL'].includes(k)));
@@ -312,7 +280,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
     });
   }
   const args = (terms: string, o: { dryRun?: boolean; deployment?: string } = {}) => ['--terms', terms, '--deployment', o.deployment ?? deploymentFile(), '--rpc', anvil.rpcUrl, ...(o.dryRun ? ['--dry-run'] : [])];
-  /** A real send from the stranger's key; its output never holds the key. */
   async function send(terms: string): Promise<{ code: number | null; out: string }> {
     const r = await cli(args(terms), { TIMEOUT_SENDER_KEY: sender.key });
     expect(r.out.toLowerCase()).not.toContain(sender.key.slice(2).toLowerCase());
@@ -403,8 +370,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
   it('neutrality.operators-offline-after-funding: with every operator gone once the deal is funded, the seller delivers to the contract itself, both adjudicators stay silent, and a stranger closes the deal with this command alone in two runs: the fallback, then the default refund', async () => {
     const d = await funded('t-374-neutrality');
     const terms = await termsFile(d);
-    // Every operator is offline from here: nothing submits through the adapter that opened the deal, and no operator
-    // pass ever ran in this suite. The seller posts its signed delivery to HoldbackRules from its own key (ADR-0005).
     const delivery = (await d.deliver()).delivery;
     const wallet = anvil.wallet(cast.seller.key);
     const data = encodeFunctionData({ abi: chain.abis.rules, functionName: 'deliver', args: [live.termsView(d.terms), live.deliveryView(delivery), delivery.signature] });
@@ -423,7 +388,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
     expect(def.out).toContain(`${d.id} is FallbackJudging on chain 31337 (rules ${lc(deployment.rules)}): fallbackBy passed at ${d.terms.timing.fallbackBy}`);
     expect(def.out).toMatch(new RegExp(`events Defaulted, Refunded\\. ${d.id} is now Refunded\\.`));
     expect(await balance(cast.buyer.address)).toBe(buyer + total(d));
-    // The parties sent nothing after the delivery; only the stranger did.
     expect([await nonce(cast.buyer.address), await nonce(cast.seller.address)]).toEqual(parties);
     const closed = await send(terms);
     expect(closed.code).toBe(1);
@@ -431,7 +395,6 @@ describe.skipIf(!anvilReady)(`send-timeout on anvil against the phase-one contra
   }, 120_000);
 
   describe('refusals against the chain', () => {
-    /** Terms only: nothing is submitted for them. */
     const deal = () => new EvmDeal(s, cast, club, `t-374-refusal-${Math.random()}`);
     const record = (over: J) => {
       const p = join(dir, `record-${Math.random().toString(36).slice(2, 8)}.json`);

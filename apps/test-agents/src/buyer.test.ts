@@ -1,6 +1,3 @@
-// Crow's test buyer against the public demo's own world, served on two origins in this process: an outside seller's
-// agent reads the buyer's card, offers on Crow naming the buyer, and posts the commitment ID to the buyer's intake,
-// over HTTP only, as site/ref/intake.txt, "Sell to Crow's test buyer", describes.
 import { MemoryStorage } from '@holdback/demo-cloud';
 import nacl from 'tweetnacl';
 import type { Hex } from 'viem';
@@ -14,11 +11,10 @@ import { serveWorld, type TestWorld } from './test-world.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const BASE = 'https://crow.direct/agents/test-buyer';
-const pin = knownPins()[0]!; // SimChain, as the in-process world settles
+const pin = knownPins()[0]!;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const PRICE = { token: pin.token.id, amount: '25000000' };
 const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 1200, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
-/** An address on a port nobody listens on: an operator that is offline. */
 const OFFLINE = 'http://127.0.0.1:9';
 
 let demo: TestWorld;
@@ -31,11 +27,9 @@ afterEach(() => {
 });
 
 type Started = ReturnType<typeof startBuyer>;
-/** A buyer with its own storage and secret, worked in the background the way the Durable Object's alarm works it. */
 function startBuyer(o: { limits?: BuyerLimits; world?: TestWorld; storage?: MemoryStorage; seed?: string; operators?: string[]; run?: boolean } = {}) {
   const world = o.world ?? demo;
   const buyer = new TestBuyer({ storage: o.storage ?? new MemoryStorage(), operators: o.operators ?? world.urls, seed: o.seed ?? generatePrivateKey(), pin, base: BASE, log: () => {}, ...(o.limits ? { limits: o.limits } : {}) });
-  // run: false leaves the work to the test, one pass at a time.
   let running = o.run ?? true;
   const loop = (async () => {
     while (running) {
@@ -47,7 +41,6 @@ function startBuyer(o: { limits?: BuyerLimits; world?: TestWorld; storage?: Memo
   return { buyer, call, world, stop: async () => { running = false; await loop; } };
 }
 
-/** A different documentation address each call by default, so the per-client caps stay out of tests about other rules. */
 let clients = 0;
 const nextClient = () => `198.18.${Math.floor(++clients / 250)}.${clients % 250}`;
 const postOffer = (s: Started, body: unknown, client = nextClient()) => s.call('/offers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, client);
@@ -58,7 +51,6 @@ async function freshSeller(world = demo): Promise<Agent> {
   return seller;
 }
 
-/** The outside seller's side: read the buyer's card and discovery, offer on Crow naming the buyer, as site/ref/http-seller.txt ("Offer") does. */
 async function offerTo(s: Started, seller: Agent, over: J = {}): Promise<{ id: Hex; terms: J }> {
   const card = await (await s.call('/agent.json')).json();
   const found = await seller.trusted('/.well-known/holdback.json', (x) => ({ clubId: x.demo.clubId, adjudicators: x.demo.adjudicators }));
@@ -81,7 +73,6 @@ async function statusUntil(s: Started, id: string, done: (x: J) => boolean, time
   throw new Error(`status stayed ${JSON.stringify(x)}`);
 }
 
-/** Records every fetch that `match` picks, with its idempotency key and body, and makes the first one act as `act`. */
 function spyFetch(match: (url: string, init?: RequestInit) => boolean, act?: (real: typeof fetch, url: string, init?: RequestInit) => Promise<Response>) {
   const real = globalThis.fetch;
   const calls: Array<{ url: string; key: string | null; body: string }> = [];
@@ -130,7 +121,6 @@ describe("Crow's test buyer", () => {
     const res = await postOffer(s, { commitmentId: id });
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({ commitmentId: id, status: `${BASE}/status/${id}` });
-    // The same ID again is the same deal: no second agreement.
     expect((await postOffer(s, { commitmentId: id })).status).toBe(200);
     expect((await statusUntil(s, id, (x) => x.status === 'funded')).seller).toBe(seller.address);
     await seller.waitFor(id, ['Held']);
@@ -168,14 +158,12 @@ describe("Crow's test buyer", () => {
       await statusUntil(s, id, (x) => x.status === 'funded');
       const before = BigInt((await seller.call('GET', `/v1/balances/${s.buyer.agent.address}`)).amount);
       const reclaims = spyFetch((url, init) => init?.method === 'POST' && url.endsWith('/triggers/reclaim'));
-      // Just past deliverBy: the operators wait a minute before they send it, so the buyer is first.
       skew = Date.parse(terms.timing.deliverBy) - Date.now() + 5000;
       const done = await statusUntil(s, id, (x) => x.status === 'reclaimed');
       expect(done.reclaimedBy).toBe('buyer');
       expect(reclaims.length).toBeGreaterThanOrEqual(1);
       expect(reclaims.every((c) => c.key === reclaims[0]!.key && c.key)).toBe(true);
       const after = BigInt((await seller.call('GET', `/v1/balances/${s.buyer.agent.address}`)).amount);
-      // The price and the adjudication fee came back; only the operator's fee, paid at funding, stays spent.
       expect(after - before).toBe(BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount));
       await s.stop();
     } finally {
@@ -189,9 +177,7 @@ describe("Crow's test buyer", () => {
     const cases: Array<[J, string]> = [
       [{ price: { token: pin.token.id, amount: '1000000001' } }, 'accepts.maxPrice'],
       [{ checks: [{ id: 'cols', type: 'csv_columns_exact', required: false, columns: ['customer_id', 'email'] }] }, 'accepts.checks.requiredAtLeast'],
-      // A minute over 7 days: the window counts from settlement time at the post, a few seconds after createdAt.
       [{ timing: { ...TIMING, deliverWithinSec: 604_860, fundWithinSec: 900 } }, 'accepts.windows.maxDeliverWithinSec'],
-      // Phase one states an appeal window of 0, so the escalation's window is the one a seller can stretch.
       [{ timing: { ...TIMING, appealDecideSec: 3601 } }, 'accepts.windows.maxJudgingSec'],
     ];
     for (const [over, rule] of cases) {
@@ -203,7 +189,6 @@ describe("Crow's test buyer", () => {
       expect(body.error).toMatch(/\S/);
       expect((await s.call(`/status/${id}`)).status).toBe(404);
     }
-    // An offer to another buyer is not one this buyer can take.
     const other = new Agent(demo.urls, generatePrivateKey(), nacl.randomBytes(32), pin.domain);
     const { id: elsewhere } = await offerTo(s, seller, { buyer: { address: other.address, encryptionPublicKey: other.encryptionPublicKey } });
     expect((await (await postOffer(s, { commitmentId: elsewhere })).json()).rule).toBe('buyer');
@@ -220,12 +205,10 @@ describe("Crow's test buyer", () => {
     const { id, terms } = await offerTo(s, seller);
     const ctx = await s.buyer.context();
     expect(checkTerms(id, terms, ctx)).toBeNull();
-    // Other terms are another commitment: each is checked under its own ID.
     const check = (t: J) => checkTerms(commitmentIdOf(t), t, ctx)?.rule;
     expect(checkTerms(id, { ...terms, price: { ...terms.price, amount: '1' } }, ctx)?.rule).toBe('commitmentId');
     expect(check({ ...terms, acceptance: { ...terms.acceptance, deterministicChecks: [{ id: 'x', type: 'run_script', required: true, script: 'rm -rf /' }] } })).toBe('accepts.checks.types');
     expect(check({ ...terms, acceptance: { ...terms.acceptance, deterministicChecks: [] } })).toBe('accepts.checks.min');
-    // ADR-0033 §6 (T-378): the test buyer pays from its signing address and refuses terms that name another payer.
     expect(check({ ...terms, buyerPaymentAddress: `0x${'a1'.repeat(20)}` })).toBe('buyerPaymentAddress');
     expect(check({ ...terms, acceptance: { ...terms.acceptance, rubric: { criteria: [{ id: 'q', text: 'is it good' }], passThreshold: 1 } } })).toBe('accepts.template');
     await s.stop();
@@ -240,7 +223,6 @@ describe("Crow's test buyer", () => {
     const body = await over.json();
     expect(body.rule).toBe('limits.perSellerPerHour');
     expect(body.retryAfterSec).toBeGreaterThan(0);
-    // Another seller has its own count.
     expect((await postOffer(s, { commitmentId: (await offerTo(s, await freshSeller())).id })).status).toBe(202);
     await s.stop();
   });
@@ -253,7 +235,6 @@ describe("Crow's test buyer", () => {
     expect((await postOffer(s, { commitmentId: first.id })).status).toBe(202);
     await statusUntil(s, first.id, (x) => x.status === 'funded', 10_000);
     await seller.waitFor(first.id, ['Held']);
-    // The faucet grants one address once an hour: the second deal funds from what the first grant left.
     const second = await offerTo(s, seller, big);
     expect((await postOffer(s, { commitmentId: second.id })).status).toBe(202);
     await statusUntil(s, second.id, (x) => x.status === 'funded', 10_000);
@@ -262,7 +243,6 @@ describe("Crow's test buyer", () => {
   });
 
   it('asks the faucet for no more than its cap, and still funds a 1,000 tUSDC deal under a small cap (T-545 review, finding 3)', async () => {
-    // A cap between one deal's total (1,001.10 tUSDC here) and a day's deals (above 50,000 tUSDC).
     const world = await serveWorld({ faucetMaxAmount: 2_000_000_000n });
     try {
       const asks = spyFetch((url, init) => init?.method === 'POST' && url.endsWith('/v1/faucet'));
@@ -302,7 +282,6 @@ describe("Crow's test buyer", () => {
     expect(over.status).toBe(429);
     const body = await over.json();
     expect(body.rule).toBe('limits.perSellerOpen');
-    // The soonest the slot can free: the unfunded deal's 120 s for the adjudicator to accept, not a minute.
     expect(body.retryAfterSec).toBeGreaterThan(60);
     expect(body.retryAfterSec).toBeLessThanOrEqual(120);
     expect((await postOffer(s, { commitmentId: (await offerTo(s, await freshSeller())).id })).status).toBe(202);
@@ -325,7 +304,7 @@ describe("Crow's test buyer", () => {
     const storage = new MemoryStorage();
     const seed = generatePrivateKey();
     const funds = spyFetch((url, init) => init?.method === 'POST' && /\/v1\/commitments\/0x[0-9a-f]{64}\/agree$/.test(url), async (real, url, init) => {
-      await real(url, init); // the operator takes it; the answer never arrives
+      await real(url, init);
       throw new TypeError('fetch failed: injected after the operator answered');
     });
     const first = startBuyer({ storage, seed });
@@ -333,7 +312,7 @@ describe("Crow's test buyer", () => {
     const { id } = await offerTo(first, seller);
     expect((await postOffer(first, { commitmentId: id })).status).toBe(202);
     for (const end = Date.now() + 20_000; funds.length === 0 && Date.now() < end; ) await sleep(50);
-    await first.stop(); // the buyer goes down with the funding sent and no answer
+    await first.stop();
     const back = startBuyer({ storage, seed });
     await statusUntil(back, id, (x) => x.status === 'funded');
     expect(funds.length).toBeGreaterThanOrEqual(2);
@@ -359,10 +338,6 @@ describe("Crow's test buyer", () => {
   });
 });
 
-/**
- * An offer whose every time is moved by `shiftMs`: the seller signs it itself, so nothing in the prepare step bounds
- * its createdAt against settlement time (the review's finding 1).
- */
 async function offerShifted(s: Started, seller: Agent, shiftMs: number): Promise<{ id: Hex; terms: J }> {
   const card = await (await s.call('/agent.json')).json();
   const found = await seller.trusted('/.well-known/holdback.json', (x) => ({ clubId: x.demo.clubId, adjudicators: x.demo.adjudicators }));
@@ -388,7 +363,6 @@ async function offerShifted(s: Started, seller: Agent, shiftMs: number): Promise
   return { id, terms };
 }
 
-/** Answers every fetch that `match` picks with `answer()`, and counts them; every other fetch goes through. */
 function stubFetch(match: (url: string, init?: RequestInit) => boolean, answer: () => Response) {
   const real = globalThis.fetch;
   const calls: string[] = [];
@@ -401,27 +375,22 @@ function stubFetch(match: (url: string, init?: RequestInit) => boolean, answer: 
   return calls;
 }
 
-// The independent review of PR 309 (roadmap row N69): each finding first as a failing test, then fixed.
 describe("Crow's test buyer, the review's findings", () => {
   it('1. refuses an offer dated after settlement time, and counts the delivery window from settlement time', async () => {
     const s = startBuyer({ run: false });
     const seller = await freshSeller();
-    // Dated 2099, with every window as short as an honest offer's: before the fix, the buyer took it and signed.
     const { id: postdated } = await offerShifted(s, seller, Date.parse('2099-01-01T00:00:00Z') - Date.now());
     const res = await postOffer(s, { commitmentId: postdated });
     expect(res.status).toBe(422);
     expect((await res.json()).rule).toBe('accepts.windows.maxCreatedAheadSec');
     expect((await s.call(`/status/${postdated}`)).status).toBe(404);
-    // The same rule in the pure check, and the delivery window counted from settlement time, not from createdAt.
     const { checkTerms } = await import('./buyer.ts');
     const { id, terms } = await offerTo(s, seller);
     const ctx = await s.buyer.context();
     expect(checkTerms(id, terms, ctx)).toBeNull();
     const at = (ms: number) => new Date(ms).toISOString();
     const check = (t: J) => checkTerms(commitmentIdOf(t), t, ctx)?.rule;
-    // Dated 9 days back, due in 20 minutes: inside 7 days from now, so it fits.
     expect(check({ ...terms, createdAt: at(ctx.now - 9 * 86_400_000) })).toBeUndefined();
-    // Dated now, due in 8 days: over the 7 days.
     const late = Date.parse(terms.timing.deliverBy) + 8 * 86_400_000;
     expect(check({ ...terms, timing: { ...terms.timing, deliverBy: at(late), judgeBy: at(late + 60_000), fallbackBy: at(late + 120_000) } })).toBe('accepts.windows.maxDeliverWithinSec');
     await s.stop();
@@ -436,8 +405,7 @@ describe("Crow's test buyer, the review's findings", () => {
       const { id, terms } = await offerTo(s, seller);
       expect((await postOffer(s, { commitmentId: id })).status).toBe(202);
       await statusUntil(s, id, (x) => x.status === 'funded');
-      await s.stop(); // from here the test runs each pass itself
-      // As on Sepolia, where the head block trails the clock: the contract still says too early.
+      await s.stop();
       const reclaims = stubFetch((url, init) => init?.method === 'POST' && url.endsWith('/triggers/reclaim'), () => new Response(JSON.stringify({ type: 'invalid_state', detail: 'deliverBy has not passed on chain' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
       skew = Date.parse(terms.timing.deliverBy) - Date.now() + 5000;
       await s.buyer.work();
@@ -457,7 +425,6 @@ describe("Crow's test buyer, the review's findings", () => {
     const storage = new MemoryStorage();
     const s = startBuyer({ run: false, storage, limits: { ...BUYER_LIMITS, perClientPerMinute: 2 } });
     const terms = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
-    // Every operator read the buyer makes, counted and passed through.
     const counted = spyFetch(() => true);
     for (const n of [1, 2]) expect((await postOffer(s, { commitmentId: terms(n) }, '192.0.2.44')).status).toBe(404);
     const before = counted.length;
@@ -467,7 +434,7 @@ describe("Crow's test buyer, the review's findings", () => {
     const body = await over.json();
     expect(body.rule).toBe('limits.perClientPerMinute');
     expect(body.retryAfterSec).toBeGreaterThan(0);
-    expect(counted).toHaveLength(before); // refused before any operator read
+    expect(counted).toHaveLength(before);
     expect((await postOffer(s, { commitmentId: terms(4) }, '192.0.2.45')).status).toBe(404);
     expect(JSON.stringify([...(await storage.list({ prefix: '' })).entries()])).not.toContain('192.0.2.');
     await s.stop();

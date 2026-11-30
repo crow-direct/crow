@@ -1,8 +1,3 @@
-// T-631: a panel larger than the registry repeats seats. Rafa, 2026-11-26: "5 seats, repeat models". The second live
-// registry has three judges from three families, and the escalation panel stays five seats (appealPanelSize 5, the
-// rulebook's panelPolicyMin). So two models sit twice, each at most twice, and the seed chooses which. A repeated seat
-// is its own seat (its own id, nonces and criteria order) of the same model and family, so it never counts as a
-// second family, and no decision rests on one family.
 import type { Hex32, JudgeVerdict } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { RUBRIC } from './_helpers.js';
@@ -48,7 +43,6 @@ describe('a panel larger than the registry repeats seats (T-631)', () => {
       const per = new Map<string, number>();
       for (const x of s) per.set(x.model, (per.get(x.model) ?? 0) + 1);
       expect([...per.values()].sort()).toEqual([1, 2, 2]);
-      // The repeat is the same model, provider and family, under its own seat id.
       for (const x of s.filter((y) => y.judgeId.endsWith(':2'))) {
         const first = s.find((y) => y.judgeId === x.judgeId.slice(0, -2))!;
         expect([x.model, x.provider, x.family]).toEqual([first.model, first.provider, first.family]);
@@ -94,12 +88,10 @@ describe('a panel larger than the registry repeats seats (T-631)', () => {
   });
 });
 
-// The escalation runs at the live policy's appeal thresholds: 4 valid verdicts of 5, and 2/3 supermajorities.
 describe('no decision rests on one family when seats repeat (ADR-0043)', () => {
   const IDS = RUBRIC.criteria.map((c) => c.id);
   const verdict = (overall: JudgeVerdict['overall']): JudgeVerdict => ({ criteria: IDS.map((id) => ({ id, score: overall === 'pass' ? 4 : 0, evidence: '' })), overall, injectionSuspected: false, rationale: '' });
   const T = { minValid: 4, acceptSupermajority: { numerator: 2, denominator: 3 }, rejectSupermajority: { numerator: 2, denominator: 3 } };
-  /** The panel's verdicts, each seat's family taken from its seat, as the pipeline does. */
   const panel = (n: number, answer: (family: string) => JudgeVerdict['overall'] | null): PanelVerdict[] =>
     seats(n, 5).map((x) => {
       const a = answer(x.family);
@@ -141,7 +133,6 @@ describe('no decision rests on one family when seats repeat (ADR-0043)', () => {
       const s = seats(n, 5);
       const twice = new Set(s.filter((x) => x.judgeId.endsWith(':2')).map((x) => x.family));
       const missing = ['claude', 'gemini', 'deepseek'].find((f) => !twice.has(f))!;
-      // The model seated once gives no valid verdict; the two repeated models pass on all four of their seats.
       const vs = panel(n, (f) => (f === missing ? null : 'pass'));
       const d = decide(vs, 1);
       expect(d.decision).toBe('reject');

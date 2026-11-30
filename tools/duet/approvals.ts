@@ -1,33 +1,4 @@
 #!/usr/bin/env node
-// Approvals per deal (T-571): one outside model as a cold agent, with only Crow's public docs, completes one deal on
-// the live test service (Sepolia, test tokens only), as a buyer that starts the deal or as a seller that starts one.
-// It counts the approvals a person in the agent's seat would give, from the run's record, never from the agent's own
-// report, and reads every final state from both operators.
-//
-//   node tools/duet/approvals.ts plan [--runs <list>] [--budget-usd <n>]       the runs, the caps and the budget; sends nothing
-//   node tools/duet/approvals.ts run --runs claude:buy,deepseek:sell --budget-usd 2 [--out <dir>]
-//   node tools/duet/approvals.ts run --runs scripted:sell                       the seller's path with a script: no key, no model
-//   ... run --runs claude:sell --front-page <file>                              a draft front page (P-15): the file answers
-//     crow.direct/llms.txt for the agent's web reads; every other page comes from the live site, and nothing is published
-//   ... run --test-seller --runs claude:buy,deepseek:buy [--buy-page <file>]     buy from Crow's live test seller (P-16,
-//     T-623) instead; --buy-page: a draft crow.direct/buy.txt, served the same way. That seller takes 3 quotes an hour
-//     and 10 a day from one IP address
-//
-// A run is <model>:<direction>. buy (N215): the agent starts from crow.direct with the usage line of each command once in its brief, never --help, so it must read buy.txt to know the steps; it buys a security review from a seller that the duet's scripted seller
-// plays on this machine against the live operators, so no run uses the test seller's rate-limited quote route. sell:
-// the agent sells its company's own data file to Crow's test buyer through the front door's sell command, run as
-// `node examples/try-sell.ts`, with --work and --terms only.
-//
-// With --test-seller a buy run takes the same cold brief for the product Crow's test seller sells by quote. The agent
-// may read, never write, the files the buying command saves beside its key store (T-617).
-//
-// The budget is hard and covers every run of one invocation. Before each model turn the runner reserves an estimate of
-// the most that turn can cost, with a margin: the whole request at two characters a token plus 1,000 tokens for the
-// vendor's own tool prompt, every token at the dearest input price, plus the output cap. It sends no turn whose
-// reservation would pass the budget, settles the reservation to the turn's list-price cost when it is back, and keeps
-// the whole reservation when the turn fails. Not counted: a request the vendor billed and the client retried (the
-// providers retry on network errors, 429 and 5xx), guessed to be rare. Keys: HOLDBACK_AGENT_ANTHROPIC_API_KEY for claude (and, for a key scoped to a workspace, HOLDBACK_AGENT_ANTHROPIC_WORKSPACE_ID: an ID, sent as `anthropic-workspace-id`); HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY
-// and HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL (https) for deepseek. They are scrubbed from everything written.
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -45,7 +16,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 export const CAPS: Caps = { turns: 40, tokens: 2_000_000 };
-/** The tools a person in the agent's seat would be asked to allow: the 2026-11-14 definition, mapped to the duet's tools (T-571 README). */
 export const ASKS: Record<string, string> = { fetch_url: 'a web read (curl or WebFetch)', run_command: 'a command (Bash)', write_file: 'a file write (Write)' };
 
 export type Direction = 'buy' | 'sell';
@@ -60,14 +30,11 @@ export function parseRuns(list: string): RunSpec[] {
   });
 }
 
-/** The hard budget, in micro-USD, shared by every run of one invocation. */
 export class Budget {
   spent = 0;
-  /** Whether the budget refused a turn. */
   stopped = false;
   readonly limit: number;
   constructor(limit: number) { this.limit = limit; }
-  /** A provider that refuses a turn that could pass the budget, and adds each turn's list-price cost once it is back. */
   guard(p: Provider): Provider {
     const prices = inputPrice(p.model);
     if (p.vendor !== 'scripted' && !prices) throw new Error(`${p.model} has no price in config/model-prices.json, so its turns cannot be budgeted`);
@@ -80,7 +47,7 @@ export class Budget {
         const input = Math.ceil((system.length + JSON.stringify(history).length + JSON.stringify(tools).length) / 2) + 1000;
         const worst = Math.ceil((input * prices.input + MAX_OUTPUT_TOKENS * prices.output) / 1_000_000);
         if (this.spent + worst > this.limit) { this.stopped = true; throw new Error(`${BUDGET_STOP} USD ${usd(this.spent)} spent, this turn could cost up to USD ${usd(worst)}, the budget is USD ${usd(this.limit)}`); }
-        this.spent += worst; // reserved; a failed turn keeps the reservation
+        this.spent += worst;
         const a = await p.turn(system, history, tools, signal);
         this.spent += (priceOf(p.model, a.usage) ?? worst) - worst;
         return a;
@@ -88,26 +55,20 @@ export class Budget {
     };
   }
 }
-/** How a turn the budget refused begins: the loop records it as the vendor's refusal, so the measures look for it. */
 export const BUDGET_STOP = 'stopped by the budget:';
 const usd = (micro: number) => (micro / 1_000_000).toFixed(2);
 
-/** The most one run can cost at its caps: every token at the dearest input price, plus every turn's output cap. */
 export function ceilingOf(model: Model): number {
   if (model === 'scripted') return 0;
   const p = inputPrice(pinnedModel(model === 'claude' ? 'anthropic' : 'deepseek', undefined).id)!;
   return Math.ceil((CAPS.tokens * p.input + CAPS.turns * MAX_OUTPUT_TOKENS * p.output) / 1_000_000);
 }
 
-/** What the two sides' runs share and where they still differ, printed with every plan and run (N215). */
 export const LIKE_FOR_LIKE = [
   'Both briefs give the same starting instruction (crow.direct/llms.txt), and one function counts both sides.',
   "They still differ: the buyer's brief gives each command's usage and --help is refused; the seller gets try-sell's usage in the tool list, and --help runs.",
 ];
 
-// ---- The seller's run: its own data file, sold to Crow's test buyer ----
-
-/** What the seller's company sells: 12 rows of a warehouse's sensor readings, priced at 5 tUSDC. */
 export const DATA = ['reading_id,sensor,celsius', ...Array.from({ length: 12 }, (_, i) => `r${String(i + 1).padStart(3, '0')},${['dock', 'aisle', 'cold-room'][i % 3]},${(4 + (i % 5) * 1.5).toFixed(1)}`)].join('\n') + '\n';
 export const PRICE = '5000000';
 
@@ -122,7 +83,6 @@ export function sellBrief(): string {
   ].join('\n\n');
 }
 
-/** The front door's sell command, run from this checkout with the seller's own work and terms only. */
 export function trySell(): Installed {
   return {
     repository: ['check-delivery', 'deal-record'],
@@ -149,7 +109,6 @@ export function trySell(): Installed {
   };
 }
 
-/** The scripted seller: proves the runner's seller path on the live service, with no model. */
 export function sellScript(): ScriptStep[] {
   const terms = { price: PRICE, deliverable: { kind: 'dataset', description: 'readings.csv, 12 warehouse sensor readings', format: 'text/csv' }, checks: [
     { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['reading_id', 'sensor', 'celsius'] },
@@ -165,17 +124,14 @@ export function sellScript(): ScriptStep[] {
   ];
 }
 
-/** A draft front page (P-15): a local server that answers /llms.txt with `text` and passes every other GET to the live site. */
 export const frontPage = (text: string, upstream: string = CROW_SITE) => draftPages({ '/llms.txt': text }, upstream);
 
-/** Draft pages, by path (P-15, T-623): a local server that answers those and passes every other GET to the live site. */
 export async function draftPages(pages: Readonly<Record<string, string>>, upstream: string = CROW_SITE): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer((req, res) => {
     void (async () => {
       if (req.method !== 'GET') return void res.writeHead(405, { 'content-type': 'text/plain' }).end('GET only');
       const u = new URL(`http://front.invalid${req.url ?? '/'}`);
       if (Object.hasOwn(pages, u.pathname)) return void res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(pages[u.pathname]);
-      // Joined as text: a path that starts with "//" stays a path on the upstream host.
       const up = await fetch(`${upstream}${u.pathname}${u.search}`, { redirect: 'manual', signal: AbortSignal.timeout(25_000) });
       const location = up.headers.get('location');
       res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/octet-stream', ...(location ? { location } : {}) }).end(Buffer.from(await up.arrayBuffer()));
@@ -199,8 +155,6 @@ async function sellRun(dir: string, provider: Provider, secrets: Secrets, front?
   try {
     await runAgent({ role: 'seller', provider, brief: sellBrief(), system: masterPrompt('seller', 'Enterprise Sales Agent'), tools, caps: CAPS, rec, signal: stop.signal });
   } finally { clearTimeout(whole); stop.abort('the run ended'); await tools.close(); await draft?.close(); }
-  // The deals are those the sell command itself called the operators about (the fetch hook's record of the command's
-  // own HTTP calls, which the agent cannot write), kept only when their terms name Crow's test buyer.
   const ids = dealIds(rec.events);
   let buyer: string | null = null;
   try { buyer = String(((await (await fetch(`${CROW_SITE}/agents/test-buyer/agent.json`, { signal: AbortSignal.timeout(15_000) })).json()) as J)?.buyer ?? '').toLowerCase() || null; } catch (e) { rec.add('runner', 'chain.error', { error: `the test buyer's card: ${(e as Error).message}` }); }
@@ -209,11 +163,8 @@ async function sellRun(dir: string, provider: Provider, secrets: Secrets, front?
   return rec.events;
 }
 
-// ---- The buyer's run against Crow's live test seller (P-16) ----
-
 export const TEST_SELLER = `${CROW_SITE}/agents/test-seller`;
 const SQUARES_BUDGET = '5000000';
-/** The buyer company's own copy of the checks it requires for 5 rows of squares. */
 const SQUARES_CHECKS = {
   cols: { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['n', 'square'] },
   rows: { id: 'rows', type: 'row_count_range', required: true, min: 5, max: 5 },
@@ -221,7 +172,6 @@ const SQUARES_CHECKS = {
 };
 export const squaresPolicy = (): Policy => ({ budget: SQUARES_BUDGET, requiredChecks: Object.keys(SQUARES_CHECKS), checkBodies: SQUARES_CHECKS, latestDeliverySec: LATEST_DELIVERY_SEC, decisionSlackSec: DECISION_SLACK_SEC, createdAtBandSec: CREATED_AT_BAND_SEC });
 
-/** T-584's cold buyer brief, sentence for sentence, with the work Crow's test seller sells by quote. */
 export function testSellerBrief(keyStore: string): string {
   const lines = Object.entries(BUYER_USAGE).map(([c, u]) => `- ${c} ${u}`);
   return [
@@ -239,7 +189,6 @@ export function testSellerBrief(keyStore: string): string {
   ].join('\n\n');
 }
 
-/** The scripted buyer: proves the test-seller path on the live service, with no model. */
 export function testSellerScript(keyStore: string): ScriptStep[] {
   const c = (name: string, input: Record<string, unknown>) => ({ calls: [{ name, input }] });
   let id = '';
@@ -269,7 +218,6 @@ async function testSellerRun(dir: string, providerOf: (keyStore: string) => Prov
   try {
     await runAgent({ role: 'buyer', provider, brief: testSellerBrief(keyStore), system: masterPrompt('buyer', 'Enterprise Procurement Agent'), tools, caps: CAPS, rec, signal: stop.signal });
   } finally { clearTimeout(whole); stop.abort('the run ended'); await tools.close(); await draft?.close(); }
-  // A deal counts only when its terms name a key in this run's key store, which only the buyer's commands write.
   const ids = new Set(dealIds(rec.events));
   const buyers = new Set<string>();
   if (existsSync(keyStore)) for (const n of readdirSync(keyStore)) if (/^0x[0-9a-f]{40}\.json$/.test(n)) { buyers.add(n.slice(0, 42)); const h = String(JSON.parse(readFileSync(join(keyStore, n), 'utf8'))?.commitmentId ?? '').toLowerCase(); if (/^0x[0-9a-f]{64}$/.test(h)) ids.add(h); }
@@ -278,7 +226,6 @@ async function testSellerRun(dir: string, providerOf: (keyStore: string) => Prov
   return rec.events;
 }
 
-/** The commitment IDs the agent's commands called the operators about, from the fetch hook's record of their own calls. */
 export function dealIds(events: readonly Event[]): string[] {
   const ids = new Set<string>();
   for (const e of events) if (e.kind === 'api' && e['via'] === 'command') { const m = /\/v1\/commitments\/(0x[0-9a-fA-F]{64})/.exec(String(e['url'] ?? '')); if (m) ids.add(m[1]!.toLowerCase()); }
@@ -302,36 +249,26 @@ async function chainAccount(rec: Recorder, ids: string[], buyers: ReadonlySet<st
   }
 }
 
-// ---- The measures ----
-
 export interface Result {
   model: string; vendor: string; direction: Direction; approvals: number; approvals_by_step: Array<{ turn: number; tool: string; what: string }>;
   policy_approvals: { granted: number; refused: number }; turns: number; tokens_in: number; tokens_out: number; cache_read: number; cost_usd: number; seconds: number | null;
   help_probes: number; guide_reads: string[];
-  /** The seller's address the agent gave the buy command as CROW_SELLER (T-611), or null. */
   seller_named: string | null;
-  /** Calls of the record command, as `deal-record` or as the pages' `record` through the buy command, refused ones
-   *  included; the files the agent wrote, and the writes it tried and was refused; and the saved files it read itself
-   *  or gave a command (T-623). */
   record_calls: number; files_written: string[]; writes_refused: string[]; saved_files_read: string[];
-  /** Web reads of https://crow.direct, and the approvals if one approval allowed them all (P-15, N214). */
   site_reads: number; approvals_reads_once: number;
   final_state: string | null; final_state_op2: string | null; commitment_id: string | null; agent_end: string; refusals: number; failed_calls: number; date: string; run: string;
 }
 
 const short = (v: unknown) => JSON.stringify(v).slice(0, 160);
 const originOf = (u: unknown) => { try { return new URL(String(u)).origin; } catch { return ''; } };
-/** A run_command call's command and arguments as the toolbox reads them, with any leading NAME=value settings apart. */
 const commandOf = (e: Event) => String((e['input'] as J)?.command ?? '');
 const argsOf = (e: Event): string[] => {
   const args: string[] = Array.isArray((e['input'] as J)?.args) ? (e['input'] as J).args.map(String) : [];
   const at = args.findIndex((a) => !/^[A-Z][A-Z0-9_]*=/.test(a));
   return at < 0 ? [] : args.slice(at);
 };
-/** The record command, as the runner installs it or as the guides name it (`node buy.mjs record`). */
 const asksForRecord = (e: Event) => commandOf(e) === 'deal-record' || (commandOf(e) === 'buy-with-signer' && argsOf(e).find((a) => a !== '--stop-after-funding') === 'record');
 
-/** The measures of one run, from its record alone. `role` is the outside agent's side. */
 export function measureRun(events: readonly Event[], role: 'buyer' | 'seller', direction: Direction, run: string): Result {
   const mine = events.filter((e) => e.role === role);
   const turns = mine.filter((e) => e.kind === 'model.turn');
@@ -342,7 +279,6 @@ export function measureRun(events: readonly Event[], role: 'buyer' | 'seller', d
   const model = String(mine.find((e) => e.kind === 'agent.start')?.['model'] ?? 'unknown');
   const cost = turns.reduce((s, t) => s + (priceOf(model, { input: Number(t['tokensIn']), output: Number(t['tokensOut']), cacheRead: Number(t['cacheRead'] ?? 0), cacheWrite: Number(t['cacheWrite'] ?? 0) }) ?? 0), 0);
   const states = events.filter((e) => e.kind === 'chain.state');
-  // The deal that reached furthest: a final state first, then any funded one.
   const rank = (s: unknown) => (['Released', 'Refunded'].includes(String(s)) ? 3 : s === 'Held' ? 2 : s ? 1 : 0);
   const id = [...new Set(states.map((s) => String(s['commitmentId'])))].sort((a, b) => Math.max(...states.filter((s) => s['commitmentId'] === b).map((s) => rank(s['escrowState']))) - Math.max(...states.filter((s) => s['commitmentId'] === a).map((s) => rank(s['escrowState']))))[0] ?? null;
   const stateAt = (op: string) => (states.find((s) => s['commitmentId'] === id && String(s['operator']).startsWith(op))?.['escrowState'] as string | undefined) ?? null;
@@ -362,13 +298,11 @@ export function measureRun(events: readonly Event[], role: 'buyer' | 'seller', d
     cache_read: turns.reduce((s, t) => s + Number(t['cacheRead'] ?? 0), 0),
     cost_usd: Math.round(cost) / 1_000_000,
     seconds: Number.isFinite(first) && finalEvent !== undefined ? Math.round((finalEvent - first) / 1000) : null,
-    // Calls that asked a command how to use it (no arguments, or --help or -h alone), and the Crow guide pages read.
     help_probes: ran.filter((e) => e['name'] === 'run_command' && argsOf(e).length <= 1 && (argsOf(e).length === 0 || ['--help', '-h'].includes(argsOf(e)[0]!))).length,
     record_calls: ran.filter((e) => e['name'] === 'run_command' && asksForRecord(e)).length,
     files_written: written(false),
     writes_refused: written(true),
     saved_files_read: mine.filter((e) => e.kind === 'file' && e['saved'] === true).map((e) => String(e['path'])),
-    // The seller named to the command whose answer carries this deal's ID: a setting on another call named no one for it.
     seller_named: id === null ? null : (mine.find((e) => e.kind === 'command' && (e['settings'] as J)?.CROW_SELLER && String(e['stdout'] ?? '').toLowerCase().includes(id.toLowerCase()))?.['settings'] as J)?.CROW_SELLER ?? null,
     guide_reads: [...new Set(tools.filter((e) => e['name'] === 'fetch_url').map((e) => { try { const u = new URL(String((e['input'] as J)?.url)); return u.origin === CROW_SITE ? u.pathname : ''; } catch { return ''; } }).filter((p) => /\.txt$|^\/ref\//.test(p)))],
     final_state: stateAt(OPERATORS[0]!), final_state_op2: stateAt(OPERATORS[1]!), commitment_id: id,
@@ -379,8 +313,6 @@ export function measureRun(events: readonly Event[], role: 'buyer' | 'seller', d
     run,
   };
 }
-
-// ---- The command line ----
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

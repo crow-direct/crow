@@ -1,6 +1,3 @@
-// The buyer signer a seller ships inside its client (T-319), against the public demo's own world served in this
-// process on two origins (as try.test.ts). The seller here is a few lines in this file: an Agent that answers
-// POST /quote with an offer and delivers once the hold is funded. It stands in for T-318's seller adapter.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -28,9 +25,8 @@ const CHECKS = [
   { id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 },
   { id: 'uniq', type: 'unique_key', required: true, columns: ['customer_id'] },
 ];
-const TIMING = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 }; // phase one: no party appeal, so the window is 0 (ADR-0033 §2b)
+const TIMING = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n';
-/** Price 25 tUSD, adjudication fee 1 tUSD, operator fee 0.01 tUSD (1 bp, at least 10,000 base units). */
 const TOTAL = '26010000';
 
 let demo: TwoOrigins;
@@ -42,7 +38,6 @@ const store = () => {
   return dir;
 };
 
-/** A seller that answers POST /quote with an offer to the buyer it names, and delivers CSV once the hold is funded. */
 async function serveSeller(operators: string[]): Promise<typeof seller> {
   const agent = new Agent(operators, generatePrivateKey(), nacl.randomBytes(32));
   await agent.call('POST', '/v1/faucet', { address: agent.address });
@@ -50,7 +45,6 @@ async function serveSeller(operators: string[]): Promise<typeof seller> {
   const role = (r: string): string => found.adjudicators.find((a: J) => a.role === r).address;
   const adjudicators = { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') };
   let open = true;
-  // With a credential the quote route answers 401 to a request without `Authorization: Bearer <credential>` (T-324).
   const state = { swapKey: false, credential: null as string | null };
   const deliverWhenHeld = async (id: `0x${string}`, terms: J) => {
     while (open) {
@@ -65,7 +59,6 @@ async function serveSeller(operators: string[]): Promise<typeof seller> {
     if (req.method !== 'POST' || req.url !== '/quote') return void res.writeHead(404).end('{}');
     if (state.credential && req.headers.authorization !== `Bearer ${state.credential}`) return void res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end('{"type":"unauthorized","detail":"a bearer credential is required"}');
     const asked = JSON.parse(Buffer.concat(chunks).toString()) as { buyer: string; buyerEncryptionPublicKey: string };
-    // With swapKey the seller offers to an encryption key of its own in place of the buyer's.
     const encryptionPublicKey = state.swapKey ? agent.encryptionPublicKey : asked.buyerEncryptionPublicKey;
     const offer = await agent.offer({ template: 'checks-only', clubId: found.clubId, seller: agent.address, buyer: { address: asked.buyer, encryptionPublicKey }, adjudicators, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING });
     void deliverWhenHeld(offer.id, offer.terms).catch(() => undefined);
@@ -123,20 +116,16 @@ describe('buyer-signer.ts', () => {
       child.stderr.on('data', (d: Buffer) => (err += d.toString()));
       child.on('exit', (code) => resolve({ code, out, err }));
     });
-    // T-368: the first run stops for approval, before it signs or pays anything, with exit status 3. It shows the
-    // seven signed fields of T-332 and maxSubmissions with the rest of the offer.
     const stop = await node([seller.quoteUrl, dir, JSON.stringify('3 rows of customer_id,email'), TOTAL, '--stop-after-funding']);
     expect(stop.code, stop.err).toBe(3);
     const approval = JSON.parse(stop.out) as J;
     expect(approval).toMatchObject({ approval: 'needed', settlement: { mode: 'guaranteed_on_decision' }, disclosure: { level: 'public' }, clubId: expect.any(String), rulebookHash: expect.any(String), policyId: expect.any(String), policyHash: expect.any(String), registryHash: expect.any(String), maxSubmissions: 1, fees: { total: { token: 'tUSD', amount: TOTAL } } });
     expect(approval.approve).toMatch(new RegExp(` approve ${dir} ${approval.commitmentId} ${TOTAL} --stop-after-funding$`));
-    // T-332: the approval stops once the hold is funded; the process ends with the deal open.
     const funding = await node(['approve', dir, approval.commitmentId, TOTAL, '--stop-after-funding']);
     expect(funding.code, funding.err).toBe(0);
     expect(funding.out).toBe('');
     const funded = JSON.parse(funding.err.trimEnd().split('\n').at(-1)!) as { funded: string; paid: J };
     expect(funded.paid).toEqual({ token: 'tUSD', amount: TOTAL });
-    // A second process with only the key store follows the deal to its outcome and opens the work.
     const r = await node(['resume', dir]);
     expect(r.code, r.err).toBe(0);
     const done = JSON.parse(r.out) as { commitmentId: string; buyer: string; paid: { token: string; amount: string }; outcome: string; work: string };
@@ -144,16 +133,13 @@ describe('buyer-signer.ts', () => {
     expect(done.outcome).toBe('Released');
     expect(done.work).toBe(CSV);
     expect(done.paid).toEqual({ token: 'tUSD', amount: TOTAL });
-    // A third run finds no open deal and prints nothing; with the ID it opens that deal's work again.
     expect(await node(['resume', dir])).toMatchObject({ code: 0, out: '' });
     const again = await node(['resume', dir, funded.funded]);
     expect(again.code, again.err).toBe(0);
     expect(JSON.parse(again.out)).toMatchObject({ commitmentId: funded.funded, outcome: 'Released', work: CSV });
     r.err = funding.err + r.err;
     for (const url of demo.urls) expect(((await (await fetch(`${url}/v1/commitments/${done.commitmentId}`)).json()) as { escrowState: string }).escrowState).toBe('Released');
-    // The faucet gave the deal's total and the deal took all of it; the seller has the price.
     expect(await balance(done.buyer)).toBe('0');
-    // Neither the script's output nor its errors carry a secret key.
     const saved = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]!), 'utf8')) as { privateKey: string; encryptionSecretKey: string };
     for (const secret of [saved.privateKey, saved.privateKey.slice(2), saved.encryptionSecretKey]) expect(r.out + r.err).not.toContain(secret);
   }, 60_000);
@@ -191,21 +177,13 @@ describe('buyer-signer.ts', () => {
     await refused({ ...offer, deliverable: { ...offer.deliverable, format: 'application/json' } }, /^refusing to sign: deliverable is /);
     await refused({ ...offer, deadlines: { ...offer.deadlines, appealWindowSec: 3600 } }, /^refusing to sign: deadlines is /);
     await refused({ ...offer, seller: offer.adjudicators.primary }, /^refusing to sign: seller is /);
-    // Nothing passed the check, so nothing is signed: the signer holds no approved terms for this deal.
     await expect(signer.agreeAndFund(quote.commitmentId)).rejects.toThrow(/checkOffer/);
-    // The refusals above return before checkOffer waits for the adjudicator, and the adjudicator accepts on the
-    // world's next pass (tickMs). So the deal is Offered or AcceptedByAdjudicator here, whichever the pass made it:
-    // asserting AcceptedByAdjudicator at this point raced that pass and failed about one run in three.
     const stateNow = async () => ((await (await fetch(`${demo.urls[0]}/v1/commitments/${quote.commitmentId}`)).json()) as { escrowState: string }).escrowState;
     expect(['Offered', 'AcceptedByAdjudicator']).toContain(await stateNow());
-    // The approved offer itself passes. checkOffer waits for the adjudicator, so the state is now settled, and
-    // the buyer has still signed nothing: the deal is not Agreed.
     expect(await signer.checkOffer(quote.commitmentId, offer)).toEqual(offer);
     expect(await stateNow()).toBe('AcceptedByAdjudicator');
   }, 60_000);
 
-  // T-332: seven fields the buyer signs that the offer did not show before. An approval that changes one is refused,
-  // naming it: one test per field, on one offer.
   describe('the seven signed fields the offer shows (T-332)', () => {
     let signer: Awaited<ReturnType<typeof makeKeys>>;
     let offer: J;
@@ -259,13 +237,11 @@ describe('buyer-signer.ts', () => {
   });
 
   it('printable escapes control, bidirectional and invisible characters, and the JSON parses to the same value', () => {
-    // Built from code points, so this source holds none of the characters it tests: U+202E, U+202C, U+200B, U+0007, a tag character.
     const hidden = (...n: number[]) => String.fromCodePoint(...n);
     const value = { note: `pay ${hidden(0x202e)}evil${hidden(0x202c)} now${hidden(0x200b, 0x7, 0xe0041)}`, fine: `caf${hidden(0xe9)}, 25 tUSD` };
     const text = printable(JSON.stringify(value));
     expect(text).toBe(`{"note":"pay \\u202eevil\\u202c now\\u200b\\u0007\\udb40\\udc41","fine":"caf${hidden(0xe9)}, 25 tUSD"}`);
     expect(JSON.parse(text)).toEqual(value);
-    // Default-ignorable code points too: the combining grapheme joiner, a halfwidth Hangul filler, a variation selector supplement.
     const more = { s: hidden(0x34f, 0xffa0, 0xe0100) };
     expect(printable(JSON.stringify(more))).toBe('{"s":"\\u034f\\uffa0\\udb40\\udd00"}');
     expect(JSON.parse(printable(JSON.stringify(more)))).toEqual(more);
@@ -277,7 +253,6 @@ describe('buyer-signer.ts', () => {
     await expect(makeKeys(store(), { operators: demo.urls, expect: 'acme' as J })).rejects.toThrow(/^expect is not an object/);
   });
 
-  // T-332: each of the seven is checked against what the buyer's configuration expects, before the offer is shown.
   it.each([
     ['settlement.mode', { settlementMode: 'optimistic' }, /^refusing to sign: settlement\.mode is "guaranteed_on_decision", not the expected "optimistic" \(expect\.settlementMode\)/],
     ['clubId', { clubId: 'another-club' }, /^refusing to sign: clubId is "[^"]+", not the expected "another-club" \(expect\.clubId\)/],
@@ -290,7 +265,6 @@ describe('buyer-signer.ts', () => {
     const plain = await makeKeys(dir, { operators: demo.urls });
     const quote = await plain.quote(seller.quoteUrl, '3 rows of customer_id,email');
     const offer = await plain.readOffer(quote.commitmentId);
-    // The same key, reopened with the expectation: it shows nothing, and it signs nothing.
     const expecting = await loadKeys(dir, plain.address, { operators: demo.urls, expect: expected });
     const shown = await expecting.readOffer(quote.commitmentId).then(() => null, (x: unknown) => x);
     expect(shown).toBeInstanceOf(Refusal);
@@ -299,13 +273,11 @@ describe('buyer-signer.ts', () => {
     await expect(expecting.agreeAndFund(quote.commitmentId)).rejects.toThrow(/checkOffer/);
   }, 60_000);
 
-  // T-332: what every operator publishes, changed after the buyer's agent approved. Both nodes serve the change, so
-  // the reads agree; the signer compares the terms with them and refuses, naming the field.
   describe('what every operator publishes, against the terms (T-332)', () => {
     let tampered: TwoOrigins;
     let other: Awaited<ReturnType<typeof serveSeller>>;
     let tamper: ((path: string, body: J) => J | undefined) | null = null;
-    let onlyNode: number | null = null; // null: both nodes serve the change
+    let onlyNode: number | null = null;
     beforeAll(async () => {
       const world = await PublicWorld.open({ storage: new MemoryStorage(), env: { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000' } });
       tampered = await serveTwoOrigins(world, {
@@ -344,7 +316,6 @@ describe('buyer-signer.ts', () => {
         return { ...b, policy, policyHash: rehash(policy) };
       }, /^refusing to sign: policyHash is "0x[0-9a-f]{64}", not the primary adjudicator's as every operator serves it \("0x[0-9a-f]{64}"\)/],
       ['registryHash', (path: string, b: J) => (path.startsWith('/v1/adjudicators/') ? { ...b, registry: { ...b.registry, hash: `0x${'7'.repeat(64)}` } } : undefined), /^refusing to sign: registryHash is "0x[0-9a-f]{64}", not the primary adjudicator's as every operator serves it \("0x7{64}"\)/],
-      // The terms themselves at another level: refused by name before the ID is recomputed.
       ['disclosure.level', (path: string, b: J) => (path.endsWith('/terms') ? { ...b, disclosure: { level: 'judgment' } } : undefined), /^refusing to sign: disclosure\.level is "judgment", not "public", the one level whose terms this file can read and show/],
     ])('checkOffer refuses when every operator serves another %s after the approval', async (_field, change, message) => {
       const signer = await makeKeys(store(), { operators: tampered.urls });
@@ -399,16 +370,13 @@ describe('buyer-signer.ts', () => {
     seller.credential = credential;
     try {
       const dir = store();
-      // Without a credential this seller refuses the quote.
       await expect((await makeKeys(dir, { operators: demo.urls })).quote(seller.quoteUrl, 'x')).rejects.toThrow(/answered 401: a bearer credential is required/);
-      // A configuration that names an unset variable stops before any request, naming the variable only.
       delete process.env[variable];
       await expect((await makeKeys(dir, { operators: demo.urls, quoteCredentialEnv: variable })).quote(seller.quoteUrl, 'x')).rejects.toThrow(`${variable}, which is not set`);
       process.env[variable] = credential;
       const signer = await makeKeys(dir, { operators: demo.urls, quoteCredentialEnv: variable });
       const quote = await signer.quote(seller.quoteUrl, '3 rows of customer_id,email');
       expect(quote.commitmentId).toMatch(/^0x[0-9a-f]{64}$/);
-      // The credential is in no file of the key store and not on the signer.
       for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), 'utf8')).not.toContain(credential);
       expect(JSON.stringify(signer) + Object.values(signer).join(' ')).not.toContain(credential);
     } finally {
@@ -418,7 +386,6 @@ describe('buyer-signer.ts', () => {
   }, 60_000);
 
   it('agreeAndFund refuses a prepared message an operator altered, and signs nothing', async () => {
-    // Node 0 raises the funding's value in what it prepares; node 1 is honest.
     const world = await PublicWorld.open({ storage: new MemoryStorage(), env: { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000' } });
     const lying = await serveTwoOrigins(world, {
       tickMs: 100,
@@ -457,7 +424,6 @@ describe('buyer-signer.ts', () => {
     const paid = await first.agreeAndFund(quote.commitmentId);
     expect(paid).toMatchObject({ total: { token: 'tUSD', amount: TOTAL }, hold: { token: 'tUSD', amount: '26000000' }, operatorFee: { token: 'tUSD', amount: '10000' } });
 
-    // A new process has only the directory and the commitment ID.
     const second = await loadKeys(dir, quote.commitmentId, { operators: demo.urls });
     expect(second.address).toBe(first.address);
     const done = await second.openDelivery(quote.commitmentId);
@@ -467,8 +433,7 @@ describe('buyer-signer.ts', () => {
     expect(done.receipt).toMatchObject({ commitmentId: quote.commitmentId, outcome: 'Released', paid: { token: 'tUSD', amount: TOTAL } });
     expect(done.receipt.funded).toMatchObject({ signature: expect.stringMatching(/^0x[0-9a-f]{130}$/) });
     expect(done.receipt.events.map((e: J) => e.type)).toEqual(expect.arrayContaining(['hold.funded', 'delivery.submitted']));
-    expect(done.transactions).toEqual([]); // SimChain has no transactions; on Sepolia each money step links one
-    // A run that funded the hold and stopped before it saved: the next run finds the funding recorded and pays nothing more.
+    expect(done.transactions).toEqual([]);
     const file = join(dir, `${first.address}.json`);
     const beforeSave = JSON.parse(readFileSync(file, 'utf8')) as { paid?: unknown };
     delete beforeSave.paid;
@@ -476,7 +441,6 @@ describe('buyer-signer.ts', () => {
     const third = await loadKeys(dir, first.address, { operators: demo.urls });
     expect(await third.agreeAndFund(quote.commitmentId)).toEqual({ ...paid, receipt: null });
     expect(await balance(first.address)).toBe('0');
-    // A second agreement on the same key is refused before any signature: one key, one deal.
     await expect(second.quote(seller.quoteUrl, 'again')).rejects.toThrow(/one deal/);
     await expect(loadKeys(dir, `0x${'0'.repeat(64)}`, { operators: demo.urls })).rejects.toThrow(/no key/);
   }, 60_000);

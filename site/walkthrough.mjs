@@ -1,15 +1,3 @@
-// Runs one checks-only deal by following the HTTP path of the guides literally (site/llms.txt's pins, then
-// site/ref/http.txt, signing.txt, http-seller.txt and http-buyer.txt, T-393), with no Holdback code: plain fetch, viem
-// and tweetnacl, its own EIP-712 types, domain and deployment (parsed from those files) and its own message builders,
-// the ERC-3009 funding and operator fee included. If the docs are wrong about a field, an encoding or a shape, this
-// fails where they are wrong.
-//
-//   OP1=https://… OP2=https://… node site/walkthrough.mjs
-//
-// The page pins Sepolia (D41), so the operators must settle there: the deployed demo, or a world on a Sepolia fork
-// (apps/demo-cloud/src/live-fork.test.ts runs it so). The phase-one contracts: no appeal window, a decision final when it
-// settles, two money addresses in the terms, and an operator fee of 0 on Crow's nodes for the first pilots. Fresh keys, funded by POST /v1/faucet. Exits 0 with a one-line
-// summary per step, or 1 at the first difference.
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
 
@@ -42,7 +30,6 @@ const b64 = (b) => Buffer.from(b).toString('base64url');
 const secs = (iso) => Date.parse(iso) / 1000;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The operators
 const { OP1, OP2 } = process.env;
 let api = '';
 if (!OP1 || !OP2) {
@@ -68,7 +55,6 @@ const both = async (path) => {
 };
 
 try {
-  // 1. Keys
   const party = async (label) => ({ label, account: privateKeyToAccount(generatePrivateKey()), enc: nacl.box.keyPair() });
   const seller = await party('seller'), buyer = await party('buyer');
   for (const p of [seller, buyer]) {
@@ -78,12 +64,10 @@ try {
   }
   log('1 keys: a signing key and an encryption key per party');
 
-  // 2. Discovery, faucet, adjudicator
   const wk = await call('GET', `${OP1}/.well-known/holdback.json`);
   for (const k of ['apiBaseUrl', 'domain', 'receiptSigner', 'settlementTime']) if (!(k in wk)) fail(`well-known has no ${k}`);
   same(wk.domain, DOMAIN, 'the pinned domain');
   api = wk.apiBaseUrl.replace(/\/+$/, '');
-  // The token is named by its address: discovery's demo.token.id, the token of the pinned deployment.
   const token = wk.demo?.token?.id;
   if (token !== DEPLOYMENT.tokenDomain.verifyingContract || wk.demo.token.decimals !== 6) fail(`demo.token ${JSON.stringify(wk.demo?.token)} is not the pinned token`);
   let clubId;
@@ -96,13 +80,11 @@ try {
   if (bal.token !== token || !/^[0-9]+$/.test(bal.amount) || bal.amount === '0') fail(`balance ${JSON.stringify(bal)}`);
   const listed = await call('GET', `${api}/v1/adjudicators`);
   if (!Array.isArray(listed.items) || !listed.items.length) fail('GET /v1/adjudicators lists no items');
-  // Discovery's demo object lists them by role.
   const byRole = wk.demo?.adjudicators ?? [];
   const adjAddresses = ['primary', 'fallback', 'appeal'].map((role) => byRole.find((a) => a.role === role)?.address.toLowerCase() ?? fail(`discovery lists no ${role} adjudicator`));
   for (const a of adjAddresses) if (!listed.items.some((x) => x.address.toLowerCase() === a)) fail(`adjudicator ${a} is not in GET /v1/adjudicators`);
   log(`2 discovery: domain and token pinned, club ${clubId}, buyer holds ${bal.amount} base units of ${token}, ${listed.items.length} adjudicator(s) listed`);
 
-  // 3. What we bind to
   const settlementNow = async () => {
     const t = await Promise.all([OP1, OP2].map(async (op) => Date.parse((await call('GET', `${op}/.well-known/holdback.json`)).settlementTime)));
     if (Math.abs(t[0] - t[1]) > 5000) fail('settlement times differ by more than 5 s');
@@ -119,8 +101,6 @@ try {
   if (jcsHash(club.rulebook) !== club.rulebookHash) fail('rulebookHash is not keccak256 of the canonical rulebook');
   log('3 bound: registrations and rulebook agree on both operators and hash as documented');
 
-  // 4. The loop
-  // Integers become BigInt; every other value, addresses and hashes included, is compared exactly as served.
   const ints = (type, v, T = TYPES) =>
     type.endsWith('[]') ? v.map((x) => ints(type.slice(0, -2), x, T)) : T[type] ? Object.fromEntries(T[type].map((f) => [f.name, ints(f.type, v[f.name], T)])) : /^u?int\d*$/.test(type) ? BigInt(v) : v;
   const typesFor = (primary) => {
@@ -133,10 +113,6 @@ try {
     visit(primary);
     return out;
   };
-  /**
-   * Verify a prepared answer against our own messages; sign our typed data into the body; submit. A message signed
-   * under the token's domain (the ERC-3009 funding and fee) names it in `erc3009`.
-   */
   const signAndSubmit = async (prepared, me, mine, now) => {
     if (prepared.sign.length !== mine.length) fail(`expected ${mine.length} slot(s), got ${prepared.sign.length}`);
     const body = structuredClone(prepared.submit.body);
@@ -164,7 +140,6 @@ try {
     return write(prepared.submit.path, body);
   };
 
-  // 5. Offer
   const checks = [
     { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] },
     { id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 },
@@ -172,7 +147,6 @@ try {
   const deliverable = { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' };
   const price = { token, amount: '25000000' };
   const offerNonce = nonce();
-  // The docs' timing: 60-second decision windows, the demo club's minimum, and no appeal window (phase one).
   const w = 60;
   const timing = { judgeWithinSec: w, fallbackWithinSec: w, appealWindowSec: 0, appealDecideSec: w };
   same(JSON.parse(/^ {2}"timing": (\{.*\})$/m.exec(docs)?.[1] ?? 'null'), timing, 'the timing in the offer example');
@@ -185,7 +159,6 @@ try {
   let now = await settlementNow();
   const m = offer.sign[0].typedData.message, createdAt = Number(m.createdAt), reg = regs[0];
   const termsMsg = {
-    // schemaVersion "0.8"; each money address left out of the request is that party's signing address (ref/http-seller.txt).
     schemaVersion: '0.8', clubId, rulebookHash: club.rulebookHash, buyer: buyer.address, seller: seller.address, buyerPaymentAddress: buyer.address, sellerPayoutAddress: seller.address,
     deliverableHash: jcsHash(deliverable), acceptanceHash: jcsHash({ deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } }), price,
     adjudication: { adjudicator: adjAddresses[0], fallbackAdjudicator: adjAddresses[1], appealAdjudicator: adjAddresses[2], policyId: reg.policy.id, fee: reg.fee.min, registryHash: reg.registry.hash, policyHash: reg.policyHash },
@@ -202,7 +175,6 @@ try {
   if (state.escrowState !== 'AcceptedByAdjudicator') fail(`never AcceptedByAdjudicator (${state.escrowState})`);
   log(`5 offer: CommitmentTerms rebuilt from intent, id = struct hash ${id.slice(0, 10)}…, Offered then AcceptedByAdjudicator`);
 
-  // 6. Agree and fund
   const signedOffer = await both(`/v1/commitments/${id}/terms`);
   if (signedOffer.id !== id || signedOffer.buyerEncryptionPublicKey !== buyer.encPub || jcs(signedOffer.price) !== jcs(price)) fail('the terms read back differ');
   const t = signedOffer;
@@ -211,9 +183,7 @@ try {
     data: ints('CommitmentTerms', { ...t, deliverableHash: jcsHash(t.deliverable), acceptanceHash: jcsHash(t.acceptance), createdAt: secs(t.createdAt), timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: t.timing.appealWindowSec, appealDecideSec: t.timing.appealDecideSec, maxSubmissions: t.timing.maxSubmissions, disputeBy: 0, disputeJudgeSec: 0, disputeFallbackSec: 0 } }),
   });
   if (recomputed !== id) fail('the commitment ID recomputed from /terms differs');
-  // The two money addresses: the buyer's payment address is its own, and the payout address is where it agreed to pay.
   if (t.buyerPaymentAddress?.toLowerCase() !== buyer.address || t.sellerPayoutAddress?.toLowerCase() !== seller.address) fail(`the terms' money addresses ${JSON.stringify({ pay: t.buyerPaymentAddress, payout: t.sellerPayoutAddress })} are not the parties' own`);
-  // The operator fee, as section 6 computes it, from both operators' discovery.
   const fees = await Promise.all([OP1, OP2].map(async (op) => (await call('GET', `${op}/.well-known/holdback.json`)).fees?.operator));
   same(fees[0], fees[1], 'fees.operator on the two operators');
   const s = fees[0];
@@ -221,7 +191,6 @@ try {
   const byBps = (BigInt(price.amount) * BigInt(s.bps) + 9_999n) / 10_000n;
   let fee = byBps > BigInt(s.min) ? byBps : BigInt(s.min);
   if (s.max !== null && fee > BigInt(s.max)) fee = BigInt(s.max);
-  // The two ERC-3009 nonces, as "Encodings" computes them from the terms and the pinned deployment.
   const total = (BigInt(price.amount) + BigInt(t.adjudication.fee.amount)).toString();
   const expiry = secs(t.timing.fallbackBy) + t.timing.appealDecideSec + DEPLOYMENT.expiryMarginSec;
   const ZERO = `0x${'0'.repeat(40)}`;
@@ -230,11 +199,9 @@ try {
   const fundingNonce = keccak256(encodeAbiParameters(parseAbiParameters('uint256, address, bytes32'), [BigInt(DEPLOYMENT.tokenDomain.chainId), DEPLOYMENT.escrow, inner]));
   const operatorFeeNonce = keccak256(encodeAbiParameters(parseAbiParameters('bytes32, string'), [id, 'operator_fee']));
   const agreeNonce = nonce();
-  // While the fee is 0, prepare uses no operatorFeeNonce and asks for no fee signature (ref/http-buyer.txt).
   const charged = fee > 0n;
   const agree = await call('POST', `${api}/v1/prepare/agree-and-fund`, { commitmentId: id, agreeNonce, fundingNonce, ...(charged ? { operatorFeeNonce } : {}) });
   const fundBy = secs(t.timing.fundBy);
-  // submit.body carries the same values, with RFC 3339 times and validAfter the epoch.
   const epoch = '1970-01-01T00:00:00Z';
   same(agree.submit.body.fund, { type: 'FundingAuthorization', scheme: 'erc3009', commitmentId: id, from: buyer.address, value: total, token, validAfter: epoch, validBefore: t.timing.fundBy, nonce: fundingNonce, expiresAt: t.timing.fundBy, signature: null }, 'submit.body.fund');
   if (charged) same(agree.submit.body.operatorFee, { type: 'TransferAuthorization', scheme: 'erc3009', purpose: 'operator_fee', commitmentId: id, from: buyer.address, to: s.to, value: fee.toString(), token, validAfter: epoch, validBefore: t.timing.fundBy, nonce: operatorFeeNonce, expiresAt: t.timing.fundBy, signature: null }, 'submit.body.operatorFee');
@@ -248,7 +215,6 @@ try {
   if (held.escrowState !== 'Held' || held.hold?.amount?.amount !== total) fail(`agree answered ${JSON.stringify({ s: held.escrowState, h: held.hold })}`);
   log(`6 agree and fund: /terms agree on both operators, ID recomputed, money addresses the parties' own, Agree and ReceiveWithAuthorization${charged ? ' and TransferWithAuthorization' : ''} rebuilt with the nonces from Encodings, operator fee ${fee}, Held ${total}`);
 
-  // 7. Deliver
   const recipients = [...adjAddresses.map((a, i) => ({ address: a, encryptionPublicKey: regs[i].encryptionPublicKey })), { address: buyer.address, encryptionPublicKey: t.buyerEncryptionPublicKey }];
   const served = (await call('GET', `${api}/v1/commitments/${id}/recipients`)).recipients.map((r) => ({ address: r.address.toLowerCase(), encryptionPublicKey: r.encryptionPublicKey }));
   same(served, recipients, 'the /recipients cross-check');
@@ -274,10 +240,8 @@ try {
   }], now);
   log(`7 deliver: recipients cross-checked, ciphertext stored, four envelopes, Delivery rebuilt, answered ${delivered.escrowState}`);
 
-  // 8. Result
   for (let i = 0; i < 150 && !['Released', 'Refunded'].includes((state = await call('GET', `${api}/v1/commitments/${id}`)).escrowState); i++) await wait(200);
   if (state.escrowState !== 'Released') fail(`expected Released, got ${state.escrowState}`);
-  // Phase one: the decision is final when it settles: finalAt is the decision's time, and appealState reads none.
   if (typeof state.finalAt !== 'string' || state.appealState !== 'none') fail(`finalAt ${state.finalAt}, appealState ${state.appealState}`);
   const judgment = await call('GET', `${api}/v1/commitments/${id}/judgment`);
   if (judgment.aggregate?.decision !== 'accept' || judgment.deterministic?.length !== 2 || judgment.panel?.ran !== false) fail(`judgment ${JSON.stringify({ a: judgment.aggregate, p: judgment.panel?.ran })}`);
@@ -294,7 +258,6 @@ try {
   const dec = await webcrypto.subtle.importKey('raw', opened, 'AES-GCM', false, ['decrypt']);
   const plain = Buffer.from(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: fetched.slice(0, 12) }, dec, fetched.slice(12)));
   if (sha(plain) !== d.plaintextSha256 || !plain.equals(plaintext)) fail('the decrypted work');
-  // Section 8: the events that came from the chain name their transaction.
   const txs = events.filter((e) => ['hold.funded', 'delivery.submitted', 'settlement.released'].includes(e.type)).map((e) => e.payload?.tx);
   if (txs.length !== 3 || !txs.every((x) => /^0x[0-9a-f]{64}$/.test(x ?? ''))) fail(`the funding, delivery and release events carry no payload.tx: ${JSON.stringify(txs)}`);
   log(`8 result: Released and final at ${state.finalAt} (appealState none), judgment accept with panel.ran false, buyer opened the work, three transactions named`);

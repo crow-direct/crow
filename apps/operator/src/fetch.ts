@@ -1,7 +1,3 @@
-// A fetch-style entry for the operator (Request -> Response), for runtimes without node:http servers such as
-// Cloudflare Workers. It runs the same Operator.handle that startOperator serves: the adapter carries
-// the request in as the few IncomingMessage fields the handler reads and streams its response back out, so a
-// Worker node and a `pnpm sim` node answer alike. Behaviour is unchanged for node:http callers.
 import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -10,7 +6,6 @@ import type { Operator } from './server.js';
 const encoder = new TextEncoder();
 const bytesOf = (chunk: unknown): Uint8Array => (typeof chunk === 'string' ? encoder.encode(chunk) : chunk instanceof Uint8Array ? chunk : encoder.encode(String(chunk)));
 
-/** The ServerResponse surface Operator.handle uses, answering with a streamed web Response. */
 class FetchResponse extends EventEmitter {
   statusCode = 200;
   headersSent = false;
@@ -18,7 +13,6 @@ class FetchResponse extends EventEmitter {
   private readonly headers: Record<string, string> = {};
   private controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   readonly socket = {
-    // A dropped connection (the operator's dropResponses test mode): answer nothing useful.
     destroy: () => {
       if (!this.headersSent) this.resolve(new Response(null, { status: 502 }));
       this.closed();
@@ -61,7 +55,6 @@ class FetchResponse extends EventEmitter {
     try {
       this.controller?.close();
     } catch {
-      // already closed by the client
     }
     this.writableEnded = true;
     this.emit('finish');
@@ -76,10 +69,6 @@ class FetchResponse extends EventEmitter {
   }
 }
 
-/**
- * Wraps an operator as `(request, client) => Promise<Response>`. `client` is the caller's address as the
- * runtime knows it (a Worker passes cf-connecting-ip); it keys the per-client read and write throttles.
- */
 export function fetchHandler(operator: Pick<Operator, 'handle'>): (request: Request, client?: string) => Promise<Response> {
   return (request, client = 'unknown') =>
     new Promise<Response>((resolve) => {

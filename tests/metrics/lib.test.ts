@@ -1,12 +1,9 @@
-// T-066: the shared readers, with fake fetches only. The event stream never ends on its own (measured on
-// api.escrow.stream, 2026-11-05), so the fake one below stays open after its last event, as the live one does.
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, Sources, divRound, fetchCapped, msStats, parseSse, quantile, readEventPage, readEvents, safeUrl, weiToUsdMicros } from '../../scripts/metrics/lib.mjs';
 import { onceEvents } from './helpers';
 
 const sse = (events: unknown[]) => events.map((e) => `id: ${(e as { seq: number }).seq}\nevent: x\ndata: ${JSON.stringify(e)}\n\n`).join('');
 
-/** A response whose body sends `text` in small chunks, then stays open until the request is aborted. */
 function endless(text: string, signal?: AbortSignal | null) {
   const bytes = new TextEncoder().encode(text);
   let i = 0;

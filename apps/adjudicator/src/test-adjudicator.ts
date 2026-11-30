@@ -1,8 +1,3 @@
-// A test adjudicator for local worlds (`pnpm sim`): the real adjudicator service (service.ts) on a SimChain,
-// with fake judges in place of models. No model runs and no key is needed. The mark of a fake judge is its model ID:
-// the IDs come from config/judges.yaml, and every one starts `placeholder-`, so a record read through the API never
-// passes for real model output (ADR-0050). Readers check the prefix. A prose verdict's rationale and evidence also
-// start with FAKE_JUDGE_MARK, as before; a coded verdict has no free text to mark.
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,10 +12,8 @@ import { Adjudicator, type AdjudicatorConfig, type JudgedStore, type KeptRegistr
 import { SettlementAdapter, type ContentStore, type SettlementReads } from './simchain-adapter.js';
 
 export const FAKE_JUDGE_MARK = '[fake judge, no model ran]';
-/** A delivery containing this text fails every fake judge, so the reject and appeal paths can be tried. */
 export const FAIL_MARKER = 'FAIL-ME';
 
-/** Fake judges that fail any work containing `marker` and otherwise follow `script` (unscripted judges pass). */
 export function markerFake(script: FakeScript = {}, marker = FAIL_MARKER): JudgeProvider {
   const normal = fakeProvider(script);
   return {
@@ -30,13 +23,8 @@ export function markerFake(script: FakeScript = {}, marker = FAIL_MARKER): Judge
 
 const mark = (text: unknown, max: number): unknown => (typeof text === 'string' && !text.startsWith(FAKE_JUDGE_MARK) ? `${FAKE_JUDGE_MARK} ${text}`.slice(0, max) : text);
 
-/** The mark of a fake judge's seat in a judgment record: its model ID starts with it (config/judges.yaml). */
 export const PLACEHOLDER_MODEL_PREFIX = 'placeholder-';
 
-/**
- * Wraps a provider so every prose verdict's rationale and evidence start with FAKE_JUDGE_MARK. A coded verdict
- * (template pair 3, ADR-0050) passes unchanged: it holds no free text, and the seat's model prefix is its mark.
- */
 export function markedFake(inner: JudgeProvider): JudgeProvider {
   return {
     async complete(req) {
@@ -67,85 +55,48 @@ function repoRegistry(file: string): LoadedRegistry {
   return r.value;
 }
 
-/** config/judges.yaml: pinned-format placeholder model IDs, used by fake judges only. */
 export const placeholderRegistry = (): LoadedRegistry => repoRegistry('config/judges.yaml');
 
 export const LIVE_REGISTRY_URI = 'file:///config/judges-live.yaml';
-/** config/judges-live.yaml: real pinned models from two families, which live judges can call. */
 export const liveRegistry = (): LoadedRegistry => repoRegistry('config/judges-live.yaml');
 
 export const LIVE_REGISTRY_2_URI = 'file:///config/judges-live-2.yaml';
-/** config/judges-live-2.yaml (T-631): the live registry without Claude Sonnet, for new deals once it is the default. */
 export const liveRegistry2 = (): LoadedRegistry => repoRegistry('config/judges-live-2.yaml');
 
 export interface TestAdjudicatorOptions {
-  /** Display name, published in the registration. */
   name: string;
-  /** Policy ID prefix, e.g. 'sim-a'. */
   label: string;
   signingKey: Hex;
   encryptionSecretKey: Uint8Array;
   chain: SettlementReads;
-  /** Where it reads ciphertext by URI and publishes judgment records. */
   store: ContentStore;
-  /** Registrations of every adjudicator, for the service's own checks. */
   registration(address: Address): Promise<AdjudicatorRegistration | null>;
-  /** Every policy a registration carried, by hash, so a bound policy survives the primary's next registration (T-221 review). */
   policy?(hash: Hex32): Promise<AdjudicatorPolicy | null>;
   domain: HoldbackDomain;
   fee: TokenAmount;
-  /** Per judge: 'pass', 'fail', 'timeout' or a function. Default: every judge passes. */
   judges?: FakeScript;
   registry?: LoadedRegistry;
-  /** Where `registry` is published. Default file:///config/judges.yaml. */
   registryUri?: string;
-  /** The kept-policies data it runs under (AdjudicatorConfig.kept). Default: the build's own file. */
   kept?: KeptPolicies;
-  /** ADR-0036: the other registries this build carries, each with the provider that reaches its models. */
   keptRegistries?: ReadonlyArray<KeptRegistry>;
-  /**
-   * Replaces the marked fake judges (a live panel). Already routed by provider and wrapped in the judge
-   * timeout; the caller labels anything scripted it routes to.
-   */
   provider?: JudgeProvider;
-  /** Accept sealed offers without reading them (AdjudicatorConfig.acceptSealedUnread). Default false: decline. */
   acceptSealedUnread?: boolean;
-  /** The host's own reason to decline a new deal as primary (AdjudicatorConfig.offerGate, T-574). */
   offerGate?: AdjudicatorConfig['offerGate'];
-  /** The host's count of the deals it accepts (AdjudicatorConfig.acceptLimit, T-581). */
   acceptLimit?: AdjudicatorConfig['acceptLimit'];
-  /** The host's own reason not to convene a panel for a turn (AdjudicatorConfig.judgeGate, T-574). */
   judgeGate?: AdjudicatorConfig['judgeGate'];
-  /**
-   * The fallback and appeal adjudicators it accepts offers with (AdjudicatorConfig.trustedAdjudicators). A world's
-   * adjudicators trust each other; unset, it trusts only itself and declines every offer naming another.
-   */
   trustedAdjudicators?: readonly Address[];
-  /**
-   * Where it reads drand quicknet rounds for a commitment whose rulebook names drand-quicknet (`drandQuicknet()`,
-   * T-217). Unset: it decides no such commitment's fallback or appeal turn, and the deal takes its default path.
-   */
   drand?: RandomnessSource;
-  /** Where a judged result is kept across a restart (AdjudicatorConfig.judgedStore, A-4). Unset: memory only. */
   judgedStore?: JudgedStore;
 }
 
 export interface TestAdjudicator {
   readonly address: Address;
   readonly service: Adjudicator;
-  /** The settlement port it decides through. */
   readonly settlement: SettlementAdapter;
-  /** The registration fields this adjudicator publishes (pool and status come from the settlement layer). */
   registration(): ReturnType<Adjudicator['registration']>;
-  /** One pass: accept offers naming it, trigger due fallbacks, decide what is its turn. */
   runOnce(): Promise<RunReport>;
 }
 
-/**
- * An operator's `declines` read over a world's own adjudicators (T-221 review): why the one at `address` would decline
- * `role` on these terms, from the terms alone; null when it would take it; undefined when the world does not run it.
- * Terms it cannot read (a sealed wire form) give null, so they add no notice and refuse nothing.
- */
 export function declinesOf(adjudicators: () => readonly TestAdjudicator[]) {
   return async (address: Address, role: AdjudicatorRole, commitment: AnyCommitment): Promise<string | null | undefined> => {
     const a = adjudicators().find((x) => x.address === address.toLowerCase());

@@ -1,8 +1,3 @@
-// `pnpm load`: SimChain under load.
-// 1. 1,000 holds: offer, adjudicator acceptance and a one-shot agree_and_fund each; reports p50 and p95
-//    latency per submission (messages are signed before timing starts, so the numbers are SimChain's:
-//    signature recovery, step, postings and events).
-// 2. 100 concurrent holds on one balance that covers only some of them: zero overdrafts.
 import { performance } from 'node:perf_hooks';
 import type { Submission } from '../src/interface.js';
 import { Deal, simActor, simCast, simClub, simGenesis, tusd } from './actors.js';
@@ -56,7 +51,6 @@ async function concurrent(n: number, affordable: number): Promise<void> {
   const deals = Array.from({ length: n }, (_, i) => new Deal(chain, cast, { club, price: tusd(PRICE), fee: tusd(FEE), tag: `c-${i}` }));
   for (const d of deals) for (const s of [await d.offer(), await d.accept()]) if (!(await chain.submit(s)).ok) throw new Error('load: setup refused');
   const funding = await Promise.all(deals.map((d) => d.agreeAndFund()));
-  // All submitted at once; SimChain applies them one at a time.
   const results = await Promise.all(funding.map((s) => chain.submit(s)));
   const ok = results.filter((r) => r.ok).length;
   const refused = results.filter((r) => !r.ok && r.problem.type === 'insufficient_funds').length;

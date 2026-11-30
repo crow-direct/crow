@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// ci-runs.json (N173, the CI review of 2026-11-18): what a change waits for and spends in GitHub Actions, by kind of
-// change, from the runs, jobs and pull requests GitHub records. Nothing here is written by hand: rerun it and every
-// number in docs/research/2026-11-18-ci-review.md comes back.
-//
-//   node scripts/metrics/ci-runs.mjs --cache reports/scratch/ci-cache.json --out reports/scratch/ci-runs.json --md reports/scratch/ci-runs.md
-//   node scripts/metrics/ci-runs.mjs --offline --since 2026-11-18 ...   # from the cache only, runs created on or after a day
-//
-// Reading needs `gh` signed in with read access; it reads only (GET). A completed run's jobs are cached by run ID and
-// attempt, so a second read fetches only new runs. The analysis (`buildCiReport`) is pure and tested on a fixture
-// (tests/metrics/ci-runs.test.ts).
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
@@ -18,25 +8,15 @@ const run = promisify(execFile);
 const DAY_MS = 86_400_000;
 export const REPO = 'rafaeldavid/crow';
 
-// The changes job's own patterns, copied from .github/workflows/ci.yml; the test fails when they drift apart.
 export const DOCS_ONLY = /^(docs\/.+|[^/]+\.md)$/;
 export const CHAIN_SIDE =
   /^(contracts\/|scripts\/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages\/|apps\/(operator|adjudicator|demo-cloud|test-agents)\/|examples\/|fixtures\/|spec\/|config\/|\.github\/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)/;
 
-/** What the formal job reads: formal/check.sh reads only formal/ (and the workflow pins its Java). */
 export const FORMAL_INPUTS = /^(formal\/|\.github\/workflows\/ci\.yml$)/;
-/** What `forge test` reads: contracts/ and its submodules, and fixtures/beacon/ (contracts/foundry.toml fs_permissions). */
 export const CONTRACTS_INPUTS = /^(contracts\/|fixtures\/beacon\/|\.gitmodules$|\.github\/workflows\/ci\.yml$)/;
 
-/** The kinds of change, in the order the tables print them. */
 export const KINDS = ['tasks', 'docs', 'site', 'code', 'code-chain', 'contracts', 'ci', 'unknown'];
 
-/**
- * The kind of a change from its file list. Pure.
- * - tasks: only docs/tasks/ files (a Status or Handoff edit); docs: only what ci.yml's changes job calls docs;
- * - site: site/ plus docs; contracts: anything under contracts/; ci: anything under .github/;
- * - code-chain: a file ci.yml's chain pattern names (runs the contracts and anvil jobs); code: the rest.
- */
 export function kindOf(files) {
   if (!Array.isArray(files) || files.length === 0) return 'unknown';
   if (files.every((f) => f.startsWith('docs/tasks/'))) return 'tasks';
@@ -53,9 +33,7 @@ const secs = (a, b) => {
   const d = ms(b) - ms(a);
   return Number.isFinite(d) && d >= 0 ? Math.round(d / 1000) : null;
 };
-/** Seconds a job held a runner (start to finish); 0 for a skipped job. */
 export const jobSeconds = (j) => (j.conclusion === 'skipped' ? 0 : (secs(j.started_at, j.completed_at) ?? 0));
-/** GitHub rounds each job up to a whole minute when it bills. */
 const billedMinutes = (s) => (s > 0 ? Math.ceil(s / 60) : 0);
 const stats = (values) => {
   const s = values.filter(Number.isFinite).sort((a, b) => a - b);
@@ -63,9 +41,7 @@ const stats = (values) => {
   return { n: s.length, median: quantile(s, 50), p90: quantile(s, 90), max: s.length ? s[s.length - 1] : null, sum };
 };
 const round1 = (x) => Math.round(x * 10) / 10;
-/** A matrix leg's name with its shard number, and the anvil leg's long name cut to its suite. */
 export const jobKey = (name) => name.replace(/^anvil tests, (\w+) \(must not skip\)$/, 'anvil $1');
-/** A run's workflow: its file's name, CodeQL's default setup, or the run's own name. */
 export function workflowOf(r) {
   const p = r.path ?? '';
   if (p.includes('github-code-scanning/codeql') || /^(PR #\d+|Push on main)$/.test(r.name ?? '')) return 'CodeQL';
@@ -75,12 +51,6 @@ export function workflowOf(r) {
 }
 const SETUP_STEP = /^(Set up job|Run actions\/checkout|Run pnpm\/action-setup|Run actions\/setup-node|Run actions\/setup-java|Run foundry-rs\/foundry-toolchain|Run actions\/cache|submodules|Run pnpm install|Run pnpm build|forge build|Post |Complete job)/;
 
-/**
- * Builds ci-runs.json's body. Pure.
- * @param {{ runs: object[], jobs: Record<string, object[]>, prs: object[], sinceMs: number, untilMs: number }} input
- *   runs: GitHub workflow runs (any workflow); jobs: run ID → that run's jobs over every attempt (filter=all);
- *   prs: `gh pr list --json number,createdAt,mergedAt,state,headRefName,files,mergeCommit,headRefOid`.
- */
 export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
   const prBy = new Map(prs.map((p) => [p.number, p]));
   const prByMerge = new Map(prs.filter((p) => p.mergeCommit?.oid).map((p) => [p.mergeCommit.oid, p]));
@@ -89,7 +59,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
 
   const inWindow = runs.filter((r) => ms(r.created_at) >= sinceMs && ms(r.created_at) < untilMs && r.status === 'completed');
   const rows = inWindow.map((r) => {
-    // CodeQL's default setup names its runs "PR #n" and "Push on main", with the event "dynamic"
     const codeqlPr = /^PR #(\d+)$/.exec(r.name ?? '');
     const onPr = r.event === 'pull_request' || !!codeqlPr;
     const prNumber = r.pull_requests?.[0]?.number ?? (codeqlPr ? Number(codeqlPr[1]) : undefined);
@@ -125,7 +94,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
     };
   });
 
-  // Per workflow: runs, runner minutes and billed minutes over every attempt.
   const workflows = {};
   for (const r of rows) {
     const w = (workflows[r.workflow] ??= { runs: 0, byEvent: {}, runnerMinutes: 0, billedMinutes: 0, jobs: 0, wall: [] });
@@ -144,7 +112,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
     delete w.wall;
   }
 
-  // The ci workflow by kind: pull requests apart from pushes to main.
   const ci = rows.filter((r) => r.workflow === 'ci');
   const byKind = (list) => {
     const out = {};
@@ -172,7 +139,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
   const prRuns = ci.filter((r) => r.event === 'pull_request');
   const pushRuns = ci.filter((r) => r.event === 'push');
 
-  // Each job's minutes on pull-request runs where it ran, first attempts only.
   const perJob = (list) => {
     const acc = {};
     for (const r of list)
@@ -197,12 +163,10 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
     );
   };
 
-  // Reruns: a run with a second attempt. "Green on rerun" means the same commit passed on a later attempt.
   const reruns = ci
     .filter((r) => r.attempts > 1)
     .map((r) => ({ run: r.id, pr: r.pr, event: r.event, attempts: r.attempts, firstFailed: r.failed, final: r.finalConclusion, greenOnRerun: r.firstConclusion === 'failure' && r.finalConclusion === 'success' }));
 
-  // First-attempt failures on pull requests: fixed by a new commit (real) or by a rerun of the same commit.
   const failures = { runs: 0, byJob: {}, fixedByNewCommit: 0, greenOnRerun: 0, other: 0 };
   for (const r of prRuns.filter((x) => x.firstConclusion === 'failure')) {
     failures.runs += 1;
@@ -214,8 +178,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
   }
   failures.byJob = Object.fromEntries(Object.entries(failures.byJob).sort((a, b) => b[1] - a[1]));
 
-  // Superseded: a pull-request run that a newer push to the same pull request overtook before it finished. A
-  // concurrency group with cancel-in-progress would have stopped it; its runner minutes after the newer push are waste.
   let supersededRuns = 0;
   let supersededMinutes = 0;
   for (const r of prRuns) {
@@ -230,7 +192,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
     }
   }
 
-  // Pull requests opened in the window: how many a day, how many touch only docs or task files, what CI they used.
   const opened = prs.filter((p) => ms(p.createdAt) >= sinceMs && ms(p.createdAt) < untilMs);
   const days = Math.max(0.1, Math.round(((untilMs - sinceMs) / DAY_MS) * 10) / 10);
   const minutesOf = (p) => rows.filter((r) => r.pr === p.number && r.event === 'pull_request').reduce((a, r) => a + r.jobS / 60, 0);
@@ -258,9 +219,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
   }
   const docsLike = ['tasks', 'docs'].map((k) => prKinds[k]?.prs ?? 0).reduce((a, b) => a + b, 0);
 
-  // What-ifs for the proposals: skip a job on the runs whose change touches none of its inputs. A run with no known
-  // file list counts as touching them. The new wall time is the last remaining job's end plus check's own time; it
-  // leaves out the shorter queues fewer jobs would bring, so it understates the saving.
   const whatIfSkip = (jobRe, inputs, skips = (r) => r.files && !r.files.some((f) => inputs.test(f))) => {
     const out = {};
     for (const [label, list] of [['pullRequest', prRuns], ['push', pushRuns]]) {
@@ -282,14 +240,12 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
     }
     return out;
   };
-  // Seconds of one named step in the jobs matching a name, first attempts.
   const stepStats = (list, jobRe, stepRe) => {
     const s = [];
     for (const r of list) for (const j of r.first) if (jobRe.test(j.name) && j.conclusion !== 'skipped') for (const st of j.steps ?? []) if (stepRe.test(st.name)) s.push(secs(st.started_at, st.completed_at));
     const x = stats(s);
     return { steps: x.n, medianS: x.median, p90S: x.p90, minutes: round1(x.sum / 60) };
   };
-  // Push runs by the kind of the pull request they merged.
   const pushByKind = {};
   for (const r of pushRuns) {
     const a = (pushByKind[r.kind] ??= { runs: 0, runnerMinutes: 0, wall: [] });
@@ -332,7 +288,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
       whatIf: {
         formalOnItsInputs: whatIfSkip(/^formal \(TLC\)$/, FORMAL_INPUTS),
         contractsOnItsInputs: whatIfSkip(/^contracts \(forge test\)$/, CONTRACTS_INPUTS),
-        // a merged docs or task-file pull request skips the model check, forge test and anvil; static and tests stay
         docsOnlySkipsChainAndFormal: whatIfSkip(/^(formal \(TLC\)|contracts \(forge test\)|anvil tests, )/, null, (r) => r.kind === 'docs' || r.kind === 'tasks'),
       },
     },
@@ -348,7 +303,6 @@ export function buildCiReport({ runs, jobs, prs, sinceMs, untilMs }) {
 
 const fmtS = (s) => (s === null || s === undefined ? '-' : s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`);
 
-/** The report's tables as Markdown. Pure. */
 export function toMarkdown(rep) {
   const out = [];
   out.push(`Window: ${rep.window.since} to ${rep.window.until} (${rep.window.days} days). ${rep.totals.runs} completed runs, ${rep.totals.runnerMinutes} runner minutes (${rep.totals.runnerMinutesPerDay} a day), ${rep.totals.billedMinutes} billed-style minutes (each job rounded up to a minute).`, '');
@@ -394,9 +348,6 @@ export function toMarkdown(rep) {
   return `${out.join('\n')}\n`;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Reading GitHub (read only).
-
 async function gh(args) {
   const { stdout } = await run('gh', args, { maxBuffer: 256 << 20 });
   return JSON.parse(stdout);
@@ -416,7 +367,6 @@ async function pool(items, n, fn) {
   return out;
 }
 
-/** Every run created on each day from `sinceMs` to now (one listing per day keeps each under GitHub's 1,000 cap). */
 async function readRuns(sinceMs, untilMs) {
   const days = [];
   for (let t = Math.floor(sinceMs / DAY_MS) * DAY_MS; t < untilMs; t += DAY_MS) days.push(iso(t).slice(0, 10));

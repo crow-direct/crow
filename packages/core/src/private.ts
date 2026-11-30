@@ -1,11 +1,3 @@
-// Private deals (ADR-0024, D34), the off-chain parts: the two-part encrypted terms, the settlement projection anyone
-// may read, the ReadToken header, and the Delegation check a counterparty or adjudicator runs on a per-deal key.
-//
-// A terms body is encrypted as the UTF-8 of its RFC 8785 JSON, so its keccak256 is exactly the hash the terms bind
-// (deliverableHash, acceptanceHash). AES-256-GCM under a fresh key per part; AAD = the commitment ID's 32 bytes
-// followed by the part name, so a part cannot be replayed under another deal or as the other part. The commitment ID
-// depends only on the hashes, so it is known before encrypting. Each key is sealed (x25519-xsalsa20poly1305) to each
-// reader with the same envelopes as delivery keys (ADR-0012).
 import { webcrypto } from 'node:crypto';
 import { concat, hexToBytes, isAddressEqual, stringToBytes } from 'viem';
 import { canonicalJson, canonicalKeccak } from './canonical.js';
@@ -48,7 +40,6 @@ const aad = (id: Hex32, name: PartName): Uint8Array<ArrayBuffer> => Uint8Array.f
 const importKey = (key: ContentKey, usage: 'encrypt' | 'decrypt') => webcrypto.subtle.importKey('raw', key.exportBytes(), { name: 'AES-GCM' }, false, [usage]);
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
 
-/** Encrypts one body under `key` for commitment `id`; the plaintext is the body's RFC 8785 JSON. */
 export async function encryptPart(body: Deliverable | AcceptanceSpec, id: Hex32, name: PartName, key: ContentKey, random: RandomSource = systemRandom): Promise<string> {
   const iv = draw(random, IV_BYTES);
   const plaintext = Uint8Array.from(Buffer.from(canonicalJson(body), 'utf8'));
@@ -56,10 +47,6 @@ export async function encryptPart(body: Deliverable | AcceptanceSpec, id: Hex32,
   return b64(Uint8Array.from([...iv, ...sealed]));
 }
 
-/**
- * Opens one part with its key and checks the plaintext against the hash the terms bind. AES-GCM is not
- * key-committing, so the hash check is what pins the body the seller signed. Throws CryptoError.
- */
 export async function openPart(part: PrivatePart, id: Hex32, name: PartName, key: ContentKey): Promise<unknown> {
   const bytes = Buffer.from(part.ciphertext, 'base64url');
   if (bytes.length < IV_BYTES + TAG_BITS / 8) throw new CryptoError('malformed_ciphertext');
@@ -77,22 +64,16 @@ export async function openPart(part: PrivatePart, id: Hex32, name: PartName, key
   } catch {
     throw new CryptoError('plaintext_hash_mismatch');
   }
-  // The bytes must be the canonical JSON whose keccak256 the terms bind, not merely an equal value.
   if (canonicalJson(body) !== Buffer.from(plaintext).toString('utf8') || canonicalKeccak(body) !== part.hash) throw new CryptoError('plaintext_hash_mismatch');
   return body;
 }
 
-/** This reader's key for one part, from its envelope. Throws CryptoError when none opens. */
 export const partKey = (part: PrivatePart, recipient: Address, secretKey: Uint8Array): ContentKey => unwrapKeyFor(part.envelopes, recipient, secretKey);
 
 export interface SealOptions {
   random?: RandomSource;
 }
 
-/**
- * The sealed wire form of plaintext terms (ADR-0024 §2): each body under its own fresh key, each key sealed to every
- * reader (at offer: the buyer and the primary). Returns the keys too, for the seller to keep for later disclosure.
- */
 export async function sealTerms(terms: CommitmentTerms, readers: readonly Recipient[], options: SealOptions = {}): Promise<{ sealed: SealedCommitmentTerms; id: Hex32; keys: PartKeys }> {
   const random = options.random ?? systemRandom;
   const id = commitmentId(terms);
@@ -111,7 +92,6 @@ export async function sealTerms(terms: CommitmentTerms, readers: readonly Recipi
   return { sealed, id, keys };
 }
 
-/** A reader opens both parts with its own envelopes and gets the plaintext form back (same ID). Throws CryptoError. */
 export async function openTerms(sealed: SealedCommitmentTerms, id: Hex32, recipient: Address, secretKey: Uint8Array): Promise<CommitmentTerms> {
   if (commitmentId(sealed) !== id) throw new CryptoError('plaintext_hash_mismatch');
   const { privateTerms, ...rest } = sealed;
@@ -120,7 +100,6 @@ export async function openTerms(sealed: SealedCommitmentTerms, id: Hex32, recipi
   return { ...rest, deliverable, acceptance } as CommitmentTerms;
 }
 
-/** Decodes a 32-byte body key from a disclosure body (base64url); throws CryptoError on any other shape. */
 export function bodyKey(text: string): ContentKey {
   const bytes = Buffer.from(text, 'base64url');
   if (bytes.length !== CONTENT_KEY_BYTES || bytes.toString('base64url') !== text) throw new CryptoError('invalid_key');
@@ -128,11 +107,6 @@ export function bodyKey(text: string): ContentKey {
 }
 export const encodeBodyKey = (key: ContentKey): string => b64(key.exportBytes());
 
-/**
- * The settlement projection (ADR-0024 §3, §8): what anyone may read about a private deal. The per-deal parties,
- * money, adjudicators, mode and deadlines in the clear; hashes for the rest. `disclosed` holds only bodies whose keys
- * were published and checked against their hashes.
- */
 export function projectionOf(c: AnyCommitment, disclosed?: SettlementProjection['disclosed']): SettlementProjection {
   const a = c.adjudication;
   return {
@@ -149,14 +123,10 @@ export function projectionOf(c: AnyCommitment, disclosed?: SettlementProjection[
   };
 }
 
-// ReadToken header (ADR-0024 §3)
-
 export const READ_TOKEN_SCHEME = 'Holdback-ReadToken';
 
-/** `Authorization` header value for a signed ReadToken: the scheme and the base64url of its JSON. */
 export const readTokenHeader = (t: ReadToken): string => `${READ_TOKEN_SCHEME} ${Buffer.from(JSON.stringify(t), 'utf8').toString('base64url')}`;
 
-/** Parses the header back to a schema-valid ReadToken. Does not check the signature, expiry or audience. */
 export function parseReadTokenHeader(header: string): Result<ReadToken, Problem> {
   const m = /^Holdback-ReadToken ([A-Za-z0-9_-]{1,8192})$/.exec(header);
   if (!m) return err(problem('unauthorized', `Authorization must be "${READ_TOKEN_SCHEME} <base64url of a signed ReadToken>"`));
@@ -172,12 +142,8 @@ export function parseReadTokenHeader(header: string): Result<ReadToken, Problem>
   return ok(r.value);
 }
 
-// Delegation check (ADR-0024 §7)
-
 export interface DelegationExpectation {
-  /** The per-deal address that appears as buyer or seller in the terms. */
   dealKey: Address;
-  /** The per-deal x25519 key in the terms (buyerEncryptionPublicKey or deliverable.sellerEncryptionPublicKey), when known. */
   dealEncryptionKey?: string;
   clubId: string;
   role: PartyRole;
@@ -185,12 +151,6 @@ export interface DelegationExpectation {
   at: Timestamp;
 }
 
-/**
- * The counterparty's and the adjudicator's check of a per-deal key certificate: signed by the named long-term agent,
- * for this deal key (and encryption key), club and role, with the price within the per-commitment cap, unexpired.
- * Settlement does not run it (ADR-0024 §7); whether `agent` holds a mandate from `principal` is read from the club's
- * registry by the checker, as for a long-term key.
- */
 export async function verifyDelegation(domain: HoldbackDomain, d: Delegation, want: DelegationExpectation): Promise<Result<true, Problem>> {
   const no = (detail: string) => err(problem('scope_exceeded', `delegation: ${detail}`));
   if (!(await verifyMessage(domain, d, d.agent))) return err(problem('invalid_signature', 'delegation: not signed by the agent it names'));

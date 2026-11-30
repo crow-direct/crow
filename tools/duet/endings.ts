@@ -1,12 +1,3 @@
-// The section "Three ways a deal ends" under the demo's player (T-427, Rafa 2026-11-14: "Yes, build it"): three live
-// test deals on Sepolia, one per ending, each with its rule, its measured time, its amount and its public record. Since
-// T-500 (Rafa, 2026-11-17) the three are one security-review deal of the kind Crow's first pilot runs, on a public
-// training repository (review.ts): the section first says what was asked for, the price, the five checks and what they
-// do not prove. The deals and their numbers live in endings.json, so a refresh is a data change and one publish. The
-// seconds are computed from the record's own times, so a reader can check them against the linked record.
-//
-// Without scripts the three cards stack, all readable. With scripts a three-way switch shows one card at a time; arrow
-// keys move between its tabs. Nothing animates.
 import { readFileSync } from 'node:fs';
 import { CHECK_WORDS, REPOSITORY, REVIEW_CHECK_IDS, REVIEW_PRICE_UNITS, REVIEW_SCOPE } from './review.ts';
 
@@ -34,7 +25,6 @@ export const ENDINGS: Endings = JSON.parse(readFileSync(new URL('./endings.json'
 
 const HEX32 = /^0x[0-9a-f]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-/** Refuses a data file the section cannot show honestly: a bad ID, hash, time or amount fails the build, not the page. */
 export function checkEndings(e: Endings): void {
   const fail = (m: string): never => { throw new Error(`tools/duet/endings.json: ${m}`); };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) fail('date is not YYYY-MM-DD');
@@ -54,9 +44,7 @@ export function checkEndings(e: Endings): void {
 }
 
 export const seconds = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 1000);
-/** 68 s; 6 min 5 s from two minutes on. */
 export const duration = (s: number) => (s < 120 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
-/** tUSDC has six decimals; these amounts are whole test dollars. */
 export const testDollars = (base: string) => {
   const b = BigInt(base), whole = b / 1_000_000n, rest = b % 1_000_000n;
   const n = rest === 0n ? whole.toString() : `${whole}.${rest.toString().padStart(6, '0').replace(/0+$/, '')}`;
@@ -100,7 +88,6 @@ export const ENDINGS_CSS = `/* Three ways a deal ends (T-427): stacked cards wit
 .endings-try a{color:var(--ink);font-weight:500}
 @media (max-width:600px){.endings{margin-top:40px;padding-top:28px}.endings h2{font-size:26px}.endings-switch{display:grid;grid-template-columns:repeat(3,1fr);width:100%;border-radius:var(--r-card)}.endings-switch button{border-radius:calc(var(--r-card) - 3px);font-size:13px;line-height:1.25;padding:8px 6px}.ending{padding:18px}.deal{padding:16px 18px}.ending-facts dd{font-size:22px}}`;
 
-/** The section's HTML. Its switch starts hidden and its cards all show: the script below turns the switch on. */
 export function endingsSection(e: Endings = ENDINGS): string {
   const card = (x: Ending) => `<article class="ending" id="ending-${esc(x.key)}" aria-labelledby="ending-title-${esc(x.key)}">
 <h3 id="ending-title-${esc(x.key)}">${esc(x.title)}</h3>
@@ -131,7 +118,6 @@ ${e.endings.map(card).join('\n')}
 </section>`;
 }
 
-/** Turns the stacked cards into a switch: one card at a time, arrow keys between the tabs, no animation. */
 export const ENDINGS_SCRIPT = `(function(){
   var root=document.getElementById('endings');if(!root)return;
   var bar=root.querySelector('.endings-switch'),tabs=[].slice.call(bar.querySelectorAll('[role="tab"]'));

@@ -1,5 +1,3 @@
-// T-356 (SC-3, ADR-0031 §4): on the phase-one contracts the settlement prepare route refuses a payout to anyone but
-// the buyer and the seller, before either party signs; on the full protocol (SimChain) it prepares it as before.
 import { holdbackDomain, type AnyCommitment, type Hex32, type TokenAmount } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { prepare, PrepareError, type PrepareContext } from './prepare.js';
@@ -33,8 +31,6 @@ describe('prepare settlement on the phase-one contracts (SC-3)', () => {
     expect((r as PrepareError).problem).toMatchObject({ field: 'payouts.1.to', detail: expect.stringMatching(/neither the buyer's payment address nor the seller's payout address.*\(ADR-0031 §4, ADR-0033\)/) });
   });
 
-  // The commitment here is a stub that carries only what the payee check reads, so the two cases below stop later, at
-  // the typed data; what they show is that the SC-3 refusal does not fire for them.
   it('does not refuse a split between the parties', async () => {
     const r = await prepare('settlement', ctx(true), input(buyer)).catch((e: unknown) => e);
     expect(String((r as Error).message ?? '')).not.toMatch(/neither the buyer's payment address nor the seller's payout address/);
@@ -46,7 +42,6 @@ describe('prepare settlement on the phase-one contracts (SC-3)', () => {
   });
 });
 
-// T-358 (ADR-0033 §3, red team L-1 and L-3): the money addresses in the prepared messages.
 describe('prepare with the money addresses apart or equal (ADR-0033)', () => {
   const pay = '0x00000000000000000000000000000000000000a7';
   const out = '0x00000000000000000000000000000000000000a8';

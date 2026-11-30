@@ -1,7 +1,3 @@
-// T-497: Agent.call when an answer is lost on the network. On 2026-11-16 a live run of the published try command
-// stopped at "fund: fetch failed" while its deal funded and released on both operators: the operator did the work and
-// the answer never reached the buyer. A retry of the same request with the same Idempotency-Key replays that answer,
-// so the call retries a bounded number of times, and when it gives up it names the network error's cause.
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import nacl from 'tweetnacl';
@@ -13,7 +9,6 @@ type Seen = { method: string; url: string; key: string | undefined; body: string
 let server: Server | undefined;
 afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r())));
 
-/** A server that drops the connection, after reading the whole request, on the requests `drop` names (1-based). */
 async function serve(drop: (n: number) => boolean): Promise<{ url: string; seen: Seen[] }> {
   const seen: Seen[] = [];
   server = createServer((req: IncomingMessage, res) => {
@@ -52,7 +47,6 @@ describe('Agent.call when the answer is lost (T-497)', () => {
     const { url, seen } = await serve(() => true);
     const err = await agent(url).call('POST', '/v1/faucet', { address: '0x1' }).catch((e: Error) => e);
     expect(seen).toHaveLength(CALL_ATTEMPTS);
-    // Still a TypeError, as fetch's own failure: callers that fail over to the next operator on one keep doing so.
     expect(err).toBeInstanceOf(TypeError);
     expect(new Set(seen.map((s) => s.key)).size).toBe(1);
     expect((err as Error).message).toMatch(new RegExp(`^POST /v1/faucet at 127\\.0\\.0\\.1:\\d+: no answer after ${CALL_ATTEMPTS} tries \\(fetch failed: .+\\)$`));
@@ -60,7 +54,6 @@ describe('Agent.call when the answer is lost (T-497)', () => {
   }, 20_000);
 
   it('does not retry a connection the operator refused: the request never reached it, so the caller moves on at once', async () => {
-    // A port nothing listens on: the one a closed server held.
     const { url } = await serve(() => false);
     await new Promise<void>((r) => server!.close(() => r()));
     server = undefined;
@@ -71,7 +64,6 @@ describe('Agent.call when the answer is lost (T-497)', () => {
       expect((err as Error).message).toMatch(cause);
       expect(Date.now() - started).toBeLessThan(900);
     }
-    // A TLS failure is not retried either: the request never reached the operator.
     const tls = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }) });
     const real = globalThis.fetch;
     let calls = 0;

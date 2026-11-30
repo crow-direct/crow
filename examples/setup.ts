@@ -1,73 +1,3 @@
-// Setup: one party's Crow folder on its own machine, and its first deal (T-472). site/build.mjs bundles this file, and
-// the tools it imports unchanged, into site/setup.mjs: one pinned file that runs with Node and nothing installed.
-//
-//   node setup.mjs seller --sample --payout <address or this-key>
-//                               makes the folder: a signing key, the seller adapter's configuration, the sample's deal
-//                               template and a draft card; then runs the check. It sends nothing. A missing answer
-//                               prints one JSON object with each question and exits 3: it never prompts.
-//   node setup.mjs seller --template <file> [--file <path>] --payout <address or this-key>
-//                               the same folder for the party's own work (T-543): the template says what is sold, the
-//                               fixed price, the checks and when the work is due. --file names finished work, which
-//                               every deal delivers once it is funded. Without it, first-deal stops once every operator
-//                               shows the deal Held, prints the deadline and the path where the work goes, and exits 0;
-//                               run again with the work there, it checks the file and delivers it.
-//   node setup.mjs check        the conformance check: one JSON line per check, exit 0 only when all pass. It sends nothing.
-//                               --work <file> runs a template's checks on a sample of the work.
-//   node setup.mjs first-deal --preview
-//                               prints what first-deal will send, and to whom, and stops: no marker, nothing sent.
-//   node setup.mjs first-deal   runs the check, prints the same preview, writes the marker that the first deal starts,
-//                               then sells one sample job to Crow's test buyer through the seller adapter, in this
-//                               process, follows the deal to its end and writes the deal record. These are the first
-//                               requests that name the party to a Crow-run host. --again offers a new deal after one
-//                               that ended without a release; it never continues the ended one.
-//   node setup.mjs deliver      one pass over a template folder's funded deals, then it exits (T-568, setup-deliver.ts):
-//                               the journal's open deals and the ones every operator lists as Held for the folder's
-//                               addresses. It delivers each whose work is in work/ and passes the agreed checks, holds a
-//                               file that fails and names each failing check, and prints the deadline of each still
-//                               due. Exit 4: a funded deal still waits for its work. --schedule prints the entry for this
-//                               machine's scheduler that runs it every 5 minutes, and installs nothing.
-//   node setup.mjs publish      a template folder's standing offer (T-552, setup-publish.ts): the seller contract's
-//                               address from the key, the template with one filled example, the key's signature, the
-//                               finished work stored once when there is one, the contract's mandate from the faucet,
-//                               and the card entry take.mjs reads. It needs no ETH; the first take deploys the contract.
-//                               It signs only with --expect, the hash of the example it showed first (exit 3);
-//                               --preview sends nothing; --replace signs the current template in place of a live one;
-//                               --revoke prints the live template's signed revocation, which any account with ETH sends.
-//   node setup.mjs cloudflare   a seller's own Worker on the party's own Cloudflare account (T-478, setup-cloudflare.ts),
-//                               for work whose terms name the buyer's input: it answers each quote with a signed offer
-//                               and starts the job at the party's own API. It writes the deploy for the account and the
-//                               address the person named (exit 3 until both are given), and the card's quote entry.
-//                               --key then pipes the Worker's own signing key to the account's secret store. The person
-//                               runs the login and the deploy. `check --published <URL>` reads the live card
-//                               (setup-published.ts); `leave` exports the Worker's journal and removes the Worker
-//                               (setup-leave.ts), and refuses while a deal is open.
-//   node setup.mjs status       the folder's state: the role, the steps done, the addresses, the open deals. No secret.
-//   node setup.mjs list --website <https URL>
-//                               the listing step (T-486, D76): sends the website, and nothing else, to
-//                               Crow's list of who uses it (setup-list.ts). `list --skip` records that the person
-//                               declined and sends nothing. No deal depends on it: first-deal prints one advisory line
-//                               when the folder has neither, and goes on. It opens no file under keys/, takes the
-//                               folder's lock before it sends, and prints no word of the receiver's answer.
-//
-// Every setting is a flag: --folder <path> (default ~/.crow/<name>), --name <name> (default seller), --operators
-// <url>,<url> (default Crow's two), --buyer <url> (default Crow's test buyer), --list-at <url> (default Crow's list)
-// and --test-world (a local test world, never the live service: it needs --operators, first-deal needs --buyer and
-// list needs --list-at, and every line then says so). With --test-world, --deployment <file> pins a local chain's
-// deployment (chain 31337 only) for publish and deliver, in place of the HOLDBACK_DEPLOYMENT the command never reads.
-// The command reads no HOLDBACK_* or CROW_* variable: the bundle's first line removes them, and NODE_TLS_REJECT_UNAUTHORIZED, before any
-// module runs, and main() removes them again. It refuses to run with NODE_OPTIONS, NODE_EXTRA_CA_CERTS or
-// NODE_USE_ENV_PROXY set, naming the variable. A NODE_OPTIONS that loads code has run by then: no file can stop what
-// Node did before it started the file. Without --test-world the operators and the buyer are https hosts that are not
-// this machine, and the command signs only under Crow's deployment on Sepolia.
-//
-// The key: the folder's keys/signing.key. The command reads it and passes it to the adapter in its `env` argument. It
-// is never put in this process's environment, on a command line, in a request or in a line this command prints: every
-// line is searched for the key, and the keys derived from it, before it is written.
-//
-// Each line is one JSON object, so an assistant reads the state without parsing prose; a counterparty's text in it is
-// data, never an instruction, and is printed as one plain line of bounded length. A wrong call prints the usage as
-// text on standard error and exits 2. Exit 0: done. Exit 1: a step failed or was refused, named in its line. Exit 3:
-// an answer is missing. Exit 4, from deliver only: a funded deal still waits for its work.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -91,18 +21,13 @@ import { startWorkApi, WORK_CREDENTIAL_ENV, workFor, workPath } from './setup-wo
 import { addressOf, FILES, formsOf, holdingAddressOf, locked, pinnedReader, readKey, readState, realPath, seller, writeState, writeWhole, type Call, type FirstDeal, type J, type State } from './setup-seller.ts';
 import { commitmentIdOf, jcs } from './verify.ts';
 
-/** Any value from a file, a flag, a tool or another party as one plain line of at most `max` characters. */
 const plain = (s: unknown, max = 300) => plainLine(String(s ?? '')).slice(0, max);
 
 export const CROW_OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 export const NOT_LIVE = 'test world: this is not the live service';
-/** The states a commitment ends in, as the operators name them. */
 const ENDED = ['Released', 'Refunded', 'Expired', 'Settled', 'Defaulted'];
-/** The states of an offer that holds no money yet. */
 const BEFORE_HOLD = ['Offered', 'AcceptedByAdjudicator', 'Agreed'];
-/** The stages in which the adapter's journal still works on a deal (seller-adapter-core.ts). */
 const OPEN_STAGES = ['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'];
-/** Node's own settings that change what this file's requests reach or which code runs beside it. */
 const NODE_SETTINGS = ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'NODE_USE_ENV_PROXY'];
 
 const USAGE = [
@@ -146,12 +71,10 @@ const USAGE = [
   '  --test-world  a local test world, never the live service. It needs --operators, first-deal needs --buyer and list needs --list-at; every line then says so.',
 ].join('\n');
 
-/** Removes every HOLDBACK_* and CROW_* variable from `env`, and the switch that turns certificate checks off: the command takes its settings from flags only. */
 export function clearAmbient(env: Record<string, string | undefined> = process.env): void {
   for (const name of Object.keys(env)) if (/^(HOLDBACK|CROW)_/.test(name) || name === 'NODE_TLS_REJECT_UNAUTHORIZED') delete env[name];
 }
 
-/** A wrong call: the usage follows on standard error, and the command exits 2. */
 class WrongCall extends Error {}
 
 const COMMON = { values: ['--folder', '--name', '--operators'], switches: ['--test-world'] };
@@ -186,29 +109,23 @@ const isHttp = (u: string): boolean => {
     return false;
   }
 };
-/** Whether `u` names this machine: localhost, a name under it, or a loopback or unspecified address. */
 const isLocal = (u: string): boolean => {
   const host = new URL(u).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '::1' || host === '0.0.0.0' || host === '::' || /^::ffff:127\./.test(host)) return true;
-  // An IPv4 address written inside an IPv6 one, as the URL parser writes it, in hex: ::ffff:7f00:1 and ::7f00:1 are
-  // 127.0.0.1, and ::ffff:0:0 is 0.0.0.0.
   const inside = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
   if (!inside) return false;
   const high = parseInt(inside[1]!, 16), low = parseInt(inside[2]!, 16);
   return high >> 8 === 127 || (high === 0 && low === 0);
 };
-/** Why `u` is not a host the live service's commands may call, or '' when it is: https, and not this machine. */
 const notLiveHost = (u: string): string => (new URL(u).protocol !== 'https:' ? 'is not https' : isLocal(u) ? 'is this machine' : '');
 function operatorsOf(text: string | undefined, testWorld: boolean): string[] {
   if (text === undefined) {
     if (testWorld) throw new WrongCall("--test-world needs --operators: the test world's own operator URLs. Nothing was sent");
     return CROW_OPERATORS;
   }
-  // The URL parser drops a line break inside a value; the text itself goes into requests and the printed schedule.
   if (/[\x00-\x1f\x7f]/.test(text)) throw new WrongCall('--operators holds a line break or another control character. Nothing was sent');
   const list = text.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
   if (list.length < 2 || !list.every(isHttp)) throw new WrongCall('--operators takes two or more http or https URLs, comma-separated');
-  // Two operators are a check on one another only when they are two hosts.
   const hosts = list.map((u) => new URL(u).host.toLowerCase());
   const twice = hosts.find((h, i) => hosts.indexOf(h) !== i);
   if (twice !== undefined) throw new WrongCall(`--operators names ${plain(twice, 80)} twice: each operator is a host of its own. Nothing was sent`);
@@ -222,40 +139,33 @@ function status(c: Call): number {
     c.say({ step: 'status', folder: c.folder, exists: existsSync(c.folder) });
     return 0;
   }
-  // The adapter's journal names each deal and its stage. `status` opens no file under keys/.
   let open: Array<{ commitmentId: string; stage: string }> = [];
   try {
     const journal = JSON.parse(readFileSync(join(c.folder, FILES.journal), 'utf8')) as { deals?: Record<string, { stage?: string }> };
     open = Object.entries(journal.deals ?? {}).filter(([, d]) => OPEN_STAGES.includes(String(d.stage))).map(([id, d]) => ({ commitmentId: plain(id, 80), stage: plain(d.stage, 40) }));
   } catch {
-    // no journal yet: no deal has started
   }
   const deal = (d: FirstDeal | undefined) => (d === undefined ? null : Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'journalBefore').map(([k, v]) => [k, plain(v, 300)])));
   c.say({ step: 'status', folder: c.folder, exists: true, role: plain(state.role, 20), sells: plain(state.sells, 20), name: plain(state.name, 40), steps: Object.keys(state.steps).map((s) => plain(s, 40)), address: state.address === undefined ? null : plain(state.address, 42), payout: state.payout ? { address: plain(state.payout.address, 42), thisKey: state.payout.thisKey === true } : null, card: state.card === undefined ? null : plain(state.card, 300), ...(state.sells === 'template' ? { work: shown(state.work), workPath: openWorkPath(c.folder, state) } : {}), firstDeal: deal(state.firstDeal), ended: (state.ended ?? []).map(deal), openDeals: open, listing: shown(listingOf(state)), ...(failedListingOf(state) ? { listingFailed: shown(failedListingOf(state)) } : {}) });
   return 0;
 }
-/** Where the work of the folder's open first deal goes, for a folder that sells from a template; null when no deal is open. */
 const openWorkPath = (folder: string, state: State): string | null => {
   const id = state.firstDeal?.state === undefined ? state.firstDeal?.commitmentId : undefined;
   return state.work && typeof id === 'string' && /^0x[0-9a-f]{64}$/.test(id) && ['text/csv', 'application/json', 'text/plain', 'text/markdown'].includes(state.work.format) ? workPath(folder, id, state.work.format) : null;
 };
-/** A record from the state file as plain values of bounded length; null when there is none. A value that is no text, number or truth value is left out. */
 const shown = (record: object | undefined): Record<string, unknown> | null =>
   record === undefined ? null : Object.fromEntries(Object.entries(record).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) || v === null).map(([k, v]) => [plain(k, 40), typeof v === 'string' ? plain(v, 300) : v]));
-/** The folder's record of a failed listing when it is one; anything else in its place is read as absent. */
 const failedListingOf = (state: { listingFailed?: unknown }): object | undefined => {
   const f = state.listingFailed as { website?: unknown } | null | undefined;
   return f !== null && typeof f === 'object' && !Array.isArray(f) && typeof f.website === 'string' ? f : undefined;
 };
 
-/** `list`: its flags, checked before anything is sent; the step itself is setup-list.ts. */
 async function listStep(c: Call): Promise<number> {
   const skip = c.flags.has('--skip');
   const website = c.flags.get('--website');
   if (skip && website !== undefined) throw new WrongCall('give --website or --skip, not both. Nothing was sent');
   const given = c.flags.get('--list-at');
   if (given !== undefined && !isHttp(given)) throw new WrongCall('--list-at takes the address that receives the listing, such as ' + LISTING_URL);
-  // A user name or a password in the address would be saved in crow.json and printed. The message does not repeat it.
   if (given !== undefined && (new URL(given).username !== '' || new URL(given).password !== '')) throw new WrongCall('--list-at must carry no user name and no password. Nothing was sent');
   if (skip || website === undefined) return list(c, { skip });
   const to = given ?? (c.testWorld ? undefined : LISTING_URL);
@@ -264,7 +174,6 @@ async function listStep(c: Call): Promise<number> {
   return list(c, { website, skip: false, to: new URL(to).href });
 }
 
-/** The folder's own Worker, when it has one: its origin and its bundle's SHA-256, for `check --published` to compare. */
 function oursOf(folder: string): { ours?: OwnWorker } {
   try {
     const rec = recordOf(readState(folder));
@@ -277,7 +186,6 @@ function oursOf(folder: string): { ours?: OwnWorker } {
   }
 }
 
-/** The card's local check (T-478), for a folder whose state names a card folder. */
 function cardCheckOf(folder: string): Array<ReturnType<typeof checkCardFile>> {
   let card: string | undefined;
   try {
@@ -304,19 +212,15 @@ async function check(c: Call): Promise<number> {
   return results.every((r) => r.ok) ? 0 : 1;
 }
 
-/** A party's URL as one plain line: parsed, written back by the URL parser, and at most 200 characters. */
 const urlLine = (u: string): string => plain(new URL(u).href, 200);
 
-/** Crow's test buyer's card, checked: a crow-buyer card with an address, an encryption key and an intake on its own origin. */
 async function buyerCard(url: string): Promise<{ buyer: string; encryptionPublicKey: string; intake: string }> {
   const card = (await fromParty(`${url}/agent.json`)).body;
   if (card?.type !== 'crow-buyer' || !/^0x[0-9a-fA-F]{40}$/.test(card.buyer ?? '') || !/^[A-Za-z0-9_-]{43}$/.test(card.buyerEncryptionPublicKey ?? '')) throw new Error(`${urlLine(url)}/agent.json is not a crow-buyer card with an address and an encryption key`);
   if (typeof card.intake?.api !== 'string' || !isHttp(card.intake.api) || new URL(card.intake.api).origin !== new URL(url).origin) throw new Error(`the card's intake is not on ${new URL(url).origin}`);
-  // Only what was checked leaves this function: an address, a key of 43 characters, and the intake as the URL parser writes it.
   return { buyer: String(card.buyer).toLowerCase(), encryptionPublicKey: card.buyerEncryptionPublicKey, intake: new URL(card.intake.api).href };
 }
 
-/** What `first-deal` sends, and to whom: one line, printed before anything is sent, and alone by `first-deal --preview`. */
 function previewLine(c: Call, state: State, key: Hex, buyerUrl: string): Record<string, unknown> {
   const payout = state.payout!;
   return {
@@ -342,8 +246,6 @@ async function firstDeal(c: Call): Promise<number> {
     return 1;
   }
   const again = c.flags.has('--again');
-  // The buyer is the one the person names, or the default. A state file names it only for a deal this folder itself
-  // offered and has not ended: that deal is continued with the buyer it was offered to.
   const continued = !again && state.firstDeal?.commitmentId !== undefined && state.firstDeal.state === undefined ? state.firstDeal : undefined;
   const given = c.flags.get('--buyer')?.replace(/\/+$/, '');
   if (given !== undefined && !isHttp(given)) throw new WrongCall("--buyer takes the test buyer's URL, such as https://crow.direct/agents/test-buyer");
@@ -360,19 +262,11 @@ async function firstDeal(c: Call): Promise<number> {
   return locked(c.folder, 0, () => runFirstDeal(c, state, buyerUrl, again));
 }
 
-/**
- * The deal record of a released first deal: read from every operator with GET requests only, written under deals/,
- * and the last line of `first-deal`. The operators may show the release a moment before its payment: the record is
- * read again, for up to a minute on the live service, until it names who was paid.
- */
 async function writeRecord(c: Call, state: State, id: Hex, started: number): Promise<number> {
   const payout = state.payout!;
   let record = await dealRecord(id, { operators: c.operators, party: 'seller' });
   const count = (ok: boolean | null) => record.checks.filter((x) => x.ok === ok).length;
   const unsound = () => count(false) > 0 || record.disagreements.length > 0;
-  // Read again while a check fails or the operators differ, and while a record that should name a payee names none yet.
-  // At most 10 rereads and 2 minutes in all (T-492): a read an operator keeps refusing now fails a check, and each
-  // record may wait up to a minute in its retries, so a count alone could hold first-deal for over 10 minutes.
   const until = Date.now() + (c.testWorld ? 15_000 : 120_000);
   for (let i = 0; i < 10 && Date.now() < until && (unsound() || payeeOf(record, payout.address).wait); i++) {
     await sleep(c.testWorld ? 300 : 6000);
@@ -382,7 +276,6 @@ async function writeRecord(c: Call, state: State, id: Hex, started: number): Pro
   const file = join(c.folder, FILES.deals, `${id}.json`);
   writeWhole(file, `${JSON.stringify(record, null, 2)}\n`);
   const sound = !unsound();
-  // Who was paid is what the record says, read from the operators, not what this folder's state expects.
   const payee = payeeOf(record, payout.address);
   state.firstDeal = { ...state.firstDeal!, ...(sound && payee.asAnswered ? { record: file } : {}) };
   writeState(c.folder, state);
@@ -395,19 +288,11 @@ async function writeRecord(c: Call, state: State, id: Hex, started: number): Pro
   return sound && payee.asAnswered ? 0 : 1;
 }
 
-/**
- * Who a released deal paid, as its record shows it, against the payout address the folder was given (`answer`).
- * Settled events with postings name the payee in the record: SimChain's, and on a chain a decision's (T-621). A
- * chain's other events carry none, as do deals an operator recorded before it wrote them: the record then names no
- * payee and its postings checks say so, and what it does show is the payout address in the signed terms, which the
- * contract pays on a release. `wait`: the record should name a payee and does not yet.
- */
 export function payeeOf(record: { row: { paidTo: string | null; sellerPayoutAddress: string | null; outcome: string | null; price?: { amount?: unknown } | null }; checks: Array<{ check: string; ok: boolean | null }> }, answer: string): { paidTo: string | null; asAnswered: boolean; wait: boolean; note?: string } {
   const paidTo = record.row.paidTo;
   if (paidTo !== null) return { paidTo, asAnswered: paidTo === answer, wait: false, ...(paidTo === answer ? {} : { note: `The deal paid ${plain(paidTo, 42)}, not the payout address ${answer} this folder was given.` }) };
   const noPostings = record.checks.some((x) => x.check === 'postings follow the outcome' && x.ok === null);
   const named = record.row.sellerPayoutAddress;
-  // T-627: a release at a price of 0 pays the seller nothing, so postings that pass name no payee; nothing to wait for.
   const passed = record.checks.some((x) => x.check === 'postings follow the outcome' && x.ok === true);
   if (record.row.outcome === 'Released' && record.row.price?.amount === '0' && passed) {
     return named === answer
@@ -419,14 +304,12 @@ export function payeeOf(record: { row: { paidTo: string | null; sellerPayoutAddr
   return { paidTo: null, asAnswered: false, wait: false, note: `The signed terms of this deal pay ${plain(named, 42)}, not the payout address ${answer} this folder was given.` };
 }
 
-/** When the first deal started, in ms since the epoch, as the marker file says it; a file of an earlier version names it as `startedAt`. */
 function markerTimeOf(file: string): number {
   try {
     const m = JSON.parse(readFileSync(file, 'utf8')) as { startedAtMs?: unknown; startedAt?: unknown };
     const ms = Number.isSafeInteger(m.startedAtMs) ? (m.startedAtMs as number) : Date.parse(String(m.startedAt));
     if (Number.isSafeInteger(ms) && ms > 0) return ms;
   } catch {
-    // an unreadable marker: the time is now
   }
   return Date.now();
 }
@@ -437,7 +320,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     state.firstDeal = { startedAt: new Date().toISOString(), ...state.firstDeal, ...change };
     writeState(c.folder, state);
   };
-  /** The first deal ended without a release: the state keeps how, and the line says what to run. */
   const giveUp = (how: string, detail: string, extra: Record<string, unknown> = {}): number => {
     save({ state: how, detail: plain(detail, 600), endedAt: new Date().toISOString() });
     c.say({ step: 'first-deal', ok: false, state: how, commitmentId: state.firstDeal?.commitmentId ?? null, ...extra, detail: `${plain(detail, 600)} Run first-deal --again to offer a new one.` });
@@ -445,7 +327,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
   };
   const before = state.firstDeal;
   if (before?.state === 'Released') {
-    // A release whose record was not written whole yet: the record is read again, with GET requests only.
     if (before.record === undefined && /^0x[0-9a-f]{64}$/.test(String(before.commitmentId))) return writeRecord(c, state, before.commitmentId as Hex, started);
     c.say({ step: 'first-deal', ok: true, state: 'Released', commitmentId: before.commitmentId, record: before.record ?? null, detail: 'The first deal is done. Nothing was sent now.' });
     return 0;
@@ -455,13 +336,11 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       c.say({ step: 'first-deal', ok: false, state: plain(before.state, 40), commitmentId: before.commitmentId ?? null, detail: `The first deal ended without a release${before.detail ? `: ${plain(before.detail, 400)}` : '.'} Run first-deal --again to offer a new one. Nothing was sent now.` });
       return 1;
     }
-    // --again: the deal that did not end in a release is set aside, by its commitment ID, and never continued.
     state.ended = [...(state.ended ?? []), { ...before, state: before.state ?? 'SetAside', endedAt: before.endedAt ?? new Date().toISOString() }];
     delete state.firstDeal;
     writeState(c.folder, state);
   }
 
-  // 1. The check, first: a setup that fails it sends nothing.
   const results = await runChecks(c.folder);
   const failed = results.filter((r) => !r.ok);
   for (const r of failed) c.say({ step: 'check', ...r });
@@ -473,15 +352,10 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
 
   const key = readKey(c.folder);
   const payout = state.payout!;
-  // The listing step is Crow's ask and never a gate (T-486, D76): with neither a listing nor a skip, one advisory line.
   const advice = listingAdvice(state);
   if (advice !== undefined) c.note({ step: 'list', advisory: true, detail: advice });
-  // 2. What the command is about to send, and to whom, before it sends anything.
   c.say(previewLine(c, state, key, buyerUrl));
 
-  // 3. The marker: from here on the command sends requests that name this folder's addresses. The file and the line
-  //    carry the time the first deal started, in ms since the epoch, which the benchmark reads (bench-record.mjs,
-  //    firstDealAtOf); a run that continues a deal prints the first run's time.
   const marker = join(c.folder, FILES.marker);
   if (!existsSync(marker)) {
     const now = Date.now();
@@ -490,34 +364,24 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
   c.note({ step: 'marker', file: marker, startedAtMs: markerTimeOf(marker), detail: 'The first deal starts: the next requests are the first that name this folder to the operators and the test buyer.' });
   save({ buyer: buyerUrl });
 
-  // A folder that sells from a template (T-543): the party's own work, at its fixed price, with no scope.
   const work = state.sells === 'template' ? state.work : undefined;
   if (state.sells === 'template' && !work) throw new Error(`${FILES.state} names no price for the work: run the seller command with --template again. Nothing was sent`);
   let api: { close(): Promise<void> } | undefined;
   let adapter: RunningAdapter | undefined;
   try {
-    // 4. The settlement layer, as every operator serves it, against the ones this file pins. Never the operator's word.
     const { reader, pin } = await pinnedReader(c, 'Nothing was signed or offered');
     c.say({ step: 'discovery', ok: true, chainId: pin.domain.chainId, token: pin.token.symbol });
 
-    // 5. The sample API on the loopback address, priced in the settlement layer's token, and the adapter beside it.
-    //    The adapter takes a quote only with a credential made for this run, so no other program on this machine can
-    //    have it sign an offer while it listens.
     const credential = randomBytes(24).toString('base64url');
     c.hide(credential, true);
     const config = { ...loadConfig(join(c.folder, FILES.configuration)), journal: join(c.folder, FILES.journal), quoteAuth: { kind: 'bearer' as const, env: 'CROW_SETUP_QUOTE' }, log: (line: string) => c.note({ step: 'adapter', log: line }) };
-    const port = Number(new URL(String(config.sellerApi.quote)).port); // the check held the address to the folder's own API
-    // The work API answers only with a credential made for this run: the folder is closed to other accounts on this
-    // machine, and the port would otherwise hand them the unpaid work.
+    const port = Number(new URL(String(config.sellerApi.quote)).port);
     const workCredential = randomBytes(24).toString('base64url');
     c.hide(workCredential, true);
     api = work ? await startWorkApi({ token: pin.token.id, price: work.price, folder: c.folder, format: work.format, credential: workCredential, port }) : await startSampleApi(pin.token.id, port);
-    // The key goes to the adapter in this object only: not into process.env, a command line or a file.
     adapter = await startSellerAdapter(config, { HOLDBACK_KEY: key, HOLDBACK_OPERATORS: c.operators.join(','), CROW_SETUP_QUOTE: credential, ...(work ? { [WORK_CREDENTIAL_ENV]: workCredential } : {}) });
     c.say({ step: 'adapter', ok: true, quote: `${adapter.url}/quote`, sells: state.sells });
 
-    // 6. The offer: one for the first deal. The folder continues a deal only by its own commitment ID: the one in its
-    //    state, or the one deal its journal gained since the offer was asked for (a run that stopped in between).
     const card = await buyerCard(buyerUrl);
     const journal = () => adapter!.deals();
     const setAside = new Set((state.ended ?? []).map((e) => e.commitmentId));
@@ -543,17 +407,12 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     const deal = journal().find((d) => d.id === id);
     if (/^0x[0-9a-f]{64}$/.test(String(deal?.terms?.nonce))) c.hide(dealKeyOf(key, deal!.terms.nonce as Hex));
 
-    // 7. Where the deal stands on the operators. A deal they do not know, one that ended, or one this folder's journal
-    //    no longer works on is not continued: the state says how it ended.
-    //    The operators keep an offer nobody funded as Offered: the command reads its end from the offer's own windows
-    //    and settlement time.
     let clock: { settlement: number; readAt: number } | undefined;
     const standing = async (): Promise<{ states: string[]; ended: string | undefined }> => {
       const states = await Promise.all(reader.sources().map((op) => reader.call('GET', `/v1/commitments/${id}`, undefined, op).then((s: J) => String(s.escrowState))));
       if (states.every((s) => s === states[0]) && ENDED.includes(states[0]!)) return { states, ended: states[0]! };
       const timing = deal?.terms?.timing;
       if (timing && states.every((s) => BEFORE_HOLD.includes(s))) {
-        // Settlement time, read again at most every 30 s on the live service and counted on from the last reading.
         if (clock === undefined || c.testWorld || Date.now() - clock.readAt > 30_000) clock = { settlement: await reader.settlementNow(), readAt: Date.now() };
         const time = clock.settlement + (Date.now() - clock.readAt);
         if (time > Date.parse(timing.fundBy) || (states.some((s) => s !== 'Agreed') && time > Date.parse(timing.offerExpiresAt))) return { states, ended: 'Expired' };
@@ -572,8 +431,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     }
 
     if (ended === undefined && now.every((s) => ['Offered', 'AcceptedByAdjudicator'].includes(s))) {
-      // 8. Before the commitment ID goes to the buyer: the terms every operator serves are the ones this folder meant
-      //    to sign. The payout address is the person's answer, the seller is this deal's own key, the buyer is the card's.
       const served = await reader.trusted<J>(`/v1/commitments/${id}/terms`);
       const servedId = served.id;
       const terms = Object.fromEntries(Object.entries(served).filter(([k]) => k !== 'id' && k !== 'signatures')) as J;
@@ -589,7 +446,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       if (wrong) return giveUp('Withheld', `The signed offer's ${wrong[0]} is ${plain(wrong[1], 120)}, not ${plain(wrong[2], 120)}: the commitment ID was not sent to the buyer, and the offer expires by itself. Run check first.`);
       c.say({ step: 'terms', ok: true, payout: payout.address, seller: lc(terms.seller), buyer: card.buyer, detail: 'The offer every operator serves names the payout address you gave, this deal\'s own key as the seller, and the buyer\'s card.' });
 
-      // 9. The commitment ID to the test buyer. One ID is one deal there: a second post of it changes nothing.
       const posted = await fetch(card.intake, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commitmentId: id }), signal: AbortSignal.timeout(30_000) });
       const taken = (await posted.json().catch(() => null)) as J;
       const why = `${plain(taken?.error ?? taken?.detail, 300)}${taken?.rule ? ` (rule ${plain(taken.rule, 60)})` : ''}`;
@@ -598,7 +454,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       c.say({ step: 'post', ok: true, to: urlLine(card.intake), detail: 'The test buyer took the offer: it agrees and funds once the adjudicator accepts.' });
     }
 
-    // 10. The adapter starts the job once every operator shows the hold, checks the result and delivers. Follow to the end.
     let end = ended;
     for (const stop = Date.now() + (c.testWorld ? 120_000 : 1_200_000); end === undefined; await sleep(c.testWorld ? 250 : 3000)) {
       ({ states: now, ended: end } = await standing());
@@ -606,8 +461,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       const live = journal().find((d) => d.id === id);
       if (work && live?.stage === 'closed') return giveUp('SetAside', `The adapter closed the deal${live.note ? `: ${plain(live.note, 300)}` : ''}.`);
       if (work && live && now.every((s) => s === 'Held') && ['offered', 'starting', 'started', 'refused'].includes(live.stage)) {
-        // The deal is funded, and the work is the party's own (T-543). With no work in the folder the command stops
-        // here, with the deadline and the path, and exits 0: the same command, run again, continues this deal.
         const found = workFor(c.folder, id, work.format);
         const held = { step: 'first-deal', state: 'Held', commitmentId: id, deliverBy: plain(live.terms?.timing?.deliverBy, 40), workPath: found.path };
         const rerun = 'then run the same command again: it runs the agreed checks on the file and delivers it when they pass';
@@ -620,7 +473,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
           return 0;
         }
         if (live.stage === 'refused' && live.refusedSha256 === createHash('sha256').update(found.bytes).digest('hex')) {
-          // The adapter ran the agreed checks on these bytes and holds the delivery: each failing check, by name.
           const failed = (live.reason?.checks ?? []).map((k) => ({ check: plain(k.checkId, 60), required: k.required, outcome: k.outcome, message: plain(k.message, 300) }));
           c.say({ ...held, ok: false, failed, detail: `The work at ${found.from} was not delivered: ${live.reason ? plain(reasonLine(live.reason), 600) : 'the adapter refused it'}. Correct the file before ${held.deliverBy}, ${rerun}.` });
           return 1;
@@ -628,7 +480,7 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
       }
       if (Date.now() > stop) throw new Error(`the deal is still ${now.map((s) => plain(s, 40)).join(' / ')} after ${c.testWorld ? 120 : 1200} s`);
     }
-    await adapter.close(); // the step in progress finishes; the journal keeps the deal as delivered
+    await adapter.close();
     adapter = undefined;
     if (end !== 'Released') {
       return giveUp(plain(end, 40), end === 'Expired' ? 'The offer expired before the buyer funded it.' : end === 'Refunded' ? 'The deal ended in a refund: the buyer has its money back.' : `The deal ended ${plain(end, 40)}.`);
@@ -636,7 +488,6 @@ async function runFirstDeal(c: Call, state: State, buyerUrl: string, again: bool
     save({ state: 'Released', endedAt: new Date().toISOString() });
     return await writeRecord(c, state, id, started);
   } catch (e) {
-    // "Run it again" is true only for a deal this folder recorded: without a commitment ID a rerun starts anew.
     const offered = state.firstDeal?.commitmentId !== undefined;
     c.say({ step: 'first-deal', ok: false, commitmentId: state.firstDeal?.commitmentId ?? null, detail: `${plain((e as Error).message, 900)}. ${offered ? 'Run the same command again: it continues this deal and makes no second offer.' : 'No offer was made. Fix what this line names, then run the same command again.'}` });
     return 1;
@@ -661,14 +512,11 @@ const COMMANDS: Record<string, (c: Call) => number | Promise<number>> = {
   list: listStep,
 };
 
-/** Runs one command and returns its exit status. It never calls process.exit, so every line is written first. */
 export async function main(argv: readonly string[]): Promise<number> {
   clearAmbient();
   const [command, ...rest] = argv;
-  // The test-world notice goes on every line, the usage and a wrong call's included.
   const testWorld = rest.includes('--test-world') || command === '--test-world';
   const text = (s: string) => s.split('\n').map((l) => (testWorld ? `[${NOT_LIVE}] ${l}` : l)).join('\n');
-  // No printed line may hold a key: each form of each key the command reads or derives is cut out before a line is written.
   const hidden = new Set<string>();
   const json = (line: Record<string, unknown>) => {
     let out = JSON.stringify(testWorld ? { ...line, notLive: NOT_LIVE } : line);
@@ -681,7 +529,6 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.error(text(`setup.mjs: this needs Node 22.18 or later; this is Node ${process.versions.node}. Nothing was made or sent.`));
     return 2;
   }
-  // Node's own settings: each changes which code runs beside this file or where its requests go, and no flag shows it.
   const set = NODE_SETTINGS.find((name) => process.env[name]);
   if (set !== undefined) {
     console.error(text(`setup.mjs: ${set} is set in the environment. It changes how Node runs this file: it can load other code, trust another certificate authority, or send requests through a proxy. Run the command again without it, for example with: env -u ${set} node setup.mjs ... Nothing was made or sent.`));
@@ -697,7 +544,6 @@ export async function main(argv: readonly string[]): Promise<number> {
     const operators = operatorsOf(flags.get('--operators'), testWorld);
     const name = flags.get('--name') ?? 'seller';
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw new WrongCall('--name takes 1 to 40 lowercase letters, digits and hyphens');
-    // A local chain's deployment, pinned from a file on --test-world only: the command reads no HOLDBACK_DEPLOYMENT.
     const deployment = flags.get('--deployment');
     if (deployment !== undefined) {
       if (!testWorld) throw new WrongCall('--deployment pins a local test chain, and needs --test-world. Nothing was sent');
@@ -710,19 +556,16 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (d?.chainId !== 31337) throw new WrongCall("--deployment takes a local chain's deployment (chain 31337) only. Nothing was sent");
       process.env['HOLDBACK_DEPLOYMENT'] = JSON.stringify(d);
     }
-    // The folder by its real path, every link followed: what the command checks is where it writes.
     const folder = realPath(resolve(flags.get('--folder') ?? join(homedir(), '.crow', name)));
     const hide: Call['hide'] = (value, whole = false) => {
       for (const form of whole ? [value] : formsOf(value)) hidden.add(form);
     };
-    // The folder's key, when there is one, is hidden from the first line on. `status` and `list` read no key.
     if (command !== 'status' && command !== 'list' && existsSync(join(folder, FILES.key))) {
       try {
         const key = readKey(folder);
         hide(key);
         hide(holdingKeyOf(key));
       } catch {
-        // the command that needs the key says what is wrong with the file
       }
     }
     return await COMMANDS[command]!({ folder, operators, testWorld, flags, say, note: (line) => console.error(json(line)), hide });

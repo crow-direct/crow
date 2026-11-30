@@ -1,6 +1,3 @@
-// T-372: what the demo world's state read says about an adjudicator that cannot act on a deal yet. A refusal that is
-// not on the terms (the store did not return the delivery's ciphertext, or did not answer in time) was dropped, so a
-// deal that was not being judged showed no reason. And a decline the primary later reversed stayed on the state read.
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,7 +11,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => void (await Promise.all(closers.splice(0).map((c) => c()))));
 
-/** World storage whose reads of the keys in `failing` throw, with a keyed URL in the message, as a broken store might. */
 class FailingStorage extends MemoryStorage {
   readonly failing = new Set<string>();
   override async get<T = unknown>(key: string): Promise<T | undefined> {
@@ -23,7 +19,6 @@ class FailingStorage extends MemoryStorage {
   }
 }
 
-/** A world served as two nodes; no pass runs until the test calls `world.work()`. */
 async function serve(storage: MemoryStorage) {
   const logged: string[] = [];
   const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, onError: (e) => void logged.push(e.message) });
@@ -71,7 +66,6 @@ describe("the demo world's state read and refusals (T-372)", () => {
     expect(said).toMatch(/primary adjudicator cannot judge this deal yet/i);
     expect(said).toContain(delivery.ciphertext.sha256);
     expect(said).not.toContain('SECRETKEY');
-    // The URI is the seller's own text: named, not quoted (red team M2).
     expect(said).not.toContain(delivery.ciphertext.uri);
     expect(said).toMatch(/If no store returns it by .*the fallback or the default outcome/);
     const lines = logged.filter((l) => l.includes(offer.id));
@@ -85,8 +79,6 @@ describe("the demo world's state read and refusals (T-372)", () => {
     expect(await notices(buyer, offer.id)).not.toMatch(/cannot judge/i);
   });
 
-  // T-537: an envelope the primary cannot open was refused in silence, so neither party saw the turn drift to the fallback
-  // (ADR-0031 red team H-2). It is retried, never rejected, and the state read says so.
   it('says the primary cannot open its envelope when the seller signed a delivery whose envelope for it does not open', async () => {
     const { world, urls, logged } = await serve(new MemoryStorage());
     const [seller, buyer] = [agent(urls), agent(urls)];
@@ -98,7 +90,6 @@ describe("the demo world's state read and refusals (T-372)", () => {
     const { intent } = await seller.prepareDelivery(offer.terms, new TextEncoder().encode('customer_id,email\n1,a@example.com\n'));
     const primary = String(offer.terms.adjudication.adjudicator).toLowerCase();
     const buyers = intent.encryptedKeys.find((k: J) => k.recipient.toLowerCase() === buyer.address.toLowerCase());
-    // The seller seals the primary's slot with the buyer's envelope: a well-formed entry the primary cannot open.
     const encryptedKeys = intent.encryptedKeys.map((k: J) => (k.recipient.toLowerCase() === primary ? { ...k, ciphertext: buyers.ciphertext } : k));
     const bad = { ...intent, encryptedKeys };
     const prepared = await seller.call('POST', '/v1/prepare/delivery', { commitmentId: offer.id, ciphertext: bad.ciphertext, plaintextSha256: bad.plaintextSha256, plaintextMime: 'text/csv', encryptedKeys });
@@ -110,7 +101,6 @@ describe("the demo world's state read and refusals (T-372)", () => {
     expect(said).toMatch(/The primary adjudicator cannot judge this deal yet: this adjudicator cannot open its envelope in the seller's delivery \(key_unwrap_failed\); not judged, nothing signed, retrying on each pass\. If nothing changes, this turn passes to the fallback or the default outcome by the terms\. It tries again on each pass\./);
     expect(await notices(seller, offer.id)).toBe(said);
     expect((await buyer.call('GET', `/v1/commitments/${offer.id}`)).escrowState).toBe('Delivered');
-    // Logged once, not on every pass.
     expect(logged.filter((l) => l.includes(offer.id) && l.includes('cannot open its envelope'))).toHaveLength(1);
   });
 

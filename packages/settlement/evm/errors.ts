@@ -1,13 +1,9 @@
-// Contract reverts as the problem types SimChain returns (docs/api.md). The mapping is by error name, so a revert
-// from HoldbackRules, CPP or the token reads the same to an agent on either backend.
 import { problem, type Problem, type ProblemType } from '@holdback/core';
 import { decodeErrorResult, parseAbi, type Abi, type Hex } from 'viem';
 
-/** Each contract error by name, as the problem type SimChain returns for the same refusal. errors.test.ts checks every beacon error has one. */
 export const BY_NAME: Readonly<Record<string, ProblemType>> = {
-  // HoldbackRules
   WrongStage: 'invalid_state',
-  TooEarly: 'invalid_state', // core: a timeout before its deadline is invalid_state
+  TooEarly: 'invalid_state',
   BadSignature: 'invalid_signature',
   DeadlinePassed: 'deadline_passed',
   MessageExpired: 'deadline_passed',
@@ -15,26 +11,16 @@ export const BY_NAME: Readonly<Record<string, ProblemType>> = {
   InvalidMessage: 'invalid_terms',
   BadKeyProof: 'invalid_terms',
   BadSeed: 'seed_mismatch',
-  // ERC-20 (solady)
   InsufficientBalance: 'insufficient_funds',
   InsufficientAllowance: 'insufficient_funds',
-  // CPP AuthCaptureEscrow / collectors
   AfterPreApprovalExpiry: 'deadline_passed',
   AfterAuthorizationExpiry: 'deadline_passed',
   PaymentAlreadyCollected: 'nonce_reused',
   InvalidSignature: 'invalid_signature',
-  // DrandQuicknetBeacon (BEACON_ERRORS below). The relay sent too little gas for the pairing; the signed message stays
-  // valid, and the same message with more gas goes through. Not relay_refused, which is the relayer's own budget or cap.
   NotEnoughGas: 'invalid_state',
-  PairingGasBelowFloor: 'invalid_state', // the beacon's constructor only: it never answers a deal's call
+  PairingGasBelowFloor: 'invalid_state',
 };
 
-/**
- * The beacon's errors, decoded with every ABI the caller passes. HoldbackRules calls the beacon and its revert reaches
- * the relay unchanged, but abis.json carries no beacon. The first build's beacon has `InvalidSignature` only; the fixed
- * build adds the other two (T-528), so on the first build they never match. errors.test.ts checks this list against
- * the built beacon.
- */
 export const BEACON_ERRORS = parseAbi(['error InvalidSignature()', 'error NotEnoughGas()', 'error PairingGasBelowFloor()']);
 
 const BY_MESSAGE: Array<[RegExp, ProblemType]> = [
@@ -44,7 +30,6 @@ const BY_MESSAGE: Array<[RegExp, ProblemType]> = [
   [/exceeds balance|insufficient/i, 'insufficient_funds'],
 ];
 
-/** A decoded revert as a problem; unknown reverts are invalid_state with the raw selector. */
 export function problemFromRevert(abi: Abi, data: Hex | undefined): Problem {
   if (!data || data === '0x') return problem('invalid_state', 'the contract reverted without data');
   let name: string;
@@ -65,7 +50,6 @@ export function problemFromRevert(abi: Abi, data: Hex | undefined): Problem {
   return problem(BY_NAME[name] ?? 'invalid_state', detail);
 }
 
-/** The contract error's name in revert data, if the ABI knows it. */
 export function revertName(abi: Abi, data: Hex | undefined): string | undefined {
   if (!data || data === '0x') return undefined;
   try {
@@ -75,20 +59,8 @@ export function revertName(abi: Abi, data: Hex | undefined): string | undefined 
   }
 }
 
-/**
- * How nodes word an answer for a block they do not have yet ("header not found", "block not found", viem's
- * BlockNotFoundError, `Block at number "18" could not be found.`). The quoted identifier is bounded, so a long message
- * from a node cannot make the match slow (CodeQL js/polynomial-redos on PR 512).
- */
 const MISSING_BLOCK = /header not found|block not found|unknown block|block at (?:number|hash) "[^"]{1,80}" could not be found/i;
 
-/**
- * True when a node answered that it has no such block, whatever the shape (T-232; T-409 red team, L2). viem rewraps a
- * code -32603 answer as a contract revert, and a node may put `data` on the answer, which reads as revert data, so a
- * caller asks this before any revert test. Every message in the error's chain is read: its causes, and the `data` and
- * `error` objects a JSON-RPC answer nests (review of PR 239, 2026-11-07: -32000, -32001, -32602 and -32603 all carry
- * it). A limit: a revert whose reason string says "header not found" reads as a missing block, an RPC failure.
- */
 export function missingBlock(e: unknown): boolean {
   const seen = new Set<unknown>();
   const walk = (x: unknown): boolean => {
@@ -102,7 +74,6 @@ export function missingBlock(e: unknown): boolean {
   return walk(e);
 }
 
-/** The revert data inside a viem or JSON-RPC error, wherever the client put it. */
 export function revertData(e: unknown): Hex | undefined {
   const seen = new Set<unknown>();
   const walk = (x: unknown): Hex | undefined => {

@@ -1,5 +1,3 @@
-// Entry point for `pnpm demo`. Output goes to demo/out at the repository root. The environment reaches main()
-// for --live only: run it under op run --env-file=config/secrets/judges.refs (docs/operations.md, Secrets).
 import { fileURLToPath } from 'node:url';
 import { main } from './cli.js';
 

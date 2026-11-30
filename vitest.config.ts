@@ -2,14 +2,6 @@ import { relative } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 
-// CI runs the tests as parallel shards (`vitest run --shard=i/n`, T-022). Vitest's own shard cuts
-// files sorted by path hash into equal counts, which put most of the heavy files in one shard. This
-// packs them by cost instead, longest first, onto the shard with the least so far. Costs are the
-// per-file times, hooks included, in tenths of a second, that the default reporter printed in a
-// pull-request CI run (T-313, run 42802205136, 2026-11-10: every file at half a second or more, 57 of
-// 134); a file not listed costs 2. Before this table the four shards ran 63, 161, 106 and 224 s of
-// tests. A stale table changes only the balance: every file is still assigned to exactly one shard.
-// To refresh it, sum the "✓ <file> (<n> tests) <ms>" lines of the four test jobs' logs.
 const COST: Record<string, number> = {
   'examples/e2e-scenarios-silent.test.ts': 1189,
   'examples/e2e-scenarios-appeal.test.ts': 592,
@@ -38,12 +30,12 @@ const COST: Record<string, number> = {
   'examples/e2e-settle.test.ts': 45,
   'apps/demo/src/transcript/narrate.test.ts': 43,
   'apps/operator/src/sim-world.test.ts': 42,
-  'examples/seller-adapter.test.ts': 40, // T-318, measured locally at about 4 s; not yet measured in CI
-  'examples/seller-adapter-job-api.test.ts': 35, // T-366, measured locally at about 3.5 s; not yet measured in CI
-  'examples/seller-adapter-terms.test.ts': 30, // T-330, measured locally at about 3 s; not yet measured in CI
+  'examples/seller-adapter.test.ts': 40,
+  'examples/seller-adapter-job-api.test.ts': 35,
+  'examples/seller-adapter-terms.test.ts': 30,
   'tests/contract/openapi.contract.test.ts': 36,
-  'examples/buyer-signer-outcome.test.ts': 50, // T-325, measured locally at about 5 s; not yet measured in CI
-  'examples/deal-record.test.ts': 30, // T-333, measured locally at about 2.6 s; not yet measured in CI
+  'examples/buyer-signer-outcome.test.ts': 50,
+  'examples/deal-record.test.ts': 30,
   'examples/verify.test.ts': 29,
   'packages/settlement/sim/simchain.test.ts': 23,
   'tools/sim/check.test.ts': 22,
@@ -72,12 +64,11 @@ const COST: Record<string, number> = {
   'packages/judgment/src/sample.test.ts': 5,
   'tests/read-after-write.lint.test.ts': 5,
   'tests/spec.test.ts': 5,
-  'tests/cut-feature-alignment.test.ts': 10, // T-354, measured locally at about 1 s; not yet measured in CI
-  'tools/duet/duet.test.ts': 310, // T-391, measured locally at about 31 s; not yet measured in CI
+  'tests/cut-feature-alignment.test.ts': 10,
+  'tools/duet/duet.test.ts': 310,
 };
 const DEFAULT_COST = 2;
 
-/** Splits files into `count` shards by cost; the same input gives the same split in every shard. */
 export function balance(files: readonly string[], count: number): string[][] {
   const shards = Array.from({ length: count }, () => ({ cost: 0, files: [] as string[] }));
   const cost = (f: string) => COST[f] ?? DEFAULT_COST;
@@ -104,8 +95,6 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'packages/*/src/**/*.test.ts', 'packages/settlement/sim/**/*.test.ts', 'packages/settlement/evm/**/*.test.ts','apps/*/src/**/*.test.ts', 'apps/demo/agents/**/*.test.ts', 'examples/*.test.ts', 'tools/sim/*.test.ts', 'tools/duet/*.test.ts'],
     sequence: { sequencer: BalancedSequencer },
-    // Whole-flow tests (demo beats, judged deals) take a few seconds alone and more under a full parallel
-    // run; the 5 s default timed them out locally. Tests that need longer still set their own (T-035).
     testTimeout: 30_000,
   },
 });

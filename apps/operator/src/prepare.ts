@@ -1,11 +1,3 @@
-// Prepare, sign, submit (D30, docs/api.md "Prepare and sign"). For each party message an agent sends, the
-// operator turns plain inputs into the exact EIP-712 typed data to sign, its digest, and the body to submit
-// with the signature slot(s) named. The operator never signs and never holds a party key: the agent checks the
-// typed data (the response says which fields matter), signs it with any EIP-712 library, puts the signature in
-// the named slot and POSTs the body to the write route the response names. The typed data is a pure function of
-// the inputs and of the defaults the response states (times, and the default adjudicators of ADR-0030), so an
-// agent can recompute it. Prepare hides
-// nothing (D39): the caller sends every nonce and chooses the disclosure level; the operator derives neither.
 import {
   deliveryHash,
   parseDelivery,
@@ -60,10 +52,6 @@ import { formatTusd } from './units.js';
 export const PREPARE_KINDS = ['offer', 'agree-and-fund', 'delivery', 'early-accept', 'appeal', 'settlement'] as const;
 export type PrepareKind = (typeof PREPARE_KINDS)[number];
 
-/**
- * JSON-safe EIP-712 typed data. Every uint/int field of the message is a decimal string (amounts can exceed
- * 2^53); convert them to integers before hashing, then compare the hash with `digest`. domain.chainId is a number.
- */
 export interface TypedDataJson {
   domain: { name: string; version: string; chainId: number; verifyingContract: Address };
   types: Record<string, Array<{ name: string; type: string }>>;
@@ -74,72 +62,40 @@ export interface TypedDataJson {
 export interface Prepared {
   kind: PrepareKind;
   commitmentId: Hex32;
-  /** One entry per signature: who signs, where the signature goes in submit.body, what to sign. */
   sign: Array<{ slot: string; signer: Address; typedData: TypedDataJson; digest: Hex32 }>;
-  /** POST this body (signatures filled in) with an Idempotency-Key header. */
   submit: { method: 'POST'; path: string; body: Record<string, unknown> };
-  /** Verify before you sign: the facts in this message, in words. */
   check: string[];
-  /** What the operator filled in because the caller left it out (times, releaseKey, adjudicators; never a nonce), to pass back for the same bytes. */
   defaults: Record<string, unknown>;
-  /** Advisory notices from this node (untrusted text): what to know before signing. Absent when there are none. */
   notices?: string[];
 }
 
-/** The reason a phase-one settlement gives a party appeal, from core, where it is written once (ADR-0031 §8). */
 export { PHASE_ONE_NO_APPEAL };
 
-/** What preparing needs from the operator's view of the settlement layer. Reads only. */
 export interface PrepareContext {
-  /** True on the phase-one contracts (ADR-0031 §8): no bonds and no party appeals. Absent: the full protocol (SimChain). */
   phaseOne?: boolean;
   domain: HoldbackDomain;
   now(): Timestamp;
   club(id: string): Club | undefined;
-  /** A stored registration (ADR-0030), or a world's own record; null when this node has none. */
   registration(address: Address): Promise<AdjudicatorRegistration | RegisteredAdjudicator | null>;
-  /** Any address's bond pool read live: undefined when this node has no reader, `unreadable` when the read failed. */
   bond?(address: Address): Promise<Bond | 'unreadable' | undefined>;
-  /** ADR-0030 §4: this node's adjudicator for each role an offer leaves out. */
   defaultAdjudicators?: Record<AdjudicatorRole, Address>;
-  /**
-   * Why this node's own adjudicator at `address` would decline `role` on these terms, from the terms alone (T-221
-   * review): null when it would take the role, undefined when `address` is not one of this node's adjudicators.
-   */
   declines?(address: Address, role: AdjudicatorRole, commitment: AnyCommitment): Promise<string | null | undefined>;
-  /** Either wire form: at private and judgment the bodies are ciphertext this operator cannot read (ADR-0024). */
   commitment(id: Hex32): Promise<AnyCommitment | undefined>;
-  /** The last delivery event's payload, if any. */
   delivery(id: Hex32): Promise<{ deliveryHash: Hex32; attempt: number } | undefined>;
   attempt(id: Hex32): Promise<number>;
-  /** The commitment's read model, or null when the settlement layer does not know it. */
   state(id: Hex32): Promise<CommitmentStateView | null>;
-  /** ADR-0023: this node's published fee schedule, if it charges one. */
   operatorFee?: OperatorFeeSchedule;
-  /** On an EVM settlement layer: what the buyer signs to fund and to pay the operator fee (ADR-0025). */
   erc3009?: Erc3009Signing;
-  /**
-   * This deployment's own contracts, by name (`rules`, `escrow`, `collector`, `token`, `beacon`, `multicall3`): a money
-   * address equal to one gets an advisory notice (ADR-0033 §7). Absent: SimChain, which has none.
-   */
   contracts?: ReadonlyArray<{ name: string; address: Address }>;
-  /** The one token this deployment settles in (the plan's 2c): terms in another are refused before anything is signed. Absent: no check. */
   token?: AcceptedToken;
-  /** The rules contract's beacon margin in seconds (ADR-0032), as the settlement layer reports it. Absent: 0. */
   beaconMarginSec?: number;
 }
 
-/**
- * On an EVM settlement layer the buyer funds with an ERC-3009 ReceiveWithAuthorization to the escrow's collector, and
- * pays the operator fee with a TransferWithAuthorization, both in the token's own EIP-712 domain, with nonces the
- * terms fix (ADR-0025; ADR-0023 amendment). Absent: SimChain, where both are Holdback-domain messages.
- */
 export interface Erc3009Signing {
   funding(terms: AnyCommitmentTerms): { typedData: TypedDataJson; digest: Hex32; nonce: Hex32; validAfter: Timestamp };
   operatorFee(o: { commitmentId: Hex32; from: Address; to: Address; value: string; validAfter: Timestamp; validBefore: Timestamp }): { typedData: TypedDataJson; digest: Hex32; nonce: Hex32 };
 }
 
-/** "0.2 tUSD to 0x…: 1 bp of the price rounded up, at least 0.01 tUSD", the fee as check text and 402 details say it. */
 export function operatorFeeText(fee: TokenAmount, s: OperatorFeeSchedule): string {
   return `${amountText(fee)} to ${s.to} (${operatorFeeRule(s, (a) => amountText({ token: s.token, amount: a } as TokenAmount))})`;
 }
@@ -149,15 +105,12 @@ export class PrepareError extends Error {
     super(problem.detail);
   }
 }
-/** 400 invalid_terms naming the input at fault (a dotted path into the request body). */
 function bad(detail: string, field?: string): never {
   throw new PrepareError({ type: 'invalid_terms', detail, ...(field ? { field } : {}) });
 }
 const notFound = (detail: string): never => {
   throw new PrepareError({ type: 'not_found', detail });
 };
-
-// Typed data
 
 const DOMAIN_TYPE = [
   { name: 'name', type: 'string' },
@@ -167,7 +120,6 @@ const DOMAIN_TYPE = [
 ];
 const ALL = eip712Types as Record<string, ReadonlyArray<{ name: string; type: string }>>;
 
-/** The primary type and every struct it references, and EIP712Domain: what a strict encoder (ethers) accepts. */
 export function typesFor(primaryType: string): TypedDataJson['types'] {
   const out: TypedDataJson['types'] = { EIP712Domain: DOMAIN_TYPE };
   const visit = (t: string) => {
@@ -179,7 +131,6 @@ export function typesFor(primaryType: string): TypedDataJson['types'] {
   return out;
 }
 
-/** One rule for agents: every integer in a typed-data message is a decimal string, uint8 included. */
 const jsonable = (v: unknown): unknown =>
   typeof v === 'bigint' || typeof v === 'number' ? v.toString() : Array.isArray(v) ? v.map(jsonable) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonable(x)])) : v;
 
@@ -197,8 +148,6 @@ const forMessage = (domain: HoldbackDomain, m: UnsignedMessage) => {
   return { typedData: typedData(domain, t.primaryType, t.message as Record<string, unknown>), digest: messageDigest(domain, m) };
 };
 
-// Helpers
-
 const lc = (a: string) => a.toLowerCase();
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isAddress = (v: unknown): v is Address => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -207,12 +156,6 @@ const ZERO_NONCE: Hex32 = `0x${'0'.repeat(64)}`;
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const TIMING_KEYS: ReadonlyArray<keyof RelativeTiming> = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'];
 
-/**
- * Windows are free parameters the parties negotiate (D31): any non-negative whole number of seconds. Only
- * malformed values are refused here; whether the resulting deadlines are representable and consistent is
- * decided by the commitment contract (parseCommitment) below, and the club rulebook's minimums by the
- * settlement layer when the offer is submitted.
- */
 function timingIn(v: unknown): Partial<RelativeTiming> | undefined {
   if (v === undefined) return undefined;
   if (!isObj(v)) bad(`timing is an object of whole-second windows: ${TIMING_KEYS.join(', ')}`, 'timing');
@@ -225,7 +168,6 @@ function timingIn(v: unknown): Partial<RelativeTiming> | undefined {
   return out;
 }
 
-/** The completed terms must be a commitment the contract can represent; its own refusal is the 400. */
 function representable(build: () => CommitmentTerms): CommitmentTerms {
   let terms: CommitmentTerms;
   try {
@@ -237,7 +179,6 @@ function representable(build: () => CommitmentTerms): CommitmentTerms {
   if (!r.ok) bad(`these terms are not a valid commitment: ${r.error.detail}`);
   return terms;
 }
-/** Symbols for 6-decimal tokens other than tUSD, by lowercase identifier: a chain world names its token (tUSDC). */
 const NAMED = new Map<string, string>([['tusd', 'tUSD']]);
 export const nameToken = (id: string, symbol: string): void => void NAMED.set(id.toLowerCase(), symbol);
 export const amountText = (a: TokenAmount) => {
@@ -247,17 +188,14 @@ export const amountText = (a: TokenAmount) => {
 
 function timestamp(v: unknown, name: string): Timestamp | undefined {
   if (v === undefined) return undefined;
-  // RFC 3339 (the schemas' date-time) has four-digit years, so that is the representable range.
   if (typeof v !== 'string' || !RFC3339.test(v) || !Number.isFinite(Date.parse(v))) bad(`${name} must be an RFC 3339 timestamp, e.g. 2026-11-01T09:00:00Z`, name);
   return wholeSecond(Date.parse(v as Timestamp));
 }
-/** A nonce is always the caller's own: 32 random bytes it generated and will check in the typed data (D39). */
 function nonceIn(v: unknown, name: string): Hex32 {
   if (v === undefined) bad(`${name} is required: generate 32 random bytes yourself, send them as 0x-prefixed hex, and refuse a message with any other`, name);
   if (!isHex32(v)) bad(`${name} must be 32 bytes of hex (0x and 64 hex digits)`, name);
   return v as Hex32;
 }
-/** A nonce the terms fix (ERC-3009 on EVM): optional, and when sent it must be that one. */
 function fixedNonceIn(v: unknown, want: Hex32, name: string): Hex32 {
   if (v === undefined) return want;
   if (!isHex32(v) || lc(v as string) !== lc(want)) bad(`${name} on this settlement layer is fixed by the terms: ${want}; send that, or leave ${name} out`, name);
@@ -276,16 +214,8 @@ async function commitmentIn(ctx: PrepareContext, input: Record<string, unknown>)
   return c ?? notFound(`no commitment ${String(input['commitmentId'])}`);
 }
 
-// Each kind
-
 const PLACEHOLDER_BODY = { deliverable: { kind: 'other', description: 'hash-only', format: 'text/plain' }, check: { id: 'hash-only', type: 'row_count_range', required: true, min: 0, max: 0 } } as const;
 
-/**
- * ADR-0024 §4: the hash-only offer. The agent built the terms with the client-side recipe and sends only the bodies'
- * hashes, its nonce, createdAt and the level; this operator never sees a body. It returns the typed data and digest
- * to compare with the agent's own, and the body without privateTerms, which the agent adds (ciphertext and envelopes
- * whose hashes are these). nonce and createdAt are required: the agent encrypted under the commitment ID already.
- */
 async function hashOnlyOffer(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
   for (const k of ['deliverable', 'acceptance', 'checks', 'rubric', 'template']) if (input[k] !== undefined) bad(`a hash-only offer takes deliverableHash and acceptanceHash, not ${k}: the operator never sees a body`, k);
   for (const k of ['deliverableHash', 'acceptanceHash']) if (!isHex32(input[k])) bad('deliverableHash and acceptanceHash are keccak256 of the RFC 8785 JSON of each body (docs/api.md, the client-side recipe)', k);
@@ -317,7 +247,6 @@ async function hashOnlyOffer(ctx: PrepareContext, input: Record<string, unknown>
 
 async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promise<Prepared> {
   if (input['hashOnly'] === true) return hashOnlyOffer(ctx, input);
-  // D39, C9: the level is the caller's choice, never a default. From plain bodies the operator can only prepare public.
   if (input['disclosure'] !== 'public') {
     bad(
       input['disclosure'] === undefined
@@ -331,7 +260,6 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
   if (!isAddress(input['seller'])) bad('seller (your address) is required', 'seller');
   const buyer = input['buyer'];
   if (!isObj(buyer) || !isAddress(buyer['address']) || typeof buyer['encryptionPublicKey'] !== 'string') bad('buyer is {"address", "encryptionPublicKey", "paymentAddress"?}, as the buyer gave them to you', 'buyer');
-  // ADR-0033 §6: each party names its own money address; absent, the signing address, said in one notice each.
   if (buyer!['paymentAddress'] !== undefined && !isAddress(buyer!['paymentAddress'])) bad('buyer.paymentAddress, when given, is the address that funds the hold and receives every refund, as the buyer gave it to you', 'buyer.paymentAddress');
   if (input['sellerPayoutAddress'] !== undefined && !isAddress(input['sellerPayoutAddress'])) bad('sellerPayoutAddress, when given, is the address that receives every payment to you; take it from your own configuration', 'sellerPayoutAddress');
   const { slate, filled } = slateIn(ctx, input['adjudicators']);
@@ -339,14 +267,11 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
   const club = ctx.club(input['clubId'] as string) ?? bad(`no club ${String(input['clubId'])}`, 'clubId');
   if (!isObj(input['deliverable'])) bad('deliverable is {"kind", "description", "format"}', 'deliverable');
   const nonce = nonceIn(input['nonce'], 'nonce');
-  // The plan's 2c: a price or a fee the caller names in another token is refused first, before any registration is read.
-  // The completed terms are checked again below, for a fee taken from the primary's registration.
   for (const [k, field] of [['price', 'price.token'], ['fee', 'adjudication.fee.token']] as const) {
     const a = input[k];
     const early = isObj(a) && typeof a['token'] === 'string' ? amountTokenRefusal(ctx.token, a as unknown as TokenAmount, field) : null;
     if (early) throw new PrepareError(early);
   }
-  // ADR-0030 §3: an expired registration stays listed, but no longer speaks for its adjudicator's policy, fee or key.
   const current = async (role: AdjudicatorRole) => {
     const r = (await ctx.registration(slate[role])) ?? notFound(`the ${role} adjudicator ${slate[role]} has no published registration`);
     const expiresAt = r.registration?.expiresAt;
@@ -369,7 +294,6 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     ...(input['fee'] !== undefined ? { fee: amountIn(input['fee'], 'fee') } : {}),
     ...(input['timing'] !== undefined ? { timing: timingIn(input['timing'])! } : {}),
   };
-  // ADR-0033 §2b: a phase-one deal states an appeal window of 0 (the default); said before the seller signs.
   if (ctx.phaseOne && (base.timing?.appealWindowSec ?? 0) !== 0) bad(APPEAL_WINDOW_PROBLEM, 'timing.appealWindowSec');
   let draft: TermsDraft;
   try {
@@ -393,26 +317,17 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
     createdAt,
   };
   const terms: CommitmentTerms = representable(() => completeTerms(draft, { ...resolved, nonce }));
-  // The plan's 2c: one token per deployment, refused here before the seller signs terms the contract would refuse at funding.
   const otherToken = tokenRefusal(ctx.token, terms);
-  // A fee the caller left out comes from the primary's registration: say so, so the caller knows where to change it.
   if (otherToken?.field === 'adjudication.fee.token' && input['fee'] === undefined) {
     throw new PrepareError({ ...otherToken, detail: `the primary adjudicator ${slate.primary} registers its minimum fee in ${terms.adjudication.fee.token}; ${otherToken.detail.slice(otherToken.detail.indexOf('this deployment settles'))}. Name the fee yourself in fee, or choose a primary that registers its fee in this token`, field: 'adjudicators.primary' });
   }
   if (otherToken) throw new PrepareError(otherToken);
-  // ADR-0031 §6 (SC-5, Rafa 2026-11-11): a phase-one deal holds at least one base unit, as price or as fee; the escrow
-  // refuses to hold nothing. Said here, before the seller signs terms no one could fund.
   if (ctx.phaseOne && BigInt(terms.price.amount) === 0n && BigInt(terms.adjudication.fee.amount) === 0n) bad(ZERO_HOLD_PROBLEM, 'price');
-  // The same for the deadlines (SC-5, review): core refuses them at submission and the contract at funding, unless all
-  // five are in strict order and meet the rulebook's windows. Said here, before the seller signs.
   if (ctx.phaseOne) {
-    // The phase-one rule above replaces the rulebook's appeal-window minimum, as in core's phase_one profile.
     const timed = validateTiming(terms.timing, { minWindowsSec: { ...club.rulebook.minWindowsSec, appealWindow: 0 } });
     if (!timed.ok) bad(timed.error.detail, 'timing');
   }
   const id = commitmentId(terms);
-  // T-221 review: a default this node fills in must be able to run the terms (the outside primary's registry, policy
-  // and fee, and the trust rule), or the parties would rely on an adjudicator that will decline its turn.
   const turns = await turnProblems(ctx, { ...terms, id, signatures: { seller: `0x${'0'.repeat(130)}` } } as AnyCommitment);
   for (const role of ['primary', 'fallback', 'appeal'] as const) {
     if (filled[role] && turns[role]) {
@@ -451,13 +366,8 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
   };
 }
 
-/** Untrusted text inside a check line: JSON-quoted, with everything outside printable ASCII escaped (review of PR 184). */
 const quoted = (s: string): string => JSON.stringify(s).replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 
-/**
- * ADR-0030 §4: the adjudicators the agent named, and this node's default for each role it left out. Naming others
- * is the parties' choice; a node with no defaults needs all three.
- */
 function slateIn(ctx: PrepareContext, adj: unknown): { slate: AdjudicatorSlate; filled: Partial<Record<AdjudicatorRole, Address>> } {
   if (adj !== undefined && !isObj(adj)) bad('adjudicators is {"primary", "fallback", "appeal"} addresses (GET /v1/adjudicators)', 'adjudicators');
   const given = (adj ?? {}) as Record<string, unknown>;
@@ -474,12 +384,6 @@ function slateIn(ctx: PrepareContext, adj: unknown): { slate: AdjudicatorSlate; 
   return { slate, filled };
 }
 
-/**
- * ADR-0030 §5: in guaranteed mode an overturned decision pays the price from the decider's bond (D43), and a fallback
- * reserves its bond only when it decides. So this node prepares and relays no terms whose fallback has less free bond
- * than the price. The settlement layer and other operators still take them. Undefined when the terms can pay, or when
- * this node cannot read the bond.
- */
 export async function fallbackBondRefusal(ctx: Pick<PrepareContext, 'bond'>, t: Pick<AnyCommitmentTerms, 'price' | 'adjudication' | 'settlement'>): Promise<string | undefined> {
   if (t.settlement.mode !== 'guaranteed_on_decision') return undefined;
   const fallback = t.adjudication.fallbackAdjudicator;
@@ -500,7 +404,6 @@ const ROLE_OF: ReadonlyArray<[AdjudicatorRole, 'adjudicator' | 'fallbackAdjudica
   ['appeal', 'appealAdjudicator'],
 ];
 
-/** Per role, why this node's own adjudicator named there would decline it (T-221 review); absent when it would not or is not this node's. */
 async function turnProblems(ctx: Pick<PrepareContext, 'declines'>, c: AnyCommitment): Promise<Partial<Record<AdjudicatorRole, string>>> {
   const out: Partial<Record<AdjudicatorRole, string>> = {};
   if (!ctx.declines) return out;
@@ -511,29 +414,12 @@ async function turnProblems(ctx: Pick<PrepareContext, 'declines'>, c: AnyCommitm
   return out;
 }
 
-/** The slot time of the chains a non-zero beacon margin runs on, Ethereum mainnet and Sepolia (ADR-0032 §5). */
 export const CHAIN_BLOCK_SEC = 12;
 
-/**
- * ADR-0032 §5: the smallest escalation window (`appealDecideSec`) the appeal adjudicator can always decide in. The round
- * is public at most `margin + period` s after the escalation's block; the decision needs the first block after that,
- * and a second more, because the contract refuses a decision at the deadline itself. 37 s at the 29 s margin.
- */
 export const escalationFloorSec = (marginSec: number, periodSec: number, blockSec = CHAIN_BLOCK_SEC): number => blockSec * (Math.floor((marginSec + periodSec) / blockSec) + 1) + 1;
 
-/**
- * ADR-0032 §5: a fallback window (`fallbackBy − judgeBy`) that can always be decided, whatever slot `judgeBy` falls in:
- * the round is public at most `margin + period − 1` s after judgeBy, a block follows within a slot, and a second more.
- * 44 s at the 29 s margin; ADR-0032 measured 44 s on Sepolia and 43 s on mainnet, whose beacon phase is kinder.
- */
 export const fallbackFloorSec = (marginSec: number, periodSec: number, blockSec = CHAIN_BLOCK_SEC): number => marginSec + periodSec + blockSec;
 
-/**
- * ADR-0032 §5, gate line BR-5: advisory notices, never refusals (D31), for an escalation window or a fallback window
- * below the floor this deployment can decide in. The floors follow from the rules contract's beacon margin, which the
- * settlement layer reports (`beaconMarginSec`), and the rulebook's beacon clock. A margin of 0 (SimChain, a local chain)
- * leaves a floor of a second or two, so no notice is given there.
- */
 export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCommitmentTerms, 'timing'>, marginSec: number): string[] {
   if (!(marginSec > 0)) return [];
   const clock = beaconClockOf(club.rulebook.randomness?.source);
@@ -552,7 +438,6 @@ export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCom
   return out;
 }
 
-/** ADR-0033 §7: one line for each money address the request left out, so the party knows its signing address holds the money. */
 function addressDefaultNotices(t: Pick<AnyCommitmentTerms, 'buyer' | 'seller'>, absent: { payment: boolean; payout: boolean }): string[] {
   return [
     ...(absent.payment ? [`Payment address: not set. The buyer's signing address ${t.buyer} funds the hold, and refunds return to it; the buyer may name buyer.paymentAddress`] : []),
@@ -562,11 +447,6 @@ function addressDefaultNotices(t: Pick<AnyCommitmentTerms, 'buyer' | 'seller'>, 
 
 const ZERO_ADDRESS = `0x${'0'.repeat(40)}`;
 
-/**
- * ADR-0033 §7: advisory warnings, never refusals (D31), for a money address that would lose or strand the money or hand
- * it to a decider: the zero address, one of this deployment's own contracts, Multicall3, or one of the deal's three
- * adjudicators. The contract compares none of them (ADR-0033 §2).
- */
 export function moneyAddressNotices(ctx: Pick<PrepareContext, 'contracts'>, t: Pick<AnyCommitmentTerms, 'buyerPaymentAddress' | 'sellerPayoutAddress' | 'adjudication'>): string[] {
   const out: string[] = [];
   const contracts = ctx.contracts ?? [];
@@ -589,14 +469,8 @@ export function moneyAddressNotices(ctx: Pick<PrepareContext, 'contracts'>, t: P
 const declineNotices = (turns: Partial<Record<AdjudicatorRole, string>>, c: Pick<AnyCommitmentTerms, 'adjudication'>): string[] =>
   ROLE_OF.filter(([role]) => turns[role]).map(([role, field]) => `this operator's ${role} adjudicator ${c.adjudication[field]} will decline its ${role} turn on these terms: ${turns[role]}. You may still choose it`);
 
-/** The kinds of schema v0.12, which a record with no `checkKinds` list runs (ADR-0045 section 8). */
 const V012_KINDS = ['csv_columns_exact', 'row_count_range', 'unique_key', 'null_rate_max', 'regex_match_rate_min', 'iso8601_date_column', 'json_schema', 'reference_row_match_min', 'hidden_characters_max'];
 
-/**
- * D92, D31: an advisory notice for each named adjudicator whose registered `checkKinds` lacks a kind the terms name. It signs
- * no decision on them at its role, so the deal would run to the next adjudicator or its default. Nothing is refused.
- * A role this node's own adjudicator already declines (`turns`) has its notice from that answer.
- */
 export async function checkKindNotices(
   ctx: Pick<PrepareContext, 'registration'>,
   c: Pick<AnyCommitmentTerms, 'adjudication'> & { acceptance?: { deterministicChecks?: ReadonlyArray<{ id: string; type: string }> } },
@@ -617,23 +491,12 @@ export async function checkKindNotices(
   return out;
 }
 
-/**
- * T-221 review: an advisory notice on relayed terms for each of this node's own adjudicators that would decline its
- * role on them, so the parties do not rely on it (D31: the parties chose it; nothing is refused). `primaryAccepted`:
- * the primary has already taken its turn, so only the fallback and the appeal adjudicator are asked.
- */
 export async function turnNotices(ctx: Pick<PrepareContext, 'declines'> & Partial<Pick<PrepareContext, 'registration'>>, c: AnyCommitment, o: { primaryAccepted?: boolean } = {}): Promise<string[]> {
   const turns = await turnProblems(ctx, c);
   if (o.primaryAccepted) delete turns.primary;
   return [...declineNotices(turns, c), ...(ctx.registration ? await checkKindNotices({ registration: ctx.registration }, c as never, turns) : [])];
 }
 
-/**
- * ADR-0030 §5: an advisory notice for each named adjudicator with no bond, or less free bond than the price (D31).
- * `primaryAccepted`: the primary already accepted these terms. Whether its free bond still counts this deal's price
- * depends on the settlement layer (SimChain reserves at acceptance, the contract at funding), so the primary is then
- * warned about only when it has no bond at all; the settlement layer refuses the funding if it cannot cover the price.
- */
 export async function bondNotices(ctx: Pick<PrepareContext, 'bond'>, t: Pick<AnyCommitmentTerms, 'price' | 'adjudication'>, o: { primaryAccepted?: boolean } = {}): Promise<string[]> {
   if (!ctx.bond) return [];
   const a = t.adjudication;
@@ -657,14 +520,13 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
   const c = await commitmentIn(ctx, input);
   const total = (BigInt(c.price.amount) + BigInt(c.adjudication.fee.amount)).toString();
   const agreeBody = { type: 'Agree', commitmentId: c.id, buyer: c.buyer, expiresAt: c.timing.offerExpiresAt } as const;
-  // On EVM the funding is the token's ERC-3009 authorization, valid from the epoch, nonce fixed by the terms (ADR-0025).
   const evm = ctx.erc3009;
   const funded = evm?.funding(c);
   const fundingBody = {
     type: 'FundingAuthorization',
     scheme: 'erc3009',
     commitmentId: c.id,
-    from: c.buyerPaymentAddress, // ADR-0033 §3: the payment address signs the funding and the operator fee
+    from: c.buyerPaymentAddress,
     value: total,
     token: c.price.token,
     validAfter: funded ? funded.validAfter : c.createdAt,
@@ -675,7 +537,6 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
   const fundingNonce = funded ? fixedNonceIn(input['fundingNonce'], funded.nonce, 'fundingNonce') : nonceIn(input['fundingNonce'], 'fundingNonce');
   const agree = { ...agreeBody, nonce: agreeNonce };
   const funding = { ...fundingBody, nonce: fundingNonce };
-  // ADR-0023: this node's fee, a third signature, only when it asks for more than zero.
   const schedule = ctx.operatorFee;
   const due = schedule ? operatorFeeDue(c.price, schedule) : undefined;
   const feeBody =
@@ -689,13 +550,11 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
           to: schedule.to,
           value: due.amount,
           token: due.token,
-          // On EVM from the epoch, as the funding: a simulation runs on a block that may predate createdAt (ADR-0028).
           validAfter: funded ? funded.validAfter : c.createdAt,
           validBefore: c.timing.fundBy,
           expiresAt: c.timing.fundBy,
         } as const)
       : undefined;
-  // Sent always is fine: a node that charges nothing ignores it. A node that charges needs it (fees.operator in discovery).
   const feeSigned = feeBody && evm ? evm.operatorFee({ commitmentId: c.id, from: c.buyerPaymentAddress, to: feeBody.to, value: feeBody.value, validAfter: feeBody.validAfter, validBefore: feeBody.validBefore }) : undefined;
   const feeNonce = feeBody ? (feeSigned ? fixedNonceIn(input['operatorFeeNonce'], feeSigned.nonce, 'operatorFeeNonce') : nonceIn(input['operatorFeeNonce'], 'operatorFeeNonce')) : undefined;
   const fee = feeBody ? { ...feeBody, nonce: feeNonce! } : undefined;
@@ -703,7 +562,6 @@ async function agreeAndFund(ctx: PrepareContext, input: Record<string, unknown>)
     ...(funded && input['fundingNonce'] === undefined ? { fundingNonce } : {}),
     ...(feeSigned && input['operatorFeeNonce'] === undefined ? { operatorFeeNonce: feeNonce } : {}),
   };
-  // ADR-0030 §5: the buyer who agrees gets the bond warning too, not only the seller who chose the adjudicators.
   const state = await ctx.state(c.id);
   const notices = await bondNotices(ctx, c, { primaryAccepted: state !== null && state.escrowState !== 'Offered' });
   return {
@@ -749,8 +607,6 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
   if (typeof input['plaintextSha256'] !== 'string') bad('plaintextSha256 ("sha256:<hex>" of the plaintext) is required', 'plaintextSha256');
   const keys = input['encryptedKeys'];
   if (!Array.isArray(keys)) bad('encryptedKeys is one envelope per recipient (GET /v1/commitments/{id}/recipients)', 'encryptedKeys');
-  // ADR-0040 §2: the three adjudicators' envelopes are required; the buyer's may be left out (a standing delivery), and
-  // then the buyer's key comes only with an adjudicator's accept, as core says.
   const need = [c.adjudication.adjudicator, c.adjudication.fallbackAdjudicator, c.adjudication.appealAdjudicator].map(lc);
   const have = (keys as EncryptedKey[]).map((k) => lc(String(k?.recipient)));
   const missing = need.filter((a) => !have.includes(a));
@@ -763,7 +619,6 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
     attempt: Number.isSafeInteger(input['attempt']) ? (input['attempt'] as number) : 1,
     ciphertext: { uri: ct!['uri'] as string, sha256: ct!['sha256'] as Sha256, bytes: ct!['bytes'] as number, cipher: 'aes-256-gcm' as const },
     plaintextSha256: input['plaintextSha256'] as Sha256,
-    // A sealed deal's format is in its ciphertext body, which this operator cannot read (ADR-0024): the seller names it.
     plaintextMime: (input['plaintextMime'] ?? (isSealed(c) ? bad('plaintextMime is required for a private or judgment deal: the operator cannot read the deliverable format', 'plaintextMime') : c.deliverable.format)) as MimeType,
     encryptedKeys: (keys as EncryptedKey[]).map((k) => ({ recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext })),
     submittedAt,
@@ -782,7 +637,6 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
       "each adjudicator's envelope sealed to the encryption key in its registration as a source you trust gives it (a second operator, or the adjudicator itself), not only this operator's /recipients",
     ],
     defaults: givenAt ? {} : { submittedAt },
-    // T-550 red team, Low 2: a per-buyer delivery that leaves the buyer out by mistake is now taken, so say so.
     ...(forBuyer ? {} : { notices: [`Buyer envelope: none for ${c.buyer}. If you meant a delivery for this buyer only, seal the content key to buyerEncryptionPublicKey too; without it the buyer cannot accept early and gets its key only with an adjudicator's accept`] }),
   };
 }
@@ -792,7 +646,6 @@ async function earlyAccept(ctx: PrepareContext, input: Record<string, unknown>):
   const nonce = nonceIn(input['nonce'], 'nonce');
   const givenExpiry = timestamp(input['expiresAt'], 'expiresAt');
   const expiresAt = givenExpiry ?? plusSeconds(ctx.now(), 3600);
-  // ADR-0029: the accept names the posted delivery; the settlement layer refuses it relayed with any other.
   const posted = (await ctx.delivery(c.id)) ?? bad(`no delivery is posted for ${c.id}; an early accept names the delivery it accepts`);
   const body = { type: 'EarlyAccept', commitmentId: c.id, buyer: c.buyer, attempt: posted.attempt, deliveryHash: posted.deliveryHash, expiresAt } as const;
   const m = { ...body, nonce };
@@ -819,7 +672,6 @@ async function appeal(ctx: PrepareContext, input: Record<string, unknown>): Prom
   if (!isAddress(input['appellant'])) bad('appellant (your address) is required', 'appellant');
   const who = lc(input['appellant'] as string);
   const appellant: 'buyer' | 'seller' = who === lc(c.buyer) ? 'buyer' : who === lc(c.seller) ? 'seller' : bad(`${who} is neither party to ${c.id}`, 'appellant');
-  // T-206 L-7: only the party the decision went against appeals, so do not prepare a message settlement refuses.
   const s = await ctx.state(c.id);
   const against = s?.escrowState === 'Released' ? 'buyer' : s?.escrowState === 'Refunded' ? 'seller' : undefined;
   // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
@@ -847,10 +699,6 @@ async function appeal(ctx: PrepareContext, input: Record<string, unknown>): Prom
   };
 }
 
-/**
- * The late delivery an agent names for a settlement in Held (SC-5b), checked as core and the contract check it when it
- * releases a key: a delivery for this commitment with an envelope for the buyer. Undefined when none is given.
- */
 function lateDeliveryIn(c: AnyCommitment, v: unknown): Delivery | undefined {
   if (v === undefined) return undefined;
   const r = parseDelivery(v);
@@ -860,7 +708,6 @@ function lateDeliveryIn(c: AnyCommitment, v: unknown): Delivery | undefined {
   return d;
 }
 
-/** Which money address a payout names, for the check line; both roles when the two addresses are one (ADR-0033 §8). */
 function payeeLabel(c: Pick<AnyCommitmentTerms, 'sellerPayoutAddress' | 'buyerPaymentAddress'>, to: Address): string {
   const payout = lc(to) === lc(c.sellerPayoutAddress);
   const payment = lc(to) === lc(c.buyerPaymentAddress);
@@ -885,8 +732,6 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
     if (!Number.isSafeInteger(bps) || (bps as number) < 0 || (bps as number) > 10_000) bad('give payouts, or toSellerBps (0 to 10000): the seller gets that share of the price, the buyer the rest', 'toSellerBps');
     const split = splitBps(c.price, BigInt(bps as number));
     if (!split.ok) return bad('cannot split the price');
-    // ADR-0033: the money goes to the seller's payout address and back to the buyer's payment address; with the two
-    // equal, one payout of the whole price (the parser refuses a recipient named twice).
     payouts = (
       lc(c.sellerPayoutAddress) === lc(c.buyerPaymentAddress)
         ? [{ to: c.sellerPayoutAddress, amount: c.price }]
@@ -896,15 +741,11 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
           ]
     ).filter((p) => p.amount.amount !== '0');
   }
-  // ADR-0031 §4 (SC-3), ADR-0033: the phase-one contracts pay a settlement to the buyer's payment address and the
-  // seller's payout address only. Said here, before either party signs a settlement the contract would refuse.
   if (ctx.phaseOne) {
     const i = payouts.findIndex((p) => lc(p.to) !== lc(c.sellerPayoutAddress) && lc(p.to) !== lc(c.buyerPaymentAddress));
     if (i >= 0) bad(`payouts[${i}].to ${payouts[i]!.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`, `payouts.${i}.to`);
   }
   const posted = await ctx.delivery(c.id);
-  // SC-5b (T-357): with nothing posted, the agent may name the late delivery it holds, as the seller signed it. Its hash
-  // is rebuilt here from that delivery, never taken from the caller, and the agent recomputes it before signing.
   const late = posted ? undefined : lateDeliveryIn(c, input['delivery']);
   const named = posted?.deliveryHash ?? (late ? deliveryHash(late) : null);
   if (posted && input['delivery'] !== undefined) bad(`a delivery is posted for ${c.id} (${posted.deliveryHash}); the settlement names that one, so leave delivery out`, 'delivery');
@@ -913,7 +754,6 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
   const givenRelease = typeof input['releaseKey'] === 'boolean';
   const releaseKey = givenRelease ? (input['releaseKey'] as boolean) : named !== null;
   if (releaseKey && named === null) bad('releaseKey needs a delivery: nothing is posted, so give the late delivery you hold as delivery, or set releaseKey false', 'releaseKey');
-  // The key proof reads only the buyer's envelope (HoldbackRules :381), so it is needed only when the key is released.
   if (late && releaseKey && !late.encryptedKeys.some((k) => lc(k.recipient) === lc(c.buyer))) bad(`delivery has no envelope for the buyer ${c.buyer}, so there is no key to release`, 'delivery.encryptedKeys');
   const body = { type: 'MutualSettlement', commitmentId: c.id, deliveryHash: named, payouts, releaseKey, expiresAt } as const;
   const m = { ...body, nonce };
@@ -925,8 +765,6 @@ async function settlement(ctx: PrepareContext, input: Record<string, unknown>): 
       { slot: 'buyerSignature', signer: c.buyer, ...signed },
       { slot: 'sellerSignature', signer: c.seller, ...signed },
     ],
-    // SC-5b (T-378): the late delivery travels in the body when the settlement releases its key, as the contract call
-    // mutualSettle(terms, settlement, delivery, keyProof) takes it; the route checks it and the settlement layer settles it.
     submit: { method: 'POST', path: `/v1/commitments/${c.id}/settlements`, body: { ...m, buyerSignature: null, sellerSignature: null, ...(late && releaseKey ? { delivery: late } : {}) } },
     check: [
       `payouts: ${payouts.map((p) => `${amountText(p.amount)} to ${p.to}${payeeLabel(c, p.to)}`).join('; ')} (they must sum to the price ${amountText(c.price)})`,
@@ -957,11 +795,6 @@ const PREPARERS: Record<PrepareKind, (ctx: PrepareContext, input: Record<string,
   settlement,
 };
 
-/**
- * Kinds whose submit only one set of states can take: preparing them in another state would collect a signature
- * the settlement layer refuses (sim batch 1, F5), so prepare answers 409 invalid_state with the state it saw.
- * The settlement layer still decides: a state can change between prepare and submit.
- */
 const STATE_GATES: Partial<Record<PrepareKind, { needs: string; states: string[]; open(s: CommitmentStateView): boolean }>> = {
   'early-accept': { needs: 'early-accept needs Delivered (a delivery no adjudicator has decided yet)', states: ['Delivered'], open: (s) => s.escrowState === 'Delivered' },
   appeal: {
@@ -974,11 +807,10 @@ const STATE_GATES: Partial<Record<PrepareKind, { needs: string; states: string[]
 
 async function stateGate(kind: PrepareKind, ctx: PrepareContext, input: Record<string, unknown>): Promise<void> {
   const gate = STATE_GATES[kind];
-  if (!gate || !isHex32(input['commitmentId'])) return; // the preparer reports a missing or malformed id
+  if (!gate || !isHex32(input['commitmentId'])) return;
   const s = await ctx.state(input['commitmentId'] as Hex32);
   if (!s || gate.open(s)) return;
   const why = s.finalAt ? `, final since ${s.finalAt}` : s.appealState !== 'none' ? `, appeal ${s.appealState}` : '';
-  // `needs` only when the escrow state is what refuses (an appeal can also be closed by its window or a past appeal).
   const needs = gate.states.includes(s.escrowState) ? {} : { needs: gate.states };
   throw new PrepareError({ type: 'invalid_state', detail: `commitment ${s.commitmentId} is ${s.escrowState}${why}; ${gate.needs}`, state: s.escrowState, ...needs });
 }
@@ -991,7 +823,6 @@ export function prepare(kind: string, ctx: PrepareContext, input: unknown): Prom
     await stateGate(kind as PrepareKind, ctx, input as Record<string, unknown>);
     return PREPARERS[kind as PrepareKind](ctx, input as Record<string, unknown>);
   };
-  // A value the EIP-712 encoders cannot represent is the caller's malformed input: 400, never 500.
   return run().catch((e: unknown) => {
     if (e instanceof RangeError || e instanceof TypeError) bad(`a value cannot be encoded: ${e.message}`);
     throw e;

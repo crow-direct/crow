@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// pitch-evidence.mjs (T-425): three measurements for the machine-first pitch, each rerunnable by one command.
-//
-//   deals   20 live test deals on Sepolia, one at a time, the way the published try command runs them
-//           (examples/try.ts --seller <Crow's test seller>): fresh keys in memory, test tUSDC from the open faucet.
-//           Each deal is timed from the operator's own events. Test tokens only; the operators pay the gas.
-//   direct  On a local anvil chain only: a deal funded and delivered through the operators, both operators stopped,
-//           then finished by calling HoldbackRules directly. Times the direct part (tests/metrics/pitch-evidence-direct).
-//   leak    On a local anvil chain only: what the holder of a leaked buyer or seller key can and cannot do at each
-//           stage, and the largest loss in token units (tests/metrics/pitch-evidence-leak).
-//
-// Each writes one JSON record with --out and prints a short table. Nothing here is real money.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,18 +10,10 @@ export const SCRIPT = 'scripts/metrics/pitch-evidence.mjs';
 export const OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 export const TEST_SELLER = 'https://crow.direct/agents/test-seller';
 export const SEPOLIA_RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
-/**
- * Crow Control's low mark for the relayer's funding lane, in wei: 0.3 Sepolia ETH. It is set, marked guessed, in the
- * console's wallet list in the private repository (`control/wallets.json`, `funding-lane`); pass --low-eth to change it.
- */
 export const FUNDING_LANE_LOW_WEI = 300_000_000_000_000_000n;
-/** Gas one test deal costs the relayer on Sepolia: 1.56 million (LANE_FLOOR's note in apps/demo-cloud/src/world.ts, measured there). */
 export const GAS_PER_DEAL = 1_560_000n;
-/** The tip the operators' lanes assume on top of the base fee, in wei: 1 gwei (the same note). */
 export const TIP_WEI = 1_000_000_000n;
-/** The deal of 2026-11-14 10:49 UTC that took 33 s from offer to payment (the pitch note's "test deal"). */
 export const MORNING_DEAL_MS = 33_000;
-/** How long one try run may take before the series stops it: try itself waits up to 3 min for the outcome. */
 export const DEAL_TIMEOUT_MS = 6 * 60_000;
 
 const HELP = `pitch-evidence: three measurements for the machine-first pitch (T-425). Test tokens only.
@@ -52,10 +33,6 @@ leak    the same.
 
 example: node scripts/metrics/pitch-evidence.mjs deals --count 20 --out reports/scratch/t-425/deals.json`;
 
-// ---------------------------------------------------------------------------------------------------------------
-// Pure parts (tested in tests/metrics/pitch-evidence.test.ts)
-
-/** The moments of one deal: the first event of each type, as the operators record it. */
 export const MOMENTS = {
   offered: ['commitment.offered'],
   funded: ['hold.funded'],
@@ -63,7 +40,6 @@ export const MOMENTS = {
   paid: ['settlement.released', 'settlement.refunded'],
 };
 
-/** The four intervals the pitch quotes, each from one moment to another. */
 export const INTERVALS = [
   { id: 'offerToFunding', from: 'offered', to: 'funded', label: 'offer to funding' },
   { id: 'fundingToDelivery', from: 'funded', to: 'delivered', label: 'funding to delivery' },
@@ -71,10 +47,6 @@ export const INTERVALS = [
   { id: 'offerToPayment', from: 'offered', to: 'paid', label: 'offer to payment' },
 ];
 
-/**
- * One deal's timing from its events (any order). Each moment is its first event's `at`; an on-chain moment also
- * keeps its block and transaction. Returns null for a moment that is missing, and null for an interval that needs it.
- */
 export function dealTiming(events) {
   const sorted = [...events].sort((a, b) => a.seq - b.seq);
   const moments = {};
@@ -92,7 +64,6 @@ export function dealTiming(events) {
   return { moments, ms, transactions: txs.length, gasUsed: gas.size ? [...gas.values()].reduce((s, g) => s + g, 0n).toString() : null };
 }
 
-/** Median (the mean of the two middle values for an even count, rounded down to the millisecond), minimum, maximum, count. */
 export function stats(values) {
   const s = values.filter((v) => Number.isSafeInteger(v)).sort((a, b) => a - b);
   if (!s.length) return { count: 0, medianMs: null, minMs: null, maxMs: null };
@@ -101,19 +72,13 @@ export function stats(values) {
   return { count: s.length, medianMs: median, minMs: s[0], maxMs: s[s.length - 1] };
 }
 
-/** How many of `values` are below, equal to and above `x`: how typical one value is in the sample. */
 export function rankOf(values, x) {
   const s = values.filter((v) => Number.isSafeInteger(v));
   return { below: s.filter((v) => v < x).length, equal: s.filter((v) => v === x).length, above: s.filter((v) => v > x).length };
 }
 
-/**
- * What try.ts printed: the commitment ID, the final state, whether Crow's test seller was the other party, the
- * step it stopped at and why, and whether any answer was a 429 (`rate_limited`) or the test seller was busy.
- */
 export function parseTryOutput(stdout, stderr = '') {
   const done = /^done\s+commitment (0x[0-9a-f]{64}) (Released|Refunded)\s*$/m.exec(stdout);
-  // try.ts's `short` prints 0x and 6 hex characters, three dots and the last 4.
   const id = done?.[1] ?? /^\S+\s+(0x[0-9a-f]{6}\.\.\.[0-9a-f]{4}) offered by the test seller/m.exec(stdout)?.[1] ?? null;
   const stop = /^(stopped|refused) at (\S+): (.*)$/m.exec(stderr);
   const final = /^final\s+(\w+) in (\d+) s (.*?);/m.exec(stdout);
@@ -133,24 +98,15 @@ export function parseTryOutput(stdout, stderr = '') {
   };
 }
 
-/** What to do after one try run: go on, wait out the faucet, or stop the series (one deal at a time, no retries around a failure). */
 export function nextStep(parsed, exitCode, timedOut = false) {
   if (timedOut) return { action: 'stop', why: `try ran past ${DEAL_TIMEOUT_MS / 60_000} min and was stopped${parsed.stoppedAt ? ` at ${parsed.stoppedAt}` : ''}` };
   if (exitCode === 0 && parsed.commitmentId && parsed.state === 'Released' && parsed.withTestSeller && !parsed.rateLimited) return { action: 'next' };
-  // Only the buyer's own grant: when the test seller was unavailable (a 429 or 503 there), try plays both sides and
-  // asks the faucet for a second grant, and the series stops on the seller's answer instead.
   if (exitCode !== 0 && parsed.stoppedAt === 'faucet' && /rate_limited/.test(parsed.stopReason ?? '') && !parsed.sellerUnavailable) return { action: 'wait-faucet' };
   if (parsed.rateLimited) return { action: 'stop', why: `an answer was 429 or the test seller was busy${parsed.stopReason ? `: ${parsed.stopReason}` : parsed.sellerUnavailable ? `: ${parsed.sellerUnavailable}` : ''}` };
   if (exitCode === 0 && parsed.commitmentId && !parsed.withTestSeller) return { action: 'stop', why: `the deal ran with both sides played by the script, not with the test seller${parsed.sellerUnavailable ? ` (${parsed.sellerUnavailable})` : ''}` };
   return { action: 'stop', why: `try exited ${exitCode}${parsed.stoppedAt ? ` at ${parsed.stoppedAt}: ${parsed.stopReason}` : ''}${parsed.state && parsed.state !== 'Released' ? ` with ${parsed.state}` : ''}` };
 }
 
-/**
- * Whether `count` deals fit the relayer's test ETH: the funding lane, less the gas the deals need at the current gas
- * price plus the lanes' 1 gwei tip, must stay at or above its low mark. The deal lanes pay the gas but refill from the
- * funding lane and never pay back, so their balances are reported and not counted (the worst case: every deal's gas
- * comes from the funding lane).
- */
 export function gasBudget({ fundingWei, laneWei, gasPriceWei, count, lowWei = FUNDING_LANE_LOW_WEI }) {
   const needWei = BigInt(count) * GAS_PER_DEAL * (BigInt(gasPriceWei) + TIP_WEI);
   const lanesWei = laneWei.reduce((s, w) => s + BigInt(w), 0n);
@@ -158,16 +114,13 @@ export function gasBudget({ fundingWei, laneWei, gasPriceWei, count, lowWei = FU
   return { ok: afterWei >= BigInt(lowWei), needWei: needWei.toString(), lanesWei: lanesWei.toString(), afterWei: afterWei.toString(), lowWei: BigInt(lowWei).toString() };
 }
 
-/** Wei as Sepolia ETH with 6 decimals, in integer arithmetic. */
 export const eth = (wei) => {
   const v = BigInt(wei), neg = v < 0n, a = neg ? -v : v;
   return `${neg ? '-' : ''}${a / 10n ** 18n}.${((a % 10n ** 18n) / 10n ** 12n).toString().padStart(6, '0')}`;
 };
 
-/** Milliseconds as seconds with at most one decimal. */
 export const sec = (ms) => (ms === null || ms === undefined ? 'missing' : `${Math.floor(ms / 1000)}${ms % 1000 ? `.${Math.floor((ms % 1000) / 100)}` : ''} s`);
 
-/** The deals record's summary: per interval, the stats over the deals that completed, and how typical 33 s is. */
 export function summarize(deals) {
   const ok = deals.filter((d) => d.outcome === 'Released' && d.timing);
   const intervals = Object.fromEntries(INTERVALS.map((i) => [i.id, stats(ok.map((d) => d.timing.ms[i.id]))]));
@@ -175,7 +128,6 @@ export function summarize(deals) {
   return { completed: ok.length, attempted: deals.length, intervals, wallMs: stats(ok.map((d) => d.wallMs)), morningDeal: { ms: MORNING_DEAL_MS, ...rankOf(offerToPayment, MORNING_DEAL_MS) } };
 }
 
-/** The tables a record prints, one per measurement. */
 export function render(record) {
   const out = [];
   if (record.deals) {
@@ -194,9 +146,6 @@ export function render(record) {
   return out.join('\n');
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Network and process parts
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (s) => console.log(`[${iso(Date.now())}] ${s}`);
 
@@ -212,7 +161,6 @@ async function rpc(method, params) {
   return BigInt(r.body.result);
 }
 
-/** The relayer's test ETH: the addresses from discovery, the balances and gas price from the public RPC. */
 async function relayerBalances(count, lowWei) {
   const d = await getJson(`${OPERATORS[0]}/.well-known/holdback.json`);
   const relayer = d.body?.demo?.relayer;
@@ -224,7 +172,6 @@ async function relayerBalances(count, lowWei) {
   return { relayer, faucet: d.body?.demo?.faucet ?? null, fundingWei: fundingWei.toString(), laneWei: laneWei.map(String), gasPriceWei: gasPriceWei.toString(), budget: gasBudget({ fundingWei, laneWei, gasPriceWei, count, lowWei }) };
 }
 
-/** Runs examples/try.ts once as the published command does, with a time limit. */
 function runTry(seller) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -244,11 +191,6 @@ function runTry(seller) {
   });
 }
 
-/**
- * A refused faucet probe from a fresh random address tells how long the client window has left, and grants nothing.
- * If the window has just reset, the probe is granted: 1,000 test tUSDC to an address nobody holds, one of the
- * client's grants and one relayer mint. The series then runs the deal at once.
- */
 async function faucetWait() {
   const address = `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(20))).toString('hex')}`;
   const r = await getJson(`${OPERATORS[0]}/v1/faucet`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ address }) });
@@ -335,7 +277,6 @@ async function deals({ count, out, seller, checkOnly, lowWei }) {
   return record.deals.stopped ? 1 : 0;
 }
 
-/** direct and leak: the anvil tests write the record through PITCH_EVIDENCE_OUT. */
 function local(kind, out) {
   if (!existsSync(join(ROOT, 'contracts/out/HoldbackRules.sol/HoldbackRules.json')) || spawnSync('anvil', ['--version']).status !== 0) {
     console.error(`${kind} needs anvil on PATH and forge build output in contracts/out: run (cd contracts && forge build) first`);

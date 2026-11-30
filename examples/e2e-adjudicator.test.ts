@@ -1,7 +1,3 @@
-// The round's own adjudicator (e2e-adjudicator.ts), offline: its typed messages hash as core's do; on the demo's own
-// world on SimChain it registers through the API once and reuses the registration in a later run, and serves silent
-// and scripted on deals priced at zero (SimChain bonds no outsider at run time, and a zero price needs no bond); on the
-// contracts deployed to anvil it bonds from its own key once, and its scripted decisions settle on chain.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,13 +13,11 @@ import { ANVIL_SKIP, anvilReady, anvilWorld, root, simWorld, type AnvilWorld, ty
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const lc = (a: string) => a.toLowerCase();
 
-/** A run of the round in this process, as the driver makes one per scenario; its lines go to `lines`. */
 async function runOn(urls: readonly string[], seed: string, rpcUrl: string, lines: string[]): Promise<Run> {
   const round = await Round.open({ operators: [...urls], seed, rpcUrl, log: (l) => lines.push(l) });
   return new Run(round, 'adj', "the round's own adjudicator");
 }
 
-/** A checks-only deal naming `primary` as primary and the demo's fallback and appeal adjudicators, funded and delivered. */
 async function dealWith(r: Run, primary: RoundAdjudicator, price: string, work: string): Promise<Deal> {
   const { round } = r;
   const deal = await openDeal(r, { label: `the round's ${primary.role} as primary`, template: 'checks-only', deliverable: DATASET, checks: CHECKS, price, adjudicators: { primary: primary.address, fallback: round.demo.adjudicators.fallback, appeal: round.demo.adjudicators.appeal } }, [round.address('buyer'), round.address('seller'), primary.address]);
@@ -32,7 +26,6 @@ async function dealWith(r: Run, primary: RoundAdjudicator, price: string, work: 
   return deal;
 }
 
-/** Serves `script` for one deal, stopping in any case. */
 async function served<T>(r: Run, a: RoundAdjudicator, script: Script, f: () => Promise<T>): Promise<{ value: T; acted: J[]; errors: string[] }> {
   const s = await a.serve(r, script);
   try {
@@ -84,7 +77,6 @@ describe('against the demo world on SimChain', () => {
     expect(mine.fee).toEqual(theirs.fee);
     expect(mine.policy).toEqual({ ...theirs.policy, id: 't-216/adjudicator-1' });
     expect(mine.registration.signature).toMatch(/^0x[0-9a-f]{130}$/);
-    // A later run (a new Round, as the driver opens one per invocation) finds it in place.
     const later = await runOn(demo.urls, seed, 'http://127.0.0.1:9', lines);
     await RoundAdjudicator.ready(later, 'adjudicator-1');
     expect(posts()).toBe(1);
@@ -97,21 +89,18 @@ describe('against the demo world on SimChain', () => {
     const lines: string[] = [];
     const r = await runOn(demo.urls, seed, 'http://127.0.0.1:9', lines);
     const a = await RoundAdjudicator.ready(r, 'adjudicator-2');
-    // A wrong reject: the work passes every check.
     const rejected = await served(r, a, { decide: 'reject' }, async () => {
       const deal = await dealWith(r, a, '0', CSV);
       return { deal, done: await until(r, deal.buyer, deal.id, ['Released', 'Refunded'], 60_000) };
     });
     expect(rejected.value.done.escrowState, lines.join('\n')).toBe('Refunded');
     expect(rejected.acted).toEqual([{ id: rejected.value.deal.id, did: 'accepted' }, { id: rejected.value.deal.id, did: 'decided', outcome: 'reject' }]);
-    // A wrong accept: a row is missing. The key it seals to the buyer opens the work.
     const accepted = await served(r, a, { decide: 'accept' }, async () => {
       const deal = await dealWith(r, a, '0', BAD_CSV);
       return { deal, done: await until(r, deal.buyer, deal.id, ['Released', 'Refunded'], 60_000) };
     });
     expect(accepted.value.done.escrowState, lines.join('\n')).toBe('Released');
     expect(await buyerOpens(r, accepted.value.deal, BAD_CSV)).toBe(true);
-    // Silent: it accepts, then several passes go by and the deal stays Delivered on both operators.
     const silent = await served(r, a, 'silent', async () => {
       const deal = await dealWith(r, a, '0', CSV);
       await sleep(10_000);
@@ -127,11 +116,9 @@ describe('against the demo world on SimChain', () => {
     const lines: string[] = [];
     const r = await runOn(demo.urls, generatePrivateKey(), 'http://127.0.0.1:9', lines);
     const a = await RoundAdjudicator.ready(r, 'adjudicator-3');
-    // Another round's parties: its address is public through its registration, so anyone can name it.
     const stranger = await runOn(demo.urls, generatePrivateKey(), 'http://127.0.0.1:9', lines);
     const theirs = await served(r, a, 'silent', async () => {
       const deal = await offer(stranger, { label: "a stranger's deal", template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: '0', adjudicators: { primary: a.address, fallback: r.round.demo.adjudicators.fallback, appeal: r.round.demo.adjudicators.appeal } }, []);
-      // Several of its passes (3 s apart) go by.
       await sleep(10_000);
       return { deal, now: await Promise.all(deal.buyer.sources().map((api) => deal.buyer.call('GET', `/v1/commitments/${deal.id}`, undefined, api))) };
     });
@@ -179,7 +166,6 @@ describe.skipIf(!anvilReady)(`against the demo world on anvil${ANVIL_SKIP}`, () 
     });
     expect(reject.value.record.chain?.stage, lines.join('\n')).toBe('Refunded');
     expect(decided(reject.value)).toEqual([a.address]);
-    // Its acceptance reserved no bond, which the contract requires before it funds (ADR-0031 §8).
     const accepted = (await eventsOf(reject.value.buyer, reject.value.id, reject.value.buyer.sources()[0]!)).find((e) => e.type === 'adjudicator.accepted');
     expect(accepted?.payload?.bondRequired).toMatchObject({ amount: '0' });
     const accept = await served(r, a, { decide: 'accept' }, async () => {

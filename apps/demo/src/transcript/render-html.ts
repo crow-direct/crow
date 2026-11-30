@@ -1,5 +1,3 @@
-// index.html: a static timeline viewer. One file, inline CSS, no scripts, no network, no build step.
-// Every piece of text is escaped; backticked spans from narration become <code>.
 import { CAST, labelOf } from './cast.js';
 import { closing } from './closing.js';
 import { formatAmount } from './money.js';
@@ -9,7 +7,6 @@ import type { AdjudicatorProfile, BeatTranscript, CastKey, DemoEvent } from './t
 import { plain, safeJson } from '@holdback/testkit';
 
 const escRaw = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-/** Every text node: one plain line (no controls, bidi or tag characters), then HTML-escaped. */
 const esc = (s: string) => escRaw(plain(s));
 const BADGE = ' <span class="badge standin">stand-in</span>';
 const mark = (e: { standIn?: true }) => (e.standIn ? BADGE : '');
@@ -113,7 +110,6 @@ function signed(t: BeatTranscript): string {
 
 const SELECTED: Readonly<Record<AdjudicatorProfile['selected'], string>> = { primary: 'chosen as primary', fallback: 'chosen as fallback', appeal: 'chosen as appeal', declined: 'considered and declined' };
 
-/** One collapsed profile per adjudicator the agents considered. Registration and profile text is escaped. */
 function profiles(t: BeatTranscript): string {
   if (!t.adjudicators?.length) return '';
   const one = (a: AdjudicatorProfile) =>
@@ -141,10 +137,8 @@ function profiles(t: BeatTranscript): string {
   return ['<h3>Adjudicators considered</h3>', applied, ...t.adjudicators.map(one)].join('\n');
 }
 
-/** Prompt or verdict lines inside <pre>: each made plain, then escaped. */
 const preLines = (lines: readonly string[]) => lines.map(esc).join('\n');
 
-/** One judge's prompt and verdict, collapsed like the signed message. Every line is untrusted. */
 function judgePrompts(t: BeatTranscript): string {
   return eventsOf(t, 'judge-prompt')
     .map((j) => {

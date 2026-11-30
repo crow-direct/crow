@@ -1,6 +1,3 @@
-// The buyer signer and the two money addresses (ADR-0033, T-379), against the public demo's own world served in this
-// process on two origins. The seller here builds its offer itself (Agent.offerDirect, no prepare call), so it can
-// name a payout address apart from its signing key, and, in the attack cases, a payment address the buyer never gave.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +24,6 @@ const CHECKS = [
 ];
 const TIMING = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n';
-/** Price 25 tUSD, adjudication fee 1 tUSD, operator fee 0.01 tUSD (1 bp, at least 10,000 base units). */
 const TOTAL = '26010000';
 const fresh = () => privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
 
@@ -39,10 +35,6 @@ const store = () => {
   return dir;
 };
 
-/**
- * A seller that answers POST /quote with an offer built by Agent.offerDirect. `payout` is its payout address;
- * `payment(asked)` picks the payment address the offer names (default: the one the quote asked for); `price` the price.
- */
 type SellerOptions = { payout?: string; payment?: (asked: J) => string | undefined; price?: J; work?: string };
 type Seller = { quoteUrl: string; address: string; asked: J[]; set(o: SellerOptions): void; forget(): void; close(): Promise<void> };
 async function serveSeller(operators: string[]): Promise<Seller> {
@@ -54,9 +46,6 @@ async function serveSeller(operators: string[]): Promise<Seller> {
   let open = true;
   let o: SellerOptions = {};
   const asked: J[] = [];
-  // T-508: each deal's watch ends when the seller delivers or when the test that made the deal ends (forget). Every
-  // request in this file counts against one client's read budget at node 0, 1,200 a minute; watches left running on
-  // deals nobody funds read about 10 times a second each and spent that budget before the last test ran.
   const watching = new Set<string>();
   const deliverWhenHeld = async (id: `0x${string}`, terms: J, work: string) => {
     watching.add(id);
@@ -100,7 +89,6 @@ async function serveSeller(operators: string[]): Promise<Seller> {
 }
 
 let seller: Seller;
-/** How far this world's clock runs ahead of the wall clock, in ms: a test moves it to pass an offer's expiry. */
 let aheadMs = 0;
 beforeAll(async () => {
   const world = await PublicWorld.open({ storage: new MemoryStorage(), env: { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000' }, faucetPerClient: 100, now: () => Date.now() + aheadMs });
@@ -143,7 +131,6 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
       buyerPaymentAddress: payment, sellerPayoutAddress: payout, seller: seller.address, schemaVersion: '0.8', remedy: { onReject: 'full_refund' },
       nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/), createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), token: { id: 'tUSD', symbol: 'tUSD', decimals: 6 },
     });
-    // The checks pass; the approval names the payout address it saw.
     await expect(signer.checkOffer(quote.commitmentId, { ...offer, sellerPayoutAddress: payout })).resolves.toMatchObject({ sellerPayoutAddress: payout });
   });
 
@@ -157,7 +144,6 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
     const e = await refusal(signer.checkOffer(quote.commitmentId, offer));
     expect(e).toBeInstanceOf(Refusal);
     expect(e!.message).toBe(`refusing to sign: buyerPaymentAddress is "${theirs}", not the approved "${mine}"`);
-    // A buyer that set none is refused the same way: its payment address is its signing address.
     const plain = await makeKeys(store(), { operators: demo.urls, log: () => {} });
     const q2 = await plain.quote(seller.quoteUrl, 'rows');
     const e2 = await refusal(plain.checkOffer(q2.commitmentId, await plain.readOffer(q2.commitmentId)));
@@ -191,9 +177,6 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
   it('refuses an offer in another token than the settlement layer holds, naming both', async () => {
     seller.set({ price: { token: 'XUSD', amount: '25000000' } });
     const signer = await makeKeys(store(), { operators: demo.urls, log: () => {} });
-    // This world's operators refuse the offer before it exists: every terms route refuses a token that is not the
-    // deployment's and names the accepted one (T-378 part 2). The signer's own refusal in readOffer is a second line
-    // for operators that relay it; a lying operator cannot change the token of a real offer, since the commitment ID covers it.
     const e = await refusal(signer.quote(seller.quoteUrl, 'rows'));
     expect(e!.message).toMatch(/quote route answered 502: .*XUSD/);
   });
@@ -213,7 +196,6 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
     expect(done.work).toBe(CSV);
     expect(await balance(payout)).toBe(PRICE.amount);
     expect(await balance(seller.address)).toBe(sellerBefore);
-    // Item 79: the signer writes the buyer's record with its own key; nobody reads the key file.
     const record = await signer.record();
     expect(record.row).toMatchObject({ buyer: signer.address, seller: seller.address, buyerPaymentAddress: signer.address, sellerPayoutAddress: payout, paidTo: payout, refundedTo: null, outcome: 'Released' });
     expect(record.checks.find((c) => c.check === 'postings follow the outcome')?.ok).toBe(true);
@@ -222,12 +204,10 @@ describe('buyer-signer.ts and the two money addresses (ADR-0033)', () => {
   }, 60_000);
 });
 
-/** A wallet outside the signer: it signs a typed-data file as it reads it from disk, knowing nothing of the signer. */
 const wallet = (key: `0x${string}`) => {
   const account = privateKeyToAccount(key);
   return { address: account.address.toLowerCase(), sign: (path: string) => account.signTypedData(JSON.parse(readFileSync(path, 'utf8'))), signFile: (file: J) => account.signTypedData(file) };
 };
-/** A buyer whose payment address is `pay`'s, with the deal checked and the test funds in place: ready for fundingFiles. */
 async function readyToFund(pay: { address: string }, o: SellerOptions = {}) {
   seller.set(o);
   const signer = await makeKeys(store(), { operators: demo.urls, paymentAddress: pay.address, log: () => {} });
@@ -242,7 +222,7 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
   it('the signer writes the funding and the operator fee as eth_signTypedData_v4 files; signed from the files alone, they fund the deal from the payment address, and the signing key holds nothing at any step', async () => {
     const pay = wallet(generatePrivateKey());
     const { signer, id } = await readyToFund(pay);
-    const signingBefore = '0'; // the faucet sends the signing key its mandate and no tokens (T-378)
+    const signingBefore = '0';
     expect(await balance(signer.address)).toBe(signingBefore);
     expect(await balance(pay.address)).toBe(TOTAL);
     await expect(signer.agreeAndFund(id)).rejects.toThrow(/call fundingFiles/);
@@ -258,7 +238,6 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
     }
     expect(JSON.parse(readFileSync(files[0]!.path, 'utf8')).message).toMatchObject({ commitmentId: id, value: '26000000', token: 'tUSD' });
     expect(files[1]!.summary).toMatch(/pays 10000 base units of tUSD \(0\.010000 tUSD\) to 0x[0-9a-f]{40}, the operator's fee/);
-    // Writing them again gives the same messages.
     expect((await signer.fundingFiles(id)).map((f) => f.digest)).toEqual(files.map((f) => f.digest));
     const paid = await signer.agreeAndFund(id, { funding: await pay.sign(files[0]!.path), operatorFee: await pay.sign(files[1]!.path) });
     expect(paid.total).toEqual({ token: 'tUSD', amount: TOTAL });
@@ -282,26 +261,21 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
       expect(e).toBeInstanceOf(Refusal);
       expect(e!.message).toMatch(why);
       expect(await stateOf(id)).toBe('AcceptedByAdjudicator');
-      expect(await balance(pay.address)).toBe(held); // nothing moved
+      expect(await balance(pay.address)).toBe(held);
     };
-    // 1. Not the payment address's: another key signed this very file.
     await refused({ funding: await stranger.sign(funding!.path), operatorFee: feeSig }, new RegExp(`fund\\.signature signature recovers to ${stranger.address} over this deal's message, not to ${pay.address}`));
-    // 2. For another deal: the payment address signed the funding file of a second deal it also pays for.
     const other = await readyToFund(pay);
-    held = await balance(pay.address); // the faucet may mint the second deal's total too (T-378)
+    held = await balance(pay.address);
     const [otherFunding] = await other.signer.fundingFiles(other.id);
     const otherFile = JSON.parse(readFileSync(otherFunding!.path, 'utf8'));
     await refused({ funding: await pay.signFile(otherFile), operatorFee: feeSig }, /fund\.signature signature recovers to 0x[0-9a-f]{40} over this deal's message, not to/);
     await refused({ funding: await pay.signFile(otherFile), operatorFee: feeSig, signed: { funding: otherFile } }, /^refusing to sign: the signed funding message is for another deal/);
-    // 3. For more than the approved total: the payment address signed this deal's funding with a higher value.
     const more = JSON.parse(readFileSync(funding!.path, 'utf8'));
     more.message.value = '99000000';
     await refused({ funding: await pay.signFile(more), operatorFee: feeSig }, /fund\.signature signature recovers to 0x[0-9a-f]{40} over this deal's message, not to/);
     await refused({ funding: await pay.signFile(more), operatorFee: feeSig, signed: { funding: more } }, /^refusing to sign: the signed funding message pays 99000000 base units, more than the approved 26000000$/);
-    // A missing or malformed signature is refused before anything is prepared.
     await refused({ funding: '0x1234', operatorFee: feeSig }, /the funding signature is missing or not 65 bytes/);
     await refused({ funding: await pay.sign(funding!.path) }, /the operator-fee signature is missing/);
-    // The honest signatures still fund it: nothing above was spent.
     await expect(signer.agreeAndFund(id, { funding: await pay.sign(funding!.path), operatorFee: feeSig, signed: { funding: JSON.parse(readFileSync(funding!.path, 'utf8')) } })).resolves.toMatchObject({ total: { amount: TOTAL } });
     expect(await stateOf(id)).toBe('Held');
   }, 60_000);
@@ -319,7 +293,7 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
       child.on('exit', (code) => resolve({ code, out, err }));
     });
     const stopped = await node([here('./buy-with-signer.ts'), seller.quoteUrl, dir, JSON.stringify('rows'), TOTAL, '--stop-after-funding'], { CROW_PAYMENT_ADDRESS: pay.address });
-    expect(stopped.code, stopped.err).toBe(3); // the approval stop comes first, as for every buyer (T-368)
+    expect(stopped.code, stopped.err).toBe(3);
     const shown = JSON.parse(stopped.out) as J;
     expect(shown).toMatchObject({ approval: 'needed', buyerPaymentAddress: pay.address });
     const files = await node([here('./buy-with-signer.ts'), 'approve', dir, shown.commitmentId, TOTAL, '--stop-after-funding']);
@@ -329,20 +303,18 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
     expect(signs.map((s) => s.sign.split('.').slice(-3, -2)[0])).toEqual(['funding', 'operator-fee']);
     expect(lines.at(-1)).toMatch(new RegExp(`Stopped for the payment address's signatures: nothing is paid\\. .* node examples/pay-from-wallet\\.ts fund ${dir} ${shown.commitmentId} <funding signature> \\[<operator-fee signature>\\]$`));
     expect(await stateOf(shown.commitmentId)).toBe('AcceptedByAdjudicator');
-    // The holder's own check, from the terms and its pinned layer (SimChain here), with no access to the key store.
     const termsFile = join(store(), 'terms.json');
     writeFileSync(termsFile, JSON.stringify(await (await fetch(`${demo.urls[1]}/v1/commitments/${shown.commitmentId}/terms`)).json()));
-    const buyerAddress = readdirSync(dir).find((f) => /^0x[0-9a-f]{40}\.json$/.test(f))!.slice(0, 42); // the signing key the holder expects
+    const buyerAddress = readdirSync(dir).find((f) => /^0x[0-9a-f]{40}\.json$/.test(f))!.slice(0, 42);
     const checked = await node([here('./pay-from-wallet.ts'), 'check', signs[0]!.sign, termsFile, buyerAddress, '--sim']);
     expect(checked.code, checked.err).toBe(0);
     expect(JSON.parse(checked.out)).toMatchObject({ ok: true, kind: 'funding', summary: signs[0]!.summary.replace(/^The funding \(digest 0x[0-9a-f]{64}\): /, '') });
     const wrongBuyer = await node([here('./pay-from-wallet.ts'), 'check', signs[0]!.sign, termsFile, pay.address, '--sim']);
     expect(wrongBuyer.code).toBe(3);
-    // The wallet signs each file as it is; the signatures fund the deal; resume follows it to the work.
     const funded = await node([here('./pay-from-wallet.ts'), 'fund', dir, shown.commitmentId, await pay.sign(signs[0]!.sign), await pay.sign(signs[1]!.sign)]);
     expect(funded.code, funded.err).toBe(0);
     expect(JSON.parse(funded.out)).toMatchObject({ funded: shown.commitmentId, paid: { token: 'tUSD', amount: TOTAL }, from: pay.address });
-    expect(funded.err.trimEnd().split('\n').at(-1)).toBe(`Funded. Follow the deal with: node examples/buy-with-signer.ts resume ${dir}`); // the tests run from the repository's root
+    expect(funded.err.trimEnd().split('\n').at(-1)).toBe(`Funded. Follow the deal with: node examples/buy-with-signer.ts resume ${dir}`);
     const done = await node([here('./buy-with-signer.ts'), 'resume', dir]);
     expect(done.code, done.err).toBe(0);
     expect(JSON.parse(done.out)).toMatchObject({ outcome: 'Released', work: CSV });
@@ -352,11 +324,11 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
   it('red team M-1: a file replaced on disk after the signer wrote it is named, and its signature funds nothing; the holder\'s check refuses it first', async () => {
     const pay = wallet(generatePrivateKey());
     const { signer, id } = await readyToFund(pay);
-    const other = await readyToFund(pay); // another deal this payment address could be led to pay
+    const other = await readyToFund(pay);
     const [funding, fee] = await signer.fundingFiles(id);
     const [otherFunding] = await other.signer.fundingFiles(other.id);
     expect(funding!.check).toMatch(new RegExp(`^node \\S*pay-from-wallet\\.ts check \\S+\\.funding\\.typed\\.json \\S+\\.terms\\.json ${signer.address} --sim$`));
-    writeFileSync(funding!.path, readFileSync(otherFunding!.path)); // the attacker's file, same payer and amounts
+    writeFileSync(funding!.path, readFileSync(otherFunding!.path));
     const terms = JSON.parse(readFileSync(join(signer.store, `${signer.address}.terms.json`), 'utf8'));
     expect(() => checkPaymentFile(JSON.parse(readFileSync(funding!.path, 'utf8')), terms, { kind: 'funding', domain: SIMCHAIN_DOMAIN, buyer: signer.address })).toThrow(/^refusing to sign: the message is for deal /);
     const e = await refusal(signer.agreeAndFund(id, { funding: await pay.sign(funding!.path), operatorFee: await pay.sign(fee!.path) }));
@@ -384,7 +356,7 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
     }
     const body = JSON.parse(sent[0]!);
     for (const sig of [body.fund.signature, body.operatorFee.signature]) expect(['1b', '1c']).toContain(sig.slice(130));
-    for (let i = 0; i < 50 && (await stateOf(id)) !== 'Held'; i++) await new Promise((r) => setTimeout(r, 100)); // one operator may record it a tick later
+    for (let i = 0; i < 50 && (await stateOf(id)) !== 'Held'; i++) await new Promise((r) => setTimeout(r, 100));
     expect(await stateOf(id)).toBe('Held');
   }, 60_000);
 
@@ -396,7 +368,7 @@ describe('a wallet outside the signer pays (ADR-0033 §3)', () => {
     expect(funding!.summary).toContain(`Sign before the offer expires at ${expires}: after that nothing can fund it.`);
     aheadMs += Date.parse(expires) - Date.now() + 5_000;
     try {
-      await new Promise((r) => setTimeout(r, 300)); // the world's next tick
+      await new Promise((r) => setTimeout(r, 300));
       await expect(signer.fundingFiles(id)).rejects.toThrow(new RegExp(`^the offer ${id} expired at ${expires}: nothing can fund it now, so no files are written$`));
     } finally {
       aheadMs = 0;
@@ -424,7 +396,7 @@ describe('a wallet outside the signer pays, on operators whose fee is 0 (the fir
     const free = await serveSeller(zero.urls);
     try {
       const pay = wallet(generatePrivateKey());
-      const hold = '26000000'; // 25 tUSD price + 1 tUSD adjudication fee; no operator fee
+      const hold = '26000000';
       const signer = await makeKeys(store(), { operators: zero.urls, paymentAddress: pay.address, log: () => {} });
       const quote = await signer.quote(free.quoteUrl, 'rows');
       const offer = await signer.readOffer(quote.commitmentId);
@@ -455,10 +427,6 @@ describe('a wallet outside the signer pays, on operators whose fee is 0 (the fir
   }, 60_000);
 });
 
-/**
- * D101 (T-611): terms are public once offered, so anyone can copy an offer, sign the copy with their own key and
- * name the same buyer. The copier here offers the same deal, at its own payout address.
- */
 describe('a copy of an offer signed by another key (D101)', () => {
   let copier: Agent, adjudicators: J, clubId: string;
   beforeAll(async () => {
@@ -469,7 +437,6 @@ describe('a copy of an offer signed by another key (D101)', () => {
     adjudicators = { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') };
     clubId = found.clubId;
   });
-  /** The copier's offer of the same deal to `buyer`, signed by the copier's key and paid to it. */
   const copyFor = async (buyer: { address: string; encryptionPublicKey: string }) =>
     (await copier.offerDirect({ template: 'checks-only', clubId, seller: copier.address, sellerPayoutAddress: copier.address, buyer, adjudicators, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING })).id;
 
@@ -487,18 +454,15 @@ describe('a copy of an offer signed by another key (D101)', () => {
   }, 60_000);
 
   it('an offer the buyer did not ask for: refused without a named seller, refused when another key signed it, and passes when its signer is the one named', async () => {
-    // No seller named and no quote: the buyer found the offer (GET /v1/commitments?party=<buyer>&role=buyer).
     const open = await makeKeys(store(), { operators: demo.urls, log: () => {} });
     const found = await copyFor({ address: open.address, encryptionPublicKey: open.encryptionPublicKey });
     const offer = await open.readOffer(found);
     const e = await refusal(open.checkOffer(found, offer));
     expect(e).toBeInstanceOf(Refusal);
     expect(e!.message).toMatch(new RegExp(`^refusing to sign: seller: this key did not ask for ${found} with quote, so nothing shows that ${copier.address} is the seller you mean`));
-    // Named, but another key signed it: refused before it is shown.
     const pinned = await makeKeys(store(), { operators: demo.urls, seller: seller.address, log: () => {} });
     const copy = await copyFor({ address: pinned.address, encryptionPublicKey: pinned.encryptionPublicKey });
     expect((await refusal(pinned.readOffer(copy)))!.message).toMatch(/^refusing to sign: seller is /);
-    // Named, and its signer is the one named: it passes.
     const right = await makeKeys(store(), { operators: demo.urls, seller: copier.address, log: () => {} });
     const id = await copyFor({ address: right.address, encryptionPublicKey: right.encryptionPublicKey });
     await expect(right.checkOffer(id, await right.readOffer(id))).resolves.toMatchObject({ seller: copier.address });

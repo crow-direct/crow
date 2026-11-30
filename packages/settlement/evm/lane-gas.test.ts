@@ -1,8 +1,3 @@
-// Deal lanes hold enough gas for the send they are about to make (relayer lane floor, N216). A first take of a new
-// standing offer deploys the seller's contract, 18.3 million gas on Sepolia against 1.56 million for an ordinary deal,
-// and a lane that held 0.011 test ETH, above the old floor of 0.01, was refused. Here anvil stands in for Sepolia. A
-// lane holds less than one deployment costs at the node's fee cap; the deployment and an ordinary deal are sent.
-// Needs `anvil` on PATH and `forge build` output in contracts/out; elsewhere it skips and says why.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeFunctionData, type Address, type Hex } from 'viem';
@@ -15,13 +10,10 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
-/** anvil's sixth well-known dev key (public; guards no value): this file's relayer secret. */
 const RELAYER: Hex = '0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba';
 const eth = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
 const hexOf = (n: bigint) => `0x${n.toString(16)}`;
-/** The deployment's gas budget as the operator sends it (maxGas 25 million, 5% above the estimate). */
 const DEPLOY = { gasCap: (25_000_000n * 105n) / 100n, gasMarginPct: 5 };
-/** A commitment ID for each deal lane. */
 const idFor = (lane: number) => `0x${(lane + 3).toString(16).padStart(64, '0')}`;
 
 describe.skipIf(!ready)(`deal lanes hold enough gas for the send they make${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
@@ -49,7 +41,6 @@ describe.skipIf(!ready)(`deal lanes hold enough gas for the send they make${read
   const chainOf = () => new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 100, rebroadcastMs: 10_000, mintBatchMs: 50 });
   const balance = (a: Address) => anvil.publicClient.getBalance({ address: a, blockTag: 'latest' });
   const nonce = (a: Address) => anvil.publicClient.getTransactionCount({ address: a, blockTag: 'latest' });
-  /** What the deployment costs this lane at the fee cap the relayer signs with. */
   async function deployCost(chain: LiveChain, key: Address): Promise<bigint> {
     const dep = standingDeployment(key);
     const gas = await anvil.publicClient.estimateGas({ account: chain.lanes[1]!.address, to: dep.to, data: dep.data });
@@ -70,7 +61,6 @@ describe.skipIf(!ready)(`deal lanes hold enough gas for the send they make${read
     expect(mined.status).toBe('success');
     expect(mined.from.toLowerCase()).toBe(lane.toLowerCase());
     expect(await nonce(chain.lanes[0]!.address)).toBe(fundedBefore + 1);
-    // The lane now holds several deployments.
     expect(await balance(lane)).toBeGreaterThan(cost);
   }, 60_000);
 

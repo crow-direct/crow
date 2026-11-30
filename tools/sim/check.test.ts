@@ -1,7 +1,3 @@
-// sim:check computes its invariants from the settlement log, the ledger and what the operators serve, and
-// trusts no party's report. These tests drive every money path on a SimChain, check that an honest run
-// passes, then forge or mutate the record in the ways a broken or dishonest world could, and expect the
-// matching invariant to fail.
 import { canonicalKeccak, type Hex32, type SettlementEvent } from '@holdback/core';
 import { Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, SimChain, tusd, type Cast } from '@holdback/settlement/sim';
 import type { Submission } from '@holdback/settlement';
@@ -19,7 +15,6 @@ interface Fixture {
   cast: Cast;
 }
 
-/** One deal per money path, all on one chain, then the clock moved past every window. */
 async function run(): Promise<Fixture> {
   const cast = simCast('check');
   const club = simClub(simActor('club-operator', 'check').address, SIM_RULEBOOK);
@@ -97,7 +92,7 @@ async function run(): Promise<Fixture> {
   chain.advanceTo(defaulted.terms.timing.fallbackBy);
   await ok(defaulted.trigger('default'));
   await ok(defaulted.trigger('apply_default'));
-  chain.advance(3600); // every appeal window closes
+  chain.advance(3600);
 
   const audit = auditOf(chain, 'unit');
   const addresses = [cast.buyer.address, cast.seller.address];
@@ -109,7 +104,6 @@ const clone = <T>(v: T): T => structuredClone(v);
 const failed = (r: CheckResult) => r.invariants.filter((i) => !i.ok).map((i) => i.id);
 const check = (f: Fixture, over: Partial<Parameters<typeof checkRun>[0]> = {}) => checkRun({ audit: f.audit, reads: f.reads, requireJudgmentRecords: false, ...over });
 
-/** Recomputes every hash from `from` on, as a forger who controls the whole log would. */
 function rehash(log: SettlementEvent[], from = 0): void {
   for (let i = from; i < log.length; i++) {
     const e = log[i]!;
@@ -120,7 +114,6 @@ function rehash(log: SettlementEvent[], from = 0): void {
   }
 }
 
-/** Moves `amount` base units between two ledger accounts of the audit. */
 function move(a: Audit, from: string, to: string, amount: bigint): void {
   a.ledger[from] = (BigInt(a.ledger[from] ?? '0') - amount).toString();
   a.ledger[to] = (BigInt(a.ledger[to] ?? '0') + amount).toString();
@@ -128,7 +121,6 @@ function move(a: Audit, from: string, to: string, amount: bigint): void {
 
 const ms = (ts: string) => Date.parse(ts);
 
-/** The operators' answers for a forged log, as a forger who also controls every operator would serve them. */
 function readsFor(audit: Audit): OperatorRead[] {
   return f.reads.map((o) => ({ ...o, commitments: Object.fromEntries(Object.entries(o.commitments).map(([id, c]) => [id, { ...c, events: audit.log.filter((e) => e.commitmentId === id) }])) }));
 }
@@ -192,7 +184,6 @@ describe('sim:check catches a violation', () => {
     rehash(audit.log, i);
     const seller = f.cast.seller.address.toLowerCase();
     move(audit, seller, outsider, 2_000_000_000n);
-    // A forger who controls the whole world also makes the operators agree.
     const reads = f.reads.map((o) => ({ ...o, balances: { ...o.balances, [seller]: (BigInt(o.balances[seller]!) - 2_000_000_000n).toString() }, commitments: Object.fromEntries(Object.entries(o.commitments).map(([id, c]) => [id, { ...c, events: audit.log.filter((e) => e.commitmentId === id) }])) }));
     const r = await check(f, { audit, reads });
     expect(failed(r)).toEqual(['within-terms']);
@@ -272,7 +263,7 @@ describe('sim:check catches a violation', () => {
     expect(failed(r)).toContain('within-terms');
     const why = r.invariants.find((i) => i.id === 'within-terms')!.violations.join('\n');
     expect(why).toMatch(/default\.triggered.*not allowed in state Delivered/);
-    expect(failed(r)).toContain('log-integrity'); // the backdated events also break time order
+    expect(failed(r)).toContain('log-integrity');
   });
 
   it('a default triggered before fallbackBy, in time order (review H1)', async () => {
@@ -310,7 +301,7 @@ describe('sim:check catches a violation', () => {
     const why = r.invariants.find((i) => i.id === 'within-terms')!.violations.join('\n');
     expect(why).toMatch(/the event says overturned; the signed appeal decision makes it upheld/);
     expect(why).toMatch(/not in the terms/);
-    expect(failed(r)).toContain('records-match'); // the operators' "overturned" differs from the replayed "upheld"
+    expect(failed(r)).toContain('records-match');
   });
 
   it('a decision event whose role and record differ from the signed decision (review M3)', async () => {
@@ -346,7 +337,6 @@ describe('sim:check catches a violation', () => {
   it('one signed decision backing two decision events (review L6)', async () => {
     const audit = clone(f.audit);
     const id = f.ids['overturned']!;
-    // Drop the appeal adjudicator's signed decision: the primary's signed reject must not back the appeal too.
     audit.journal = audit.journal.filter((j) => !(j.op === 'submit' && j.submission.kind === 'decide' && j.submission.message.commitmentId === id && j.submission.message.role === 'appeal'));
     const r = await check(f, { audit });
     expect(r.invariants.find((i) => i.id === 'within-terms')!.violations.join('\n')).toMatch(/no unused appeal decision signed/);

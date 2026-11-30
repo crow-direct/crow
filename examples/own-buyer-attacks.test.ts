@@ -1,6 +1,3 @@
-// Crow's buying agent (T-440), the attacks from its red team: a signer that is down or goes away, operators that
-// charge a fee, a signer answer for another deal, files swapped in the key store, operators written with a trailing
-// slash, a misspelt term in --expect-terms. Each fails on the branch before its fix and names the outcome the defense gives. Keys are made in memory for one run and guard nothing.
 import { spawn } from 'node:child_process';
 import { readdirSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -15,7 +12,6 @@ import { serveTwoOrigins, type TwoOrigins } from './two-origins.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-// RT-5's disk swap: the first read of a terms file by the command swaps both files in the key store for another deal's.
 const swap = vi.hoisted(() => ({ armed: null as null | { terms: unknown; file: unknown } }));
 vi.mock('node:fs', async (orig) => {
   const fs = (await orig()) as typeof import('node:fs');
@@ -45,7 +41,6 @@ function ownBuyer(args: string[], env: Record<string, string>): Promise<{ code: 
   });
 }
 
-/** A stand-in on the agent-to-signer channel: GET /v1/status goes to the real signer; POST /v1/sign does `onSign`. */
 async function channel(real: Running, onSign: (body: string, res: import('node:http').ServerResponse) => Promise<void> | void): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -83,7 +78,7 @@ describe('T-440 red team: the buying agent through the signer', () => {
   it('RT-1: a signer that is not running pays nothing and exits 3, naming the signer', async () => {
     const gone = await channel(s, () => undefined);
     const url = gone.url;
-    await gone.close(); // nothing listens on this port now
+    await gone.close();
     const before = await balance(w, c.float);
     const r = await ownBuyer([w.seller.quoteUrl, store(), '"rows"', '10000000', '--signer', url], env);
     expect(await balance(w, c.float)).toBe(before);
@@ -123,9 +118,9 @@ describe('T-440 red team: the buying agent through the signer', () => {
   }, 90_000);
 
   it("RT-4: a signer answer for another deal is refused by deal ID before anything is written or sent, and the float pays nothing", async () => {
-    const y = await upToPayment(w, c.float, store); // another deal inside the rules, from the same listed seller
+    const y = await upToPayment(w, c.float, store);
     const swapped = await channel(s, async (_b, res) => {
-      const a = await s.post(payment(y.terms, y.file)); // the real signer signs Y, not the deal the agent asked about
+      const a = await s.post(payment(y.terms, y.file));
       res.writeHead(a.status, { 'content-type': 'application/json' }).end(JSON.stringify(a.body));
     });
     try {
@@ -133,7 +128,6 @@ describe('T-440 red team: the buying agent through the signer', () => {
       const r = await ownBuyer([w.seller.quoteUrl, dir, '"rows"', '10000000', '--signer', swapped.url], env);
       expect(await balance(w, c.float)).toBe(before);
       expect(r.code, r.err).toBe(3);
-      // The defense: compare signed.body.commitmentId and signed.body.digest with the deal and file asked about.
       expect(readdirSync(dir).filter((f) => f.endsWith('.delegation.json')), 'a delegation for another deal key was written into this store').toEqual([]);
       expect(r.err).toMatch(/another deal|commitment ID|digest/);
     } finally {
@@ -149,7 +143,6 @@ describe('T-440 red team: the buying agent through the signer', () => {
     await expect(buyThroughSigner({ quoteUrl: w.seller.quoteUrl, store: store(), scope: 'rows', most: '10000000', signer: s.url, operators: w.urls, log: () => {} })).rejects.toThrow();
     expect(swap.armed, 'the swap did not run').toBeNull();
     expect(await balance(w, c.float)).toBe(before);
-    // The defense: check commitmentIdOf(terms) and the file's digest against the quote and fundingFiles before asking.
     const after = (await s.get('/v1/status')).body;
     expect(after.lastDeal?.commitmentId, 'the signer signed the swapped-in deal').not.toBe(y.id);
     expect(after.signedToday).toBe(status.signedToday);

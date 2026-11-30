@@ -1,6 +1,3 @@
-// T-378 (ADR-0033 §10, the operator package's proof): on the local world, over HTTP, a buyer whose per-deal signing key
-// holds no token at any step. A standing payment address funds the hold, pays this node's operator fee and receives the
-// refund; the seller is paid at a payout address apart from its signing address. One deal Released, one Refunded.
 import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
 import type { Hex32 } from '@holdback/core';
 import { hashTypedData, type Hex } from 'viem';
@@ -15,7 +12,6 @@ let api: string;
 let info: SimInfo;
 
 beforeAll(async () => {
-  // One basis point, at least 0.01 tUSD: the payment address pays the operator fee as on the live world.
   world = await startSimWorld({ accounts: ['seller-1'], env: {}, onError: () => {}, operatorFee: { bps: 1, min: '10000', max: null } });
   info = world.info;
   api = info.operators[0]!;
@@ -35,7 +31,6 @@ function ints(types: Record<string, Array<{ name: string; type: string }>>, type
   return /^u?int\d*$/.test(type) ? BigInt(v as string) : v;
 }
 
-/** Signs every slot whose signer is this key, after checking the digest; returns the slots it signed. */
 async function sign(p: Prepared, key: Hex): Promise<string[]> {
   const account = privateKeyToAccount(key);
   const signed: string[] = [];
@@ -70,7 +65,6 @@ const seller = () => info.accounts.find((a) => a.label === 'seller-1')!;
 const PRICE = 25_000_000n;
 
 describe('two addresses on the local world (ADR-0033)', () => {
-  // The standing payment address, used by both deals; each deal has its own signing key.
   const payment = generatePrivateKey();
   const paymentAddress = privateKeyToAccount(payment).address.toLowerCase();
   const payoutAddress = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
@@ -82,7 +76,6 @@ describe('two addresses on the local world (ADR-0033)', () => {
     const trail: bigint[] = [];
     const watch = async () => void trail.push(await balance(signing));
 
-    // The faucet: tokens to the payment address, the mandate to the signing key.
     const grant = await call('POST', '/v1/faucet', { address: signing, paymentAddress, amount: '100000000' });
     expect(grant.status).toBe(200);
     expect(grant.body).toMatchObject({ address: signing, paymentAddress, mandate: { agent: signing } });
@@ -139,12 +132,11 @@ describe('two addresses on the local world (ADR-0033)', () => {
     expect(await waitFor(d.id, ['Released', 'Refunded'])).toBe('Released');
     d.trail.push(await balance(d.signing));
     expect(d.trail.every((b) => b === 0n)).toBe(true);
-    const fee = 1_000_000n; // the world adjudicators' minimum fee, 1 tUSD
-    expect(d.opFee).toBe(10_000n); // 1 bp of 25 tUSD is below the 0.01 tUSD minimum
+    const fee = 1_000_000n;
+    expect(d.opFee).toBe(10_000n);
     expect(await balance(paymentAddress)).toBe(d.before.payment - PRICE - fee - d.opFee);
     expect(await balance(payoutAddress)).toBe(d.before.payout + PRICE);
     expect(await balance(seller().address)).toBe(d.before.sellerSigning);
-    // The content key is released to the buyer's signing key, the party the terms name (ADR-0033 §2).
     expect((await call('GET', `/v1/commitments/${d.id}/key?recipient=${d.signing}`)).body.items).toHaveLength(1);
   });
 
@@ -154,7 +146,6 @@ describe('two addresses on the local world (ADR-0033)', () => {
     d.trail.push(await balance(d.signing));
     expect(d.trail.every((b) => b === 0n)).toBe(true);
     const fee = 1_000_000n;
-    // The adjudication fee and the operator fee are kept; the price comes back.
     expect(await balance(paymentAddress)).toBe(d.before.payment - fee - d.opFee);
     expect(await balance(payoutAddress)).toBe(d.before.payout);
     expect(await balance(seller().address)).toBe(d.before.sellerSigning);

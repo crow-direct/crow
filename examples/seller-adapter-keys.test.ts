@@ -1,5 +1,3 @@
-// T-432: the seller adapter signs each deal with a fresh key (`signingKey: "per-deal"`), on the demo world with its
-// faucet, as the test service runs it. Done when a read of the commitments by a seller key returns one deal per key.
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +14,6 @@ import { knownPins } from './verify.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SCOPE = { commit: 'a'.repeat(40), files: ['contracts/Vault.sol', 'contracts/InterestModel.sol', 'contracts/PriceFeed.sol'], lines: 3000 };
 
-/** A demo world of its own behind two origins, with `perClient` faucet grants an hour (the test service's limit). */
 async function demoWorld(perClient: number) {
   const world = await PublicWorld.open({ storage: new MemoryStorage(), env: {}, faucetPerClient: perClient, telemetryLog: () => {} });
   const served = await serveTwoOrigins(world, { tickMs: 100 });
@@ -70,7 +67,6 @@ const termsOf = async (a: Agent, id: string): Promise<J> => {
   delete t.signatures;
   return t;
 };
-/** Every deal one key signed, as one operator lists it. */
 const dealsOf = async (op: string, address: string): Promise<string[]> => ((await (await fetch(`${op}/v1/commitments?party=${address}&limit=100`)).json()) as J).items.map((x: J) => x.id ?? x.commitmentId);
 async function until(what: string, ok: () => boolean | Promise<boolean>, timeoutMs = 20_000): Promise<void> {
   for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (await ok()) return;
@@ -90,7 +86,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
       const terms = await termsOf(buyerAgent(), q.body.commitmentId);
       ids.push(q.body.commitmentId);
       sellers.push(String(terms.seller).toLowerCase());
-      // The deal key is the one HOLDBACK_KEY and the offer's own nonce derive; payments go to HOLDBACK_KEY's address.
       expect(terms.seller.toLowerCase()).toBe(privateKeyToAccount(dealKeyOf(key, terms.nonce)).address.toLowerCase());
       expect(terms.sellerPayoutAddress.toLowerCase()).toBe(longTerm);
     }
@@ -105,7 +100,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
     expect(out).toMatch(/is offered, signed by its deal key 0x[0-9a-f]{40}, to /);
     expect(out).toMatch(/Each deal key takes its own mandate from the faucet with its quote\./);
     expect(out).not.toMatch(/The mandate ends 1970/);
-    // Advisories, never refusals: an open /quote spends grants, and the default payout address links the deals.
     expect(out).toMatch(/Warning: per-deal keys with no quoteAuth and no quoteRateLimit/);
     expect(out).toMatch(/Warning: every deal names HOLDBACK_KEY's address 0x[0-9a-f]{40} as its payout address/);
   }, 60_000);
@@ -121,7 +115,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
     const q = await quote(first.r, buyer);
     expect(q.status, JSON.stringify(q.body)).toBe(200);
     const id = q.body.commitmentId as Hex;
-    // The adapter stops before the hold; the next run derives the deal key again from the signed terms.
     await first.r.close();
     running.splice(running.indexOf(first.r), 1);
     await buyer.waitFor(id, ['AcceptedByAdjudicator']);
@@ -133,12 +126,11 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
     const delivered = ((await buyer.call('GET', `/v1/commitments/${id}/events?limit=200`)) as J).items.find((e: J) => e.type === 'delivery.submitted');
     expect(String(delivered.actor).toLowerCase()).toBe(String(terms.seller).toLowerCase());
 
-    // No secret anywhere the adapter writes: HOLDBACK_KEY, the deal key, the holding key, with or without 0x.
     const secrets = [key, dealKeyOf(key, terms.nonce), holdingKeyOf(key)].flatMap((k) => [k.toLowerCase(), k.slice(2).toLowerCase()]);
     const written = [readFileSync(journal, 'utf8'), readFileSync(events, 'utf8'), ...first.lines, ...second.lines].join('\n').toLowerCase();
     for (const s of secrets) expect(written).not.toContain(s);
     const offered = readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((e: J) => e.type === 'deal.offered');
-    expect(Number.isSafeInteger(offered.grantMs)).toBe(true); // the faucet's time, for the seller's own metrics
+    expect(Number.isSafeInteger(offered.grantMs)).toBe(true);
   }, 90_000);
 
   it('a deal keeps the key it was offered with when the mode changes across a restart, either way', async () => {
@@ -147,7 +139,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
     const journal = join(mkdtempSync(join(tmpdir(), 't432-')), 'journal.json');
     const [b1, b2] = [buyerAgent(), buyerAgent()];
     for (const b of [b1, b2]) await b.call('POST', '/v1/faucet', { address: b.address });
-    // Deal 1 offered in standing mode, deal 2 in per-deal mode; each is funded while the adapter is down.
     const one = await start({ key, journal, over: { signingKey: 'standing' } });
     const id1 = (await quote(one.r, b1)).body.commitmentId as Hex;
     await one.r.close();
@@ -160,7 +151,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
       await b.waitFor(id, ['AcceptedByAdjudicator']);
       await b.agreeAndFund(await termsOf(b, id), 200_000_000n);
     }
-    // Run 3 in standing mode delivers both: deal 1 with HOLDBACK_KEY, deal 2 with the key its nonce derives.
     const three = await start({ key, journal, over: { signingKey: 'standing' } });
     for (const [b, id] of [[b1, id1], [b2, id2]] as const) expect((await b.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     await until('both deliveries recorded', () => three.r.deals().every((d) => d.stage === 'delivered'));
@@ -181,16 +171,15 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
   }, 60_000);
 
   it('at the faucet\'s limit a quote answers 503 with Retry-After, and nothing is signed with HOLDBACK_KEY instead', async () => {
-    const own = await demoWorld(1); // one grant an hour from this client
+    const own = await demoWorld(1);
     const api = await startStubSellerApi({ port: 0, token: own.discovery.demo.token.id, quoteOverride: { price: { token: own.discovery.demo.token.id, amount: '5000000' } } });
     try {
       const key = generatePrivateKey();
-      const { r, lines } = await start({ key, urls: own.served.urls, api }); // the start itself takes no grant
+      const { r, lines } = await start({ key, urls: own.served.urls, api });
       expect((await quote(r, buyerAgent(own.served.urls))).status).toBe(200);
       const refused = await quote(r, buyerAgent(own.served.urls));
       expect(refused.status).toBe(503);
       expect(refused.body.type ?? refused.body.error ?? refused.body.code).toBe('seller_unavailable');
-      // The faucet's own wait (its hour, here) rides through, and the next quote asks no faucet until it passes.
       expect(Number(refused.headers.get('retry-after'))).toBeGreaterThanOrEqual(60);
       const again = await quote(r, buyerAgent(own.served.urls));
       expect(again.status).toBe(503);
@@ -233,7 +222,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
     expect(q.status, JSON.stringify(q.body)).toBe(200);
     const id = q.body.commitmentId as string;
     const ask = (r: RunningAdapter, credential?: string) => fetch(`${r.url}/deals/${id}`, { headers: credential === undefined ? {} : { authorization: `Bearer ${credential}` } });
-    // An answer would link the deal to this seller: without the credential, the same 404 as for a deal it does not hold.
     const none = await ask(withReady.r);
     expect(none.status).toBe(404);
     expect(await none.json()).toEqual((await (await fetch(`${withReady.r.url}/deals/0x${'cd'.repeat(32)}`)).json()) as J);
@@ -241,7 +229,6 @@ describe('seller adapter: a fresh key for each deal (T-432)', () => {
     const shown = await ask(withReady.r, READY);
     expect(shown.status).toBe(200);
     expect(await shown.json()).toEqual({ commitmentId: id.toLowerCase(), stage: 'offered' });
-    // With no ready credential configured, nobody can read a deal.
     const bare = await start({ key: generatePrivateKey() });
     const q2 = await quote(bare.r, buyerAgent());
     expect((await fetch(`${bare.r.url}/deals/${q2.body.commitmentId}`)).status).toBe(404);

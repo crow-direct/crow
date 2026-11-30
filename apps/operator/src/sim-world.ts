@@ -1,11 +1,3 @@
-// A local world to build against (`pnpm sim`, docs/quickstart.md): one SimChain, operator nodes over it that
-// share a ciphertext store, three test adjudicators with fake judges, and funded test accounts. It runs in one
-// process; agents reach it over HTTP only, through the operators' REST API. A small sim service beside them
-// lists the test accounts and moves the clock. With publishSecrets (the default, for one developer's `pnpm
-// sim`) it lists their keys too: they derive from public labels and guard nothing. A world shared by several
-// parties (tools/sim) turns it off: keys then derive from the label and a random per-world secret, and no
-// route but the caller's own POST /accounts ever serves one. No real money: SimChain, the test token tUSD,
-// and the operators' startup guards run on the real environment.
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,7 +13,6 @@ import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
 import { TUSD } from './units.js';
 
-/** A test account as the sim service lists it when it keeps secrets: no signing or encryption secret key. */
 export interface SimPublicAccount {
   label: string;
   address: Address;
@@ -29,105 +20,57 @@ export interface SimPublicAccount {
   encryptionPublicKey: string;
 }
 
-/** A test account with its keys: this process's own view, and what GET / lists when publishSecrets is on. */
 export interface SimAccount extends SimPublicAccount {
   privateKey: `0x${string}`;
   encryptionSecretKey: string;
 }
 
-/** What GET <sim>/ serves: SimInfo, with accounts stripped of their secret keys unless publishSecrets is on. */
 export type SimPublicInfo = Omit<SimInfo, 'accounts'> & { accounts: Array<SimAccount | SimPublicAccount> };
 
-/** Where everything is, with every account's keys: the process that started the world holds them all. */
 export interface SimInfo {
   kind: 'holdback-sim';
   chainId: number;
-  /** The EIP-712 domain to configure in your agent (pin it there; do not take it from an operator). */
   domain: { name: 'Holdback'; version: string; chainId: number; verifyingContract: Address };
   clubId: string;
-  /** Operator base URLs (each serves /v1 and /.well-known/holdback.json). */
   operators: string[];
   token: { symbol: 'tUSD'; decimals: 6 };
   adjudicators: Array<{ role: AdjudicatorRole; name: string; address: Address; fakeJudges: true }>;
-  /** Funded test accounts. TEST KEYS ONLY: each derives from its label (and, without publishSecrets, a per-world secret). */
   accounts: SimAccount[];
-  /** The club rulebook's economics: base units and basis points. */
   economics: Record<string, string>;
   notes: string[];
 }
 
 export interface SimWorldOptions {
-  /**
-   * The protocol the world's SimChain enforces (T-378). `full` (the default) keeps party appeals and bonds. `pnpm sim`
-   * passes `phase_one`, the contracts' rules, so a partner rehearsing locally is refused what the chain refuses.
-   */
   profile?: 'full' | 'phase_one';
   host?: string;
-  /** Port of the sim service; 0 picks a free one. */
   port?: number;
-  /** One port per operator node (0 picks a free one). Default: two nodes. */
   operatorPorts?: readonly number[];
-  /** Funded test accounts, by label. Each may act as buyer or seller. */
   accounts?: readonly string[];
-  /**
-   * Whether the sim service's public routes (GET / and the rest) list the accounts' signing and encryption
-   * secret keys. Default true: in one developer's `pnpm sim` every account is theirs, and the keys derive from
-   * public labels. Set it false when several parties share the world (tools/sim): every key in the world
-   * (accounts, adjudicators, operator signers, the club operator) then derives from its label plus a random
-   * per-world secret, GET / lists addresses and public keys only, and an account's keys
-   * reach only the caller of the POST /accounts that hands it out. `SimWorld.info` holds every key either way.
-   */
   publishSecrets?: boolean;
-  /** More funded accounts, handed out one at a time by POST <sim>/accounts. Default 32. */
   spareAccounts?: number;
-  /** Each account's starting balance in base units. Default 10,000 tUSD. */
   balance?: bigint;
-  /** Each adjudicator's bond in base units. Default 25,000 tUSD. */
   bond?: bigint;
-  /** Each adjudicator's minimum fee in base units. Default 1 tUSD. */
   fee?: bigint;
-  /** Fake-judge scripts per adjudicator role; unscripted judges pass. */
   judges?: Partial<Record<AdjudicatorRole, FakeScript>>;
-  /** How often the adjudicators look for work, in ms. Default 100. */
   pollMs?: number;
-  /** Checked by the operators' startup guards (no real money). Default: process.env. */
   env?: Readonly<Record<string, string | undefined>>;
-  /** Where adjudicator errors go. Default: stderr. */
   onError?: (e: Error) => void;
-  /**
-   * ADR-0023: an operator fee every node of this world charges, paid to one address (`to`, default the world's
-   * `sim-operator-fees` account): the nodes are one operator with one schedule. Default: no fee.
-   */
   operatorFee?: { bps: number; min: string; max: string | null; to?: Address };
-  /**
-   * The largest ciphertext each node stores, in bytes (`limits.maxCiphertextBytes` in discovery). Default
-   * SIM_MAX_CIPHERTEXT_BYTES, the test service's limit, so a delivery the live operators refuse fails here too (T-547).
-   */
   maxCiphertextBytes?: number;
 }
 
-/** The test service's limit on one ciphertext, 1 MiB (DEMO_MAX_CIPHERTEXT_BYTES in apps/demo-cloud; its test compares them). */
 export const SIM_MAX_CIPHERTEXT_BYTES = 1_048_576;
 
 export interface SimWorld {
   url: string;
-  /** Every account with its keys, for this process only (never served unless publishSecrets is on). */
   info: SimInfo;
-  /** Exactly what GET <sim>/ serves. */
   published: SimPublicInfo;
-  /**
-   * The per-world secret every key derives from with its label (testAccount(`${label}/${keySecret}`)), or null
-   * when publishSecrets is on and keys derive from public labels. In-process only; never served.
-   */
   keySecret: string | null;
-  /** The keys this world gives a label (an account, `<label>/principal`, `sim-adjudicator-a`, `sim-operator-1`, `sim-club-operator`). In-process only. */
   keysOf(label: string): TestAccount;
   chain: SimChain;
   operators: readonly RunningOperator[];
   adjudicators: Record<AdjudicatorRole, TestAdjudicator>;
-  /** Stops (or restarts) an adjudicator looking for work, to try fallback and default paths. */
   silence(role: AdjudicatorRole, silent: boolean): void;
-  /** Moves the clock forward (the sim clock otherwise follows the wall clock). */
   advance(seconds: number): Timestamp;
   close(): Promise<void>;
 }
@@ -139,10 +82,6 @@ const ADJUDICATORS: ReadonlyArray<{ role: AdjudicatorRole; label: string; name: 
   { role: 'fallback', label: 'sim-adjudicator-b', name: 'Sim Adjudicator B (fake judges)' },
   { role: 'appeal', label: 'sim-adjudicator-c', name: 'Sim Adjudicator C (fake judges)' },
 ];
-/**
- * Bond pool terms every test adjudicator publishes (adjudicator.schema.json): this world's, the public demo's and the
- * scripted demo's benches. Each registration binds their hash, so the three worlds read this one definition.
- */
 export const POOL_TERMS = { capitalChargeRateBps: 0, capitalChargeToPoolRateBps: 0, firstLossShareBps: 10000, noticePeriodSec: 691200 } as const;
 
 async function listen(server: Server, port: number, host: string): Promise<string> {
@@ -164,17 +103,12 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   let offsetMs = 0;
   const start = wholeSecond(Date.now());
 
-  // Every key in the world (parties, spares, principals, adjudicators, operators, the club operator): from the
-  // public label alone when keys are published anyway; otherwise from the label and a secret this process
-  // never serves, so knowing a label (or the run id) gives nobody a key.
   const keySecret = publishSecrets ? null : randomBytes(32).toString('hex');
   const worldAccount = (label: string) => (keySecret ? { ...testAccount(`${label}/${keySecret}`), label } : testAccount(label));
 
-  // Genesis: the club, a mandate per account (both roles, a year), balances and bonds.
   const club = simClub(worldAccount('sim-club-operator').address, SIM_RULEBOOK, SIM_CLUB_ID);
   const expires = wholeSecond(Date.parse(start) + 365 * 86_400_000);
   const named = labels.map(worldAccount);
-  // Spares are labelled by the run's start time, so a restarted sim hands out accounts nobody has used.
   const spares = Array.from({ length: options.spareAccounts ?? 32 }, (_, i) => worldAccount(`sim/${start}/agent-${i + 1}`));
   const accounts = [...named, ...spares];
   let nextSpare = 0;
@@ -200,23 +134,17 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   const tick = () => chain.advanceTo(wholeSecond(Date.now() + offsetMs));
   const ticker = setInterval(tick, 250);
 
-  // Off the settlement layer: one ciphertext store the operators share, judgment records, and one registration store
-  // (ADR-0030): the nodes are one operator, so a registration posted to either is served by both.
   const store = new MemoryCiphertextStore();
   const latest = new Map<Hex32, Judgment>();
-  /** T-625: every record by commitment, one for each role and attempt, in the order first published. */
   const all = new Map<Hex32, Map<string, Judgment>>();
   const base = simRegistry(chain);
   const registrations = base.registrations!;
   const domain = holdbackDomain(SIM_CHAIN_ID);
-  /** A stored registration with the bond the chain holds, as the operators serve it and the adjudicators read it. */
   const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
     const r = await registrations.get(address);
     return r ? ({ ...r.record, pool: { ...(await base.pool!(address)), terms: r.record.pool.terms } } as AdjudicatorRegistration) : null;
   };
 
-  // The faucet admits the address as the test service's does (T-368): tokens, and a mandate in the sim club (buyer and
-  // seller, a year) signed by the world's faucet principal, so a fresh key such as buyer-signer.ts makes can agree.
   const faucetPrincipal = worldAccount('sim-faucet-principal');
   const faucet: NonNullable<typeof base.faucet> = async (address, o) => {
     const now = chain.now();
@@ -228,14 +156,11 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   };
 
   const operators: RunningOperator[] = [];
-  // ADR-0030 §4: the world's three adjudicators are its nodes' defaults, by role.
   const defaultAdjudicators = Object.fromEntries(adjKeys.map((a) => [a.role, a.keys.address])) as Record<AdjudicatorRole, Address>;
   const of = options.operatorFee;
   const operatorFee = of
     ? { fee: { to: of.to ?? worldAccount('sim-operator-fees').address, token: TOKEN, bps: of.bps, min: of.min, max: of.max, appliesAt: 'agree-and-fund' as const, refundable: false as const } }
     : {};
-  // Discovery's demo facts (D39): the club, the token, the adjudicators by role and the faucet, where an agent with
-  // only an operator URL finds them. Filled in once the adjudicators below exist.
   const adjudicators = {} as Record<AdjudicatorRole, TestAdjudicator>;
   const demo = (): DemoFacts => ({
     clubId: club.id,
@@ -244,18 +169,15 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     faucet: { path: '/v1/faucet', grant: { token: TOKEN, amount: DEFAULT_FAUCET_GRANT.toString() } as DemoFacts['faucet']['grant'] },
     operators: operators.map((o) => o.url),
   });
-  // One report store, limiter and feedback key for the world's operator, as on the public demo (T-032).
   const feedback = { store: new MemoryFeedbackStore(), limiter: new ReportLimiter(), encryptionPublicKey: worldAccount('sim-feedback').encryptionPublicKey };
   for (const [i, port] of (options.operatorPorts ?? [0, 0]).entries()) {
     operators.push(
       await startOperator({
         settlement: chain,
-        // T-221 review: prepare fills in no default that would decline the terms, and notes one the parties named.
         registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])] },
         store,
         maxCiphertextBytes: options.maxCiphertextBytes ?? SIM_MAX_CIPHERTEXT_BYTES,
         ...operatorFee,
-        // The plan's 2c: SimChain's world has one token, and the operators refuse terms in any other.
         token: { id: TOKEN, symbol: TOKEN, decimals: 6 },
         demo,
         feedback,
@@ -277,7 +199,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       encryptionSecretKey: a.keys.encryptionSecretKey,
       chain,
       store: {
-        // Only this world's operators' store; the hash in the URI is checked again by store.get.
         ciphertext: async (uri) => {
           const id = /(sha256:[0-9a-f]{64})$/.exec(uri)?.[1];
           if (!id || !storeRoots.some((r) => uri.startsWith(r))) throw new Error(`ciphertext ${uri} is not in this sim's store`);
@@ -292,22 +213,14 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
         },
       },
       registration,
-      // A primary's bound policy by its hash, kept after the primary registers again (T-221 review).
       policy: async (hash) => (await registrations.policy?.(hash)) ?? null,
       domain,
       fee,
       ...(options.judges?.[a.role] ? { judges: options.judges[a.role]! } : {}),
-      // A local world exercises private flows by early accept or mutual settlement (T-207), so its primary accepts
-      // sealed offers it cannot read. The public demo's adjudicators decline them instead.
       acceptSealedUnread: true,
-      // The world's three adjudicators trust each other as fallback and appeal adjudicators, and nobody else (T-212).
       trustedAdjudicators: adjKeys.map((k) => k.keys.address),
-      // ADR-0051: the judged results this world keeps, so its adjudicators hold a rubric deal's reject as the public demo's
-      // do. The world, its chain included, lives in this process, so memory outlives every restart the world has.
       judgedStore: ((m = new Map<string, Parameters<JudgedStore['put']>[1]>()) => ({ get: async (k: string) => m.get(k), put: async (k: string, v: Parameters<JudgedStore['put']>[1]) => void m.set(k, v) }))(),
     });
-    // Each signs its registration with its own key and registers through the route's own checks (ADR-0030 §3), so
-    // every registration the world serves is signed.
     const record = { ...adj.registration(), pool: { terms: { ...POOL_TERMS } }, poolTermsHash: canonicalKeccak(POOL_TERMS), status: 'active' as const };
     const signed = await signRegistration(a.keys.privateKey, domain, record, { keyId: `${a.label}/${start}`, issuedAt: start, nonce: canonicalKeccak({ registration: a.label, start }), expiresAt: expires });
     await register(registrations, signed, { domain, now: start });
@@ -316,7 +229,6 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     adjudicators[a.role] = adj;
   }
 
-  // The adjudicators look for work in turn, one pass at a time.
   let running = true;
   const silent = new Set<AdjudicatorRole>();
   const loop = (async () => {
@@ -395,7 +307,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       const a = spares[nextSpare];
       if (!a) return send(res, 409, { type: 'invalid_state', detail: 'no fresh accounts left; restart the sim or pass a larger spareAccounts' });
       nextSpare++;
-      return send(res, 200, accountView(a)); // to this caller only; no other route lists a spare's keys
+      return send(res, 200, accountView(a));
     }
     const role = /^\/adjudicators\/(primary|fallback|appeal)$/.exec(path)?.[1] as AdjudicatorRole | undefined;
     if (req.method === 'POST' && role) {

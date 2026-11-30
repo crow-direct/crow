@@ -1,18 +1,10 @@
-// The problem types an operator answers (RFC 9457; docs/api.md, Errors; D39). One table: each type's HTTP status,
-// a short title, and what a caller does next. The OpenAPI document builds its Problem enum from it
-// (scripts/openapi.mjs) and the site renders one page per type at https://crow.direct/problems/<type>
-// (site/build.mjs), so the `Link: <…>; rel="type"` on every problem resolves. `type` stays the short token every
-// client already branches on; the page is where it resolves (moving `type` to the absolute URI is T-033's call).
 import type { Address, ProblemType } from '@holdback/core';
 
-/** Core's types, plus the two only an operator answers: its own failure, and a route that is planned, not built. */
 export type ApiProblemType = ProblemType | 'internal' | 'not_implemented';
 
 export interface ProblemDoc {
   status: number;
-  /** One line, the same for every occurrence (RFC 9457 `title`). */
   title: string;
-  /** What a caller does next. */
   next: string;
 }
 
@@ -20,7 +12,6 @@ export const PROBLEM_BASE = 'https://crow.direct/problems/';
 
 const ADJUDICATOR = 'An adjudicator-side refusal: the adjudicator corrects its message; a party has nothing to change.';
 
-/** In core's order (PROBLEM_TYPES), then the operator's own. */
 export const PROBLEMS = {
   invalid_signature: { status: 401, title: 'A signature does not verify', next: 'Sign the typed data you rebuilt yourself, under your pinned domain, with the key the slot names as signer, and put the signature at that slot.' },
   scope_exceeded: { status: 403, title: "The signer's mandate does not cover this", next: "The detail names the limit: the role, maxPerCommitment, maxDaily (for the UTC day) or no mandate in the club (on a demo node, the faucet grants one). Read the mandate (GET /v1/agents/{address}), then lower the price, wait for the next UTC day, or ask your principal for a mandate that covers the deal. On a chain this is the operator's relay policy: the contracts read no mandate." },
@@ -59,19 +50,12 @@ export const PROBLEMS = {
 export const API_PROBLEM_TYPES = Object.keys(PROBLEMS) as ApiProblemType[];
 export const statusOf = (type: ApiProblemType): number => PROBLEMS[type].status;
 
-/** Members an agent branches on (RFC 9457 extension members), present where they apply. */
 export interface ProblemMembers {
-  /** invalid_state: the commitment's escrowState now. */
   state?: string;
-  /** invalid_state: the states that take this call, when the state is what refused it. */
   needs?: string[];
-  /** payment_required: what to pay, to whom, in base units. */
   fee?: { to: Address; token: string; amount: string };
-  /** rate_limited, and an `internal` that sent nothing (T-609): whole seconds to wait, as in Retry-After. */
   retryAfterSec?: number;
-  /** payload_too_large: the largest body this route takes, in bytes. */
   maxBytes?: number;
-  /** invalid_terms: the input at fault, a dotted path into the JSON body, or a query parameter or header name. */
   field?: string;
 }
 
@@ -80,14 +64,12 @@ export interface ApiProblem extends ProblemMembers {
   detail: string;
 }
 
-/** The problem+json body: type, title, status, detail, instance, then the typed members that apply. */
 export function problemBody(p: ApiProblem, requestId: string, status = statusOf(p.type)): Record<string, unknown> {
   const { type, detail, ...members } = p;
   const typed = Object.fromEntries(Object.entries(members).filter(([, v]) => v !== undefined));
   return { type, title: PROBLEMS[type].title, status, detail, instance: `urn:holdback:request:${requestId}`, ...typed };
 }
 
-/** The headers of a problem: its type page as an RFC 6903 "type" link, and Retry-After when it names a wait. */
 export function problemHeaders(p: ApiProblem): Record<string, string> {
   return {
     'content-type': 'application/problem+json',
@@ -96,10 +78,6 @@ export function problemHeaders(p: ApiProblem): Record<string, string> {
   };
 }
 
-/**
- * The input a core schema refusal names, as a dotted path: "commitment: /price/amount must match pattern" is
- * `price.amount`, "… / must have required property 'id'" is `id`. `prefix` places a nested message in its body.
- */
 export function fieldOf(detail: string, prefix?: string): string | undefined {
   const m = /^[\w-]+: (\/\S*) (.*)$/.exec(detail);
   if (!m) return prefix;

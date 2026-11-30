@@ -1,6 +1,3 @@
-// ADR-0030: adjudicators register themselves through the API. Any address may: the operator verifies the signature
-// and the hashes, refuses only what is malformed, unsigned, out of order or self-contradictory (D31), and serves the
-// record with its signature, the bond the settlement layer holds and what it observed.
 import { canonicalKeccak, holdbackDomain, registrationMessageOf, verifyMessage, verifyRegistration, type Address, type AdjudicatorRegistration, type Hex32, type RegisteredAdjudicator } from '@holdback/core';
 import { requestOf } from '@holdback/sdk';
 import { Deal, SimChain, simActor, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
@@ -21,7 +18,6 @@ let api: string;
 const domain = holdbackDomain(31337);
 const outsider = testAccount('t-221/outsider');
 const h = (byte: string): Hex32 => `0x${byte.repeat(32)}`;
-/** The high-s twin of a signature: it recovers to the same address over the same digest (EIP-2 refuses it). */
 const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 const highS = (sig: string) => `0x${sig.slice(2, 66)}${(N - BigInt(`0x${sig.slice(66, 130)}`)).toString(16).padStart(64, '0')}${sig.slice(130) === '1b' ? '1c' : '1b'}`;
 
@@ -44,7 +40,6 @@ const slate = () => ({ primary: info.adjudicators[0]!.address, fallback: info.ad
 const now = () => Date.parse(world.chain.now());
 const at = (offsetSec: number) => new Date(Math.floor(now() / 1000) * 1000 + offsetSec * 1000).toISOString().replace('.000Z', 'Z');
 
-/** A registered record as an outside adjudicator writes it: a demo adjudicator's policy under its own id, any fee. */
 async function body(over: Partial<RegisteredAdjudicator> = {}): Promise<Omit<RegisteredAdjudicator, 'registration'>> {
   const demo = (await call('GET', `/v1/adjudicators/${slate().primary}`)).body as AdjudicatorRegistration;
   const policy = { ...demo.policy, id: 'outsider/p1' };
@@ -78,10 +73,8 @@ describe('POST /v1/adjudicators', () => {
     expect(posted.body).toMatchObject({ address: outsider.address, fee: { min: { amount: '0' } }, registry: { hash: h('ee') }, registration: r.registration });
     expect(posted.body.pool).toMatchObject({ junior: { amount: '0' }, senior: { amount: '0' }, reserved: { amount: '0' } });
     expect(posted.body.observed).toMatchObject({ bond: 'none', lastUsedAt: null, expired: false });
-    // Any reader verifies the served record (signature and hashes) without trusting the operator.
     const served = (await call('GET', `/v1/adjudicators/${outsider.address}`, undefined, { base: info.operators[1]! })).body;
     expect(await verifyRegistration(domain, served)).toBe(true);
-    // The signature alone does not bind the body: a reader recomputes bodyHash too.
     const renamed = { ...served, name: 'Crow (official)' };
     expect(await verifyMessage(domain, registrationMessageOf(renamed), outsider.address)).toBe(true);
     expect(await verifyRegistration(domain, renamed)).toBe(false);
@@ -111,7 +104,6 @@ describe('POST /v1/adjudicators', () => {
     ['a zero signature', (r) => ({ ...r, registration: { ...r.registration, signature: `0x${'00'.repeat(65)}` } }), 401, 'invalid_signature'],
     ['a low-order encryption key', (r) => ({ ...r, encryptionPublicKey: Buffer.alloc(32).toString('base64url') }), 400, 'invalid_terms', 'encryptionPublicKey'],
     ['more than 100 affiliations', (r) => ({ ...r, affiliations: Array.from({ length: 101 }, (_, i) => `m-${i}`) }), 400, 'invalid_terms', 'affiliations'],
-    // T-221 review: self-contradictory in a way no panel can process (D31 allows the refusal).
     ['a minValid above panelSize', (r) => ({ ...r, policy: { ...r.policy, minValid: r.policy.panelSize + 1 } }), 400, 'invalid_terms', 'policy.minValid'],
     ['a minValidAppeal above appealPanelSize', (r) => ({ ...r, policy: { ...r.policy, minValidAppeal: r.policy.appealPanelSize + 1 } }), 400, 'invalid_terms', 'policy.minValidAppeal'],
     ['a minFamilies above panelSize', (r) => ({ ...r, policy: { ...r.policy, minFamilies: r.policy.panelSize + 1 } }), 400, 'invalid_terms', 'policy.minFamilies'],
@@ -121,8 +113,6 @@ describe('POST /v1/adjudicators', () => {
     if (field) expect(r.body.field).toBe(field);
   });
 
-  // One spelling per registration (review of PR 184): another spelling of a time, the high-s twin of the signature or
-  // a v of 0 or 1 signs the same digest, so the node stores the canonical form and refuses nothing well signed.
   it('stores the canonical spelling: whole-second Z times, a low-s signature with v 27 or 28', async () => {
     const r = await registration();
     const { issuedAt, expiresAt, signature } = r.registration;
@@ -155,7 +145,6 @@ describe('POST /v1/adjudicators', () => {
     expect(older.body.detail).toContain(first.registration.issuedAt);
     const equal = await register(await registration({ name: 'equal' }, { issuedAt: first.registration.issuedAt }));
     expect([equal.status, equal.body.type]).toEqual([409, 'invalid_state']);
-    // The served registration posted again (a retry after a restart) answers the served record unchanged.
     const again = await register({ ...first, pool: { terms: first.pool.terms }, observed: undefined, bond: undefined });
     expect(again.status).toBe(200);
     const later = await register(await registration({ name: 'Outside adjudicator, renamed' }, { issuedAt: at(0) }));
@@ -180,7 +169,6 @@ describe('POST /v1/adjudicators', () => {
     const wide = testAccount('t-221/wide');
     const astral = '\u{1f600}'.repeat(120);
     const big = await signRegistration(wide.privateKey, domain, { ...(await body()), address: wide.address, encryptionPublicKey: wide.encryptionPublicKey, name: astral, affiliations: Array.from({ length: 100 }, () => astral) }, { keyId: 'wide/k1', issuedAt: at(-5), nonce: h('2d'), expiresAt: at(86_400) });
-    // Each astral character as its escaped surrogate pair, 12 bytes.
     const escaped = JSON.stringify(big).replace(/[\u{10000}-\u{10ffff}]/gu, (c) => c.split('').map((u) => `\\u${u.charCodeAt(0).toString(16)}`).join(''));
     expect(Buffer.byteLength(escaped)).toBeGreaterThan(140_000);
     expect((await register(undefined, { raw: escaped })).status).toBe(200);
@@ -250,29 +238,20 @@ describe('Crow\'s adjudicators are the defaults; others get a warning or, as an 
     expect(r.body.detail).toMatch(/free bond/);
   });
 
-  // T-221 review: a default filled in under an outside primary's registry, policy or fee, or under an appeal adjudicator
-  // it does not trust, would decline its turn, and the buyer would think Crow stood behind the deal.
   it('fills in no default that would decline the terms: the parties may still name it, with a notice', async () => {
-    // The outsider binds another registry (0xee…) and a fee of 0: Crow's fallback and appeal adjudicators would decline.
     const asPrimary = await call('POST', '/v1/prepare/offer', offerInput({ primary: outsider.address }));
     expect([asPrimary.status, asPrimary.body.type, asPrimary.body.field]).toEqual([400, 'invalid_terms', 'adjudicators.fallback']);
     expect(asPrimary.body.detail).toMatch(new RegExp(`this operator's default fallback adjudicator ${slate().fallback} would decline these terms: .*name a fallback adjudicator yourself`, 'i'));
-    // Crow's primary does not trust an outside appeal adjudicator, so it is not filled in either.
     const asAppeal = await call('POST', '/v1/prepare/offer', offerInput({ appeal: outsider.address }));
     expect([asAppeal.status, asAppeal.body.field]).toEqual([400, 'adjudicators.primary']);
     expect(asAppeal.body.detail).toMatch(/does not trust/);
-    // Named by the parties themselves: prepared, with a notice for each of this node's adjudicators that would decline.
     const named = await call('POST', '/v1/prepare/offer', offerInput({ ...slate(), primary: outsider.address }));
     expect(named.status).toBe(200);
     const notices = named.body.notices.join(' ');
     for (const role of ['fallback', 'appeal']) expect(notices).toMatch(new RegExp(`this operator's ${role} adjudicator ${slate()[role as 'fallback']} will decline its ${role} turn on these terms`));
-    // Its own three under one another decline nothing.
     expect(((await call('POST', '/v1/prepare/offer', offerInput(undefined))).body.notices ?? []).join(' ')).not.toMatch(/will decline/);
   });
 
-  // attack.default-fallback-declines-silently (T-221 review): an outside primary and an outside appeal adjudicator, with
-  // the fallback left to the default. Crow's fallback would decline every turn under an appeal adjudicator it does not
-  // trust, so it is not filled in, and the refusal names the appeal adjudicators it trusts, for the parties to check.
   it('attack.default-fallback-declines-silently: fills in no default fallback under an appeal adjudicator it does not trust', async () => {
     const r = await call('POST', '/v1/prepare/offer', offerInput({ primary: outsider.address, appeal: outsider.address }));
     expect([r.status, r.body.type, r.body.field]).toEqual([400, 'invalid_terms', 'adjudicators.fallback']);
@@ -291,12 +270,10 @@ describe('Crow\'s adjudicators are the defaults; others get a warning or, as an 
     expect((await register(first)).status).toBe(200);
     expect((await register(await signed('keeper/p2', at(-10)))).status).toBe(200);
     expect((await call('GET', `/v1/adjudicators/${keeper.address}`)).body.policy.id).toBe('keeper/p2');
-    // The world's adjudicators read the bound policy by its hash through their settlement port.
     expect(await world.adjudicators.appeal.settlement.policy(first.policyHash)).toEqual(first.policy);
   });
 });
 
-// neutrality: the operator's bond refusal is a relay refusal. The same signed messages settle when sent directly.
 describe('neutrality.operator-refuses-unbonded-fallback: refused at the relay, the direct path stays open', () => {
   const cast = simCast('t-221');
   const club = simClub(simActor('club-operator', 't-221').address);
@@ -344,8 +321,6 @@ describe('neutrality.operator-refuses-unbonded-fallback: refused at the relay, t
   });
 });
 
-// ADR-0031 §8 points 6 and 7: every chain settlement runs the phase-one contracts, which hold no bond and take no party
-// appeal. A SimChain that reports kind 'local' stands in for one: the operator reads only `kind` to tell them apart.
 describe('phase one on a chain settlement: no unbonded-fallback refusal, no appeal (ADR-0031 §8)', () => {
   const cast = simCast('t-349');
   const club = simClub(simActor('club-operator', 't-349').address);
@@ -372,7 +347,6 @@ describe('phase one on a chain settlement: no unbonded-fallback refusal, no appe
       if (offer.kind !== 'offer') throw new Error('expected an offer');
       const relayed = await post(node.url, '/v1/commitments', offer.commitment);
       expect(relayed.status, JSON.stringify(relayed.body)).toBe(200);
-      // `observed.bond` reads none on a chain world: registration.anvil.test.ts asserts it on registered adjudicators.
     } finally {
       await node.close();
     }
@@ -390,7 +364,6 @@ describe('phase one on a chain settlement: no unbonded-fallback refusal, no appe
       expect([refused.status, String(refused.body.type).split('/').at(-1)]).toEqual([409, 'invalid_state']);
       expect(refused.body.detail).toMatch(/phase-one contracts, which have no party appeals and no bonds \(ADR-0031, D57\)/);
       expect(refused.body.needs).toBeUndefined();
-      // SimChain keeps the full protocol: sim-world.test.ts prepares and files a party appeal end to end.
     } finally {
       await onChain.close();
     }
@@ -409,7 +382,6 @@ describe('the route is a write under the throttle, and lastUsedAt follows the ad
     const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z' }));
     return startOperator({ settlement: chain, registry: simRegistry(chain), signerKey: simActor(id, 'operator').key, operatorId: id, env: {}, rateLimit: { writes, reads: 100, windowMs: 60_000 } });
   };
-  /** A write bucket's count this window: the throttle's own state, since every test request comes from one client. */
   const spent = (op: RunningOperator, bucket: string) => (op.operator as unknown as { windows: Map<string, { count: number }> }).windows.get(bucket)?.count ?? 0;
 
   it('keeps a new address\'s registration on the client, so fresh keys are bounded by the client\'s write budget', async () => {
@@ -423,9 +395,6 @@ describe('the route is a write under the throttle, and lastUsedAt follows the ad
     }
   });
 
-  // attack.registration-replay-spends-adjudicator-write-budget and attack.registration-history-replacements-fill-budget
-  // (review of PR 184): anyone can copy a served registration, or post an adjudicator's older ones in order at a node
-  // that lacks the latest. Every registration write stays on the client that sent it.
   it('spends nothing of the adjudicator\'s budget when anyone posts its registrations, served, again or in order', async () => {
     const op = await limited(10, 'op-t221-e');
     try {
@@ -458,11 +427,10 @@ describe('the route is a write under the throttle, and lastUsedAt follows the ad
   });
 });
 
-// Review of PR 184: the relay checks read the bond at the moment that matters, and never override an idempotent replay.
 describe('bond reads in the relay: replays, the buyer\'s notice, a hold\'s own reservation, stable pages', () => {
   const cast = simCast('t-221-c');
   const club = simClub(simActor('club-operator', 't-221-c').address);
-  const PRICE = 2_000_000_000n; // Deal's default price, 2,000 tUSD
+  const PRICE = 2_000_000_000n;
   const funded = { buyer: 10_000_000_000n, seller: 1_000_000_000n };
   const ids = { n: 0 };
   async function node(bonds: Partial<Record<'primary' | 'fallback' | 'appeal', bigint>>, drained?: () => boolean) {
@@ -512,7 +480,6 @@ describe('bond reads in the relay: replays, the buyer\'s notice, a hold\'s own r
     }
   });
 
-  // attack.bond-read-failure-silent (review of PR 184): a failed read neither refuses nor stays silent.
   it('relays when a bond read fails, and says that no bond check was made', async () => {
     const chain = new SimChain(await simGenesis({ cast, club, start: '2026-11-04T09:00:00Z', balances: funded, bonds: { primary: 25_000_000_000n } }));
     const failing = { ...simRegistry(chain), pool: async (): Promise<never> => Promise.reject(new Error('rpc limit')) };
@@ -557,7 +524,6 @@ describe('bond reads in the relay: replays, the buyer\'s notice, a hold\'s own r
   });
 });
 
-/** A record with a fixed policy, for nodes that run no demo adjudicator to copy one from. */
 function offline(): Omit<RegisteredAdjudicator, 'registration'> {
   const policy: AdjudicatorRegistration['policy'] = {
     id: 'offline/p1',

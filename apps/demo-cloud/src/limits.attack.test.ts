@@ -1,7 +1,3 @@
-// T-422: the red team's attacks on the operators' limits, kept as regression tests (docs/operator-threat-model.md).
-// Each asserts the defence the threat model claims. Written by the red-team pass of 2026-11-14 and adapted after its
-// fixes: the replay budget is the write budget, the midnight replay runs through the world, and the shared Cloudflare
-// Workers address is a recorded residual, not a test.
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -54,7 +50,6 @@ async function acceptedOffer(urls: string[], buyer: Agent) {
 }
 
 type Sent = { url: string; key: string; body: string; status: number; answer: J };
-/** Records each funded agree an agent sends; the agree the agent sends may be refused, the record keeps its body. */
 function captureAgrees(): { sent: Sent[]; restore(): void } {
   const original = globalThis.fetch;
   const sent: Sent[] = [];
@@ -71,13 +66,8 @@ function captureAgrees(): { sent: Sent[]; restore(): void } {
 
 const stateOf = async (url: string, id: string) => ((await (await fetch(`${url}/v1/commitments/${id}`)).json()) as J).escrowState;
 
-/** A throttle window longer than any test here, so no count opens again however slowly a loaded machine runs (T-622). */
 const NO_NEW_WINDOW_MS = 3_600_000;
 
-/**
- * Counts the bodies of at least `length` characters that are parsed from here to restore(). Each is one unit of the body
- * work the red team's F3 found (T-422): the operator's read of a body, which comes before its fingerprint.
- */
 function countBodyReads(length: number): { count(): number; restore(): void } {
   const parse = JSON.parse;
   let reads = 0;
@@ -100,7 +90,6 @@ describe('attack.t422: get around the daily cap on funded deals', () => {
       const second = await acceptedOffer(urls, buyer);
       await expect(buyer.agreeAndFund(second.offer.terms, 30_000_000n)).rejects.toThrow(/rate_limited/);
       const refused = capture.sent.at(-1)!;
-      // The same signed funding, at the same operator, under a path the caps do not parse as /v1/...
       const sneaky = refused.url.replace(urls[0], `${urls[0]}//x`);
       const r = await post(sneaky, refused.body, 'sneaky-1');
       const answer = (await r.json()) as J;
@@ -120,10 +109,8 @@ describe('attack.t422: get around the daily cap on funded deals', () => {
       await buyer.agreeAndFund(first.offer.terms, 30_000_000n);
       const accepted = capture.sent.at(-1)!;
       expect(accepted.status).toBe(200);
-      // The same key and body, with a query the operator refuses: the caps see a seen fingerprint, the operator a 400.
       const bad = await post(`${accepted.url}?validateOnly=nope`, accepted.body, accepted.key);
       console.log('bad replay:', bad.status, ((await bad.json()) as J).type);
-      // A second deal the same day must still be refused at the cap of 1.
       const second = await acceptedOffer(urls, buyer);
       let status = 0;
       try {
@@ -154,7 +141,6 @@ describe('attack.t422: get around the daily cap on funded deals', () => {
       try {
         await buyer.agreeAndFund(second.offer.terms, 30_000_000n);
       } catch {
-        /* refused */
       }
       status = capture.sent.at(-1)!.status;
       console.log('second funding after the BOM replay:', status);
@@ -207,18 +193,15 @@ describe('neutrality.t422: no service limit refuses a replay of an accepted requ
     const { urls, other } = await serveWorld({ fundedDealsPerClientPerDay: 1 });
     const capture = captureAgrees();
     try {
-      // Client A (198.51.100.7) funds a deal; the answer is lost.
       const buyer = freshAgent(urls);
       const deal = await acceptedOffer(urls, buyer);
       await buyer.agreeAndFund(deal.offer.terms, 30_000_000n);
       const accepted = capture.sent.at(-1)!;
       expect(accepted.status).toBe(200);
-      // Client B (203.0.113.9) has used its own cap of 1.
       const b = freshAgent(other);
       const theirs = await acceptedOffer(other, b);
       await b.agreeAndFund(theirs.offer.terms, 30_000_000n);
       expect(capture.sent.at(-1)!.status).toBe(200);
-      // The buyer's agent now runs from B's address (NAT rebinding, a new IPv6 /64, another Worker colo) and replays.
       const again = await post(accepted.url.replace(urls[0], other[0]), accepted.body, accepted.key);
       const answer = (await again.json()) as J;
       console.log('replay from another client at its cap:', again.status, answer.type ?? 'stored answer');
@@ -252,17 +235,10 @@ describe('neutrality.t422: no service limit refuses a replay of an accepted requ
 });
 
 describe('attack.t422: the replay budget floods the one World object', () => {
-  // T-574: counts the body work instead of timing it. The clock version (30 replays, ms per replay times the budget)
-  // failed on a loaded machine (0.73 and 1.90 object-seconds a second against 0.5) and passed alone. What it guarded
-  // is the red team's F3 (T-422): replays under a known key read and hashed their body before any limit. The fix counts
-  // every known-key request at entry against a replay budget the size of the write budget, so a client's replays cost
-  // at most that many body reads a window, and every one past it costs none. This proves the count; the cost of one
-  // replay of a 1 MB body is T-422's measurement (75 ms), so the bound is the budget times that.
   it('attack.t422-replay-cpu: replays of one accepted 1 MiB write past the replay budget cost the object no body work', async () => {
     const writes = 12;
     const { urls, other } = await serveWorld({ rateLimit: { writes, reads: 1200, windowMs: NO_NEW_WINDOW_MS } });
     const a = freshAgent(urls);
-    // The faucet ignores fields it does not know, so one grant can carry a body of about 1 MiB of small objects.
     const pad = Array.from({ length: 17_000 }, (_, i) => ({ k: 'v'.repeat(40), i }));
     const body = JSON.stringify({ address: a.address, pad });
     expect(body.length).toBeGreaterThan(900_000);
@@ -272,14 +248,12 @@ describe('attack.t422: the replay budget floods the one World object', () => {
     try {
       const statuses: number[] = [];
       for (let i = 0; i < 3 * writes; i++) statuses.push((await post(`${urls[0]}/v1/faucet`, body, 'heavy-1')).status);
-      // A burst at once past the budget, and a stranger's read meanwhile.
       const burst = Array.from({ length: writes }, () => post(`${urls[0]}/v1/faucet`, body, 'heavy-1'));
       const stranger = await fetch(`${other[0]}/v1/commitments?limit=1`);
       const burstStatuses = await Promise.all(burst.map(async (r) => (await r).status));
       console.log(`replays answered: ${statuses.filter((x) => x === 200).length} of ${statuses.length}, then a burst of ${writes}: ${burstStatuses.filter((x) => x === 429).length} refused; body reads: ${reads.count()}`);
       expect(statuses).toEqual([...Array<number>(writes).fill(200), ...Array<number>(2 * writes).fill(429)]);
       expect(burstStatuses).toEqual(Array<number>(writes).fill(429));
-      // One body read for each answered replay, none for the 3 budgets' worth refused at entry.
       expect(reads.count()).toBe(writes);
       expect(stranger.status).toBe(200);
     } finally {
@@ -329,8 +303,8 @@ describe('attack.t422: smaller faults', () => {
   it('attack.t422-ciphertext-recount: bytes the store already holds are counted again while under the cap', async () => {
     const caps = new DailyCaps(new MemoryStorage(), () => Date.parse('2026-11-14T12:00:00Z'), 'secret', { fundedDeals: 1, ciphertextBytes: 200, fundedDealsAll: 100 });
     expect((await caps.takeBytes(0, 'c', 60, async () => false)).ok).toBe(true);
-    const again = await caps.takeBytes(0, 'c', 60, async () => true); // the same 60 bytes, already stored
-    const third = await caps.takeBytes(0, 'c', 90, async () => false); // 90 new bytes: 150 new in all, under the cap of 200
+    const again = await caps.takeBytes(0, 'c', 60, async () => true);
+    const third = await caps.takeBytes(0, 'c', 90, async () => false);
     console.log('re-upload of stored bytes:', JSON.stringify(again), 'then 90 new bytes:', JSON.stringify(third));
     expect(third.ok).toBe(true);
   });
@@ -348,21 +322,16 @@ describe('attack.t422: smaller faults', () => {
 });
 
 describe('attack.t422: a known key with another body gets no body work past the replay budget', () => {
-  // T-622: counts the body work instead of timing it. The clock version compared two loops that cost the same, both
-  // refused before their bodies are read, and bounded one average at twice the other: 9 of 300 runs failed under load.
-  // This proves the operator's counts on the faucet route.
   it('attack.t422-known-key-cpu: other bodies under a known key, past the replay budget, cost the object no body work', async () => {
     const writes = 2;
     const { urls } = await serveWorld({ rateLimit: { writes, reads: 1200, windowMs: NO_NEW_WINDOW_MS } });
     const a = freshAgent(urls);
     expect((await post(`${urls[0]}/v1/faucet`, JSON.stringify({ address: a.address }), 'known-1')).status).toBe(200);
     expect((await post(`${urls[0]}/v1/faucet`, JSON.stringify({ address: freshAgent(urls).address }), 'known-2')).status).toBe(200);
-    // The write budget is spent. Now heavy bodies under the known key, each another request than the key's.
     const pad = Array.from({ length: 17_000 }, (_, i) => ({ k: 'v'.repeat(40), i }));
     const heavy = (i: number) => JSON.stringify({ address: a.address, pad, i });
     expect(heavy(0).length).toBeGreaterThan(900_000);
     const reads = countBodyReads(heavy(0).length);
-    /** `n` requests in turn under `key`: the statuses they got, and the bodies read for them. */
     const send = async (n: number, key: string) => {
       const before = reads.count();
       const statuses: number[] = [];
@@ -371,12 +340,10 @@ describe('attack.t422: a known key with another body gets no body work past the 
     };
     const refused = (n: number) => Array<number>(n).fill(429);
     try {
-      // The replay budget (the write budget's size) admits this many to the body work; the write budget then refuses them.
       const admitted = await send(writes, 'known-1');
       const past = await send(30, 'known-1');
       const unknown = await send(30, 'unknown-key');
       console.log(`body reads: ${admitted.bodyReads} of ${writes} inside the replay budget, ${past.bodyReads} of 30 past it, ${unknown.bodyReads} of 30 under an unknown key`);
-      // These reads also show the counter sees the operator's.
       expect(admitted).toEqual({ statuses: refused(writes), bodyReads: writes });
       expect(past).toEqual({ statuses: refused(30), bodyReads: 0 });
       expect(unknown).toEqual({ statuses: refused(30), bodyReads: 0 });

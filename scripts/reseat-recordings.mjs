@@ -1,17 +1,3 @@
-// Re-seats recorded judge verdicts after a change that moves commitment IDs (a schemaVersion or domain bump, a new
-// policy hash): every judge input moves, and so can the panel, because the draw hashes the commitment ID. It never
-// changes a verdict, only the seat it is filed under and the bindings the runner checks (provider, family, model,
-// template, input and rubric hashes, from the new request):
-//   - a judge still seated keeps its own verdict;
-//   - a newly seated judge takes the verdict of an old judge of the same role that is no longer seated, the same
-//     family first, keeping its capturedFrom (authored stays authored);
-//   - a seat with no old verdict left gets the fake passing verdict (capturedFrom fake), as --judges fake --record would;
-//   - an old recording no judge asks for any more is removed.
-// It runs each scenario on SimChain until the set of judge requests is stable (a later panel depends on earlier
-// verdicts), and prints every verdict that changed seat, so the move can be reviewed and named in the commit.
-// Used for T-212 item 3 (ADR-0029); D27d did the same by hand. Afterwards: pnpm snap --update <every fixture>, and
-// review the diff (only panel and hash lines should move).
-// Run: pnpm exec tsc -b packages/testkit && node scripts/reseat-recordings.mjs [scenario...]
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -22,7 +8,7 @@ const KEYS = ['format', 'scenario', 'role', 'judgeId', 'provider', 'family', 'mo
 
 const names = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(recDir).filter((d) => !d.endsWith('.json'));
 for (const name of names) {
-  const old = new Map(); // `${role}|${judgeId}` -> recording
+  const old = new Map();
   for (const role of ['primary', 'fallback', 'appeal']) {
     const dir = join(recDir, name, role);
     if (!existsSync(dir)) continue;
@@ -39,7 +25,6 @@ for (const name of names) {
   let requests = new Map();
   let assignment = new Map();
   for (let pass = 0; pass < 6; pass++) {
-    // Assign from the previous pass's requests: the judge's own verdict first, then an unseated old judge's.
     assignment = new Map();
     const unseated = (role) => [...old.entries()].filter(([k]) => k.startsWith(`${role}|`) && !requestedKeys.has(k));
     const used = new Set();

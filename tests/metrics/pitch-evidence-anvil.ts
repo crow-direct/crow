@@ -1,8 +1,3 @@
-// T-425: the shared setup of the two local measurements (pitch-evidence-direct and pitch-evidence-leak). The demo's own
-// world (apps/demo-cloud, the code the live operators run) on the phase-one contracts deployed to anvil, served as two
-// operator nodes, as examples/e2e-world.ts's anvilWorld does, with two differences: its passes run only while this
-// file ticks them, so the primary adjudicator can be kept from judging; and `stopOperators` takes both nodes away
-// while anvil keeps the chain. Local chain only: anvil's accounts and tUSDC guard no value.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,13 +14,10 @@ type Hex = `0x${string}`;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const secs = (iso: string) => BigInt(Date.parse(iso) / 1000);
-/** A fresh secp256k1 key from 32 random bytes (below the curve order with overwhelming probability). */
 export const freshKey = (): Hex => `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`;
-/** 25 test tUSDC, try.ts's price, in base units (6 decimals). */
 export const PRICE_UNITS = 25_000_000n;
 const CHECKS = [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }];
 export const CSV = 'customer_id,email\n1,ada@example.com\n';
-/** Windows of 30 s each: long enough that no deadline passes by itself while a deal is set up on 1 s blocks. */
 const TIMING = { judgeWithinSec: 30, fallbackWithinSec: 30, appealWindowSec: 0, appealDecideSec: 30 };
 
 export interface Party {
@@ -33,7 +25,6 @@ export interface Party {
   key: Hex;
 }
 
-/** ADR-0033's money addresses apart from the signing keys: the buyer's payment address and the seller's payout address. */
 export interface Apart {
   payer: Party;
   payout: string;
@@ -44,7 +35,6 @@ export interface LocalDeal {
   terms: J;
   buyer: Party;
   seller: Party;
-  /** The seller-signed delivery body, as the seller hands it to the buyer; null before delivery. */
   delivery: J | null;
 }
 
@@ -62,7 +52,6 @@ export class LocalWorld {
     readonly discovery: J,
   ) {}
 
-  /** anvil with the phase-one contracts, the demo world on it, served as two nodes; resolves once the world is ready. */
   static async start(): Promise<LocalWorld> {
     const fromDemo = createRequire(join(root, 'apps/demo-cloud/package.json'));
     const fromExamples = createRequire(join(root, 'examples/package.json'));
@@ -77,13 +66,11 @@ export class LocalWorld {
       token: { address: d.token, name: anvil.tokenDomain.name, version: anvil.tokenDomain.version, symbol: 'tUSDC', decimals: 6 },
       escrow: d.escrow, erc3009Collector: d.erc3009Collector, multicall: d.multicall, rules: d.rules, beacon: d.beacon, expiryMarginSec: Number(anvil.expiryMargin),
     };
-    // anvil's second dev account (Foundry's public default mnemonic; guards no value): the relayer's funding lane.
     const account = viemAccounts.mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: 1 });
     const relayerKey = `0x${Buffer.from(account.getHdKey().privateKey).toString('hex')}`;
     const chainLive = new live.LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
-    // N222: keyless chain worlds fail closed by default; this local stand-in keeps the scripted, marked judges (red team of PR 797, M1).
     const world = await demo.PublicWorld.open({ storage: new demo.MemoryStorage(), env: ENV, ...WORLD, live: { chain: chainLive }, requireLiveJudges: false });
-    const served = await serveTwoOrigins(world); // no tickMs: this class runs the passes
+    const served = await serveTwoOrigins(world);
     const chain = await RoundChain.open(anvil.rpcUrl, deployment as J);
     const lw = new LocalWorld(anvil, world, served, deployment, chain, null);
     lw.tick();
@@ -93,7 +80,6 @@ export class LocalWorld {
     return lw;
   }
 
-  /** Runs the world's passes every 200 ms until `pause`. */
   tick(): void {
     this.ticking = true;
     this.loop = (async () => {
@@ -104,13 +90,11 @@ export class LocalWorld {
     })();
   }
 
-  /** Stops the passes and waits for the one running: no adjudicator acts until `tick` again. */
   async pause(): Promise<void> {
     this.ticking = false;
     await this.loop;
   }
 
-  /** Both operator nodes go away: no pass runs again and neither URL answers. anvil keeps the chain. */
   async stopOperators(): Promise<void> {
     await this.pause();
     this.stopped = true;
@@ -126,10 +110,6 @@ export class LocalWorld {
     return pinOf(this.deployment);
   }
 
-  /**
-   * A party with a fresh key, its test tUSDC from the world's faucet (none with `faucet: false`, as a signing key
-   * apart from its money address holds none), and `wei` of anvil ETH for direct calls.
-   */
   async party(wei = 10n ** 18n, o: { faucet?: boolean } = {}): Promise<Party> {
     const key = freshKey();
     const pin = this.pin();
@@ -146,7 +126,6 @@ export class LocalWorld {
     return body.result;
   }
 
-  /** Moves anvil's clock to at least `iso` and mines a block there. */
   async warpTo(iso: string): Promise<void> {
     const block = await this.chain.client.getBlock();
     const want = secs(iso) + 1n;
@@ -154,17 +133,14 @@ export class LocalWorld {
     await this.rpc('evm_mine', []);
   }
 
-  /** The latest block's time, in ms: anvil's clock, which `warpTo` moves ahead of the wall. */
   async chainNowMs(): Promise<number> {
     return Number((await this.chain.client.getBlock()).timestamp) * 1000;
   }
 
-  /** An ISO expiry `sec` seconds after the chain's clock. */
   async expiry(sec = 3600): Promise<string> {
     return new Date((await this.chainNowMs()) + sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
-  /** The tUSDC balance of each address on the chain, in base units. */
   async balances(addresses: string[]): Promise<Record<string, bigint>> {
     const h = await this.chain.holdings(addresses);
     return Object.fromEntries(Object.entries(h).map(([a, x]) => [a.toLowerCase(), BigInt(x.token)]));
@@ -174,7 +150,6 @@ export class LocalWorld {
     return (await this.chain.deal(id)).stage;
   }
 
-  /** Waits until both operators show one of `states` for `id`, while the passes run. */
   async until(agent: Agent, id: Hex, states: string[], ms = 60_000): Promise<string> {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
       const seen = await Promise.all(agent.sources().map((api) => agent.call('GET', `/v1/commitments/${id}`, undefined, api)));
@@ -183,10 +158,6 @@ export class LocalWorld {
     throw new Error(`${id} did not reach ${states.join(' or ')} within ${ms / 1000} s`);
   }
 
-  /**
-   * One deal through the operators, as try.ts runs it, while the passes run: the seller offers, the primary accepts,
-   * the buyer agrees and funds. It ends Held (AcceptedByAdjudicator with `fund: false`); `deliver` delivers it.
-   */
   async deal(o: { buyer?: Party; seller?: Party; fund?: boolean; apart?: Apart } = {}): Promise<LocalDeal> {
     if (!this.ticking) this.tick();
     const buyer = o.buyer ?? (await this.party());
@@ -201,13 +172,11 @@ export class LocalWorld {
       deliverable: { kind: 'dataset', description: `customers.csv, T-425 deal ${freshNonce().slice(2, 10)}`, format: 'text/csv' },
       checks: CHECKS, timing: TIMING,
     };
-    // Money addresses apart from the signing keys (ADR-0033): the seller builds the offer itself (agent.ts offerDirect).
     const offer = o.apart ? await seller.agent.offerDirect(given) : await seller.agent.offer(given);
     await this.until(buyer.agent, offer.id, ['AcceptedByAdjudicator']);
     if (o.fund === false) return { id: offer.id, terms: offer.terms, buyer, seller, delivery: null };
     const hold = PRICE_UNITS + BigInt(offer.terms.adjudication.fee.amount);
     if (o.apart) {
-      // The payment address signs its slots as a wallet outside the tool would; the signing key signs the agreement.
       const payer = o.apart.payer.agent;
       const { prepared, intent, slots } = await buyer.agent.prepareAgreeAndFund(offer.terms, hold + 10_000_000n, { paymentAddress: payer.address });
       const outside: Record<string, Hex> = {};
@@ -218,19 +187,13 @@ export class LocalWorld {
     return { id: offer.id, terms: offer.terms, buyer, seller, delivery: null };
   }
 
-  /**
-   * The seller delivers through the operators. With the passes paused (the default) the primary never judges it;
-   * with `judge` the passes run and the primary decides.
-   */
   async deliver(deal: LocalDeal, o: { judge?: boolean; content?: string } = {}): Promise<void> {
     if (o.judge) {
       if (!this.ticking) this.tick();
     } else await this.pause();
-    // The seller hands the buyer its signed delivery (agent.ts deliverAndShare): it carries the buyer's envelope.
     deal.delivery = (await deal.seller.agent.deliverAndShare(deal.terms, new TextEncoder().encode(o.content ?? CSV))).delivery;
   }
 
-  /** The buyer's early accept, signed by `signer` and sent straight to HoldbackRules from `sender` (both keys). */
   async earlyAcceptDirect(deal: LocalDeal, signer: Party, sender: Hex): Promise<TxRecord> {
     const d = deal.delivery!;
     const m = { commitmentId: deal.id, buyer: deal.terms.buyer, attempt: d.attempt, deliveryHash: deliveryHashOf(d), nonce: freshNonce(), expiresAt: await this.expiry() };
@@ -240,10 +203,6 @@ export class LocalWorld {
     return this.chain.send(sender, 'rules', 'earlyAccept', [termsTuple(deal.terms), { attempt: m.attempt, deliveryHash: m.deliveryHash, nonce: m.nonce, expiresAt: secs(m.expiresAt), signature }, deliveryTuple(d), d.signature, proof]);
   }
 
-  /**
-   * The leaked key's whole tUSDC balance moved to `to` with no gas at the leaked address: the key signs an ERC-3009
-   * TransferWithAuthorization and `sender` (the holder's own key) submits it. Returns the amount moved.
-   */
   async drain(leaked: Party, to: string, sender: Hex): Promise<bigint> {
     const from = leaked.agent.address;
     const value = (await this.balances([from]))[from]!;
@@ -260,10 +219,6 @@ export class LocalWorld {
     return value;
   }
 
-  /**
-   * A mutual settlement signed by `signer` alone, with `forged` standing in for the other party's signature, sent
-   * straight to HoldbackRules from `sender`: what one leaked key can try without the counterparty.
-   */
   async mutualDirect(deal: LocalDeal, signer: Party, payTo: string, sender: Hex): Promise<TxRecord> {
     const d = deal.delivery;
     const m = {
@@ -278,10 +233,6 @@ export class LocalWorld {
     return this.chain.send(sender, 'rules', 'mutualSettle', [termsTuple(deal.terms), view, d ? deliveryTuple(d) : NO_DELIVERY, NO_KEY]);
   }
 
-  /**
-   * `agreeAndFund` straight to HoldbackRules from `sender`, with the agreement signed by `agreer` and the funding's
-   * ERC-3009 authorization signed by `funder`: what a leaked signing key can try with another address's money.
-   */
   async fundDirect(deal: LocalDeal, agreer: Party, funder: Party, sender: Hex): Promise<TxRecord> {
     const t = deal.terms;
     const pin = this.pin().chain!;
@@ -302,16 +253,13 @@ export class LocalWorld {
     ]);
   }
 
-  /** A timeout sent straight to HoldbackRules from `sender`, once anvil's clock is past its deadline. */
   async triggerDirect(deal: LocalDeal, fn: 'reclaim' | 'triggerFallback' | 'triggerDefault', sender: Hex): Promise<TxRecord> {
     return this.chain.send(sender, 'rules', fn, [termsTuple(deal.terms)]);
   }
 }
 
-/** The revert's reason as viem reports it (the custom error's name), or the message. */
 export function revertOf(e: unknown): string {
   const msg = String((e as Error)?.message ?? e);
   const named = /\b(WrongStage|TooEarly|DeadlinePassed|MessageExpired|InvalidMessage|BadSignature|BadKeyProof|Unrepresentable|BadSeed)\b/.exec(msg)?.[1];
-  // A require string, such as the token's "TestUSDC: invalid signature".
   return named ?? /reverted with the following reason:\s*([^\n]+)/.exec(msg)?.[1]?.trim() ?? msg.split('\n')[0]!.slice(0, 120);
 }

@@ -1,8 +1,3 @@
-// The round's chain helpers, offline: the chain guard (the check docs/team.md pairs with the no-real-money rule), the
-// CPP payment key against the buyer's funding nonce, the per-role encryption keys, and, against a stand-in for a
-// load-balanced RPC whose nodes lag each other, the evidence reads pinned to the deal's last block, the reads after the
-// round's own transactions, the open-deal read after a scenario, the fee cap on its direct sends, a send right after
-// another one from the same key, and the check that no other run is sending from the round's keys.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,7 +12,6 @@ import { commitmentIdOf, fundingNonceOf, pinOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** Public terms in the shape the operators serve, on Sepolia's token. */
 const terms = {
   schemaVersion: '0.8', clubId: 'demo-club', rulebookHash: `0x${'11'.repeat(32)}`,
   buyer: '0x59d794504087069ded88dc3c8f3ff9dda8e44e36', seller: '0xd89876c20a42ffa707d0bb7a72607a03d5423ed7',
@@ -57,7 +51,6 @@ describe('paymentHashOf', () => {
     const apart = { ...terms, buyerPaymentAddress: '0x7777777777777777777777777777777777777777', sellerPayoutAddress: '0x8888888888888888888888888888888888888888' };
     const id = commitmentIdOf(apart);
     expect(paymentHashOf(apart, id, SEPOLIA!, '0x0000000000000000000000000000000000000000')).toBe(fundingNonceOf(apart, id, pinOf(SEPOLIA!).chain!));
-    // The default payer is the payment address: the same hash as naming it, and not the one with the signing address.
     expect(paymentHashOf(apart, id, SEPOLIA!)).toBe(paymentHashOf(apart, id, SEPOLIA!, '0x7777777777777777777777777777777777777777'));
     expect(paymentHashOf(apart, id, SEPOLIA!)).not.toBe(paymentHashOf(apart, id, SEPOLIA!, apart.buyer as `0x${string}`));
   });
@@ -89,15 +82,9 @@ describe('roundEncryptionKey', () => {
 
 const ABIS = JSON.parse(readFileSync(new URL('../packages/settlement/evm/abis.json', import.meta.url), 'utf8')) as Record<'rules' | 'token' | 'escrow', Abi>;
 
-/**
- * What the reads return before the deal's last transaction and after it, in base units (round 1's 3d and 10a values).
- * Round 1's 3d read Expired after its block; the phase-one contracts store no expired offer (ADR-0031 §7), so the
- * stand-in reads Settled, a stage they keep.
- */
 const BEFORE = { stage: STAGES.indexOf('None'), capturable: 26_000_000n, refundable: 0n, token: 1_000_000n };
 const AFTER = { stage: STAGES.indexOf('Settled'), capturable: 0n, refundable: 15_000_000n, token: 12_000_000n };
 
-/** The round's own transaction in the stand-in (a mint from a round key): mined in block `last`. */
 const MINT_TX = `0x${'5a'.repeat(32)}` as Hex;
 const mined = (last: bigint) => {
   const at = { blockHash: `0x${'b1'.repeat(32)}`, blockNumber: numberToHex(last), from: terms.buyer, to: SEPOLIA!.token.address, transactionIndex: '0x0', type: '0x2' };
@@ -107,13 +94,6 @@ const mined = (last: bigint) => {
   } as Record<string, object>;
 };
 
-/**
- * A JSON-RPC stand-in for a load-balanced endpoint such as publicnode: `latest` comes from a node one block behind the
- * deal's last transaction (block `last`), and a read at `last` finds no header the first `misses` times, as on a node
- * that has not caught up yet. The round's own transaction (MINT_TX) is in block `last`; a node behind it has no receipt
- * for it the first `receiptMisses` times. The latest block's base fee is `baseFeeGwei`. `dealOf` reads `stages.before`
- * before block `last` and `stages.after` from it on (None and Settled, unless given). `asked` lists every method.
- */
 async function laggingRpc(last: bigint, misses: number, o: { receiptMisses?: number; baseFeeGwei?: string; stages?: { before: (typeof STAGES)[number]; after: (typeof STAGES)[number] } } = {}) {
   const reads: Array<{ fn: string; block: string }> = [];
   const asked: string[] = [];
@@ -140,7 +120,6 @@ async function laggingRpc(last: bigint, misses: number, o: { receiptMisses?: num
       }
       if (method === 'eth_getBlockByNumber') return reply({ result: { number: numberToHex(last - 1n), hash: `0x${'b0'.repeat(32)}`, timestamp: numberToHex(1_793_000_000), baseFeePerGas: numberToHex(parseGwei(o.baseFeeGwei ?? '1')), transactions: [] } });
       if (method === 'eth_maxPriorityFeePerGas') return reply({ result: numberToHex(parseGwei('1')) });
-      // A relayer lane's mined count (T-232, scenario 11): 4 before the deal's last transaction (its funding), 5 from it on.
       if (method === 'eth_getTransactionCount') {
         const block = (params as unknown as [string, string])[1];
         reads.push({ fn: 'getTransactionCount', block });
@@ -216,8 +195,6 @@ describe("RoundChain's evidence reads at the deal's last block (round 1's 3d and
   });
 
   it("openDeals reads each deal at its last block or later, so a deal that has just closed is not open (round 1's 5a)", async () => {
-    // 5a's deal 0x3a279b…dfb2 read Escalated through block 12,071,609 and Refunded from 12,071,610, its default's block;
-    // the gate after 5a read the latest block from a node behind it and stopped the eleven scenarios after 5a.
     const rpc = await laggingRpc(last, 1, { stages: { before: 'Escalated', after: 'Refunded' } });
     close = rpc.close;
     const chain = await RoundChain.open(rpc.url, SEPOLIA!);
@@ -269,7 +246,6 @@ describe("the round's own transactions and the reads after them (PR 210 review: 
     const buyer = terms.buyer;
     const run = { round: { chain } } as unknown as Run;
     const deal = { record: { balances: { before: { [buyer]: { token: '1000000', bond: '0', free: '0' } } } } } as unknown as Deal;
-    // The mint's receipt, as send() reads it after waitForTransactionReceipt.
     await chain.transaction(MINT_TX);
     await refreshBefore(run, deal, buyer);
     expect(deal.record.balances.before[buyer]).toEqual({ token: '12000000', bond: '0', free: '0' });
@@ -282,11 +258,9 @@ describe("the round's own transactions and the reads after them (PR 210 review: 
     const chain = await RoundChain.open(rpc.url, SEPOLIA!);
     chain.pinnedRetry = { tries: 4, gapMs: 10 };
     const lane = '0x00000000000000000000000000000000000000a1';
-    // The latest block trails the funding: a read there counts the nonce before it, which the delivery's broadcast then seems to move.
     expect(await chain.client.getTransactionCount({ address: lane, blockTag: 'latest' })).toBe(4);
     rpc.reads.length = 0;
     expect(await chain.nonceAfter(lane, last)).toBe(5);
-    // Pinned at the funding's block, asked again once while the node had no header for it, never at the latest block.
     expect(rpc.reads).toEqual([
       { fn: 'getTransactionCount', block: numberToHex(last) },
       { fn: 'getTransactionCount', block: numberToHex(last) },
@@ -310,7 +284,6 @@ describe("the chain's own list of a deal's transactions (PR 220 review)", () => 
     await close?.();
     close = undefined;
   });
-  /** eth_getLogs answers the deal's logs; the first `misses` answers come from a node behind, without the known transaction. */
   const logsRpc = async (misses: number) => {
     const asked: Array<{ address: string; fromBlock: string; toBlock: string; topics: Array<string | null> }> = [];
     const server = createServer((req, res) => {
@@ -347,19 +320,8 @@ describe("the chain's own list of a deal's transactions (PR 220 review)", () => 
   });
 });
 
-/** The token's revert when it refuses `transferFrom` (SafeTransferLib's TransferFromFailed()), as round 1's bond deposit met it. */
 const TRANSFER_FROM_FAILED = '0x7939f424';
 
-/**
- * A JSON-RPC stand-in for a load-balanced endpoint that also takes the round's own sends. Each sent transaction is
- * mined at once in the next block, but the node that answers `latest` (the block number, nonce counts, and calls and
- * gas estimates with no block) is one block behind the newest of them, as publicnode was when 3b's bond deposit
- * followed its approval in round 1's 2026-11-05 runs. A call or estimate at a block that node lacks finds no header the
- * first `misses` times, then another node answers it. The token's `transferFrom` from the sender's own balance passes
- * only on a state that holds the sender's approval, and otherwise reverts TransferFromFailed, as the bond deposit did
- * before phase one removed the vault (ADR-0031 §8). A node takes a transaction only with the sender's next
- * nonce. `pending` adds transactions in flight to an address's pending count, as another run sending from it would.
- */
 async function walletRpc(o: { misses?: number; pending?: Record<string, number> } = {}) {
   const d = SEPOLIA!;
   const contractAt: Record<string, keyof typeof ABIS> = { [d.token.address.toLowerCase()]: 'token' };
@@ -369,7 +331,6 @@ async function walletRpc(o: { misses?: number; pending?: Record<string, number> 
   const calls: Array<{ method: string; fn: string; block: string }> = [];
   const asked: string[] = [];
   let missed = 0;
-  /** The block the lagging node calls latest: one behind the newest mined transaction. */
   const latest = () => (head > START ? head - 1n : head);
   const sent = (from: string, upTo: bigint) => mined.filter((t) => t.from === from && t.block <= upTo).length;
   const blockOf = (tag: string | undefined) => (tag === undefined || tag === 'latest' || tag === 'pending' ? latest() : BigInt(tag));
@@ -460,7 +421,6 @@ describe("the round's own sends from one key in a row (round 1's 3b, 2026-11-05)
     return { chain, rpc };
   };
 
-  /** An approval, then a transferFrom that needs it, from one key: the shape of round 1's 3b (a bond deposit then). */
   const approveThenMove = async (chain: RoundChain, key: Hex) => {
     const self = privateKeyToAccount(key).address;
     const approved = await chain.send(key, 'token', 'approve', [self, 25_000_000n]);
@@ -469,8 +429,6 @@ describe("the round's own sends from one key in a row (round 1's 3b, 2026-11-05)
   };
 
   it("sends a call right after the approval it needs: the simulation and the gas estimate read the approval's block, and the call takes the next nonce", async () => {
-    // Before the fix the second call was simulated at the latest block of a node that had not seen the approval, and
-    // reverted TransferFromFailed: adjudicator-1's bond deposit in run 2026-11-05T190711Z, adjudicator-2's in 2026-11-05T193705Z.
     const { chain, rpc } = await open();
     const [approved, moved] = await approveThenMove(chain, generatePrivateKey());
     expect(moved.block).toBe(approved.block + 1);
@@ -478,7 +436,6 @@ describe("the round's own sends from one key in a row (round 1's 3b, 2026-11-05)
       { method: 'eth_call', fn: 'transferFrom', block: numberToHex(approved.block) },
       { method: 'eth_estimateGas', fn: 'transferFrom', block: numberToHex(approved.block) },
     ]);
-    // The lagging node still counts the approval's nonce as pending: the call takes the one after it anyway.
     expect(rpc.mined.map((t) => [t.fn, t.nonce])).toEqual([['approve', 0], ['transferFrom', 1]]);
   });
 

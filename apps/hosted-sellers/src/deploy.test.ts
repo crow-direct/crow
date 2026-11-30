@@ -1,5 +1,3 @@
-// The hosted seller's deploy and secrets (T-436): the decisions in deploy-plan.ts with plain facts, and the runs with
-// stand-ins for wrangler, git, the network, the files and the clock. No test uploads, fetches, waits or sets a secret.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -60,9 +58,9 @@ describe('the checks before and after an upload (T-436)', () => {
     const h = (o: J, status = 200) => ({ status, body: JSON.stringify({ seller: 'example-audits', ...o }) });
     const g = (a: { status: number; body: string }) => dealGuard(a, 'example-audits');
     expect(g(h({ status: 'operational', open: 2, stages: { starting: 1, started: 1 } }))).toEqual({ go: false, why: expect.stringMatching(/^1 deal is at starting/) });
-    expect(g(h({ status: 'operational', open: 1, stages: { 'start-unknown': 1 } })).go).toBe(true); // it sends no start
+    expect(g(h({ status: 'operational', open: 1, stages: { 'start-unknown': 1 } })).go).toBe(true);
     expect(g(h({ status: 'degraded', reason: 'the seller could not start' }, 503))).toEqual({ go: true, note: 'the live seller reads degraded: it runs no start now' });
-    expect(g({ status: 0, body: '' }).go).toBe(false); // no answer says nothing about the deals
+    expect(g({ status: 0, body: '' }).go).toBe(false);
     expect(g({ status: 200, body: JSON.stringify({ status: 'operational', seller: 'someone-else' }) }).go).toBe(false);
     expect(g({ status: 502, body: '<html>' }).go).toBe(false);
   });
@@ -76,7 +74,6 @@ describe('the checks before and after an upload (T-436)', () => {
   });
 });
 
-/** Stand-ins for every effect of a deploy; `health` answers each /health read in turn. */
 function deployFx(o: { args: string[]; live?: Array<string | null>; health?: Array<{ status: number; body: string }>; upload?: { code: number; out: string } }) {
   const calls: string[] = [];
   const lines: string[] = [];
@@ -131,7 +128,7 @@ describe('deploySeller (T-436), with stand-ins', () => {
   });
   it('--first refuses a Worker that is already live or a seller that already answers, and the plain deploy one that is not', async () => {
     expect(await deploySeller(deployFx({ args: [...ARGS, '--first'] }).fx)).toBe(2);
-    const answering = deployFx({ args: [...ARGS, '--first'], live: [null], health: [ok()] }); // wrangler read no version, but it answers
+    const answering = deployFx({ args: [...ARGS, '--first'], live: [null], health: [ok()] });
     expect(await deploySeller(answering.fx)).toBe(2);
     expect(answering.calls.filter((c) => c.startsWith('npx'))).toEqual([]);
     expect(await deploySeller(deployFx({ args: ARGS, live: [null] }).fx)).toBe(2);
@@ -144,14 +141,14 @@ describe('deploySeller (T-436), with stand-ins', () => {
   });
   it('waits out the deferred code update: a seller on its old bundle for 300 s still passes', async () => {
     const stale = { status: 200, body: JSON.stringify({ status: 'operational', seller: 'example-audits', configSha256: 'f'.repeat(64) }) };
-    const { fx } = deployFx({ args: ARGS, live: [BEFORE], health: [ok(), ...Array(61).fill(stale), ok()] }); // 61 reads 5 s apart: 305 s
+    const { fx } = deployFx({ args: ARGS, live: [BEFORE], health: [ok(), ...Array(61).fill(stale), ok()] });
     expect(await deploySeller(fx)).toBe(0);
   });
   it('a first deploy passes once the seller answers for this bundle, with no secrets yet', async () => {
     const degraded = { status: 503, body: JSON.stringify({ status: 'degraded', seller: 'example-audits', configSha256: seller.configSha256, reason: 'the seller could not start' }) };
     const { fx, calls, lines } = deployFx({ args: [...ARGS, '--first'], live: [null], health: [{ status: 0, body: '' }, degraded] });
     expect(await deploySeller(fx)).toBe(0);
-    expect(calls.filter((c) => c.startsWith('GET'))).toEqual(['GET /health', 'GET /health']); // nothing answers before the upload; no card after it
+    expect(calls.filter((c) => c.startsWith('GET'))).toEqual(['GET /health', 'GET /health']);
     expect(lines.join('\n')).toContain('run apps/hosted-sellers/scripts/secrets.ts next');
   });
   it('a seller that never serves the new bundle fails the deploy and rolls back to the version before', async () => {
@@ -163,7 +160,6 @@ describe('deploySeller (T-436), with stand-ins', () => {
   });
 });
 
-/** Stand-ins for every effect of setting the secrets. */
 function secretsFx(o: { args?: string[]; existing?: string[]; stdin?: string; dir?: { ok: true } | { ok: false; why: string }; bulk?: number; health?: J; there?: string[] } = {}) {
   const files: Record<string, string> = {};
   const lines: string[] = [];
@@ -220,7 +216,7 @@ describe('setSecrets (T-436), with stand-ins', () => {
     expect(await setSecrets(secretsFx({ existing: ['HOLDBACK_KEY'], args: ['--seller', '/f', '--credentials-out', '/o', '--replace'], health: { status: 'operational', seller: 'example-audits', open: 0 } }).fx)).toBe(0);
     const clash = secretsFx({ there: ['example-audits.ready.credential'] });
     expect(await setSecrets(clash.fx)).toBe(2);
-    expect(Object.keys(clash.files)).toEqual([]); // the quote credential, first in line, was not written either
+    expect(Object.keys(clash.files)).toEqual([]);
     expect(clash.sent.some((s) => s.args.includes('bulk'))).toBe(false);
   });
 

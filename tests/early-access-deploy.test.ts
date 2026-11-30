@@ -1,5 +1,3 @@
-// T-413: early access's deploy fills BUILD_COMMIT, waits until join.crow.direct/version.json names the commit, and
-// rolls back otherwise. Stand-ins for wrangler, git, the network and the clock: no test uploads, fetches or waits.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM module without type declarations
 import { deploy, versionProblem } from '../apps/early-access/deploy.mjs';

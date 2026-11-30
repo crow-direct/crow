@@ -1,6 +1,3 @@
-// ADR-0051: Crow's reference adjudicators hold a rubric deal's reject until the turn's window less the margin, and sign
-// an accept, an escalation and the fallback's decision at once. The hold survives a restart, never misses the deadline
-// and never judges twice.
 import { plusSeconds, type Commitment, type Decision, type Timestamp } from '@holdback/core';
 import { fakeProvider, loadRegistry, type FakeScript, type JudgeProvider, type JudgeRequest, type RegistryDoc } from '@holdback/judgment';
 import { keccak256 } from 'viem';
@@ -26,10 +23,8 @@ const C = party(3);
 const BUYER = party(4);
 const SELLER = party(5);
 const FAIL_ALL: FakeScript = Object.fromEntries(REGISTRY.judges.map((j) => [j.id, 'fail' as const]));
-/** Only one family answers at the primary, so it escalates. */
 const SPLIT: FakeScript = { 'gpt-a': 'timeout', 'gpt-b': 'timeout', 'qwen-a': 'timeout', 'qwen-b': 'timeout' };
 
-/** A day plus the margin: the window Crow's tools write for a rubric deal (ADR-0051). */
 const DAY_WINDOW = 87_000;
 const DELIVER_BY = '2026-11-01T10:00:00Z';
 const JUDGE_BY = plusSeconds(DELIVER_BY, DAY_WINDOW);
@@ -67,7 +62,6 @@ function bench(p: Party, name: string, s: TestSettlement, script: FakeScript = {
 async function setup(o: { scriptA?: FakeScript; scriptC?: FakeScript; timing?: Partial<Commitment['timing']>; acceptance?: Commitment['acceptance']; storeA?: JudgedStore; phaseOne?: boolean } = {}) {
   const s = new TestSettlement();
   if (o.phaseOne) s.phaseOne = true;
-  // ADR-0051: only a service with a judgedStore holds a reject (red team M2), so each one here keeps its results.
   const a = bench(A, 'bench-a', s, o.scriptA, { judgedStore: o.storeA ?? memoryStore() });
   const b = bench(B, 'bench-b', s, {}, { judgedStore: memoryStore() });
   const c = bench(C, 'bench-c', s, o.scriptC, { judgedStore: memoryStore() });
@@ -99,7 +93,6 @@ describe('holdUntil (ADR-0051)', () => {
     expect(holdUntil(primary, 'reject', decidedAt)).toBe(plusSeconds(decidedAt, DAY_WINDOW - HOLD_MARGIN_SEC));
     for (const outcome of ['accept', 'escalate', null] as const) expect(holdUntil(primary, outcome, decidedAt)).toBeNull();
     expect(holdUntil({ ...primary, role: 'fallback', deadline: c.timing.fallbackBy }, 'reject', decidedAt)).toBeNull();
-    // A party appeal (SimChain) is not the escalation path.
     expect(holdUntil({ ...primary, role: 'appeal', firstOutcome: 'reject', deadline: c.timing.fallbackBy }, 'reject', decidedAt)).toBeNull();
   });
 
@@ -107,7 +100,6 @@ describe('holdUntil (ADR-0051)', () => {
     const escalatedAt = '2026-11-01T10:00:00Z';
     const appeal = { commitment: c, role: 'appeal' as const, deadline: plusSeconds(escalatedAt, DAY_WINDOW) };
     expect(holdUntil(appeal, 'reject', '2026-11-01T10:00:00Z')).toBe(plusSeconds('2026-11-01T10:00:00Z', DAY_WINDOW - HOLD_MARGIN_SEC));
-    // Decided 5 s into the turn: the deadline less the margin caps the hold.
     expect(holdUntil(appeal, 'reject', '2026-11-01T10:00:05Z')).toBe(plusSeconds(escalatedAt, DAY_WINDOW - HOLD_MARGIN_SEC));
   });
 
@@ -118,8 +110,6 @@ describe('holdUntil (ADR-0051)', () => {
     expect(holdUntil({ commitment: short, role: 'primary', deadline: short.timing.judgeBy }, 'reject', '2026-11-01T09:59:00Z')).toBeNull();
   });
 
-  // The rule's one safety property: whatever the windows and whenever the record was decided, a held reject is signed
-  // no later than the deadline less the margin, and never before the record's own time.
   it('never holds past the deadline less the margin, over a grid of windows and decision times', () => {
     const deliverBy = Date.parse(DELIVER_BY) / 1000;
     const values = [0, 1, 599, 600, 601, 1_200, 3_600, 86_400, 87_000, 87_001, 400_000];
@@ -151,11 +141,9 @@ describe('the held reject in the service (ADR-0051)', () => {
     expect(first.held).toEqual([{ commitmentId: id, role: 'primary', until: plusSeconds('2026-11-01T09:59:30Z', DAY_WINDOW - HOLD_MARGIN_SEC) }]);
     expect(first.decided).toEqual([]);
     expect(s.state(id).kind).toBe('Delivered');
-    // The record is public from the start: both parties read the same reject at the same time.
     expect([...s.records.values()]).toHaveLength(1);
     expect([...s.records.values()][0]!.aggregate.decision).toBe('reject');
     const until = first.held[0]!.until;
-    // One second before the end: still held, and the panel never runs again.
     const calls = a.calls.length;
     s.at(plusSeconds(until, -1));
     expect((await a.adj.runOnce()).held).toHaveLength(1);
@@ -196,7 +184,6 @@ describe('the held reject in the service (ADR-0051)', () => {
     const { s, a, id } = await setup({ scriptA: FAIL_ALL, timing: LONG, storeA: store });
     s.at('2026-11-01T09:59:30Z');
     const until = (await a.adj.runOnce()).held[0]!.until;
-    // The restarted service reads the kept record: same decidedAt, same end, no judge called.
     const restarted = bench(A, 'bench-a', s, {}, { judgedStore: store });
     s.at(plusSeconds('2026-11-01T09:59:30Z', 3_600));
     expect((await restarted.adj.runOnce()).held).toEqual([{ commitmentId: id, role: 'primary', until }]);
@@ -248,9 +235,7 @@ describe('neutrality.held-reject-adjudicator-offline (ADR-0051)', () => {
     const { s, a, b, id } = await setup({ scriptA: FAIL_ALL, timing: LONG });
     s.at('2026-11-01T09:59:30Z');
     expect((await a.adj.runOnce()).held).toHaveLength(1);
-    // The primary goes silent: it runs no pass again. At judgeBy anyone triggers the fallback.
     s.at(JUDGE_BY);
-    // The fallback triggers its takeover and decides in the same pass, with no hold.
     const fb = await b.adj.runOnce();
     expect(fb.triggered).toEqual([id]);
     expect(fb.held).toEqual([]);

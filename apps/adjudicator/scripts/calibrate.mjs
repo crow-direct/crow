@@ -1,8 +1,3 @@
-// ADR-0050 section 7 (T-633): the same deliveries judged under the live default (pair 2, agg-5) and the coded policy
-// (pair 3, agg-6), with the live judges of config/judges-live-2.yaml. Each delivery, policy and round runs once.
-// Usage (from the repo root, after tsc -b apps/adjudicator):
-//   node --env-file=<.env> apps/adjudicator/scripts/calibrate.mjs run <manifest.json> <out dir>
-//   node apps/adjudicator/scripts/calibrate.mjs report <manifest.json> <out dir>
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

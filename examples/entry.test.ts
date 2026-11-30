@@ -1,5 +1,3 @@
-// examples/entry.ts (T-390 part 3): a file runs its main only when it is the program, also inside a bundle that
-// inlines it, and a command names its siblings as the bundle says or, unbundled, by their paths as before.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +38,7 @@ describe('entry.ts: which file is the program, and how commands name each other'
   it('in a bundle that names its entry, only that command is the program, though every inlined file has the bundle\'s URL', () => {
     const argv1 = process.argv[1];
     try {
-      const bundle = pathToFileURL(here('./buy.mjs')).href; // in a bundle, every inlined module's import.meta.url is the bundle's
+      const bundle = pathToFileURL(here('./buy.mjs')).href;
       process.argv[1] = here('./buy.mjs');
       g.crowEntry = 'buy-with-signer';
       expect(isMain(bundle, 'deal-record')).toBe(false);
@@ -51,19 +49,19 @@ describe('entry.ts: which file is the program, and how commands name each other'
   });
 
   it('a command names a sibling by its path, as before, or by the words a bundle declares', () => {
-    expect(command('pay-from-wallet', import.meta.url)).toBe('node examples/pay-from-wallet.ts'); // the tests run from the repository's root
+    expect(command('pay-from-wallet', import.meta.url)).toBe('node examples/pay-from-wallet.ts');
     g.crowCommands = { 'pay-from-wallet': 'node buy.mjs pay', 'buy-with-signer': 'node buy.mjs' };
     expect(command('pay-from-wallet', import.meta.url)).toBe('node buy.mjs pay');
     expect(command('buy-with-signer', import.meta.url)).toBe('node buy.mjs');
     g.crowCommands = { 'buy-with-signer': 'node buy.mjs' };
-    expect(command('deal-record', import.meta.url)).toBe('node examples/deal-record.ts'); // a name the bundle does not declare
+    expect(command('deal-record', import.meta.url)).toBe('node examples/deal-record.ts');
   });
 
   it('a bundle that declares an entry but not a sibling names the repository\'s file, not one beside the bundle; only the bundle\'s own globals count', () => {
     const cwd = process.cwd();
     try {
       process.chdir(here('./'));
-      expect(command('pay-from-wallet', import.meta.url)).toBe('node pay-from-wallet.ts'); // unbundled: relative to where it runs
+      expect(command('pay-from-wallet', import.meta.url)).toBe('node pay-from-wallet.ts');
       g.crowEntry = 'buy-with-signer';
       g.crowCommands = { 'buy-with-signer': 'node buy.mjs' };
       expect(command('pay-from-wallet', import.meta.url)).toBe('node examples/pay-from-wallet.ts');
@@ -74,7 +72,7 @@ describe('entry.ts: which file is the program, and how commands name each other'
     delete g.crowCommands;
     const proto = Object.prototype as unknown as Record<string, unknown>;
     try {
-      proto.crowEntry = 'deal-record'; // as a polluted prototype would: inherited, not the bundle's own
+      proto.crowEntry = 'deal-record';
       expect(isMain('file:///nowhere/x.ts', 'deal-record')).toBe(false);
       g.crowCommands = { 'buy-with-signer': 'node buy.mjs' };
       expect(command('toString', import.meta.url)).toBe('node examples/toString.ts');
@@ -85,11 +83,9 @@ describe('entry.ts: which file is the program, and how commands name each other'
 
   it('deal-record.ts runs its main as the program, and not when a program that declared another entry imports it', async () => {
     const url = pathToFileURL(here('./deal-record.ts')).href;
-    // As a bundle would: process.argv[1] is the very file whose code runs, and the entry is declared first.
     const asBundle = await run(`process.argv[1] = ${JSON.stringify(here('./deal-record.ts'))};\nglobalThis.crowEntry = 'buy-with-signer';\nawait import(${JSON.stringify(url)});\nconsole.log('imported, no main');\n`);
     expect(asBundle, asBundle.err).toMatchObject({ code: 0, out: 'imported, no main\n' });
     expect(asBundle.err).not.toMatch(/usage: node examples\/deal-record\.ts/);
-    // Unbundled, as before: the same import with no declared entry runs the record's main, which prints its usage.
     const asProgram = await run(`process.argv[1] = ${JSON.stringify(here('./deal-record.ts'))};\nawait import(${JSON.stringify(url)});\n`);
     expect(asProgram.code).toBe(2);
     expect(asProgram.err).toMatch(/usage: node examples\/deal-record\.ts <commitmentId> --as buyer\|seller/);

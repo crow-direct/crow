@@ -1,10 +1,3 @@
-// T-437: the ID check's two links. A pull request names its task (scripts/id-check.mjs, T-405), and that task's file
-// names its roadmap row or says none, in one header line:
-//
-//   - **Roadmap row:** N70
-//
-// The public repository cannot see the private roadmap, so the check reads the line's shape only; Crow Control's build,
-// which sees both, reports an ID no row answers to. Files filed before 2026-11-13 (below T-402) are exempt.
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

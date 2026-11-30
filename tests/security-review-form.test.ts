@@ -1,10 +1,3 @@
-// The security-review form (examples/seller-adapter.template.json) is a product with a test (T-534): no change to it
-// lands without the pass rate measured before and after. The corpus script measures it on public reports
-// (docs/research/2026-11-18-report-corpus/measure.mjs, which needs the reports downloaded and pdftotext, so it is not
-// run here). This file holds the rule where CI can see it:
-//   1. results.json was written by a run on the template as it is now (same SHA-256), so a changed form has a new run;
-//   2. the form's reference page records that run's numbers for the form's version, beside the version before it;
-//   3. the form's checks do what its reference page says, on small reports, through the adjudicator's check library.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -34,15 +27,11 @@ describe('the security-review form is measured as it is', () => {
   });
 
   it("the reference page records this version's measured rates, and the version before it", () => {
-    // A row of the Versions table: | <version> | `<template SHA-256>` | <date> | <design> | <design, stripped> |
-    // <held-out> | <second held-out> | <what changed> |. A count is "<n> of <m>": the reports accepted on the form's
-    // default terms, a review of several repositories not counted; or "not measured".
     const rows = page.split('\n').filter((l) => /^\| \d+ \| `[0-9a-f]{64}` \|/.test(l)).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
     const sha = createHash('sha256').update(templateBytes).digest('hex');
     const row = rows.find((r) => Number(r[0]) === template.form.version);
     expect(row, `examples/security-review-form.md has no row for version ${template.form.version}: ${RERUN}`).toBeDefined();
     expect(row![1], 'the row names the template it measured').toBe(`\`${sha}\``);
-    // Each version keeps a byte copy (forms/v<n>.json): the template is its version's copy, and every row names its own.
     const copy = (v: string) => readFileSync(at(`docs/research/2026-11-18-report-corpus/forms/v${v}.json`));
     expect(createHash('sha256').update(copy(String(template.form.version))).digest('hex'), `the template differs from forms/v${template.form.version}.json: raise form.version and keep a copy`).toBe(sha);
     for (const r of rows) expect(r[1], `the row for version ${r[0]} names its own template`).toBe(`\`${createHash('sha256').update(copy(r[0]!)).digest('hex')}\``);

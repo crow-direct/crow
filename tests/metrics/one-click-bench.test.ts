@@ -1,7 +1,3 @@
-// T-412: the benchmark harness (tools/one-click/bench.mjs). The scripted runs play each of the six outsider scenarios
-// in the public demo's own world in a child process, against Crow's test seller and test buyer, with no key and no
-// network beyond 127.0.0.1: a scenario that stops completing fails here. The live mode is tested only for what it does
-// before it sends anything: the key check, and that the key never reaches what the harness prints or writes.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +15,6 @@ const prices = config('model-prices.json');
 const USAGE_ = { inputTokens: 1_000, outputTokens: 2_000, cacheReadInputTokens: 100_000, cacheCreationInputTokens: 10_000, cacheCreationEphemeral1hInputTokens: 10_000 };
 const BENCH = join(ROOT, 'tools/one-click/bench.mjs');
 const KEY_VAR = 'HOLDBACK_AGENT_ANTHROPIC_API_KEY';
-// Not shaped like an Anthropic key, so metrics.mjs's scrub() (which drops sk-… runs) does not hide it and the test shows scrubSecrets() at work.
 const SENTINEL = 'crow-T412-sentinel-not-a-key-0123456789';
 const envWithout = (extra: Record<string, string> = {}) => {
   const env: Record<string, string> = {};
@@ -59,12 +54,10 @@ describe('the scripted runs, one per scenario', () => {
     expect(r.outcome, run.stderr).toMatchObject({ success: true, state: s.endState, blockedBy: null, stoppedAt: null });
     expect(r.outcome.commitmentId).toMatch(/^0x[0-9a-f]{64}$/);
     expect(r).toMatchObject({ mode: 'scripted', world: { engine: 'local' }, agent: { kind: 'scripted' }, scenario: { id, party: s.party } });
-    // Every call went to the in-process world or the test agent, and was counted.
     expect(r.apiCalls.total).toBeGreaterThan(5);
     expect(r.apiCalls.crow).toBe(r.apiCalls.total);
     expect(Object.keys(r.apiCalls.byHost).every((h) => /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(h))).toBe(true);
     expect(r.errors).toEqual([]);
-    // No model and no person: no tokens, no cost, no approvals.
     expect(r.tokens).toEqual({ in: 0, out: 0, byModel: {} });
     expect(r.cost.usdMicros).toBe(null);
     expect(r.approvals.total).toBe(0);
@@ -79,7 +72,6 @@ describe('the scripted runs, one per scenario', () => {
     expect('setup' in records[id]).toBe(false);
   });
 
-  // T-473: the two setup scenarios wait for their setup command, and still write a valid version 3 record.
   it.each([['s7', 'T-483'], ['s8', 'T-475']])('%s writes a blocked setup record that names %s, with both counts unknown', (id, task) => {
     expect(records[id].schema).toBe('crow.metrics.one-click/3');
     expect(records[id].outcome).toMatchObject({ success: false, state: 'blocked', commitmentId: null });
@@ -120,7 +112,7 @@ describe('the live mode, before it sends anything', () => {
   it('scrubs the key from a record wherever it appears, before the record is checked and written', () => {
     const record = liveRecord({ texts: [`GUESS: the key is ${SENTINEL}`], errors: [`query threw: 401 for ${SENTINEL}`] });
     const clean = scrubSecrets(record, [SENTINEL]);
-    expect(JSON.stringify(record)).toContain(SENTINEL.slice(10)); // the unscrubbed record carries it, so the test bites
+    expect(JSON.stringify(record)).toContain(SENTINEL.slice(10));
     expect(JSON.stringify(clean)).not.toContain(SENTINEL.slice(10));
     expect(check('one-click', clean)).toEqual({ ok: true, errors: [] });
   });
@@ -190,7 +182,6 @@ describe('the record, from fixed bookkeeping', () => {
   });
 
   it('prices each model at its own entry, by hand', () => {
-    // Opus 5.5: 1,000 × 4 + 10,000 × 8 (1 h writes) + 100,000 × 0.20 + 2,000 × 20 = 144,000 µUSD.
     const r = liveRecord();
     expect(r.cost).toEqual({ usdMicros: '144000', sdkReportedUsdMicros: '144000', byModel: { 'claude-opus-5-5': '144000' }, priceTable: { file: 'config/model-prices.json', readOn: '2026-11-05' } });
     expect(r.tokens).toMatchObject({ in: 111_000, out: 2_000 });
@@ -198,7 +189,6 @@ describe('the record, from fixed bookkeeping', () => {
 
   it('prices a Haiku side call at Haiku prices, not Opus', () => {
     const byModel = tokensByModel([{ modelUsage: { 'claude-haiku-5-5': { inputTokens: 1_194, outputTokens: 17 } } }]);
-    // 1,194 × 0.10 + 17 × 0.50 = 127.9, rounded once to 128 µUSD.
     expect(costOf(byModel, prices)).toEqual({ usdMicros: '128', byModel: { 'claude-haiku-5-5': '128' }, gaps: ['claude-haiku-5-5 is priced at its base tier; a turn over its long-prompt threshold costs more.'] });
   });
 
@@ -270,7 +260,6 @@ describe('the schema, version 3 beside versions 2 and 1', () => {
     expect(r.schema).toBe('crow.metrics.one-click/2');
     expect(check('one-click', { ...r, runId: '2026-11-14T10-00-00Z-buyer' }).ok).toBe(false);
     expect(check('one-click', { ...r, scenario: { ...r.scenario, id: 's10' } }).ok).toBe(false);
-    // T-489: s9 is a deal scenario, version 2; s7 and s8 stay version 3 only.
     expect(check('one-click', { ...r, runId: r.runId.replace(/s\d$/, 's9'), scenario: { ...r.scenario, id: 's9' } }).ok).toBe(true);
     expect(check('one-click', { ...r, runId: r.runId.replace(/s\d$/, 's7'), scenario: { ...r.scenario, id: 's7' } }).ok).toBe(false);
   });

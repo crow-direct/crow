@@ -1,7 +1,3 @@
-// T-394: every pointer into the agent guide in the operator's area names a file that exists under site/ and, where it
-// names a heading, a heading that exists in that file. T-393 split the guide into a front door, one page per role and
-// small reference files (https://crow.direct/ref/<name>); an agent that hits an error is sent to the smallest file that
-// answers it, by URL and heading. A section that moves again fails this test until the pointer follows.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -19,10 +15,7 @@ const FILES = [
   'spec/openapi/paths.json',
   'fixtures/terms/audit-report.yaml',
 ];
-/** A guide file, by URL or by repository path, and the heading named right after it, quoted, if any. */
-/** The same, written the other way round: "Heading" in <URL>, as an answer's text puts it. */
 const HEADING_FIRST = /"([A-Z][^"]+)"\s+(?:of|in)\s+(?:<a href=")?(?:https:\/\/crow\.direct\/|site\/)((?:ref\/)?[a-z-]+\.txt)/g;
-/** The old guide's numbered sections, which no longer exist. */
 const OLD_SECTION = /(?:llms|sell|buy)\.txt,? section \d/;
 const POINTER = /(?:https:\/\/crow\.direct\/|site\/)((?:ref\/)?[a-z-]+\.txt)(?:[^"\n<]{0,6}"([A-Z][^"]+)")?/g;
 const headings = (file: string) => readFileSync(join(root, 'site', file), 'utf8').split('\n').filter((l) => /^#+ /.test(l)).map((l) => l.replace(/^#+ /, ''));
@@ -30,10 +23,8 @@ const headings = (file: string) => readFileSync(join(root, 'site', file), 'utf8'
 describe('pointers into the agent guide (T-394)', () => {
   const found: Array<{ in: string; file: string; heading?: string }> = [];
   for (const f of FILES) {
-    // A comment that wraps a pointer onto the next line is read as one line.
     const text = readFileSync(join(root, f), 'utf8').replace(/\n\s*(?:\/\/|#|\*)\s*/g, ' ');
     for (const m of text.matchAll(POINTER)) found.push({ in: f, file: m[1]!, ...(m[2] ? { heading: m[2] } : {}) });
-    // A heading quoted inside a JSON string ends in the escape of its closing quote.
     for (const m of text.matchAll(HEADING_FIRST)) found.push({ in: f, file: m[2]!, heading: m[1]!.replace(/\\$/, '') });
   }
 

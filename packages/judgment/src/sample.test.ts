@@ -1,4 +1,3 @@
-// Seeded sampling (T-009): a large honest CSV is judged from a recomputable sample instead of escalating.
 import type { Hex32 } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { NONCES, RUBRIC } from './_helpers.js';
@@ -9,7 +8,6 @@ import { UntrustedData } from './untrusted.js';
 const SEED_A: Hex32 = `0x${'a1'.repeat(32)}`;
 const SEED_B: Hex32 = `0x${'b2'.repeat(32)}`;
 const HEADER = 'customer_id,name,email,signup_date,email_valid';
-/** Roughly the demo's customer CSV: 9,500 rows, about 0.5 MB. */
 const demoCsv = (rows = 9500, row = (k: number) => `${k},Person ${k} Surname,person${k}@example.com,2024-01-02,true`) =>
   [HEADER, ...Array.from({ length: rows }, (_, k) => row(k))].join('\n');
 
@@ -25,7 +23,6 @@ const prompt = (data: string, seed: Hex32 | undefined, mime: 'text/csv' | 'appli
   if (!r.ok) throw new Error(r.error);
   return r.value;
 };
-/** The data lines a judge saw, datamark removed. */
 const seen = (user: string, datamark: string) => user.split('\n').filter((l) => l.startsWith(datamark)).map((l) => l.slice(datamark.length));
 
 describe('seeded sampling of a large CSV', () => {
@@ -58,7 +55,6 @@ describe('seeded sampling of a large CSV', () => {
     const ids = lines.slice(1).map((l) => Number(l.split(',')[0]));
     const deciles = new Array(10).fill(0);
     for (const id of ids) deciles[Math.floor(id / 950)]++;
-    // About 1,800 rows over 10 deciles: each should hold roughly a tenth.
     for (const n of deciles) expect(n).toBeGreaterThan(ids.length / 20);
   });
 
@@ -78,7 +74,6 @@ describe('seeded sampling of a large CSV', () => {
     expect(other.user).not.toBe(p.user);
     const a = new Set(lines);
     const overlap = seen(other.user, other.datamark).filter((l) => a.has(l)).length;
-    // Header, head and tail are shared; the random rows mostly are not.
     expect(overlap).toBeLessThan(lines.length * 0.5);
   });
 
@@ -98,7 +93,6 @@ describe('seeded sampling of a large CSV', () => {
 describe('unsampleable inputs keep the stride sample (which escalates)', () => {
   it('no seed: stride', () => expect(prompt(demoCsv(), undefined).sampling).toBe('stride'));
   it('JSON is not row-sampled', () => {
-    // Pretty-printed, so every line is short: only the MIME keeps it from being row-sampled.
     const json = JSON.stringify(Array.from({ length: 5000 }, (_, k) => ({ id: k, name: `Person ${k} with a long name` })), null, 1);
     expect(prompt(json, SEED_A, 'application/json').sampling).toBe('stride');
   });
@@ -139,8 +133,6 @@ describe('csvRecords and sampleCsv', () => {
     const s = sampleCsv(recs, 60_000, SEED_A)!;
     const random = s.records.slice(1 + s.head, s.records.length - s.tail);
     const long = random.filter((r) => r.length > 100).length;
-    // Stopping at the first misfit leaves under 504 characters unused (about 200 random rows, half long);
-    // skipping misfits would pack in up to ~70 more short rows and pull the long share toward a third.
     expect(s.random).toBe(random.length);
     expect(random.length).toBeLessThan(240);
     expect(long / random.length).toBeGreaterThan(0.42);

@@ -1,10 +1,3 @@
-// T-413: every entry in docs/decisions-today.md carries one machine-readable status line, so Crow Control can age the
-// decisions that wait for Rafa apart from the ones agents adopted, which he may overrule. The line sits right under the
-// entry's heading:
-//
-//   **Status:** <state>, <YYYY-MM-DD>.
-//
-// <state> is one of STATES; the date is the day the entry reached that state. The console reads it with STATUS_LINE.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -32,7 +25,6 @@ describe('docs/decisions-today.md status lines (T-413)', () => {
   it('marks decided only an entry whose text records the decision', () => {
     for (const { id, body } of entries) {
       const state = STATUS_LINE.exec(body.split('\n').find((l) => l.trim() !== '') ?? '')?.[1];
-      // the console's parser (and the design map's) reads "**Decided …**" as decided; the two must agree
       const recorded = /\*\*Decided [^*]*\*\*/.test(body);
       if (state === 'decided') expect(recorded, `${id} is marked decided, but its text has no "**Decided …**" line`).toBe(true);
       if (!recorded) expect(state, `${id} has no "**Decided …**" line, so it cannot be marked decided`).not.toBe('decided');

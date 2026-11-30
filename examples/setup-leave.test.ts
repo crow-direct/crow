@@ -1,7 +1,3 @@
-// T-478: `leave` after `cloudflare`: it exports the Worker's journal with the folder's own signature, refuses while a
-// deal is open, and only then removes the Worker through the pinned Wrangler with the folder's deploy configuration.
-// The Worker's export and Wrangler are stand-ins here; the Worker's own check of the signature is in
-// apps/own-seller/src/worker.test.ts, and apps/own-seller/src/setup.test.ts checks both sign the same text.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,8 +40,8 @@ describe('T-478: leave', () => {
     expect(await leave(c, tool, exporter)).toBe(1);
     expect(c.lines.at(-1).detail).toMatch(/1 deal is still open on the Worker/);
     expect(c.lines.at(-1).open).toEqual([{ commitmentId: `0x${'1'.repeat(64)}`, stage: 'started' }]);
-    expect(runs).toEqual([]); // nothing removed
-    expect(existsSync(c.lines.at(-1).exported)).toBe(true); // the export is kept first
+    expect(runs).toEqual([]);
+    expect(existsSync(c.lines.at(-1).exported)).toBe(true);
     const { url, headers } = seen[0]!;
     expect(url).toBe('https://reviews.party-example.workers.dev/export');
     const ok = await verifyMessage({ address: address as Hex, message: exportMessage('reviews.party-example.workers.dev', Number(headers['x-crow-owner-time'])), signature: headers['x-crow-owner-signature'] as Hex });

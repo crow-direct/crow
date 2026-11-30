@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// throughput.json (T-066, headline metric 4): how many deals Crow can run at once and in an hour, which limit binds,
-// and how much of it the deals of the last 7 days used. Deterministic: every limit names its source, and capacity is
-// integer arithmetic on them.
-// - Relay capacity, deals an hour = deal lanes × 3,600 s ÷ (transactions per honest deal × seconds per transaction):
-//   each lane waits for a receipt before it sends again (T-219).
-// - Deals in progress at that capacity, by Little's law: arrival rate × the median time from offered to settled.
-//
-//   node scripts/metrics/throughput.mjs --deal-timing reports/scratch/deal-timing.json --out reports/scratch/throughput.json
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run as runDealTiming } from './deal-timing.mjs';
@@ -15,7 +7,6 @@ import { DEFAULTS, ROOT, Sources, cli, envelope, gitCommit, hexToDec, isMain, ms
 export const SEATS_PER_PANEL = 3;
 const HOUR_MS = 3_600_000;
 
-/** A whole-number constant from a source file, such as `export const DEAL_LANES = 3;`, or null. */
 export function constantFrom(text, name) {
   const m = new RegExp(`(?:export\\s+)?const\\s+${name}\\s*=\\s*(\\d{1,9})\\s*;`).exec(text ?? '');
   return m ? Number.parseInt(m[1], 10) : null;
@@ -23,16 +14,10 @@ export function constantFrom(text, name) {
 
 const int = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 
-/**
- * Builds throughput.json's body. Pure.
- * @param {{ discovery: object|null, agent: object|null, dealTiming: object|null, blockTimesMs: number[],
- *           code: { dealLanes: number|null, mintsPerDay: number|null, commit: string }, nowMs: number }} input
- */
 export function buildThroughput({ discovery, agent, dealTiming, blockTimesMs, code, nowMs }) {
   const gaps = [];
   const commit = code.commit === 'unknown' ? 'unknown' : code.commit.slice(0, 12);
 
-  // The live configuration, each value with its source.
   const publishedLanes = Array.isArray(discovery?.demo?.relayer?.dealLanes) ? discovery.demo.relayer.dealLanes.length : null;
   const dealLanes = publishedLanes
     ? { value: publishedLanes, source: 'discovery demo.relayer.dealLanes' }
@@ -67,7 +52,6 @@ export function buildThroughput({ discovery, agent, dealTiming, blockTimesMs, co
   const j = discovery?.demo?.judges;
   const liveJudges = { callsPerDay: int(j?.liveCallsPerDay), seatsPerPanel: SEATS_PER_PANEL, source: 'discovery demo.judges.liveCallsPerDay; three seats a panel' };
 
-  // Capacity.
   const life = dealTiming?.totals?.offeredToSettledMs?.medianMs ?? null;
   const lanes = dealLanes.value;
   const perDeal = txPerHonestDeal.value;
@@ -95,8 +79,6 @@ export function buildThroughput({ discovery, agent, dealTiming, blockTimesMs, co
   add('fundingLane', 'dealsPerHour', spt ? Math.floor(3600 / spt) : null, 'newVisitor', 'inferred');
   add('liveJudges', 'dealsPerDay', liveJudges.callsPerDay === null ? null : Math.floor(liveJudges.callsPerDay / SEATS_PER_PANEL), 'rubric', 'measured');
 
-  // The binding limit for a test-seller deal: the smallest number of deals one hour can hold, counting a day's cap
-  // as an hour's ceiling and deals in progress by Little's law. Per-client limits bind one client, not Crow.
   const hourly = (l) => {
     if (l.dealsPerHour !== undefined) return l.dealsPerHour;
     if (l.dealsPerDay !== undefined) return l.dealsPerDay;
@@ -122,8 +104,6 @@ export function buildThroughput({ discovery, agent, dealTiming, blockTimesMs, co
     ? { id: h.id, appliesTo: 'testSeller', assumes: 'a new visitor, who needs one faucet mint', dealsPerHour: h.value, perDay: d ? { id: d.id, dealsPerDay: d.value } : null, basis: 'inferred' }
     : null;
 
-  // Observed: hold.funded per clock hour over the last 168 hours, zeros included. With no event log behind
-  // deal-timing.json, an hour with no deal is unknown, not 0, so the whole row reads null.
   const hours = 168;
   const observedKnown = !!dealTiming?.eventLog;
   const endHour = Math.floor(nowMs / HOUR_MS);
@@ -153,7 +133,6 @@ export function buildThroughput({ discovery, agent, dealTiming, blockTimesMs, co
   };
 }
 
-/** The timestamps of the last `n` Sepolia blocks, in ms. */
 export async function readRecentBlockTimes(sources, rpc, n = 100) {
   const [headHex] = await sources.rpc('sepolia-head', rpc, [{ method: 'eth_blockNumber', params: [] }]);
   const head = hexToDec(headHex);
@@ -161,8 +140,6 @@ export async function readRecentBlockTimes(sources, rpc, n = 100) {
   const top = BigInt(head);
   const calls = [];
   for (let i = 0n; i < BigInt(n) && top - i >= 0n; i++) calls.push({ method: 'eth_getBlockByNumber', params: [`0x${(top - i).toString(16)}`, false] });
-  // A Sepolia block lists its transaction hashes, up to about 20 KB each, so 20 go in one 1 MiB answer (measured:
-  // 50 went over the cap, 2026-11-05).
   const results = await sources.rpc('sepolia-recent-blocks', rpc, calls, { batch: 20 });
   return results.map((r) => hexToDec(r?.timestamp)).filter((t) => t !== null).map((t) => Number(t) * 1000);
 }

@@ -1,10 +1,3 @@
-// The scripted agent of scenario s6 (T-412): a robot fleet's agent sells one run's data log to Crow's test buyer, and
-// the log's agreed format is the deal's checks: four named columns, a bounded number of rows, one reading per joint and
-// time, no empty position, and a joint name from a fixed list. It follows apps/test-agents/src/sell-once.ts step for
-// step (faucet, the buyer's card, discovery, offer, post, Held, deliver, the buyer's status), with its own deliverable
-// and checks, against the in-process world bench.mjs serves. It ends with `done      commitment <id> Released`.
-//
-//   HOLDBACK_OPERATORS=<url>,<url> CROW_TEST_BUYER=<buyer base URL> node --experimental-transform-types tools/one-click/scripted/robot-log.ts
 import { randomBytes } from 'node:crypto';
 import { Agent } from '../../../examples/agent.ts';
 import { knownPins } from '../../../examples/verify.ts';
@@ -13,11 +6,11 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const operators = (process.env['HOLDBACK_OPERATORS'] ?? '').split(',').filter(Boolean);
 const base = process.env['CROW_TEST_BUYER'] ?? '';
-const pin = knownPins()[0]!; // SimChain: a scripted run settles only in the in-process world
+const pin = knownPins()[0]!;
 const buyer = (path: string, init?: RequestInit) => fetch(`${base}${path}`, init);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const PRICE_UNITS = '10000000'; // 10 test dollars, 6 decimals
+const PRICE_UNITS = '10000000';
 const DELIVERABLE = { kind: 'dataset', description: 'robot-log.csv: one pick-and-place run, one row per joint reading', format: 'text/csv' };
 const COLUMNS = ['t_ms', 'joint', 'position_rad', 'torque_nm'];
 const CHECKS = [

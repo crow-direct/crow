@@ -1,5 +1,3 @@
-// T-485, row N161: the simulated party's machine. A stub DigitalOcean API and a stub SSH drive up, down, sweep and
-// the team test; nothing reaches the network.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +22,6 @@ const TOKEN = 'dop_v1_' + 'z9'.repeat(30);
 type D = { id: number; name: string; tags: string[]; created_at?: string; status?: string; networks?: unknown };
 const v4 = (ip: string) => ({ v4: [{ type: 'public', ip_address: ip }, { type: 'private', ip_address: '10.0.0.9' }] });
 
-/** A stub API holding droplets; it records every request and honours the tag filter like the real one. */
 function stub(droplets: D[], opts: { other?: number[] } = {}) {
   const calls: { method: string; url: string; auth: string; body?: unknown }[] = [];
   let next = 9000;
@@ -94,7 +91,7 @@ describe('down', () => {
     const deleted = s.calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
     expect(deleted).toEqual(['/v2/droplets/9']);
     expect(s.droplets.map((d) => d.id).sort()).toEqual([7, 8]);
-    expect(r.ok).toBe(false); // the outsider still carries the tag, so the run is not clean
+    expect(r.ok).toBe(false);
   });
   it('is clean when the run held only its own machines', async () => {
     const s = stub([{ id: 9, name: 'party-r1-seller', tags: [PARTY_TAG, 'run-r1'] }]);

@@ -1,14 +1,10 @@
-// A strict RFC 4180 CSV parser (comma separator, double-quote quoting, CRLF or LF line ends).
-// Single pass, no backtracking. Ragged rows, unterminated quotes and stray quotes are refused.
 import { err, ok, type Result } from '@holdback/core';
 import { chargeChars } from './cost.js';
 import type { StepBudget } from './safe-regex.js';
 
 export interface Csv {
   header: string[];
-  /** Data rows, the header not included. */
   rows: number;
-  /** Fields row by row (row r, column c at r * header length + c); an empty field is null. */
   cells: Array<string | null>;
 }
 
@@ -17,7 +13,6 @@ const COMMA = 0x2c;
 const LF = 0x0a;
 const CR = 0x0d;
 
-/** Parses `text`, charging the budget for its length, one unit per field and one per doubled quote. */
 export function parseCsv(text: string, budget?: StepBudget): Result<Csv, string> {
   chargeChars(budget, text.length);
   const n = text.length;
@@ -27,7 +22,6 @@ export function parseCsv(text: string, budget?: StepBudget): Result<Csv, string>
   let records = 0;
   let rows = 0;
   let field = 0;
-  // The first row whose field count differs from the header's; reported only if the whole text parses.
   let ragged: { row: number; fields: number } | undefined;
   const addField = (v: string) => {
     budget?.spend(1);
@@ -51,7 +45,6 @@ export function parseCsv(text: string, budget?: StepBudget): Result<Csv, string>
   while (i < n) {
     let value: string;
     if (text.charCodeAt(i) === QUOTE) {
-      // Find the closing quote, past any doubled quotes, then take the field in one slice.
       let q = i;
       let doubled = false;
       for (;;) {
@@ -85,14 +78,12 @@ export function parseCsv(text: string, budget?: StepBudget): Result<Csv, string>
     const c = text.charCodeAt(i);
     if (c === COMMA) {
       i++;
-      // A comma at the very end ends the record with one more, empty field.
       if (i >= n) {
         addField('');
         endRecord();
       }
       continue;
     }
-    // A trailing line break does not add a record; a blank line in the middle is a one-empty-field record.
     i += c === CR && text.charCodeAt(i + 1) === LF ? 2 : 1;
     endRecord();
   }

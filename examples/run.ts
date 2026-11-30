@@ -1,6 +1,3 @@
-// pnpm example <name>: runs examples/<name>.ts against a sim. It uses the sim at HOLDBACK_SIM_URL (default
-// http://127.0.0.1:8780) when one is running (`pnpm sim`), and otherwise starts one in this process for the
-// run and stops it afterwards. The examples themselves talk HTTP only.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
@@ -24,7 +21,6 @@ try {
   url = world.url;
 }
 
-// Runs the source as written (Node strips the types), or its compiled twin when this file is compiled.
 const ext = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
 const child = spawn(process.execPath, [fileURLToPath(new URL(`./${name}${ext}`, import.meta.url))], { stdio: 'inherit', env: { ...process.env, HOLDBACK_SIM_URL: url } });
 const code = await new Promise<number>((resolve) => child.on('exit', (c) => resolve(c ?? 1)));

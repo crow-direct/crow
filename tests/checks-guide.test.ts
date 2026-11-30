@@ -1,6 +1,3 @@
-// T-612: site/ref/checks.txt held to the check code. The page names every kind stage 1 runs; its signature and
-// recorded-data examples are checks the schema and the engine accept; and the failure lines and limits it states are
-// the ones the engine writes. Written because four shipped kinds were missing from the page.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,7 +38,6 @@ describe('site/ref/checks.txt and the check code', () => {
   it('shows a signature check and three data checks that the schema and the engine accept', () => {
     const { ajv, schemas } = loadSpec();
     const validate = ajv.getSchema(`${schemas.get('commitment')}#/$defs/DeterministicCheck`)!;
-    // The page writes the pinned fingerprint as a placeholder.
     const filled = JSON.parse(JSON.stringify(signature).replace('<64 hex>', 'a'.repeat(64))) as JudgmentCheck;
     expect(data.map((c) => c.type)).toEqual(['equal_lengths', 'monotonic_column', 'passes_through']);
     for (const check of [filled, ...data]) {
@@ -82,20 +78,17 @@ describe('site/ref/checks.txt and the check code', () => {
   it('states the nesting cap and its lines as the code writes them', () => {
     const limits = section('Pattern and work limits');
     expect(limits).toContain(`nested deeper than ${n(MAX_CANONICAL_DEPTH)} levels`);
-    // `arrays` arrays, one inside the next, around `inner`: the outermost is level 1.
     const nest = (arrays: number, inner = '') => `${'['.repeat(arrays)}${inner}${']'.repeat(arrays)}`;
     const column: JudgmentCheck = { id: 'rows', type: 'row_count_range', required: true, min: 1, max: 1 };
     const unique: JudgmentCheck = { id: 'items', type: 'json_schema', required: true, schema: { uniqueItems: true } };
     const constant: JudgmentCheck = { id: 'pin', type: 'json_schema', required: true, schema: { const: [] } };
     const enumerated: JudgmentCheck = { id: 'one-of', type: 'json_schema', required: true, schema: { enum: [[]] } };
     const cell = (value: string) => run([column], `[{"c":${value}}]`)[0]!;
-    // At the cap the cell is read; one level more, an array or a number, is not.
     expect(cell(nest(MAX_CANONICAL_DEPTH)).passed).toBe(true);
     const cellLine = `JSON row 0 has a cell nested deeper than ${MAX_CANONICAL_DEPTH} levels`;
     expect(cell(nest(MAX_CANONICAL_DEPTH + 1)).detail).toBe(cellLine);
     expect(cell(nest(MAX_CANONICAL_DEPTH, '1')).detail).toBe(cellLine);
     expect(limits).toContain(cellLine.replace('row 0', 'row <n>'));
-    // For uniqueItems the item is level 1; for const and enum the compared value is.
     const valueLine = `a value is nested deeper than ${MAX_CANONICAL_DEPTH} levels`;
     expect(run([unique], `[${nest(MAX_CANONICAL_DEPTH)}]`)[0]!.passed).toBe(true);
     expect(run([unique], `[${nest(MAX_CANONICAL_DEPTH + 1)}]`)[0]!.detail).toBe(valueLine);
@@ -112,7 +105,6 @@ describe('site/ref/checks.txt and the check code', () => {
       expect(outcome(rule), JSON.stringify(rule)).toEqual(unread);
     }
     expect(outcome({ anyOf: [{ pattern: '^b', maxLength: MAX_SUBJECT_CHARS }, { minLength: MAX_SUBJECT_CHARS + 1 }] }).passed).toBe(true);
-    // At the limit itself the string is still read.
     expect(run([check({ not: { pattern: 'secret' } })], JSON.stringify('a'.repeat(MAX_SUBJECT_CHARS)))[0]!.passed).toBe(true);
     const column: JudgmentCheck = { id: 'cells', type: 'regex_match_rate_min', required: true, column: 's', pattern: 'a*', minBps: 5000 };
     expect(run([column], JSON.stringify([{ s: long }, { s: 'a' }]))[0]!.detail).toBe('match 1/2');

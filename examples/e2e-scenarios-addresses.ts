@@ -1,16 +1,7 @@
-// Scenario 12 of the Sepolia round: the two money addresses (ADR-0033, T-381). The buyer's payment address is apart
-// from its signing key and the seller's payout address is apart from its signing key. A release pays the payout
-// address; a reject refunds the payment address; neither signing address gains or loses a token at any step. The
-// payment address signs the funding and the operator fee, the signing key the agreement (e2e-run.ts,
-// agreeAndFundFrom). It runs on SimChain, on anvil in the round's test and on Sepolia in the live round.
 import { buyerKeys, buyerOpens, deliver, delta, finish, fund, holdingsNow, logsOf, openDeal, short, until, type Deal, type Run } from './e2e-run.ts';
 import { closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { BAD_CSV, CHECKS, CSV, DATASET, PRICE, lc, paidCheck, settledChecks, type Scenario } from './e2e-scenario-kit.ts';
 
-/**
- * Each signing address's token balance now, against the deal's starting balance: it must not have moved. Read after
- * each of the deal's steps, so a payment that passes through a signing address and back would show.
- */
 async function signersUntouched(r: Run, deal: Deal, step: string): Promise<void> {
   const signers = [deal.buyer.address, deal.seller.address];
   const now = await holdingsNow(r, signers);
@@ -30,7 +21,6 @@ export const ADDRESSES: Scenario[] = [
       const parties = [buyer, seller, payment, payout, round.demo.adjudicators.primary];
       const fee = (deal: Deal) => BigInt(deal.terms.adjudication.fee.amount);
 
-      // A release: the work passes every check, and the price goes to the payout address.
       const paid = await openDeal(r, { label: 'two money addresses, a delivery that passes', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, money: true }, parties);
       r.check('the terms name the payment and payout addresses apart from the signing addresses', lc(paid.terms.buyerPaymentAddress) === payment && lc(paid.terms.sellerPayoutAddress) === payout && payment !== buyer && payout !== seller, `payment ${short(paid.terms.buyerPaymentAddress)}, payout ${short(paid.terms.sellerPayoutAddress)}`);
       await fund(r, paid);
@@ -58,7 +48,6 @@ export const ADDRESSES: Scenario[] = [
         r.check('the funding names both money addresses on chain (SettlementAddresses)', settled.length === 1 && lc(settled[0]!.args.buyerPaymentAddress) === payment && lc(settled[0]!.args.sellerPayoutAddress) === payout, `${settled.length} log(s)`);
       }
 
-      // A refund: the work drops a row, the primary rejects, and the price goes back to the payment address.
       const refunded = await openDeal(r, { label: 'two money addresses, a delivery that drops a row', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, money: true, relay: 1 }, parties);
       await fund(r, refunded);
       await signersUntouched(r, refunded, 'funding');

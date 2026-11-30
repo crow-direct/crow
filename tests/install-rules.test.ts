@@ -1,6 +1,3 @@
-// T-518 (roadmap row N181): the dependency install rules stay in place. pnpm itself enforces them on every install
-// (measured in docs/tasks/T-518-dependency-checks.md, Evidence); this test fails when someone removes or weakens a
-// setting, and when a script runs an outside tool without an exact version. It reads files only: no network.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,10 +7,6 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const FOURTEEN_DAYS_IN_MINUTES = 14 * 24 * 60;
 
-// The only top-level keys the file may carry, and the shape of each line under a block key. Any other key, a quoted
-// or flow-style key, or a line of another shape is a problem: a setting such as `trustLockfile`,
-// `minimumReleaseAgeIgnoreMissingTime`, `dangerouslyAllowAllBuilds` or `pnpmfile` can weaken the rules, so a new
-// key is added here on purpose, in review, or not at all.
 const ITEM_SHAPES: Record<string, RegExp | undefined> = {
   packages: /^- [\w./*-]+$/,
   overrides: /^[\w@./<>=^~*-]+: [\w.^~<>=*-]+$/,
@@ -23,7 +16,6 @@ const ITEM_SHAPES: Record<string, RegExp | undefined> = {
   allowBuilds: /^.+$/,
 };
 
-/** The top-level `key: value` lines of a pnpm-workspace.yaml, the item lines under each block key, and stray lines. */
 function topLevel(yaml: string): { keys: Map<string, { value: string; items: string[] }>; stray: string[] } {
   const keys = new Map<string, { value: string; items: string[] }>();
   const stray: string[] = [];
@@ -44,7 +36,6 @@ function topLevel(yaml: string): { keys: Map<string, { value: string; items: str
 
 const EXACT_NAME_AT_VERSION = /^'?(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?'?$/;
 
-/** What is wrong with the install rules in this pnpm-workspace.yaml text; an empty list when they hold. */
 export function installRuleProblems(yaml: string): string[] {
   const { keys, stray } = topLevel(yaml);
   const problems: string[] = stray.map((line) => `unexpected line in pnpm-workspace.yaml: ${line.trim()}`);
@@ -68,7 +59,6 @@ export function installRuleProblems(yaml: string): string[] {
   return problems;
 }
 
-/** Each outside tool a tracked script or standing doc runs through npx, with the version it names. */
 function toolPins(): { file: string; tool: string; version: string }[] {
   const files = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
     .split('\n')

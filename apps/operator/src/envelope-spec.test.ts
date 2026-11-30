@@ -1,5 +1,3 @@
-// The envelope and content encryption as docs/api.md states them: the published test vectors come from core
-// (@holdback/core/crypto), and a construction from the spec alone (tweetnacl + Web Crypto) matches them.
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { ContentKey, encodePublicKey, encryptionKeyPairFromSecretKey, seal, unwrapKey, wrapKey } from '@holdback/core/crypto';
@@ -9,7 +7,6 @@ import { ENVELOPE_SPEC } from './envelope-spec.js';
 
 const fill = (n: number, b: number) => new Uint8Array(n).fill(b);
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
-/** A random source that hands out the given byte strings in order. */
 const scripted = (...chunks: Uint8Array[]) => (length: number) => {
   const c = chunks.shift()!;
   if (c.length !== length) throw new Error(`asked for ${length} bytes, scripted ${c.length}`);

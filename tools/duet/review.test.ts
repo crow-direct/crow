@@ -1,5 +1,3 @@
-// The demo security review (T-500): the report the replay and the live deals deliver passes the five checks the
-// adjudicator runs, and each failing report fails the one check it is meant to fail.
 import { preflightDelivery, validateCheck, type JudgmentAcceptance } from '../../packages/judgment/dist/index.js';
 import { afterAll, describe, expect, it } from 'vitest';
 import { startReviewJobApi } from './review-job-api.ts';

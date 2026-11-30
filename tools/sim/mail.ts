@@ -1,6 +1,3 @@
-// The agent-to-agent channel of a run: one directory per party under runs/<run-id>/mailbox/. Messages are
-// files; nothing authenticates the sender, as with any channel outside the protocol. Reading moves a message
-// to read/, so each is delivered once.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -20,14 +17,10 @@ export function send(mailRoot: string, m: Omit<Mail, 'at'>): string {
   const at = new Date().toISOString();
   const name = `${at.replace(/[:.]/g, '-')}-${process.pid}-${counter++}-${m.from}.json`;
   writeFileSync(join(box, `.${name}`), JSON.stringify({ ...m, at }, null, 2));
-  renameSync(join(box, `.${name}`), join(box, name)); // appears whole or not at all
+  renameSync(join(box, `.${name}`), join(box, name));
   return name;
 }
 
-/**
- * The oldest unread message, moved to read/, or null. `beforeRead` runs first (for example saving the body to
- * a file); if it throws, the message stays unread and the error propagates.
- */
 export function receive(mailRoot: string, me: string, beforeRead?: (m: Mail) => void): Mail | null {
   const box = join(mailRoot, me);
   if (!existsSync(box)) throw new Error(`no mailbox for ${me}`);
@@ -42,17 +35,14 @@ export function receive(mailRoot: string, me: string, beforeRead?: (m: Mail) => 
   return m;
 }
 
-/** Writes a message body to `out` exactly as sent (a signed offer stays byte for byte what the sender signed). */
 export const saveBodyTo = (out: string) => (m: Mail) => writeFileSync(out, m.body);
 
-/** What `mail.ts read` prints for a message: the whole message, or, once its body is saved to `out`, the headers and that file. */
 export function formatMail(m: Mail, out?: string): string {
   if (out === undefined) return JSON.stringify(m, null, 2);
   const { body: _body, ...rest } = m; // eslint-disable-line @typescript-eslint/no-unused-vars
   return JSON.stringify({ ...rest, bodyFile: out }, null, 2);
 }
 
-/** The oldest unread message as `mail.ts read` prints it (its body saved to `out` first, if given), or null. */
 export function readMessage(mailRoot: string, me: string, o: { out?: string }): string | null {
   const m = receive(mailRoot, me, o.out === undefined ? undefined : saveBodyTo(o.out));
   return m ? formatMail(m, o.out) : null;

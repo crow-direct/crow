@@ -1,9 +1,3 @@
-// `pnpm demo-cloud:secrets`: sets the three live-judge variables as Worker secrets on holdback-op1, the
-// Worker whose Durable Object runs the adjudicators. The values come from this process's environment, loaded by
-// op run from the 1Password items config/secrets/judges.refs names (docs/operations.md, Secrets); the JSON
-// is built in memory and piped to `wrangler secret bulk` on stdin. Nothing is written to disk and no value is
-// printed: a missing variable is named, never shown. Redeploying is not needed for secrets to apply, but the
-// running Durable Object reads its environment when it starts.
 import { spawn } from 'node:child_process';
 
 const NAMES = ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL'];

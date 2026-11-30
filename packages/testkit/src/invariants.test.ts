@@ -5,7 +5,6 @@ const H = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as const;
 const GENESIS = H(0);
 const ev = (seq: number, type: LedgerView['events'][number]['type'], step: number) => ({ seq, step, type, hash: H(seq + 1), prevHash: seq === 0 ? GENESIS : H(seq) });
 
-/** A consistent ledger after a released commitment. */
 const good = (): LedgerView => ({
   balances: { buyer: 7950n, escrow: 0n, seller: 2000n, adj: 25050n },
   faucetTotal: 35000n,
@@ -17,7 +16,6 @@ const good = (): LedgerView => ({
   replayOk: true,
 });
 
-/** A consistent ledger after a mutual settlement that releases the key (ADR-0019). */
 const settled = (): LedgerView => ({
   ...good(),
   events: [ev(0, 'commitment.offered', 1), ev(1, 'hold.funded', 2), ev(2, 'commitment.settled', 3), ev(3, 'key.released', 3)],

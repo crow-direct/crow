@@ -1,4 +1,3 @@
-// Test world: one SimChain, a cast, a deal, and any number of operator nodes over that one chain.
 import type { Hex32 } from '@holdback/core';
 import type { Submission } from '@holdback/settlement';
 import { Deal, SimChain, simActor, simCast, simClub, simGenesis, type Cast } from '@holdback/settlement/sim';
@@ -14,7 +13,6 @@ export interface World {
   deal: Deal;
   club: ReturnType<typeof simClub>;
   operators: RunningOperator[];
-  /** Starts another operator node on the same chain. */
   operator(id: string, over?: Partial<OperatorOptions>): Promise<RunningOperator>;
   close(): Promise<void>;
 }
@@ -34,7 +32,6 @@ export async function world(): Promise<World> {
   return { chain, cast, deal, club, operators, operator, close: async () => void (await Promise.all(operators.map((o) => o.close()))) };
 }
 
-/** A settlement submission as the SDK operation that becomes it. */
 export function asOperation(s: Submission): Operation {
   switch (s.kind) {
     case 'offer':
@@ -63,7 +60,6 @@ export function asOperation(s: Submission): Operation {
   }
 }
 
-/** The one-shot hold for a deal: offer, adjudicator acceptance, agreement and funding in one call. */
 export async function holdOf(deal: Deal): Promise<Extract<Operation, { kind: 'hold' }>> {
   const offer = await deal.offer();
   const accept = await deal.accept();

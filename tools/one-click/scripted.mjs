@@ -1,13 +1,3 @@
-// A scripted stand-in for the Agent SDK's query(), for `run.mjs --dry-run <script.json>` (T-370). It plays a fixed
-// script through the harness's own loop: the init message, each tool request through the harness's canUseTool, the
-// PreToolUse and Stop hooks, the tool results and the result message. No model, no key, no network, and no SDK
-// import, so CI runs the harness end to end and checks the run file it writes.
-//
-// The script: { prompt, defaultEffort, init, turns: [{ steps: [{ tool, input, result, ask }], result }] }. A step with
-// `ask: false` runs without a permission request, as an allowed read-only tool would. Each turn after the first waits
-// for the harness's chat reply.
-
-/** Returns a query() that plays `script`. */
 export function scriptedQuery(script) {
   return ({ prompt, options }) => {
     let closed = false;

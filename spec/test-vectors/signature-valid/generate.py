@@ -23,10 +23,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 OUT = Path(__file__).resolve().parent / "vectors.json"
 
-# The group orders: P-256 (FIPS 186) and Ed25519's L (RFC 8032, section 5.1).
 P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 ED25519_L = 2**252 + 27742317777372353535851937790883648493
-# The one accepted DER SubjectPublicKeyInfo prefix per algorithm (ADR-0045, section 4, step 4).
 P256_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
 ED25519_PREFIX = bytes.fromhex("302a300506032b6570032100")
 
@@ -39,33 +37,26 @@ KEY_NAME = {P256: "not a P-256 key", ED: "not an Ed25519 key"}
 PASS = {"outcome": "pass"}
 REFUSED = {"outcome": "refused"}
 
-
 def fail(detail):
     return {"outcome": "fail", "detail": detail}
-
 
 def b64(data):
     return base64.b64encode(data).decode("ascii")
 
-
 def fingerprint(der):
     return "sha256:" + hashlib.sha256(der).hexdigest()
-
 
 def pem(der, label="PUBLIC KEY"):
     body = b64(der)
     lines = "".join(body[i : i + 64] + "\n" for i in range(0, len(body), 64))
     return f"-----BEGIN {label}-----\n{lines}-----END {label}-----\n"
 
-
 def flip_last_byte(data):
     return data[:-1] + bytes([data[-1] ^ 1])
-
 
 def signed_text(value, ensure_ascii=True):
     """What a Python signer typically signs: sorted keys, no spaces. The check never re-creates this text."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=ensure_ascii)
-
 
 class TestKey:
     """A throwaway key pair. The private half lives only in this process."""
@@ -104,9 +95,6 @@ class TestKey:
             return r.to_bytes(32, "big") + s.to_bytes(32, "big")
         return encode_dss_signature(r, s)
 
-
-# A manifest with integers only, and one with the decimals a robot kit writes. Python prints 1.0 and 1e-07;
-# ECMAScript would print 1 and 1e-7. The check hashes the signed text as it is, so both verify.
 INTEGERS = {
     "layout": "signature-vector/1",
     "order_id": "test-order-0001",
@@ -121,7 +109,6 @@ DECIMALS = {
     "joint_deg": [0.0, -45.5, 1e-07, 12.345678],
     "note": "45° é \U0001f916",
 }
-
 
 class Family:
     """The vectors for one algorithm."""
@@ -178,12 +165,10 @@ class Family:
                 "case": case,
                 "why": why,
                 "check": self.check() if check is None else check,
-                # A string, so that spellings such as 1.0 and 1 survive. Its UTF-8 bytes are the delivered file.
                 "delivery": delivery,
                 "expect": expect,
             }
         )
-
 
 def sixty_four_byte_der(message):
     """A valid DER signature that is exactly 64 bytes long, with the public key (DER) it verifies under.
@@ -194,7 +179,7 @@ def sixty_four_byte_der(message):
     digest = int.from_bytes(hashlib.sha256(message).digest(), "big")
     k = 1 + int.from_bytes(os.urandom(32), "big") % (P256_N - 1)
     r = ec.derive_private_key(k, ec.SECP256R1()).public_key().public_numbers().x % P256_N
-    r_length = r.bit_length() // 8 + 1  # the DER INTEGER, with its 00 when the top bit is set
+    r_length = r.bit_length() // 8 + 1
     s_length = 64 - 6 - r_length
     first = 1 + os.urandom(1)[0] % 127
     s = int.from_bytes(bytes([first]) + os.urandom(s_length - 1), "big")
@@ -206,14 +191,12 @@ def sixty_four_byte_der(message):
     der = public.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     return signature, der
 
-
 def shared_cases(f):
     """The cases both algorithms carry."""
     good_text = signed_text(INTEGERS)
     good_sig = f.key.sign(good_text.encode(), f.sig_format)
     no_verify = fail("signature does not verify")
 
-    # Good signatures.
     f.add("good", "good", "Signed in Python; PEM key, UTF-8 message, jsonEquals.", PASS)
     decimal_text = signed_text(DECIMALS, ensure_ascii=False)
     f.add(
@@ -256,7 +239,6 @@ def shared_cases(f):
         document=f.document(key_text=f.key.pem.rstrip("\n").replace("\n", "\r\n")),
     )
 
-    # Wrong key.
     f.add(
         "wrong-key-in-delivery",
         "wrong-key",
@@ -274,7 +256,6 @@ def shared_cases(f):
         document=f.document(signature=f.other_key.sign(good_text.encode(), f.sig_format)),
     )
 
-    # One flipped byte.
     changed = good_text.replace("00112233", "10112233")
     assert changed != good_text
     f.add(
@@ -299,7 +280,6 @@ def shared_cases(f):
         document=f.document(key_text=pem(flip_last_byte(f.key.der))),
     )
 
-    # Random bytes in place of the signature. A DER check must not see a SEQUENCE tag by chance.
     noise = os.urandom(64)
     if noise[0] == 0x30:
         noise = b"\x00" + noise[1:]
@@ -311,7 +291,6 @@ def shared_cases(f):
         document=f.document(signature=noise),
     )
 
-    # Floats.
     one_point_oh = {**INTEGERS, "speed_factor": 1.0}
     one = {**INTEGERS, "speed_factor": 1}
     f.add(
@@ -354,7 +333,6 @@ def shared_cases(f):
         check=float_check,
     )
 
-    # Oversized input.
     f.add(
         "oversize-public-key",
         "oversize",
@@ -387,7 +365,6 @@ def shared_cases(f):
     long_pointer["signature"]["pointer"] = "/" + "a" * 512
     f.add("oversize-pointer", "oversize", "A pointer of 513 characters in the check.", REFUSED, check=long_pointer)
 
-    # Unknown or mismatched algorithm.
     unknown = f.check()
     unknown["alg"] = "ecdsa-p384-sha384" if f.alg == P256 else "ed448"
     f.add(
@@ -407,7 +384,6 @@ def shared_cases(f):
         fail(f"publicKey: {KEY_NAME[OTHER[f.alg]]}"),
         check=swapped,
     )
-
 
 def p256_cases(f):
     """Strictness cases for ECDSA, and the cases that do not depend on the algorithm."""
@@ -530,7 +506,6 @@ def p256_cases(f):
 
     hostile_cases(f, text, raw)
 
-
 def hostile_cases(f, text, raw):
     """Malformed documents and encodings. The code is the same for both algorithms, so P-256 alone carries them."""
     message = text.encode()
@@ -598,13 +573,11 @@ def hostile_cases(f, text, raw):
         document=f.document(key_text=b64(f.key.der) + "\n"),
     )
 
-    # Each of these breaks one part of the base64 rule. The raw form is 64 bytes: 86 characters and "==".
     canonical = b64(raw)
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     last = canonical[-3]
     trailing_bits = canonical[:-3] + alphabet[alphabet.index(last) | 1] + "=="
     assert trailing_bits != canonical and base64.b64decode(trailing_bits) == raw
-    # A real signature whose base64 uses '+' or '/', so the URL form is the same bytes in another alphabet.
     spelled = canonical
     while "+" not in spelled and "/" not in spelled:
         spelled = b64(f.key.sign(message, "raw"))
@@ -663,14 +636,12 @@ def hostile_cases(f, text, raw):
         check=nowhere,
     )
 
-
 def ed25519_cases(f):
     """Strictness cases for Ed25519."""
     text = signed_text(INTEGERS)
     sig = f.key.sign(text.encode())
     no_verify = fail("signature does not verify")
 
-    # S + L satisfies the curve equation, and RFC 8032 refuses it.
     s = int.from_bytes(sig[32:], "little")
     f.add(
         "s-plus-the-group-order",
@@ -679,7 +650,6 @@ def ed25519_cases(f):
         no_verify,
         document=f.document(signature=sig[:32] + (s + ED25519_L).to_bytes(32, "little")),
     )
-    # The identity point as the key, the identity point as R, S = 0. It satisfies the equation for every message.
     identity = (1).to_bytes(32, "little")
     weak = ED25519_PREFIX + identity
     check = f.check(der=weak)
@@ -691,8 +661,6 @@ def ed25519_cases(f):
         check=check,
         document=f.document(signature=identity + bytes(32), key_text=pem(weak)),
     )
-    # R is the identity, spelled y = p + 1. With S = k*a, the lenient rule accepts it under an ordinary key: it
-    # re-encodes R before it hashes, so k is computed over the canonical spelling.
     message = text.encode()
     k = int.from_bytes(hashlib.sha512(identity + f.key.der[len(ED25519_PREFIX) :] + message).digest(), "little")
     noncanonical = (2**255 - 19 + 1).to_bytes(32, "little")
@@ -716,7 +684,6 @@ def ed25519_cases(f):
     der["signature"]["format"] = "der"
     f.add("der-format", "unknown-algorithm", "`ed25519` with `der` is refused at offer time.", REFUSED, check=der)
 
-
 def main():
     vectors = []
     p256 = Family(P256, vectors)
@@ -738,7 +705,6 @@ def main():
     }
     OUT.write_text(json.dumps(out, indent=2) + "\n", encoding="ascii")
     print(f"wrote {OUT.name}: {len(vectors)} vectors")
-
 
 if __name__ == "__main__":
     main()

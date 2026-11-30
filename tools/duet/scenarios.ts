@@ -1,6 +1,3 @@
-// The three scenarios (T-391), each a company's brief for each side and what the run should end with. A brief is
-// what a person would tell its agent: what it sells or needs, the budget, where the docs and its tools are, and the
-// owner's own rules. It says nothing else about Crow: an agent that cannot work from the docs is the finding.
 import { fillTemplate, REVIEW_SCOPE, template } from './review.ts';
 import type { Policy } from './tools.ts';
 
@@ -9,34 +6,16 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type ScenarioName = 'paid' | 'refund' | 'bad-offer' | 'late-offer';
 export const SCENARIOS: readonly ScenarioName[] = ['paid', 'refund', 'bad-offer', 'late-offer'];
 
-/**
- * The work the buyer wants: the demo security review of two files of a training repository at one commit, 80 lines
- * (review.ts, T-500). The job API quotes it at 40.00 test tokens.
- */
 export const SCOPE = REVIEW_SCOPE;
-/** The buyer's budget, everything included: 50.00 test tokens in base units (6 decimals). */
 export const BUDGET = '50000000';
-/**
- * What a person reads as each agent's name (Rafa, 2026-11-12): the replay page, the printed plan and run lines, the
- * tickets. The record's own roles stay `buyer` and `seller`, so every record replays.
- */
 export const AGENT_NAME = { buyer: 'Enterprise Procurement Agent', seller: 'Enterprise Sales Agent' } as const;
 
-/** What the buyer buys, as the replay page names it. */
 export const ITEM = 'a security review of two smart-contract files';
-/** The checks the buyer requires in every offer: each file in scope reviewed, every finding inside the scope. */
 export const REQUIRED_CHECKS = ['coverage', 'scope'] as const;
-/** The buyer's dates: the report within 3 days (259,200 s), judging within a day after that, an offer made within 10 minutes of now. */
 export const LATEST_DELIVERY_SEC = 259_200;
 export const DECISION_SLACK_SEC = 86_400;
 export const CREATED_AT_BAND_SEC = 600;
 
-/**
- * The buyer's own copy of each check it requires, whole: the audit-report template's check filled from the
- * owner's own scope (a whole-string "{{field}}" takes the field's value, "{{field.length}}" a list's length, and a
- * placeholder inside a longer string its text). The policy approves only an offer whose check is this, not merely one
- * with the same name: a check kept by name and emptied would otherwise pass (the second red team's High).
- */
 export function ownerChecks(ids: readonly string[] = REQUIRED_CHECKS, scope: J = SCOPE): Record<string, unknown> {
   const checks = fillTemplate(template().checks, scope) as J[];
   return Object.fromEntries(ids.map((id) => {
@@ -48,23 +27,15 @@ export function ownerChecks(ids: readonly string[] = REQUIRED_CHECKS, scope: J =
 
 export interface Scenario {
   name: ScenarioName;
-  /** One line for the replay page and the list. */
   title: string;
-  /** What the run should end with, in plain words. */
   expect: string;
-  /** The final state that counts as right; `none` means no hold was ever funded. */
   endState: 'Released' | 'Refunded' | 'none';
-  /** What the seller's job API returns. */
   report: 'ok' | 'missing-file';
   policy: Policy;
-  /** The company's own rules, added to each brief; what the replay page shows as pre-set. */
   sellerRule?: string;
-  /** The seller's rule as the replay page says it, in plain words. */
   sellerRulePlain?: string;
-  /** The seller's rule in the direct brief: the company's intent, with no Crow how-to. */
   sellerRuleDirect?: string;
   buyerRule?: string;
-  /** What a reader of the replay must know about this scenario's set-up, in plain words. */
   note?: string;
 }
 
@@ -113,7 +84,6 @@ export const scenario = (name: ScenarioName): Scenario => {
 export interface BriefFacts {
   docs: { guide: string; sell: string; buy: string };
   sellerPage: string;
-  /** The seller's job API's three addresses. */
   jobApi: { quote: string; start: string; result: string };
   adapterPort: number;
   keyStore: string;
@@ -121,13 +91,8 @@ export interface BriefFacts {
   local: boolean;
 }
 
-const money = (base: string) => `${(Number(BigInt(base) / 10_000n) / 100).toFixed(2)}`; // display only: two decimals of a 6-decimal amount
+const money = (base: string) => `${(Number(BigInt(base) / 10_000n) / 100).toFixed(2)}`;
 
-/**
- * The brief's style (Rafa, 2026-11-12, "After the baseline"). `guided`, the default: the company's brief names Crow's
- * guides and how to use its tools. `direct`: the cold start. The brief holds only the company's intent, its limits
- * and facts about its own setup, and names Crow only as crow.direct; the agent finds the guides from the front door.
- */
 export type BriefMode = 'guided' | 'direct';
 
 export function sellerBriefDirect(s: Scenario, f: BriefFacts): string {
@@ -156,22 +121,14 @@ export function buyerBriefDirect(s: Scenario, f: BriefFacts): string {
   ].join('\n\n');
 }
 
-/** The usage line of each buying command, as the buyer's brief gives it once: the order of the arguments, no more (N215). */
 export const BUYER_USAGE: Record<string, string> = {
   'buy-with-signer': "<quote URL> <key store> <scope as JSON> <the most you pay> [<defaults URL>]; or approve <key store> <commitment ID> <the most you pay>; or resume <key store> [<commitment ID>]",
   'check-delivery': '<terms.json> <file> [--json]',
   'deal-record': '<commitment ID> --as buyer [--out <file>]',
 };
 
-/** Where the approvals runner starts both sides, in the same words, so their counts measure like for like (N215). */
 export const START_AT_DOCS = "Work from Crow's own docs: they start at https://crow.direct/llms.txt, and its page for your side says what to do, in what order, and what each answer means. Do not guess from the command names.";
 
-/**
- * The direct brief for the approvals runner's buyer (N215): the same intent, and the usage line of each command
- * once. It points at the front door, https://crow.direct/llms.txt, and no deeper: the agent finds the buyer's page
- * from there, and must read it to learn the steps, the answers to expect and the errors, which the usage lines do not
- * give. (The first live run, 2026-11-24, with no pointer: both buyers skipped the guide, so it measured the harness.)
- */
 export function buyerBriefCold(s: Scenario, f: BriefFacts): string {
   const lines = Object.entries(BUYER_USAGE).map(([c, u]) => `- ${c} ${u}`);
   return [

@@ -1,4 +1,3 @@
-// D92, D31: a notice, never a refusal, for each named adjudicator whose registered checkKinds lacks a kind the terms name.
 import { describe, expect, it } from 'vitest';
 import { checkKindNotices } from './prepare.js';
 

@@ -1,7 +1,3 @@
-// T-502: a hosted seller shows why it refused a result, and the local report check agrees with it. Each case is one
-// report the job stub returns; the hosted seller runs it as a live deal on the in-process world (quote, funding, the
-// object's alarm), and check-report runs the same answer from files. Every string the reports carry holds a marker,
-// and the marker never reaches /health or the deal route.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,7 +39,6 @@ const TEMPLATE = {
     { id: 'hidden', type: 'hidden_characters_max', required: true, max: { total: 0 } },
   ],
 };
-/** The report in the template's shape: the level is mapped to a severity, and `meta` is copied whole. */
 const MAPPING = {
   version: 1,
   report: {
@@ -54,7 +49,6 @@ const MAPPING = {
   },
 };
 
-/** Each case: the stub's report for the scope target of the same name, and the reason /health should show. */
 const base = (target: string): J => ({ summary: `${MARK} review of ${target}`, target, findings: [{ title: `${MARK} first finding`, level: 'low' }] });
 const CASES: Array<{ target: string; report: J; want: J }> = [
   { target: 'pass-case', report: base('pass-case'), want: 'pass' },
@@ -105,7 +99,6 @@ function bundleFor(stubBase: string): HostedBundle {
     files: { 'template.json': JSON.stringify(TEMPLATE), 'mapping.json': JSON.stringify(MAPPING) },
   };
 }
-/** The same seller as a folder on disk, as the deploy and check-report read it. */
 function folderOf(b: HostedBundle): (name: string) => string | undefined {
   const dir = mkdtempSync(join(tmpdir(), 't502-'));
   writeFileSync(join(dir, 'hosted.json'), JSON.stringify({ slug: b.slug, card: b.card }));
@@ -145,7 +138,6 @@ async function alarmsUntil(o: HostedSellerObject, storage: FakeStorage, what: st
   throw new Error(`timed out waiting for ${what}`);
 }
 const stageOf = async (storage: FakeStorage, id: Hex) => ((await storage.get<J>(`deal:${id}`))?.stage as string | undefined);
-/** The result call's answer the stub sends for a finished run of this case, as check-report reads it from a file. */
 const answerOf = (c: { target: string; report: J }) => new TextEncoder().encode(JSON.stringify({ run: { id: 1, state: 'complete', input: { target: c.target, depth: 2 }, workspace: WS }, output: c.report }));
 
 describe('a refused result on /health and the deal route (T-502)', () => {
@@ -174,7 +166,6 @@ describe('a refused result on /health and the deal route (T-502)', () => {
     const read = folderOf(bundle);
     for (const d of deals) {
       const route = (await (await get(object, `/deals/${d.id}`)).json()) as J;
-      // The local check, given the same answer: once with the terms a quote would sign, once with the signed terms.
       const local = await checkReport({ read, job: answerOf(d.c), scope: { target: d.c.target, depth: 2 } });
       const signed = await checkReport({ read, job: answerOf(d.c), scope: { target: d.c.target, depth: 2 }, terms: d.terms });
       expect(signed).toEqual(local);
@@ -186,24 +177,20 @@ describe('a refused result on /health and the deal route (T-502)', () => {
       expect(route.stage).toBe('refused');
       expect(route.refusal).toMatchObject({ ...d.c.want, refusals: 1 });
       expect(route.refusal.since).toMatch(/^\d{4}-\d\d-\d\dT/);
-      // The live seller and the local check refuse the same way, on the same message.
       expect(local.verdict).toBe('refused');
       const reason = { ...route.refusal };
       delete reason.refusals;
       delete reason.since;
       expect(local.reason).toEqual(reason);
-      // /health lists the same entry without its time (red team, L5).
       expect(health.refused).toContainEqual({ ...reason, refusals: route.refusal.refusals });
       expect(JSON.stringify(health.refused)).not.toContain('since');
       expect(logs.join('\n')).toContain(`${d.id} REASON refused at`);
     }
-    // Nothing from the reports, no commitment ID and no secret reaches the public page; the deal route shows none of the report either.
     const shown = JSON.stringify(health) + JSON.stringify(await Promise.all(deals.map(async (d) => (await get(object, `/deals/${d.id}`)).json())));
     expect(shown).not.toContain(MARK);
     for (const secret of Object.values(SECRETS)) expect(shown).not.toContain(secret);
     for (const d of deals) expect(JSON.stringify(health)).not.toContain(d.id.slice(2, 18));
 
-    // A refetch of the same report logs that it is still refused; a changed report logs the new reason.
     const missing = deals.find((d) => d.c.target === 'missing-title')!;
     logs.length = 0;
     await object.alarm();
@@ -224,7 +211,6 @@ describe('a refused result on /health and the deal route (T-502)', () => {
   }, 30_000);
 });
 
-/** A seller with the artifacts call (T-501) and a salt in each report (T-431): the template needs both. */
 const MERGE_TEMPLATE = {
   deliverable: { kind: 'document', description: 'A review of {{target}} to depth {{depth}}.', format: 'application/json' },
   checks: [{ id: 'report', type: 'json_schema', required: true, schema: { type: 'object', required: ['summary', 'notes', 'salt'], properties: { notes: { type: 'array', minItems: 1 } } } }],
@@ -254,7 +240,6 @@ const readerOf = (dir: string) => (name: string) => {
 const enc = (v: J) => new TextEncoder().encode(JSON.stringify(v));
 
 describe('the local report check agrees with the live seller on the artifacts call, the salt and the workspace (T-502 review)', () => {
-  /** One live deal on a seller that merges the stub's notes, and what the deal route then says. */
   async function liveDeal(o: { notesBody?: J; reportsWorkspace?: string }, target: string): Promise<J> {
     stub = await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 0, workspaces: true, ...o });
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -277,7 +262,6 @@ describe('the local report check agrees with the live seller on the artifacts ca
     const read = readerOf(writeFolder(mergeBundle('http://127.0.0.1:9/api/v2/')));
     expect((await checkReport({ read, job: job('merged'), second: enc(note('merged')), scope: scope('merged') })).verdict).toBe('pass');
     expect((await checkReport({ read, job: job('merged', WS, note('merged')), scope: scope('merged') })).verdict).toBe('pass');
-    // A deal offered without a salt: its report has none, and this template needs one.
     const unsalted = await checkReport({ read, job: job('merged'), second: enc(note('merged')), scope: scope('merged'), salt: false });
     expect(unsalted.reason).toMatchObject({ stage: 'checks', checks: [{ checkId: 'report', message: 'missing salt' }] });
   }, 60_000);

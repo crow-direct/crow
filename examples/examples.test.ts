@@ -1,5 +1,3 @@
-// The examples run as a newcomer runs them: `pnpm example <name>` starts a separate Node process (types
-// stripped) that reaches the sim over HTTP only, with fetch, viem and tweetnacl.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +9,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
-/** Nothing listens here, so run.ts starts its own sim for the run. */
 const NO_SIM = 'http://127.0.0.1:9';
 let world: SimWorld;
 
@@ -20,7 +17,6 @@ beforeAll(async () => {
 });
 afterAll(() => world.close());
 
-/** `node examples/run.ts <args>` with HOLDBACK_SIM_URL set; resolves with the exit code and output. */
 function example(args: string[], simUrl: string): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [here('./run.ts'), ...args], { env: { ...process.env, HOLDBACK_SIM_URL: simUrl } });
@@ -31,7 +27,6 @@ function example(args: string[], simUrl: string): Promise<{ code: number | null;
   });
 }
 
-/** `node examples/sign.ts prepared.json intent.json` with `env`; resolves with the exit code and output. */
 function signTs(prepared: unknown, intent: unknown, env: Record<string, string>): Promise<{ code: number | null; out: string }> {
   const dir = mkdtempSync(join(tmpdir(), 't024-sign-'));
   writeFileSync(join(dir, 'prepared.json'), JSON.stringify(prepared));
@@ -70,7 +65,7 @@ describe('examples', () => {
     const acct = (l: string) => world.info.accounts.find((a) => a.label === l)!;
     const [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address);
     const request = {
-      nonce: `0x${'5a'.repeat(32)}`, // the agent's own nonce
+      nonce: `0x${'5a'.repeat(32)}`,
       disclosure: 'public',
       template: 'checks-only',
       clubId: world.info.clubId,
@@ -84,7 +79,6 @@ describe('examples', () => {
     const prepared = await (await fetch(`${api}/v1/prepare/offer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) })).json() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
     const env = { HOLDBACK_KEY: acct('seller-2').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(',') };
     const sign = (p: unknown) => signTs(p, request, env);
-    // The review's attack: buyer, price, primary, chainId and verifyingContract edited, digest recomputed, extra slot.
     const edited = structuredClone(prepared);
     const m = edited.sign[0].typedData;
     m.message.buyer = '0x000000000000000000000000000000000000dead';
@@ -103,7 +97,6 @@ describe('examples', () => {
     expect(ok.code, ok.out).toBe(0);
     const res = await fetch(`${api}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'sign-ts-1' }, body: ok.out });
     expect(((await res.json()) as { escrowState: string }).escrowState).toBe('Offered');
-    // The quickstart's buyer diffs the mailed body against the operator's /terms (T-025): they are the same JSON.
     const signed = JSON.parse(ok.out) as { id: string };
     expect(await (await fetch(`${api}/v1/commitments/${signed.id}/terms`)).json()).toEqual(signed);
   });
@@ -161,7 +154,7 @@ describe('examples', () => {
     expect(rows.length).toBeGreaterThan(30);
     for (const [, method, raw, planned] of rows) {
       const path = raw!.split('?')[0]!.replace(/\{id\}/g, `0x${'0'.repeat(64)}`).replace(/\{(address|principal)\}/g, `0x${'0'.repeat(40)}`).replace(/\{kind\}/g, 'offer');
-      if (path.includes('{') || path === '/v1/events') continue; // the event stream never ends a response
+      if (path.includes('{') || path === '/v1/events') continue;
       const res = await fetch(`${api}${path}`, { method: method!, headers: { 'content-type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
       const body = (await res.text()).toLowerCase();
       expect(/no (such )?route/.test(body), `${method} ${raw} is routed`).toBe(false);
@@ -171,7 +164,6 @@ describe('examples', () => {
 
   it('the quickstart request bodies are ones the operator takes, not only its paths (T-030 review)', async () => {
     const doc = readFileSync(here('../docs/quickstart.md'), 'utf8');
-    // The offer: the heredoc as a newcomer's shell fills it, posted to prepare.
     const heredoc = /cat > offer\.request\.json <<EOF\n([\s\S]*?)\nEOF/.exec(doc)?.[1];
     expect(heredoc, 'the quickstart writes offer.request.json with a heredoc').toBeTruthy();
     const acct = (l: string) => world.info.accounts.find((a) => a.label === l)!;
@@ -185,7 +177,6 @@ describe('examples', () => {
     const api = world.info.operators[0]!;
     const offer = await fetch(`${api}/v1/prepare/offer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: filled });
     expect([offer.status, offer.status === 200 ? '' : await offer.text()]).toEqual([200, '']);
-    // The agreement: the jq object the quickstart builds names every field the API requires.
     const keys = /'\{commitmentId: \$id, ([^}]+)\}' agree\.intent\.json > agree\.request\.json/.exec(doc)?.[1]?.split(',').map((k) => k.trim());
     const spec = JSON.parse(readFileSync(here('../spec/openapi.json'), 'utf8'));
     expect(['commitmentId', ...(keys ?? [])]).toEqual(expect.arrayContaining(spec.components.schemas.PrepareAgreeAndFundInput.required));

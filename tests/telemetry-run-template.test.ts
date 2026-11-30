@@ -1,7 +1,3 @@
-// The telemetry-run deal template (T-572): the terms file fixtures/terms/telemetry-run.yaml and its synthetic files
-// in fixtures/data/telemetry-run/. Every check here runs through @holdback/judgment's own check library, the one an
-// adjudicator runs. The failing files are made from the passing one, one change each, so each is refused by the
-// name of the check it breaks and by no other.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -15,7 +11,6 @@ const checks = terms.acceptance.deterministicChecks;
 type Regex = Extract<JudgmentCheck, { type: 'regex_match_rate_min' }>;
 const patternOf = (id: string) => (checks.find((c) => c.id === id) as Regex).pattern;
 
-/** The ids of the required checks a file fails, as an adjudicator's stage 1 would report them. */
 const failed = (text: string) =>
   runChecks(checks, { data: UntrustedData.wrap(text), mime: 'text/csv' })
     .outcomes.filter((o) => o.required && !o.passed)
@@ -25,10 +20,8 @@ const RUN = read('run.csv');
 const [HEADER, ...ROWS] = RUN.trimEnd().split('\n') as [string, ...string[]];
 const csv = (rows: readonly string[], header = HEADER) => [header, ...rows].join('\n') + '\n';
 const COLUMN = HEADER.split(',');
-/** The run with one cell changed: row `i` (0-based, data rows), column `col`. */
 const withCell = (i: number, col: string, value: string) =>
   csv(ROWS.map((r, k) => (k === i ? r.split(',').map((v, c) => (COLUMN[c] === col ? value : v)).join(',') : r)));
-/** The run with every value of `col` replaced by `f(row index)`. */
 const withColumn = (col: string, f: (k: number) => string) =>
   csv(ROWS.map((r, k) => r.split(',').map((v, c) => (COLUMN[c] === col ? f(k) : v)).join(',')));
 
@@ -66,8 +59,6 @@ describe('the telemetry-run terms (fixtures/terms/telemetry-run.yaml)', () => {
       const re = compileSafeRegex(patternOf(id));
       if (!re.ok) throw new Error(re.error);
       const js = new RegExp(patternOf(id));
-      // Every integer from -(max + 1000) to max + 1000 in JavaScript's engine, which reads this subset alike; the
-      // edges and a stride across the range in the library's own.
       const wrong: number[] = [];
       for (let v = -max - 1000; v <= max + 1000; v++) if (js.test(String(v)) !== (Math.abs(v) <= max)) wrong.push(v);
       expect(wrong, id).toEqual([]);
@@ -104,7 +95,6 @@ describe('the files that pass', () => {
   });
 
   it('passes the same rows out of time order: the checks hold the set of timestamps, not their order', () => {
-    // A limit of the check types, kept visible: a buyer that needs the rows sorted sorts them (Handoff, missing checks).
     expect(failed(csv([...ROWS].reverse()))).toEqual([]);
   });
 });
@@ -129,8 +119,6 @@ describe('one failing file per check, refused by that check alone', () => {
 });
 
 describe('the counting rule holds only with minBps 10000 on the time grid', () => {
-  // The review of PR 718 (Medium): the rule needs every row on the grid. With one row allowed off it, a file can swap
-  // a grid timestamp for one off the grid, and then the run has a gap that the count does not see.
   const offGrid = withCell(500, 't_ms', '5005');
   it('refuses a timestamp off the grid at 10000 basis points and passes it at 9990', () => {
     expect(failed(offGrid)).toEqual(['time-grid']);

@@ -1,5 +1,3 @@
-// T-549 (ADR-0040 §1): what core's standing-offer module says of a signature and a template, beside the vectors in
-// eip712.vectors.test.ts and the differential test on anvil (packages/settlement/evm/contract-signers.test.ts).
 import { describe, expect, it } from 'vitest';
 import { privateKeyToAccount } from 'viem/accounts';
 import { decodeStandingSignature, encodeSimStandingSignature, encodeStandingSignature, isTakeSignature, STANDING_DELIVERY, standingKeyOf, standingOfferView, TAKE, templateDigest, templateFrom, templateHash, templateHashOfView, type StandingOffer, type TakeFill } from './standing.js';
@@ -37,7 +35,6 @@ describe('standing.ts (T-549)', () => {
     expect(isTakeSignature(encodeStandingSignature(STANDING_DELIVERY, template, keySig, fill))).toBe(false);
     expect(isTakeSignature(encodeSimStandingSignature(STANDING_DELIVERY, template, keySig, fill))).toBe(false);
     expect(isTakeSignature(`0x${'cd'.repeat(65)}`)).toBe(false);
-    // A 2-of-n multisig's signature, two 65-byte signatures back to back.
     expect(isTakeSignature(`0x${'ef'.repeat(130)}`)).toBe(false);
     expect(isTakeSignature('0x')).toBe(false);
   });
@@ -71,13 +68,11 @@ describe('standing.ts (T-549)', () => {
     const sig = await key.sign({ hash: templateDigest(template, seller, 11155111) });
     const blob = encodeStandingSignature(TAKE, template, sig, fill);
     expect(await standingKeyOf(blob, seller, 11155111)).toBe(key.address);
-    // Another contract or chain: the domain differs, so another address recovers (the CREATE2 check then fails).
     expect(await standingKeyOf(blob, A('9'), 11155111)).not.toBe(key.address);
     expect(await standingKeyOf(blob, seller, 1)).not.toBe(key.address);
     expect(await standingKeyOf(encodeStandingSignature(STANDING_DELIVERY, template, sig, fill), seller, 11155111)).toBe(key.address);
     expect(await standingKeyOf(encodeSimStandingSignature(TAKE, template, sig, fill), seller, 11155111)).toBeNull();
     expect(await standingKeyOf(`0x${'cd'.repeat(65)}`, seller, 11155111)).toBeNull();
-    // v of 0 or 1 is refused, as the ecrecover precompile refuses it.
     const v0 = `${sig.slice(0, 130)}${sig.slice(130) === '1b' ? '00' : '01'}` as `0x${string}`;
     expect(await standingKeyOf(encodeStandingSignature(TAKE, template, v0, fill), seller, 11155111)).toBeNull();
   });

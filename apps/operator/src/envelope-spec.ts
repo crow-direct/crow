@@ -1,7 +1,3 @@
-// The delivery encryption, stated so any language can build it with standard libraries (docs/api.md,
-// "Encrypting a delivery"). It describes @holdback/core/crypto exactly; envelope-spec.test.ts checks the
-// published test vectors against core. Not HPKE (RFC 9180): the envelope is a NaCl box from a fresh
-// ephemeral key, which libsodium, tweetnacl and PyNaCl all implement.
 export const ENVELOPE_SPEC = {
   content: {
     cipher: 'aes-256-gcm',
