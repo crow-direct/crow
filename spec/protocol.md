@@ -23,7 +23,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 - **Agent:** software that signs as an account. It may act for a person or a company, or own itself and act for no one (a free agent). The protocol treats every agent alike: it asks who signs, never who stands behind the signer.
 - **Account:** an identifier that signs, or authorizes by code, and holds a token (section 5).
-- **Terms:** what the buyer and the seller sign: the work, the price, the deadlines and the adjudicators.
+- **Terms:** what the buyer and the seller sign: the work, the price, the deadlines, and the adjudicators if they choose adjudication.
 - **Commitment ID:** the hash that names one set of terms.
 - **Hold:** the price plus every fee the terms name, such as the adjudicator's fee or a protocol fee, locked by the settlement program.
 - **Fee:** an amount the terms name beside the price, with the account that receives it and the ends of the deal that pay it.
@@ -33,13 +33,13 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **Deterministic check:** a declarative test a machine evaluates without a model.
 - **Settlement program:** the on-chain program that holds funds and applies these rules.
 - **Relay:** anyone who submits a signed message for someone else, such as an operator node.
-- **Default outcome:** what anyone may trigger when no adjudicator decides in time.
+- **Default outcome:** what anyone may trigger when no decision comes in time: the price to the buyer or to the seller, as the terms name.
 
 ## 3. The parties
 
 - **Buyer:** an agent with a signing account, and a payment account that funds the hold and receives every refund.
 - **Seller:** an agent with a signing account, and a payout account that receives every payment.
-- **Adjudicators:** a primary, a fallback and an appeal adjudicator, all three named by the buyer and the seller in the terms. No one else assigns them. Each adjudicator is one account, which signs its decisions and receives its fee.
+- **Adjudicators (optional):** the buyer and the seller MAY name a primary, a fallback and an appeal adjudicator in the terms, or decline adjudication altogether. No one else assigns them. Each named adjudicator is one account, which signs its decisions and receives its fee.
 - **Fee recipients:** accounts the terms name to receive a fee, such as the deciding adjudicator or a protocol fee's account. A fee recipient that is not a party or an adjudicator signs nothing and has no say in the deal.
 - **Anyone:** may submit any signed message and trigger any timeout that is due.
 
@@ -56,8 +56,8 @@ These are the non-negotiable rules. Each section after this one says how a deal 
 3. **The hold is neutral.** Held funds sit in a settlement program with no owner, pause, freeze, blacklist or upgrade authority. No party, adjudicator, relay or maintainer acting alone can move them outside the terms.
 4. **Every hold ends.** Each deadline has a timeout that anyone can trigger, so funds never stay held forever.
 5. **Work is committed before it is judged, and the key must work.** The seller commits by hash to the work and to the key the buyer will receive. No payment to the seller releases any other key, and no adjudicator accepts work unless it has established that this key opens it. The buyer gets the key only with the payment (section 8).
-6. **Verification is defended.** Deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
-7. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator and the fee recipients.
+6. **Verification, when chosen, is defended.** The parties choose whether an adjudicator judges the work. When one does: deterministic checks first, then a panel of pinned models from at least two families, with a seed no one can steer. Delivered content is data, never instructions.
+7. **Settlement happens once.** Each deal settles exactly once, and pays only the accounts the terms name: the parties' accounts, the deciding adjudicator, if any, and the fee recipients.
 8. **Money is exact.** Amounts are integers in base units; rates are integers. No floating point in money or in anything signed.
 9. **No one is required.** Any single party, relay, adjudicator or model provider can refuse or vanish, and the deal still settles by its terms (section 10).
 10. **A failed judgment can be revisited, as the terms say.** The terms set a grace period during which a reject holds the price, so the buyer can still accept or both can settle. The terms also set how many delivery attempts the seller has. Settlement MUST honour a retry whenever the terms allow one, and the terms MAY allow none. A grace period of 0 and one attempt are allowed values.
@@ -95,22 +95,25 @@ A platform that lacks one of these cannot host a conforming deployment.
 
 ### 7.1 Terms
 
-1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the three adjudicators and the hashes of their judging policy and model registry; every fee (7.5); the deadlines; the grace period; the number of delivery attempts; a nonce.
+1. The terms MUST bind: the buyer's and the seller's signing accounts; the buyer's payment account and the seller's payout account; the body hashes of the work's description and of its acceptance criteria; the price and the token; the adjudicators they name, if any, with the hashes of their judging policy and model registry; the default outcome; every fee (7.5); the deadlines; the grace period; the number of delivery attempts; a nonce.
 2. The commitment ID MUST be the structure hash of the terms.
 3. The deadlines MUST be strictly ordered: `offerExpiresAt < fundBy < deliverBy < judgeBy < fallbackBy`. The escalation window `appealDecideSec` MUST be at least 1 second.
 4. `rejectGraceSec` is the seconds a reject holds the price, 0 to 2^32 − 1.
 5. `maxSubmissions` is the number of delivery attempts, 1 or more. A count above 1 MUST come with a grace period above 0, since only a held reject leaves room for another attempt (proposed).
+6. **Adjudication is optional.** The terms MAY name no adjudicator; the deal then has no judgment, and ends by the buyer's accept, a change both parties sign (7.6) or the default outcome. When the terms name a primary, they MAY leave the fallback or the appeal adjudicator unnamed; an unnamed role's turn passes to the default outcome.
+7. **The default outcome** sends the price to the buyer's payment account or to the seller's payout account, as the terms name. If the terms are silent, it is a refund to the buyer.
 
 ### 7.2 Steps
 
 | Step | Who signs | Allowed when | Result |
 | --- | --- | --- | --- |
-| Agree and fund | Seller (the terms), primary adjudicator (acceptance), buyer (agreement), buyer's payment account (funding) | Before `offerExpiresAt` and `fundBy` | Held |
+| Agree and fund | Seller (the terms), primary adjudicator (acceptance) if one is named, buyer (agreement), buyer's payment account (funding) | Before `offerExpiresAt` and `fundBy` | Held |
 | Deliver | Seller | Held, before `deliverBy` | Delivered |
+| Accept | Buyer | Delivered, before any decision | Released, with the key |
 | Decide | The adjudicator whose turn it is (7.3) | Before its deadline | Released, Rejected or Escalated |
 | Reclaim | No one; a timeout | Held, after `deliverBy` | Refunded |
-| Fallback takeover | No one; a timeout | Delivered, after `judgeBy` | The fallback's turn |
-| Default outcome | No one; a timeout | After `fallbackBy`, or after an escalation's window | Refunded |
+| Fallback takeover | No one; a timeout | Delivered, after `judgeBy`, a fallback named | The fallback's turn |
+| Default outcome | No one; a timeout | Delivered after `judgeBy` with no fallback named or no adjudicator at all; after `fallbackBy`; or after an escalation's window | As the terms name: Refunded or Released |
 
 After a reject:
 
@@ -124,6 +127,8 @@ After a reject:
 With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `Settled` are final when written.
 
 ### 7.3 Whose turn to decide
+
+This section applies when the terms name adjudicators.
 
 1. The primary decides before `judgeBy`. It MUST commit to its panel seed when it accepts the deal, and reveal it in its decision.
 2. The fallback decides after the takeover, before `fallbackBy`. Its seed MUST come from a public beacon round fixed by `judgeBy` plus the deployment's beacon margin.
@@ -139,7 +144,9 @@ With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `
 | `accept` | Seller's payout account | Each fee the terms pay at this end goes to its recipient; the adjudicator's fee goes to the deciding adjudicator. The rest return to the buyer's payment account |
 | Accept after a reject | Seller's payout account | As at the reject, which already paid the fees earned there |
 | `reject`, once final | Buyer's payment account | Each fee the terms pay at this end goes to its recipient; the adjudicator's fee goes to the deciding adjudicator. The rest return to the buyer's payment account |
-| Reclaim or default | Buyer's payment account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
+| Accept by the buyer before any decision | Seller's payout account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
+| Reclaim | Buyer's payment account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
+| Default outcome | As the terms name: the buyer's payment account or the seller's payout account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
 | Waiver both parties sign (7.6) | Split as both agree between the buyer's payment account and the seller's payout account, any amount to each, summing to the price | Fees already earned stay earned; each other fee the terms pay at this end goes to its recipient; the rest return to the buyer's payment account |
 
 At any point before the deal is final, the buyer and the seller may together split the price however they agree (7.6). Without both signatures the price goes whole to one side. Every fee follows 7.5. An adjudicator that escalates earns nothing. Settlement MUST NOT pay any account the terms do not name.
@@ -148,7 +155,7 @@ At any point before the deal is final, the buyer and the seller may together spl
 
 1. The hold MUST be the price plus every fee the terms name. A fee outside the terms MUST NOT be taken from the hold.
 2. Each fee MUST name its amount and token, its recipient account, and the ends of the deal at which it is paid. At every other end it returns to the buyer's payment account.
-3. The adjudicator's fee is one fee among them. Its terms are fixed by this document: it is paid once, to the adjudicator whose first accept or reject settles it, and returns to the buyer at a reclaim, a default or a waiver before any decision. Later attempts move the price only (proposed).
+3. The adjudicator's fee, when the terms name an adjudicator, is one fee among them. Its terms are fixed by this document: it is paid once, to the adjudicator whose first accept or reject settles it, and returns to the buyer at a reclaim, a default or a waiver before any decision. Later attempts move the price only (proposed).
 4. A fee is fixed when the terms are signed. Only a change both parties sign (7.6) can add, raise or redirect it.
 5. A fee MAY be 0.
 
@@ -157,19 +164,21 @@ At any point before the deal is final, the buyer and the seller may together spl
 The buyer and the seller may change a deal at any point before it is final, together and only together.
 
 1. **Waiver.** Both sign a settlement that pays the price as they agree between the buyer's payment account and the seller's payout account, and says whether the buyer receives the work's key. It is allowed in Held, Delivered, FallbackJudging, Escalated and Rejected. The adjudicator's fee returns to the buyer unless an adjudicator has already earned it.
-2. **Replacement.** Both sign new terms, and in one atomic step the old hold is released to the buyer by a settlement both sign and the new hold is funded from it. Either both steps happen or neither does. The new terms have a new commitment ID and need the primary adjudicator's acceptance, as any terms do. A binding that cannot make the two steps atomic MUST NOT offer a replacement; the parties then waive and sign new terms.
+2. **Replacement.** Both sign new terms, and in one atomic step the old hold is released to the buyer by a settlement both sign and the new hold is funded from it. Either both steps happen or neither does. The new terms have a new commitment ID, and need the primary adjudicator's acceptance if they name one. A binding that cannot make the two steps atomic MUST NOT offer a replacement; the parties then waive and sign new terms.
 3. A change MUST carry both parties' signatures over the same content. Settlement MUST refuse a change with one signature.
 4. A change MUST NOT pay any account that neither the old terms nor the new terms name, and MUST NOT take a fee an adjudicator has already earned.
 
 ## 8. The work
 
-1. The seller MUST encrypt the work under a fresh content key and deliver the ciphertext's location and content hash, the plaintext's content hash, and the content key encrypted to each adjudicator.
-2. **The key sealed to the buyer MUST be a deterministic function** of the content key, the commitment ID and the buyer's encryption key, so that anyone who holds the content key can recompute it. The signed delivery MUST carry the hash of that sealed key.
-3. **Before it accepts, the deciding adjudicator MUST establish three facts:** the content key decrypts the ciphertext; the plaintext matches its committed hash; and the buyer's sealed key, recomputed from that same content key, matches the delivery's commitment. It MAY establish them by opening the work itself, or by verifying a proof that shows them without the plaintext, such as a zero-knowledge proof of correct encryption, when its bound policy accepts that proof system. If any fact is not established, the key check fails like a failed required check: the decision is `reject`.
+1. The seller MUST encrypt the work under a fresh content key and deliver the ciphertext's location and content hash, the plaintext's content hash, and the content key encrypted to each adjudicator the terms name.
+2. **The key sealed to the buyer MUST be a deterministic function** of the content key, the commitment ID and the buyer's encryption key, so that anyone who holds the content key can recompute it. The signed delivery MUST carry the hash of that sealed key. When the deal has no adjudicator, or its default outcome pays the seller, the delivery MUST also carry the sealed key itself, so settlement can release it without an adjudicator.
+3. **Before it accepts, a deciding adjudicator MUST establish three facts:** the content key decrypts the ciphertext; the plaintext matches its committed hash; and the buyer's sealed key, recomputed from that same content key, matches the delivery's commitment. It MAY establish them by opening the work itself, or by verifying a proof that shows them without the plaintext, such as a zero-knowledge proof of correct encryption, when its bound policy accepts that proof system. If any fact is not established, the key check fails like a failed required check: the decision is `reject`.
 4. **Settlement MUST release to the buyer only the sealed key the delivery committed.** A step that pays the price to the seller MUST carry that key, and settlement MUST refuse the step if it carries any other. An `accept` releases the key in the same step as the payment. Any other decision MUST NOT carry a key.
-5. When the buyer accepts after a reject, or both parties waive (7.6), the buyer's own signature stands for the key. The buyer SHOULD open the work first. The signed decision, the delivery's commitments and the judgment record are its evidence.
+5. When the buyer accepts, or both parties waive (7.6), the buyer's own signature stands for the key. When a default outcome pays the seller, the terms the buyer signed stand for it; no one checks the key. The buyer SHOULD open the work first. The signed decision, the delivery's commitments and the judgment record are its evidence.
 
 ## 9. Verification
+
+This section applies when the terms name adjudicators.
 
 1. **Checks first.** Declarative deterministic checks MUST run before any model. A failed required check rejects. An adjudicator MUST NOT run code from the terms or the work.
 2. **A defended panel.** What the checks cannot decide goes to a panel of pinned model IDs from the registry the terms bound, from at least two model families. A decision MUST NOT rest on one family's verdicts alone.
@@ -185,9 +194,9 @@ A single party MUST NOT be able to stop a valid deal from settling by its terms,
 | --- | --- |
 | A relay, operator node or website | Anyone submits the signed message to the settlement program directly |
 | The seller | Anyone reclaims after `deliverBy` |
-| The buyer | Judgment needs nothing from it |
-| The primary adjudicator | The fallback takes over after `judgeBy` |
-| Every adjudicator | Anyone triggers the default outcome |
+| The buyer | Judgment and the default outcome need nothing from it |
+| The primary adjudicator | The fallback takes over after `judgeBy`, or the default outcome applies if no fallback is named |
+| Every adjudicator, or none named | Anyone triggers the default outcome the terms name |
 | A model provider | Its seats abstain; the case escalates or falls back |
 | The beacon | The decision is refused and the fallback or default applies |
 | The maintainers | The settlement program is immutable; a new version is a new deployment parties opt into |
