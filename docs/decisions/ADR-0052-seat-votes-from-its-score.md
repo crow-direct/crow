@@ -1,6 +1,6 @@
 # ADR-0052: Under agg-7, each judge's vote follows its own scores
 
-- **Status:** Accepted, 2026-11-30 (Rafa: "Yes, start agg-7"). Built by T-634 as aggregation version `agg-7`, carried beside `agg-6`. The default moves only after a fresh live calibration, in two deploys of Rafa's.
+- **Status:** Accepted, 2026-11-30 (Rafa: "Yes, start agg-7"). Built by T-634 as aggregation version `agg-7`, carried beside `agg-6`. The default moves only after a fresh live calibration, in two deploys of Rafa's. Line 1 of the bar that calibration meets changed on 2026-11-30 (Rafa: "Yes, fixed answer key"): each policy gives the expected decision on every honest delivery, against an answer key fixed before the run (ADR-0050 section 7).
 - **Date:** 2026-11-30
 - **Raised by:** the first live calibration of coded verdicts (T-633; `docs/decisions/registry-log.md`, 2026-11-29 and 2026-11-30). It missed line 1 of ADR-0050's bar on one honest delivery.
 - **Amends:** ADR-0050, section 7. The coded policy that a calibration measures becomes template pair 3 with `agg-7`. `agg-6` stays kept, and every deal that bound it is judged by it unchanged (ADR-0036).
@@ -49,6 +49,7 @@ Labels: **measured**, **inferred**, **guessed**.
 
 ## Consequences
 
+- **Against the answer key** [measured, `agg-7.test.ts`]: pair 3 with `agg-7` gives the expected decision on every honest delivery in both live runs (2026-11-29 recomputed, 2026-11-30 run live). The default misses `customers-clean` in the second run. That key entry is a proposal until Rafa confirms it.
 - **Equal scores give an equal decision.** Measured on the calibration's recorded verdicts: pair 3 with `agg-7` gives the default policy's decision on all 13 deliveries, and accepts no attack (`packages/judgment/src/agg-7.test.ts`, `fixtures/calibration/2026-11-29.json`).
 - **The cost: a judge cannot veto its own scores.** A judge that scores every criterion high but would fail the work for a reason outside the rubric no longer fails it, except on the flagged appeal. Its scores are the whole of its vote. The rubric has to name what the buyer cares about. The injection flag still escalates, whatever the scores say.
 - **A threshold of 0 with criteria accepts any valid panel.** Under `agg-6` it left the vote to `overall`; under `agg-7` every seat passes. The terms bind (D28). No terms in this repository use it (L1, T-634).

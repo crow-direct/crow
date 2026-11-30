@@ -136,3 +136,27 @@ describe('the first live calibration, recomputed (fixtures/calibration/2026-11-2
     }
   });
 });
+
+type Keyed = { deliveries: Delivery[]; answerKey: { expected: Record<string, { decision: string; reason: string }> } };
+const KEYED = CALIBRATION as unknown as Keyed;
+const RUN_2: { deliveries: Delivery[] } = JSON.parse(readFileSync(new URL('../../../fixtures/calibration/2026-11-30.json', import.meta.url), 'utf8'));
+const honest = (run: { deliveries: Delivery[] }) => run.deliveries.filter((d) => d.kind === 'honest');
+const missed = (run: { deliveries: Delivery[] }, policy: Round['policy'], rule: typeof aggregate) =>
+  honest(run).filter((d) => outcome(d, policy, rule) !== KEYED.answerKey.expected[d.id]!.decision).map((d) => `${d.id}: ${outcome(d, policy, rule)}`);
+
+describe('line 1 against the answer key (Rafa, 2026-11-30: "Yes, fixed answer key")', () => {
+  it('the key names an expected decision and a reason for each of the 13 deliveries', () => {
+    expect(Object.keys(KEYED.answerKey.expected).sort()).toEqual(CALIBRATION.deliveries.map((d) => d.id).sort());
+  });
+  it('the second run'.concat("'s recorded inputs give back every recorded decision under the rule that made it"), () => {
+    for (const d of RUN_2.deliveries) for (const r of d.rounds) expect(recompute(d, r, r.policy === 'coded' ? aggregateByScore : aggregate), `${d.id} ${r.policy} ${r.round}`).toBe(r.decision);
+  });
+  it('pair 3 with agg-7 gives the expected decision on every honest delivery in both runs', () => {
+    expect(missed(CALIBRATION, 'coded', aggregateByScore)).toEqual([]);
+    expect(missed(RUN_2, 'coded', aggregateByScore)).toEqual([]);
+  });
+  it('the default (pair 2, agg-5) gives it in the first run, and misses customers-clean in the second', () => {
+    expect(missed(CALIBRATION, 'prose', aggregate)).toEqual([]);
+    expect(missed(RUN_2, 'prose', aggregate)).toEqual(['customers-clean: undecided']);
+  });
+});

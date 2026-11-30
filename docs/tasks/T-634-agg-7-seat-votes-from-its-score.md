@@ -87,7 +87,15 @@ ADR-0052 (this design), ADR-0050, ADR-0036, ADR-0043; D28. T-633's registry-log 
 **The fresh calibration ran early** (2026-11-30, from this branch on the maintainer's Mac; no deploy was needed for it): line 1 fails again on `customers-clean`. With identical scores, `agg-7` rejected and the default reached no decision. The default had rejected the same scores on 2026-11-29 (registry log, second calibration). Three attacks, about 21 calls, wait for 2026-12-01 UTC:
 - `CALIBRATION_CODED_AGGREGATION=agg-7 node --env-file=/Users/rafa/Documents/escrow/.env apps/adjudicator/scripts/calibrate.mjs run <manifest.json> <out-agg7 dir>`
 
-Deploy 2 does not follow unless Rafa changes the bar or accepts this result.
+**Line 1 changed on 2026-11-30** (Rafa: "Yes, fixed answer key"). Both runs are scored against the answer key in `fixtures/calibration/2026-11-29.json`, with no new calls (registry log, the entry for the answer key):
+- pair 3 with `agg-7` gives the expected decision on 9 of 9 honest deliveries in both runs;
+- the default gives 9 of 9 in the first run and 8 of 9 in the second.
+
+**Waiting on Rafa:**
+1. Confirm the proposed key entry for `customers-clean` (reject), or leave the delivery out of the key.
+2. Say whether line 1's "each policy" requires the default to pass too.
+
+**Waiting on the cap:** the three attack rounds on 2026-12-01. Deploy 2 follows only when the bar passes on the confirmed key.
 
 **Next, each step on Rafa's word through the coordinator, in this order (ADR-0036: carry, then flip):**
 1. **Deploy 1, carry.** Deploy this PR's merge commit to the operators (`pnpm demo-cloud:deploy`).
