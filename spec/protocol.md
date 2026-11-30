@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20008
+- **Version:** v0.20009
 - **Status:** Draft, until section 1's rule for leaving draft is met.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -74,7 +74,7 @@ A settlement platform can host the protocol only if it provides each of these. A
 4. **Structure hash.** A collision-resistant hash of a typed message. The commitment ID and the delivery hash are structure hashes.
 5. **Body hash.** A collision-resistant hash of a body's canonical JSON [RFC8785], for the bodies the terms bind by hash.
 6. **Content hash.** A hash function for plaintext and ciphertext that is collision-resistant and secure by current industry standard. The binding names the function. Each delivery MUST record which function it used, so a later binding can move to a stronger one without changing this document.
-7. **Funding authorization.** A message the payment account signs once that lets anyone move exactly the hold, the price plus every fee, into the settlement program's custody, so an agent never needs the platform's fee asset.
+7. **Funding authorization.** A message the payment account signs once that lets anyone move exactly the amount owed into the settlement program's custody: the hold, the price plus every fee, or for a variation the difference (7.6), so an agent never needs the platform's fee asset.
 8. **Custody under program control.** The settlement program holds the token and alone moves it, by the rules in section 7.
 9. **Clock.** A platform time, counted in whole units the binding names, that settlement compares deadlines against.
 10. **Beacon verification.** A way for settlement to check a round of a public randomness beacon.
@@ -107,6 +107,7 @@ A platform that lacks one of these cannot host a conforming deployment.
     | Accepted | The buyer accepts | commitment ID, attempt |
     | KeyReleased | The buyer's key is released | commitment ID, the buyer's sealed key |
     | Paid | Tokens leave the hold | commitment ID, account, amount |
+    | Varied | A variation moves the hold to new terms | the old commitment ID, the new commitment ID |
     | Closed | The deal reaches a final stage | commitment ID, the final stage |
 
     - Every event MUST carry the commitment ID.
@@ -148,7 +149,7 @@ After a reject:
 | Redeliver (proposed) | Seller | Rejected, an attempt left, before the grace period ends | Delivered, judged as a first delivery (7.3) |
 | Refund | No one; a timeout | Rejected, when the grace period ends | Refunded |
 
-With a grace period of 0, a reject refunds at once. `Released`, `Refunded` and `Settled` are final when written.
+With a grace period of 0, a reject refunds at once. `Released`, `Refunded`, `Settled` and `Varied` are final when written.
 
 ### 7.3 Whose turn to decide
 
@@ -171,6 +172,7 @@ This section applies when the terms name adjudicators.
 | Accept by the buyer before any decision | Seller's payout account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
 | Reclaim | Buyer's payment account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
 | Default outcome | As the terms name: the buyer's payment account or the seller's payout account | Each fee the terms pay at this end goes to its recipient. The rest, the adjudicator's fee among them, return to the buyer's payment account |
+| Variation both parties sign (7.6) | Carried to the new deal; a larger new hold is funded by the buyer's payment account, a smaller one returns the difference to it | Carried with the hold; the old terms pay none |
 | Waiver both parties sign (7.6) | Split as both agree between the buyer's payment account and the seller's payout account, any amount to each, summing to the price | Fees already earned stay earned; each other fee the terms pay at this end goes to its recipient; the rest return to the buyer's payment account |
 
 At any point before the deal is final, the buyer and the seller may together split the price however they agree (7.6). Without both signatures the price goes whole to one side. Every fee follows 7.5. An adjudicator that escalates earns nothing. Settlement MUST NOT pay any account the terms do not name.
@@ -188,9 +190,11 @@ At any point before the deal is final, the buyer and the seller may together spl
 The buyer and the seller may change a deal at any point before it is final, together and only together.
 
 1. **Waiver.** Both sign a settlement that pays the price as they agree between the buyer's payment account and the seller's payout account, and says whether the buyer receives the work's key. It is allowed in Held, Delivered, FallbackJudging, Escalated and Rejected. The adjudicator's fee returns to the buyer unless an adjudicator has already earned it.
-2. **Replacement.** Both sign new terms, and in one atomic step the old hold is released to the buyer by a settlement both sign and the new hold is funded from it. Either both steps happen or neither does. The new terms have a new commitment ID, and need the primary adjudicator's acceptance if they name one. A binding that cannot make the two steps atomic MUST NOT offer a replacement; the parties then waive and sign new terms.
-3. A change MUST carry both parties' signatures over the same content. Settlement MUST refuse a change with one signature.
-4. A change MUST NOT pay any account that neither the old terms nor the new terms name, and MUST NOT take a fee an adjudicator has already earned.
+2. **Late work.** In Held, a waiver MAY name a delivery the seller signed but did not post, such as one that came after `deliverBy`. The step carries that delivery and the seller's signature over it; settlement MUST check both, and the key it may release is the one that delivery committed (section 8). Once `deliverBy` has passed, anyone may also trigger the reclaim, and the first step applied wins, so a buyer who wants late work signs promptly.
+3. **Variation.** In Held, before any delivery, both sign a variation that names the deal and new terms between the same buyer and seller, with the same buyer payment account and token. Settlement closes the old deal as `Varied` and opens the new one with the hold carried over inside custody. If the new hold is larger, the buyer's payment account funds only the difference; if it is smaller, the difference returns to that account. The new terms need the primary adjudicator's acceptance if they name one. The old terms pay no fee.
+4. **Replacement.** Both sign new terms, and in one atomic step the old hold is released to the buyer by a settlement both sign and the new hold is funded from it. Either both steps happen or neither does. The new terms have a new commitment ID, and need the primary adjudicator's acceptance if they name one. A binding that cannot make the two steps atomic MUST NOT offer a replacement; the parties then waive and sign new terms.
+5. A change MUST carry both parties' signatures over the same content. Settlement MUST refuse a change with one signature.
+6. A change MUST NOT pay any account that neither the old terms nor the new terms name, and MUST NOT take a fee an adjudicator has already earned.
 
 ## 8. The work
 
@@ -259,7 +263,7 @@ A binding maps section 5's primitives onto one platform, and names the cipher an
 | Key sealing | `x25519-xsalsa20poly1305` (X25519 key agreement with XSalsa20-Poly1305, the NaCl box) |
 | Funding authorization | [ERC-3009] `ReceiveWithAuthorization` from the payment account to the custody program's collector |
 | Custody | An escrow contract whose only operator is the settlement program |
-| Clock and widths | Block time in seconds; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; `appealDecideWindow` and `rejectGraceWindow` in seconds, each at most 2^32 − 1; amounts `uint256` |
+| Clock and widths | Block time in seconds; deadlines `uint64`, with no calendar limit of their own; `appealDecideWindow` and `rejectGraceWindow` in seconds, each at most 2^32 − 1; amounts `uint256` |
 | Field names | Section 13's names, unchanged, in every EIP-712 type string |
 | Events | Solidity events in the contract's ABI, with the commitment ID as the first indexed topic. The settlement program's events are a deal's record; the token's own ERC-20 `Transfer` events are not part of it |
 | Beacon | A threshold-signed public beacon verified on chain |
@@ -310,7 +314,7 @@ These are the signed messages, by field, independent of any platform. Types: **a
 
 **Agreement** (signed by the buyer): `commitmentId` (hash), `buyer` (account), `nonce` (bytes), `expiresAt` (time).
 
-**Funding authorization** (signed by the buyer's payment account): defined by the binding. It MUST bind the payer, the custody program as recipient, the hold's exact amount, a validity window and a nonce unique to the commitment.
+**Funding authorization** (signed by the buyer's payment account): defined by the binding. It MUST bind the payer, the custody program as recipient, the exact amount owed (the hold, or a variation's difference), a validity window and a nonce unique to the commitment.
 
 **Delivery** (signed by the seller): `commitmentId` (hash), `attempt` (count), `ciphertextLocation` (text), `ciphertextHash` (hash), `ciphertextSize` (count), `cipher` (text, the authenticated-encryption cipher, 8.2), `plaintextHash` (hash), `plaintextType` (text), `hashFunction` (text, the content-hash function used), `adjudicatorKeys` (list of { `recipient`: account; `scheme`: text; `ciphertext`: bytes }), `buyerSealedKeyHash` (hash), `buyerSealedKey` ({ `scheme`: text; `ciphertext`: bytes }, required by 8.3 when no adjudicator acts or the default pays the seller), `proofs` (list of bytes, optional, for proofs of correct encryption), `submittedAt` (time).
 
@@ -318,7 +322,9 @@ These are the signed messages, by field, independent of any platform. Types: **a
 
 **Accept** (signed by the buyer, before any decision or after a reject): `commitmentId` (hash), `buyer` (account), `attempt` (count), `deliveryHash` (hash), `nonce` (bytes), `expiresAt` (time).
 
-**Settlement** (the waiver; buyer and seller sign the same fields): `commitmentId` (hash), `deliveryHash` (hash, optional before a delivery), `payouts` (list of { `account`; `amount` }, summing to the price), `releaseKey` (yes or no), `nonce` (bytes), `expiresAt` (time).
+**Settlement** (the waiver; buyer and seller sign the same fields): `commitmentId` (hash), `deliveryHash` (hash: the posted delivery's, a late delivery's in Held (7.6), or empty before any delivery), `payouts` (list of { `account`; `amount` }, summing to the price), `releaseKey` (yes or no), `nonce` (bytes), `expiresAt` (time).
+
+**Variation** (buyer and seller sign the same fields): `commitmentId` (hash, the deal varied), `nextCommitmentId` (hash, the new terms' commitment ID), `nonce` (bytes), `expiresAt` (time). The step also carries the new terms with the seller's signature, the buyer's agreement, the primary's acceptance if one is named, and a funding authorization when the new hold is larger.
 
 A **replacement** is a settlement and new terms, applied atomically (7.6); it adds no message. A **retry** is a delivery whose `attempt` is the last plus 1.
 
