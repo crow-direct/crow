@@ -61912,6 +61912,21 @@ function aggregate$2(input) {
 		reasons: [...decided.reasons, ...input.cuts.map(cap$3)]
 	} : decided;
 }
+/** agg-7 (ADR-0052): each valid seat votes pass when its own weighted score meets the rubric's threshold, else fail. */
+function aggregateByScore(input) {
+	const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
+	const vote = (v) => weightedSum$2(v, input.rubric) * 100 >= input.rubric.passThreshold * total ? "pass" : "fail";
+	return aggregate$2({
+		...input,
+		verdicts: input.verdicts.map((p) => p.verdict && p.verdict.overall !== "abstain" ? {
+			...p,
+			verdict: {
+				...p.verdict,
+				overall: vote(p.verdict)
+			}
+		} : p)
+	});
+}
 /** agg-4's rule, unchanged. */
 function decide(input) {
 	const { checks, rubric, thresholds } = input;
@@ -67880,6 +67895,11 @@ const AGG_6 = {
 	aggregate: aggregate$2,
 	signedOutcome: signedOutcome$2
 };
+const AGGREGATION_VERSION_SCORED = "agg-7";
+const AGG_7 = {
+	...AGG_6,
+	aggregate: aggregateByScore
+};
 const KEPT = {
 	screens: /* @__PURE__ */ new Map([
 		[SCREEN_VERSION$2, SCREEN_0],
@@ -67895,7 +67915,8 @@ const KEPT = {
 		[AGGREGATION_VERSION$1, AGG_3],
 		[AGGREGATION_VERSION, AGG_4],
 		[AGGREGATION_VERSION$2, AGG_5],
-		[AGGREGATION_VERSION_CODED, AGG_6]
+		[AGGREGATION_VERSION_CODED, AGG_6],
+		[AGGREGATION_VERSION_SCORED, AGG_7]
 	])
 };
 /**
@@ -75335,7 +75356,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "1bd55a19d588f9f2582fca228277e9c8b7ce5eaa4d0815dd4329132f452054b1";
+const SELLER_WORKER_SHA256 = "cf6f2ad22d98d3926a642b94f933e4a42db6b938e63da05bd5f50b5f448ea52d";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -75699,7 +75720,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "1bd55a19d588f9f2582fca228277e9c8b7ce5eaa4d0815dd4329132f452054b1") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "cf6f2ad22d98d3926a642b94f933e4a42db6b938e63da05bd5f50b5f448ea52d") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 /** The card's quote entry in the card's folder: other offers kept, the draft's marks dropped. */
