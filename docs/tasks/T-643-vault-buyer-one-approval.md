@@ -5,7 +5,7 @@
 - **Depends on:** T-554 (the vault and its guide), T-549 (a contract buyer's signature), T-584 and T-617 (the approvals runner and its cold buyer)
 - **Paths this task may touch:** `tools/duet/approvals.ts`, `tools/duet/approvals.test.ts`, `tools/duet/README.md` (one row); `site/llms.txt`, `site/buy.txt` and `site/vault.txt` (through `site/build.mjs` and `site/check.mjs`); `docs/tasks/T-554-spend-controls.md` (its Sepolia evidence); this file. In the vault repository: `client/vault-buy.ts`, the new `client/vault-buyer.ts`, `client/README.md` and `client/docs/pay-through-a-vault.txt`. No contract, schema, operator or pinned bundle changes.
 - **Human gate:** yes for the cold model runs only: they spend Rafa's model keys, so Rafa starts them. The site deploy is Rafa's.
-- **Status:** in progress
+- **Status:** review
 - **Agent/session:** r6-vault-buyer, a side session of the coordinator, 2026-11-30
 - **Roadmap row:** N233 (recommendation R6, approved by Rafa on 2026-11-26 and started on 2026-11-30)
 - **Change kind:** 4 (the runner, with its tests), 1 (the guides), and the vault client in the vault repository's own pull request, with one red team because it signs.
@@ -30,8 +30,8 @@ Non-goals: any change to the contracts, the operators, the schemas or `buy.mjs`;
 
 ## Acceptance criteria
 
-- [ ] `client/vault-buy.ts` signs as the vault, and a purchase through the 2026-11-26 factory on Sepolia ends Released, its transactions recorded in T-554.
-- [ ] One cold buyer agent, given a funded vault and its owner's terms, completes a deal on Sepolia; the runner records approvals at setup and per deal after setup.
+- [x] `client/vault-buy.ts` signs as the vault, and a purchase through the 2026-11-26 factory on Sepolia ends Released, its transactions recorded in T-554.
+- [ ] One cold buyer agent (the runner works live with a scripted buyer; the model run is Rafa's), given a funded vault and its owner's terms, completes a deal on Sepolia; the runner records approvals at setup and per deal after setup.
 - [x] `site/llms.txt` and `site/buy.txt` tell the principal to allow crow.direct once (`WebFetch(domain:crow.direct)`); `node site/build.mjs && node site/check.mjs` pass within the first-deal budget.
 - [x] The runner's vault mode has offline tests: the setup and after-setup split, the command's four shapes, the brief.
 
@@ -64,8 +64,33 @@ Non-goals: any change to the contracts, the operators, the schemas or `buy.mjs`;
   - `module.close` (`0x154b78850ef6728dc13fd08aee0020e2aebdc573372e667e1c7685a683a42c36`, 95,591 gas) brought the grant's open count back to 0;
   - the vault again holds 20,000,001 base units.
 
+- **Released on Sepolia, 2026-11-30, after the node fix (T-645) went live** [measured]: commitment `0xb5805cbba147aea4b7869b0f5929cec9f5a20ada1871856151b2ef886a35152a`, the vault `0xCA1E…171d` as buyer and payer, the agent's key `0x4558…C4AC` signing for it, 2 tUSDC (price 1 plus adjudication fee 1).
+  - quote and stop: exit 3; no differences from the seller's defaults; the vault's dry run allowed the payment;
+  - funding through the module: tx `0x0ba3d3fe8775de2d48ca0c94c14dd006385bfc6f61b98977a0ed82d3d46284b7`, 1,076,521 gas;
+  - delivery: tx `0x8fccf2dece1d01953a13ae279f6bb23d57547fe294a49f743e9e0ab7bd810406`;
+  - decision, release and key: tx `0x74d1304bbe7b7715b3d0006700cb10e6277fef84475de34d7ca4da0f80997c2e`;
+  - the vault told the deal ended: tx `0xda8533a279831cfce7a4566d78486f970620784423f0e628c66608e5ff92af18`;
+  - outcome Released on both operators; the work, opened with the deal key, is `n,square` for 1 to 5, saved at mode 0600.
+
+- **The runner's vault mode on Sepolia, scripted buyer, 2026-11-30 20:20 UTC** [measured, `reports/scratch/r6/runs/…-scripted-buy/approvals.json`]: the same vault and grant, with this branch's `buy.txt` and `vault.txt` served as drafts.
+  - Two deals, `0x43d44170…2756` and `0x2b6267f0…e16f`, both Released on both operators.
+  - Approvals: 7 asks in all. Setup took 2 rules given once (`WebFetch(domain:crow.direct)`, `Bash(vault-buy:*)`). The deal after setup took 0 approvals, against 2 asks without the rules.
+  - 0 help probes, 0 failed calls; guide reads `/llms.txt`, `/buy.txt`, `/vault.txt`.
+  - The gas key does not appear in the record.
+  - A scripted buyer proves the harness, not that a model follows the guides: that is the cold model run below.
+  - After the run, its chain account counted earlier deals from the shared store; it now counts only deals the run started.
+
 ## Handoff
 
-- **Blocked:** the Released purchase and the cold buyer runs wait for the node fix above (kind 5, its own task and review), then an operator deploy on Rafa's word. After that, from this worktree: `reports/scratch/r6/vb.sh <quote URL> '{"rows":5}' 5000000 <defaults URL>`, then `vb.sh approve <id> 5000000`. Record the transactions in T-554.
-- **The cold model run** (Rafa's keys), after the fix is live: the command in the PR, with `--vault reports/scratch/r6/setup.json`. The vault and the grant are set up; the setup file shares one store, so each run closes the earlier runs' ended deals.
-- **Done here:** the client signs as the vault, proven on chain by the funding transaction above; the runner's vault mode; the guide lines.
+- **Done:**
+  - the client signs as the vault, and a vault-paid deal ended Released on Sepolia (above);
+  - the runner's vault mode works live with a scripted buyer;
+  - the guide lines are in.
+- **Left: one cold model run**, which spends Rafa's model keys. Run it from this worktree after 21:20 UTC: the test seller takes 3 quotes an hour from one IP address, and this session used 3 between 20:13 and 20:20 UTC. The vault holds 14 tUSDC and the grant has room for 6 more 2 tUSDC deals today.
+
+  ```bash
+  node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/tools/duet/approvals.ts run --runs claude:buy --test-seller --vault /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/reports/scratch/r6/setup.json --buy-page /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/reports/scratch/r6/site-out/buy.txt --vault-page /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/reports/scratch/r6/site-out/vault.txt --budget-usd 2
+  ```
+
+  Its line `setup: … after setup: …` and `approvals.json` hold the counts N233 asks for. Record them here and in the private case study.
+- **The site deploy** of the guide lines is Rafa's, with the next docs batch.

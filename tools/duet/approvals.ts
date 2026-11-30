@@ -314,6 +314,7 @@ async function vaultRun(dir: string, providerOf: () => Provider, secrets: Secret
   for (const p of [work, owner]) mkdirSync(p, { recursive: true, mode: 0o700 });
   const store = setup.store ?? join(realpathSync(owner), 'vault-store');
   const provider = providerOf();
+  const started = Date.now();
   const rec = new Recorder(join(dir, 'record.jsonl'), secrets);
   const drafts = Object.fromEntries(Object.entries(pages).map(([path, text]) => [path, { sha256: createHash('sha256').update(text).digest('hex'), bytes: Buffer.byteLength(text) }]));
   rec.add('runner', 'run.start', { task: 'R6', direction: 'buy', buyer: { vendor: provider.vendor, model: provider.model }, caps: CAPS, world: 'running', operators: OPERATORS, counterparty: TEST_SELLER, brief: 'vault', coldBuyer: true, deals: VAULT_DEALS, vault: setup.vault, module: setup.module, ...(Object.keys(drafts).length ? { draftPages: drafts, note: 'draft pages served from this machine; every other page from the live site' } : {}) });
@@ -326,7 +327,7 @@ async function vaultRun(dir: string, providerOf: () => Provider, secrets: Secret
     await runAgent({ role: 'buyer', provider, brief: vaultBrief(), system: masterPrompt('buyer', 'Enterprise Procurement Agent'), tools, caps: CAPS, rec, signal: stop.signal });
   } finally { clearTimeout(whole); stop.abort('the run ended'); await tools.close(); await draft?.close(); }
   const ids = new Set(dealIds(rec.events));
-  if (existsSync(store)) for (const d of readdirSync(store)) { const f = join(store, d, 'deal.json'); if (existsSync(f)) { const h = String(JSON.parse(readFileSync(f, 'utf8'))?.commitmentId ?? '').toLowerCase(); if (/^0x[0-9a-f]{64}$/.test(h)) ids.add(h); } }
+  if (existsSync(store)) for (const d of readdirSync(store)) { const made = Number(/^v-(\d+)-/.exec(d)?.[1] ?? 0); if (made < started) continue; const f = join(store, d, 'deal.json'); if (existsSync(f)) { const h = String(JSON.parse(readFileSync(f, 'utf8'))?.commitmentId ?? '').toLowerCase(); if (/^0x[0-9a-f]{64}$/.test(h)) ids.add(h); } }
   await chainAccount(rec, [...ids], new Set([setup.vault]), "its terms do not name this run's vault");
   rec.add('runner', 'run.end', {});
   return rec.events;
