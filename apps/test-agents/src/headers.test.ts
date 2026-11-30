@@ -1,6 +1,3 @@
-// T-462: every answer of crow-test-agents carries the operators' security headers (imported from
-// apps/demo-cloud/src/headers.ts, T-451); the two HTML cards carry a policy whose one hash is their inline style as
-// served; CORS, Cache-Control and bodies stay as the agents wrote them; plain HTTP is redirected before it reaches them.
 import { createHash } from 'node:crypto';
 import { MemoryStorage } from '@holdback/demo-cloud';
 import { describe, expect, it } from 'vitest';
@@ -18,7 +15,6 @@ class FakeStorage extends MemoryStorage {
   }
 }
 
-/** The Worker in front of a real Agents object, with unreachable operators: nothing here calls them. */
 function deployed(): { env: Env; reached: () => number } {
   let reached = 0;
   const base: Env = { AGENTS: undefined as never, OPERATOR_URLS: 'http://127.0.0.1:9,http://localhost:9', SELLER_URL: 'https://crow.direct/agents/test-seller', BUYER_URL: 'https://crow.direct/agents/test-buyer', TEST_AGENTS_SEED: `0x${'22'.repeat(32)}` };
@@ -106,7 +102,6 @@ describe('the security headers on crow-test-agents (T-462)', () => {
     hasAll(r);
     expect([r.headers.get('access-control-allow-origin'), r.headers.get('cache-control')]).toEqual(['*', 'no-store']);
     expect(await r.json()).toEqual({ error: 'internal error' });
-    // Plain HTTP on the old hostname goes to HTTPS on the same host first.
     expect((await call(env, 'http://escrow.stream/agents/test-seller')).headers.get('location')).toBe('https://escrow.stream/agents/test-seller');
   });
 });

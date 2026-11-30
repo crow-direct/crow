@@ -1,8 +1,3 @@
-// The creation code of HoldbackStandingSeller (contracts/src/HoldbackStandingSeller.sol, T-548), as `forge build` makes it
-// under contracts/foundry.toml. site/take.mjs recomputes a seller contract's CREATE2 address from it and the key, so
-// the address proves the code (ADR-0040 section 4). examples/take.test.ts checks it equals contracts/out. After a change
-// to the contract, run `forge build` in contracts/ and replace the string below with `bytecode.object` from
-// contracts/out/HoldbackStandingSeller.sol/HoldbackStandingSeller.json; then build the site, since take.mjs's hash moves.
 import type { Hex } from 'viem';
 
 export const STANDING_SELLER_CREATION_CODE: Hex =

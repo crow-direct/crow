@@ -1,15 +1,3 @@
-// The site's trust surfaces (T-421): the trust page (/trust), the status page (/status), their one stylesheet
-// (/pages.css) and the security contact (/.well-known/security.txt, RFC 9116). site/build.mjs writes them; site/check.mjs
-// checks them (group 16).
-//
-// Both pages are FAQs for an agent reader (Rafa, 2026-11-14), with plain-text and JSON copies built from the same data:
-// /trust.txt and /status.json. Every answer ends with a Source line of full links. Values that live elsewhere are read
-// from there at build time, never copied by hand: the contract addresses and the chain from the deployment record, the
-// request log's retention from the operators' code. A redeploy or a changed retention changes the pages at the next
-// build, and site/check.mjs fails until the committed pages are rebuilt.
-//
-// The words are the guides' ("principal", "adjudicator", "hold", "operator", "deal"), each glossed once, and none of the
-// calming claims crow-private strategy/2026-11-14-crow-ontology.md refuses (site/check.mjs lists them).
 import { readFileSync } from 'node:fs';
 import { CARDS, cardTags, CODE_URL, footerHtml } from './footer.ts';
 import { button, headerBar, iconLinks, kitCss, notice, sectionHead } from './brand/kit.mjs';
@@ -19,21 +7,15 @@ const here = (p) => new URL(p, import.meta.url);
 const read = (p) => readFileSync(here(p), 'utf8');
 const esc = (s) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-/** The day the trust page was last checked against its sources, line by line. */
 export const TRUST_CHECKED = '2026-11-14';
-/** Where a reporter sends a security problem: GitHub's private vulnerability reporting, on since before T-421. */
 export const SECURITY_CONTACT = `${CODE_URL}/security/advisories/new`;
 export const SECURITY_POLICY = `${CODE_URL}/blob/main/SECURITY.md`;
-/** security.txt's Expires is this far ahead of the build (RFC 9116 asks for less than a year). */
 export const SECURITY_TXT_DAYS = 180;
 
-/** A file or folder in the public repository, on main. */
 export const src = (path, anchor = '') => `${CODE_URL}/${path.endsWith('/') ? 'tree' : 'blob'}/main/${path.replace(/\/$/, '')}${anchor ? `#${anchor}` : ''}`;
 const etherscan = (address) => `https://sepolia.etherscan.io/address/${address}`;
-/** Coinbase's escrow at the commit the contracts pin (contracts/lib/commerce-payments). */
 const CPP_ESCROW = 'https://github.com/base/commerce-payments/blob/6b0a5ef3f0df973857f558e2d6b5dd645b5e97f9/src/AuthCaptureEscrow.sol';
 
-/** The values the trust page states, each read from its source. */
 export function trustFacts() {
   const record = JSON.parse(read('../contracts/deployments/sepolia.json'));
   const requestLogDays = /const RETENTION_MS = (\d+) \* DAY_MS;/.exec(read('../apps/demo-cloud/src/telemetry.ts'))?.[1];
@@ -43,15 +25,6 @@ export function trustFacts() {
   return { chainId: record.chainId, escrow: record.escrow, rules: record.rules, token: record.token.address, requestLogDays: Number(requestLogDays), expiryMarginHours: record.expiryMarginSec / 3600 };
 }
 
-/**
- * The trust page as an FAQ for an agent reader doing due diligence for its principal (Rafa, 2026-11-14): one literal
- * question per heading, the answer first ("No.", "Yes."), then the rule, what enforces it and any number with its unit,
- * then a Source line with full links. Each answer stands alone: it names things again instead of pointing back. The
- * guides' words are used ("principal", "adjudicator", "hold", "operator"), each glossed once in plain words.
- *
- * A group is a short label and its questions. A question is { id, q, a, list?, sources }: `a` is HTML sentences, `list`
- * an optional list after them, and a source is [label, url], the label a file path and section where it is a file.
- */
 export function trustFaq(f = trustFacts()) {
   const file = (path, section, anchor) => [section ? `${path}, “${section}”` : path, src(path, anchor)];
   const record = file('contracts/deployments/sepolia.json');
@@ -211,15 +184,11 @@ export function trustFaq(f = trustFacts()) {
   ];
 }
 
-/** The page's notice: what is not there yet. */
 const COMING_SOON = { title: 'Coming soon', text: 'An outside audit of Crow’s own contracts by human reviewers, with further reviews over time as partners ask, a penetration test, a certification such as SOC 2 or ISO 27001, a bug bounty, and deals with real money. Today Crow runs on a test network, with test tokens only.' };
 const comingSoonSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')]];
 
-/** A Source line: each source's label linked to its full address. */
 const sourceLine = (list) => `<p class="source">Source: ${list.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join('; ')}</p>`;
-/** HTML to plain text: tags out, entities and typographic quotes to ASCII. */
 const plain = (html) => {
-  // Tags come out until none is left (CodeQL js/incomplete-multi-character-sanitization), as slug() in build.mjs does.
   let text = String(html), before;
   do {
     before = text;
@@ -227,21 +196,17 @@ const plain = (html) => {
   } while (text !== before);
   return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 };
-/** A list of the questions at the top, grouped, each linking its answer. */
 const toc = (groups) => `<nav class="toc" aria-label="Questions">
 ${groups.map((g) => `<p class="toc-group">${esc(g.group)}</p>
 <ul>${g.questions.map((x) => `<li><a href="#${x.id}">${esc(x.q)}</a></li>`).join('')}</ul>`).join('\n')}
 </nav>`;
-/** One answer: the question as a heading, the answer, an optional list, its Source line. */
 const qaHtml = (x) => `<section class="qa" id="${x.id}">
 <h3>${esc(x.q)}</h3>
 <p>${x.a}</p>${x.list ? `\n<ul>${x.list.map((i) => `<li>${i}</li>`).join('')}</ul>` : ''}${x.after ? `\n<p>${x.after}</p>` : ''}
 ${sourceLine(x.sources)}
 </section>`;
-/** The header both pages share: the kit's header bar, its one button opening the early-access drawer. */
 const header = (base) => headerBar({ home: base, links: [[`${base}llms.txt`, 'Agent docs']], button: { label: 'Request early access', href: `${base}#join-form`, attrs: 'data-join' } });
 
-/** The two pages' styles, served as pages.css: the kit's parts they use, then their own layout. */
 export const PAGES_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'table', 'notice', 'dialog', 'footer'] }) + `/* the trust and status pages (site/trust.mjs, T-421): light only, one column, the kit's tokens */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -288,7 +253,6 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 }
 `;
 
-/** The head both pages share, then the header. */
 const head = ({ site, base, card, alternate }) => `<!doctype html>
 <!-- For AI agents: this page's answers are in plain text at ${site}${alternate.path}. Crow's guide for agents is ${site}llms.txt. -->
 <html lang="en">
@@ -306,7 +270,6 @@ ${iconLinks({ base })}
 <body>
 ${header(base)}`;
 
-/** The trust page, /trust. */
 export function trustPage({ site = 'https://crow.direct/', base = '/', facts = trustFacts() } = {}) {
   const groups = trustFaq(facts);
   return `${head({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
@@ -329,7 +292,6 @@ ${drawerScript()}
 `;
 }
 
-/** /trust.txt: the trust page's questions and answers in plain text, from the same data. */
 export function trustText({ site = 'https://crow.direct/', facts = trustFacts() } = {}) {
   const src_ = (list) => `Source: ${list.map(([label, url]) => `${plain(label)}, ${url}`).join('; ')}`;
   const groups = trustFaq(facts);
@@ -347,18 +309,9 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
   ].join('\n');
 }
 
-/** The day the legal notice last changed (T-564). The page says it at the top, as such notices do. */
 export const LEGAL_UPDATED = '2026-11-19';
 const LEGAL_UPDATED_WORDS = '19 November 2026';
 
-/**
- * The legal notice, /legal (T-564; Rafa 2026-11-19: "test network only", a placeholder until Crow has a legal entity,
- * then "a briefer legal page ... hyperlinks not raw links, and minimize links"). Four short paragraphs that read in
- * under a minute, as early demo and waitlist sites word theirs (docs/tasks/T-564-legal-page.md lists the pages read):
- * what Crow is, who runs it and what applies with no terms yet, what an early-access sign-up keeps, and the trust page
- * for the rest. It names no entity, address, jurisdiction or governing law, because none exists. Each paragraph is
- * a list of text and [label, url] parts, so the page links words and the plain-text copy writes them as Markdown links.
- */
 const legalParagraphs = (site) => [
   ['Crow is a demo. It runs on Ethereum Sepolia, a public test network, with test tokens that are worth nothing. No real money moves through Crow, and nothing here is an offer of financial services.'],
   ['One maintainer runs Crow, which has no company yet. There are no terms of service yet. The code is open source under the ', ['Apache License 2.0', src('LICENSE')], ' and comes as is, without warranty, so use the demo at your own risk.'],
@@ -367,7 +320,6 @@ const legalParagraphs = (site) => [
 ];
 const LEGAL_TITLE = 'Test network only';
 
-/** The legal notice, /legal. */
 export function legalPage({ site = 'https://crow.direct/', base = '/' } = {}) {
   const part = (x) => (Array.isArray(x) ? `<a href="${esc(x[1].startsWith(site) ? `${base}${x[1].slice(site.length)}` : x[1])}">${esc(x[0])}</a>` : esc(x));
   return `${head({ site, base, card: CARDS.legal, alternate: { type: 'text/plain', title: 'This notice in plain text (legal.txt)', path: 'legal.txt' } })}
@@ -386,22 +338,13 @@ ${drawerScript()}
 `;
 }
 
-/** /legal.txt: the same notice in plain text, its links as Markdown links. */
 export function legalText({ site = 'https://crow.direct/' } = {}) {
   return [`# ${LEGAL_TITLE}`, '', `Last updated ${LEGAL_UPDATED_WORDS}.`, '', ...legalParagraphs(site).flatMap((p) => [p.map((x) => (Array.isArray(x) ? `[${x[0]}](${x[1]})` : x)).join(''), ''])].join('\n');
 }
 
-/** Every address the status page's script reads: public endpoints only, and nothing from the private console. */
 export const STATUS_SOURCES = ['/version.json', '/status/operators.json', '/agents/test-seller/health', 'https://eth-sepolia.blockscout.com/api/v2/main-page/blocks'];
-/** Sepolia makes a block about every 12 s; a newest block older than this reads Degraded. */
 export const NETWORK_STALE_SEC = 120;
 
-/**
- * What the status page checks, in order: each service, the address checked, who reads it, and when it reads
- * Operational. The site, the test seller and Blockscout send access-control-allow-origin: *, so the reader's browser
- * reads them itself; the operators send no CORS header, so the site Worker reads them (apps/site/status.js) and the
- * browser reads its answer at /status/operators.json.
- */
 export const STATUS_CHECKS = [
   { id: 'site', name: 'The site, crow.direct', address: 'https://crow.direct/version.json', checkedBy: 'browser', operationalWhen: 'it answers 200 with the site’s version file' },
   { id: 'op1', name: 'Operator 1, api.crow.direct', address: 'https://api.crow.direct/.well-known/holdback.json', checkedBy: 'site Worker', via: 'https://crow.direct/status/operators.json', operationalWhen: 'it answers 200 with its discovery document' },
@@ -410,7 +353,6 @@ export const STATUS_CHECKS = [
   { id: 'network', name: 'Ethereum Sepolia, where deals settle', address: 'https://eth-sepolia.blockscout.com/api/v2/main-page/blocks', checkedBy: 'browser', operationalWhen: `Blockscout’s newest block is at most ${NETWORK_STALE_SEC} s old` },
 ];
 
-/** The status page's script: one round of checks on load and on "Check again". No storage, no history. */
 const STATUS_JS = `(function () {
   var rows = {};
   document.querySelectorAll('[data-check]').forEach(function (tr) { rows[tr.getAttribute('data-check')] = tr; });
@@ -461,7 +403,6 @@ const STATUS_JS = `(function () {
   run();
 })();`;
 
-/** The status page's questions, written like the trust page's: literal, the answer first, each standing alone. */
 export function statusFaq({ site = 'https://crow.direct/' } = {}) {
   const code = ['site/trust.mjs', src('site/trust.mjs')];
   const relay = ['apps/site/status.js', src('apps/site/status.js')];
@@ -499,7 +440,6 @@ export function statusFaq({ site = 'https://crow.direct/' } = {}) {
   ];
 }
 
-/** The status page, /status: the state of each service first, then the questions. */
 export function statusPage({ site = 'https://crow.direct/', base = '/' } = {}) {
   const groups = statusFaq({ site });
   return `${head({ site, base, card: CARDS.status, alternate: { type: 'application/json', title: 'The services this page checks (status.json)', path: 'status.json' } })}
@@ -531,7 +471,6 @@ ${drawerScript()}
 `;
 }
 
-/** /status.json: the status page's services, the address each check reads and when it reads Operational. No live state. */
 export function statusJson({ site = 'https://crow.direct/' } = {}) {
   return `${JSON.stringify({
     schema: 'crow.status-checks/1',
@@ -543,7 +482,6 @@ export function statusJson({ site = 'https://crow.direct/' } = {}) {
   }, null, 2)}\n`;
 }
 
-/** /.well-known/security.txt (RFC 9116), with Expires SECURITY_TXT_DAYS after `now`. */
 export function securityTxt(now = new Date(), site = 'https://crow.direct/') {
   const expires = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + SECURITY_TXT_DAYS));
   return [
@@ -558,7 +496,6 @@ export function securityTxt(now = new Date(), site = 'https://crow.direct/') {
   ].join('\n');
 }
 
-/** RFC 9116's fields, parsed: each field name with its values, in order. Throws on a line that is not a field or a comment. */
 export function parseSecurityTxt(text) {
   const fields = new Map();
   for (const [i, line] of text.split('\n').entries()) {

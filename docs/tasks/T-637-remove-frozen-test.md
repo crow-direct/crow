@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `apps/own-seller/src/frozen.test.ts`, its exemption in `tests/ci-gated.test.ts`, this file
 - **Human gate:** no
-- **Status:** in review
+- **Status:** done
 - **Agent/session:** N263 comment strip session, 2026-11-30; branch `t-637-remove-frozen-test`
 - **Roadmap row:** none
 

@@ -1,10 +1,3 @@
-// T-549's done-when test (ADR-0040 §4, §9): a take of a standing seller whose contract is not deployed yet goes end to
-// end through the demo world's operator and the reference adjudicator, on anvil. The seller's address is its key's
-// CREATE2 address with no code; the faucet admits it by mandate. The buyer posts the take with its own signature over
-// the terms, an outside reference adjudicator accepts it as primary, the buyer funds (the operator deploys the seller
-// contract alone, then funds), the seller's key signs the delivery for its contract, and the primary's accept releases
-// the price to the seller's payout address. A take with a changed price is refused before anything is relayed.
-// Needs `anvil` on PATH and `forge build` output in contracts/out; elsewhere it skips and says why.
 import { canonicalKeccak, commitmentId, encodeStandingSignature, holdbackDomain, signTerms, TAKE, takeTerms, templateDigest, templateFrom, type Address, type CommitmentTerms, type Hex32, type TakeFill, type Timestamp } from '@holdback/core';
 import { CREATE2_DEPLOYER, LiveChain, standingSellerAddress, type DeploymentFile, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
@@ -54,30 +47,23 @@ describe.skipIf(!ready)(`done-when for T-549: a first take of a seller contract 
       const outsider = new Outsider(world, demo.urls, 't-549/first-take-primary', { trusted: [fallback, appeal] });
       expect((await outsider.register(new Date(Date.now() - 120_000).toISOString().replace(/\.\d{3}Z$/, 'Z'))).status).toBe(200);
 
-      // The seller: a key, its contract's address (no code), the key's address as payout. The buyer: a fresh key.
       const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
       const key = s.agent.address as Address;
       const seller = lc(standingSellerAddress(key)) as Address;
       expect(await read.getCode({ address: CREATE2_DEPLOYER })).not.toBe(undefined);
       expect(await read.getCode({ address: seller })).toBe(undefined);
       await b.agent.call('POST', '/v1/faucet', { address: b.agent.address });
-      // The faucet admits the seller contract by mandate; its tokens go to the buyer, who holds them already, so the
-      // payout address starts at 0.
       await b.agent.call('POST', '/v1/faucet', { address: seller, paymentAddress: b.agent.address });
       expect(await evm.tokenBalance(key)).toBe(0n);
       lap('admitted');
 
-      // The template, from terms the seller chose, signed once by its key for its contract (ADR-0040 §1, §5).
       const token = lc(deployment.token.address);
-      // The take's createdAt: the newest block's second. The contract approves no take created after its block, and
-      // settlement time runs ahead of the newest block by up to a block time.
       const createdAt = iso(Number((await read.getBlock()).timestamp) * 1000);
       const given = { template: 'checks-only', clubId: d.demo.clubId, seller, sellerPayoutAddress: key, buyer: { address: b.agent.address, encryptionPublicKey: b.agent.encryptionPublicKey }, adjudicators: { primary: outsider.address, fallback, appeal }, price: { token, amount: PRICE }, deliverable: { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' }, checks: CHECKS, timing: TIMING };
       const chosen = publicOfferTerms(given, await b.agent.registration(outsider.address), await b.agent.rulebookHash(d.demo.clubId), createdAt, keccak256(stringToBytes('t-549/chosen'))) as CommitmentTerms;
       const template = templateFrom(chosen, { rules: lc(deployment.rules) as Address, expiresAt: iso(Date.parse(createdAt) + 86_400_000), offerId: 't-549/first-take' });
       const keySignature = await privateKeyToAccount(s.key).sign({ hash: templateDigest(template, seller, anvil.chainId) });
       const domain = holdbackDomain(anvil.chainId, lc(deployment.rules) as Address);
-      /** The buyer's take, posted with its own signature over the terms; `over` changes fields after the template. */
       const take = async (seed: string, over: Partial<CommitmentTerms> = {}) => {
         const fill: TakeFill = { buyer: b.agent.address as Address, buyerPaymentAddress: b.agent.address as Address, buyerEncryptionPublicKey: b.agent.encryptionPublicKey, nonceSeed: keccak256(stringToBytes(seed)), createdAt };
         const terms = { ...takeTerms(template, fill, seller), ...over } as CommitmentTerms;
@@ -86,11 +72,9 @@ describe.skipIf(!ready)(`done-when for T-549: a first take of a seller contract 
         const res = await fetch(`${demo.urls[0]}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) });
         return { id, terms, status: res.status, body: (await res.json()) as J };
       };
-      /** Every lane's transaction count: what the operator's relayer has sent. */
       const lanes = chain.secretsForTest().map((k) => privateKeyToAccount(k).address);
       const sent = async () => (await Promise.all(lanes.map((a) => read.getTransactionCount({ address: a, blockTag: 'pending' })))).reduce((x, y) => x + y, 0);
 
-      // Assertion 3: a take with a changed price is refused naming the seller's signature, and nothing is sent for it.
       const quiet = await sent();
       const changed = await take('t-549/changed', { price: { token, amount: '1' } as CommitmentTerms['price'] });
       expect(changed.status).toBeGreaterThanOrEqual(400);
@@ -100,7 +84,6 @@ describe.skipIf(!ready)(`done-when for T-549: a first take of a seller contract 
       expect(await sent()).toBe(quiet);
       lap('changed take refused');
 
-      // The take itself: posted, Offered on both nodes, accepted by the outside primary.
       const t = await take('t-549/first');
       expect(t.status, JSON.stringify(t.body)).toBeLessThan(300);
       await untilBoth(b.agent, t.id, ['Offered'], 30_000);
@@ -109,7 +92,6 @@ describe.skipIf(!ready)(`done-when for T-549: a first take of a seller contract 
       expect(await read.getCode({ address: seller })).toBe(undefined);
       lap('posted and accepted');
 
-      // Assertion 1: the funding. The deal's lane sends the deployment alone, then the funding.
       const lane = chain.senderFor(t.id);
       const [laneBefore, fromBlock] = [await read.getTransactionCount({ address: lane }), await read.getBlockNumber()];
       const fundStart = Date.now();
@@ -128,7 +110,6 @@ describe.skipIf(!ready)(`done-when for T-549: a first take of a seller contract 
       expect(receipt.status).toBe('success');
       lap('deployed and held');
 
-      // The seller's key signs the delivery for its contract (the ERC-1271 key path), as any seller signs its own.
       const { prepared, intent } = await s.agent.prepareDelivery(t.terms, new TextEncoder().encode(CSV));
       const v = verifyPrepared(prepared, intent, seller, s.agent.domain, await s.agent.settlementNow());
       expect(v.toSign.map((x) => x.slot)).toEqual(['signature']);
@@ -137,7 +118,6 @@ describe.skipIf(!ready)(`done-when for T-549: a first take of a seller contract 
       await untilBoth(b.agent, t.id, ['Delivered'], 60_000);
       lap('delivered');
 
-      // Assertion 2: the primary's accept releases the price to the payout address; the seller contract holds nothing.
       expect((await outsider.runOnce()).decided).toEqual([{ commitmentId: t.id, role: 'primary', outcome: 'accept' }]);
       await untilBoth(b.agent, t.id, ['Released'], 60_000);
       expect(await evm.tokenBalance(key)).toBe(BigInt(PRICE));

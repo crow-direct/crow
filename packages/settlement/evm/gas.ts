@@ -1,6 +1,3 @@
-// Gas per deal on anvil (D4): each path runs end to end through EvmSettlement, and every mined transaction's
-// receipt gasUsed is recorded. `node packages/settlement/dist/evm/gas.js` prints the table (needs anvil and
-// `forge build`). Steady state: a warm-up deal runs first so CPP's TokenStore clone exists and recipients hold tokens.
 import type { Club, Hex32 } from '@holdback/core';
 import type { Submission } from '../src/interface.js';
 import { EvmSettlement, type TxRecord } from './evm-settlement.js';
@@ -23,7 +20,6 @@ export async function newSettlement(world: EvmWorld): Promise<{ chain: EvmSettle
   return { chain, cast, club };
 }
 
-/** Submits through op-1 (its key pays gas) and throws on a refusal. */
 export async function must(chain: EvmSettlement, cast: EvmCast, s: Promise<Submission> | Submission): Promise<void> {
   const r = await chain.submit(await s, { via: 'op-1', sender: cast.operator.key });
   if (!r.ok) throw new Error(`${(await s).kind} refused: ${r.problem.type}: ${r.problem.detail}`);
@@ -84,7 +80,6 @@ export const PATHS: Record<string, (chain: EvmSettlement, cast: EvmCast, club: A
     await must(chain, cast, d.mutual(1_400_000_000n, false));
     return d.id;
   },
-  // No party appeal: the phase-one contracts take none (ADR-0031 §8). The escalation stays.
   'escalation, then the appeal adjudicator decides': async (chain, cast, club) => {
     const d = await funded(chain, cast, club, 'escalate');
     await carried(chain, d);
@@ -119,12 +114,10 @@ export const PATHS: Record<string, (chain: EvmSettlement, cast: EvmCast, club: A
   },
 };
 
-/** One path's row: a fresh settlement, a warm-up deal, then the path. */
 export async function measurePath(world: EvmWorld, path: string): Promise<PathGas> {
   const run = PATHS[path];
   if (!run) throw new RangeError(`no gas path named ${path}`);
   const { chain, cast, club } = await newSettlement(world);
-  // Warm-up: the TokenStore clone and first-touch storage are paid once per operator, not per deal.
   await PATHS['happy path (decision carries the delivery)']!(chain, cast, club);
   const before = chain.transactions().length;
   const id = await run(chain, cast, club);

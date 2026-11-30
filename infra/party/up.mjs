@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Makes one simulated party's machine (T-485; record, section 6): a fresh Ubuntu machine in the team crow-parties,
-// from infra/party/cloud-init.yaml, reached over SSH, provisioned and checked.
-//
-//   infra/dev-host/with-keys.sh node infra/party/up.mjs --role <buyer|seller> --run <id> [--publish] [--yes]
-//   node infra/party/up.mjs --role buyer --run <id> --dry-run      prints the requests, sends nothing, needs no token
-//
-// The token comes from DIGITALOCEAN_ACCESS_TOKEN only. The run's tag is required. A run holds at most one buyer and one
-// seller: a second machine of the same role is refused, so each starts clean. Options: --region, --size, --image (defaults in do.mjs), --ssh-key <public key
-// file> (default ~/.ssh/crow-party.pub), --keep (keep the machine when its check fails; by default it is destroyed).
-// Exit 0 when the machine passed its check, 1 when anything failed, 2 on a usage error.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,7 +10,6 @@ import { KEY, ssh } from './ssh.mjs';
 export const CLOUD_INIT = join(ROOT, 'infra', 'party', 'cloud-init.yaml');
 export const PROVISION = join(ROOT, 'infra', 'party', 'provision.sh');
 
-/** The create request, built from the reviewed cloud-init file as it is: nothing is added to it. */
 export function createBody({ run, role, region = DEFAULTS.region, size = DEFAULTS.size, image = DEFAULTS.image, fingerprint, userData }) {
   return {
     name: machineName(run, role),
@@ -32,13 +21,6 @@ export function createBody({ run, role, region = DEFAULTS.region, size = DEFAULT
   };
 }
 
-/**
- * The whole run, with every outside effect passed in, so the tests drive it with a stub API and a stub SSH.
- * @param {object} o parsed options
- * @param {{ api: ReturnType<typeof client>, exec?: typeof ssh, wait?: (ms: number) => Promise<void>, now?: () => number,
- *   log?: (l: string) => void, fingerprint: string, userData: string, provision?: string, major?: string,
- *   limits?: { activeMs: number, sshMs: number } }} d
- */
 export async function up(o, d) {
   const log = d.log ?? ((l) => console.log(l));
   const exec = d.exec ?? ssh;
@@ -63,7 +45,6 @@ export async function up(o, d) {
   if (key.status !== 200) { log(`up: the SSH key ${d.fingerprint} is not in the team (API ${key.status}). Add its public half in DigitalOcean's page, team crow-parties.`); return { ok: false }; }
   const before = await d.api.listByTag(tag);
   if (before.status !== 200) { log(`up: listing ${tag} failed (API ${before.status})`); return { ok: false }; }
-  // A run may hold one buyer and one seller; a second machine of the same role is refused, so each starts clean.
   if (before.droplets.some((x) => x.name === body.name)) { log(`up: ${body.name} already exists. Run down.mjs --run ${o.run} first, or pick a new run ID.`); return { ok: false }; }
   for (const t of body.tags) {
     const r = await d.api.call('POST', '/tags', { name: t });
@@ -103,7 +84,6 @@ export async function up(o, d) {
   }
   if (!reached) return fail('SSH did not answer in time');
   const sshS = Math.round((now() - t0) / 1000);
-  // cloud-init exits 0 when done, 2 when done with recoverable warnings, 1 on an error.
   const ci = exec(target, ['cloud-init', 'status', '--wait'], { timeoutMs: 900_000 });
   if (ci.code !== 0 && ci.code !== 2) return fail(`cloud-init did not finish (exit ${ci.code})`);
   if (ci.code === 2) log('up: cloud-init finished with recoverable warnings; the party check decides.');

@@ -1,14 +1,3 @@
-// The commitment state machine (docs/architecture.md, ADR-0016) as a pure function.
-//
-// - The escrow state says where the money is; each variant carries only the fields valid in it.
-// - The appeal state exists only inside a Released or Refunded reached by a first-instance decision,
-//   so "a decision reached through escalation is not appealable" holds by construction.
-// - Signatures are verified before step (eip712.ts). Step checks that the signer field names the
-//   party whose turn it is. Guards that need outside data (scopes, balances, bond, membership, nonce
-//   use) take it as facts on the event, supplied by the settlement layer.
-// - Time: an action is on time iff at < deadline; a timeout fires iff at >= deadline. Both comparisons
-//   are false for an unparseable time, so a bad clock refuses instead of firing a timeout, and step
-//   refuses an unparseable event time outright.
 import { encodePacked, keccak256 } from 'viem';
 import { beaconClockOf, roundAfter } from './beacon.js';
 import { rulebookHash } from './canonical.js';
@@ -41,7 +30,6 @@ import type {
 } from './types.js';
 
 export interface Hold {
-  /** price + fee */
   amount: TokenAmount;
   funding: FundingAuthorization;
   heldAt: Timestamp;
@@ -49,7 +37,6 @@ export interface Hold {
 
 export type AppealState =
   | { kind: 'none'; appealBy: Timestamp; appealDecideBy: Timestamp }
-  /** openedAt: when the settlement layer applied the appeal; it fixes the appeal panel's beacon round (ADR-0018). */
   | { kind: 'open'; appeal: Appeal; appealDecideBy: Timestamp; openedAt: Timestamp }
   | { kind: 'upheld'; appeal: Appeal; decision: Decision }
   | { kind: 'overturned'; appeal: Appeal; decision: Decision }
@@ -59,7 +46,6 @@ export interface FirstInstance {
   kind: 'first_instance';
   role: 'primary' | 'fallback';
   decision: Decision;
-  /** The seller-signed delivery the decision judged: a party appeal judges the same body (ADR-0029). */
   delivery: Delivery;
   appeal: AppealState;
 }
@@ -74,12 +60,7 @@ export type RefundVia =
 
 interface Base {
   id: Hex32;
-  /** At private and judgment the sealed form: settlement reads money, deadlines and hashes only (ADR-0024). */
   terms: AnyCommitmentTerms;
-  /**
-   * The club rulebook's randomness.source, kept from the offer: its clock counts the fallback and appeal rounds
-   * (ADR-0018 §6, T-217). A state saved before T-217 has none, and reads as sim.
-   */
   beaconSource: RandomnessSource;
 }
 
@@ -100,85 +81,46 @@ export type EscrowState =
   | (Base & { kind: 'Released'; settledAt: Timestamp; via: ReleaseVia })
   | (Base & { kind: 'Refunded'; settledAt: Timestamp; via: RefundVia })
   | (Base & { kind: 'Expired'; from: 'Offered' | 'AcceptedByAdjudicator' | 'Agreed'; expiredAt: Timestamp })
-  // ADR-0019, D23: closed by a settlement both parties signed. Terminal, not appealable. The payouts split the
-  // price; the fee returns to the buyer (Phase 1).
   | (Base & { kind: 'Settled'; settledAt: Timestamp; from: 'Held' | 'Delivered' | 'FallbackJudging' | 'Escalated'; settlement: MutualSettlement; payouts: Payout[]; keyReleased: boolean });
 
-/** A beacon round and its value, supplied by the settlement layer as a fact (ADR-0018). */
 export interface BeaconFact {
   round: number;
   value: Hex32;
 }
 
-/** Disclosure levels in order: a rulebook's disclosureMin is a floor, and a Publish only raises (ADR-0020). */
 export const LEVEL_RANK: Readonly<Record<DisclosureLevel, number>> = { private: 0, judgment: 1, public: 2 };
 
-/** Offer: the seller's signed terms, plus the facts the guards need. */
 export interface OfferInput {
-  /** Either wire form: settlement needs only the bodies' hashes (ADR-0024). */
   commitment: AnyCommitment;
   at: Timestamp;
   sellerScope: Scope;
-  /** The rulebook registered under terms.rulebookHash, or null when none is. */
   rulebook: Rulebook | null;
   nonceUsed: boolean;
-  /** The protocol the settlement layer enforces (`full` unless it says otherwise). */
   profile?: SettlementProfile;
 }
 
-/**
- * T-380 (R8 fix 3): the phase-one escrow holds price + fee in a uint120 (`AuthCaptureEscrow.PaymentInfo.maxAmount`),
- * and the rules contract refuses a larger hold at funding (`Unrepresentable`). Core refuses it at the offer, the same
- * bound, for that reason only (D31). The contract's other two bounds (a deadline after 9999-12-31T23:59:59-23:59, the
- * last RFC 3339 instant, and an escalation window above 32 bits) are core's own encoding limits, which the parser
- * refuses (`parse.ts`).
- */
 export const MAX_HOLD = 2n ** 120n - 1n;
 export const HOLD_TOO_LARGE_PROBLEM = `price plus adjudication fee is above ${MAX_HOLD}, the largest hold the phase-one escrow can represent (a uint120; the rules contract refuses it as Unrepresentable)`;
 
-/**
- * ADR-0031 §6 (SC-5; Rafa, 2026-11-11): on the phase-one contracts a deal holds at least one base unit, as price or as
- * fee. The escrow refuses to hold nothing (`AuthCaptureEscrow` reverts `ZeroAmount`; pinned by
- * `contracts/test/unit/ZeroPrice.t.sol`, `test_zeroPriceZeroFee_cannotFund_escrowRefusesZeroAmount`).
- */
 export const ZERO_HOLD_PROBLEM =
   'price and adjudication fee are both 0, and the phase-one contracts cannot fund a deal that holds nothing: the escrow refuses to hold 0 (AuthCaptureEscrow ZeroAmount; ADR-0031 §6). A zero price is allowed with a fee above 0; give the deal a price or a fee of at least one base unit';
 
-/**
- * ADR-0031 §8 (D57): the phase-one contracts take no party appeal. The adapter and the operator's prepare routes answer
- * a party appeal, or its expiry, with this reason before any transaction, never with a revert the agent cannot read.
- * Written once here for both (T-349 review).
- */
 export const PHASE_ONE_NO_APPEAL =
   'this settlement runs the phase-one contracts, which have no party appeals and no bonds (ADR-0031, D57): the first decision by the primary or the fallback adjudicator is final on chain. ' +
   'Nothing reopens it. The signed decision and its judgment record are your evidence (D26); before you sign your next deal, choose the three adjudicators and the default outcome you can rely on';
 
-/**
- * ADR-0033 §2b (D62; Rafa, 2026-11-12, "Yes, contract too"): phase one has no party appeal, so a phase-one deal's
- * terms state an appeal window of 0. The contract (`agreeAndFund`, InvalidMessage), core's `phase_one` profile and the
- * operator's prepare routes refuse any other value, each with this reason.
- */
 export const APPEAL_WINDOW_PROBLEM =
   'timing.appealWindowSec must be 0: phase one has no party appeal, so the first decision is final and the phase-one contracts refuse any other appeal window (ADR-0033 §2b)';
 
 export type EscrowEvent =
   | { type: 'adjudicator_accept'; at: Timestamp; message: AdjudicatorAcceptance; unencumberedBond: TokenAmount }
   | { type: 'agree'; at: Timestamp; message: Agree; buyerScope: Scope; spentToday: TokenAmount; memberAdmitted: boolean }
-  // The mandate is checked again at funding (docs/architecture.md, Identity and signing).
   | { type: 'fund'; at: Timestamp; message: FundingAuthorization; buyerScope: Scope; balance: TokenAmount; gasBuffer: TokenAmount }
   | { type: 'deliver'; at: Timestamp; delivery: Delivery }
   | { type: 'early_accept'; at: Timestamp; message: EarlyAccept }
-  // beacon: the settlement layer's value for the round beaconRoundFor fixes; required for fallback and appeal
-  // decisions, ignored for the primary (ADR-0018). null when the round cannot be proven.
   | { type: 'decide'; at: Timestamp; message: Decision; beacon?: BeaconFact | null }
-  // ADR-0019, D23. Both signatures are verified before step; rule is the club rulebook's mutualSettlement.
-  // T-357 (SC-5b): in Held, `delivery` is the unposted delivery the settlement names and whose key it releases; it is
-  // read only there, as the contract reads its `dv` and key proof only with releaseKey.
   | { type: 'mutual_settle'; at: Timestamp; message: MutualSettlement; rule: Pick<Rulebook['mutualSettlement'], 'allowed' | 'payoutsTo'>; delivery?: Delivery }
-  // requiredBond is price x the rulebook appealBondRateBps and requiredFee the rulebook appealFee, both
-  // computed by the caller; feePaid is the appeal-fee authorization that accompanies the appeal.
   | { type: 'file_appeal'; at: Timestamp; appeal: Appeal; requiredBond: TokenAmount; requiredFee: TokenAmount; feePaid: TokenAmount }
-  // Permissionless timeouts: anyone may trigger them.
   | { type: 'expire'; at: Timestamp }
   | { type: 'reclaim'; at: Timestamp }
   | { type: 'trigger_fallback'; at: Timestamp }
@@ -188,31 +130,14 @@ export type EscrowEvent =
 
 type R<T = EscrowState> = Result<T, Problem>;
 
-/**
- * Which protocol a step is checked against (ADR-0031). `full` is the whole protocol, which SimChain runs: party
- * appeals and adjudicator bonds. `phase_one` is what the phase-one contracts settle (SC-7, D57): no party appeal and
- * no bond. On `phase_one` the primary's acceptance must reserve 0 and no free bond is read; the first decision of the
- * primary or the fallback is final at once (its appeal state is `expired` with no appeal from the decision on); and a party appeal,
- * an appeal decision or an appeal expiry is refused. A settlement layer passes the profile its contracts enforce.
- */
 export type SettlementProfile = 'full' | 'phase_one';
 
 const NO_PARTY_APPEAL = 'phase one has no party appeal: the first decision is final (ADR-0031)';
 
-/**
- * T-574: whether a decision carries an appeal ground. The signed message encodes an absent ground as the empty string
- * (eip712.ts), and the rules contract reads no ground as keccak256("") (HoldbackRules: appealGroundHash), so a decision
- * without the field and one with `appealGround: ""` are the same signed message, with no ground. Every refusal of a
- * ground, here and in the EVM relay, asks this.
- */
 export function carriesAppealGround(m: Pick<Decision, 'appealGround'>): boolean {
   return ((m.appealGround as string | undefined) ?? '') !== '';
 }
 
-/**
- * T-540: two decision fields the phase-one rules contract refuses with `InvalidMessage` (T-529), named here so an
- * adjudicator learns why before a relay simulates the call. Undefined when the decision carries neither.
- */
 export function phaseOneDecisionProblem(m: Decision, escalated: boolean): string | undefined {
   if (m.role === 'primary' && m.beacon) return "a primary adjudicator's decision carries no beacon: its seed is the one its acceptance committed to (ADR-0018), and the phase-one rules contract refuses a primary decision with beacon fields";
   if (escalated && carriesAppealGround(m)) return 'a decision on an escalation carries no appeal ground: phase one has no party appeal (ADR-0031), and the phase-one rules contract refuses one';
@@ -255,21 +180,15 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   const scope = scopeAllows(input.sellerScope, 'seller', terms.price, at);
   if (!scope.ok) return scope;
 
-  // Phase 1 limits hold here too, not only in the parser, for callers that build terms in code.
   const mode: string = terms.settlement.mode;
   if (mode !== 'guaranteed_on_decision') return fail('invalid_terms', `settlement.mode ${mode} is not supported in Phase 1 (guaranteed_on_decision only)`);
-  // ADR-0024: any level at or above the rulebook's floor; the body form must match the level.
   const level = terms.disclosure.level;
   if (LEVEL_RANK[level] < LEVEL_RANK[rulebook.disclosureMin]) return fail('invalid_terms', `disclosure.level ${level} is below the rulebook minimum ${rulebook.disclosureMin}`);
   if ((level === 'public') === isSealed(terms)) return fail('invalid_terms', level === 'public' ? 'a public commitment carries its bodies in the clear, not privateTerms' : `a ${level} commitment carries its bodies only as privateTerms`);
 
-  // ADR-0033 §2b: on phase one the appeal window is 0, whatever the rulebook's minimum; the phase-one rule replaces it.
   if (input.profile === 'phase_one' && terms.timing.appealWindowSec !== 0) return fail('invalid_terms', APPEAL_WINDOW_PROBLEM);
   const timing = validateTiming(terms.timing, input.profile === 'phase_one' ? { minWindowsSec: { ...rulebook.minWindowsSec, appealWindow: 0 } } : rulebook);
   if (!timing.ok) return timing;
-  // ADR-0031 §6 (SC-5): what the phase-one contracts refuse at funding, refused at the offer, before the buyer and the
-  // adjudicator sign (the operator's prepare route says it before the seller signs). The strict deadline order is
-  // validateTiming's, which the contract copies.
   if (input.profile === 'phase_one') {
     if (terms.timing.maxSubmissions !== 1) return fail('invalid_terms', `timing.maxSubmissions ${terms.timing.maxSubmissions}: the phase-one contracts take one delivery (1 only)`);
     if (terms.timing.appealDecideSec < 1) return fail('invalid_terms', 'timing.appealDecideSec must be at least 1: with 0 no escalation could be decided');
@@ -284,7 +203,6 @@ export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offere
   if (terms.adjudication.fee.token !== terms.price.token || terms.settlement.token !== terms.price.token) {
     return fail('invalid_terms', 'price, fee and settlement must use one token');
   }
-  // ADR-0018 §5: a fallback or appeal round on a clock nothing here counts could never be proven.
   const beaconSource = rulebook.randomness.source;
   if (!beaconClockOf(beaconSource)) return fail('invalid_terms', `the rulebook's randomness source ${beaconSource} has no beacon verifier (sim or drand-quicknet)`);
   return ok({ kind: 'Offered', id: commitment.id, terms, beaconSource, sellerSignature: commitment.signatures.seller });
@@ -302,14 +220,11 @@ function adjudicatorAccept(s: Extract<EscrowState, { kind: 'Offered' }>, e: Extr
   if (m.registryHash !== adjudication.registryHash) return fail('registry_mismatch', 'acceptance registryHash differs from the terms');
   if (m.fee.token !== adjudication.fee.token || m.fee.amount !== adjudication.fee.amount) return fail('acceptance_mismatch', 'acceptance fee differs from the terms');
   if (profile === 'phase_one') {
-    // ADR-0031 §8, point 2: phase one has no bond, so the acceptance says that nothing is reserved, as the
-    // contract requires. The contract hashes bondReserved in the price token.
     if (m.bondReserved.token !== price.token || m.bondReserved.amount !== '0') {
       return fail('acceptance_mismatch', `phase one has no bond: bondReserved must be 0 ${price.token}, not ${m.bondReserved.amount} ${m.bondReserved.token}`);
     }
     return ok({ kind: 'AcceptedByAdjudicator', id: s.id, terms: s.terms, beaconSource: s.beaconSource, sellerSignature: s.sellerSignature, acceptance: m });
   }
-  // Guaranteed mode: the bond covers 100% of the price until appealDecideBy (ADR-0007).
   for (const [what, amount] of [
     ['bond reserved', m.bondReserved],
     ['unencumbered bond', e.unencumberedBond],
@@ -343,11 +258,9 @@ function agree(s: Extract<EscrowState, { kind: 'AcceptedByAdjudicator' }>, e: Ex
 function fund(s: Extract<EscrowState, { kind: 'Agreed' }>, e: Extract<EscrowEvent, { type: 'fund' }>, profile: SettlementProfile): R {
   const m = e.message;
   const { terms } = s;
-  // ADR-0031 §3 (SC-2): the phase-one contracts fund by ERC-3009 only.
   if (profile === 'phase_one' && m.scheme !== 'erc3009') {
     return fail('invalid_terms', `the phase-one contracts fund by ERC-3009 only, not ${m.scheme} (ADR-0031 §3)`);
   }
-  // ADR-0033: the buyer's payment address funds the hold; the buyer's signing address agreed to it above.
   if (!sameAddress(m.from, terms.buyerPaymentAddress)) return fail('invalid_signature', `funding authorization is not from the buyer's payment address ${terms.buyerPaymentAddress}`);
   if (m.commitmentId !== s.id) return fail('invalid_terms', 'funding authorization is for another commitment');
   if (!before(e.at, terms.timing.fundBy)) return fail('deadline_passed', `fundBy passed at ${terms.timing.fundBy}`);
@@ -379,11 +292,6 @@ function deliver(s: Extract<EscrowState, { kind: 'Held' }>, e: Extract<EscrowEve
   if (d.commitmentId !== s.id) return fail('invalid_terms', 'delivery is for another commitment');
   if (!before(e.at, terms.timing.deliverBy)) return fail('deadline_passed', `deliverBy passed at ${terms.timing.deliverBy}`);
   if (d.attempt !== 1) return fail('submission_limit_reached', `attempt ${d.attempt} exceeds maxSubmissions ${terms.timing.maxSubmissions}`);
-  // Every adjudicator who may have to judge must be able to read the work (ADR-0012, ADR-0016). The buyer's envelope
-  // may be left out (ADR-0040 §2): a standing delivery serves every take of one template, and only a holder of the
-  // content key can seal to each buyer. Without it the buyer's key comes only with an adjudicator's accept, which
-  // wraps the content key to the terms' encryption key, and core refuses an early accept and a settlement that
-  // releases the key (`withBuyerEnvelope`), as the contract does (HoldbackRules :360, :396-397).
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = terms.adjudication;
   for (const recipient of [adjudicator, fallbackAdjudicator, appealAdjudicator]) {
     if (!d.encryptedKeys.some((k) => sameAddress(k.recipient, recipient))) return fail('invalid_terms', `no content key for ${recipient}`);
@@ -391,37 +299,19 @@ function deliver(s: Extract<EscrowState, { kind: 'Held' }>, e: Extract<EscrowEve
   return ok({ ...s, kind: 'Delivered', delivery: d });
 }
 
-/** True when the delivery holds an envelope for the buyer; a standing delivery (ADR-0040 §2) may hold none. */
 export const holdsBuyerEnvelope = (d: Pick<Delivery, 'encryptedKeys'>, buyer: string): boolean => d.encryptedKeys.some((k) => sameAddress(k.recipient, buyer));
 
-/**
- * ADR-0040 §2: a path that releases the buyer's key from the delivery itself (an early accept, a settlement with
- * releaseKey) needs the buyer's envelope in it; the contract's key proof reverts BadKeyProof without one (:360,
- * :397). Refused here, with the reason, before anything is relayed.
- */
 function withBuyerEnvelope(d: Delivery, buyer: string, path: string): R<true> {
   if (holdsBuyerEnvelope(d, buyer)) return ok(true);
   return fail('invalid_terms', `the delivery has no envelope for the buyer ${buyer}, so ${path} has no key to release; the buyer's key comes only with an adjudicator's accept (a standing delivery, ADR-0040 §2)`);
 }
 
-// A timestamp in whole unix seconds, never below 0: the beacon arithmetic's input.
 const secondsOf = (ts: Timestamp): number => Math.max(0, Math.floor(ms(ts) / 1000));
 
-/**
- * The beacon round that fixes a fallback or appeal panel's seed (ADR-0018, ADR-0032), or null when that role has no
- * turn in this state. Each is `roundAfter(lastChoice, marginSec)`, the first round published strictly after the last
- * second a party could still choose, plus the deployment's margin: for the fallback, `judgeBy − 1` (the last second
- * the primary's decision can carry); for the appeal adjudicator, the second the settlement layer applied the
- * escalation or the appeal. Message and trigger times never set it. Rounds count on the clock of the source the
- * commitment's rulebook names, as the rules contract's beacon counts them (T-217). `marginSec` is the rules contract's
- * `BEACON_MARGIN()`; SimChain and a local chain use 0, where the rounds are `judgeBy` and `t + 1` on the sim beacon.
- */
 export function beaconRoundFor(s: EscrowState, role: 'fallback' | 'appeal', marginSec = 0): number | null {
   const clock = beaconClockOf(s.beaconSource);
   if (!clock) return null;
   if (role === 'fallback') {
-    // judgeBy is at least 3 s after the epoch once the deadlines are in strict order; the floor at 0 only keeps the
-    // arithmetic defined for a state that never funds.
     return s.kind === 'Delivered' || s.kind === 'FallbackJudging' ? roundAfter(clock, Math.max(0, secondsOf(s.terms.timing.judgeBy) - 1), marginSec) : null;
   }
   if (s.kind === 'Escalated') return roundAfter(clock, secondsOf(s.escalation.at), marginSec);
@@ -429,12 +319,10 @@ export function beaconRoundFor(s: EscrowState, role: 'fallback' | 'appeal', marg
   return null;
 }
 
-/** panelSeed(role) = keccak256(commitmentId ‖ role ‖ attempt ‖ beaconValue(round)) (ADR-0018). */
 export function panelSeed(id: Hex32, role: 'fallback' | 'appeal', attempt: number, beaconValue: Hex32): Hex32 {
   return keccak256(encodePacked(['bytes32', 'string', 'uint8', 'bytes32'], [id, role, attempt, beaconValue]));
 }
 
-/** The beacon seed check for fallback and appeal decisions. There is no substitute source: no fact, no decision. */
 function beaconSeed(s: EscrowState, m: Decision, beacon: BeaconFact | null | undefined, marginSec: number): R<true> {
   if (m.role === 'primary') return ok(true);
   const round = beaconRoundFor(s, m.role, marginSec);
@@ -446,21 +334,11 @@ function beaconSeed(s: EscrowState, m: Decision, beacon: BeaconFact | null | und
   return ok(true);
 }
 
-/**
- * ADR-0029: a decision or early accept names the posted delivery by its hash. A seller that signed two deliveries
- * for one attempt cannot settle a signature about one with the other.
- */
 function namesTheDelivery(m: { deliveryHash: Hex32 }, d: Delivery | Hex32): R<true> {
   const posted = typeof d === 'string' ? d : deliveryHash(d);
   return m.deliveryHash === posted ? ok(true) : fail('invalid_terms', `the message names delivery ${m.deliveryHash}, not the posted delivery ${posted}`);
 }
 
-/**
- * The posted delivery's hash, from Delivered on (the read model's `deliveryHash`, ADR-0029): from the delivery while
- * the state holds it, then from the signature that settled the deal, which named it. Undefined before a delivery,
- * after a reclaim, after a default (no signature named it) and after any mutual settlement in Held: one that named an
- * unposted delivery (SC-5b) posted nothing, and the contract's deliveryHashOf stays zero too.
- */
 export function postedDeliveryHash(s: EscrowState): Hex32 | undefined {
   if ('delivery' in s) return deliveryHash(s.delivery);
   if (s.kind === 'Settled') return s.from === 'Held' ? undefined : (s.settlement.deliveryHash ?? undefined);
@@ -471,12 +349,10 @@ export function postedDeliveryHash(s: EscrowState): Hex32 | undefined {
   return undefined;
 }
 
-/** Every role judges the delivered attempt. panelSeed hashes it, so a free attempt would be a free seed (T-206 H-1). */
 function sameAttempt(m: Decision, delivered: number): R<true> {
   return m.attempt === delivered ? ok(true) : fail('invalid_terms', `decision is for attempt ${m.attempt}, delivery is attempt ${delivered}`);
 }
 
-/** Checks shared by every decision (ADR-0016 §4), apart from the seed. */
 function decisionBindings(s: Pick<Base, 'id' | 'terms'>, m: Decision, at: Timestamp, adjudicator: string, deadline: Timestamp): R<true> {
   if (!sameAddress(m.adjudicator, adjudicator)) return fail('not_your_turn', `${m.adjudicator} is not the ${m.role} adjudicator`);
   if (!before(at, deadline)) return fail('deadline_passed', `the ${m.role} deadline passed at ${deadline}`);
@@ -488,7 +364,6 @@ function decisionBindings(s: Pick<Base, 'id' | 'terms'>, m: Decision, at: Timest
   return ok(true);
 }
 
-/** Core's reason for refusing a primary's or a fallback's decision that carries an appeal ground; the EVM relay names it too (T-559). */
 export const APPEAL_GROUND_APPEAL_ONLY = 'appealGround belongs to appeal decisions only';
 
 function firstInstance(
@@ -517,7 +392,6 @@ function firstInstance(
   if (carriesAppealGround(m)) return fail('invalid_terms', APPEAL_GROUND_APPEAL_ONLY);
   const signed = profile === 'phase_one' ? phaseOneDecisionProblem(m, false) : undefined;
   if (signed) return fail('invalid_terms', signed);
-  // ADR-0018: the primary reveals its committed seed; the fallback takes the beacon seed for judgeBy.
   if (role === 'primary' && keccak256(m.seed) !== s.acceptance.seedCommitment) return fail('seed_mismatch', 'seed does not hash to the acceptance seedCommitment');
   const seeded = beaconSeed(s, m, beacon, marginSec);
   if (!seeded.ok) return seeded;
@@ -526,8 +400,6 @@ function firstInstance(
   if (m.outcome === 'escalate') {
     return ok({ ...s, kind: 'Escalated', escalation: { by: role, at, appealDecideBy: addSeconds(at, timing.appealDecideSec) } });
   }
-  // Phase one: final at the decision (ADR-0031 §8, point 7). The appeal state is closed with no appeal at once, so no
-  // reader schedules an appeal expiry; the API still reports appealState `none` (the settlement layer's view).
   const appealBy = addSeconds(at, timing.appealWindowSec);
   const via: FirstInstance = {
     kind: 'first_instance',
@@ -564,15 +436,12 @@ export interface AppealContext {
   id: Hex32;
   terms: AnyCommitmentTerms;
   firstOutcome: 'accept' | 'reject';
-  /** The delivery the first decision named: the appeal judges the same body (ADR-0029). */
   deliveryHash: Hex32;
-  /** That delivery's attempt, which the appeal decision names too. */
   attempt: number;
 }
 
 export type AppealEvent = Extract<EscrowEvent, { type: 'file_appeal' | 'decide' | 'expire_appeal' }>;
 
-/** The appeal state machine. An overturn moves bond money, not escrow money, so the escrow state is unchanged. */
 export function stepAppeal(a: AppealState, e: AppealEvent, ctx: AppealContext): R<AppealState> {
   const { terms } = ctx;
   switch (e.type) {
@@ -584,8 +453,6 @@ export function stepAppeal(a: AppealState, e: AppealEvent, ctx: AppealContext): 
       if (!sameAddress(p.appellantAddress, p.appellant === 'buyer' ? terms.buyer : terms.seller)) {
         return fail('invalid_signature', `appellant address is not the ${p.appellant}`);
       }
-      // T-206 L-7: only the party the decision went against appeals. Outcomes are binary, and the one slot taken by
-      // the favoured party would shut out the party with something to win.
       const against = ctx.firstOutcome === 'accept' ? 'buyer' : 'seller';
       if (p.appellant !== against) return fail('invalid_terms', `the decision went against the ${against}, so only the ${against} may appeal`);
       for (const [what, paid, required] of [
@@ -644,34 +511,19 @@ function settled(s: Extract<EscrowState, { kind: 'Released' | 'Refunded' }>, e: 
 
 type Settleable = Extract<EscrowState, { kind: 'Held' | 'Delivered' | 'FallbackJudging' | 'Escalated' }>;
 
-/**
- * ADR-0031 SC-5b, ADR-0019 as amended 2026-11-12 (T-357): a settlement in Held, where nothing is posted, exactly as
- * HoldbackRules.mutualSettle takes it, no looser and no stricter:
- * - no delivery named: no key released (:370, InvalidMessage);
- * - a delivery named and its key kept: nothing more is checked (:379);
- * - a delivery named and its key released: the carried delivery is for this commitment and hashes to the hash both
- *   parties signed (:380, the contract hashes `dv` with this commitment's id), and it holds an envelope for the buyer,
- *   the first of which is released (:381, BadKeyProof). Both parties' signatures over the settlement, which names that
- *   hash, are what endorse the delivery: like the contract, core reads no seller signature, attempt or submittedAt.
- */
 function lateDelivery(s: Extract<Settleable, { kind: 'Held' }>, m: MutualSettlement, d: Delivery | undefined): R<true> {
   if (m.deliveryHash === null) return m.releaseKey ? fail('invalid_terms', 'releaseKey needs a delivery') : ok(true);
   if (!m.releaseKey) return ok(true);
   if (!d) return fail('invalid_terms', `the settlement releases the key of delivery ${m.deliveryHash}, but carries no delivery`);
-  // Hex compared in any letter case: the contract hashes the id as bytes32 (:380).
   if (d.commitmentId.toLowerCase() !== s.id.toLowerCase()) return fail('invalid_terms', 'the carried delivery is for another commitment');
   if (deliveryHash(d) !== m.deliveryHash) return fail('invalid_terms', `the carried delivery does not hash to the signed deliveryHash ${m.deliveryHash}; it hashes to ${deliveryHash(d)}`);
   if (!holdsBuyerEnvelope(d, s.terms.buyer)) return fail('invalid_terms', 'the carried delivery has no envelope for the buyer, so there is no key to release');
   return ok(true);
 }
 
-/** ADR-0019: a settlement both parties signed closes a funded, undecided commitment. Signatures are checked before step. */
 function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_settle' }>, profile: SettlementProfile): R {
   const m = e.message;
   if (m.commitmentId !== s.id) return fail('invalid_terms', 'settlement is for another commitment');
-  // ADR-0031 §4 (SC-3), ADR-0033 §2: the phase-one contracts pay a settlement to the buyer's payment address and the
-  // seller's payout address only, whatever the rulebook's payoutsTo says; a signing address that differs from them is a
-  // third address. D23's payouts to other addresses are deferred past phase one.
   if (profile === 'phase_one') {
     const other = m.payouts.find((p) => !sameAddress(p.to, s.terms.buyerPaymentAddress) && !sameAddress(p.to, s.terms.sellerPayoutAddress));
     if (other) return fail('invalid_terms', `payout recipient ${other.to} is neither the buyer's payment address nor the seller's payout address: the phase-one contracts pay a mutual settlement to those two only (ADR-0031 §4, ADR-0033)`);
@@ -687,7 +539,6 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
     const keyed = withBuyerEnvelope(s.delivery, s.terms.buyer, 'a settlement that releases the key');
     if (!keyed.ok) return keyed;
   }
-  // D23: rulebook allows it, payouts in the price token sum to the price, recipients as payoutsTo allows.
   const why = mutualSettlementProblem(m, s.terms, e.rule);
   if (why !== undefined) return fail('invalid_terms', why);
   return ok({
@@ -706,11 +557,6 @@ function mutualSettle(s: Settleable, e: Extract<EscrowEvent, { type: 'mutual_set
 const wrongState = (s: EscrowState, e: EscrowEvent): R => fail('invalid_state', `${e.type} is not allowed in ${s.kind}`);
 const tooEarly = (deadline: Timestamp): R => fail('invalid_state', `deadline ${deadline} has not passed`);
 
-/**
- * One transition. `profile` is the protocol the settlement layer enforces (`full` unless it says otherwise).
- * `beaconMarginSec` is its rules contract's `BEACON_MARGIN()` (ADR-0032), which fixes the fallback and appeal rounds;
- * SimChain and a local chain use 0.
- */
 export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile = 'full', beaconMarginSec = 0): R {
   if (!validTime(e.at)) return fail('invalid_terms', `event time ${e.at} is not a timestamp`);
   if (e.type === 'mutual_settle' && (s.kind === 'Held' || s.kind === 'Delivered' || s.kind === 'FallbackJudging' || s.kind === 'Escalated')) return mutualSettle(s, e, profile);
@@ -770,7 +616,6 @@ export function step(s: EscrowState, e: EscrowEvent, profile: SettlementProfile 
       }
       break;
     case 'Defaulted':
-      // The default outcome refunds the buyer; seller compensation from bonds is a settlement posting.
       if (e.type === 'apply_default_outcome') {
         return ok({ kind: 'Refunded', id: s.id, terms: s.terms, beaconSource: s.beaconSource, settledAt: e.at, via: { kind: 'default_outcome', from: s.from } });
       }

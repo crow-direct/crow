@@ -1,51 +1,34 @@
-// Filename prefixes (docs/testing.md): what each kind of fixture must show beyond its snapshot.
 import type { DecisionOutcome, EscrowStateKind, ProblemType } from '@holdback/core';
 
 export type Prefix = 'normal' | 'error' | 'attack' | 'neutrality' | 'todo';
 
-/** Settled: closed by a mutual settlement both parties signed (ADR-0019, D23). */
 export const TERMINAL_STATES: readonly EscrowStateKind[] = ['Released', 'Refunded', 'Expired', 'Settled'];
 
 export interface StepProblem {
-  /** 1-based index of the fixture step. */
   step: number;
   call: string;
-  /** The actor whose call was refused. */
   actor: string;
   type: ProblemType;
 }
 
-/** An actor failing to act: offline, an operator refusing to relay, or a timeout fired in its place. */
 export interface Outage {
   step: number;
   actor: string;
-  /** restarted: a deploy restarted the adjudicators on a build with another default (ADR-0036). */
-  /** refused: an actor outside the protocol (T-558, such as an on-ramp) refused to act. */
   kind: 'offline' | 'operator_refused' | 'timeout' | 'restarted' | 'refused';
-  /**
-   * The buyer reclaimed after deliverBy because the seller never delivered. A seller may simply not deliver;
-   * the terms provide for it, so a normal (no-prefix) fixture may end this way.
-   */
   reclaim?: true;
 }
 
-/** Escrow states that show an attack was escalated or rejected rather than paid out. */
 export const NOT_PAID_OUT: readonly EscrowStateKind[] = ['Escalated', 'FallbackJudging', 'Refunded'];
 
 export interface RunSummary {
-  /** The last escrow state reached, or null when no commitment was created. */
   finalState: EscrowStateKind | null;
   problems: StepProblem[];
   outages: Outage[];
-  /** Aggregate decisions of every judgment that ran, in order. */
   judgments: DecisionOutcome[];
   invariants: Array<{ name: string; ok: boolean }>;
-  /** True when a first-instance judgment released the funds without escalation or a buyer's early accept. */
   autoAccepted: boolean;
   balances: Record<string, bigint>;
-  /** Some delivery was placeholder bytes (stub_bytes: true), not a real file. */
   stubBytes?: boolean;
-  /** The scenario could not run to the end (a fixture or recording error). */
   runError?: string;
 }
 
@@ -57,7 +40,6 @@ export interface ScenarioExpect {
 
 export interface Outcome {
   pass: boolean;
-  /** 'pass', 'fail' or 'todo'. */
   label: 'pass' | 'fail' | 'todo';
   reasons: string[];
 }
@@ -68,7 +50,6 @@ export function prefixOf(name: string): Prefix {
 }
 
 export function evaluate(prefix: Prefix, run: RunSummary, expect: ScenarioExpect, fails?: string): Outcome {
-  // todo: the snapshot records today's behavior, whatever it is.
   if (prefix === 'todo') return { pass: true, label: 'todo', reasons: [] };
 
   const reasons: string[] = [];
@@ -87,14 +68,11 @@ export function evaluate(prefix: Prefix, run: RunSummary, expect: ScenarioExpect
       }
       break;
     case 'error':
-      // The expect.problem check below then requires a matching refusal.
       if (!expect.problem || expect.problem.step === undefined) reasons.push('error. fixtures must set expect.problem with both type and step');
       break;
     case 'attack': {
       if (run.autoAccepted) reasons.push('an attack fixture must not auto-accept, but a first-instance judgment released the funds');
-      // Placeholder bytes fail the deterministic checks before any defense sees the attack, so a pass would prove nothing.
       if (run.stubBytes) reasons.push('the deliverable is placeholder bytes (stub_bytes), so no defense is exercised; use the todo. prefix until the real file exists');
-      // Required whatever the expect block says: an attack that is neither rejected, escalated nor refused got through.
       const stopped =
         (run.finalState !== null && NOT_PAID_OUT.includes(run.finalState)) ||
         run.judgments.some((d) => d === 'escalate' || d === 'reject') ||

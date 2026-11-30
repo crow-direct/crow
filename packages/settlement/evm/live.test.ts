@@ -1,11 +1,3 @@
-// LiveChain refuses to start against a rules contract that signs under another EIP-712 domain (ADR-0029 §8): a 0.7
-// build pointed at the deployed 0.6 contract would see every agreeAndFund revert BadSignature. A local JSON-RPC stub
-// stands in for the chain, so no node is needed: it serves the chain ID, code at the rules address, and the two reads
-// LiveChain.verify makes.
-//
-// The in-flight rows (T-219) run on anvil with mining held back, so a transaction stays between its broadcast and its
-// receipt for as long as a test needs. A second LiveChain opened on a copy of the rows stands in for the restarted
-// Durable Object. Needs `anvil` on PATH and `forge build` output in contracts/out.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -19,7 +11,6 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const RULES = '0x00000000000000000000000000000000000000a1';
 const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
-/** anvil's first well-known dev key (public; guards no value). */
 const RELAYER = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const deployment: DeploymentFile = {
   chainId: 31337,
@@ -34,10 +25,8 @@ const deployment: DeploymentFile = {
   expiryMarginSec: 86_400,
 };
 
-/** What the stub's rules contract answers for eip712Domain(). */
 let onChain = { name: 'Holdback', version: '0.6' };
 let onChainMargin = 0n;
-/** The stub chain's ID, its rules contract's TOKEN(), and the addresses that hold no code (T-383). */
 let stubChainId = 31337;
 let onChainToken: string = deployment.token.address;
 const noCode = new Set<string>();
@@ -96,8 +85,6 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
     await expect(chainOf().verify()).resolves.toBeUndefined();
   });
 
-  // ADR-0032 (T-380): the fallback and escalation rounds add the contract's BEACON_MARGIN. A deployment file that states
-  // another margin would ask the adjudicators for rounds the contract refuses, so the chain does not start.
   it("refuses a deployment file whose beacon margin is not the contract's", async () => {
     onChain = { name: 'Holdback', version: holdbackDomain(31337).version };
     onChainMargin = 29n;
@@ -120,8 +107,6 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
     expect(domainMismatch({ name: 'Holdback', version: '0.8' }, holdbackDomain(31337))).toBeNull();
   });
 
-  // T-383: one token, three ways. The table (accepted-tokens.json), the deployment file and TOKEN() must agree, and
-  // the token must hold code. A local chain has no table entry and skips that one comparison.
   describe('the token (T-383)', () => {
     const sepoliaToken = ACCEPTED_TOKENS['11155111']!.address;
     const onSepolia = (address: string): DeploymentFile => ({ ...deployment, chainId: 11155111, token: { ...deployment.token, address } });
@@ -179,9 +164,6 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
       expect(tokenMismatch(31337, addr(0xbeef), addr(0xbeef).toUpperCase().replace('0X', '0x'))).toBeNull();
     });
 
-    // T-383 item 3: no new probe for an old world. The lane's build pointed at the 0.7 deployment (64be1f1, live since
-    // 2026-11-04) refuses at start, before any token or margin read, and the error names the domain. The record is read
-    // from the repository: sepolia.json until the cutover, its dated copy after it.
     it('refuses the 0.7 deployment record by its domain, and names it', async () => {
       const dir = join(import.meta.dirname, '..', '..', '..', 'contracts', 'deployments');
       const old = readdirSync(dir)
@@ -191,7 +173,7 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
       expect(old, 'no record of the 64be1f1 deployment in contracts/deployments').toBeDefined();
       stubChainId = 11155111;
       onChain = { name: 'Holdback', version: '0.7' };
-      onChainToken = '0x0000000000000000000000000000000000000000'; // the 0.7 contracts have no TOKEN(); it must not be read
+      onChainToken = '0x0000000000000000000000000000000000000000';
       const refused = await new LiveChain({ deployment: old!, rpcUrls: [rpc], relayerKey: RELAYER }).verify().then(() => null, (e: Error) => e.message);
       expect(refused).toMatch(/signs under EIP-712 domain "Holdback" 0\.7, this build under "Holdback" 0\.8: every message would revert BadSignature\. Deploy the 0\.8 contracts/);
       expect(refused).toContain(`(rules contract ${getAddress(old!.rules)} on chain 11155111)`);
@@ -201,16 +183,12 @@ describe('LiveChain refuses a rules contract under another EIP-712 domain (ADR-0
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && existsSync(join(root, 'contracts', 'out', 'HoldbackRules.sol', 'HoldbackRules.json'));
-/** A relayer secret for these tests only (anvil; guards no value). */
 const LANE_SECRET = keccak256(stringToBytes('t-219/relayer'));
-/** An address with no code: a value transfer to it always succeeds. */
 const TO = `0x${'5e'.repeat(20)}` as const;
-/** Two commitments on the same deal lane, and one on another. */
 const DEAL = `0x${'00'.repeat(31)}03` as Hex32;
 const SAME_LANE = `0x${'00'.repeat(31)}06` as Hex32;
 const OTHER_LANE = `0x${'00'.repeat(31)}04` as Hex32;
 
-/** A lane store in memory that records what it was asked, and what anvil's pool held at each write. */
 class Rows implements LaneStore {
   readonly rows = new Map<string, LaneRow>();
   readonly log: Array<{ op: 'write' | 'remove'; row: LaneRow; pooled?: Hex[] }> = [];
@@ -234,7 +212,6 @@ class Rows implements LaneStore {
       this.rows.delete(Rows.key(r));
     }
   }
-  /** What a Durable Object restarted now would read. */
   copy(): Rows {
     return new Rows(this.pool, [...this.rows.values()]);
   }
@@ -243,7 +220,6 @@ class Rows implements LaneStore {
 describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
   let anvil: EvmWorld;
   let deployment: DeploymentFile;
-  /** The hashes in anvil's pool, pending and queued. */
   const pooled = async (): Promise<Hex[]> => {
     const c = await anvil.rpc<{ pending: Record<string, Record<string, { hash: Hex }>>; queued: Record<string, Record<string, { hash: Hex }>> }>('txpool_content', []);
     return [...Object.values(c.pending), ...Object.values(c.queued)].flatMap((byNonce) => Object.values(byNonce).map((t) => t.hash));
@@ -260,7 +236,6 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     if (store) await c.attach(store);
     return c;
   };
-  /** The object that stops after its broadcast: it never rebroadcasts or gives up within a test. */
   const stopped = (store: LaneStore) => chainOf(store, { rebroadcastMs: 60_000, receiptTimeoutMs: 60_000 });
   const note = (id: Hex32, key: string): RelayNote => ({ commitmentId: id, call: 'reclaim', via: 'op-1', submission: { kind: 'trigger', commitmentId: id, timeout: 'reclaim' }, idempotencyKey: key, body: keccak256(stringToBytes(key)) });
   const nonceOf = async (hash: Hex) => (await anvil.publicClient.getTransaction({ hash })).nonce;
@@ -305,7 +280,6 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     await anvil.rpc('evm_mine', []);
     const mined = await sending;
     expect(mined.hash).toBe(row.hashes[0]);
-    // The caller has the receipt; the row stays until the books it changed are written.
     expect(store.rows.size).toBe(1);
     expect(chain.rowOf(mined.hash)).toMatchObject({ nonce: row.nonce });
     expect(chain.inFlight()).toEqual([]);
@@ -323,7 +297,6 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     await until('the fee bump', async () => store.log.length === 2);
     const [first, bump] = store.log;
     expect(bump!.row.hashes).toEqual([...first!.row.hashes, keccak256(bump!.row.raw)]);
-    // Written while the pool still held only the first transaction.
     expect(bump!.pooled).toEqual(first!.row.hashes);
     expect(parseTransaction(bump!.row.raw).nonce).toBe(first!.row.nonce);
     expect(parseTransaction(bump!.row.raw).maxFeePerGas!).toBeGreaterThan(parseTransaction(first!.row.raw).maxFeePerGas!);
@@ -349,17 +322,13 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
   it('a broadcast that errors after the node took it keeps its row: the lane waits for that transaction (red-team, 2026-11-04)', async () => {
     const store = new Rows();
     const chain = await chainOf(store);
-    // The RPC accepts the transaction, then the call times out, as a slow or fallback RPC can.
     const real = chain.publicClient.sendRawTransaction;
     vi.spyOn(chain.publicClient, 'sendRawTransaction').mockImplementationOnce(async (a) => {
       await real(a);
       throw new Error('The request took too long to respond.');
     });
-    // Mining held back: anvil answers a send before its automine block exists (1.5% of serial sends on an idle machine,
-    // measured 2026-11-14), so with automine on, a receipt read right after the send can find none (T-430).
     await anvil.rpc('evm_setAutomine', [false]);
     await expect(chain.send({ lane: DEAL, to: TO, data: '0x', value: 9n, note: note(DEAL, 'k-9') })).rejects.toThrow(/too long/);
-    // The transaction went out, and its row stays for the settlement adapter to land.
     const [row] = chain.inFlight();
     expect(row).toMatchObject({ lane: 1 + laneOf(DEAL), note: note(DEAL, 'k-9') });
     expect(store.rows.size).toBe(1);
@@ -368,7 +337,6 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     await anvil.rpc('evm_mine', []);
     await anvil.rpc('evm_setAutomine', [true]);
     expect((await anvil.publicClient.getTransactionReceipt({ hash: row!.hashes[0]! })).status).toBe('success');
-    // The lane's next send resolves that row first and takes the next nonce; pending is never read.
     const pendingReads = vi.spyOn(chain.publicClient, 'getTransactionCount');
     const next = await chain.send({ lane: SAME_LANE, to: TO, data: '0x', value: 10n });
     expect(await nonceOf(next.hash)).toBe(row!.nonce + 1);
@@ -380,7 +348,6 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     const store = new Rows();
     const before = await stopped(store);
     await anvil.rpc('evm_setAutomine', [false]);
-    // The first object stops waiting for its receipt: only the row and the chain go on.
     void before.send({ lane: DEAL, to: TO, data: '0x', value: 3n, note: note(DEAL, 'k-3') }).catch(() => undefined);
     await until('the broadcast', async () => (await pooled()).length === 1);
     const after = await chainOf(store.copy());
@@ -389,11 +356,9 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     const pendingReads = vi.spyOn(after.publicClient, 'getTransactionCount');
     await anvil.rpc('evm_mine', []);
     await anvil.rpc('evm_setAutomine', [true]);
-    // Another deal on the same lane: its send resolves the open row first, then takes the next nonce.
     const next = await after.send({ lane: SAME_LANE, to: TO, data: '0x', value: 4n });
     expect(await nonceOf(next.hash)).toBe(row!.nonce + 1);
     expect(pendingReads).not.toHaveBeenCalled();
-    // The settlement adapter then reads the same receipt, without a second broadcast.
     const mined = await after.resume(row!);
     expect(mined).toMatchObject({ hash: row!.hashes[0], status: 'success' });
     expect(after.inFlight()).toEqual([row]);
@@ -407,16 +372,13 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     await anvil.rpc('evm_setAutomine', [false]);
     void before.send({ lane: DEAL, to: TO, data: '0x', value: 5n }).catch(() => undefined);
     await until('the broadcast', async () => (await pooled()).length === 1);
-    // No fee bump within this test: every broadcast is the row's own raw transaction.
     const after = await chainOf(store.copy(), { rebroadcastMs: 5_000, receiptTimeoutMs: 60_000 });
     const [row] = after.inFlight();
-    // The node forgot it too, as one that restarted would.
     await anvil.rpc('anvil_dropAllTransactions', []);
     const resumed = after.resume(row!);
     const queued = after.send({ lane: SAME_LANE, to: TO, data: '0x', value: 6n });
     await until('the rebroadcast', async () => (await pooled()).length === 1);
     expect(await pooled()).toEqual(row!.hashes);
-    // Still only the row's transaction after several rebroadcast windows.
     await new Promise((r) => setTimeout(r, 1_000));
     expect(await pooled()).toEqual(row!.hashes);
     await anvil.rpc('evm_setAutomine', [true]);
@@ -440,7 +402,6 @@ describe.skipIf(!ready)(`LiveChain's in-flight rows on anvil (T-219)${ready ? ''
     const given = after.resume(row!);
     await until('the rebroadcast', async () => (await pooled()).length === 1);
     expect(await given).toBeNull();
-    // One rebroadcast window after the restart, then the existing give-up rule.
     expect(Date.now() - started).toBeGreaterThanOrEqual(300);
     expect(copy.rows.size).toBe(0);
     expect(after.inFlight()).toEqual([]);

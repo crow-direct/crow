@@ -1,11 +1,8 @@
-// Built-in stand-ins for the club rulebook and commitment terms, used when a scenario names no club or
-// terms file (or names one that is absent); the snapshot says which.
 import type { AcceptanceSpec, Deliverable, Rulebook } from '@holdback/core';
 import { tusd } from '@holdback/settlement/sim';
 
 export const TOKEN = 'tUSD';
 export const TOKEN_DECIMALS = 6;
-/** Local dev chain ID (Anvil/Hardhat). Never a mainnet ID. */
 export const SIM_CHAIN_ID = 31337;
 
 export const STUB_CLUB_ID = 'data-services-v1';
@@ -59,6 +56,3 @@ export const STUB_ACCEPTANCE: AcceptanceSpec = {
     passThreshold: 300,
   },
 };
-
-// The panel, policy and registry come from judges-config.ts (config/judges.yaml and the adjudicator policy);
-// judgment.ts runs @holdback/judgment.

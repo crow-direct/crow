@@ -1,18 +1,3 @@
-// The round's one-off close of one of its own deals by mutual settlement (T-216; Rafa, 2026-11-06: "close scenario 8's
-// deal now with a mutual settlement signed by the round's own buyer and seller keys, a normal protocol path"). Both
-// round keys sign one MutualSettlement. The first operator relays it, else the second; when both refuse, the buyer
-// sends the same signed message to HoldbackRules itself (ADR-0005), as any party may. It prints addresses, the message
-// and Etherscan links, never the seed or a key.
-//
-//   op run --env-file=config/secrets/e2e.refs -- node examples/e2e-round.ts settle <commitmentId> [--to-buyer|--to-seller] [--dry-run]
-//
-// --to-buyer, the default, pays the price back to the buyer; --to-seller pays it to the seller. The adjudication fee
-// returns to the buyer either way (HoldbackRules' MUTUAL_FEE_SHARE_BPS is 0), and the content key stays sealed.
-//
-// Why the direct send: round 1's scenario 8 delivered its deal 0x71f767…1197 from the seller's key before posting it,
-// and both operators fell behind the chain. They hold no copy of its delivery, so they refuse every signed step on it
-// (packages/settlement/evm/evm-settlement.ts, `send`), and their prepared settlement would name no delivery, which the
-// contract refuses for a delivered deal. So the message is built here from the chain's own deliveryHashOf.
 import { getAddress, keccak256, recoverTypedDataAddress, toBytes, type Hex } from 'viem';
 import { termsTuple, type TxRecord } from './e2e-chain.ts';
 import { get, reason, retry, Run, short, sleep, type Round } from './e2e-run.ts';
@@ -22,7 +7,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export type Direction = 'to-buyer' | 'to-seller';
 
-/** The stages HoldbackRules.mutualSettle closes; it reverts WrongStage in any other. */
 export const SETTLEABLE: readonly string[] = ['Held', 'Delivered', 'FallbackJudging', 'Escalated'];
 
 const ZERO32 = `0x${'00'.repeat(32)}` as Hex;
@@ -30,7 +14,6 @@ const lc = (a: string) => a.toLowerCase();
 const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 
-/** The message both round keys sign, as the settlements route and verify.ts's MutualSettlement type take it. */
 export interface SettlementMessage {
   type: 'MutualSettlement';
   commitmentId: Hex;
@@ -43,12 +26,10 @@ export interface SettlementMessage {
 
 export interface SettlePlan {
   message: SettlementMessage;
-  /** What each party gets from the hold, in base units: its payout, and for the buyer the adjudication fee too. */
   toBuyer: bigint;
   toSeller: bigint;
 }
 
-/** The command line after `settle`: one commitment ID and the known options only, so a mistyped `--dry-run` never sends. */
 export function parseSettle(args: readonly string[]): { id: Hex; direction: Direction; dryRun: boolean } | { error: string } {
   const known = ['--to-buyer', '--to-seller', '--dry-run'];
   const unknown = args.filter((a) => a.startsWith('-') && !known.includes(a));
@@ -59,11 +40,6 @@ export function parseSettle(args: readonly string[]): { id: Hex; direction: Dire
   return { id: lc(ids[0]!) as Hex, direction: args.includes('--to-seller') ? 'to-seller' : 'to-buyer', dryRun: args.includes('--dry-run') };
 }
 
-/**
- * The settlement of deal `id`, or a refusal. It refuses unless the terms hash to `id` (so no operator can pass off
- * another deal under it) and name the round's own buyer and seller, and unless dealOf, read at `block`, shows a stage a
- * MutualSettlement closes. After a delivery the message names the delivery the contract holds (ADR-0029).
- */
 export function planSettlement(i: { id: Hex; terms: J; buyer: string; seller: string; stage: string; block: bigint; deliveryHash: Hex | null; direction: Direction; nonce: Hex; expiresAt: string }): SettlePlan {
   const { id, terms: t } = i;
   const hashed = commitmentIdOf(t);
@@ -88,14 +64,9 @@ export function planSettlement(i: { id: Hex; terms: J; buyer: string; seller: st
   };
 }
 
-/** No delivery and no key proof: the contract reads them only when the settlement releases the key. */
 const NO_DELIVERY = { attempt: 0, ciphertextHash: ZERO32, plaintextSha256Hash: ZERO32, plaintextMimeHash: ZERO32, encryptedKeysHash: ZERO32, submittedAt: 0n };
 const NO_KEY = { scheme: '', ciphertext: '', unlockKindHash: keccak256(toBytes('')), unlockRound: 0n, keyHashes: [] as Hex[], index: 0n };
 
-/**
- * `HoldbackRules.mutualSettle`'s arguments for a signed settlement that releases no key: the terms, the message as
- * HoldbackTypes.Mutual (the fields the operators' adapter encodes in `mutualView`), no delivery and no key proof.
- */
 export const mutualSettleArgs = (terms: J, m: SettlementMessage & { buyerSignature: Hex; sellerSignature: Hex }) => [
   termsTuple(terms),
   {
@@ -107,14 +78,8 @@ export const mutualSettleArgs = (terms: J, m: SettlementMessage & { buyerSignatu
   NO_KEY,
 ];
 
-/** How long settle waits for a relayed settlement to show on chain, at most (ms): a Sepolia block is about 12 s. */
 export const SETTLE_TX_WAIT_MS = 180_000;
 
-/**
- * Settles deal `id` as `direction` says, or with `dryRun` prints the plan and stops. Returns 0 when the settlement's
- * checks hold, 1 when one fails; throws a Refusal when the deal is not the round's own or not open. On a chain only:
- * dealOf is the deal's state.
- */
 export async function settleDeal(round: Round, id: Hex, o: { direction: Direction; dryRun: boolean; waitMs?: number }): Promise<number> {
   const { chain } = round;
   if (!chain) throw new Refusal('refusing: settle reads the deal on chain and closes it there, and SimChain has none; run it against Sepolia (anvil in the tests)');
@@ -126,7 +91,6 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
   r.step = 'read';
   const served: J = await reader.trusted(`/v1/commitments/${id}/terms`);
   const terms: J = Object.fromEntries(Object.entries(served).filter(([k]) => k !== 'id' && k !== 'signatures'));
-  // A pinned block, so every read of the plan is the state after one block, never a lagging node's older latest.
   const block = await chain.fresh();
   const deal = await chain.deal(id, block);
   const deliveryHash = SETTLEABLE.includes(deal.stage) && deal.stage !== 'Held' ? await chain.deliveryHashOf(id, block) : null;
@@ -160,10 +124,7 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
   }
 
   r.step = 'sign';
-  // Another process sending from the round's keys would race this one.
   await chain.untilIdle({ buyer, seller });
-  // verify.ts's EIP-712 encoding under the pinned domain, as Agent.sign signs a checked prepared message, and as
-  // scenario 8 signs its direct steps.
   const typed = typedOf('MutualSettlement', m, round.pin.domain);
   const buyerSignature = await round.agent('buyer').account.signTypedData(typed);
   const sellerSignature = await round.agent('seller').account.signTypedData(typed);
@@ -187,15 +148,12 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
   }
   let tx: TxRecord | undefined;
   if (!relayed) {
-    // An operator that failed after relaying may still have landed it: read the chain before sending.
     const at = await chain.fresh();
     const stage = (await chain.deal(id, at)).stage;
     if (SETTLEABLE.includes(stage)) {
       r.say('both operators refused it; the buyer sends mutualSettle to HoldbackRules directly');
       tx = await chain.send(round.key('buyer'), 'rules', 'mutualSettle', mutualSettleArgs(terms, body));
       r.say(`sent by the buyer ${short(buyer)}: ${chain.link(tx.tx)}`);
-      // An operator that answered an error may have landed the same message first, on a block the simulation's node had
-      // not seen: the buyer's copy then reverts WrongStage, and the settlement to read is the operator's.
       if (tx.status !== 'success') {
         r.say(`the buyer's transaction reverted, ${Number(tx.gasUsed).toLocaleString('en-US')} gas; looking for the settlement that landed first`);
         tx = undefined;
@@ -215,10 +173,8 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
   const payment = await chain.payment(terms, id, at);
   const logs = (contract: string, event: string) => tx.logs.filter((l) => l.contract === contract && l.event === event);
   const received = (a: string) => logs('token', 'Transfer').filter((l) => lc(String(l.args.to)) === lc(a)).reduce((s, l) => s + BigInt(l.args.amount), 0n);
-  // A fee share to the sitting adjudicator would come out of the buyer's part; this contract pays none.
   const feeShare = logs('rules', 'FeePaid').reduce((s, l) => s + BigInt(l.args.amount), 0n);
   const settled = logs('rules', 'MutuallySettled').filter((l) => lc(String(l.args.id)) === lc(id));
-  // This message, by its nonce in the call the transaction carries, not an earlier one still within its hour.
   const call = tx.calls.find((c) => c.fn === 'mutualSettle' && lc(String(c.args?.[1]?.nonce)) === lc(m.nonce));
   r.check('the transaction succeeded', tx.status === 'success', `${chain.link(tx.tx)} ${tx.status}`);
   r.check('the settlement is this one, with no key released', call !== undefined && settled.length === 1 && settled[0]!.args.keyReleased === false && logs('rules', 'KeyReleased').length === 0, `${call ? 'mutualSettle with this nonce' : 'no mutualSettle call with this nonce'}; ${settled.length} MutuallySettled log(s) for the deal, keyReleased ${settled[0]?.args.keyReleased ?? 'none'}; ${logs('rules', 'KeyReleased').length} KeyReleased log(s)`);
@@ -232,11 +188,6 @@ export async function settleDeal(round: Round, id: Hex, o: { direction: Directio
   return failed ? 1 : 0;
 }
 
-/**
- * The settlement an operator relayed, from the chain: once dealOf reads Settled at a pinned block, the deal's
- * successful transaction with a MutuallySettled log since block `from`, the one carrying `nonce` first. Stops when the
- * deal closes another way or `waitMs` passes.
- */
 async function settlementTx(r: Run, id: Hex, from: bigint, nonce: Hex, waitMs: number): Promise<TxRecord> {
   const chain = r.round.chain!;
   for (const end = Date.now() + waitMs; ; await sleep(3000)) {
@@ -248,7 +199,6 @@ async function settlementTx(r: Run, id: Hex, from: bigint, nonce: Hex, waitMs: n
         const rec = await chain.transaction(h);
         if (rec.status === 'success' && rec.logs.some((l) => l.contract === 'rules' && l.event === 'MutuallySettled')) found.push(rec);
       }
-      // Another settlement than this one fails the evidence's "this one" check, by name.
       const pick = found.find((t) => t.calls.some((c) => c.fn === 'mutualSettle' && lc(String(c.args?.[1]?.nonce)) === lc(nonce))) ?? found[0];
       if (pick) return pick;
     } else if (!SETTLEABLE.includes(stage)) {

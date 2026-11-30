@@ -1,7 +1,3 @@
-// Crow's buying agent (T-440) against the public demo's own world on SimChain: the agent runs as its own process
-// (node examples/own-buyer.ts) and pays from the float only through the signer (its own process too); the float gets
-// nothing from the faucet. A10: a deal funded from a fresh key with faucet money funds, as on this network anyone's
-// can; it is not paid from Crow's float and the signer's ledger does not hold it.
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +14,6 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const dirs: string[] = [];
 const store = storeIn(dirs);
 
-/** Runs the buying agent as its own process, as Crow's agents' machine would. */
 function ownBuyer(args: string[], env: Record<string, string>): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((ok) => {
     const p = spawn(process.execPath, [here('./own-buyer.ts'), ...args], { env: { PATH: process.env['PATH'] ?? '', ...env } });
@@ -81,7 +76,7 @@ describe('the buying agent pays only through the signer', () => {
   it('A10: a deal funded from a fresh key with faucet money funds; it is not paid from Crow\'s float, and the signer\'s ledger does not hold it', async () => {
     const before = await balance(w, c.float), status = (await s.get('/v1/status')).body;
     const dir = store();
-    const stranger = await makeKeys(dir, { operators: demo.urls, log: () => {} }); // no payment address: the key pays itself
+    const stranger = await makeKeys(dir, { operators: demo.urls, log: () => {} });
     const q = await stranger.quote(w.seller.quoteUrl, 'rows');
     const offer = await stranger.readOffer(q.commitmentId);
     await stranger.checkOffer(q.commitmentId, offer);

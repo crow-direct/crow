@@ -1,6 +1,3 @@
-// The snapshot renderer. Output depends only on the run, which depends only on the fixture and its
-// seed: times are offsets on the simulated clock, IDs come from the seeded generator, and rows and
-// columns have a fixed order. Nothing here reads the machine's clock or randomness.
 import type { JudgmentView, PanelMemberView } from './judgment.js';
 import type { Outcome, Prefix } from './prefix.js';
 import { fenced, mdText } from './untrusted.js';
@@ -18,7 +15,6 @@ const PREFIX_TEXT: Record<Prefix, string> = {
 
 export const short = (hex: string): string => (hex.length > 12 ? `${hex.slice(0, 6)}…${hex.slice(-4)}` : hex);
 
-/** Base units to a grouped decimal with the token's decimals, e.g. 2000000000 → 2,000.000000. */
 export function formatAmount(units: bigint): string {
   if (units === 0n) return '0';
   const negative = units < 0n;
@@ -29,7 +25,6 @@ export function formatAmount(units: bigint): string {
   return `${negative ? '-' : ''}${whole}.${frac}`;
 }
 
-/** Simulated elapsed time as mm:ss.mmm (minutes grow past 59 rather than wrapping). */
 export function formatElapsed(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   const seconds = Math.floor((ms % 60_000) / 1000);
@@ -141,7 +136,6 @@ export function renderSnapshot(scenario: Scenario, prefix: Prefix, run: StubRun,
 
 const SOURCE_TEXT: Record<string, string> = { fake: ' (captured from fake judges)', authored: ' (authored)', live: '' };
 
-/** One panel seat: who judged, with which pinned model, where the verdict came from, and what it said. */
 export function renderMember(m: PanelMemberView): string {
   const source = m.source === 'recorded' ? `recorded${SOURCE_TEXT[m.capturedFrom ?? 'live'] ?? ''}` : 'fake judge';
   const said = m.overall === null ? `no verdict (${m.status})` : m.overall === 'abstain' ? 'abstain' : `${m.overall} · scores ${m.scores.join('/')}`;
@@ -149,7 +143,6 @@ export function renderMember(m: PanelMemberView): string {
   return `  - ${m.judgeId} · ${m.provider}/${m.family} · ${m.model} · ${source} · ${said}${flag} · input ${short(m.inputHash)}`;
 }
 
-/** ADR-0018: where the panel seed came from, and whether it recomputes. */
 export function seedSourceText(p: JudgmentView['panel']): string {
   if (p.seedSource === 'commit-reveal') {
     return `seed source: commit-reveal (commitment ${p.seedCommitment === null ? 'none' : short(p.seedCommitment)}, seed ${short(p.seed)}, recomputed: ${p.seedMatches ? 'match' : 'MISMATCH'})`;
@@ -191,7 +184,6 @@ export function renderJudgment(j: JudgmentView): string[] {
   ];
 }
 
-/** The snapshot of a todo. fixture the runner cannot run yet: it records the error as today's behavior. */
 export function renderErrorSnapshot(name: string, error: Error): string {
   return [
     `# ${name}`,

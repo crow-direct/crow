@@ -1,4 +1,3 @@
-// ISO 8601 calendar dates (YYYY-MM-DD) and RFC 3339 date-times, with calendar validation.
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/;
 

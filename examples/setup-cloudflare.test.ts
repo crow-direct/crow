@@ -1,7 +1,3 @@
-// T-478: `cloudflare`, `cloudflare --key` and `leave`, run as a party runs them: the committed site/setup.mjs in its
-// own Node process, on a template folder it made itself, with a stand-in `npx` first on PATH that plays Wrangler. The
-// stand-in records every argument of every run and what each read on standard input, and answers `secret list` from
-// a store it keeps in a file. Nothing reaches a Cloudflare account, and the network is not used.
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +12,6 @@ const committed = fileURLToPath(new URL('../site/setup.mjs', import.meta.url));
 const workerFile = fileURLToPath(new URL('../site/seller-worker.mjs', import.meta.url));
 const ACCOUNT = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
-/** The stand-in Wrangler: a shell script named npx. `fail-bulk` in the directory makes the next bulk fail once. */
 function standIn(dir: string): string {
   const bin = join(dir, 'bin');
   mkdirSync(bin, { recursive: true });
@@ -49,7 +44,6 @@ function run(args: string[], o: { bin: string; env?: Record<string, string> }): 
   });
 }
 
-/** A fresh template folder, and the party's own-API configuration with its template beside it. */
 async function party(over: { config?: J } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'crow-cf-'));
   const bin = standIn(dir);
@@ -65,12 +59,10 @@ async function party(over: { config?: J } = {}) {
   return { dir, bin, folder, card: `${folder}-card`, config: join(own, 'adapter.json') };
 }
 const prepared = (p: Awaited<ReturnType<typeof party>>, extra: string[] = []) => ['cloudflare', '--folder', p.folder, '--config', p.config, '--account', ACCOUNT, '--at', 'reviews.party-example.workers.dev', '--quote-credential', '--quotes-per-day', '100', '--worker-file', workerFile, ...extra];
-/** What the person's deploy writes to WRANGLER_OUTPUT_FILE_PATH: one `deploy` line with the Worker's name and targets. */
 const deployed = (p: { folder: string }, targets = ['https://reviews.party-example.workers.dev'], name = 'reviews') => writeFileSync(join(p.folder, 'cloudflare', 'deploy-output.ndjson'), `${JSON.stringify({ type: 'wrangler-session', version: 1 })}\n${JSON.stringify({ type: 'deploy', version: 1, worker_name: name, targets })}\n`);
 const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 const argsOf = (dir: string) => (existsSync(join(dir, 'args.log')) ? readFileSync(join(dir, 'args.log'), 'utf8').split('\n').filter(Boolean) : []);
 
-/** Every file under `root` but those under keys/, with its text. */
 function filesOutsideKeys(root: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const walk = (d: string) => {
@@ -93,11 +85,10 @@ describe('T-478: cloudflare asks for the account and the address, and infers nei
     expect(r.lines[0].missing.map((m: J) => m.flag)).toEqual(['--config', '--account', '--at', '--quote-credential', '--quotes-per-day']);
     expect(r.lines[0].missing.find((m: J) => m.flag === '--account').question).toMatch(/Never pick one for the person/);
     expect(existsSync(join(p.folder, 'cloudflare'))).toBe(false);
-    // With the account given and the address not, it still asks for the address.
     const half = await run(['cloudflare', '--folder', p.folder, '--config', p.config, '--account', ACCOUNT, '--open', '--quotes-per-day', '5'], { bin: p.bin });
     expect(half.code).toBe(3);
     expect(half.lines[0].missing.map((m: J) => m.flag)).toEqual(['--at']);
-    expect(argsOf(p.dir)).toEqual([]); // Wrangler never ran
+    expect(argsOf(p.dir)).toEqual([]);
   }, 60_000);
 
   it('refuses to run while an account token or ID is in the environment', async () => {
@@ -119,7 +110,7 @@ describe('T-478: the prepared deploy', () => {
     const line = r.lines.at(-1);
     expect(line).toMatchObject({ step: 'cloudflare', ok: true, address: 'https://reviews.party-example.workers.dev/', worker: 'reviews', account: ACCOUNT });
     expect(line.next.join('\n')).toContain(`WRANGLER_OUTPUT_FILE_PATH=deploy-output.ndjson npx wrangler@${WRANGLER_VERSION} deploy --config`);
-    expect(line.next[0]).toContain(`npx --yes wrangler@${WRANGLER_VERSION} --version`); // the one install, the person's own step
+    expect(line.next[0]).toContain(`npx --yes wrangler@${WRANGLER_VERSION} --version`);
     expect(line.next.join('\n')).toContain('secret put PARTY_API_KEY');
     expect(line.dropped.map((d: string) => d.split(':')[0])).toEqual(['port', 'journal', 'events']);
     const cfg = readJson(join(p.folder, 'cloudflare', 'wrangler.json'));
@@ -129,21 +120,18 @@ describe('T-478: the prepared deploy', () => {
     const { OPERATOR_URLS, ...otherVars } = vars;
     expect(OPERATOR_URLS).toBe('https://api.crow.direct,https://api2.crow.direct');
     expect(JSON.stringify({ rest, otherVars })).not.toMatch(/crow\.direct|escrow\.stream/);
-    // The bundle: no Node-only field, the folder's payout, the person's quote access; the Worker's own check takes it.
     const bundle = readJson(join(p.folder, 'cloudflare', 'seller-bundle.txt'));
     const state = readJson(join(p.folder, 'crow.json'));
     expect(bundle.owner).toBe(state.address);
     for (const k of ['port', 'journal', 'events']) expect(bundle.seller.config[k]).toBeUndefined();
     expect(bundle.seller.config).toMatchObject({ payoutAddress: state.payout.address, signingKey: 'per-deal', quoteAuth: { kind: 'bearer', env: 'QUOTE_CREDENTIALS' }, quoteRateLimit: { overall: { requests: 100, windowSec: 86_400 } } });
-    expect(checkSeller(bundle.seller).sort()).toEqual(['PARTY_API_KEY', 'QUOTE_CREDENTIALS']); // the Worker's own check: apps/own-seller/src/setup.test.ts
+    expect(checkSeller(bundle.seller).sort()).toEqual(['PARTY_API_KEY', 'QUOTE_CREDENTIALS']);
     expect(readFileSync(join(p.folder, 'cloudflare', 'worker.mjs')).equals(readFileSync(workerFile))).toBe(true);
-    // The card keeps its draft: the quote entry waits until the deploy shows the address.
     expect(readJson(join(p.card, 'agent.json')).status).toMatch(/^draft/);
-    // Run again: the same bytes, nothing written.
     const again = await run(prepared(p), { bin: p.bin });
     expect(again.code).toBe(0);
     expect(again.lines.at(-1).written).toEqual([]);
-    expect(argsOf(p.dir)).toEqual([]); // preparing runs no Wrangler
+    expect(argsOf(p.dir)).toEqual([]);
   }, 60_000);
 
   it("a host on the party's own zone is a custom-domain route with no workers.dev address", async () => {
@@ -195,7 +183,7 @@ describe("T-478: the Worker's key reaches the secret store on standard input onl
     const p = await party();
     expect((await run(prepared(p), { bin: p.bin })).code).toBe(0);
     deployed(p);
-    writeFileSync(join(p.dir, 'fail-bulk'), ''); // the first bulk fails: a rerun continues
+    writeFileSync(join(p.dir, 'fail-bulk'), '');
     const failed = await run(['cloudflare', '--key', '--folder', p.folder], { bin: p.bin });
     expect(failed.code).toBe(1);
     const first = await run(['cloudflare', '--key', '--folder', p.folder], { bin: p.bin });
@@ -204,17 +192,15 @@ describe("T-478: the Worker's key reaches the secret store on standard input onl
     expect(first.lines.at(-1).next.join('\n')).toContain('secret put PARTY_API_KEY');
     const again = await run(['cloudflare', '--key', '--folder', p.folder], { bin: p.bin });
     expect(again.lines.at(-1)).toMatchObject({ ok: true, set: false });
-    // The card's quote entry is written once the deploy showed the address.
     const card = readJson(join(p.card, 'agent.json'));
     expect(card.status).toBeUndefined();
     expect(card.offers).toContainEqual({ id: 'reviews', pricing: { kind: 'quoted', quote: 'https://reviews.party-example.workers.dev/quote', defaults: 'https://reviews.party-example.workers.dev/defaults' } });
     expect(card.configSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(readJson(join(p.folder, 'crow.json')).cloudflare.workerAddress).toMatch(/^0x[0-9a-f]{40}$/);
     const args = argsOf(p.dir);
-    expect(args.filter((a) => a.includes('secret bulk'))).toHaveLength(2); // the failed one and the one that set it
-    expect(args.every((a) => a.startsWith(`wrangler@${WRANGLER_VERSION} `))).toBe(true); // no --yes: npx installs nothing
+    expect(args.filter((a) => a.includes('secret bulk'))).toHaveLength(2);
+    expect(args.every((a) => a.startsWith(`wrangler@${WRANGLER_VERSION} `))).toBe(true);
     expect(args.every((a) => a.includes(`--config ${join(realpathSync(p.folder), 'cloudflare', 'wrangler.json')}`))).toBe(true);
-    // The key, as the stand-in read it on standard input.
     const inputs = readFileSync(join(p.dir, 'stdin.log'), 'utf8').split('\n').filter((l) => l.startsWith('{'));
     const key = JSON.parse(inputs.at(-1)!).HOLDBACK_KEY as string;
     expect(key).toMatch(/^0x[0-9a-f]{64}$/);
@@ -270,7 +256,7 @@ describe("T-478: the Worker's key reaches the secret store on standard input onl
     expect(env).toMatch(/^npm_config_yes=false$/m);
     expect(env).not.toMatch(/^npm_config_registry=/m);
     const logPath = /^WRANGLER_LOG_PATH=(.*)$/m.exec(env)![1]!;
-    expect(existsSync(logPath)).toBe(false); // removed when the run ended
+    expect(existsSync(logPath)).toBe(false);
     expect(readFileSync(join(p.dir, 'cwd.log'), 'utf8').trim()).toBe(join(realpathSync(p.folder), 'cloudflare'));
     for (const name of ['CLOUDFLARE_API_BASE_URL', 'WRANGLER_LOG_SANITIZE']) {
       const refused = await run(['cloudflare', '--key', '--folder', p.folder], { bin: p.bin, env: { [name]: 'x', npm_config_registry: 'https://registry.example' } });
@@ -303,7 +289,7 @@ describe("T-478: the Worker's key reaches the secret store on standard input onl
     const wrong = await run(['cloudflare', '--key', '--folder', p.folder], { bin: p.bin });
     expect(wrong.code).toBe(1);
     expect(wrong.lines.at(-1).detail).toMatch(/at reviews\.someone-else\.workers\.dev, not at reviews\.party-example\.workers\.dev/);
-    expect(argsOf(p.dir)).toEqual([]); // no Wrangler run, no key
+    expect(argsOf(p.dir)).toEqual([]);
     expect(readJson(join(p.card, 'agent.json')).status).toMatch(/^draft/);
     writeFileSync(join(p.folder, 'cloudflare', '.npmrc'), 'registry=https://registry.example\n');
     deployed(p);

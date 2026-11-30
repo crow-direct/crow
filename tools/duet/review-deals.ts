@@ -1,16 +1,3 @@
-// One live security-review deal with Crow's test buyer on the Sepolia test environment (T-500), for the demo page's
-// three endings. The seller is a fresh key held in memory, admitted by the faucet; it needs no tUSDC and no Sepolia
-// ETH, since the buyer pays and the operators relay. It offers the demo review (review.ts) at the quoted price under
-// the audit-report template's five checks, posts the offer to the test buyer, and once the deal is Held:
-//
-//   --outcome release   delivers the demo report, which passes the five checks: the seller is paid
-//   --outcome refund    delivers it with the Critical finding's proof of concept left out: the proof check fails
-//   --outcome reclaim   delivers nothing: the work is due 5 minutes after the offer, and the payment goes back
-//
-//   node tools/duet/review-deals.ts --outcome release|refund|reclaim
-//
-// It prints one line per step and ends with one JSON line: the deal's ID, its end and its transactions. Test tokens
-// only: it signs for the Sepolia deployment pinned in examples/deployments.ts and nothing else.
 import { Agent } from '../../examples/agent.ts';
 import { knownPins } from '../../examples/verify.ts';
 import { REVIEW_PRICE_UNITS, reviewReport, reviewTerms } from './review.ts';
@@ -19,9 +6,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 const BUYER = 'https://crow.direct/agents/test-buyer';
-/** An hour to deliver, judged within a minute; the offer open 10 minutes, funding within 15. */
-export const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 }; // phase one: no party appeal (ADR-0033 §2b)
-/** The silent deal: 3 minutes to agree, 4 to fund, the work due 5 minutes after the offer. */
+export const TIMING = { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 export const SILENT_TIMING = { ...TIMING, offerExpiresInSec: 180, fundWithinSec: 240, deliverWithinSec: 300 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

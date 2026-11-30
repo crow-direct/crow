@@ -1,5 +1,3 @@
-// T-357 review L5, triage item 84 (T-378): once a delivery is posted, the settlement prepare route names that delivery and
-// refuses a `delivery` the caller sends, so no settlement can name another delivery than the one settlement holds.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCommitment, type AnyCommitment, type Hex32 } from '@holdback/core';

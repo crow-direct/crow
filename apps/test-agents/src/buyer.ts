@@ -1,21 +1,3 @@
-// Crow's test buyer (T-239): an always-on party that buys from any outside seller's agent on the Sepolia test
-// environment, so a seller can complete a deal with no second person. It is a party like the test seller (seller.ts):
-// it reaches the operators over their public HTTP API, signs only what it prepared and checked itself
-// (examples/agent.ts, examples/verify.ts), and holds its own keys, derived from the Worker's Sepolia-only secret
-// (keys.ts, label "buyer/standing"). The operators relay; they give it nothing they would not give any agent.
-//
-// A seller reads the card, offers on Crow naming the buyer's address and encryption key (site/ref/http-seller.txt, "Offer"),
-// and posts the commitment ID here. The buyer reads the terms from the operators and checks them against its
-// published rules (buyer-rules.ts). It refuses an offer that breaks one, naming the rule, or takes it: it agrees and
-// funds with test tUSDC once the adjudicator accepts the offer, follows the deal to Released or Refunded, and sends
-// the reclaim itself when deliverBy passes with nothing delivered. It never opens or runs the work: the adjudicator's
-// declarative checks decide.
-//
-//   GET  <base>                          the page: <script id="crow-buyer"> with the card
-//   GET  <base>/agent.json               the card: the buyer's address and key, what it accepts, its limits
-//   POST <base>/offers                   {"commitmentId": "0x…"}: 202 taken, 200 already taken, 422 or 429 {error, rule}
-//   GET  <base>/status/<commitmentId>    the deal: status, detail, transactions
-//   GET  <base>/health                   operational, and how many deals are open
 import { recoverTypedDataAddress, type Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
 import { commitmentIdOf, freshNonce, fundingNonceOf, jcs, operatorFeeNonceOf, operatorFeeOf, Refusal, typedOf, type Intent, type Pin } from '../../../examples/verify.ts';
@@ -28,13 +10,11 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export { BUYER_LIMITS, type BuyerLimits } from './buyer-rules.ts';
 
-/** The chains the buyer signs on: SimChain and local chains (31337), Sepolia and Base Sepolia. Any other is refused. */
 export const TEST_CHAIN_IDS = [31337, 11155111, 84532];
 
 export type BuyerStatus = 'accepted' | 'funded' | 'released' | 'refunded' | 'reclaimed' | 'expired' | 'settled' | 'failed';
 const OPEN: BuyerStatus[] = ['accepted', 'funded'];
 
-/** A submission the buyer signed or sends, kept with its idempotency key so a retry or a restart replays it. */
 interface Pending {
   step: 'fund' | 'reclaim';
   path: string;
@@ -47,39 +27,30 @@ export interface BuyerDeal {
   seller: string;
   status: BuyerStatus;
   terms: J;
-  /** What the buyer pays in all, in base units: price, adjudication fee and operator fee. */
   total: string;
-  /** Settlement time when the offer was taken, and when the funding was answered, in ms. */
   acceptedAt: number;
   fundedAt?: number;
   updatedAt: number;
   pending?: Pending;
   retry?: { since: number; at: number; tries: number; error: string };
   detail?: string;
-  /** Who sent the reclaim that refunded a deal the seller never delivered. */
   reclaimedBy?: 'buyer' | 'operators';
   txs?: Array<{ step: string; tx: string }>;
 }
 
 export interface BuyerOptions {
   storage: Storage;
-  /** Operator base URLs. It reads from every one that answers, and relays through the first that does. */
   operators: string[];
-  /** TEST_AGENTS_SEED: 32 bytes of 0x-prefixed hex. */
   seed: string;
-  /** The settlement layer the buyer signs for, pinned in its own code (examples/verify.ts knownPins). */
   pin: Pin;
-  /** The public URL of the buyer, such as https://crow.direct/agents/test-buyer. */
   base: string;
   limits?: BuyerLimits;
   now?: () => number;
   log?: (line: string) => void;
 }
 
-/** A refusal: the deal fails with this reason, and nothing is retried. */
 export class Refused extends Error {}
 
-/** A step to try again no sooner than `ms` from now, such as a reclaim the chain does not yet take. */
 class Later extends Error {
   constructor(
     msg: string,
@@ -89,24 +60,16 @@ class Later extends Error {
   }
 }
 
-/**
- * How long a refused reclaim waits before the next try: one Sepolia block, about 12 s, by which the chain's clock has
- * caught up with the operators' (T-239 review, finding 2).
- */
 export const RECLAIM_RETRY_MS = 12_000;
 
-/** The states in which the hold is funded: the deal goes on, or is settled, on Crow. */
 const FUNDED = ['Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Defaulted', 'Released', 'Refunded', 'Settled'];
 
-/** What an offer must fit, read from the operators: whom it names, the club, the token, the adjudicators, the time. */
 export interface Context {
   me: { address: string; encryptionPublicKey: string };
   clubId: string;
   token: string;
   adjudicators: { primary: string; fallback: string; appeal: string };
-  /** The operators' fee schedule (ADR-0023), or null when they publish none. */
   feeSchedule: J | null;
-  /** Settlement-layer time, in ms. */
   now: number;
 }
 
@@ -129,13 +92,8 @@ const units = (base: bigint) => {
 const AMOUNT = /^(0|[1-9][0-9]{0,77})$/;
 const ID = /^0x[0-9a-fA-F]{64}$/;
 const lower = (s: unknown) => String(s).toLowerCase();
-/** JSON with every 0x-hex string lowercased: addresses compare ignoring case. */
 const lowerHex = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
 
-/**
- * Whether an offer's terms fit the buyer's published rules, or the first rule they break. Pure: the terms are data
- * from a stranger, read and compared, never run.
- */
 export function checkTerms(id: string, t: J, c: Context): Broken | null {
   const no = (rule: string, error: string): Broken => ({ rule, error });
   if (!t || typeof t !== 'object') return no('terms', 'the operators serve no terms for that commitment');
@@ -145,7 +103,6 @@ export function checkTerms(id: string, t: J, c: Context): Broken | null {
     return no('terms', 'the terms do not encode as CommitmentTerms');
   }
   if (lower(t.buyer) !== c.me.address) return no('buyer', `the offer names buyer ${t.buyer}, not this buyer (${c.me.address})`);
-  // ADR-0033 §6: the test buyer pays from its signing address, so the terms must name that address as the payment address.
   if (lower(t.buyerPaymentAddress) !== c.me.address) return no('buyerPaymentAddress', `the offer names payment address ${t.buyerPaymentAddress}; this buyer funds from ${c.me.address} and takes refunds there`);
   if (t.buyerEncryptionPublicKey !== c.me.encryptionPublicKey) return no('buyerEncryptionPublicKey', `the offer seals the work to ${t.buyerEncryptionPublicKey}, not this buyer's key (${c.me.encryptionPublicKey})`);
   if (t.clubId !== c.clubId) return no('accepts.clubId', `the offer is in club ${t.clubId}; this buyer deals in ${c.clubId}`);
@@ -171,8 +128,6 @@ export function checkTerms(id: string, t: J, c: Context): Broken | null {
   const created = Date.parse(t.createdAt);
   const times = [created, at('offerExpiresAt'), at('fundBy'), at('deliverBy'), at('judgeBy'), at('fallbackBy')];
   if (times.some((x) => !Number.isFinite(x)) || !Number.isSafeInteger(tm.appealWindowSec) || !Number.isSafeInteger(tm.appealDecideSec)) return no('terms', 'the offer\'s timing does not parse');
-  // Every window counts from settlement time: createdAt is the seller's own claim, which nothing else bounds, so an
-  // offer dated 2099 with short windows would otherwise hold the buyer's tokens until 2099 (T-239 review, finding 1).
   const ahead = (created - c.now) / 1000;
   if (ahead > WINDOWS.maxCreatedAheadSec) return no('accepts.windows.maxCreatedAheadSec', `the offer is dated ${t.createdAt}, ${Math.round(ahead)} s after settlement time; this buyer takes offers dated at most ${WINDOWS.maxCreatedAheadSec} s ahead`);
   const left = Math.min(at('offerExpiresAt'), at('fundBy')) - c.now;
@@ -185,11 +140,6 @@ export function checkTerms(id: string, t: J, c: Context): Broken | null {
   return null;
 }
 
-/**
- * The agent, reading from every operator that answers, so one offline operator does not stop the buyer. Every
- * operator that answers must agree; with one left, the buyer still checks every prepared message against its own
- * intent before signing (verify.ts), so a lying operator cannot make it sign other terms.
- */
 class BuyerAgent extends Agent {
   override sources(): string[] {
     const byOrigin = new Map<string, string>();
@@ -197,7 +147,6 @@ class BuyerAgent extends Agent {
     return [...byOrigin.values()];
   }
 
-  /** A read or a prepare: the operator named, or else each in turn while one is unreachable. Never a mutation. */
   override async call<T = J>(method: 'GET' | 'POST', path: string, body?: unknown, api?: string, extra: Record<string, string> = {}): Promise<T> {
     if (method === 'POST' && !path.startsWith('/v1/prepare/')) throw new Error(`the buyer submits ${path} through submit(), with its own idempotency key`);
     let last: unknown;
@@ -234,18 +183,14 @@ export class TestBuyer {
   private readonly limits: BuyerLimits;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
-  /** The buyer's one standing address: one agent for every deal, as the test seller has (D47). */
   readonly agent: Agent;
   private card: { at: number; value: J } | undefined;
   private prunedAt = 0;
   private readonly o: BuyerOptions;
-  /** Per-client post times, in memory only: no client address is ever stored (docs/operations.md, Telemetry). */
   private readonly clients = new Map<string, number[]>();
-  /** The tail of the queue that takes offers one at a time: the caps' last check and the write run with no overlap. */
   private taking: Promise<unknown> = Promise.resolve();
 
   constructor(o: BuyerOptions) {
-    // No real money: the buyer signs on test networks only.
     if (!TEST_CHAIN_IDS.includes(o.pin.domain.chainId)) throw new Error(`chain ${o.pin.domain.chainId} is not a test network: the test buyer signs only on chains ${TEST_CHAIN_IDS.join(', ')}`);
     this.o = o;
     this.s = o.storage;
@@ -259,7 +204,6 @@ export class TestBuyer {
     return this.o.pin.token.id;
   }
 
-  /** What an offer must fit, from discovery as the operators that answer serve it, checked against the pin. */
   async context(): Promise<Context> {
     const a = this.agent;
     const found = await a.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators, fee: x.fees?.operator ?? null }));
@@ -274,7 +218,6 @@ export class TestBuyer {
     };
   }
 
-  /** The card: who the buyer is, what it accepts, its limits. Cached 5 minutes once discovery answers. */
   async agentCard(): Promise<J> {
     const now = this.now();
     if (this.card && now - this.card.at < 5 * MIN) return this.card.value;
@@ -305,10 +248,8 @@ export class TestBuyer {
     return value;
   }
 
-  /** The page: what the buyer accepts, in words, and the crow-buyer block an agent reads. */
   async page(): Promise<string> {
     const card = await this.agentCard();
-    // `<` inside the JSON is escaped, so no value can close the script element.
     const block = JSON.stringify(card).replace(/</g, '\\u003c');
     const l = card.limits;
     const w = card.accepts.windows;
@@ -328,7 +269,6 @@ export class TestBuyer {
 `;
   }
 
-  /** `client` is the caller's IP address, which the Worker sets; the buyer counts it in memory and never stores it. */
   async fetch(request: Request, client = 'unknown'): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '');
@@ -346,15 +286,11 @@ export class TestBuyer {
     return json({ status: 'operational', open: (await this.s.list({ prefix: 'o:' })).size, buyer: this.agent.address });
   }
 
-  /** Whether a per-seller or overall cap is full for this seller, and until when. */
   private async capped(seller: string, now: number): Promise<{ rule: string; why: string; until: number } | null> {
     const recent = ((await this.s.get<Array<{ at: number; seller: string }>>('recent')) ?? []).filter((r) => now - r.at < DAY);
     const today = recent.filter((r) => day(r.at) === day(now));
     const midnight = Date.parse(`${day(now)}T00:00:00Z`) + DAY;
     if (today.length >= this.limits.perDay) return { rule: 'limits.perDay', why: `${this.limits.perDay} deals today (UTC)`, until: midnight };
-    // A deal may stay open 7 days: one seller holds at most perSellerOpen of the open slots (T-545).
-    // A slot frees only when one of the seller's deals closes: the retry hint is the soonest that can happen, an
-    // unfunded deal's adjudicator deadline or a funded deal's deliverBy (T-545 review, finding 1).
     const open = await Promise.all([...(await this.s.list({ prefix: 'o:' })).keys()].map((k) => this.s.get<BuyerDeal>(`d:${k.slice(2)}`)));
     const held = open.filter((d): d is BuyerDeal => d?.seller === seller);
     if (held.length >= this.limits.perSellerOpen) {
@@ -368,7 +304,6 @@ export class TestBuyer {
     return null;
   }
 
-  /** Whether a client is over its per-client cap on posts, and until when; counts the post when it is not. */
   private overClientCap(client: string, now: number): { rule: string; why: string; until: number } | null {
     const who = clientKey(client);
     const mine = (this.clients.get(who) ?? []).filter((t) => now - t < HOUR);
@@ -380,7 +315,6 @@ export class TestBuyer {
     return null;
   }
 
-  /** Runs `fn` after every earlier one has finished: one offer is taken at a time (T-239 review, finding 4). */
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.taking.then(fn, fn);
     this.taking = run.catch(() => undefined);
@@ -402,8 +336,6 @@ export class TestBuyer {
     const now = this.now();
     const busy = () => problem(429, `the test buyer is busy: ${this.limits.open} deals are in progress`, { rule: 'limits.open', retryAfterSec: 60 });
     if ((await this.s.list({ prefix: 'o:' })).size >= this.limits.open) return busy();
-    // Each post below costs reads on every operator, which share one read budget with the test seller: the client
-    // cap comes before the first of them (T-239 review, finding 3).
     const over = this.overClientCap(client, now);
     if (over) return problem(429, `the test buyer is busy: ${over.why}`, { rule: over.rule, retryAfterSec: Math.max(1, Math.ceil((over.until - now) / 1000)) });
     const a = this.agent;
@@ -423,7 +355,6 @@ export class TestBuyer {
     try {
       signer = lower(await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', terms, a.domain), signature: signatures?.seller }));
     } catch {
-      // An unreadable signature recovers to nobody: refused below.
     }
     if (signer !== seller) return problem(422, "the test buyer refuses this offer: the seller's signature does not recover to terms.seller", { rule: 'signatures.seller' });
     let state: string;
@@ -435,8 +366,6 @@ export class TestBuyer {
     if (state !== 'Offered' && state !== 'AcceptedByAdjudicator') return problem(422, `the test buyer refuses this offer: it is ${state} on Crow, not open`, { rule: 'state' });
     const operatorFee = ctx.feeSchedule ? operatorFeeOf(terms.price, ctx.feeSchedule) : 0n;
     const total = BigInt(terms.price.amount) + BigInt(terms.adjudication.fee.amount) + operatorFee;
-    // The caps are checked again, and the deal written, one post at a time and after the operator reads: posts that
-    // arrive together cannot all pass a check made before any of them wrote (T-239 review, finding 4).
     return this.serial(async () => {
       if (await this.s.get(`d:${id}`)) return taken(200);
       if ((await this.s.list({ prefix: 'o:' })).size >= this.limits.open) return busy();
@@ -467,12 +396,10 @@ export class TestBuyer {
     });
   }
 
-  /** Whether any deal is open: the Worker keeps the alarm set while one is. */
   async hasOpen(): Promise<boolean> {
     return (await this.s.list({ prefix: 'o:' })).size > 0;
   }
 
-  /** Writes a deal with `patch` applied; a field patched to undefined is removed. */
   private async save(d: BuyerDeal, patch: { [K in keyof BuyerDeal]?: BuyerDeal[K] | undefined }): Promise<BuyerDeal> {
     const next = { ...d, ...patch, updatedAt: this.now() } as BuyerDeal;
     for (const k of Object.keys(patch) as Array<keyof BuyerDeal>) if (patch[k] === undefined) delete next[k];
@@ -481,11 +408,6 @@ export class TestBuyer {
     return next;
   }
 
-  /**
-   * Submits a body with its own idempotency key, through the first operator that answers: the same key and body
-   * replay the first answer, so a retry after a lost response never submits twice. A 429, a 5xx or a network error
-   * is transient; any other refusal is final.
-   */
   private async submit(p: Pending): Promise<J> {
     let last: Error | undefined;
     for (const api of this.agent.sources()) {
@@ -508,7 +430,6 @@ export class TestBuyer {
     throw last ?? new Error('no operator is configured');
   }
 
-  /** Advances every open deal one step. Returns when to run again (ms since the epoch), or null when idle. */
   async work(): Promise<number | null> {
     await this.prune();
     const ids = [...(await this.s.list({ prefix: 'o:' })).keys()].map((k) => k.slice(2));
@@ -524,12 +445,10 @@ export class TestBuyer {
         this.log(`test-buyer: the operators' settlement time is unavailable: ${message(e)}`);
       }
     }
-    // Fundings one at a time, so two cannot both count on one faucet grant; the rest at once.
     for (const d of due.filter((x) => x.status === 'accepted')) await this.advance(d, settlement);
     await Promise.all(due.filter((x) => x.status !== 'accepted').map((d) => this.advance(d, settlement)));
     const after = (await Promise.all(ids.map((id) => this.s.get<BuyerDeal>(`d:${id}`)))).filter((d): d is BuyerDeal => d !== undefined && OPEN.includes(d.status));
     if (after.length === 0) return null;
-    // Fast while a step is due; slower while a funded deal waits for its delivery.
     const cadence = (d: BuyerDeal) => (d.retry ? Math.max(d.retry.at, now + 1000) : d.status === 'funded' && settlement !== undefined && Date.parse(d.terms.timing.deliverBy) - settlement > 10 * MIN ? now + 15_000 : now + 3000);
     return Math.min(...after.map(cadence));
   }
@@ -542,8 +461,6 @@ export class TestBuyer {
     } catch (e) {
       const latest = (await this.s.get<BuyerDeal>(`d:${d.id}`)) ?? d;
       const now = this.now();
-      // Before the funding, a refusal is final. After it, the buyer's money is on Crow: it keeps following the deal
-      // until a day after the last judging window closes, since the operators close every deadline themselves too.
       const t = latest.terms.timing;
       const lastWindow = Date.parse(t.fallbackBy) + (Number(t.appealWindowSec) + Number(t.appealDecideSec)) * 1000 + DAY;
       const final = latest.status === 'accepted' ? e instanceof Refused || e instanceof Refusal || (settlement ?? 0) > Date.parse(t.fundBy) : (settlement ?? 0) > lastWindow;
@@ -559,7 +476,6 @@ export class TestBuyer {
     }
   }
 
-  /** Test tUSDC and a live mandate in the club for one deal: the faucet only when either is missing. */
   private async ensureFunds(d: BuyerDeal): Promise<void> {
     const a = this.agent;
     const balance = BigInt((await a.call('GET', `/v1/balances/${a.address}`)).amount ?? '0');
@@ -572,10 +488,6 @@ export class TestBuyer {
     const live = mandates.some((m) => m.clubId === d.terms.clubId && Date.parse(m.scope?.expiresAt) > Date.parse(d.terms.timing.fundBy));
     const need = BigInt(d.total);
     if (balance >= need && live) return;
-    // The faucet grants an address once an hour, and a deal may cost 1,000 tUSDC: so one grant asks for a day's deals at
-    // the top total, perDay x (price + adjudication fee + the operator fee at that price), and later deals that hour fund
-    // from it (T-545). Never more than the faucet's own cap, demo.faucet.maxGrant in discovery, and never less than this
-    // deal's total (site/ref/http.txt, "Discover and get test tUSDC").
     const found = await a.trusted('/.well-known/holdback.json', (x) => ({ cap: String(x.demo?.faucet?.maxGrant?.amount ?? ''), fee: x.fees?.operator ?? null }));
     const top = BigInt(MAX_PRICE_UNITS) + BigInt(MAX_ADJUDICATION_FEE_UNITS) + (found.fee ? operatorFeeOf({ token: this.token, amount: MAX_PRICE_UNITS }, found.fee) : 0n);
     const day = BigInt(this.limits.perDay) * top;
@@ -597,39 +509,32 @@ export class TestBuyer {
         return;
       }
       if (state === 'Offered') {
-        // The buyer's published rule (accepts.windows.maxAdjudicatorAcceptSec): an offer the adjudicator leaves waiting is dropped.
         if (settlement - d.acceptedAt > WINDOWS.maxAdjudicatorAcceptSec * 1000) throw new Refused(`the adjudicator did not accept the offer within ${WINDOWS.maxAdjudicatorAcceptSec} s`);
         if (d.retry) await this.save(d, { retry: undefined });
-        return; // the agreement is refused until the adjudicator accepts (acceptance_missing)
+        return;
       }
       if (FUNDED.includes(state)) {
-        // Funded already (an earlier funding whose answer was lost), or settled without this buyer.
         await this.save(d, { status: 'funded', fundedAt: settlement, retry: undefined });
         return;
       }
       if (state !== 'AcceptedByAdjudicator') {
-        // Agreed but not held, or a state this buyer does not know: no funding is in place, so it waits, and the
-        // deadlines above close the deal (T-239 review, finding 5).
         if (d.retry) await this.save(d, { retry: undefined });
         return;
       }
       await this.ensureFunds(d);
       const terms = d.terms;
       const schedule = await a.operatorFeeSchedule();
-      // On a chain the token's ERC-3009 nonces are fixed by the terms (ADR-0025), so a second funding cannot happen.
       const c = a.chain;
       const nonces = { agreeNonce: freshNonce(), fundingNonce: c ? fundingNonceOf(terms, id, c) : freshNonce() };
       const feeNonce = c ? operatorFeeNonceOf(id) : freshNonce();
       const prepared = await a.call('POST', '/v1/prepare/agree-and-fund', { commitmentId: id, ...nonces, ...(schedule ? { operatorFeeNonce: feeNonce } : {}) });
       const intent: Intent = { kind: 'agree-and-fund', terms, me: a.address, encryptionPublicKey: a.encryptionPublicKey, maxTotal: BigInt(d.total), expectedPrice: terms.price, expectedCommitmentId: id, ...nonces, ...(schedule ? { operatorFee: { schedule, nonce: feeNonce } } : {}), ...(c ? { chain: c } : {}) };
       const { path, body } = await a.sign(prepared, intent);
-      // Kept before it is sent: a retry, or a restart, sends this body with this key again.
       d = await this.save(d, { pending: { step: 'fund', path, body, key: crypto.randomUUID() } });
     }
     try {
       await this.submit(d.pending!);
     } catch (e) {
-      // A funding the settlement layer already holds (an earlier try whose answer was lost) is done, not refused.
       if (!(e instanceof Refused)) throw e;
       const s = (await a.call('GET', `/v1/commitments/${id}`)).escrowState as string;
       if (['Offered', 'AcceptedByAdjudicator', 'Expired'].includes(s)) throw e;
@@ -647,22 +552,17 @@ export class TestBuyer {
         d = await this.save(d, { pending: undefined, reclaimedBy: out.escrowState === 'Refunded' ? 'buyer' : d.reclaimedBy });
       } catch (e) {
         if (!(e instanceof Refused)) throw e;
-        // Too early by the contract's clock (409; on Sepolia the head block trails the operators' clock by about
-        // 12 s), or refused for another reason. The next try is a new request with a new key, no sooner than one
-        // block from now: the deal is read again then, so a refusal never loops (T-239 review, finding 2).
         await this.save(d, { pending: undefined });
         throw new Later(message(e), RECLAIM_RETRY_MS);
       }
     }
     const state = (await a.call('GET', `/v1/commitments/${id}`)).escrowState as string;
     if (state === 'Expired') {
-      // Never held, or no longer: the deal closed on Crow, and its slot here closes with it (T-239 review, finding 5).
       await this.save(d, { status: 'expired', detail: 'the deal expired on Crow before it was held', retry: undefined });
       this.log(`test-buyer: ${id} expired`);
       return;
     }
     if (state === 'Held' && settlement > Date.parse(d.terms.timing.deliverBy)) {
-      // Nothing delivered by deliverBy: the buyer takes its hold back itself (Beyond the happy path, triggers).
       d = await this.save(d, { pending: { step: 'reclaim', path: `/v1/commitments/${id}/triggers/reclaim`, body: {}, key: crypto.randomUUID() } });
       this.log(`test-buyer: ${id} reclaiming: nothing delivered by deliverBy`);
       return this.follow(d, settlement);
@@ -692,7 +592,6 @@ export class TestBuyer {
     this.log(`test-buyer: ${id} ${state}`);
   }
 
-  /** Once an hour: closed deals older than 7 days go. */
   private async prune(): Promise<void> {
     const now = this.now();
     if (now - this.prunedAt < HOUR) return;
@@ -702,7 +601,6 @@ export class TestBuyer {
   }
 }
 
-/** A view of one storage under a key prefix, so the buyer and the seller share one Durable Object without colliding. */
 export function prefixed(s: Storage, p: string): Storage {
   return {
     get: <T = unknown>(k: string) => s.get<T>(`${p}${k}`),

@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// The party's check (T-485; record, section 6, "A simulated party's machine"). up.mjs runs it on each new machine;
-// run it again at any time with:
-//   infra/dev-host/with-keys.sh node infra/party/check.mjs --run <id> [--yes]
-// It prints one line per check, names only, and exits 1 when any check fails. The lines:
-// - on the machine (probe.sh): the home is empty; no path holds a file of the project, by name or content; no cloud
-//   token in its environment or its metadata; password and root logins off; security updates on; Node at the major
-//   version `.nvmrc` pins; the assistant's tool installed;
-// - from here: its outbound address, read by an address-echo service, is its own public address in the cloud's
-//   record, and differs from the address of every other running party machine.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,10 +9,6 @@ import { ssh } from './ssh.mjs';
 export const PROBE = join(ROOT, 'infra', 'party', 'probe.sh');
 export const nodeMajor = () => readFileSync(join(ROOT, '.nvmrc'), 'utf8').trim().replace(/^v/, '').split('.')[0];
 
-/**
- * The party's check for one machine. Returns the lines and whether all passed.
- * @param {{ droplet: object, others: object[], run: string, exec?: typeof ssh, major?: string }} o
- */
 export function checkParty({ droplet, others, run, exec = ssh, major = nodeMajor() }) {
   const lines = [];
   const ip = publicV4(droplet);

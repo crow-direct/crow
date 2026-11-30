@@ -1,16 +1,3 @@
-// EIP-712 domain, typed-data definitions, the commitment ID, and sign/verify helpers.
-//
-// Encoding choices (EIP-712 has no floats and no optional fields):
-// - Timestamps are uint64 Unix seconds; amounts are uint256 base units.
-// - `deliverable` and `acceptance` carry fractional weights and open-ended check variants, so the terms
-//   bind them as keccak256 of their RFC 8785 canonical JSON (deliverableHash, acceptanceHash).
-// - Optional message fields are encoded as empty values when absent (empty string, empty array).
-//   Every schema value for those fields is non-empty, so absent and present never collide.
-//   Scope.categories may legitimately be empty, so it carries an explicit hasCategories flag.
-// - The domain version tracks the signed encoding: it moves when an existing typed-data struct or the terms
-//   encoding changes, so a signature made under one encoding never verifies under another. Additive schema
-//   versions leave it (ADR-0023: schema 0.7 adds TransferAuthorization and keeps domain version 0.6). Schema 0.9
-//   moves it to 0.7: EarlyAccept and Decision name the delivery they settle (ADR-0029).
 import { hashStruct, hashTypedData, isAddressEqual, recoverTypedDataAddress, type Hex } from 'viem';
 import { signTypedData } from 'viem/accounts';
 import { canonicalKeccak } from './canonical.js';
@@ -42,7 +29,6 @@ import type {
   TokenAmount,
 } from './types.js';
 
-/** Fixed placeholder verifying contract for SimChain ("HOLD" in ASCII). No contract lives here. */
 export const SIMCHAIN_VERIFYING_CONTRACT: Address = '0x00000000000000000000000000000000484f4c44';
 
 export interface HoldbackDomain {
@@ -82,8 +68,6 @@ const structs = {
     field('appealWindowSec', 'uint64'),
     field('appealDecideSec', 'uint64'),
     field('maxSubmissions', 'uint8'),
-    // Optimistic mode only (ADR-0015). 0 when absent: settlement.mode is bound too, and the schema
-    // requires these exactly in optimistic mode with minimums of 1, so 0 never collides with a value.
     stamp('disputeBy'),
     field('disputeJudgeSec', 'uint64'),
     field('disputeFallbackSec', 'uint64'),
@@ -113,7 +97,6 @@ const termsType = [
   field('rulebookHash', 'bytes32'),
   field('buyer', 'address'),
   field('seller', 'address'),
-  // ADR-0033 (domain 0.8): the escrow's payer and receiver; buyer and seller stay the signers.
   field('buyerPaymentAddress', 'address'),
   field('sellerPayoutAddress', 'address'),
   field('deliverableHash', 'bytes32'),
@@ -129,7 +112,6 @@ const termsType = [
   stamp('createdAt'),
 ];
 
-/** Primary types for every message in messages.schema.json plus Delivery, Appeal, Receipt and Mandate. */
 export const messageTypes = {
   Offer: [field('commitmentId', 'bytes32'), field('seller', 'address'), ...expiring],
   Agree: [field('commitmentId', 'bytes32'), field('buyer', 'address'), ...expiring],
@@ -153,7 +135,6 @@ export const messageTypes = {
     stamp('validBefore'),
     ...expiring,
   ],
-  // ADR-0023: the buyer's operator fee, bound to one commitment and paid to one address.
   TransferAuthorization: [
     field('scheme', 'string'),
     field('purpose', 'string'),
@@ -166,7 +147,6 @@ export const messageTypes = {
     stamp('validBefore'),
     ...expiring,
   ],
-  // ADR-0029: both name the delivery they settle by its struct hash (deliveryHash below), after the attempt.
   EarlyAccept: [field('commitmentId', 'bytes32'), field('buyer', 'address'), field('attempt', 'uint8'), field('deliveryHash', 'bytes32'), ...expiring],
   Decision: [
     field('commitmentId', 'bytes32'),
@@ -224,7 +204,6 @@ export const messageTypes = {
     ...expiring,
   ],
   Publish: [field('commitmentId', 'bytes32'), field('level', 'string'), ...expiring],
-  // ADR-0024: new types, so no existing struct changes and the domain stays 0.6. A flag marks an absent audience.
   ReadToken: [field('viewer', 'address'), field('commitmentId', 'bytes32'), field('hasAudience', 'bool'), field('audience', 'address'), ...expiring],
   Delegation: [
     field('principal', 'address'),
@@ -236,7 +215,6 @@ export const messageTypes = {
     ...expiring,
   ],
   KeyRegistration: [field('adjudicator', 'address'), field('encryptionPublicKey', 'string'), field('keyId', 'string'), ...expiring],
-  // ADR-0030: a new type in schema 0.10, so the domain stays 0.7. bodyHash binds the rest of the record.
   AdjudicatorRegistration: [
     field('adjudicator', 'address'),
     field('encryptionPublicKey', 'string'),
@@ -257,10 +235,6 @@ export const eip712Types = { ...structs, CommitmentTerms: termsType, ...messageT
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/**
- * Everything an agent or operator signs. Delivery, Appeal, Receipt and Mandate have no `type` in their schemas; it is
- * added here to pick the primary type. Receipts are signed by an operator (ADR-0017), everything else by a party.
- */
 export type SignableMessage =
   | SignedMessage
   | CredentialMessage
@@ -268,7 +242,6 @@ export type SignableMessage =
   | (Appeal & { type: 'Appeal' })
   | (Receipt & { type: 'Receipt' })
   | (Mandate & { type: 'Mandate' });
-/** MutualSettlement and Publish carry a buyer and a seller signature over the identical struct (ADR-0019, ADR-0020). */
 export type UnsignedCoSigned = DistributiveOmit<CoSignedMessage, 'buyerSignature' | 'sellerSignature'>;
 export type UnsignedMessage = DistributiveOmit<SignableMessage, 'signature'> | UnsignedCoSigned;
 
@@ -281,7 +254,6 @@ function seconds(ts: Timestamp): bigint {
 }
 
 const amount = (a: TokenAmount): Encoded => ({ token: a.token, amount: BigInt(a.amount) });
-// An absent unlock encodes as an empty kind, which the schema never admits.
 const key = (k: EncryptedKey): Encoded => ({
   recipient: k.recipient,
   scheme: k.scheme,
@@ -297,20 +269,14 @@ const scope = (s: Scope): Encoded => ({
   expiresAt: seconds(s.expiresAt),
 });
 
-/** True for the sealed wire form (private and judgment levels, ADR-0024): bodies as privateTerms ciphertext. */
 export const isSealed = (t: AnyCommitmentTerms): t is SealedCommitmentTerms => (t as Partial<SealedCommitmentTerms>).privateTerms !== undefined;
 
-/** The bodies' hashes as the struct binds them: from the plaintext, or from privateTerms in the sealed form. */
 export function bodyHashes(t: AnyCommitmentTerms): { deliverableHash: Hex32; acceptanceHash: Hex32 } {
   return isSealed(t)
     ? { deliverableHash: t.privateTerms.deliverable.hash, acceptanceHash: t.privateTerms.acceptance.hash }
     : { deliverableHash: canonicalKeccak(t.deliverable), acceptanceHash: canonicalKeccak(t.acceptance) };
 }
 
-/**
- * The terms of a commitment: every field except id, signatures and adjudicatorAcceptance. The sealed form keeps
- * privateTerms (outside the ID, which binds only its hashes).
- */
 export function termsOf(c: Commitment): CommitmentTerms;
 export function termsOf(c: AnyCommitment): AnyCommitmentTerms;
 export function termsOf(c: AnyCommitment): AnyCommitmentTerms {
@@ -336,7 +302,6 @@ export function termsOf(c: AnyCommitment): AnyCommitmentTerms {
   } as AnyCommitmentTerms;
 }
 
-/** The terms as EIP-712 typed values (primary type CommitmentTerms). Either form gives the same values. */
 export function typedTermsOf(t: AnyCommitmentTerms): Encoded {
   return {
     schemaVersion: t.schemaVersion,
@@ -373,7 +338,6 @@ export function typedTermsOf(t: AnyCommitmentTerms): Encoded {
 
 const expiry = (m: { nonce: Hex32; expiresAt: Timestamp }): Encoded => ({ nonce: m.nonce, expiresAt: seconds(m.expiresAt) });
 
-/** A message as EIP-712 typed values; the primary type is its `type`. Throws RangeError on unencodable values. */
 export function typedDataOf(m: UnsignedMessage): { primaryType: UnsignedMessage['type']; message: Encoded } {
   return { primaryType: m.type, message: encodeMessage(m) };
 }
@@ -435,11 +399,9 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         judgmentRecordHash: m.judgmentRecordHash,
         keyForBuyer: m.keyForBuyer ?? { scheme: '', ciphertext: '' },
         appealGround: m.appealGround ?? '',
-        // Absent encodes as an empty source, which the schema never admits, so absent and present never collide.
         beacon: m.beacon
           ? { source: m.beacon.source, round: BigInt(m.beacon.round), value: m.beacon.value, signature: m.beacon.signature ?? '0x' }
           : { source: '', round: 0n, value: ZERO32, signature: '0x' },
-        // Absent encodes as an empty list; the schema requires at least one key when present.
         encryptedKeys: (m.encryptedKeys ?? []).map(key),
         ...expiry(m),
       };
@@ -490,7 +452,6 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         ...expiry(m),
       };
     case 'MutualSettlement':
-      // A null deliveryHash (settled before delivery) is flagged, so it never collides with a zero hash.
       return {
         commitmentId: m.commitmentId,
         hasDelivery: m.deliveryHash !== null,
@@ -500,7 +461,6 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         ...expiry(m),
       };
     case 'Receipt':
-      // A flag, not a zero hash, marks a receipt for an event with no commitment.
       return { operator: m.operator, eventSeq: BigInt(m.eventSeq), eventHash: m.eventHash, hasCommitment: m.commitmentId !== undefined, commitmentId: m.commitmentId ?? ZERO32 };
     case 'Delivery':
       return {
@@ -526,43 +486,27 @@ function encodeMessage(m: UnsignedMessage): Encoded {
   }
 }
 
-/**
- * The commitment ID: the EIP-712 struct hash of the terms only (ADR-0016). It has no domain, so it
- * is the same on every chain; signatures over the terms add the domain.
- */
 export function commitmentId(terms: AnyCommitmentTerms): Hex32 {
   return hashStruct({ primaryType: 'CommitmentTerms', types: eip712Types, data: typedTermsOf(terms) });
 }
 
-// viem's typed-data generics need literal types; these values are built dynamically and checked by the encoders above.
 type Typed = { domain: HoldbackDomain; types: typeof eip712Types; primaryType: string; message: Encoded };
 const typed = (domain: HoldbackDomain, primaryType: string, message: Encoded): Typed => ({ domain, types: eip712Types, primaryType, message });
 
-/**
- * The delivery hash a MutualSettlement (ADR-0019), an EarlyAccept and a Decision (ADR-0029) name: the EIP-712 struct
- * hash of the delivery without its signature, as the contract's JobSubmitted and deliveryHashOf carry it. Like the
- * commitment ID it has no domain, so it is the same on every chain.
- */
 export function deliveryHash(d: Delivery): Hex32 {
   const unsigned: Omit<Delivery, 'signature'> & { signature?: unknown } = { ...d };
   delete unsigned.signature;
   return hashStruct({ primaryType: 'Delivery', types: eip712Types, data: encodeMessage({ ...unsigned, type: 'Delivery' }) });
 }
 
-/**
- * ADR-0030: the registered record as bodyHash binds it: without the `registration` envelope, with `pool` holding only
- * `terms`. A served listing's chain-held balances and its operator-written `bond` and `observed` are dropped too.
- */
 export function registeredBody(record: AdjudicatorRegistration | Omit<RegisteredAdjudicator, 'registration'>): Record<string, unknown> {
   const body: Record<string, unknown> = { ...record, pool: { terms: record.pool.terms } };
   for (const k of ['registration', 'bond', 'observed']) delete body[k];
   return body;
 }
 
-/** ADR-0030: bodyHash, for a record signed or not yet signed. */
 export const registrationBodyHash = (record: AdjudicatorRegistration | Omit<RegisteredAdjudicator, 'registration'>): Hex32 => canonicalKeccak(registeredBody(record));
 
-/** ADR-0030: the AdjudicatorRegistration message a record's envelope signs, rebuilt from the record alone. */
 export function registrationMessageOf(record: AdjudicatorRegistration | RegisteredAdjudicator): AdjudicatorRegistrationMessage {
   const e = record.registration;
   if (!e) throw new RangeError(`the record for ${record.address} carries no registration envelope`);
@@ -583,10 +527,6 @@ export function registrationMessageOf(record: AdjudicatorRegistration | Register
   };
 }
 
-/**
- * ADR-0030 §7: what a reader checks before naming an adjudicator: policyHash, poolTermsHash and bodyHash recompute
- * from the record, and its adjudicator signed it under `domain`. The signature alone does not bind the body. Never throws.
- */
 export async function verifyRegistration(domain: HoldbackDomain, record: AdjudicatorRegistration | RegisteredAdjudicator): Promise<boolean> {
   try {
     if (!record.registration) return false;
@@ -599,11 +539,9 @@ export async function verifyRegistration(domain: HoldbackDomain, record: Adjudic
   }
 }
 
-/** The EIP-712 digest an agent signs for a message, e.g. for a contract or relayer to compare. */
 export const messageDigest = (domain: HoldbackDomain, message: UnsignedMessage): Hex32 =>
   hashTypedData(typed(domain, message.type, encodeMessage(message)) as Parameters<typeof hashTypedData>[0]);
 
-/** The EIP-712 digest a party signs for the terms. */
 export const termsDigest = (domain: HoldbackDomain, terms: AnyCommitmentTerms): Hex32 =>
   hashTypedData(typed(domain, 'CommitmentTerms', typedTermsOf(terms)) as Parameters<typeof hashTypedData>[0]);
 
@@ -611,11 +549,6 @@ async function sign(privateKey: Hex, t: Typed): Promise<Signature> {
   return signTypedData({ privateKey, ...t } as Parameters<typeof signTypedData>[0]);
 }
 
-/**
- * The ECDSA recovery of today when `check` is absent. With `check` (the contract-signer rule of signer.ts, for a buyer's or a
- * seller's signature): the check, over the typed data's digest. A digest that cannot be computed is false; a failed read
- * inside `check` throws.
- */
 async function recoversTo(t: Typed, signature: Signature, expected: Address, check?: SignerCheck): Promise<boolean> {
   if (check) {
     let digest: Hex32;
@@ -634,11 +567,9 @@ async function recoversTo(t: Typed, signature: Signature, expected: Address, che
   }
 }
 
-/** A party's signature over the full terms, as held in commitment.signatures. */
 export const signTerms = (privateKey: Hex, domain: HoldbackDomain, terms: AnyCommitmentTerms): Promise<Signature> =>
   sign(privateKey, typed(domain, 'CommitmentTerms', typedTermsOf(terms)));
 
-/** `check`: the contract-signer rule (signer.ts), for a seller or a buyer that may be a contract; absent, ECDSA. */
 export function verifyTerms(domain: HoldbackDomain, terms: AnyCommitmentTerms, signature: Signature, expected: Address, check?: SignerCheck): Promise<boolean> {
   return recoversTo(typed(domain, 'CommitmentTerms', typedTermsOf(terms)), signature, expected, check);
 }
@@ -646,10 +577,6 @@ export function verifyTerms(domain: HoldbackDomain, terms: AnyCommitmentTerms, s
 export const signMessage = (privateKey: Hex, domain: HoldbackDomain, message: UnsignedMessage): Promise<Signature> =>
   sign(privateKey, typed(domain, message.type, encodeMessage(message)));
 
-/**
- * True when the message's signature recovers to `expected`. Never throws on malformed input. `check`: the contract-signer
- * rule (signer.ts), for a message a buyer or a seller signs; absent, ECDSA.
- */
 export async function verifyMessage(domain: HoldbackDomain, message: SignableMessage, expected: Address, check?: SignerCheck): Promise<boolean> {
   const { signature, ...unsigned } = message;
   let encoded: Encoded;
@@ -661,7 +588,6 @@ export async function verifyMessage(domain: HoldbackDomain, message: SignableMes
   return recoversTo(typed(domain, message.type, encoded), signature, expected, check);
 }
 
-/** True when buyer and seller both signed the identical struct. Never throws on malformed input. `check`: as verifyMessage. */
 export async function verifyCoSigned(domain: HoldbackDomain, m: CoSignedMessage, buyer: Address, seller: Address, check?: SignerCheck): Promise<boolean> {
   const { buyerSignature, sellerSignature, ...unsigned } = m;
   let encoded: Encoded;
@@ -674,6 +600,5 @@ export async function verifyCoSigned(domain: HoldbackDomain, m: CoSignedMessage,
   return (await recoversTo(t, buyerSignature, buyer, check)) && (await recoversTo(t, sellerSignature, seller, check));
 }
 
-/** A mutual settlement is valid only when both parties signed it (ADR-0019). */
 export const verifyMutualSettlement = (domain: HoldbackDomain, m: MutualSettlement, buyer: Address, seller: Address, check?: SignerCheck): Promise<boolean> =>
   verifyCoSigned(domain, m, buyer, seller, check);

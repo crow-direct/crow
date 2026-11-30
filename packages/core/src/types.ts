@@ -1,34 +1,24 @@
-// Hand-written types for spec/schemas v0.15 (signed encoding 0.8: the EIP-712 domain version in eip712.ts; ADR-0023,
-// ADR-0024, ADR-0029, ADR-0033). Values reach these types only through the parsers in parse.ts, which validate against the
-// schema files. Phase 1 narrows the commitment to guaranteed_on_decision and maxSubmissions = 1 (ADR-0007).
 import type { TokenAmount } from './money/index.js';
 
 export type { TokenAmount } from './money/index.js';
 
-// common.schema.json
 export type Address = `0x${string}`;
 export type Hex32 = `0x${string}`;
 export type Signature = `0x${string}`;
-/** A buyer's or a seller's signature: 65 bytes from a key, or any non-empty bytes a contract signer checks by ERC-1271 (v0.12, ADR-0040 §5). */
 export type PartySignature = `0x${string}`;
 export type Sha256 = `sha256:${string}`;
-/** RFC 3339 date-time. */
 export type Timestamp = string;
 export type Base64Url = string;
-/** Basis points: an integer from 0 to 10000, where 10000 is all (ADR-0022). */
 export type Bps = number;
-/** An exact ratio; denominator 1..100. Supermajorities also need numerator <= denominator < 2 x numerator. */
 export interface Fraction {
   numerator: number;
   denominator: number;
 }
 export type SettlementMode = 'guaranteed_on_decision' | 'settle_after_window' | 'optimistic';
 export type RandomnessSource = 'sim' | 'drand-quicknet' | 'prevrandao';
-/** ADR-0020, ADR-0024: the level the terms sign; the rulebook's disclosureMin is its floor. */
 export type DisclosureLevel = 'private' | 'judgment' | 'public';
 export type IdentityMode = 'long-term' | 'pseudonymous';
 
-/** When a recipient may open an encrypted key (ADR-0020). Phase 1 admits none only. */
 export interface KeyUnlock {
   kind: 'none' | 'beacon-round';
   round?: number;
@@ -41,24 +31,17 @@ export interface EncryptedKey {
   unlock?: KeyUnlock;
 }
 
-/** A body kept off the public record: its hash and the readers' key envelopes (ADR-0020). */
 export interface PrivateBody {
   hash: Hex32;
   envelopes: EncryptedKey[];
 }
 
-/**
- * One encrypted terms body (ADR-0024 §2): AES-256-GCM of the body's RFC 8785 JSON under its own key, with AAD =
- * commitment ID || part name. `hash` is canonicalKeccak of the body, the value the terms bind.
- */
 export interface PrivatePart {
   hash: Hex32;
-  /** iv (12) || ciphertext || tag (16), base64url. */
   ciphertext: Base64Url;
   envelopes: EncryptedKey[];
 }
 
-/** The two terms bodies as ciphertext, under separate keys (ADR-0024 §2). */
 export interface PrivateTerms {
   deliverable: PrivatePart;
   acceptance: PrivatePart;
@@ -74,7 +57,6 @@ export interface Scope {
   expiresAt: Timestamp;
 }
 
-// commitment.schema.json
 export interface ContentRef {
   uri: string;
   sha256: Sha256;
@@ -100,13 +82,8 @@ export type DeterministicCheck =
   | (CheckBase & { type: 'monotonic_column'; series: CheckSeries; minStep?: number; maxStep?: number })
   | (CheckBase & { type: 'equal_lengths'; series: { pointer: string }[] });
 
-/**
- * ADR-0047: a series of integers the data checks read. `pointer`: a JSON array at an RFC 6901 pointer in a JSON
- * delivery. `column`: one column of the tabular view (CSV, or a JSON array of flat objects). Every bound is an integer.
- */
 export type CheckSeries = { pointer: string } | { column: string };
 
-/** ADR-0045: every parameter is a string, so no number enters the hashed terms. */
 export interface SignatureValidParams {
   type: 'signature_valid';
   alg: 'ecdsa-p256-sha256' | 'ed25519';
@@ -115,7 +92,6 @@ export interface SignatureValidParams {
   signature: { pointer: string; encoding: 'base64'; format: 'der' | 'raw' };
 }
 
-/** ADR-0021: maximum counts of invisible characters in the raw bytes, per class or in total. At least one is set. */
 export interface HiddenCharacterMax {
   tag?: number;
   bidi?: number;
@@ -136,19 +112,15 @@ export interface Deliverable {
   description: string;
   format: MimeType;
   inputs?: ContentRef[];
-  /** ADR-0024: random 32 bytes, so a guessable body cannot be confirmed against its hash. */
   salt?: Hex32;
   notes?: string;
-  /** ADR-0024 §6: the seller's per-deal x25519 key, bound by deliverableHash. */
   sellerEncryptionPublicKey?: Base64Url;
 }
 
 export interface AcceptanceSpec {
   deterministicChecks: DeterministicCheck[];
-  /** passThreshold is in hundredths of a rubric point (300 = 3.00). */
   rubric: { criteria: Criterion[]; passThreshold: number };
   sealedChecks?: { count: number; commitment: Hex32; weightBps: Bps };
-  /** ADR-0024: random 32 bytes, so a template rubric cannot be confirmed against its hash. */
   salt?: Hex32;
 }
 
@@ -170,36 +142,27 @@ export interface Timing {
   fallbackBy: Timestamp;
   appealWindowSec: number;
   appealDecideSec: number;
-  /** Phase 1: resubmission is not supported (ADR-0007). */
   maxSubmissions: 1;
-  /** Optimistic mode only (ADR-0015); refused in Phase 1, bound by the commitment ID regardless. */
   disputeBy?: Timestamp;
   disputeJudgeSec?: number;
   disputeFallbackSec?: number;
 }
 
-/** Everything the commitment ID hashes: the commitment minus id, signatures and adjudicatorAcceptance (ADR-0016). */
 export interface CommitmentTerms {
   schemaVersion: '0.8';
   clubId: string;
   rulebookHash: Hex32;
-  /** Signs the agreement, an early accept and a settlement; the content key is sealed to it. */
   buyer: Address;
-  /** Signs the terms, the delivery and a settlement. */
   seller: Address;
-  /** ADR-0033: funds the hold and receives every refund (the escrow's payer). May equal buyer. */
   buyerPaymentAddress: Address;
-  /** ADR-0033: receives every payment to the seller (the escrow's receiver). May equal seller. */
   sellerPayoutAddress: Address;
   deliverable: Deliverable;
   acceptance: AcceptanceSpec;
   price: TokenAmount;
   adjudication: Adjudication;
   timing: Timing;
-  /** Phase 1: guaranteed_on_decision only (ADR-0007). */
   settlement: { mode: 'guaranteed_on_decision'; token: string };
   remedy: { onReject: 'full_refund' };
-  /** ADR-0020, ADR-0024: private is the recipe's default; at private and judgment the bodies travel sealed. */
   disclosure: { level: DisclosureLevel };
   buyerEncryptionPublicKey: Base64Url;
   nonce: Hex32;
@@ -212,17 +175,11 @@ export interface Commitment extends CommitmentTerms {
   adjudicatorAcceptance?: AdjudicatorAcceptance;
 }
 
-/**
- * The wire form at private and judgment (ADR-0024): the terms with the two bodies replaced by privateTerms. Its ID
- * equals the plaintext form's, because the struct binds only the bodies' hashes.
- */
 export type SealedCommitmentTerms = Omit<CommitmentTerms, 'deliverable' | 'acceptance'> & { privateTerms: PrivateTerms };
 export type SealedCommitment = SealedCommitmentTerms & Pick<Commitment, 'id' | 'signatures' | 'adjudicatorAcceptance'>;
-/** Either form: what settlement and operators handle. Settlement needs only the hashes. */
 export type AnyCommitmentTerms = CommitmentTerms | SealedCommitmentTerms;
 export type AnyCommitment = Commitment | SealedCommitment;
 
-// messages.schema.json
 interface MessageBase {
   nonce: Hex32;
   expiresAt: Timestamp;
@@ -233,7 +190,6 @@ export interface Offer extends MessageBase {
   type: 'Offer';
   commitmentId: Hex32;
   seller: Address;
-  /** A party's signature (v0.12): a key's, or a contract's ERC-1271 bytes. */
   signature: PartySignature;
 }
 
@@ -241,7 +197,6 @@ export interface Agree extends MessageBase {
   type: 'Agree';
   commitmentId: Hex32;
   buyer: Address;
-  /** A party's signature (v0.12): a key's, or a contract's ERC-1271 bytes. */
   signature: PartySignature;
 }
 
@@ -249,7 +204,6 @@ export interface AdjudicatorAcceptance extends MessageBase {
   type: 'AdjudicatorAcceptance';
   commitmentId: Hex32;
   adjudicator: Address;
-  /** keccak256(seed); the seed is revealed in the Decision. */
   seedCommitment: Hex32;
   policyHash: Hex32;
   registryHash: Hex32;
@@ -262,17 +216,12 @@ export interface FundingAuthorization extends MessageBase {
   scheme: 'erc3009' | 'permit2';
   commitmentId: Hex32;
   from: Address;
-  /** Base units, decimal string. */
   value: string;
   token: string;
   validAfter: Timestamp;
   validBefore: Timestamp;
 }
 
-/**
- * ADR-0023: the buyer pays the relaying operator's fee. Sent in the agree body as `operatorFee`; the settlement
- * layer applies it with the agreement and the funding, as a plain transfer outside the hold. Never refunded.
- */
 export interface TransferAuthorization extends MessageBase {
   type: 'TransferAuthorization';
   scheme: 'erc3009';
@@ -280,7 +229,6 @@ export interface TransferAuthorization extends MessageBase {
   commitmentId: Hex32;
   from: Address;
   to: Address;
-  /** Base units, decimal string. */
   value: string;
   token: string;
   validAfter: Timestamp;
@@ -291,10 +239,8 @@ export interface EarlyAccept extends MessageBase {
   type: 'EarlyAccept';
   commitmentId: Hex32;
   buyer: Address;
-  /** A party's signature (v0.12): a key's, or a contract's ERC-1271 bytes. */
   signature: PartySignature;
   attempt: number;
-  /** ADR-0029: deliveryHash() of the delivery the buyer opened; settlement refuses any other. */
   deliveryHash: Hex32;
 }
 
@@ -311,7 +257,6 @@ export interface Decision extends MessageBase {
   type: 'Decision';
   commitmentId: Hex32;
   attempt: number;
-  /** ADR-0029: deliveryHash() of the delivery judged, the posted one; settlement refuses any other. */
   deliveryHash: Hex32;
   adjudicator: Address;
   role: AdjudicatorRole;
@@ -322,9 +267,7 @@ export interface Decision extends MessageBase {
   judgmentRecordHash: Hex32;
   keyForBuyer?: SealedKey;
   appealGround?: AppealGround;
-  /** Fallback and appeal panels (ADR-0018). Required with a signature unless the source is sim. */
   beacon?: BeaconProof;
-  /** On escalate only: the content key for the appeal adjudicator (ADR-0020). */
   encryptedKeys?: EncryptedKey[];
 }
 
@@ -335,18 +278,15 @@ export interface BeaconProof {
   signature?: `0x${string}`;
 }
 
-/** Optimistic mode (ADR-0015): built in Phase 4; Phase 1 parses it but no state accepts it. */
 export interface Dispute extends MessageBase {
   type: 'Dispute';
   commitmentId: Hex32;
   buyer: Address;
-  /** A party's signature (v0.12): a key's, or a contract's ERC-1271 bytes. */
   signature: PartySignature;
   attempt: number;
   grounds: string;
   bond: TokenAmount;
   fee: TokenAmount;
-  /** The content key for the three adjudicators (ADR-0020). */
   encryptedKeys: EncryptedKey[];
 }
 
@@ -371,7 +311,6 @@ export interface MemberRevocation extends MessageBase {
   operator: Address;
 }
 
-/** ADR-0024 §3: authenticates a private read. audience is the operator's receipt signer; a zero commitmentId scopes list reads. */
 export interface ReadToken extends MessageBase {
   type: 'ReadToken';
   viewer: Address;
@@ -379,7 +318,6 @@ export interface ReadToken extends MessageBase {
   audience?: Address;
 }
 
-/** ADR-0024 §7: the long-term agent key certifies one per-deal signing key and one per-deal encryption key. */
 export interface Delegation extends MessageBase {
   type: 'Delegation';
   principal: Address;
@@ -390,7 +328,6 @@ export interface Delegation extends MessageBase {
   scope: Scope;
 }
 
-/** ADR-0024 §6: an adjudicator's self-signed encryption key. */
 export interface KeyRegistration extends MessageBase {
   type: 'KeyRegistration';
   adjudicator: Address;
@@ -398,10 +335,6 @@ export interface KeyRegistration extends MessageBase {
   keyId: string;
 }
 
-/**
- * ADR-0030: an adjudicator's self-signed registration, rebuilt from its record (registrationMessageOf). Named for its
- * type like every message; the TypeScript name differs only because AdjudicatorRegistration is the record's.
- */
 export interface AdjudicatorRegistrationMessage extends MessageBase {
   type: 'AdjudicatorRegistration';
   adjudicator: Address;
@@ -411,22 +344,18 @@ export interface AdjudicatorRegistrationMessage extends MessageBase {
   registryHash: Hex32;
   fee: TokenAmount;
   poolTermsHash: Hex32;
-  /** keccak256 of the RFC 8785 JSON of the registered record (registeredBody). */
   bodyHash: Hex32;
   issuedAt: Timestamp;
 }
 
-/** Messages that authenticate or certify and change no settlement state (ADR-0024, ADR-0030). */
 export type CredentialMessage = ReadToken | Delegation | KeyRegistration | AdjudicatorRegistrationMessage;
 
-/** disclosure.schema.json: keys posted to publish a private deal's bodies (ADR-0024 §3). */
 export interface DisclosureBody {
   commitmentId: Hex32;
   publish?: Publish;
   keys: { acceptanceKey?: Base64Url; deliverableKey?: Base64Url; recordKeys?: Array<{ recordHash: Hex32; key: Base64Url }> };
 }
 
-/** projection.schema.json: what anyone may read about a private deal (ADR-0024 §3, §8). */
 export interface SettlementProjection {
   commitmentId: Hex32;
   disclosure: { level: DisclosureLevel };
@@ -453,26 +382,17 @@ export type SignedMessage =
   | Dispute
   | TransferAuthorization;
 
-/**
- * Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical
- * struct, so it carries two signatures instead of MessageBase's one.
- */
-/** D23: `parties` limits payouts to the buyer's payment address and the seller's payout address (ADR-0033); `any` admits any address both sign for. */
 export type PayoutsTo = 'parties' | 'any';
 
 export interface Payout {
-  /** Any address both parties sign for, unless the rulebook restricts payouts to the parties. */
   to: Address;
-  /** Above zero, in the price token. */
   amount: TokenAmount;
 }
 
 export interface MutualSettlement {
   type: 'MutualSettlement';
   commitmentId: Hex32;
-  /** The delivery being settled, or null before any delivery. */
   deliveryHash: Hex32 | null;
-  /** One to eight payouts that sum to the price (D23); the adjudication fee returns to the buyer. */
   payouts: Payout[];
   releaseKey: boolean;
   nonce: Hex32;
@@ -481,7 +401,6 @@ export interface MutualSettlement {
   sellerSignature: PartySignature;
 }
 
-/** Buyer and seller raise the disclosure level by agreement (ADR-0020); raising only is checked by settlement. */
 export interface Publish {
   type: 'Publish';
   commitmentId: Hex32;
@@ -492,13 +411,10 @@ export interface Publish {
   sellerSignature: PartySignature;
 }
 
-/** Messages both parties sign over the identical struct. */
 export type CoSignedMessage = MutualSettlement | Publish;
 
-/** Everything messages.schema.json admits. */
 export type Message = SignedMessage | CoSignedMessage | CredentialMessage;
 
-// delivery.schema.json
 export interface Delivery {
   commitmentId: Hex32;
   attempt: number;
@@ -510,7 +426,6 @@ export interface Delivery {
   signature: PartySignature;
 }
 
-// appeal.schema.json
 export interface Appeal {
   commitmentId: Hex32;
   appellant: PartyRole;
@@ -521,7 +436,6 @@ export interface Appeal {
   signature: PartySignature;
 }
 
-// mandate.schema.json
 export interface Mandate {
   principal: Address;
   agent: Address;
@@ -532,7 +446,6 @@ export interface Mandate {
   signature: Signature;
 }
 
-// agent.schema.json
 export interface AgentRegistration {
   address: Address;
   clubId: string;
@@ -545,7 +458,6 @@ export interface AgentRegistration {
   registeredAt: Timestamp;
 }
 
-// club.schema.json
 export interface Rulebook {
   version: string;
   open: boolean;
@@ -563,10 +475,8 @@ export interface Rulebook {
   allowedTokens: string[];
   panelPolicyMin: { panelSize: number; appealPanelSize: number; minFamilies: number };
   appealFee: TokenAmount;
-  /** ADR-0019. */
   mutualSettlement: { allowed: boolean; adjudicatorFeeShareAfterDeliveryBps: number; payoutsTo: PayoutsTo };
   disclosureMin: DisclosureLevel;
-  /** Long-term keys, and pseudonymous per-deal keys with a Delegation (ADR-0024 §7). */
   identityModes: IdentityMode[];
   firstLossShareMinBps: Bps;
   bondNoticePeriodMinSec: number;
@@ -583,7 +493,6 @@ export interface Club {
   rulebookHash: Hex32;
 }
 
-// adjudicator.schema.json
 export interface AdjudicatorPolicy {
   id: string;
   panelSize: number;
@@ -612,18 +521,15 @@ export interface AdjudicatorRegistration {
   policy: AdjudicatorPolicy;
   registry: { hash: Hex32; uri: string };
   policyHash: Hex32;
-  /** ADR-0045 §8: the check kinds this adjudicator runs, outside policyHash. Absent: the nine kinds of schema v0.12. */
   checkKinds?: string[];
   fee: { min: TokenAmount };
   pool: AdjudicatorPool;
   poolTermsHash: Hex32;
   metrics?: { falseAcceptRateBps: Bps; falseRejectRateBps: Bps; escalationRateBps: Bps; sampleSize: number; measuredAt: Timestamp };
   status: 'active' | 'suspended';
-  /** ADR-0030: the adjudicator's signature over this record. Absent on an unsigned record (SimChain genesis). */
   registration?: RegistrationEnvelope;
 }
 
-/** ADR-0030: with the record's own fields, the AdjudicatorRegistration message the adjudicator signed. */
 export interface RegistrationEnvelope {
   keyId: string;
   bodyHash: Hex32;
@@ -633,13 +539,11 @@ export interface RegistrationEnvelope {
   signature: Signature;
 }
 
-/** ADR-0030: the record an adjudicator posts: signed, and without the balances the chain holds (pool keeps its terms). */
 export type RegisteredAdjudicator = Omit<AdjudicatorRegistration, 'pool' | 'registration'> & {
   pool: { terms: AdjudicatorPool['terms'] };
   registration: RegistrationEnvelope;
 };
 
-/** ADR-0014 §2a. terms is what poolTermsHash binds; balances are not part of it. */
 export interface AdjudicatorPool {
   junior: TokenAmount;
   senior: TokenAmount;
@@ -647,7 +551,6 @@ export interface AdjudicatorPool {
   terms: { capitalChargeRateBps: Bps; capitalChargeToPoolRateBps: Bps; firstLossShareBps: Bps; noticePeriodSec: number };
 }
 
-// commitment-state.schema.json (the read model; the domain state machine is in state.ts)
 export type EscrowStateKind =
   | 'Offered'
   | 'AcceptedByAdjudicator'
@@ -669,25 +572,17 @@ export interface CommitmentStateView {
   escrowState: EscrowStateKind;
   appealState: AppealStateKind;
   attempt: number;
-  /**
-   * ADR-0029: the posted delivery's hash, so a buyer can cross-check two operators. Present while the state holds the
-   * delivery and after a signature that named it; absent before a delivery, in Defaulted and after a default or reclaim.
-   */
   deliveryHash?: Hex32;
   hold?: { amount: TokenAmount; railRef: string };
   deadlines: Record<string, Timestamp>;
   balances?: Record<Address, TokenAmount>;
-  /** Present only when escrowState is Settled (ADR-0019). */
   settled?: { payouts: Payout[]; keyReleased: boolean };
-  /** D20: money moved and is irrevocable for its payee. Not signed. */
   settledAt?: Timestamp | null;
-  /** D20: no protocol step can change who got what; null until true. Not signed. */
   finalAt?: Timestamp | null;
   lastEventSeq: number;
   updatedAt: Timestamp;
 }
 
-// event.schema.json
 export type SettlementEventType =
   | 'club.registered'
   | 'agent.registered'
@@ -717,7 +612,6 @@ export type SettlementEventType =
   | 'bond.slashed'
   | 'dispute.opened'
   | 'commitment.settled'
-  /** ADR-0023: the buyer's operator fee, paid with the funded agreement, outside the hold. */
   | 'fee.operator';
 
 export interface SettlementEvent {
@@ -732,7 +626,6 @@ export interface SettlementEvent {
   hash: Hex32;
 }
 
-// judge-verdict.schema.json, $defs/ProseVerdict: the prose verdict of template pairs 1 and 2 (agg-3 to agg-5).
 export interface JudgeVerdict {
   criteria: Array<{ id: string; score: 0 | 1 | 2 | 3 | 4; evidence: string }>;
   overall: 'pass' | 'fail' | 'abstain';
@@ -741,7 +634,6 @@ export interface JudgeVerdict {
   rationale: string;
 }
 
-/** ADR-0050: the closed list of 16 reason codes (judge-verdict.schema.json `$defs/ReasonCode`). */
 export type ReasonCode =
   | 'meets_terms'
   | 'complete'
@@ -759,13 +651,9 @@ export type ReasonCode =
   | 'unsupported_claim'
   | 'not_assessable'
   | 'other';
-/** ADR-0050: the closed list of 6 injection kinds, the screen's classes (`$defs/InjectionKind`). */
 export type InjectionKind = 'instruction_override' | 'addressed_to_judge' | 'verdict_steer' | 'prompt_probe' | 'hidden_text' | 'other';
-/** A verdict's format (ADR-0050): prose-1 for template pairs 1 and 2, coded-1 for template pair 3 and agg-6. */
 export type VerdictFormat = 'prose-1' | 'coded-1';
 
-// judge-verdict.schema.json, $defs/CodedVerdict: the coded verdict after the filter's normalization. refs and
-// injectionRefs hold locators into the work (an RFC 6901 pointer, or L<n>), each one that resolved.
 export interface CodedJudgeVerdict {
   criteria: Array<{ id: string; refs: string[]; reasons: ReasonCode[]; score: 0 | 1 | 2 | 3 | 4 }>;
   overall: 'pass' | 'fail' | 'abstain';
@@ -774,8 +662,6 @@ export interface CodedJudgeVerdict {
   injectionRefs: string[];
 }
 
-// judgment.schema.json, $defs/CodedRecordVerdict: a coded seat in the judgment record. refs and injectionRefs hold
-// 16-hex anchors, never a locator; dropped counts what the filter dropped, each count at most 9. No judge-written string.
 export interface CodedRecordVerdict {
   format: 'coded-1';
   criteria: Array<{ id: string; refs: string[]; reasons: ReasonCode[]; score: 0 | 1 | 2 | 3 | 4 }>;
@@ -786,7 +672,6 @@ export interface CodedRecordVerdict {
   dropped: { reasons: number; refs: number; keys: number };
 }
 
-// judgment.schema.json
 export type ScreenSignalKind =
   | 'instruction_phrase'
   | 'encoded_run'
@@ -794,7 +679,6 @@ export type ScreenSignalKind =
   | 'zero_width'
   | 'canary_echo'
   | 'classifier'
-  // ADR-0021
   | 'nfkc_changed'
   | 'variation_selector_run'
   | 'mixed_script'
@@ -804,21 +688,18 @@ export interface PanelMember {
   judgeId: string;
   provider: string;
   family: string;
-  /** Pinned model ID; the schema rejects floating aliases such as "latest". */
   model: string;
   promptTemplateHash: Hex32;
   inputHash: Hex32;
   rubricHash: Hex32;
   latencyMs?: number;
   status: 'ok' | 'abstain' | 'timeout' | 'error' | 'recorded';
-  /** A prose verdict (no format key) or, under agg-6, a coded seat (ADR-0050). */
   verdict?: JudgeVerdict | CodedRecordVerdict;
 }
 
 export interface Judgment {
   commitmentId: Hex32;
   attempt: number;
-  /** ADR-0029: deliveryHash() of the delivery judged; recordHash covers it. */
   deliveryHash: Hex32;
   adjudicator: Address;
   role: AdjudicatorRole;
@@ -837,7 +718,6 @@ export interface Judgment {
   };
   aggregate: {
     decision: DecisionOutcome;
-    /** Hundredths of a rubric point, or null when no verdict was valid. */
     weightedScore?: number | null;
     passCount?: number;
     failCount?: number;
@@ -852,23 +732,19 @@ export interface Judgment {
   signature: Signature;
 }
 
-// page.schema.json (ADR-0017)
 export interface Page<T = unknown> {
   items: T[];
   nextCursor: string | null;
 }
 
-// receipt.schema.json (ADR-0017)
 export interface Receipt {
   operator: Address;
   eventSeq: number;
   eventHash: Hex32;
-  /** Absent for events with no commitment, such as bond deposits. */
   commitmentId?: Hex32;
   signature: Signature;
 }
 
-// operator-status.schema.json (ADR-0017)
 export interface OperatorStatus {
   operatorId: string;
   receiptSigner: Address;
@@ -878,18 +754,14 @@ export interface OperatorStatus {
   schemaVersion: string;
   head: { eventSeq: number; lagBlocks?: number; lagSec: number };
   settlementModes: SettlementMode[];
-  /** ADR-0023: what this operator charges; absent when it charges nothing. */
   fees?: { operator: OperatorFeeSchedule };
 }
 
-/** ADR-0023 (operator-status.schema.json OperatorFee): max(min, ceil(price x bps / 10000)), capped at max. */
 export interface OperatorFeeSchedule {
   to: Address;
   token: string;
   bps: number;
-  /** Base units, decimal string. */
   min: string;
-  /** Base units, decimal string, or null for no cap. */
   max: string | null;
   appliesAt: 'agree-and-fund';
   refundable: false;

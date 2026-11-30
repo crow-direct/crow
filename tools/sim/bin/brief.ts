@@ -1,5 +1,3 @@
-// pnpm sim:brief <run-id> <party> --role buyer|seller --with <counterparty> --job <id> --profile <id> [--model <m>]
-// Prints the party's brief (the whole prompt for its subagent) and saves it to runs/<run-id>/briefs/<party>.md.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderBrief } from '../brief.ts';

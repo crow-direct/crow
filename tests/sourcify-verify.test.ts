@@ -1,11 +1,7 @@
-// scripts/sourcify-verify.mjs without a chain or a network (T-410): the code comparison, Sourcify's answers as its
-// API v2 documentation gives them, and the arguments. The tool on a chain, against a stand-in Sourcify server, is in
-// packages/settlement/evm/deploy-script.test.ts.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- a plain .mjs script with no types
 import { compare, isDevNode, matchLine, parseArgs, stripMetadata, submitOne, zeroImmutables, CONTRACTS, USER_AGENT } from '../scripts/sourcify-verify.mjs';
 
-// A made-up runtime: 4 bytes of code, an 8-byte immutable at byte 4, then a 3-byte metadata tail and its length.
 const tail = 'a1b2c3' + '0003';
 const built = { creation: '6080aaaa' + tail, runtime: '60806040' + '0'.repeat(16) + '5b' + tail, immutableReferences: { '7': [{ start: 4, length: 8 }] } };
 const deployed = '60806040' + '1122334455667788' + '5b' + tail;

@@ -1,6 +1,3 @@
-// The record's copies (scripts/record-copies.mjs, T-383): run on a copy of the repository's tracked files with a
-// made-up new record, the command leaves no old address or hash behind outside the history files, and it fails when a
-// file outside its list still pins one.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,16 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { changes, datedName, keep, literal, recordCopies, regenerateDeployments, substitute, sweep, sweepSummary, trackedFiles } from '../scripts/record-copies.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-/** Where the copy test keeps the live record as its old side: a dated name no real deployment can hold. */
 const OLD_NAME = 'contracts/deployments/sepolia-2000-01-01T0000Z-domain-0.0.json';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const readJson = (path: string): J => JSON.parse(readFileSync(join(root, path), 'utf8'));
-/** The live record: the phase-one deployment since the cutover, the old side of the next redeploy. */
 const LIVE = 'contracts/deployments/sepolia.json';
-/**
- * A kept record of the shape before phase one, with the contracts phase one cut (the vault and the second collector):
- * the 2026-11-04 one, by its dated copy. The pairing and retiring tests need an old side that has them.
- */
 function recordWithCutContracts(): J {
   const dir = join(root, 'contracts/deployments');
   const found = readdirSync(dir)
@@ -33,14 +24,9 @@ function recordWithCutContracts(): J {
   return found;
 }
 
-/** A new address or hash: the old one's length, from a counter, so no two collide and none is a real deployment's. */
 let n = 0;
 const fresh = (old: string) => `0x${(++n).toString(16).padStart(old.length - 2, 'e')}`;
 
-/**
- * The next phase-one record, made up from `old`: new addresses and hashes, no vault, no second collector. `old` may be
- * the 2026-11-04 record or a phase-one one; a field it does not have stays absent.
- */
 function madeUp(old: J): J {
   const map = new Map<string, string>();
   const swap = (v: string) => {
@@ -73,8 +59,6 @@ function madeUp(old: J): J {
 }
 
 describe('the pieces', () => {
-  // The old side is built explicitly: the 2026-11-04 record, which has the cut contracts. Since the cutover the live
-  // record is phase one's and has none of them (the test below covers that shape).
   const old = recordWithCutContracts();
 
   it('pairs values by field name, never by position, and retires the cut contracts only', () => {
@@ -85,7 +69,6 @@ describe('the pieces', () => {
     expect(pairs.has(old.multicall.toLowerCase())).toBe(false);
     expect(retired.has(old.bonds.toLowerCase())).toBe(true);
     expect(retired.has(old.permit2Collector.toLowerCase())).toBe(true); // not in phase one
-    // The token-approval contract is an outside contract the old record named; it is not this deployment's to retire.
     expect(retired.has(old.permit2.toLowerCase())).toBe(false); // not in phase one
   });
 
@@ -96,7 +79,6 @@ describe('the pieces', () => {
     for (const k of ['escrow', 'erc3009Collector', 'rules', 'beacon']) expect(pairs.get(live[k].toLowerCase()), k).toBe(neu[k]);
     expect(pairs.get(live.token.address.toLowerCase())).toBe(neu.token.address);
     expect(pairs.get(live.contracts.HoldbackRules.tx.toLowerCase())).toBe(neu.contracts.HoldbackRules.tx);
-    // The live record is phase one's: no vault, no second collector, so nothing to retire.
     expect([live.bonds, live.permit2Collector, live.contracts.HoldbackBonds, live.contracts.Permit2PaymentCollector]).toEqual([undefined, undefined, undefined, undefined]); // not in phase one
     expect([...retired]).toEqual([]);
   });
@@ -125,8 +107,6 @@ describe('the pieces', () => {
   });
 });
 
-// Cutover step 2.3 as one command (T-383 part 2; the coordinator's rule of 2026-11-12): the dated copy carries the UTC
-// date and time of its deployment, so two redeploys on one day get two names.
 describe('keep: the live record copied to its dated name', () => {
   const reads = (o: { chain?: number; at?: string; version?: string } = {}) => ({
     chainId: () => o.chain ?? 11155111,
@@ -146,7 +126,6 @@ describe('keep: the live record copied to its dated name', () => {
     const lines: string[] = [];
     expect(keep({ root: dir, rpc: 'http://127.0.0.1:1', reads: reads(), log: (l: string) => lines.push(l) })).toBe('contracts/deployments/sepolia-2026-11-04T0941Z-domain-0.7.json');
     expect(readFileSync(join(dir, 'contracts/deployments/sepolia-2026-11-04T0941Z-domain-0.7.json'), 'utf8')).toBe(readFileSync(join(dir, 'contracts/deployments/sepolia.json'), 'utf8'));
-    // Full paths, so the line runs from any folder (review of PR 434).
     expect(lines.at(-1)).toBe(`record-copies: after the deploy, run: node ${join(root, 'scripts/record-copies.mjs')} --root ${dir} --old contracts/deployments/sepolia-2026-11-04T0941Z-domain-0.7.json --new contracts/deployments/sepolia.json`);
   });
 
@@ -172,8 +151,6 @@ describe('keep: the live record copied to its dated name', () => {
   });
 });
 
-// T-393 found it: in a worktree whose submodule is not checked out, the gitlink is a tracked path that is a folder or
-// nothing, and the sweep read it as a file and stopped (EISDIR). It skips submodules and says so, by path.
 describe('the sweep over tracked paths that are not regular files', () => {
   it('skips a gitlink that is an empty folder or absent, follows a link to a file, names each skipped path, and still finds every pin', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 't383-gitlink-')));
@@ -186,12 +163,10 @@ describe('the sweep over tracked paths that are not regular files', () => {
       const pin = `0x${'ab'.repeat(20)}`;
       mkdirSync(join(dir, 'apps'), { recursive: true });
       writeFileSync(join(dir, 'apps/pin.ts'), `export const RULES = '${pin}';\n`);
-      // A tracked link to an untracked file that holds a pin (review of PR 447): the sweep reads the target.
       writeFileSync(join(dir, 'outside.txt'), `rules ${pin}\n`);
       symlinkSync(join(dir, 'outside.txt'), join(dir, 'apps/linked.txt'));
       symlinkSync(join(dir, 'gone.txt'), join(dir, 'apps/dangling.txt'));
       git('add', 'apps/pin.ts', 'apps/linked.txt', 'apps/dangling.txt');
-      // Two submodules in the index only, as a fresh worktree has them: one with its empty folder, one with none.
       for (const sub of ['lib/checked-out-empty', 'lib/absent']) git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},${sub}`);
       mkdirSync(join(dir, 'lib/checked-out-empty'), { recursive: true });
       const s = sweep(dir, new Set([pin.toLowerCase()]));
@@ -217,11 +192,10 @@ describe('the command on a copy of the repository', () => {
     copy = realpathSync(mkdtempSync(join(tmpdir(), 't383-copies-')));
     for (const file of trackedFiles(root)) {
       const from = join(root, file);
-      if (!existsSync(from) || statSync(from).isDirectory()) continue; // a submodule
+      if (!existsSync(from) || statSync(from).isDirectory()) continue;
       mkdirSync(dirname(join(copy, file)), { recursive: true });
       cpSync(from, join(copy, file));
     }
-    // The site build bundles examples/try.ts with the workspace's packages: link the installed ones.
     for (const dir of ['', 'examples', 'site']) {
       const nm = join(root, dir, 'node_modules');
       if (existsSync(nm)) symlinkSync(nm, join(copy, dir, 'node_modules'));
@@ -238,13 +212,8 @@ describe('the command on a copy of the repository', () => {
 
   it('passes, and names what it replaced; or fails only on the lines the words package still owes', () => {
     const out = lines.join('\n');
-    // The old side is the live record, so this is the next redeploy as it will run. A record of the shape before phase
-    // one (the 2026-11-04 one) retires its vault's address and the second collector's address and transaction, 3
-    // values; a phase-one record retires none.
     const cutShape = Boolean(old.contracts.HoldbackBonds || old.contracts.Permit2PaymentCollector); // not in phase one
     const retired = cutShape ? 3 : 0;
-    // An old record with a vault: site/llms.txt may still name it on lines the words package removes. Until it has,
-    // the sweep must fail on exactly those lines, and on nothing else. A phase-one record has no vault to owe.
     const vault = old.bonds ? String(old.bonds).toLowerCase() : null;
     const owed = vault === null ? [] : readFileSync(join(root, 'site/llms.txt'), 'utf8').split('\n').flatMap((l, i) => (l.toLowerCase().includes(vault) ? [`site/llms.txt:${i + 1}: ${vault}`] : []));
     if (owed.length === 0) {
@@ -265,7 +234,6 @@ describe('the command on a copy of the repository', () => {
     expect(readFileSync(join(copy, 'site/try.mjs'), 'utf8')).toContain(neu.rules);
   });
 
-  // Cutover step 3.4 (T-383 part 2): the rehearsal on anvil cannot show it, because a local record is no Sepolia pin.
   it("leaves the site's own check passing on the new pins", () => {
     const r = spawnSync(process.execPath, [join(copy, 'site/check.mjs')], { cwd: copy, encoding: 'utf8' });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
@@ -274,7 +242,6 @@ describe('the command on a copy of the repository', () => {
   it('fails when a file outside its list still pins an old value, and names the line', () => {
     writeFileSync(join(copy, 'apps/operator/src/stray-pin.ts'), `export const RULES = '${old.rules}';\n`);
     const again: string[] = [];
-    // The copy already names the new record, so the second run's old record is the new one's predecessor again.
     const c = recordCopies({ root: copy, oldPath: OLD_NAME, newPath: 'contracts/deployments/sepolia.json', build: false, log: (l: string) => again.push(l) });
     expect(c).toBe(1);
     expect(again.join('\n')).toContain(`apps/operator/src/stray-pin.ts:1: ${old.rules.toLowerCase()}`);

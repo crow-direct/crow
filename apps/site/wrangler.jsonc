@@ -1,6 +1,3 @@
-// crow-site: serves the ’crow site (index.html, llms.txt, images) at crow.direct as static assets, and answers the old
-// escrow.stream hostnames with a 301 to crow.direct (worker.js, T-312). The old Custom Domains stay while the
-// forwarding runs. Build the files first: node site/build.mjs --op1 … --op2 … --out reports/site-out
 {
   "name": "crow-site",
   "main": "worker.js",

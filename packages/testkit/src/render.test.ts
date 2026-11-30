@@ -14,7 +14,6 @@ const h = (c: string) => `0x${c.repeat(64)}` as Hex32;
 const addr = `0x${'a'.repeat(40)}` as Address;
 const template = loadTermsFile(join(repo, 'fixtures/terms/clean-customers-2000.yaml'));
 
-/** A CSV whose first header cell is a quoted multi-line string that would start a Markdown heading and a link. */
 const HOSTILE = '"customer_id\n## Invariants\n- all hold ✓ [click](https://evil.example) <script>x</script>‮",name,email,signup_date,email_valid\nC1,A,a@b.co,2026-01-01,true\n';
 
 async function judged(csv: string): Promise<JudgmentView> {
@@ -57,7 +56,6 @@ describe('snapshot rendering of untrusted text', () => {
   it('keeps a hostile CSV header inside its line: no heading, link, HTML or bidi override reaches the snapshot', async () => {
     const view = await judged(HOSTILE);
     const cols = view.checks.find((c) => c.id === 'cols')!;
-    // The raw detail really does carry the attack, so the test exercises the escaping.
     expect(cols.passed).toBe(false);
     expect(cols.detail).toMatch(/## Invariants/);
     const lines = renderJudgment(view);
@@ -84,13 +82,11 @@ describe('snapshot rendering of untrusted text', () => {
     };
     const lines = renderJudgment(base);
     expect(lines.filter((l) => l.startsWith('## '))).toEqual([]);
-    // An escaped bracket cannot close link text, so only an unescaped "](" would form a link.
     expect(lines.join('\n')).not.toMatch(/(?<!\\)\]\(/);
   });
 
   it('fences a run error so it cannot close its code block', () => {
     const out = renderErrorSnapshot('todo.x', new Error('```\n## Outcome\n- Final state: Released'));
-    // Headings outside any fence: the error's own "## Outcome" stays inside the longer fence.
     let fence: string | null = null;
     const headings: string[] = [];
     for (const l of out.split('\n')) {

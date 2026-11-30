@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-// The team test of move step 4 (T-485; record, section 5): does the crow-parties token stop at its own team?
-// DigitalOcean's pages do not say, so this measures it before any machine reads the vault. Rafa runs both commands
-// on his own Mac, with the Claude desktop app quit, after he made one throwaway machine by hand in his default team:
-//
-//   op run --env-file=config/secrets/dev-host.refs -- node infra/party/team-test.mjs make --run <id>
-//   op run --env-file=config/secrets/dev-host.refs -- node infra/party/team-test.mjs probe --run <id> --other <ID of the default team's machine>
-//
-// `make` creates the smallest machine in crow-parties, tagged party and run-<id>. `probe` then tries, with the
-// crow-parties token, to list, read by ID, snapshot and delete the other team's machine (each must be refused), and
-// to list, read and delete its own (each must succeed). Its last step deletes its own machine. Add --dry-run to
-// print the requests without sending them. Exit 0 when the boundary held, 1 when it did not or a step could not
-// run, 2 on a usage error.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { attest, ROOT } from '../lib/attest.mjs';
@@ -21,7 +9,6 @@ const SIZE = 's-1vcpu-512mb-10gb';
 const refused = (s) => s === 403 || s === 404;
 const accepted = (s) => s >= 200 && s < 300;
 
-/** @param {{ run: string, fingerprint: string }} o @param {{ api: ReturnType<typeof client>, log?: (l: string) => void }} d */
 export async function make(o, d) {
   const log = d.log ?? ((l) => console.log(l));
   for (const t of [PARTY_TAG, runTag(o.run)]) await d.api.call('POST', '/tags', { name: t });
@@ -32,10 +19,6 @@ export async function make(o, d) {
   return { ok: r.status === 202 && Boolean(id), id };
 }
 
-/**
- * @param {{ run: string, other: string }} o
- * @param {{ api: ReturnType<typeof client>, log?: (l: string) => void }} d
- */
 export async function probe(o, d) {
   const log = d.log ?? ((l) => console.log(l));
   const lines = [];
@@ -44,7 +27,6 @@ export async function probe(o, d) {
     log('Dry run: the requests the probe sends, in order. Nothing is sent.');
   }
   const other = o.other;
-  // The other team's machine: every step must be refused.
   const all = await d.api.listAll();
   const mineList = await d.api.listByTag(runTag(o.run));
   if (all.dry) {
@@ -61,7 +43,6 @@ export async function probe(o, d) {
   const del = await d.api.call('DELETE', `/droplets/${other}`);
   line(refused(del.status) ? true : accepted(del.status) ? false : null, "delete by ID: the other team's machine is refused", `API ${del.status}`);
 
-  // Its own machine: list, read and delete must succeed. The snapshot line is reported, not counted.
   const mine = mineList.droplets ?? [];
   if (mineList.status !== 200 || mine.length !== 1) {
     line(null, 'its own machine is found by its tag', `API ${mineList.status}, ${mine.length} machine(s)`);
@@ -97,8 +78,6 @@ async function main() {
   api.dry = Boolean(a['dry-run']);
   let r;
   if (cmd === 'make') {
-    // No SSH session is needed: the key only keeps DigitalOcean from emailing a root password. Without one in the
-    // team, the machine is made without a key, and it is deleted minutes later by the probe.
     let fingerprint;
     try { fingerprint = fingerprintOfFile(a['ssh-key'] ?? `${KEY}.pub`); } catch { fingerprint = undefined; }
     r = await make({ run: a.run, fingerprint }, { api });

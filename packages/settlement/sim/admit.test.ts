@@ -1,5 +1,3 @@
-// T-026 persistence hook: a mandate admitted at run time (the public demo's faucet) is journaled, so a chain
-// rebuilt from genesis and its journal has the same agents, and the journal reads from an offset.
 import { describe, expect, it } from 'vitest';
 import { Deal, mandateFor, simActor, simCast, simClub, simGenesis, wideScope, type Cast } from './actors.js';
 import { SimChain } from './simchain.js';
@@ -11,7 +9,6 @@ async function bare(): Promise<{ chain: SimChain; cast: Cast; club: ReturnType<t
   const cast = simCast('admit');
   const club = simClub(simActor('club-operator').address);
   const full = await simGenesis({ cast, club, start: START, balances: { buyer: 10_000_000_000n }, bonds: { primary: BOND, fallback: BOND, appeal: BOND } });
-  // No mandates at genesis: the agents arrive later, as they do through the demo faucet.
   const genesis = { ...full, mandates: [] };
   return { chain: new SimChain(genesis), cast, club, genesis };
 }

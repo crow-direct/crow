@@ -4,8 +4,3 @@
 # osv-scanner reads the osv-scanner.toml beside each lockfile it scans, so this file covers the lockfiles in the
 # repository's root. The Rust lockfiles of tools/envelope-proof, a stopped research prototype, have their own files
 # beside them (T-576).
-
-[[IgnoredVulns]]
-id = "GHSA-fc5q-39xc-vjpf"
-ignoreUntil = 2026-12-18
-reason = "2026-11-18: ReDoS in picomatch through 4.0.7, no fixed version yet. Reached only by development tools (ESLint via typescript-eslint, vitest via vite) matching globs this repository writes, never untrusted input. Recheck by the end date."

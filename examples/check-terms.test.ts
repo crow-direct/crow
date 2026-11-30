@@ -1,5 +1,3 @@
-// The check an agent runs on terms before it signs (T-588): it warns, it never refuses, and every shipped template
-// passes in silence.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +26,6 @@ const file = (name: string, text: string): string => {
 };
 const run = (args: string[], input = '') => spawnSync(process.execPath, [command, ...args], { input, encoding: 'utf8' });
 
-/** Every JSON file under examples/ and apps/ that is a template by its name or by its shape. */
 function shippedTemplates(): string[] {
   const found: string[] = [];
   const walk = (at: string) => {
@@ -48,7 +45,7 @@ function shippedTemplates(): string[] {
     try {
       doc = readJson(name);
     } catch {
-      return undefined; // a JSON file with comments, such as a tsconfig
+      return undefined;
     }
     return typeof doc?.deliverable === 'object' && Array.isArray(doc.checks) ? doc : undefined;
   };
@@ -57,14 +54,12 @@ function shippedTemplates(): string[] {
   return found.sort();
 }
 
-/** The shipped templates: the files, and the two that live in the setup command's source. */
 const templates: Array<[string, J]> = [
   ...shippedTemplates().map((name): [string, J] => [name, readJson(name)]),
   ['SAMPLE.template in examples/setup-sample-api.ts', SAMPLE.template],
   ['TEMPLATE_EXAMPLE in examples/setup-work-api.ts', JSON.parse(TEMPLATE_EXAMPLE)],
 ];
 
-/** The template filled by the adapter's own filler, with a made-up value for every name it uses. */
 function filled(template: J): J {
   const scope: J = {};
   for (const [, name, length] of JSON.stringify(template).matchAll(/\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}/g)) {

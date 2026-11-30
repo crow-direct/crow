@@ -1,6 +1,3 @@
-// fast-check properties for SimChain (T-006): conservation, no negative balances, settle-once, reserved bond
-// never counted twice, idempotent resubmission, dry runs with no effects, and random interleavings of
-// messages and permissionless triggers. Seeds are fixed so the suite and the mutation sweep are reproducible.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Submission, TimeoutKind } from '../src/interface.js';
@@ -11,11 +8,6 @@ import { account, SimChain, type Genesis } from './simchain.js';
 const START = '2026-11-01T09:00:00Z';
 const SEED = 20261031;
 
-/**
- * The run count for a property. HOLDBACK_PROPERTY_RUNS caps it (CI sets it on pull requests, T-022);
- * unset, every property runs its full count, as on main, in the nightly job and locally. The seed is
- * fixed, so a capped run sees exactly the first cases of the full run and its failures reproduce.
- */
 function propertyRuns(full: number, env: Record<string, string | undefined> = process.env): number {
   const cap = env.HOLDBACK_PROPERTY_RUNS;
   if (cap === undefined || cap === '') return full;
@@ -43,7 +35,6 @@ async function build(p: Params): Promise<{ chain: SimChain; genesis: Genesis; de
     start: START,
     balances: { buyer: 30_000_000_000n, seller: 2_000_000_000n },
     bonds: { primary: p.junior, fallback: p.junior, appeal: p.junior },
-    // Phase 1 has no deposit API; tests add senior stake so the loss waterfall runs (ADR-0014 §2a).
     seniorForTests: { primary: p.senior, fallback: p.senior, appeal: p.senior },
   });
   const chain = new SimChain(genesis);
@@ -51,7 +42,6 @@ async function build(p: Params): Promise<{ chain: SimChain; genesis: Genesis; de
   return { chain, genesis, deals, cast };
 }
 
-/** Every invariant the postings table promises, checked against the whole ledger. */
 function checkInvariants(chain: SimChain, cast: Cast): void {
   const ledger = chain.ledger();
   const total = Object.values(ledger).reduce((a, b) => a + b, 0n);
@@ -85,7 +75,6 @@ function checkCommitments(chain: SimChain, deals: Deal[]): void {
       expect(ledger[account.appealBond(d.id)] ?? 0n).toBe(0n);
       expect(ledger[account.appealFee(d.id)] ?? 0n).toBe(0n);
     }
-    // Nothing remains reserved once the commitment can no longer be appealed.
     const appealable = (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && (s.via.appeal.kind === 'none' || s.via.appeal.kind === 'open');
     const live = !TERMINAL.has(s.kind) || appealable;
     if (!live) expect(chain.reservations().filter((r) => r.commitmentId === d.id && r.amount > 0n)).toEqual([]);
@@ -100,7 +89,6 @@ type Action =
   | { a: 'mutual'; d: number; sellerBps: number; releaseKey: boolean; over: boolean }
   | { a: 'trigger'; d: number; kind: TimeoutKind }
   | { a: 'advance'; seconds: number }
-  /** Jumps to the deadline the deal's state waits on and fires the matching permissionless trigger. */
   | { a: 'timeout'; d: number }
   | { a: 'resubmit' }
   | { a: 'validate'; d: number };
@@ -127,7 +115,6 @@ const params: fc.Arbitrary<Params> = fc.record({
   senior: fc.constantFrom(0n, 1_500_000_000n, 4_000_000_000n),
 });
 
-/** The happy-path step that would move a deal along from its current state. */
 async function nextFor(chain: SimChain, d: Deal): Promise<Submission | null> {
   const s = chain.escrowState(d.id);
   if (!s) return d.offer();
@@ -148,20 +135,17 @@ async function nextFor(chain: SimChain, d: Deal): Promise<Submission | null> {
       return d.trigger('apply_default');
     case 'Released':
     case 'Refunded':
-      // An open appeal: overturn it, so the bond pays out.
       return s.via.kind === 'first_instance' && s.via.appeal.kind === 'open' ? d.decide('appeal', s.kind === 'Released' ? 'reject' : 'accept') : null;
     default:
       return null;
   }
 }
 
-/** The deadline a state waits on and the trigger that fires at it. */
 function timeoutFor(chain: SimChain, d: Deal): { at: string; kind: TimeoutKind } | null {
   const s = chain.escrowState(d.id);
   if (!s) return null;
   const t = d.terms.timing;
   switch (s.kind) {
-    // Early expiry comes from plain clock advances; jumping here would expire every other deal at once.
     case 'Held':
       return { at: t.deliverBy, kind: 'reclaim' };
     case 'Delivered':
@@ -201,7 +185,6 @@ async function toSubmission(chain: SimChain, deals: Deal[], x: Action, bondBps: 
     case 'early':
       return d.earlyAccept();
     case 'appeal':
-      // The required bond rounded up (ADR-0022 rule 1), so honest appeals are not refused for the bond.
       return d.appealBy(x.who, tusd((BigInt(d.terms.price.amount) * BigInt(bondBps) + 9999n) / 10000n));
     case 'mutual': {
       const price = BigInt(d.terms.price.amount);
@@ -266,12 +249,8 @@ describe('random interleavings of messages and triggers', () => {
       }),
       { numRuns: runs, seed: SEED },
     );
-    // The generator reaches deep paths, not just refusals. The floors scale with the run count.
-    // Measured at seed 20261031: 483 applied, 2187 refused at 120 runs. Bond payouts are exercised by the pool properties below.
     expect(applied).toBeGreaterThan(Math.floor((400 * runs) / 120));
     expect(refusedCount).toBeGreaterThan(Math.floor((1000 * runs) / 120));
-    // The first 40 cases (the pull-request cap) reach these; the deepest paths need about 100 cases at
-    // this seed (measured, T-022), so they are checked at the full count, on main and nightly.
     const reached = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'offer.expired', 'appeal.expired', 'fallback.triggered'];
     const deep = ['appeal.filed', 'default.triggered', 'commitment.settled'];
     for (const k of runs >= 120 ? [...reached, ...deep] : runs >= 40 ? reached : []) expect(kinds, k).toContain(k);
@@ -288,7 +267,6 @@ describe('settle-once race between a mutual settlement and a decision', () => {
         const settle = await d.mutual({ payouts: d.split((2_000_000_000n * BigInt(bps)) / 10000n) });
         const decide = await d.decide('primary', outcome);
         const [first, second] = settleFirst ? [settle, decide] : [decide, settle];
-        // Submitted concurrently: the queue applies them in arrival order.
         const [a, b] = await Promise.all([chain.submit(first), chain.submit(second)]);
         expect(a.ok).toBe(true);
         expect(b.ok ? 'ok' : b.problem.type).toBe('invalid_state');

@@ -1,8 +1,3 @@
-// Red team of PR 239 (T-232, the read-after-write audit), 2026-11-06, adopted as regression tests on 2026-11-07 on the
-// branch archive/t-232-review-round-backup (3515172), which never reached main. T-409 ports them to the phase-one
-// adapter (no bonds, no appeals, ERC-3009 funding only: ADR-0031, D57). Each `it` asserts the defended outcome; the
-// comment above each says what the relay did before its fix. Needs anvil on PATH and `forge build` output in
-// contracts/out; CI's anvil job runs it (the settlement leg runs every file in packages/settlement/evm).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { wholeSecond, type Address, type Club } from '@holdback/core';
@@ -22,7 +17,6 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
-/** anvil's well-known dev keys #1, #2 and #3 (public; guard no value): one relayer secret per test. */
 const RELAYER: Hex = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const RELAYER_B: Hex = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
 const RELAYER_C: Hex = '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6';
@@ -30,19 +24,12 @@ const STAGES = ['None', 'Held', 'Delivered', 'FallbackJudging', 'Escalated', 'Re
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** What the stand-in RPC does wrong. */
 interface Faults {
-  /** The next eth_blockNumber asked with cacheTime 0 answers this many blocks past the real head, once. */
   bogusHeadOnce?: bigint;
-  /** Once a receipt is handed out, every balanceOf read fails as a node without the block would (header not found). */
   balancesFailAfterReceipt?: boolean;
   balancesFailing?: boolean;
 }
 
-/**
- * `base` behind a stand-in RPC: anvil's estimate bug shim from timeouts.test.ts (anvil 1.0.0 refuses a call whose
- * EIP-7623 calldata floor exceeds its execution gas), plus the faults above.
- */
 function standIn(base: LiveChain, f: Faults): LiveChain {
   const client = new Proxy(base.publicClient, {
     get(target, prop) {
@@ -90,7 +77,6 @@ function standIn(base: LiveChain, f: Faults): LiveChain {
   return c;
 }
 
-/** An in-memory lane store, as the world's Durable Object storage keeps the rows (T-219). */
 function memoryStore(rows: Map<string, LaneRow>): LaneStore {
   const id = (r: LaneRow) => `${lc(r.from)}:${r.nonce}`;
   return {
@@ -133,7 +119,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     const others = [RELAYER_B, RELAYER_C].flatMap((k) => new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: k }).lanes);
     for (const a of [...chain.lanes, ...others].map((l) => l.address).concat(Object.values(cast).map((a) => a.address))) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
     ({ genesis, club } = await evmGenesis({ cast, token: lc(d.token), chainId: anvil.chainId, rules: d.rules, start: wholeSecond(wall()), buyer: 0n }));
-    // The world's sim beacon is the contract's SimBeacon, deployed with the zero seed (world.ts).
     genesis = { ...genesis, simSeed: `0x${'00'.repeat(32)}` };
     await chain.mint(cast.buyer.address, 10n ** 12n);
     await chain.mint(cast.seller.address, 10n ** 10n);
@@ -158,7 +143,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     await ok(s, await d.agreeAndFund());
     return d;
   }
-  /** Moves anvil's clock and the settlement's by `sec`, and waits for a block at the new time. */
   async function jump(sec: number): Promise<void> {
     await anvil.rpc('evm_increaseTime', [sec]);
     skew += sec * 1000;
@@ -169,7 +153,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     }
     throw new Error(`anvil did not reach ${target}`);
   }
-  /** The contract's stage at anvil's latest block, read past every operator. */
   const stageNow = async (id: Hex) => {
     const d = (await anvil.publicClient.readContract({ address: deployment.rules as Address, abi: chain.abis.rules, functionName: 'dealOf', args: [id] })) as { stage: number };
     return STAGES[d.stage];
@@ -180,13 +163,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     return (await anvil.receipt(hash)).status;
   }
 
-  // Finding 1. One wrong eth_blockNumber answer (a provider bug, or a mis-set URL in the fallback list that serves
-  // another chain) must not put the floor past the chain. On PR 239's first head the timeouts pass raised the floor to
-  // the head it checked at before any read proved that block; the floor never moves down, so every pinned read, every
-  // relay's simulation and every sync pass failed from then on, and both operators of the demo's one world stopped. The
-  // buyer's own reclaim, sent directly, still settled (the escape hatch). PR 239's merged form (e87672b) raises the
-  // floor only after the contract answered at that block; this test keeps the whole path covered: the sync, a balance,
-  // the relay's simulation, the direct reclaim and the book that follows it.
   it('neutrality.t232-rpc-bogus-head: one wrong head from the RPC must not stop the operator; the direct path still settles', async () => {
     const f: Faults = {};
     const c = standIn(chain, f);
@@ -195,20 +171,17 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     const errors: string[] = [];
     const pass = new OperatorTimeouts(s, { via: 'op-1', key: (id, kind) => `rt/${id}/${kind}`, graceMs: 0, onError: (e) => errors.push(e.message.slice(0, 100)) });
     const d = await funded('t232-rt-bogus-head', s);
-    await jump(3_601); // past deliverBy: the reclaim is due
+    await jump(3_601);
     f.bogusHeadOnce = 1_000_000n;
     await pass.run();
     const real = await anvil.publicClient.getBlockNumber({ cacheTime: 0 });
-    // The RPC answers honestly from here on. Give it two seconds, two blocks.
     await sleep(2_000);
     const syncRead = await sync.read();
     const balance = await settle(s.tokenBalance(cast.buyer.address, true));
     const approve = encodeFunctionData({ abi: chain.abis.token, functionName: 'approve', args: [cast.seller.address, 1n] });
     const simulation = await settle(c.simulate({ from: cast.buyer.address, to: deployment.token.address as Address, data: approve }));
-    // The escape hatch: the buyer reclaims directly, past every operator.
     const directReclaim = await direct(cast.buyer, deployment.rules as Address, encodeFunctionData({ abi: chain.abis.rules, functionName: 'reclaim', args: [termsView(d.terms)] }));
     const onChain = await stageNow(d.id);
-    // Three of the world's passes later, the operator's book should follow the chain.
     for (let i = 0; i < 3; i++) {
       await sleep(1_100);
       await settle(sync.pass());
@@ -222,17 +195,9 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     };
     expect({ directReclaim, onChain }).toEqual({ directReclaim: 'success', onChain: 'Refunded' });
     expect(observed).toEqual({ floorPastChain: false, syncRead: true, balance: 'read', relaySimulation: 'ran', book: 'Refunded' });
-    // The pass with the wrong head failed loudly (its check found no such block) and sent nothing.
     expect(errors.length).toBeGreaterThan(0);
   }, 120_000);
 
-  // Finding 2. A write mines, then the answer's own reads fail (`view` reads both parties' balances, pinned at the
-  // receipt's block or later). `process` throws after the book moved, so it stores no replay for the Idempotency-Key
-  // and never marks the lane row done. The row is not an orphan, so the next `process` does not land it, and the sync
-  // skips the transaction as applied, so `follow`, which would store the answer, never runs. Until the process
-  // restarts, a retry with the same key and body is applied again and refused instead of replayed (hard rule:
-  // idempotency), and the timeouts pass defers the deal every pass because its row is open: the deal stalls at
-  // fallbackBy. The fix: the answer to a write that moved the book reads the balances as a best effort.
   it('attack.t232-answer-read-fails-after-relay: a retry with the same Idempotency-Key replays the mined answer', async () => {
     const rows = new Map<string, LaneRow>();
     const base = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER_B, pollMs: 100, rebroadcastMs: 10_000, mintBatchMs: 50 });
@@ -252,15 +217,12 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     const chainStage = await stageNow(d.id);
     const book = (await s.state(d.id))?.escrowState;
     const retry = answer(await s.submit(deliver, { via: 'op-1', idempotencyKey: key }));
-    // The world's next pass: persist, then the chain sync.
     await base.release(s.drain().relayed);
     await sleep(1_100);
     await sync.pass();
     await base.release(s.drain().relayed);
     const retryAfterSync = answer(await s.submit(deliver, { via: 'op-1', idempotencyKey: key }));
     const open = c.openRows().filter((r) => lc(r.note?.commitmentId ?? '') === lc(d.id)).map((r) => r.note?.call);
-    // Past fallbackBy, with no adjudicator acting: the operators' own pass sends the takeover the default needs (T-231,
-    // as attack.t231-behind-recovery-stale-stage does).
     const pass = new OperatorTimeouts(s, { via: 'op-1', key: (id, kind) => `rt/${id}/${kind}`, graceMs: 0 });
     await jump(4_830);
     const takeover = await pass.run();
@@ -273,8 +235,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
       open,
       takeover: { sent: takeover.sent.map((x) => x.kind), deferred: takeover.deferred },
     };
-    // The answer's balances are a best effort: the mined write answers at once, without them, and stores that answer
-    // for its key; every retry replays it.
     if ('value' in first && first.value.ok) expect(first.value.state.balances).toBeUndefined();
     expect(observed).toEqual({
       first: { ok: true, state: 'Delivered', replayed: false },
@@ -287,10 +247,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     });
   }, 120_000);
 
-  // Finding 3. A lane remembers the nonce after its last mined transaction (`minedNonce`) as a floor under the pending
-  // count. A give-up drops the nonce cache but never that floor, so after a reorg that drops the lane's last mined
-  // transaction every later send on the lane takes the same too-high nonce, waits out the receipt timeout and gives up
-  // again, until the process restarts: the lane, and every deal on it, stalls. evm_revert stands in for the reorg.
   it("attack.t232-mined-nonce-after-rollback: after the block with a lane's last transaction is dropped, the give-up frees the lane", async () => {
     const c = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER_C, pollMs: 50, rebroadcastMs: 300, receiptTimeoutMs: 2_000, mintBatchMs: 50 });
     const to = testActor('t232-rt-nonce').address;
@@ -300,7 +256,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
     await anvil.rpc('evm_revert', [snapshot]);
     await sleep(1_500);
     const chainNonce = await anvil.publicClient.getTransactionCount({ address: c.funding, blockTag: 'latest' });
-    // Until the chain regrows past the dropped block, the floor names a block it does not have (a side effect, bounded).
     const sends: string[] = [];
     for (let i = 0; i < 3; i++) {
       const r = await c.send({ lane: FUNDING_LANE, to, data: '0x', value: 1n }).then(
@@ -310,7 +265,6 @@ describe.skipIf(!ready)(`T-232 red team on anvil, on the phase-one adapter (T-40
       sends.push(r);
     }
     expect(chainNonce).toBe(n);
-    // The give-up frees the lane, so a send after a give-up is mined.
     const gaveUp = sends.findIndex((x) => /not mined within/.test(x));
     expect(gaveUp, sends.join(' | ')).toBeGreaterThanOrEqual(0);
     expect(sends.slice(gaveUp + 1), sends.join(' | ')).toContain('success');

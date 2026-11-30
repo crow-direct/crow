@@ -1,12 +1,3 @@
-// The preflight (T-491): every check a first deal on the Crow demo depends on, in one run, before anything is signed.
-// It only reads: two GETs per operator and one per test agent, no key made, nothing sent but those GETs, no file
-// written. It runs every check even after one fails and prints one line per check, then a summary.
-//
-//   node preflight.mjs [--json]   the bundle at https://crow.direct/preflight.mjs
-//   node examples/preflight.ts    from the repository
-//
-// Exit 0: nothing failed (warnings may remain). Exit 1: a check failed; its line says what to do. Exit 2: bad usage.
-// It names environment variables, never their values, and prints from the operators only fields it parsed itself.
 import { SEPOLIA } from './deployments.ts';
 import { isMain } from './entry.ts';
 
@@ -21,14 +12,8 @@ export type Input = {
 
 export const CROW_OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 export const TEST_AGENTS = { 'test-seller': 'https://crow.direct/agents/test-seller/agent.json', 'test-buyer': 'https://crow.direct/agents/test-buyer/agent.json' };
-/** The Node versions the pages ask for: the goal commands need 20, buy.mjs, the seller's tools and setup 22.18. */
 export const NODE_MIN = { goals: [20, 0], all: [22, 18] } as const;
-/**
- * buy.mjs refuses an offer whose createdAt is over 60 s ahead of this machine or over 600 s behind it. The offer
- * carries the operators' time, so a machine behind them by over 60 s fails, and one ahead by over 600 s fails.
- */
 export const CLOCK = { behindFailSec: 60, aheadWarnSec: 60, aheadFailSec: 600 };
-/** Variables that change where the tools sign or which operators they call. */
 const REDIRECTS: Record<string, string> = {
   HOLDBACK_DEPLOYMENT: 'adds a deployment the tools accept',
   HOLDBACK_CHAIN_ID: "changes the chain of the tools' local pin",
@@ -36,7 +21,6 @@ const REDIRECTS: Record<string, string> = {
   HOLDBACK_SIM_URL: 'points the tools at a local SimChain',
 };
 
-/** What the guides pin, from the deployment file: the EIP-712 domain and the token. */
 export function pinned(d = SEPOLIA) {
   if (!d) throw new Error('examples/deployments.ts pins no Sepolia deployment');
   return { domain: { name: 'Holdback', version: '0.8', chainId: d.chainId, verifyingContract: d.rules.toLowerCase() }, token: d.token.address.toLowerCase() };
@@ -45,7 +29,6 @@ export function pinned(d = SEPOLIA) {
 const TIMEOUT_MS = 10_000;
 const hex = (s: unknown) => (typeof s === 'string' && /^0x[0-9a-fA-F]{1,64}$/.test(s) ? s.toLowerCase() : null);
 const word = (s: unknown, max = 40) => (typeof s === 'string' ? s.replace(/[^A-Za-z0-9._:/-]/g, '').slice(0, max) : '?');
-/** An operator's URL as printed: no user or password part, only URL-safe characters. */
 const shown = (u: string) => {
   try {
     const x = new URL(u);
@@ -73,19 +56,16 @@ async function get(f: typeof fetch, now: () => number, url: string): Promise<Got
   }
 }
 
-/** Every check, in order. Never throws: a check that cannot run is a row that says so. */
 export async function preflight(input: Input): Promise<Row[]> {
   const rows: Row[] = [];
   const add = (level: Level, check: string, text: string) => rows.push({ level, check, text });
   const { env } = input;
 
-  // Node.
   const v = input.node;
   if (!atLeast(v, NODE_MIN.goals)) add('fail', 'node', `${v}: every command needs Node 20 or later; buy.mjs, the seller's tools and setup need 22.18. Install Node 22.18 or later`);
   else if (!atLeast(v, NODE_MIN.all)) add('warn', 'node', `${v}: the try commands run; buy.mjs, the seller's tools and setup need 22.18 or later`);
   else add('ok', 'node', `${v}: every command runs`);
 
-  // The shell's variables, by name only.
   const set = Object.keys(env).filter((k) => /^(HOLDBACK|CROW)_/.test(k) && env[k] !== undefined && env[k] !== '').sort();
   const listed = env['HOLDBACK_OPERATORS'];
   const operators = (listed || CROW_OPERATORS.join(',')).split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -97,7 +77,6 @@ export async function preflight(input: Input): Promise<Row[]> {
   }
   if (set.length === 0) add('ok', 'env', 'no HOLDBACK_ or CROW_ variable set');
 
-  // The operators: reachable, pinned, in agreement, on time.
   const pin = pinned();
   const got = await Promise.all(operators.map((o) => get(input.fetch, input.now, `${o}/.well-known/holdback.json`)));
   const seen: Array<{ op: string; d: any }> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -115,7 +94,7 @@ export async function preflight(input: Input): Promise<Row[]> {
     const at = Date.parse(typeof d?.settlementTime === 'string' ? d.settlementTime : '');
     if (Number.isNaN(at)) add('warn', 'clock', `${op} sent no settlementTime: clock not checked`);
     else {
-      const skew = Math.round((input.now() - at) / 1000); // > 0: this machine is ahead
+      const skew = Math.round((input.now() - at) / 1000);
       const s = `this machine is ${Math.abs(skew)} s ${skew >= 0 ? 'ahead of' : 'behind'} ${op}`;
       const level: Level = -skew > CLOCK.behindFailSec || skew > CLOCK.aheadFailSec ? 'fail' : skew > CLOCK.aheadWarnSec ? 'warn' : 'ok';
       add(level, 'clock', level === 'ok' ? s : `${s}: buy.mjs refuses offers ${level === 'fail' ? 'now' : 'past 600 s'}. Sync this machine's clock`);
@@ -130,14 +109,12 @@ export async function preflight(input: Input): Promise<Row[]> {
   const listedOps = Array.isArray(first?.demo?.operators) ? first.demo.operators.map((o: unknown) => word(o, 80)) : null;
   if (listedOps && !operators.every((o) => listedOps.includes(o))) add('warn', 'operator', `discovery lists ${listedOps.join(', ')}; you use ${operators.map(shown).join(', ')}`);
 
-  // The faucet and the report route, as discovery states them.
   const fc = first?.demo?.faucet;
   if (!first) add('warn', 'faucet', 'not checked: no operator answered');
   else if (!fc) add('warn', 'faucet', 'these operators publish no faucet: fund your address yourself');
   else add('ok', 'faucet', `one grant per address every ${int(fc.perAddressEverySec) ?? '?'} s, ${int(fc.perClientPerWindow) ?? '?'} addresses per client, ${int(fc.mintsPerDay) ?? '?'} grants a day for everyone; a refusal names its wait`);
   if (first) add('note', 'report', first.feedback?.path === '/v1/feedback' ? 'reports taken: POST /v1/feedback (ref/limits.txt)' : 'these operators take no reports: tell your principal what went wrong instead');
 
-  // Crow's test agents.
   const agents = Object.entries(TEST_AGENTS);
   const cards = await Promise.all(agents.map(([, url]) => get(input.fetch, input.now, url)));
   cards.forEach((c, i) => {

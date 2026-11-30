@@ -1,6 +1,3 @@
-// T-441: the benchmark's two live permission modes. prompt (Claude Code's default, every command asks) stays the
-// headline; sandbox-auto (Bash runs unprompted inside the OS sandbox, edits accepted) fills its own block. In both, the
-// harness's fences hold on every call, prompted or not, and the agent key is unset for every sandboxed command.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,4 +1,3 @@
-// T-327: which reference files an adjudicator asks its content store for.
 import { sha256 } from '@holdback/core/crypto';
 import { describe, expect, it } from 'vitest';
 import { runChecks } from './checks/index.js';
@@ -36,7 +35,6 @@ describe('referenceLookups', () => {
   });
 });
 
-// T-327 review, finding 3 (Medium): the loader had no size cap of its own and read every reference on every pass.
 describe('loadReferences: the size cap and the first unavailable reference', () => {
   it('stops at the first reference the store does not return: the rest are not read', async () => {
     const other = `sha256:${'2'.repeat(64)}`;
@@ -95,7 +93,6 @@ describe('loadReferences', () => {
         throw new Error('not in the store');
       },
     );
-    // It stops at the first reference it cannot use, so the third is never read.
     expect(asked).toEqual([`mem://ciphertext/${H}`, `mem://ciphertext/${other}`]);
     expect([...references.keys()]).toEqual([H]);
     expect(references.get(H)).toEqual(bytes);

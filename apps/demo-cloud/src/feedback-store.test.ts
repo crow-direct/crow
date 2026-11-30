@@ -1,4 +1,3 @@
-// T-032: the demo's private report store in Workers KV. Reports and fingerprints expire after the retention period.
 import type { Hex32 } from '@holdback/core';
 import type { StoredReport } from '@holdback/operator';
 import { describe, expect, it } from 'vitest';

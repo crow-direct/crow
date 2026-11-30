@@ -1,8 +1,3 @@
-// Writes worker/generated-files.js: the repository files the bundled Worker reads through node:fs (the OpenAPI
-// document operators serve, the judge registry the test adjudicators bind, and the Sepolia deployment the chain
-// world settles on, once it exists). Workers have no repository on disk, so wrangler aliases node:fs to
-// worker/fs-shim.js, which serves these. Run by `pnpm -C apps/demo-cloud build`; the output is git-ignored.
-// The JSON Schemas are not embedded: core's validators are compiled from them ahead of time (T-233).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const root = new URL('../../../', import.meta.url);

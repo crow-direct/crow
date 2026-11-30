@@ -1,7 +1,3 @@
-// T-030 (D39, docs/reviews/2026-11-02-api-agent-review.md): the operator API as an outside agent meets it, with
-// an HTTP client, an EIP-712 signer and llms.txt. Problems an agent can branch on, planned routes that say so,
-// one faucet, one discovery document with the limits, prepare that hides nothing, one timestamp format, notices
-// in the body, and a write budget a forged signature cannot spend.
 import { readFileSync } from 'node:fs';
 import type { Hex32 } from '@holdback/core';
 import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
@@ -33,7 +29,6 @@ beforeAll(async () => {
   const base = { settlement: world.chain, registry: simRegistry(world.chain), env: {} };
   throttled = await startOperator({ ...base, signerKey: testAccount('t030-throttled').privateKey, operatorId: 't030-throttled', rateLimit: { reads: 100, writes: 2, windowMs: 60_000 } });
   feeNode = await startOperator({ ...base, signerKey: testAccount('t030-fee').privateKey, operatorId: 't030-fee', fee: D33 });
-  // A settlement layer whose balance read fails: the operator's own failure is a 500 `internal`.
   const failing = new Proxy(world.chain, {
     get(t, k) {
       if (k === 'balances') return async () => Promise.reject(new Error('disk on fire'));
@@ -65,7 +60,6 @@ function ints(types: Record<string, Array<{ name: string; type: string }>>, type
   if (types[type]) return Object.fromEntries(types[type]!.map((f) => [f.name, ints(types, f.type, (v as Record<string, unknown>)[f.name])]));
   return /^u?int\d*$/.test(type) ? BigInt(v as string) : v;
 }
-/** Signs the slots whose signer is `key`'s address, or every slot when forging (a contract test: no verification). */
 async function sign(p: Prepared, key: `0x${string}`, forge = false): Promise<Prepared> {
   const account = privateKeyToAccount(key);
   for (const s of p.sign.filter((x) => forge || x.signer.toLowerCase() === account.address.toLowerCase())) {
@@ -154,8 +148,6 @@ describe('planned routes (D39)', () => {
   it('answer 501 not_implemented with a Link to their source, from x-holdback-planned', async () => {
     const doc = JSON.parse(readFileSync(new URL('../../../spec/openapi.json', import.meta.url), 'utf8')) as J;
     const planned = doc['x-holdback-planned'] as Array<{ method: string; path: string; source: string }>;
-    // The two feedback routes are served since T-032; registration is served and the /keys route withdrawn (ADR-0030);
-    // /judgments is served since T-625.
     expect(planned.length).toBeGreaterThanOrEqual(14);
     expect(planned.filter((p) => p.path.startsWith('/v1/adjudicators') && !p.path.endsWith('/quote'))).toEqual([]);
     expect(planned.filter((p) => p.path.startsWith('/v1/feedback'))).toEqual([]);
@@ -190,7 +182,6 @@ describe('one faucet (Simplify 3)', () => {
 describe('one discovery document (Simplify 1, F8, F9)', () => {
   it('carries the limits, idempotency retention and the demo facts, and GET / serves it too', async () => {
     const d = (await http('GET', `${api}/.well-known/holdback.json`)).body;
-    // T-315: a node that stores ciphertext states the largest it stores; a sim world's, the test service's 1 MiB (T-547).
     expect(d.limits).toEqual({ maxCiphertextBytes: 1_048_576, maxJudgedPlaintextBytes: 1_048_576, idempotency: { replays: 'success-only', retention: 'process' } });
     expect(d.demo).toMatchObject({ clubId: world.info.clubId, token: { id: 'tUSD', decimals: 6 }, faucet: { path: '/v1/faucet' } });
     expect(d.demo.adjudicators.map((a: J) => [a.role, a.address])).toEqual(world.info.adjudicators.map((a) => [a.role, a.address]));
@@ -205,7 +196,6 @@ describe('one discovery document (Simplify 1, F8, F9)', () => {
     const base = { settlement: world.chain, registry: simRegistry(world.chain), env: {} };
     const upload = (url: string, n: number) => http('POST', `${url}/v1/ciphertext`, new Uint8Array(n).fill(1), { 'content-type': 'application/octet-stream' });
     const small = await startOperator({ ...base, signerKey: testAccount('t315-small').privateKey, operatorId: 't315-small', store: new MemoryCiphertextStore(), maxCiphertextBytes: 4 });
-    // The store is smaller than the operator says: the refusal is still a 413, with no number it cannot vouch for.
     const mismatched = await startOperator({ ...base, signerKey: testAccount('t315-mismatched').privateKey, operatorId: 't315-mismatched', store: new MemoryCiphertextStore({ maxBytes: 4 }) });
     try {
       expect((await http('GET', `${small.url}/.well-known/holdback.json`)).body.limits.maxCiphertextBytes).toBe(4);
@@ -215,7 +205,6 @@ describe('one discovery document (Simplify 1, F8, F9)', () => {
       expect(over.body.detail).toMatch(/4 bytes/);
       const refused = await upload(mismatched.url, 5);
       expect([refused.status, refused.body.type, refused.body.maxBytes]).toEqual([413, 'payload_too_large', undefined]);
-      // A JSON body over its own limit names that limit the same way.
       const big = await http('POST', `${small.url}/v1/faucet`, { address: `0x${'1'.repeat(40)}`, pad: 'x'.repeat(1_048_576) });
       expect([big.status, big.body.type, big.body.maxBytes]).toEqual([413, 'payload_too_large', 1_048_576]);
     } finally {
@@ -231,14 +220,13 @@ describe('prepare hides nothing (Simplify 7, C9)', () => {
     expect((await http('POST', `${api}/v1/prepare/offer`, noNonce)).body).toMatchObject({ status: 400, field: 'nonce' });
     const p = (await http('POST', `${api}/v1/prepare/offer`, offerInput())).body as Prepared;
     expect(Object.keys(p.defaults)).toEqual(['createdAt']);
-    // One rule for integers in typed data: decimal strings, uint8 included (the fresh-agent run found uint8 as numbers).
     expect((p.sign[0]!.typedData.message['timing'] as J).maxSubmissions).toBe('1');
     const id = await offered();
     expect((await http('POST', `${api}/v1/prepare/agree-and-fund`, { commitmentId: id, fundingNonce: nonce() })).body).toMatchObject({ status: 400, field: 'agreeNonce' });
     expect((await http('POST', `${api}/v1/prepare/agree-and-fund`, { commitmentId: id, agreeNonce: nonce() })).body).toMatchObject({ status: 400, field: 'fundingNonce' });
     expect((await http('POST', `${feeNode.url}/v1/prepare/agree-and-fund`, { commitmentId: id, agreeNonce: nonce(), fundingNonce: nonce() })).body).toMatchObject({ status: 400, field: 'operatorFeeNonce' });
     const af = (await http('POST', `${api}/v1/prepare/agree-and-fund`, { commitmentId: id, agreeNonce: nonce(), fundingNonce: nonce(), operatorFeeNonce: nonce() })).body as Prepared;
-    expect(af.sign).toHaveLength(2); // no fee here: the fee nonce is ignored
+    expect(af.sign).toHaveLength(2);
     expect(af.defaults).toEqual({});
     const h = await held('buyer-2', 'seller-2');
     expect((await http('POST', `${api}/v1/prepare/settlement`, { commitmentId: h, toSellerBps: 5000 })).body).toMatchObject({ status: 400, field: 'nonce' });
@@ -260,7 +248,6 @@ describe('prepare hides nothing (Simplify 7, C9)', () => {
 describe('one timestamp format (Simplify 8, F5)', () => {
   it('serves read models in whole seconds with Z', async () => {
     const id = await held();
-    // A delivery and a decision set the deadlines core computes (appealBy, finalAt) beside SimChain's times.
     const sealed = await seal(new TextEncoder().encode('id,email\n1,a@example.com\n'));
     const stored = (await http('POST', `${api}/v1/ciphertext`, sealed.ciphertext, { 'content-type': 'application/octet-stream' })).body;
     const { recipients } = (await http('GET', `${api}/v1/commitments/${id}/recipients`)).body;
@@ -278,7 +265,6 @@ describe('one timestamp format (Simplify 8, F5)', () => {
 describe('notices in the body (Simplify 5)', () => {
   it('adds a node\'s notices to prepare, write and state answers', async () => {
     const p = (await http('POST', `${api}/v1/prepare/offer`, offerInput())).body as Prepared & { notices?: string[] };
-    // The sim nodes have nothing of their own to say; the route itself names the two money addresses it filled (ADR-0033 §7).
     expect(p.notices).toEqual([expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/)]);
     const w = await http('POST', `${noticing.url}${p.submit.path}`, (await sign(p, acct('seller-1').privateKey)).submit.body);
     expect([w.body.escrowState, w.body.notices]).toEqual(['Offered', ['notice for write']]);
@@ -295,13 +281,11 @@ describe('the write budget (C4, ADR-0024 §1)', () => {
     const post = (client: string, path: string, body: unknown, key = `t030-c4-${++keys}`) =>
       handle(new Request(`http://op.invalid${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify(body) }), client);
     const prep = async () => (await http('POST', `${api}/v1/prepare/offer`, offerInput('buyer-2', 'seller-2'))).body as Prepared;
-    // Mallory signs offers naming seller-2 with her own key: refused, and her client runs out after two.
     const forged = async () => (await sign(await prep(), testAccount('mallory').privateKey, true)).submit.body;
     const first = await post('mallory', '/v1/commitments', await forged());
     expect([first.status, await first.text()]).toEqual([401, expect.stringContaining('invalid_signature')]);
     expect((await post('mallory', '/v1/commitments', await forged())).status).toBe(401);
     expect((await post('mallory', '/v1/commitments', await forged())).status).toBe(429);
-    // seller-2's own budget is untouched: two verified writes from two clients, then the third is refused.
     const genuine = async () => (await sign(await prep(), acct('seller-2').privateKey)).submit.body;
     expect((await post('seller-a', '/v1/commitments', await genuine())).status).toBe(200);
     expect((await post('seller-b', '/v1/commitments', await genuine())).status).toBe(200);
@@ -316,14 +300,10 @@ describe('the write budget (C4, ADR-0024 §1)', () => {
     const statuses = async (rs: Promise<Response>[]) => (await Promise.all(rs)).map((r) => r.status).sort();
     const offers = async (n: number, seller: string, buyer: string, key = acct(seller).privateKey, forge = false) =>
       Promise.all(Array.from({ length: n }, async () => (await sign((await http('POST', `${api}/v1/prepare/offer`, offerInput(buyer, seller))).body as Prepared, key, forge)).submit.body));
-    // Twenty forged writes at once from one client with a budget of two: two reach the settlement layer.
     const forged = await offers(20, 'seller-1', 'buyer-1', testAccount('burst-mallory').privateKey, true);
     expect(await statuses(forged.map((b) => post('burst-mallory', b)))).toEqual([...Array(2).fill(401), ...Array(18).fill(429)]);
-    // Ten genuine writes at once by one signer from one client: the client's budget holds.
     const one = await offers(10, 'seller-1', 'buyer-1');
     expect(await statuses(one.map((b) => post('burst-one', b)))).toEqual([...Array(2).fill(200), ...Array(8).fill(429)]);
-    // Ten genuine writes at once by another signer from ten clients: each client spends one of its own two, the
-    // signer is then over its budget, and its next write is refused from any client.
     const many = await offers(11, 'buyer-1', 'buyer-2');
     expect(await statuses(many.slice(0, 10).map((b, i) => post(`burst-${i}`, b)))).toEqual(Array(10).fill(200));
     expect((await post('burst-fresh', many[10])).status).toBe(429);

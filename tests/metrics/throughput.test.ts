@@ -1,12 +1,9 @@
-// T-066: throughput.mjs on fixtures: live discovery and agent.json saved once (2026-11-05), and a deal-timing file
-// built from the run-once deal.
 import { describe, expect, it } from 'vitest';
 import { buildDealTiming } from '../../scripts/metrics/deal-timing.mjs';
 import { buildThroughput, constantFrom } from '../../scripts/metrics/throughput.mjs';
 import { EVENT_LOG, LANE, NOW, json, onceBlocks, onceEvents } from './helpers';
 
 const dealTiming = { ...buildDealTiming({ events: onceEvents(), blockTimes: onceBlocks(), crow: new Set([LANE]), nowMs: NOW }), eventLog: EVENT_LOG };
-/** 101 blocks 12 s apart, but one 24 s gap: the median gap is 12 s. */
 const blocks = Array.from({ length: 101 }, (_, i) => 1_793_885_000_000 + i * 12_000 + (i > 50 ? 12_000 : 0));
 const code = { dealLanes: 3, mintsPerDay: 600, commit: '7639613453bc367ed3ac0122cdb38e4e4553765d' };
 
@@ -24,9 +21,7 @@ describe('throughput', () => {
   });
 
   it('computes relay capacity and deals in progress by hand', () => {
-    // 3 lanes × 3,600 s ÷ (4 transactions × 12 s) = 225 deals an hour.
     expect(out.capacity.relayDealsPerHour).toBe(225);
-    // Little's law: 225 an hour × 44 s from offered to settled = 2.75, rounded up to 3.
     expect(out.capacity.medianLifetimeMs).toBe(44000);
     expect(out.capacity.inProgressAtRelayCapacity).toBe(3);
   });
@@ -38,7 +33,6 @@ describe('throughput', () => {
 
   it('counts funded deals per clock hour over 168 hours', () => {
     expect(out.observed.dealsPerHour).toEqual({ medianPerHour: 0, peakPerHour: 1, hours: 168 });
-    // 1 deal in the peak hour ÷ 20 an hour = 500 basis points.
     expect(out.observed.utilizationBps).toBe(500);
   });
 
@@ -52,7 +46,6 @@ describe('throughput', () => {
 
   it('reads the observed deals as unknown, not 0, when only deal-timing.json is missing', () => {
     const noTiming = buildThroughput({ discovery: json('discovery.json'), agent: json('test-seller-agent.json'), dealTiming: null, blockTimesMs: blocks, code, nowMs: NOW });
-    // The binding limit still comes from agent.json, so only the observed side is unknown.
     expect(noTiming.capacity.binding).toMatchObject({ id: 'testSeller.perHour', dealsPerHour: 20 });
     expect(noTiming.observed.dealsPerHour).toEqual({ medianPerHour: null, peakPerHour: null, hours: 168 });
     expect(noTiming.observed.utilizationBps).toBe(null);

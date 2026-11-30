@@ -1,12 +1,3 @@
-// Shared readers for Crow Control's public metrics (T-066). A plain script, deterministic: no model call and no
-// inference. Every number comes from a field a source publishes, or from integer arithmetic on those fields.
-// The rules, from T-060's dependency status (crow-private control/deps.mjs):
-// - each request has a 5 s timeout over the whole request, body included, and a 1 MiB cap, and follows no redirect;
-// - a failed source never throws: it is recorded in `sources` with a word from ERROR_WORDS, and what it would have
-//   given reads "unknown" (null), never 0;
-// - nothing from a source reaches an output file as free text: hashes, addresses and numbers are checked against
-//   patterns, and every word comes from a fixed list in this code.
-// Money and gas are bigint inside and decimal strings outside (hard rule: no floats).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -15,7 +6,6 @@ import { parseArgs } from 'node:util';
 
 export const TIMEOUT_MS = 5000;
 export const MAX_BYTES = 1 << 20;
-/** The only words a source's `error` can hold. */
 export const ERROR_WORDS = ['timeout', 'unreachable', 'http', 'moved', 'too-large', 'not-json', 'shape', 'rpc', 'missing'];
 
 export const HEX32 = /^0x[0-9a-fA-F]{64}$/;
@@ -33,10 +23,6 @@ export const DEFAULTS = {
 
 export const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/**
- * The fetch: a timeout over the whole request, body included; a size cap that stops reading past it; no redirect.
- * Never throws. Returns { ok: true, text, bytes, ms } or { ok: false, error, ms }.
- */
 export async function fetchCapped(url, { method = 'GET', headers, body, timeoutMs = TIMEOUT_MS, maxBytes = MAX_BYTES, fetchImpl = fetch } = {}) {
   const t0 = Date.now();
   const signal = AbortSignal.timeout(timeoutMs);
@@ -72,10 +58,6 @@ export async function fetchCapped(url, { method = 'GET', headers, body, timeoutM
   }
 }
 
-/**
- * A URL as a file may show it, never with a username or password. An RPC endpoint shows its origin only, since a
- * keyed endpoint carries its key in the path or the query.
- */
 export function safeUrl(url, { keepQuery = true } = {}) {
   try {
     const u = new URL(url);
@@ -85,10 +67,6 @@ export function safeUrl(url, { keepQuery = true } = {}) {
   }
 }
 
-/**
- * Every read goes through one Sources, which records it for the output's `sources` list:
- * { id, url, readAt, ok, ms, error }.
- */
 export class Sources {
   constructor({ fetchImpl = fetch, clock = Date.now, timeoutMs = TIMEOUT_MS, maxBytes = MAX_BYTES } = {}) {
     this.list = [];
@@ -102,7 +80,6 @@ export class Sources {
     this.list.push({ id, url, readAt: iso(readAt), ok, ms, error: ok ? null : ERROR_WORDS.includes(error) ? error : 'shape' });
   }
 
-  /** GET (or POST) JSON. Returns the parsed value, or null when the source fails. */
   async json(id, url, init = {}, { keepQuery = true } = {}) {
     const readAt = this.clock();
     const r = await fetchCapped(url, { ...init, timeoutMs: this.timeoutMs, maxBytes: this.maxBytes, fetchImpl: this.fetchImpl });
@@ -122,10 +99,6 @@ export class Sources {
     return value;
   }
 
-  /**
-   * Batched JSON-RPC: one POST per 50 calls, run four at a time. Returns one result per call, in order, with null
-   * for any call that failed. Records one source for the whole set; it is ok only when every call answered.
-   */
   async rpc(id, url, calls, { batch = 50, parallel = 4 } = {}) {
     const readAt = this.clock();
     const t0 = Date.now();
@@ -169,17 +142,10 @@ export class Sources {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The operators' event log. GET /v1/events?from=<seq> is a server-sent event stream that does not end on its own
-// (measured on api.escrow.stream, 2026-11-05: still open after 15 s at the head), so the reader stops at the head
-// that /v1/status gave. A page past the 1 MiB cap stops early, and the next page starts after its last whole event.
-
-/** A minimal check of one event: the fields the metrics read. Anything else is dropped. */
 export function isEvent(e) {
   return !!e && typeof e === 'object' && Number.isSafeInteger(e.seq) && e.seq >= 0 && typeof e.type === 'string' && /^[a-z]+\.[a-z]+$/.test(e.type) && typeof e.at === 'string' && Number.isFinite(Date.parse(e.at));
 }
 
-/** Parses server-sent event text into events; returns the events and the unparsed tail. */
 export function parseSse(text) {
   const events = [];
   const blocks = text.split('\n\n');
@@ -195,13 +161,11 @@ export function parseSse(text) {
       const e = JSON.parse(data);
       if (isEvent(e)) events.push(e);
     } catch {
-      // A malformed block is skipped; the gap shows as a missing seq.
     }
   }
   return { events, rest };
 }
 
-/** Reads one page of the stream, up to the head, the byte cap or the timeout. Never throws. */
 export async function readEventPage(url, { stopAtSeq, timeoutMs = TIMEOUT_MS, maxBytes = MAX_BYTES, fetchImpl = fetch } = {}) {
   const t0 = Date.now();
   const signal = AbortSignal.timeout(timeoutMs);
@@ -253,10 +217,6 @@ export async function readEventPage(url, { stopAtSeq, timeoutMs = TIMEOUT_MS, ma
   return { events, bytes, ms: Date.now() - t0, ended, error };
 }
 
-/**
- * Reads the last `back` events up to the head, from the first node that answers. Returns
- * { node, head, from, events, complete } or null when no node answers.
- */
 export async function readEvents(sources, nodes, { back = 8000, maxPages = 40 } = {}) {
   for (const node of nodes) {
     const status = await sources.json('status', `${node}/v1/status`);
@@ -287,12 +247,6 @@ export async function readEvents(sources, nodes, { back = 8000, maxPages = 40 } 
   return null;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Crow's own accounts: the ones whose gas Crow pays. Discovery names the funding lane (in a note), the demo
-// adjudicators and, once slice 3 is deployed, `demo.relayer`; until then the deal lanes come from
-// scripts/metrics/crow-accounts.json, which copies docs/operations.md.
-
-/** { fundingLane, dealLanes, adjudicators, all, dealLanesSource } with lowercase addresses. */
 export function crowAccounts(discovery, fallback = {}) {
   const low = (a) => (typeof a === 'string' && ADDRESS.test(a) ? a.toLowerCase() : null);
   const relayer = discovery?.demo?.relayer;
@@ -312,30 +266,23 @@ export function crowAccounts(discovery, fallback = {}) {
   return { fundingLane, dealLanes, adjudicators, all, dealLanesSource };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Integers.
-
-/** Nearest-rank quantile of ascending integers, as apps/demo-cloud/src/telemetry.ts computes it; null when empty. */
 export function quantile(sorted, pct) {
   if (!sorted.length) return null;
   const rank = Math.floor((pct * sorted.length + 99) / 100);
   return sorted[Math.max(0, rank - 1)];
 }
 
-/** Median and 90th percentile of integer milliseconds, with the count. */
 export function msStats(values) {
   const s = values.filter((v) => Number.isSafeInteger(v)).sort((a, b) => a - b);
   return { deals: s.length, medianMs: quantile(s, 50), p90Ms: quantile(s, 90) };
 }
 
-/** Nearest-rank quantile of decimal strings, compared as bigint; null when empty. */
 export function bigQuantile(values, pct) {
   const s = values.filter((v) => typeof v === 'string' && UINT.test(v)).map(BigInt).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const q = quantile(s, pct);
   return q === null ? null : q.toString();
 }
 
-/** n ÷ d rounded to the nearest integer, halves away from zero. bigint in, bigint out. */
 export function divRound(n, d) {
   if (d <= 0n) throw new RangeError('divisor must be positive');
   const neg = n < 0n;
@@ -344,20 +291,14 @@ export function divRound(n, d) {
   return neg ? -q : q;
 }
 
-/** wei × (micro-USD per ETH) ÷ 10^18, rounded: micro-USD as bigint. */
 export function weiToUsdMicros(wei, usdMicrosPerEth) {
   return divRound(BigInt(wei) * BigInt(usdMicrosPerEth), 10n ** 18n);
 }
 
-/** A hex quantity from JSON-RPC as a decimal string, or null. */
 export function hexToDec(hex) {
   return typeof hex === 'string' && /^0x[0-9a-fA-F]{1,64}$/.test(hex) ? BigInt(hex).toString() : null;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Output.
-
-/** The commit of the holdback checkout the script runs from, or "unknown". */
 export function gitCommit(root) {
   try {
     const out = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
@@ -367,7 +308,6 @@ export function gitCommit(root) {
   }
 }
 
-/** The fields every metrics file starts with. */
 export function envelope(name, { script, commit, generatedAt, sources, gaps }) {
   return { schema: `crow.metrics.${name}/1`, generatedAt: iso(generatedAt), generator: { script, commit }, sources, gaps };
 }
@@ -377,12 +317,10 @@ export function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** Parses the command line; unknown options are refused. */
 export function cli(options) {
   return parseArgs({ options, allowPositionals: false, strict: true }).values;
 }
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
 
-/** True when the module at `url` is the script node was started with. */
 export const isMain = (url) => !!process.argv[1] && url === pathToFileURL(process.argv[1]).href;

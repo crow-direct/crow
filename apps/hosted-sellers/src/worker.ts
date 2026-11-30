@@ -1,24 +1,6 @@
-// A hosted seller (T-435, ADR-0037): Crow runs the seller adapter for a company that has only a job API, on Crow's own
-// Cloudflare account. Each seller is its own Worker, `crow-seller-<slug>`, with its own secrets and one Durable Object
-// that holds its deals. The Worker serves the seller's page at crow.direct/agents/<slug> and passes every other path
-// under it to the object, where the adapter's core (examples/seller-adapter-core.ts) answers the quote and defaults
-// routes and an alarm moves the open deals. The seller signs as any party does and reaches the operators over their
-// public API: this Worker has no power over the hold, the operators or the adjudicators.
-//
-//   GET  <base>             the seller's page: a <script id="crow-agent"> card with the quote and defaults addresses
-//   GET  <base>/agent.json  the same card as JSON
-//   GET  <base>/health      operational or degraded, the open deals by stage, why each refused deal was refused
-//                           (T-502, no report content and no commitment ID), and the bundle's SHA-256
-//   POST <base>/quote, GET <base>/defaults, GET <base>/deals/<id>, POST <base>/deals/<id>/ready, /job and /refund
-//                           (T-503: the seller signs a full refund to the buyer): the adapter's own routes
-//
-// The seller's bundle (bundle.ts) is built at deploy and holds no secret. The secrets are Worker secrets: HOLDBACK_KEY,
-// the seller's signing key, and the variables its configuration names for its credentials. The core gets those and
-// no other variable. Test tokens only: the object starts only on Sepolia or SimChain.
 import { createSellerAdapter, type Journal, type SellerAdapterCore, type Stage } from '../../../examples/seller-adapter-core.ts';
 import { checkBundle, type HostedBundle, type HostedSeller } from './bundle.ts';
 
-// The few Workers runtime types used here, declared locally so the package needs no Workers type package.
 export interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put(entries: Record<string, unknown>): Promise<void>;
@@ -36,29 +18,18 @@ interface DurableObjectNamespace {
 
 export interface Env {
   SELLER: DurableObjectNamespace;
-  /** Comma-separated operator base URLs, two distinct origins. */
   OPERATOR_URLS: string;
-  /** The seller's public address, https://crow.direct/agents/<slug>. */
   SELLER_URL: string;
-  /** Worker secret: the seller's signing key for this seller only. */
   HOLDBACK_KEY?: string;
-  /** The Worker secrets the configuration names for its credentials, by those names. */
   [name: string]: unknown;
 }
 
-/** Chains a hosted seller may sign for: Sepolia and SimChain, both test networks. Anything else stops the object. */
 export const TEST_CHAINS: readonly number[] = [11_155_111, 31_337];
-/** Storage keys: one per deal and one per quote replay, so no single value grows with every quote (red team, T-434). */
 const DEAL = 'deal:';
 const QUOTE = 'quote:';
 const MANDATES = 'mandates';
-/** Durable Object storage takes at most 128 entries in one put. */
 const PUT_MAX = 128;
 
-/**
- * The journal kept as one storage entry per deal and per quote replay. `save` writes only the entries that changed
- * since the last save, in order; the output gate holds the next outgoing request until they are stored.
- */
 export function journalStore(storage: DurableObjectStorage, log: (line: string) => void) {
   const written = new Map<string, string>();
   return {
@@ -98,22 +69,17 @@ export function journalStore(storage: DurableObjectStorage, log: (line: string) 
     },
   };
 }
-/** How long the object waits before it tries again after it could not start, in milliseconds. */
 const RETRY_MS = 60_000;
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
-/** JSON inside a <script> element: no "</" or "<!--" can end it early. */
 const scriptJson = (v: unknown) => JSON.stringify(v, null, 2).replace(/</g, '\\u003c');
 
-/** The object's name: one per seller, the same across deploys, so a deploy keeps the seller's open deals. */
 export const objectName = (slug: string) => `crow-hosted-seller-${slug}`;
 
-/** One seller's bundle, checked once per isolate: a bad bundle makes every request answer 503 and names why. */
 export interface Setup {
   seller: HostedSeller | undefined;
   bundleError: string | undefined;
-  /** The path under the seller's base, '' for the base itself; undefined for a path that is not the seller's. */
   under(path: string): string | undefined;
 }
 
@@ -130,11 +96,9 @@ export function setupOf(bundle: HostedBundle): Setup {
   return { seller, bundleError, under: (path) => (prefix && (path === prefix || path.startsWith(`${prefix}/`)) ? path.slice(prefix.length) : undefined) };
 }
 
-/** The seller's Durable Object. entry.ts exports a subclass bound to the deployed bundle's setup. */
 export class HostedSellerObject {
   private core: Promise<SellerAdapterCore> | undefined;
   private failure: string | undefined;
-  /** When a failed start may be tried again: until then a request answers 503 at once and fetches nothing. */
   private retryAt = 0;
   constructor(
     private readonly state: DurableObjectState,
@@ -142,9 +106,7 @@ export class HostedSellerObject {
     private readonly setup: Setup,
   ) {}
 
-  /** The environment the core sees: the signing key, the operators, and the credentials the configuration names. */
   private coreEnv(s: HostedSeller): Record<string, string | undefined> {
-    // A HOLDBACK_ variable would change what verify.ts pins (HOLDBACK_DEPLOYMENT, HOLDBACK_CHAIN_ID): refuse them all.
     const stray = Object.keys(this.env).find((k) => k.startsWith('HOLDBACK_') && k !== 'HOLDBACK_KEY');
     if (stray) throw new Error(`${stray} is set on this Worker; a hosted seller signs for the pinned deployment only: remove it`);
     const out: Record<string, string | undefined> = { HOLDBACK_KEY: typeof this.env.HOLDBACK_KEY === 'string' ? this.env.HOLDBACK_KEY : undefined, HOLDBACK_OPERATORS: this.env.OPERATOR_URLS };
@@ -152,13 +114,11 @@ export class HostedSellerObject {
     return out;
   }
 
-  /** The core, started once: on the first request or alarm, and again after a start that failed. */
   private open(s: HostedSeller): Promise<SellerAdapterCore> {
     if (!this.core && Date.now() < this.retryAt) return Promise.reject(new Error(this.failure ?? 'not started'));
     this.core ??= (async () => {
       const base = new URL(this.env.SELLER_URL);
       if (base.pathname.replace(/\/+$/, '') !== `/agents/${s.slug}`) throw new Error(`SELLER_URL is ${base.href}, and this seller's address is /agents/${s.slug}`);
-      // Crow's address, or this machine for a local run: the card never sends a buyer to another host.
       const local = base.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(base.hostname);
       if (!(base.protocol === 'https:' && base.host === 'crow.direct') && !local) throw new Error(`SELLER_URL is ${base.href}: a hosted seller lives at https://crow.direct/agents/${s.slug}`);
       const store = journalStore(this.state.storage, (line) => console.log(line));
@@ -168,7 +128,6 @@ export class HostedSellerObject {
           return s.files[name] as string;
         },
         loadJournal: () => store.load(),
-        // Not awaited: the output gate holds the next outgoing request until the writes are stored.
         saveJournal: (journal) => store.save(journal),
       });
       if (!TEST_CHAINS.includes(core.chainId)) {
@@ -188,7 +147,6 @@ export class HostedSellerObject {
     return this.core;
   }
 
-  /** Sets the alarm for `at` unless one is set sooner and not overdue. */
   private async schedule(at: number): Promise<void> {
     const set = await this.state.storage.getAlarm();
     if (set === null || set > at || set < Date.now() - 5000) await this.state.storage.setAlarm(at);
@@ -199,7 +157,6 @@ export class HostedSellerObject {
     return {
       type: 'crow-agent',
       name: s.card.name,
-      // A standing seller lists its address, as Crow's test seller does: check terms.seller against it.
       ...(core.perDealKeys ? {} : { seller: core.address }),
       offers: [{ id: s.card.item, ...(s.card.description === undefined ? {} : { description: s.card.description }), pricing: { kind: 'quoted', quote: `${base}/quote`, defaults: `${base}/defaults` } }],
       health: `${base}/health`,
@@ -219,23 +176,18 @@ export class HostedSellerObject {
       try {
         core = await this.open(seller);
       } catch {
-        // reported below
       }
-      // The open deals by stage; delivered and closed ones are done and not counted.
       const stages: Partial<Record<Stage, number>> = {};
       const open = (core?.deals() ?? []).filter((d) => !['delivered', 'closed'].includes(d.stage));
       for (const d of open) stages[d.stage] = (stages[d.stage] ?? 0) + 1;
       if (core?.hasOpen()) await this.schedule(Date.now() + core.pollMs);
-      // Why it did not start stays in the log: the public answer says only that it did not. Why a deal's result was
-      // refused is shown (T-502): the stage, the check, the pointer and the message, rebuilt without the report's
-      // content, and without the deal's commitment ID, which would link a per-deal key's deal to this seller.
       return json(core ? 200 : 503, { status: core ? 'operational' : 'degraded', seller: seller.slug, configSha256: seller.configSha256, ...(core ? { open: open.length, stages, refused: core.refusals() } : { reason: 'the seller could not start; its log says why' }) });
     }
     let core: SellerAdapterCore;
     try {
       core = await this.open(seller);
     } catch {
-      await this.schedule(Date.now() + RETRY_MS); // a stored deal still needs its passes once the start succeeds
+      await this.schedule(Date.now() + RETRY_MS);
       return json(503, { type: 'seller_unavailable', detail: 'the seller cannot take requests now; try again in a minute' });
     }
     let response: Response;
@@ -256,12 +208,10 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
     } else {
       response = await core.handle(request, sub);
     }
-    // Any request re-arms a missing or overdue alarm while a deal is open: a lost alarm chain would leave it stuck.
     if (core.hasOpen()) await this.schedule(Date.now() + core.pollMs);
     return response;
   }
 
-  /** Moves the open deals. It never throws: a throwing alarm is retried only six times, then never again. */
   async alarm(): Promise<void> {
     const { seller } = this.setup;
     if (!seller) return;
@@ -282,7 +232,6 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
   }
 }
 
-/** The Worker in front of the object: it passes the seller's own paths through and answers every other with 404. */
 export function workerFor(setup: Setup) {
   return {
     async fetch(request: Request, env: Env): Promise<Response> {

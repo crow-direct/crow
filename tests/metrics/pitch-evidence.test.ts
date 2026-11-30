@@ -1,6 +1,3 @@
-// T-425: the network-free parts of scripts/metrics/pitch-evidence.mjs. The events below are the live deal of
-// 2026-11-14 10:49 UTC (commitment 0x3040ec75…a1a7), as GET /v1/commitments/<id>/events served them, newest first;
-// the try.ts lines follow its own format (examples/try.ts, `say`).
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -33,7 +30,7 @@ describe('dealTiming', () => {
     expect(t.moments.funded).toEqual({ at: '2026-11-14T10:49:12Z', type: 'hold.funded', tx: TX.fund, block: '12132614' });
     expect(t.moments.paid?.type).toBe('settlement.released');
     expect(t.transactions).toBe(3);
-    expect(t.gasUsed).toBe('1180636'); // 840,697 + 173,131 + 166,808, one count per transaction
+    expect(t.gasUsed).toBe('1180636');
   });
 
   it('leaves an interval null when a moment is missing, and takes the first event of a type', () => {
@@ -63,7 +60,6 @@ describe('parseTryOutput and nextStep', () => {
     const p = parseTryOutput(OK_STDOUT, '');
     expect(p).toMatchObject({ commitmentId: ID, state: 'Released', reportedSec: 46, withTestSeller: true, stoppedAt: null, rateLimited: false });
     expect(nextStep(p, 0)).toEqual({ action: 'next' });
-    // A deal that stops after the offer keeps the short ID try printed.
     expect(parseTryOutput(OK_STDOUT.split('\n').slice(0, 2).join('\n'), 'stopped at outcome: still Held').idPrefix).toBe('0x3040ec...a1a7');
   });
 
@@ -99,11 +95,10 @@ describe('parseTryOutput and nextStep', () => {
 
 describe('gasBudget and eth', () => {
   it('passes when the deals leave the funding lane above the low mark, and fails when they would not', () => {
-    // 2026-11-14 11:28 UTC (measured): 2.784514 ETH in the funding lane, three deal lanes, a gas price of 17 wei.
     const live = gasBudget({ fundingWei: 2784514516735066124n, laneWei: [10431418830265356n, 29193263376683148n, 13617594100513706n], gasPriceWei: 17n, count: 20 });
     expect(live.ok).toBe(true);
     expect(eth(live.needWei)).toBe('0.031200');
-    expect(eth(live.afterWei)).toBe('2.753314'); // the funding lane alone: the deal lanes are not counted
+    expect(eth(live.afterWei)).toBe('2.753314');
     expect(gasBudget({ fundingWei: 10n ** 18n, laneWei: [], gasPriceWei: 0n, count: 1, lowWei: 10n ** 18n }).ok).toBe(false);
     const low = gasBudget({ fundingWei: FUNDING_LANE_LOW_WEI, laneWei: [], gasPriceWei: 0n, count: 1 });
     expect(low.ok).toBe(false);

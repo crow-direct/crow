@@ -1,12 +1,7 @@
-// What each client command does, how it is called and one complete example call (T-397), in one place, so a command
-// answers --help and -h the same way it answers a wrong call. Each command is named as it is run (entry.ts): unbundled
-// as `node examples/<name>.ts`, in site/buy.mjs as `node buy.mjs …`. The examples use realistic values and no secret.
-// The buyer's example is the call site/buy.txt gives (tests/site-guides.test.ts checks that they are the same).
 import { command } from './entry.ts';
 
 export { command };
 
-/** A commitment ID as an example: a public hash, not a secret. */
 const ID = '0x5744dce2d35d087b9bf35bd4443a99807baa5bb2b94185c0b21505e0167309f7';
 
 type Help = { what: string; usage: (me: string) => string[]; example: (me: string) => string };
@@ -58,17 +53,8 @@ const HELP = {
 } satisfies Record<string, Help>;
 
 const isHelp = (a: string | undefined) => a === '--help' || a === '-h';
-/**
- * The exit status a request for help takes, or null for none (T-397). `--help` or `-h` as the first argument asks for
- * help: 0. Anywhere else it is a wrong call, so it exits 2 with the help printed and nothing run: exit 0 means "passed"
- * to some of these commands, and a path that happens to be `-h` must not read as a pass.
- */
 export const helpAsked = (args: readonly string[]): 0 | 2 | null => (isHelp(args[0]) ? 0 : args.some(isHelp) ? 2 : null);
 
-/**
- * The help of the command `name` (a file in examples/, without `.ts`), named as it is run from `from` (the caller's
- * import.meta.url): a line saying what it does, the usage, and one example call.
- */
 export function help(name: keyof typeof HELP, from: string): string {
   const h: Help = HELP[name];
   const me = command(name, from);

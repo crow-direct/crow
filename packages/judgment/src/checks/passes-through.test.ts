@@ -1,5 +1,3 @@
-// ADR-0047 section 2: the passes_through check. Shuffled rows and invented arrival points fail, every bound is an
-// integer, the work budget bounds the scan, and the greedy scan agrees with a brute-force search.
 import fc from 'fast-check';
 import type { MimeType } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
@@ -26,7 +24,6 @@ const check = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const doc = (q1: unknown[], q2: unknown[]) => JSON.stringify({ telemetry: { q1, q2 } });
-// A path through both waypoints: row 3 is within 500 of the first, and row 6 of the second.
 const Q1 = [0, 5000, 9800, 10100, 20000, 29600, 30400, 31000];
 const Q2 = [-50000, -47000, -45300, -44800, -30000, -20200, -19900, -19000];
 
@@ -49,7 +46,6 @@ describe('passes_through: the path reaches each waypoint in order', () => {
   });
 
   it('fails invented arrival points: each joint reaches its coordinate, but never in the same row', () => {
-    // q1 is at 10000 in row 2 while q2 is far off, and q2 at -45000 in row 3 while q1 has moved on.
     const r = one(check({ waypoints: [[10000, -45000]] }), doc([0, 10000, 20000, 20000], [0, 0, -45000, 0]));
     expect(r).toMatchObject({ passed: false, detail: 'reached 0 of 1 waypoints in order; waypoint 1 is not within tolerance in any row' });
   });
@@ -86,7 +82,6 @@ describe('passes_through: the path reaches each waypoint in order', () => {
 
   it('compares exactly at the ends of the safe range', () => {
     expect(one(check({ waypoints: [[MAX, -MAX]], tolerance: 0 }), doc([MAX], [-MAX])).passed).toBe(true);
-    // The difference is 2^54 - 2: far beyond any tolerance, and never rounded back under it.
     expect(one(check({ waypoints: [[MAX, MAX]], tolerance: MAX }), doc([-MAX], [MAX])).passed).toBe(false);
     expect(one(check({ waypoints: [[MAX, 0]], tolerance: MAX }), doc([0], [0])).passed).toBe(true);
     expect(one(check({ waypoints: [[MAX, 0]], tolerance: MAX - 1 }), doc([0], [0])).passed).toBe(false);
@@ -150,7 +145,6 @@ describe('passes_through: work budget', () => {
   it('charges each series, its pointer, each entry read and each coordinate compared', () => {
     const budget = new StepBudget(1_000);
     run(check(), doc(Q1, Q2), 'application/json', budget);
-    // Two series at 1 unit each and 1 each for their pointers; 16 entries; rows 1 to 6 compared on two series.
     expect(1_000 - budget.remaining).toBe(2 * 2 + 16 + 6 * 2);
   });
 
@@ -163,7 +157,6 @@ describe('passes_through: work budget', () => {
     const tight = run(check(), big, 'application/json', new StepBudget(100_000));
     expect(tight.inconclusive).toEqual(['waypoints']);
     expect(tight.outcomes[0]).toMatchObject({ passed: false, detail: 'inconclusive: the check work budget for this delivery ran out' });
-    // The default budget covers it: two series of 200,000 rows cost 400,000 units to read and 400,000 to compare.
     const full = run(check(), big);
     expect(full.inconclusive).toEqual([]);
     expect(full.outcomes[0]!.passed).toBe(false);
@@ -177,7 +170,6 @@ describe('passes_through: work budget', () => {
   });
 });
 
-/** Brute force: is there a strictly increasing choice of rows, one per waypoint, each within tolerance? */
 function exists(cols: number[][], wps: number[][], tol: number): boolean {
   const rows = cols[0]!.length;
   const near = (r: number, k: number) => cols.every((c, s) => Math.abs(c[r]! - wps[k]![s]!) <= tol);

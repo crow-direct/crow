@@ -1,5 +1,3 @@
-// One command that runs the product and writes evidence: reports/verify-<branch>.md.
-// Runs every step even after a failure, so the report shows the whole picture.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,19 +10,15 @@ const root = new URL('..', import.meta.url).pathname;
 const steps: Step[] = [
   { name: 'typecheck', command: ['pnpm', 'typecheck'] },
   { name: 'lint', command: ['pnpm', 'lint'] },
-  // Contracts first. forge test skips contracts/script (LocalUSDC), which the EVM adapter's tests and snap:local deploy,
-  // so build everything before testing.
   { name: 'forge build', command: ['forge', 'build', '--root', 'contracts'] },
   { name: 'forge', command: ['forge', 'test', '--root', 'contracts'] },
   { name: 'test', command: ['pnpm', 'test'] },
   { name: 'spec', command: ['pnpm', 'validate:spec'] },
   { name: 'snap', command: ['pnpm', 'snap'] },
-  // The same fixtures against HoldbackRules on anvil (127.0.0.1, chain id 31337); writes reports/differential-local.md.
   { name: 'snap:local', command: ['pnpm', 'snap', '--settlement=local'] },
   { name: 'demo', command: ['pnpm', 'demo'] },
 ];
 
-// A command that prints this marker is a placeholder; it never counts as passing.
 const PLACEHOLDER = 'not implemented yet';
 
 function git(args: string[]): string {

@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// ops-cost.json (T-066, headline metric 5): an estimate of what Crow pays to process one deal, by component, beside
-// the operator fee the deal charged. Deterministic: gas comes from each Crow-sent transaction's Sepolia receipt, and
-// from the operators' public event log (payload.gasUsed) where no receipt was read (perDeal.gas.source says which,
-// T-413); receipts and logs come from a public Sepolia RPC, prices from the pinned tables in config/. Every amount
-// is integer arithmetic on bigint, written as a decimal string of micro-USD.
-// A component with no source reads null ("unknown") and is named in the total's `excludes`, never counted as 0.
-//
-//   node scripts/metrics/ops-cost.mjs --deal-timing reports/scratch/deal-timing.json --out reports/scratch/ops-cost.json
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadFallbackAccounts, run as runDealTiming } from './deal-timing.mjs';
@@ -14,7 +6,6 @@ import {
   ADDRESS, DEFAULTS, HEX32, ROOT, Sources, UINT, bigQuantile, cli, crowAccounts, divRound, envelope, gitCommit, hexToDec, isMain, weiToUsdMicros, writeJson,
 } from './lib.mjs';
 
-/** An adjudicator's own approve and deposit, once: 372,709 gas (measured on Sepolia by T-213; world.ts). */
 export const ADJUDICATOR_SETUP_GAS = 372_709n;
 export const SEATS_PER_PANEL = 3n;
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -26,23 +17,16 @@ const MILLION = 1_000_000n;
 const s = (b) => (b === null ? null : b.toString());
 const big = (v) => (typeof v === 'string' && UINT.test(v) ? BigInt(v) : typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? BigInt(v) : null);
 
-/** The micro-USD value of `amount` base units of a token with `decimals`, at numerator/denominator USD each. */
 export function tokenToUsdMicros(amount, decimals, numerator = 1n, denominator = 1n) {
   return divRound(BigInt(amount) * MILLION * BigInt(numerator), 10n ** BigInt(decimals) * BigInt(denominator));
 }
 
-/** Σ tokens × (micro-USD per million tokens) ÷ 10^6, rounded once at the end. */
 export function tokensToUsdMicros(pairs) {
   let n = 0n;
   for (const [tokens, price] of pairs) n += BigInt(tokens) * BigInt(price);
   return divRound(n, MILLION);
 }
 
-/**
- * The gas of one deal's Crow-sent transactions, by step, as bigint. A transaction's gas is its Sepolia receipt's
- * (`receiptGas`: lowercase hash → decimal string, the primary source) where the build read it, and the event log's
- * `payload.gasUsed` otherwise (T-413). `fromReceipts`, `fromEventLog` and `mismatches` count the transactions.
- */
 export function dealGas(deal, receiptGas = null) {
   const bySteps = new Map();
   let total = 0n;
@@ -66,23 +50,14 @@ export function dealGas(deal, receiptGas = null) {
   return { bySteps, total, txs, fromReceipts, fromEventLog, mismatches };
 }
 
-/**
- * Builds ops-cost.json's body. Pure.
- * @param {{ dealTiming: object|null, prices: object|null, modelPrices: object|null, discovery: object|null,
- *           oneClick: object|null, faucetMintGas: string[], effectiveGasPrices: string[],
- *           balances: {address: string, role: string, wei: string|null}[],
- *           receiptGas: Map<string, string>|null }} input `receiptGas`: each read receipt's gasUsed, by lowercase hash
- */
 export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneClick = null, faucetMintGas = [], effectiveGasPrices = [], balances = [], receiptGas = null }) {
   const gaps = [];
   const released = (dealTiming?.deals ?? []).filter((d) => d.outcome === 'Released');
-  // deal-timing.json with no event log behind it writes null counts: its deals are unknown, not none.
   const timingKnown = !!dealTiming && dealTiming.window?.deals !== null;
   if (!dealTiming) gaps.push('deal-timing.json could not be read, so the gas per deal reads unknown.');
   else if (!timingKnown) gaps.push('deal-timing.json has no event log, so the gas per deal reads unknown.');
   else if (!released.length) gaps.push('No Released deal is in the window, so the gas per deal reads unknown.');
 
-  // Gas, by step: the median over Released deals of each step's gas, and the median of each deal's total.
   const perDeal = released.map((d) => dealGas(d, receiptGas));
   const steps = [...new Set(perDeal.flatMap((d) => [...d.bySteps.keys()]))].sort((a, b) => {
     const ia = STEP_ORDER.indexOf(a);
@@ -94,14 +69,10 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
     deals: perDeal.filter((d) => d.bySteps.has(step)).length,
     gasUsed: { median: bigQuantile(perDeal.filter((d) => d.bySteps.has(step)).map((d) => d.bySteps.get(step).toString()), 50) },
   }));
-  // A deal with no gas figure on any transaction (no receipt read, no payload.gasUsed) is unknown, not 0: it stays out
-  // of the medians and of the count beside them (T-413).
   const measured = perDeal.filter((d) => d.txs > 0);
   const unmeasured = perDeal.length - measured.length;
   if (unmeasured) gaps.push(`${unmeasured} Released deal${unmeasured === 1 ? ' has' : 's have'} no gas figure (no receipt read, no gasUsed in the event log), so the gas per deal leaves ${unmeasured === 1 ? 'it' : 'them'} out.`);
   const dealTotal = big(bigQuantile(measured.map((d) => d.total.toString()), 50));
-  // Where the number comes from, and when (T-413): receipts, the event log or both; the deals behind the median; the
-  // window deal-timing read and the newest measured deal's settlement.
   const sum = (k) => measured.reduce((n, d) => n + d[k], 0);
   const [receiptTxs, eventLogTxs, mismatches] = [sum('fromReceipts'), sum('fromEventLog'), sum('mismatches')];
   const settledAt = released.filter((_, i) => perDeal[i].txs > 0).map((d) => d.times?.settled).filter((t) => typeof t === 'string').sort();
@@ -120,9 +91,6 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
   const faucet = big(bigQuantile(faucetMintGas, 50));
   if (faucet === null) gaps.push("No faucet mint was found for the window's buyers, so a new visitor's mint is left out of the gas.");
 
-  // The adjudicators' one-time setup, spread over every funded deal the event log holds (eventLog.fundedDeals), not
-  // only the window's; the window's count is a floor, and the only count a bare deal-timing body has. Discovery that
-  // lists no adjudicator means no setup (0); discovery that cannot be read means an unknown setup (null).
   const adjudicators = Array.isArray(discovery?.demo?.adjudicators) ? BigInt(discovery.demo.adjudicators.length) : null;
   const windowFunded = BigInt((dealTiming?.deals ?? []).filter((d) => d.times?.funded).length);
   const logFunded = Number.isSafeInteger(dealTiming?.eventLog?.fundedDeals) ? BigInt(dealTiming.eventLog.fundedDeals) : 0n;
@@ -137,7 +105,6 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
   const totalGas = dealTotal === null ? null : dealTotal + (faucet ?? 0n) + (setup ?? 0n);
   const txsPriced = txPerDeal === null ? null : txPerDeal + (faucet === null ? 0n : 1n);
 
-  // Prices.
   const usdPerEth = big(prices?.usdMicrosPerEth?.value);
   const gasPrice = { ethereum: big(prices?.gas?.ethereum?.gasPriceWei), base: big(prices?.gas?.base?.gasPriceWei) };
   const l1 = prices?.gas?.base?.l1Fee;
@@ -150,10 +117,8 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
     if (gasPrice.base !== null) gasUsd.base = weiToUsdMicros(totalGas * gasPrice.base + (l1PerTx !== null && txsPriced !== null ? l1PerTx * txsPriced : 0n), usdPerEth);
   }
 
-  // Cloudflare, from the newest harness run with tail counts.
   const cf = prices?.cloudflare ?? {};
   const unit = (k) => big(cf[k]?.usdMicrosPerMillion);
-  // An unknown cost has no margin either, so usdMicrosAtMargin is null here and "0" only beside tail counts.
   let cloudflare = { basis: 'unknown', runId: null, requests: null, cpuMs: null, durableObjectRequests: null, durationGbS: null, usdMicrosAtList: null, usdMicrosAtMargin: null, pricesReadOn: cf.workersRequests?.readOn ?? null };
   const workers = oneClick?.cloudflare?.workers;
   if (workers && typeof workers === 'object') {
@@ -175,10 +140,7 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
         doWallSeen = true;
       }
     }
-    // With no Durable Object request, the duration is 0; with requests but no wall time on any worker, it is unknown.
     const doWallKnown = doWallSeen || doRequests === 0n;
-    // A Durable Object is billed at 128 MB while it runs: GB-s = wall ms × 0.125 ÷ 1,000 = micro-GB-s × 10^-6, where
-    // micro-GB-s = wall ms × 125.
     const microGbS = doWallKnown ? doWallMs * 125n : null;
     const list = [[requests, unit('workersRequests')], [cpuKnown ? cpu : 0n, unit('workersCpuMs')], [doRequests, unit('durableObjectRequests')]];
     let atList = null;
@@ -202,7 +164,6 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
     gaps.push('No harness run with wrangler tail counts was found, so Cloudflare reads unknown.');
   }
 
-  // Judge inference, rubric deals only: today's tokens per live call × the panel's three seats.
   const j = discovery?.demo?.judges;
   const models = modelPrices?.models ?? {};
   const calls = big(j?.liveCallsToday);
@@ -229,7 +190,6 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
   }
   if (judges.usdMicros === null) gaps.push("Judge inference for rubric deals reads unknown: no live call today, or no price for today's models.");
 
-  // The fee the deal charged, at tUSDC = USD 1.
   const token = typeof discovery?.demo?.token?.id === 'string' ? discovery.demo.token.id.toLowerCase() : null;
   const decimals = Number.isSafeInteger(discovery?.demo?.token?.decimals) ? discovery.demo.token.decimals : null;
   const fees = released.map((d) => d.fee).filter((f) => f && (token === null || f.token === token)).map((f) => f.amount);
@@ -239,7 +199,6 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
   const feeUsd = feeAmount !== null && decimals !== null && num !== null && den ? tokenToUsdMicros(feeAmount, decimals, num, den) : null;
   if (feeUsd === null) gaps.push('The operator fee reads unknown: no fee.operator event, token decimals or tUSDC rate.');
 
-  // Totals and margins.
   const cfUsd = big(cloudflare.usdMicrosAtList);
   const judgeUsd = big(judges.usdMicros);
   const total = {};
@@ -260,7 +219,6 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
     }
   }
 
-  // Runway: each lane's balance in deals at the median effective gas price of recent Crow transactions.
   const price = big(bigQuantile(effectiveGasPrices, 50));
   const need = (role) => (dealTotal === null || price === null ? null : (role === 'funding lane' ? dealTotal + (faucet ?? 0n) : dealTotal) * price);
   const lanes = balances.map((b) => {
@@ -307,12 +265,8 @@ export function buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneCl
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Reads.
-
 const pad = (address) => `0x${address.slice(2).toLowerCase().padStart(64, '0')}`;
 
-/** Gas of the faucet mints to the newest Released deals' buyers, from Crow's funding lane only. */
 export async function readFaucetMints(sources, rpc, { deals, token, fundingLane, max = 10, range = 2000n }) {
   const picks = deals
     .filter((d) => d.outcome === 'Released' && d.buyer && d.txs.some((t) => t.step === 'fund' && t.block))
@@ -336,10 +290,6 @@ export async function readFaucetMints(sources, rpc, { deals, token, fundingLane,
     .map((r) => hexToDec(r.gasUsed));
 }
 
-/**
- * The gas used by the Crow-sent transactions of the newest Released deals, from their Sepolia receipts (T-413): a
- * Map of lowercase hash → decimal string. A receipt that does not name its own hash is left out.
- */
 export async function readReceiptGas(sources, rpc, deals, max = 100) {
   const hashes = [];
   for (const d of deals) {
@@ -356,7 +306,6 @@ export async function readReceiptGas(sources, rpc, deals, max = 100) {
   return out;
 }
 
-/** The effective gas price of the newest Crow-sent transactions. */
 export async function readEffectiveGasPrices(sources, rpc, deals, max = 20) {
   const hashes = [];
   for (const d of deals) for (const t of d.txs) if (t.crowSent && hashes.length < max && !hashes.includes(t.tx)) hashes.push(t.tx);
@@ -383,10 +332,6 @@ function readJsonFile(path) {
   }
 }
 
-/**
- * The newest one-click run file in `dir` that passes `isValid` (its schema check) and carries Cloudflare counts.
- * Returns { run, skipped }: `run` is the file or null, and `skipped` counts the run files that failed the check.
- */
 export function newestTailRun(dir, isValid) {
   const none = { run: null, skipped: 0 };
   if (!dir) return none;
@@ -409,10 +354,6 @@ export function newestTailRun(dir, isValid) {
   return { run: null, skipped };
 }
 
-/**
- * The one-click schema check from check.mjs, or null when Ajv cannot be loaded. The import is lazy: the console's
- * build job checks out holdback without installing its packages, and the rest of ops-cost needs none.
- */
 export async function loadRunCheck() {
   try {
     const { check, loadSchemas } = await import('./check.mjs');
@@ -443,8 +384,6 @@ export async function run({ dealTimingFile, runsDir, op1 = DEFAULTS.op1, op2 = D
     readBalances(sources, rpc, accounts),
     readReceiptGas(sources, rpc, deals),
   ]);
-  // Only a run file that passes the one-click schema is priced: one with a worker missing its request count would
-  // otherwise read as 0 requests and USD 0.
   const isValid = runsDir ? await loadRunCheck() : null;
   const tail = isValid ? newestTailRun(runsDir, isValid) : { run: null, skipped: 0 };
   const body = buildOpsCost({ dealTiming, prices, modelPrices, discovery, oneClick: tail.run, faucetMintGas, effectiveGasPrices, balances, receiptGas });

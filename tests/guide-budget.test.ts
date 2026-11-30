@@ -1,5 +1,3 @@
-// T-413: the guides' first-deal paths against their budget, as the file a publish build writes
-// (reports/site-out/guide-budget.json, served at https://crow.direct/guide-budget.json). Its shape is pinned here.
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';

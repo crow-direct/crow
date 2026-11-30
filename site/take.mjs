@@ -79,7 +79,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 
 // packages/core/dist/beacon.js
-/** The drand network DrandQuicknetBeacon verifies, which a rulebook naming drand-quicknet must name (T-217). */
 const DRAND_QUICKNET_CHAIN_HASH = "0x52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971";
 
 // node_modules/.pnpm/abitype@1.2.3_typescript@6.0.3/node_modules/abitype/dist/esm/version.js
@@ -6442,7 +6441,6 @@ function str$1(s) {
 	if (LONE_SURROGATE.test(s)) throw new TypeError("canonical JSON: lone surrogate in string");
 	return JSON.stringify(s);
 }
-/** Canonical JSON per RFC 8785. Throws TypeError on values JSON cannot represent. */
 function canonicalJson(value) {
 	if (value === null || typeof value === "boolean") return JSON.stringify(value);
 	if (typeof value === "string") return str$1(value);
@@ -6464,11 +6462,6 @@ function canonicalKeccak(value) {
 }
 
 // packages/core/dist/chains.js
-/**
-* Mainnet chain IDs nothing here runs on: Ethereum, the major L2s and sidechains. A deny list refuses only the chains
-* someone listed, so add a mainnet here when it launches; the operator also keeps an allowlist of test chains, which
-* refuses a mainnet this list misses.
-*/
 const MAINNET_CHAIN_IDS = Object.freeze([
 	1,
 	10,
@@ -6713,16 +6706,13 @@ const err = (error) => ({
 });
 
 // packages/core/dist/timing.js
-/** Milliseconds since epoch, or undefined for an unparseable or sub-second timestamp (signed as uint64 seconds). */
 function instant(ts) {
 	const ms = Date.parse(ts);
 	return Number.isNaN(ms) || ms % 1e3 !== 0 ? void 0 : ms;
 }
-/** RFC 3339 for `ms`, without the `.000` fraction on a whole second: the form signed messages carry. */
 const toTimestamp = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 
 // packages/core/dist/eip712.js
-/** Fixed placeholder verifying contract for SimChain ("HOLD" in ASCII). No contract lives here. */
 const SIMCHAIN_VERIFYING_CONTRACT = "0x00000000000000000000000000000000484f4c44";
 function holdbackDomain(chainId, verifyingContract = SIMCHAIN_VERIFYING_CONTRACT) {
 	return {
@@ -6817,7 +6807,6 @@ const termsType = [
 	field("nonce", "bytes32"),
 	stamp("createdAt")
 ];
-/** Primary types for every message in messages.schema.json plus Delivery, Appeal, Receipt and Mandate. */
 const messageTypes = {
 	Offer: [
 		field("commitmentId", "bytes32"),
@@ -7027,9 +7016,7 @@ const scope = (s) => ({
 	categories: s.categories ?? [],
 	expiresAt: seconds(s.expiresAt)
 });
-/** True for the sealed wire form (private and judgment levels, ADR-0024): bodies as privateTerms ciphertext. */
 const isSealed = (t) => t.privateTerms !== void 0;
-/** The bodies' hashes as the struct binds them: from the plaintext, or from privateTerms in the sealed form. */
 function bodyHashes(t) {
 	return isSealed(t) ? {
 		deliverableHash: t.privateTerms.deliverable.hash,
@@ -7039,7 +7026,6 @@ function bodyHashes(t) {
 		acceptanceHash: canonicalKeccak(t.acceptance)
 	};
 }
-/** The terms as EIP-712 typed values (primary type CommitmentTerms). Either form gives the same values. */
 function typedTermsOf(t) {
 	return {
 		schemaVersion: t.schemaVersion,
@@ -7080,7 +7066,6 @@ const expiry = (m) => ({
 	nonce: m.nonce,
 	expiresAt: seconds(m.expiresAt)
 });
-/** A message as EIP-712 typed values; the primary type is its `type`. Throws RangeError on unencodable values. */
 function typedDataOf(m) {
 	return {
 		primaryType: m.type,
@@ -7283,10 +7268,6 @@ function encodeMessage(m) {
 		};
 	}
 }
-/**
-* The commitment ID: the EIP-712 struct hash of the terms only (ADR-0016). It has no domain, so it
-* is the same on every chain; signatures over the terms add the domain.
-*/
 function commitmentId(terms) {
 	return hashStruct({
 		primaryType: "CommitmentTerms",
@@ -7306,7 +7287,6 @@ async function sign(privateKey, t) {
 		...t
 	});
 }
-/** A party's signature over the full terms, as held in commitment.signatures. */
 const signTerms = (privateKey, domain, terms) => sign(privateKey, typed(domain, "CommitmentTerms", typedTermsOf(terms)));
 
 // packages/core/dist/money/index.js
@@ -47861,7 +47841,6 @@ function signedTimestamp(s) {
 	return RFC3339.test(s) && Number.isFinite(ms) && ms >= 0 && ms % 1e3 === 0;
 }
 const { fullFormats } = import_formats.default;
-/** For everything an agent signs: date-time is a signable timestamp. */
 const signedValidators = schemaValidators({
 	uri: fullFormats.uri,
 	"date-time": {
@@ -47869,14 +47848,12 @@ const signedValidators = schemaValidators({
 		validate: signedTimestamp
 	}
 });
-/** For records the operators and adjudicators write: the formats as ajv-formats defines them. */
 const plainValidators = schemaValidators(fullFormats);
 
 // packages/core/dist/parse.js
 init_isAddress();
 const UINT32_MAX = 2 ** 32 - 1;
 const ADDRESS$3 = /^0x[0-9a-fA-F]{40}$/;
-/** Checks every schema leaves open: amounts within uint256, integers exact, addresses with valid checksums. */
 function walk(value, signed, path = "") {
 	if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value) ? `${path || "/"} is not an exact integer` : void 0;
 	if (typeof value === "string") return signed && ADDRESS$3.test(value) && !isAddress(value, { strict: true }) ? `${path || "/"} has an invalid address checksum` : void 0;
@@ -47901,12 +47878,6 @@ function walk(value, signed, path = "") {
 	}
 }
 const errorText = (e) => e ? `${e.instancePath || "/"} ${e.message ?? "is invalid"}` : "is invalid";
-/**
-* T-574: why a message was refused, told by the message type it names. The messages schema is a oneOf, and its first
-* error came from whichever branch failed first, so a Decision without its beacon signature was told it lacked a seller.
-* The validator of the named type alone gives that type's own first error. Only the text changes: the message was
-* already refused by the whole schema.
-*/
 function messageError(validators, value) {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return void 0;
 	const type = value.type;
@@ -47936,7 +47907,6 @@ function parserFor(key, signed, extra, label = key) {
 		return refusal === void 0 ? ok(copy) : err(problem("invalid_terms", `${name}: ${refusal}`));
 	};
 }
-/** D100: the first check id that two checks share, or undefined. */
 function repeatedCheckId(checks) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const { id } of checks ?? []) {
@@ -47956,7 +47926,6 @@ function commitmentRules(c) {
 	const sealed = c.privateTerms;
 	if (sealed) return unlockRule([...sealed.deliverable.envelopes, ...sealed.acceptance.envelopes]);
 }
-/** ADR-0020: Phase 1 releases keys at once; beacon-round unlocks need a timelock that is not built yet. */
 function unlockRule(keys) {
 	const timed = keys?.find((k) => k.unlock?.kind === "beacon-round");
 	return timed ? `key for ${timed.recipient} unlocks at a beacon round, which is not supported in Phase 1 (none only)` : void 0;
@@ -47968,11 +47937,6 @@ function clubRules(c) {
 	const share = c.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps;
 	if (share !== 0) return `rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps ${share} must be 0 in Phase 1`;
 }
-/**
-* ADR-0018, T-217: the SimChain beacon is a settlement-layer fact, not a proof. A drand quicknet round carries its
-* 48-byte G1 signature, whose sha256 is the value. Refused here: what no settlement could accept. The pairing itself is
-* checked by the adjudicator before it signs and by the rules contract, not by this parser.
-*/
 function beaconRule(b) {
 	if (b.source === "sim") return void 0;
 	if (b.source !== "drand-quicknet") return `beacon source ${b.source} has no beacon verifier (sim or drand-quicknet)`;
@@ -48003,7 +47967,6 @@ function messageRules(m) {
 		if (new Set(m.payouts.map((p) => p.amount.token)).size > 1) return "payouts must all be in one token";
 	}
 }
-/** ADR-0022: a supermajority is an exact fraction strictly above one half and at most one. */
 function adjudicatorRules(a) {
 	for (const key of ["acceptSupermajority", "rejectSupermajority"]) {
 		const { numerator: n, denominator: d } = a.policy[key];
@@ -48016,9 +47979,7 @@ const parseAgent = parserFor("agent", true);
 const parseAppeal = parserFor("appeal", true);
 const parseClub = parserFor("club", false, clubRules);
 const parseCommitmentState = parserFor("commitment-state", false);
-/** Either wire form (ADR-0024): plaintext bodies at public, privateTerms at private and judgment. */
 const parseAnyCommitment = parserFor("commitment", true, commitmentRules);
-/** The plaintext form only: refuses a sealed commitment, for callers that read the bodies. */
 const parseCommitment = (json) => {
 	const r = parseAnyCommitment(json);
 	if (r.ok && "privateTerms" in r.value) return err(problem("invalid_terms", "commitment: this reader needs the plaintext bodies; open privateTerms first (ADR-0024)"));
@@ -48028,14 +47989,8 @@ const parseDisclosure = parserFor("disclosure", true);
 const parseProjection = parserFor("projection", false);
 const parseDelivery = parserFor("delivery", true, (d) => unlockRule(d.encryptedKeys));
 const parseEvent = parserFor("event", false);
-/**
-* The prose verdict only (judge-verdict.schema.json `$defs/ProseVerdict`, the v0.14 verdict): what the prose filters of
-* agg-3 to agg-5 and the recordings read. A coded verdict is refused here (ADR-0050), so no prose policy accepts one.
-*/
 const parseJudgeVerdict = parserFor("judge-verdict#prose", false, void 0, "judge-verdict");
-/** The coded verdict after the filter's normalization (`$defs/CodedVerdict`, ADR-0050). */
 const parseCodedJudgeVerdict = parserFor("judge-verdict#coded", false, void 0, "judge-verdict");
-/** Either format: the whole judge-verdict.schema.json. */
 const parseAnyJudgeVerdict = parserFor("judge-verdict", false);
 const parseJudgment = parserFor("judgment", false, (j) => "privateRecord" in j ? "privateRecord is not supported in Phase 1" : void 0);
 const parseMandate = parserFor("mandate", true);
@@ -50419,11 +50374,6 @@ var import_nacl_fast = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
 
 // packages/core/dist/signer.js
 init_isAddressEqual(), init_size();
-/**
-* ECDSA by `signer` over `digest`, 64 or 65 bytes, as SignatureCheckerLib reads a signer without code: a 65-byte one only
-* with v of 27 or 28, since the ecrecover precompile takes no other (T-549 red team: a copy with v of 0 or 1 recovers in
-* viem, and booking it would front-run the seller's own offer). Never throws.
-*/
 async function recoversFrom(digest, signature, signer) {
 	try {
 		const n = size(signature);
@@ -50442,7 +50392,6 @@ async function recoversFrom(digest, signature, signer) {
 
 // packages/core/dist/standing.js
 /* @__PURE__ */ init_concat(), init_encodeAbiParameters(), init_getAddress(), init_keccak256(), init_toBytes();
-/** The seller contract's EIP-712 domain name and version (`HoldbackStandingSeller._domainNameAndVersion`). */
 const STANDING_SELLER_DOMAIN = {
 	name: "HoldbackStandingSeller",
 	version: "1"
@@ -50453,7 +50402,6 @@ const secs$1 = (t) => {
 	if (!Number.isFinite(ms) || ms % 1e3 !== 0) throw new RangeError(`${t} is not a whole second`);
 	return BigInt(ms / 1e3);
 };
-/** The settlement the seller contract builds into every take (HoldbackTypes: GUARANTEED_HASH and the one token). */
 const settlementOf = (o) => ({
 	mode: "guaranteed_on_decision",
 	token: o.price.token
@@ -50462,10 +50410,6 @@ const after = (createdAt, offset) => toTimestamp(Date.parse(createdAt) + offset 
 const ZERO_ADDRESS$1 = "0x0000000000000000000000000000000000000000";
 const ZERO32 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const EPOCH = "1970-01-01T00:00:00Z";
-/**
-* The template's EIP-712 types, the seller contract's own (StandingOfferVectors.t.sol). A function, so a bundle that
-* imports core and not this module (site/setup.mjs) keeps none of it.
-*/
 const standingTypes = () => ({
 	TokenAmount: eip712Types.TokenAmount,
 	Adjudication: eip712Types.Adjudication,
@@ -50555,10 +50499,6 @@ const standingTypes = () => ({
 		}
 	]
 });
-/**
-* The terms at createdAt 1970-01-01, so each date equals its offset: the template's timing as typed values, and the
-* other fields as the terms encode them. The take's own fields are placeholders that no template field reads.
-*/
 function atEpoch(o) {
 	const t = o.terms.timing;
 	return {
@@ -50586,7 +50526,6 @@ function atEpoch(o) {
 		}
 	};
 }
-/** A standing delivery's typed values (the delivery's own encoding without commitmentId and attempt). */
 function typedDelivery(d) {
 	const m = typedDataOf({
 		...d,
@@ -50602,7 +50541,6 @@ function typedDelivery(d) {
 		submittedAt: m["submittedAt"]
 	};
 }
-/** The template as EIP-712 typed values (primary type StandingOffer). */
 function standingOfferMessage(o) {
 	const typed = typedTermsOf(atEpoch(o));
 	return {
@@ -50622,13 +50560,11 @@ function standingOfferMessage(o) {
 		delivery: o.delivery ? [typedDelivery(o.delivery)] : []
 	};
 }
-/** The template's hash: what the contract's `revoked` is keyed by, and what the take's nonce binds. */
 const templateHash = (o) => hashStruct({
 	primaryType: "StandingOffer",
 	types: standingTypes(),
 	data: standingOfferMessage(o)
 });
-/** The digest the seller's key signs for the template, under the seller contract's domain. */
 const templateDigest = (o, sellerContract, chainId) => hashTypedData({
 	domain: {
 		...STANDING_SELLER_DOMAIN,
@@ -50639,9 +50575,7 @@ const templateDigest = (o, sellerContract, chainId) => hashTypedData({
 	primaryType: "StandingOffer",
 	message: standingOfferMessage(o)
 });
-/** The take's nonce: `keccak256(abi.encode(templateHash, seed))`, so each take's ID binds its template (ADR-0040 §1). */
 const takeNonce = (th, seed) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [th, seed]));
-/** The take's terms, as the contract's `termsOf` builds them: the seller contract as seller, public, the dates from createdAt. */
 function takeTerms(o, fill, sellerContract) {
 	const t = o.terms.timing;
 	const at = fill.createdAt;
@@ -50670,7 +50604,6 @@ function takeTerms(o, fill, sellerContract) {
 		}
 	};
 }
-/** The template's standing delivery for one take: attempt 1, unsigned (anyone posts it with the standing signature). */
 function standingDeliveryFor(o, id) {
 	return o.delivery ? {
 		commitmentId: id,
@@ -50678,7 +50611,6 @@ function standingDeliveryFor(o, id) {
 		...o.delivery
 	} : null;
 }
-/** `IHoldbackStandingSeller.StandingOffer` as an ABI parameter. */
 const STANDING_OFFER_ABI = {
 	type: "tuple",
 	components: [
@@ -50836,7 +50768,6 @@ const STANDING_OFFER_ABI = {
 		}
 	]
 };
-/** `IHoldbackStandingSeller.Fill` as an ABI parameter. */
 const FILL_ABI = {
 	type: "tuple",
 	components: [
@@ -50876,7 +50807,6 @@ const keyHash = (k) => struct("EncryptedKey", {
 		round: BigInt(k.unlock?.round ?? 0)
 	}
 });
-/** The template as the seller contract's ABI struct. The token identifier must be the ERC-20's lowercase address (ADR-0025). */
 function standingOfferView(o) {
 	const typed = typedTermsOf(atEpoch(o));
 	const t = o.terms;
@@ -50923,7 +50853,6 @@ function standingOfferView(o) {
 		}] : []
 	};
 }
-/** The fill as the seller contract's ABI struct. */
 function fillView(f) {
 	return {
 		buyer: getAddress(f.buyer),
@@ -50933,7 +50862,6 @@ function fillView(f) {
 		createdAt: secs$1(f.createdAt)
 	};
 }
-/** A take's (kind TAKE) or a standing delivery's (kind STANDING_DELIVERY) signature, as the seller contract decodes it on a chain. */
 function encodeStandingSignature(kind, o, keySignature, fill) {
 	return encodeAbiParameters([
 		{ type: "uint8" },
@@ -50949,13 +50877,6 @@ function encodeStandingSignature(kind, o, keySignature, fill) {
 }
 
 // packages/core/dist/state.js
-/**
-* T-380 (R8 fix 3): the phase-one escrow holds price + fee in a uint120 (`AuthCaptureEscrow.PaymentInfo.maxAmount`),
-* and the rules contract refuses a larger hold at funding (`Unrepresentable`). Core refuses it at the offer, the same
-* bound, for that reason only (D31). The contract's other two bounds (a deadline after 9999-12-31T23:59:59-23:59, the
-* last RFC 3339 instant, and an escalation window above 32 bits) are core's own encoding limits, which the parser
-* refuses (`parse.ts`).
-*/
 const MAX_HOLD = 2n ** 120n - 1n;
 const HOLD_TOO_LARGE_PROBLEM = `price plus adjudication fee is above ${MAX_HOLD}, the largest hold the phase-one escrow can represent (a uint120; the rules contract refuses it as Unrepresentable)`;
 
@@ -51039,7 +50960,6 @@ const SEPOLIA = {
 
 // examples/verify.ts
 init_encodeAbiParameters(), init_getAddress(), init_keccak256(), init_parseAbiParameters(), init_toBytes();
-/** SimChain's domain, as `pnpm sim` prints it. Configure yours; never take it from an operator. */
 const SIMCHAIN_DOMAIN = {
 	name: "Holdback",
 	version: "0.8",
@@ -51051,7 +50971,6 @@ const configuredDomain = () => ({
 	...process.env["HOLDBACK_CHAIN_ID"] ? { chainId: Number(process.env["HOLDBACK_CHAIN_ID"]) } : {},
 	...process.env["HOLDBACK_VERIFYING_CONTRACT"] ? { verifyingContract: process.env["HOLDBACK_VERIFYING_CONTRACT"] } : {}
 });
-/** A pin from a deployment file (contracts/deployments/<network>.json). */
 function pinOf(d, explorer) {
 	const lc = (a) => a.toLowerCase();
 	return {
@@ -51081,10 +51000,6 @@ function pinOf(d, explorer) {
 		}
 	};
 }
-/**
-* The settlement layers this agent knows: SimChain, Sepolia's deployment when it is pinned (examples/deployments.ts),
-* and HOLDBACK_DEPLOYMENT (a deployment file's JSON) for another test chain.
-*/
 function knownPins() {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
 	return [
@@ -51100,12 +51015,7 @@ function knownPins() {
 		...env ? [pinOf(JSON.parse(env))] : []
 	];
 }
-/** Multicall3, at one address on every chain that has it: it makes any call it is asked to (ADR-0033 section 7). */
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
-/**
-* ADR-0033 section 7's advisory warnings for one money address: the zero address, a contract of the pinned deployment,
-* Multicall3, or one of the deal's adjudicators. Warnings only: no tool refuses any of them (D31).
-*/
 function moneyAddressWarnings(role, address, pin, adjudicators) {
 	const a = address.toLowerCase();
 	const out = [];
@@ -51136,11 +51046,6 @@ const ERC3009 = [
 }));
 const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 const PAYMENT_INFO_TYPEHASH = keccak256(toBytes$1("PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)"));
-/**
-* The funding nonce on a chain (ADR-0025): CPP's PaymentInfo hash with the payer zeroed. Every field comes from the
-* terms and the pinned deployment (operator = the rules contract, receiver = the seller's payout address (ADR-0033), maxAmount = price + fee,
-* preApprovalExpiry = fundBy, both other expiries = fallbackBy + appealDecideSec + margin, salt = commitment ID).
-*/
 function fundingNonceOf(t, id, c) {
 	const total = BigInt(t.price.amount) + BigInt(t.adjudication.fee.amount);
 	const expiry = Number(secs(t.timing.fallbackBy)) + Number(t.timing.appealDecideSec) + c.expiryMarginSec;
@@ -51165,7 +51070,6 @@ function fundingNonceOf(t, id, c) {
 		inner
 	]));
 }
-/** The operator fee's ERC-3009 nonce: keccak256(abi.encode(commitmentId, "operator_fee")) (ADR-0023 amendment). */
 const operatorFeeNonceOf = (id) => keccak256(encodeAbiParameters(parseAbiParameters("bytes32, string"), [id, "operator_fee"]));
 const erc3009Typed = (primaryType, c, m) => ({
 	domain: c.tokenDomain,
@@ -51183,7 +51087,6 @@ const f = (name, type) => ({
 	type
 });
 const exp = [f("nonce", "bytes32"), f("expiresAt", "uint64")];
-/** The EIP-712 types of schema 0.11, domain version 0.8 (packages/core/src/eip712.ts), pinned here. */
 const TYPES = {
 	TokenAmount: [f("token", "string"), f("amount", "uint256")],
 	Adjudication: [
@@ -51397,7 +51300,6 @@ var Refusal = class extends Error {};
 const refuse$2 = (why) => {
 	throw new Refusal(`refusing to sign: ${why}`);
 };
-/** RFC 8785 JSON for plain JSON values, and its keccak256 (how the terms bind deliverable, acceptance, policy). */
 const jcs = (v) => Array.isArray(v) ? `[${v.map(jcs).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(",")}}` : JSON.stringify(v);
 const jcsHash = (v) => keccak256(toBytes$1(jcs(v)));
 const lower = (v) => typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : Array.isArray(v) ? v.map(lower) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : v;
@@ -51408,30 +51310,18 @@ const amt = (a) => ({
 	amount: BigInt(a.amount)
 });
 const HEX32$1 = /^0x[0-9a-fA-F]{64}$/;
-/** A fresh random nonce for the agent to send with its prepare request. */
 const freshNonce = () => `0x${Buffer.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).toString("hex")}`;
-/** The agent picks its nonces; the operator must echo exactly the one the agent sent. */
 const own = (mine, theirs, name) => typeof mine !== "string" || !HEX32$1.test(mine) ? refuse$2(`generate ${name} yourself (32 random bytes) and send it with the prepare request`) : String(theirs).toLowerCase() === mine.toLowerCase() ? mine : refuse$2(`${name} is not the one you sent`);
-/**
-* How far an offer's `createdAt` may sit from settlement-layer time, in seconds: a prepared offer outside it is refused
-* (verifyPrepared), and the buyer signer lists one outside it as a difference to approve (T-390, T-388 H1).
-*/
 const CREATED_AT_BAND = {
 	behindSec: 600,
 	aheadSec: 60
 };
-/** An operator-chosen time must lie within [now - behind, now + ahead] seconds of settlement-layer time. */
 const nearTo = (now) => (ts, behind, ahead, name) => {
 	const d = (Date.parse(ts) - now) / 1e3;
 	return typeof ts === "string" && d >= -behind && d <= ahead ? ts : refuse$2(`${name} ${ts} is not within the expected window around settlement time`);
 };
-/** An appeal bond is the rulebook's rate of the price, rounded up; the settlement layer would accept more. */
 const appealBondOf = (price, rateBps) => ((BigInt(price.amount) * BigInt(rateBps) + 9999n) / 10000n).toString();
 const DEC$2 = /^(0|[1-9][0-9]{0,77})$/;
-/**
-* ADR-0023: the operator fee a published schedule (`fees.operator` in /.well-known/holdback.json) gives for a price:
-* max(min, ceil(price x bps / 10000)), capped at max, in base units; 0 in another token than the schedule's.
-*/
 const operatorFeeOf = (price, s) => {
 	if (!s || !/^0x[0-9a-fA-F]{40}$/.test(s.to) || !Number.isSafeInteger(s.bps) || s.bps < 0 || s.bps > 1e4 || !DEC$2.test(s.min) || !(s.max === null || DEC$2.test(s.max)) || s.refundable !== false || s.appliesAt !== "agree-and-fund") return refuse$2("the operator fee schedule is malformed; read fees.operator from at least two operators");
 	if (price.token !== s.token) return 0n;
@@ -51466,7 +51356,6 @@ const termsMessage = (t) => ({
 		disputeFallbackSec: 0n
 	}
 });
-/** The commitment ID: the EIP-712 struct hash of the terms. */
 const commitmentIdOf = (t) => hashStruct({
 	types: TYPES,
 	primaryType: "CommitmentTerms",
@@ -51554,7 +51443,6 @@ const ENCODE = {
 		expiresAt: secs(m.expiresAt)
 	})
 };
-/** EIP-712 typed data for a message this agent builds itself, under its own pinned domain. */
 const typedOf = (primaryType, message, domain) => ({
 	domain,
 	types: TYPES,
@@ -51562,30 +51450,15 @@ const typedOf = (primaryType, message, domain) => ({
 	message: ENCODE[primaryType](message)
 });
 const ADDRESS$2 = /^0x[0-9a-fA-F]{40}$/;
-/**
-* An address as a person may type it: 0x and 40 hex characters, all lowercase, all uppercase, or mixed case with a
-* valid EIP-55 checksum. A mixed-case address whose checksum fails is a typo, and money sent there is lost.
-*/
 const isAddressText = (a) => {
 	if (typeof a !== "string" || !ADDRESS$2.test(a)) return false;
 	const hex = a.slice(2);
 	return hex === hex.toLowerCase() || hex === hex.toUpperCase() || getAddress(a) === a;
 };
-/**
-* A money address from the party's own request (ADR-0033 section 6): the address given, lowercased, or the party's signing
-* address when none is given. Never from an operator's answer.
-*/
 const moneyAddress = (given, signer, field) => {
 	if (given === void 0 || given === null) return signer.toLowerCase();
 	return isAddressText(given) ? given.toLowerCase() : refuse$2(`${field} must be an address: 0x and 40 hex characters, with a valid checksum if in mixed case`);
 };
-/**
-* The public terms an offer request gives, field for field what POST /v1/prepare/offer builds (apps/operator/src/terms.ts),
-* from the agent's own request, the club and adjudicator it read from every operator, settlement-layer time in whole
-* seconds and its own nonce. `request.buyer.paymentAddress` and `request.sellerPayoutAddress` name the money
-* addresses (ADR-0033); each left out is its party's signing address. Pure: verifyPrepared rebuilds a prepared offer
-* with it, and Agent.offerDirect signs and submits it with no prepare call at all.
-*/
 function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 	const reg = registration;
 	if (jcsHash(reg.policy) !== reg.policyHash) refuse$2("the adjudicator's policyHash does not match its policy");
@@ -51642,7 +51515,6 @@ function publicOfferTerms(r, registration, rulebookHash, createdAt, nonce) {
 		createdAt
 	};
 }
-/** Builds the body the agent expects, taking from the operator's proposal only times bounded around `now`. */
 function expected(intent, op, now) {
 	const near = nearTo(now);
 	if (intent.kind === "offer") {
@@ -51896,7 +51768,6 @@ function expected(intent, op, now) {
 		slots
 	};
 }
-/** The first path where two JSON values differ, for a refusal message. */
 const diff = (a, b, at = "body") => {
 	if (jcs(a) === jcs(b)) return null;
 	if (a && b && typeof a === "object" && typeof b === "object") for (const k of /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)])) {
@@ -51906,10 +51777,6 @@ const diff = (a, b, at = "body") => {
 	return at;
 };
 const ints = (types, type, v) => type.endsWith("[]") ? v.map((x) => ints(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((x) => [x.name, ints(types, x.type, v?.[x.name])])) : /^u?int\d*$/.test(type) ? BigInt(v) : v;
-/**
-* Checks a prepared message against the agent's intent and pinned domain. Returns the body to submit and the
-* typed data the agent built itself for each slot `me` signs. Throws Refusal on any difference.
-*/
 function verifyPrepared(prepared, intent, me, domain, settlementNowMs) {
 	if (prepared?.kind !== intent.kind) refuse$2(`expected a ${intent.kind}, got ${prepared?.kind}`);
 	if (!Number.isFinite(settlementNowMs)) refuse$2("settlement-layer time is unknown");
@@ -51961,7 +51828,6 @@ function verifyPrepared(prepared, intent, me, domain, settlementNowMs) {
 		slots
 	};
 }
-/** The EIP712Domain type for a domain object, in the standard field order, with only the fields it holds. */
 const domainType = (d) => [
 	"name:string",
 	"version:string",
@@ -51972,13 +51838,7 @@ const domainType = (d) => [
 	name,
 	type
 }));
-/** The message as plain JSON: only the fields its type declares, integers as decimal strings. */
 const asJson = (types, type, v) => type.endsWith("[]") ? v.map((x) => asJson(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((x) => [x.name, asJson(types, x.type, v?.[x.name])])) : typeof v === "bigint" ? v.toString() : /^u?int\d*$/.test(type) ? String(v) : v;
-/**
-* Typed data as the standard file `eth_signTypedData_v4` takes: `types` (with `EIP712Domain`, and only the types the
-* primary type uses), `domain`, `primaryType` and `message`, integers as decimal strings. Any wallet that signs typed
-* data signs it, and its signature is the one over `typed`.
-*/
 function typedDataFile(typed) {
 	const used = /* @__PURE__ */ new Set();
 	const walk = (t) => {
@@ -52000,7 +51860,6 @@ function typedDataFile(typed) {
 		message: asJson(typed.types, typed.primaryType, typed.message)
 	};
 }
-/** The digest of a typed-data file as a wallet hashes it. Throws Refusal when it is not one. */
 function digestOfFile(file) {
 	try {
 		const types = { ...file.types };
@@ -52015,11 +51874,6 @@ function digestOfFile(file) {
 		return refuse$2("the file is not EIP-712 typed data: domain, types, primaryType and message");
 	}
 }
-/**
-* What a funding or operator-fee message does, in one sentence, read from the message itself: which address pays
-* which address how much, until when, and for which deal. `token` names the token; with `decimals` above 0 the
-* amount is also shown in whole units.
-*/
 function paymentSentence(file, commitmentId, token, terms) {
 	const m = file.message;
 	const units = BigInt(m.value);
@@ -52030,7 +51884,6 @@ function paymentSentence(file, commitmentId, token, terms) {
 	const who = terms ? ` The terms: buyer ${String(terms.buyer).toLowerCase()} agrees, seller ${String(terms.seller).toLowerCase()} delivers, and ${String(terms.sellerPayoutAddress).toLowerCase()} is paid on a release. Sign before the offer expires at ${terms.timing?.offerExpiresAt}: after that nothing can fund it.` : "";
 	return `${m.from} pays ${units} base units of ${token.id}${whole} ${what}, valid until ${until}, for deal ${commitmentId} only.${who}`;
 }
-/** The delivery hash the settlement layer records (EIP-712 struct hash of the delivery without its signature). */
 const deliveryHashOf = (d) => hashStruct({
 	types: TYPES,
 	primaryType: "Delivery",
@@ -52058,14 +51911,6 @@ const deliveryHashOf = (d) => hashStruct({
 	}
 });
 const sha256Of = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex")}`;
-/**
-* Opens the buyer's own envelope before an early accept (D32). The settlement layer cannot check
-* that the seller sealed the buyer's envelope to the buyer's key, and an early accept releases exactly that
-* envelope with the payment. So, with your own key: the handed delivery must be the one the settlement layer
-* holds, your one envelope must open, the ciphertext must match its signed hash and decrypt, and the plaintext
-* must match the signed plaintextSha256. Throws Refusal saying which check failed. The plaintext is yours to
-* inspect before you accept.
-*/
 async function openOwnEnvelope(x) {
 	const t = x.terms, d = x.delivery, id = commitmentIdOf(t);
 	if (String(d?.commitmentId).toLowerCase() !== id.toLowerCase()) refuse$2(`the delivery you were handed is for another commitment (${d?.commitmentId}), not ${id}`);
@@ -52101,12 +51946,6 @@ async function openOwnEnvelope(x) {
 }
 const SALT = /^0x[0-9a-f]{64}$/;
 const whole = (ts) => typeof ts === "string" && Number.isFinite(Date.parse(ts)) && Date.parse(ts) % 1e3 === 0;
-/**
-* The client-side prepare recipe (ADR-0024 section 4, docs/api.md "Private deals"): the plaintext terms of a private offer
-* from the agent's own inputs, with no operator call. Pure and deterministic: field for field what POST
-* /v1/prepare/offer would build, plus the level, the salts and the seller's per-deal key in the bodies. Its
-* commitmentIdOf is the ID the sealed form carries.
-*/
 function privateOfferTerms(x) {
 	if (jcsHash(x.registration.policy) !== x.registration.policyHash) refuse$2("the adjudicator's policyHash does not match its policy");
 	if (!whole(x.createdAt)) refuse$2("createdAt must be settlement-layer time in whole seconds");
@@ -52171,9 +52010,7 @@ function privateOfferTerms(x) {
 }
 const b64u = (b) => Buffer.from(b).toString("base64url");
 const hexBytes = (h) => new Uint8Array(Buffer.from(h.slice(2), "hex"));
-/** AAD for one part: the commitment ID's 32 bytes, then the part name in UTF-8 (ADR-0024 section 2). */
 const aadOf = (id, name) => new Uint8Array([...hexBytes(id), ...new TextEncoder().encode(name)]);
-/** AES-256-GCM of the body's RFC 8785 JSON under `key`, AAD bound to the deal and part: iv || ciphertext || tag, base64url. */
 async function sealPart(body, id, name, key) {
 	const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 	const aes = await crypto.subtle.importKey("raw", new Uint8Array(key), "AES-GCM", false, ["encrypt"]);
@@ -52184,7 +52021,6 @@ async function sealPart(body, id, name, key) {
 	}, aes, new TextEncoder().encode(jcs(body))));
 	return b64u(new Uint8Array([...iv, ...ct]));
 }
-/** Opens one part and checks it is the canonical JSON whose keccak256 the terms bind. Throws Refusal. */
 async function openPart(part, id, name, key) {
 	const bytes = new Uint8Array(Buffer.from(String(part?.ciphertext), "base64url"));
 	let text;
@@ -52207,7 +52043,6 @@ async function openPart(part, id, name, key) {
 	if (jcs(body) !== text || jcsHash(body) !== String(part.hash).toLowerCase()) refuse$2(`the ${name} does not hash to the ${name}Hash the terms bind`);
 	return body;
 }
-/** Seals a 32-byte key to one reader's x25519 key, as delivery envelopes are (x25519-xsalsa20poly1305). */
 function sealKeyTo(key, recipient, encryptionPublicKey) {
 	const eph = import_nacl_fast.default.box.keyPair();
 	const nonce = import_nacl_fast.default.randomBytes(24);
@@ -52222,7 +52057,6 @@ function sealKeyTo(key, recipient, encryptionPublicKey) {
 		]))
 	};
 }
-/** Opens this reader's one envelope among `envelopes`. Throws Refusal. */
 function openEnvelopeKey(envelopes, me, secretKey) {
 	const mine = (envelopes ?? []).filter((e) => String(e.recipient).toLowerCase() === me.toLowerCase());
 	if (mine.length !== 1) refuse$2(mine.length ? "more than one envelope names you" : "no envelope names you");
@@ -52230,10 +52064,6 @@ function openEnvelopeKey(envelopes, me, secretKey) {
 	const key = mine[0].scheme === "x25519-xsalsa20poly1305" && env.length === 104 ? import_nacl_fast.default.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), secretKey) : null;
 	return key && key.length === 32 ? key : refuse$2("your envelope does not open with your key");
 }
-/**
-* The sealed wire form (ADR-0024 section 2): both bodies encrypted under separate fresh keys and each key sealed to every
-* reader (at offer: the buyer and the primary). The keys come back for the seller to keep for later disclosure.
-*/
 async function sealPrivateTerms(terms, readers) {
 	const id = commitmentIdOf(terms);
 	const keys = {
@@ -52258,7 +52088,6 @@ async function sealPrivateTerms(terms, readers) {
 		keys
 	};
 }
-/** A reader opens the sealed terms with its own envelopes: the plaintext terms, checked to have the same ID. Throws Refusal. */
 async function openPrivateTerms(sealed, id, me, secretKey) {
 	const p = sealed?.privateTerms ?? refuse$2("these terms carry no privateTerms");
 	const { privateTerms: _p, id: _i, signatures: _s, adjudicatorAcceptance: _a, ...rest } = sealed;
@@ -52272,12 +52101,6 @@ async function openPrivateTerms(sealed, id, me, secretKey) {
 	if (commitmentIdOf(terms) !== id) refuse$2("the opened terms are not the commitment you asked for");
 	return terms;
 }
-/**
-* Checks a counterparty's per-deal key certificate before you sign anything with that party (ADR-0024 section 7): signed by
-* the long-term agent it names, for exactly the per-deal keys in the terms, this club and role, the price within its
-* per-commitment cap, unexpired. Then check the agent's mandate from `principal` as two operators serve it
-* (Agent.checkDelegation does both). Throws Refusal.
-*/
 async function verifyDelegation(d, want, domain) {
 	if (d?.type !== "Delegation") refuse$2("not a Delegation");
 	let signer;
@@ -52305,14 +52128,8 @@ const refusal = (why) => {
 	throw new Refusal(`refusing to submit: ${why}`);
 };
 const sha = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", bytes(b))).toString("hex")}`;
-/** How many times Agent.call sends a request whose answer is lost on the network, and the wait before each retry (1 s, then 2 s). */
 const CALL_ATTEMPTS = 3;
 const CALL_BACKOFF_MS = 1e3;
-/**
-* Network errors that are not retried. Most mean the request never reached the operator, so no answer was lost: a
-* refused or timed-out connection, a host or network out of reach, a name that does not resolve, a TLS failure, a port
-* fetch refuses. A headers timeout means the operator held the request for minutes: a retry would only wait as long again.
-*/
 const NOT_RETRIED = /* @__PURE__ */ new Set([
 	"ECONNREFUSED",
 	"ENOTFOUND",
@@ -52326,19 +52143,16 @@ const neverSent = (e) => {
 	const code = cause?.code ?? "";
 	return NOT_RETRIED.has(code) || /^(ERR_TLS_|ERR_SSL_|UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO)|CERT/.test(code) || cause?.message === "bad port";
 };
-/** A fetch failure with its cause, which fetch keeps out of the message: "fetch failed: other side closed (UND_ERR_SOCKET)". */
 const networkError = (e) => {
 	const cause = e?.cause;
 	return `${e?.message ?? String(e)}${cause?.message ? `: ${cause.message}${cause.code ? ` (${cause.code})` : ""}` : ""}`;
 };
 var Agent = class Agent {
 	account;
-	/** Operator base URLs. The first relays; trusted reads must agree on at least two. */
 	operators;
 	encryptionSecretKey;
 	encryptionPublicKey;
 	domain;
-	/** On a chain: what the buyer funds through, pinned with the domain (verify.ts knownPins). */
 	chain;
 	constructor(operators, privateKey, encryptionSecretKey, domain = configuredDomain(), chain) {
 		this.operators = operators;
@@ -52373,26 +52187,22 @@ var Agent = class Agent {
 		if (!res.ok) throw new Error(`${method} ${path}: ${out.type}: ${out.detail}`);
 		return out;
 	}
-	/** The configured operators, one per distinct origin (the same node listed twice is one source). */
 	sources() {
 		const byOrigin = /* @__PURE__ */ new Map();
 		for (const api of this.operators) byOrigin.set(new URL(api).origin.toLowerCase(), api.replace(/\/+$/, ""));
 		if (byOrigin.size < 2) throw new Error("trusted reads need at least two operators at distinct origins");
 		return [...byOrigin.values()];
 	}
-	/** A read every distinct operator must answer identically (on `pick`): one lying operator is caught. */
 	async trusted(path, pick = (x) => x) {
 		const answers = await Promise.all(this.sources().map(async (api) => pick(await this.call("GET", path, void 0, api))));
 		if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);
 		return answers[0];
 	}
-	/** Settlement-layer time as every distinct operator reports it; they must agree within 5 seconds. */
 	async settlementNow() {
 		const times = await Promise.all(this.sources().map(async (api) => Date.parse((await (await fetch(`${api}/.well-known/holdback.json`)).json()).settlementTime)));
 		if (times.some((t) => !Number.isFinite(t)) || Math.max(...times) - Math.min(...times) > 5e3) throw new Error("operators disagree on settlement-layer time; do not proceed");
 		return Math.max(...times);
 	}
-	/** An adjudicator's registration as every operator serves it, with its policy hash checked. */
 	async registration(address) {
 		const r = await this.trusted(`/v1/adjudicators/${address}`, (x) => ({
 			address: x.address,
@@ -52405,7 +52215,6 @@ var Agent = class Agent {
 		if (jcsHash(r.policy) !== r.policyHash) throw new Error(`adjudicator ${address} publishes a policyHash that does not match its policy`);
 		return r;
 	}
-	/** The club's rulebook as every operator serves it, with its hash checked. */
 	async club(clubId) {
 		const club = await this.trusted(`/v1/clubs/${clubId}`, (x) => ({
 			rulebook: x.rulebook,
@@ -52415,7 +52224,6 @@ var Agent = class Agent {
 		return club;
 	}
 	rulebookHash = async (clubId) => (await this.club(clubId)).rulebookHash;
-	/** Verifies a prepared message against this agent's intent and signs its own typed data into its own body. */
 	async sign(prepared, intent) {
 		const { path, body, toSign } = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 		for (const s of toSign) {
@@ -52428,12 +52236,10 @@ var Agent = class Agent {
 			body
 		};
 	}
-	/** Verifies a prepared message against this agent's intent, signs its own typed data, submits its own body. */
 	async signAndSubmit(prepared, intent) {
 		const { path, body } = await this.sign(prepared, intent);
 		return this.call("POST", path, body);
 	}
-	/** Seller: an offer from a request, checked against the club and primary as every operator serves them. */
 	async offer(given) {
 		const request = {
 			nonce: freshNonce(),
@@ -52457,12 +52263,6 @@ var Agent = class Agent {
 			state: await this.signAndSubmit(prepared, intent)
 		};
 	}
-	/**
-	* Seller: the same public offer as `offer`, built here from the request with no prepare call (verify.ts
-	* publicOfferTerms): the club, the primary and settlement-layer time read from every operator, this agent's own
-	* nonce, signed and submitted to POST /v1/commitments. `buyer.paymentAddress` and `sellerPayoutAddress` name the money
-	* addresses (ADR-0033); each left out is its party's signing address.
-	*/
 	async offerDirect(given) {
 		const registration = await this.registration(given.adjudicators.primary);
 		const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
@@ -52479,29 +52279,12 @@ var Agent = class Agent {
 			})
 		};
 	}
-	/**
-	* The relaying operator's fee schedule (ADR-0023), as every configured operator serves it, or null when they
-	* publish none. They must agree: the public demo's two nodes are one operator with one schedule.
-	*/
 	operatorFeeSchedule = () => this.trusted("/.well-known/holdback.json", (x) => x.fees?.operator ?? null);
-	/**
-	* Buyer: agree to the terms it was sent and hold price plus fee, with nonces it picked itself. When the operators
-	* publish a fee, the agent computes it from that schedule and pays it with the agreement; maxTotal covers it too.
-	* One key only: it signs the funding as the terms' payment address. With a payment address apart from this key
-	* (ADR-0033), prepare with prepareAgreeAndFund, have that address sign its slots (buyer-signer.ts writes them as
-	* typed-data files for a wallet), and submit with submitAgreeAndFund.
-	*/
 	async agreeAndFund(terms, maxTotal) {
 		if (String(terms.buyerPaymentAddress).toLowerCase() !== this.address) throw new Error(`the terms name ${terms.buyerPaymentAddress} as the payment address: that address signs the funding and the operator fee, not this agent (${this.address}); use prepareAgreeAndFund and submitAgreeAndFund with its signatures`);
 		const { prepared, intent } = await this.prepareAgreeAndFund(terms, maxTotal);
 		return this.signAndSubmit(prepared, intent);
 	}
-	/**
-	* Buyer: the prepared agreement and funding for `terms`, checked against this agent's intent (verify.ts), with the
-	* typed data of every slot it holds. `paymentAddress` is the buyer's own payment address (default: this agent).
-	* `nonces` repeats a preparation the agent made before, so the funding message stays the one a wallet signed: on
-	* SimChain the agent picks them; on a chain they are fixed by the terms (ADR-0025).
-	*/
 	async prepareAgreeAndFund(terms, maxTotal, o = {}) {
 		const schedule = await this.operatorFeeSchedule();
 		const id = commitmentIdOf(terms);
@@ -52537,12 +52320,6 @@ var Agent = class Agent {
 			slots
 		};
 	}
-	/**
-	* Buyer: verifies the prepared funding again, signs this agent's own slot (the agreement), puts in the signatures
-	* another wallet made for the others (`outside`, by slot: `fund.signature`, `operatorFee.signature`), and submits.
-	* Each outside signature must recover to its slot's signer over the typed data this agent built itself, or nothing
-	* is sent. A contract wallet's signature (ERC-1271) does not recover, so this path refuses it.
-	*/
 	async submitAgreeAndFund(prepared, intent, outside) {
 		const v = verifyPrepared(prepared, intent, this.address, this.domain, await this.settlementNow());
 		const put = (body, slot, sig) => {
@@ -52573,20 +52350,9 @@ var Agent = class Agent {
 		}
 		throw new Error(`${id} did not reach ${states.join(" | ")}`);
 	}
-	/**
-	* Seller: encrypt (AES-256-GCM), upload, seal the content key, sign the delivery. The buyer's key comes from
-	* the terms the seller signed; each adjudicator's key from its registration as every operator serves it.
-	* An operator's /recipients answer is only cross-checked, never trusted.
-	*/
 	async deliver(terms, plaintext) {
 		return (await this.deliverAndShare(terms, plaintext)).state;
 	}
-	/**
-	* Seller: deliver, and keep the signed delivery body. To be paid by an early accept, hand it to the buyer: it
-	* carries the buyer's envelope, which the buyer opens before accepting. That gives the buyer the content key
-	* before payment: if the buyer does not accept early and the deal is then refunded, the buyer keeps the work.
-	* Handing it over is your choice (D32); otherwise wait for the adjudicator.
-	*/
 	async deliverAndShare(terms, plaintext) {
 		const { prepared, intent } = await this.prepareDelivery(terms, plaintext);
 		const { path, body } = await this.sign(prepared, intent);
@@ -52667,10 +52433,6 @@ var Agent = class Agent {
 			intent
 		};
 	}
-	/**
-	* Buyer: what openOwnEnvelope needs for a delivery the seller handed over: the delivery the settlement layer
-	* recorded, as every operator serves it, and the ciphertext bytes it names.
-	*/
 	async envelopeMaterial(terms, delivery) {
 		const id = commitmentIdOf(terms);
 		const recorded = await this.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => x.items.filter((e) => e.type === "delivery.submitted").at(-1)?.payload ?? null);
@@ -52685,11 +52447,6 @@ var Agent = class Agent {
 			encryptionSecretKey: this.encryptionSecretKey
 		};
 	}
-	/**
-	* Buyer: accept a delivery before any decision. It opens this agent's own envelope from the signed delivery
-	* the seller handed over, checks it against what the settlement layer holds and the signed hashes, and only
-	* then signs: an early accept releases the seller-supplied envelope with the payment, and no appeal follows it (D32).
-	*/
 	async earlyAccept(terms, delivery) {
 		const opened = await openOwnEnvelope(await this.envelopeMaterial(terms, delivery));
 		const nonce = freshNonce();
@@ -52704,7 +52461,6 @@ var Agent = class Agent {
 			deliveryHash: opened.deliveryHash
 		});
 	}
-	/** Buyer: fetch this agent's released envelope and the ciphertext, decrypt, check the signed hashes. */
 	async openDelivery(id) {
 		const { items } = await this.call("GET", `/v1/commitments/${id}/key?recipient=${this.address}`);
 		if (!items.length) throw new Error("no content key released to this agent yet");
@@ -52721,12 +52477,6 @@ var Agent = class Agent {
 		if (await sha(plain) !== d.plaintextSha256 || await sha(ct) !== d.ciphertext.sha256) throw new Error("hash mismatch");
 		return new TextDecoder().decode(plain);
 	}
-	/**
-	* A one-time signing key and x25519 key for one deal, and the Delegation this long-term key signs for them
-	* (ADR-0024 section 7). Use the returned agent for everything in that deal; send the certificate to the counterparty
-	* before agree, and to the primary with the offer. Random keys, not derived ones: one xpub would link every deal.
-	* Funding the deal key from your treasury links the two on chain (residual 11); fund it how you choose.
-	*/
 	async dealKeys(clubId, role, cap, ttlSec = 604800) {
 		const deal = new Agent(this.operators, `0x${Buffer.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).toString("hex")}`, crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32)), this.domain);
 		const mandate = (await this.trusted(`/v1/agents/${this.address}`, (x) => x.mandates)).find((m) => m.clubId === clubId) ?? (() => {
@@ -52756,11 +52506,6 @@ var Agent = class Agent {
 			}
 		};
 	}
-	/**
-	* Checks a counterparty's Delegation before you sign with it (ADR-0024 section 7, D32): the certificate itself
-	* (verify.ts verifyDelegation), then the certifying agent's mandate from its principal in this club, as every
-	* operator serves it, allowing the role and the price. Settlement does not run this check; you do.
-	*/
 	async checkDelegation(d, want) {
 		await verifyDelegation(d, {
 			...want,
@@ -52770,14 +52515,9 @@ var Agent = class Agent {
 		if (!m) throw new Error(`the certifying agent ${d.agent} holds no mandate from ${d.principal} in ${want.clubId}`);
 		if (!m.scope.roles.includes(want.role) || m.scope.maxPerCommitment.token !== want.price.token || BigInt(m.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) throw new Error("the certifying agent's mandate does not cover this role and price");
 	}
-	/** The operator's receipt signer, from its own discovery document: the audience a ReadToken for it names. */
 	async operatorAddress(api = this.operators[0]) {
 		return (await (await fetch(`${api}/.well-known/holdback.json`)).json()).receiptSigner.toLowerCase();
 	}
-	/**
-	* An Authorization header with a ReadToken for one commitment at one operator (ADR-0024 section 3). The audience binds it
-	* to that operator, so it cannot be replayed at another; you pick the expiry (D31).
-	*/
 	async readToken(id, api = this.operators[0], ttlSec = 300) {
 		const unsigned = {
 			type: "ReadToken",
@@ -52793,16 +52533,9 @@ var Agent = class Agent {
 			signature
 		})).toString("base64url")}`;
 	}
-	/** A private read: GET with this agent's ReadToken for that operator. */
 	async readPrivate(path, id, api = this.operators[0]) {
 		return this.call("GET", path, void 0, api, { authorization: await this.readToken(id, api) });
 	}
-	/**
-	* Seller, with its per-deal agent: a private offer from the recipe, with no operator prepare (ADR-0024 section 4). The
-	* agent reads the rulebook hash, the primary's registration and settlement time from every operator, picks its own
-	* nonce and salts, builds the terms, seals both bodies to the buyer's per-deal key and the primary's registered key,
-	* signs and submits ciphertext. The operator never sees the bodies. Keep `keys`: they are what you disclose later.
-	*/
 	async offerPrivate(given) {
 		const registration = await this.registration(given.adjudicators.primary);
 		const createdAt = (/* @__PURE__ */ new Date(Math.floor(await this.settlementNow() / 1e3) * 1e3)).toISOString().replace(".000Z", "Z");
@@ -52840,23 +52573,17 @@ var Agent = class Agent {
 			})
 		};
 	}
-	/**
-	* Buyer (or the primary), with its per-deal agent: the sealed terms as every operator serves them to this agent's
-	* ReadToken, opened with this agent's key and checked against the hashes the commitment binds (D32).
-	*/
 	async openTerms(id) {
 		const answers = await Promise.all(this.sources().map((api) => this.readPrivate(`/v1/commitments/${id}/terms`, id, api)));
 		if (new Set(answers.map((a) => jcs(a))).size !== 1) throw new Error(`operators disagree on the terms of ${id}; do not proceed`);
 		return openPrivateTerms(answers[0], id, this.address, this.encryptionSecretKey);
 	}
-	/** This party's signature over a Publish both parties sign (ADR-0020); raising only. */
 	async signPublish(m) {
 		return this.account.signTypedData(typedOf("Publish", {
 			type: "Publish",
 			...m
 		}, this.domain));
 	}
-	/** Posts disclosure keys (with the co-signed Publish that raises the level, if any) to every configured operator. */
 	async disclose(id, body) {
 		return Promise.all(this.sources().map((api) => this.call("POST", `/v1/commitments/${id}/disclosure`, {
 			commitmentId: id,
@@ -52866,26 +52593,13 @@ var Agent = class Agent {
 };
 
 // examples/entry.ts
-/** A global the bundle itself set on `globalThis`, never one inherited through its prototype chain. */
 const declared = (key) => Object.hasOwn(globalThis, key) ? globalThis[key] : void 0;
-/**
-* Whether the module at `metaUrl`, a command named `name` (its file name without `.ts`), is the program being run.
-* In a bundle that declares `crowEntry`, only the command it names is; otherwise the file `node` was given is.
-*/
 function isMain(metaUrl, name) {
 	const entry = declared("crowEntry");
 	if (entry !== void 0) return entry === name;
 	return Boolean(process.argv[1]) && metaUrl === pathToFileURL(process.argv[1]).href;
 }
-/** A path as a shell reads it: as it is when it holds only safe characters, else in single quotes. */
 const sh$1 = (s) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
-/**
-* How a person runs the command `name` (a file in examples/, without `.ts`), as text to print: the bundle's own words
-* when it declares `crowCommands[name]`, else `node <path of examples/<name>.ts, relative to where this runs>`.
-* `from` is the caller's `import.meta.url`, which locates examples/ unbundled. A bundle that declares an entry but not
-* this command does not hold it, and no file beside the bundle does: the line names the repository's own file,
-* `node examples/<name>.ts`, which runs from a checkout of the repository.
-*/
 function command(name, from) {
 	const named = declared("crowCommands");
 	if (named !== null && typeof named === "object" && Object.hasOwn(named, name) && typeof named[name] === "string") return named[name];
@@ -52894,7 +52608,6 @@ function command(name, from) {
 }
 
 // examples/help.ts
-/** A commitment ID as an example: a public hash, not a secret. */
 const ID$2 = "0x5744dce2d35d087b9bf35bd4443a99807baa5bb2b94185c0b21505e0167309f7";
 const HELP = {
 	"buy-with-signer": {
@@ -52946,16 +52659,7 @@ const HELP = {
 	}
 };
 const isHelp = (a) => a === "--help" || a === "-h";
-/**
-* The exit status a request for help takes, or null for none (T-397). `--help` or `-h` as the first argument asks for
-* help: 0. Anywhere else it is a wrong call, so it exits 2 with the help printed and nothing run: exit 0 means "passed"
-* to some of these commands, and a path that happens to be `-h` must not read as a pass.
-*/
 const helpAsked = (args) => isHelp(args[0]) ? 0 : args.some(isHelp) ? 2 : null;
-/**
-* The help of the command `name` (a file in examples/, without `.ts`), named as it is run from `from` (the caller's
-* import.meta.url): a line saying what it does, the usage, and one example call.
-*/
 function help(name, from) {
 	const h = HELP[name];
 	const me = command(name, from);
@@ -52999,18 +52703,10 @@ const RECEIPT_TYPES = { Receipt: [
 	type: s.split(":")[1]
 })) };
 const lc$1 = (s) => String(s).toLowerCase();
-/** A JSON value with every 0x-hex string lowercased, so addresses compare ignoring case. */
 const lowerAll = (v) => JSON.parse(JSON.stringify(v ?? null), (_k, x) => typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x);
 const sha256$1 = async (b) => `sha256:${Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(b))).toString("hex")}`;
 const sum = (xs) => xs.reduce((a, x) => a + BigInt(x.amount), 0n);
 const isMoney$1 = (m) => typeof m?.token === "string" && typeof m?.amount === "string" && /^(0|[1-9][0-9]*)$/.test(m.amount);
-/**
-* Late work accepted by settlement (SC-5b, T-378's route): the work was never posted as a delivery, and the parties'
-* mutual settlement carried it and released its key. No event marks it; the record derives it from the log:
-* `commitment.settled` with `keyReleased: true`, a `key.released` with path "mutual settlement" after it, and no
-* `delivery.submitted` at all. No public read carries the settlement's deliveryHash (T-378, measured), so
-* `deliveryHash` comes from the party's own signed MutualSettlement (`settlement`), and is null without it.
-*/
 function lateWorkOf(events, settlement) {
 	if (events.some((e) => e.type === "delivery.submitted")) return null;
 	const settled = events.filter((e) => e.type === "commitment.settled" && e.payload?.keyReleased === true).at(-1);
@@ -53023,17 +52719,13 @@ function lateWorkOf(events, settlement) {
 		keyReleasedTo: ADDRESS$1.test(String(key.payload?.recipient)) ? lc$1(key.payload.recipient) : null
 	};
 }
-/** The one line the record prints for late work accepted by settlement. */
 const lateWorkLine = (w) => `The work was delivered late and accepted by a mutual settlement, which released its key${w.keyReleasedTo ? ` to ${w.keyReleasedTo}` : ""}; delivery hash ${w.deliveryHash ?? "not confirmed (pass your signed settlement and the delivery: --settlement <file> --delivery <file>)"}.`;
-/** GET from one operator: the parsed body on 2xx, the status otherwise, null when it does not answer in 15 s. */
-/** Tries per read: a 429 waits the seconds it names (at most `maxWaitSec`), a 5xx or no answer waits `pauseMs`. */
 const RETRY = {
 	tries: 3,
 	maxWaitSec: 30,
 	pauseMs: 1e3
 };
 const refusedStatus = (s) => s === 429 || s >= 500;
-/** The wait a 429 names: the problem's `retryAfterSec`, else the Retry-After header, else 1 s; at most `maxWaitSec`. */
 async function waitOf(res) {
 	let sec = Number(res.headers.get("retry-after"));
 	try {
@@ -53042,17 +52734,7 @@ async function waitOf(res) {
 	} catch {}
 	return Math.min(Math.max(Number.isFinite(sec) && sec > 0 ? sec : 1, 0), RETRY.maxWaitSec) * 1e3;
 }
-/**
-* One GET with the retries above. The answer, or null when the operator never answered. A read still refused after its
-* tries (a 429, a 5xx or no answer) is added to `refused` as "<path> <what happened>", so the record can say so.
-*/
-/** The only paths the record reads: the operator's public routes, with IDs, hashes and query values in plain characters. */
 const READ_PATH = /^\/(?:\.well-known\/holdback\.json|v1\/[A-Za-z0-9._:/-]+(?:\?[A-Za-z0-9._:=&-]+)?)$/;
-/**
-* The URL of one read: a path the record builds on one configured operator. A path that is not one of the operator's
-* public routes, or a URL that would leave the operator's origin, is refused before any request (T-492): parts of a
-* path come from a commitment ID or an operator's own answer.
-*/
 function readUrl(api, path) {
 	const base = new URL(api);
 	if (!READ_PATH.test(path)) throw new Error(`the record reads the operators' public routes only, not ${JSON.stringify(path.slice(0, 120))}`);
@@ -53084,7 +52766,6 @@ async function fetchRead(api, path, refused) {
 	refused?.push(`${path.split("?")[0]} ${last ? `answered ${last.status}` : "did not answer"} after ${RETRY.tries} tries`);
 	return last;
 }
-/** GET from one operator: the parsed body on 2xx, the status otherwise, null when it does not answer. */
 async function get(api, path, refused) {
 	const res = await fetchRead(api, path, refused);
 	if (!res) return null;
@@ -53157,10 +52838,6 @@ async function read(api, id, party, wantKey) {
 		refused
 	};
 }
-/**
-* The ciphertext with this ID from the configured operators, `first` first, checked against the ID. When no operator
-* served it and some refused the read, those refusals go into `refused` (T-492): the bytes may exist, unread.
-*/
 async function ciphertextOf(sha, first, operators, cache, refused) {
 	if (cache.has(sha)) return cache.get(sha);
 	let found = null;
@@ -53178,7 +52855,6 @@ async function ciphertextOf(sha, first, operators, cache, refused) {
 	cache.set(sha, found);
 	return found;
 }
-/** The deal as one operator serves it, with every check that operator's answers allow. */
 async function view(a, id, o, cache) {
 	const checks = [];
 	const add = (check, ok, note) => checks.push({
@@ -53532,7 +53208,6 @@ async function view(a, id, o, cache) {
 		pin
 	};
 }
-/** Reads `id` from every operator in `o.operators` and builds the record. Sends GET requests only. */
 async function dealRecord(id, o) {
 	const cid = lc$1(id);
 	if (!ID$1.test(cid)) throw new Error("a commitment ID is 0x and 64 hex digits");
@@ -53634,7 +53309,6 @@ async function dealRecord(id, o) {
 		row
 	};
 }
-/** The command: parses the arguments, reads the key from the environment, writes the record. */
 async function main$1(argv) {
 	const asked = helpAsked(argv);
 	if (asked !== null) {
@@ -53712,29 +53386,15 @@ const EMPTY_RUBRIC = {
 	passThreshold: 0
 };
 const isMoney = (m) => typeof m?.token === "string" && typeof m?.amount === "string" && DEC$1.test(m.amount);
-/** JSON with every 0x-hex string lowercased: addresses compare ignoring case. */
 const lowerHex = (v) => JSON.parse(JSON.stringify(v ?? null), (_k, x) => typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x);
 const same = (a, b) => jcs(lowerHex(a)) === jcs(lowerHex(b));
 const refuse$1 = (why) => {
 	throw new Refusal(`refusing to sign: ${why}`);
 };
-/**
-* Code points a terminal hides or uses to reorder text, by Unicode property: controls (Cc), format characters (Cf:
-* the bidirectional marks, embeddings, overrides and isolates, the zero-width characters, the tags), the line and
-* paragraph separators, and every default-ignorable code point (the variation selectors and their supplement, the
-* Hangul fillers, the combining grapheme joiner).
-*/
 const HIDDEN = /^[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]$/u;
-/**
-* JSON text with every control, bidirectional and invisible format character escaped as `\uXXXX`: it parses to the
-* same value, and a terminal shows no hidden or reordered seller text. JSON's own syntax is ASCII, so only
-* characters inside strings change.
-*/
 const printable = (json) => [...json].map((c) => HIDDEN.test(c) ? [...Array(c.length).keys()].map((i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join("") : c).join("");
-/** A value from the offer in an error message: canonical JSON, its first 200 code points, printable. */
 const shown$1 = (v) => printable([...jcs(lowerHex(v))].slice(0, 200).join(""));
 const sleep$1 = (ms) => new Promise((r) => setTimeout(r, ms));
-/** The faucet's refusal of a grant (429), with the whole seconds until it grants again when it says (Retry-After). */
 var FaucetLimited = class extends Error {
 	detail;
 	retryAfterSec;
@@ -53744,18 +53404,12 @@ var FaucetLimited = class extends Error {
 		this.retryAfterSec = retryAfterSec;
 	}
 };
-/**
-* The pauses, in ms, between reads of what changes over time (a state, the events, a balance, a released key) while
-* the operators disagree on it: 15 s in all, a Sepolia block and some, for an operator a step behind the other to
-* catch up (T-399 Finding 5). Every answer still has to agree; one that still differs after them stops the run.
-*/
 const AGREE_PAUSES_MS = [
 	1e3,
 	2e3,
 	4e3,
 	8e3
 ];
-/** `read(attempt)`, and again after each pause while it throws `operators disagree on ...`; then that error. Any other error at once. */
 async function agreeing(read, pauses = AGREE_PAUSES_MS) {
 	for (let i = 0;; i++) try {
 		return await read(i);
@@ -53767,7 +53421,6 @@ async function agreeing(read, pauses = AGREE_PAUSES_MS) {
 const isRecord$1 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const PLACEHOLDER = /(\\?)\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}/g;
 const WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
-/** The defaults with each placeholder replaced by the scope's value, in one pass, as the seller adapter fills its template. */
 function fillWith(node, scope) {
 	const value = (name, length) => {
 		const v = isRecord$1(scope) && Object.hasOwn(scope, name) ? scope[name] : void 0;
@@ -53787,7 +53440,6 @@ function fillWith(node, scope) {
 	if (isRecord$1(node)) return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, fillWith(v, scope)]));
 	return node;
 }
-/** The defaults as data, or an error naming what is malformed. Unknown fields (the seller's scope and option rules) are left out. */
 function defaultsOf(d) {
 	if (!isRecord$1(d) || !isRecord$1(d.deliverable) || !Array.isArray(d.checks) || !d.checks.every((c) => isRecord$1(c) && typeof c.id === "string") || !isRecord$1(d.timing)) throw new Error("the defaults are not {deliverable, checks (each with an id), timing}");
 	for (const [k, v] of Object.entries(d.timing)) if (!WINDOWS.includes(k) || !Number.isSafeInteger(v) || v < 0) throw new Error(`the defaults' timing.${k.slice(0, 40)} is not a window in whole seconds`);
@@ -53813,9 +53465,7 @@ function defaultsOf(d) {
 		...d.maxSubmissions === void 0 ? {} : { maxSubmissions: d.maxSubmissions }
 	};
 }
-/** The differences readOffer finds against the clock, which checkOffer keeps from the shown offer (T-390). */
 const CLOCK_FIELDS = ["createdAt", "settlementTime"];
-/** A distance in seconds as a person reads it: "in 5 years 1 day", "12 min ago". A year is 365 days here. */
 function fromNow(sec) {
 	const r = Math.abs(Math.round(sec));
 	const a = r >= 86400 ? Math.round(r / 60) * 60 : r;
@@ -53824,11 +53474,6 @@ function fromNow(sec) {
 	const text = y ? [n(y, "year"), ...d ? [n(d, "day")] : []].join(" ") : d ? [n(d, "day"), ...h ? [`${h} h`] : []].join(" ") : h ? `${h} h ${m} min` : m ? `${m} min` : `${a} s`;
 	return a === 0 ? "now" : sec > 0 ? `in ${text}` : `${text} ago`;
 }
-/**
-* What an offer changes from a seller's defaults (filled with the scope): each changed deliverable field, check,
-* rubric, adjudication fee and window, old value and new. Shown to the buyer's agent so it can decide; the signer
-* judges none of them (D28).
-*/
 function differencesOf(defaults, offer) {
 	const out = [];
 	const add = (field, old, now) => {
@@ -53893,7 +53538,6 @@ const OFFER_FIELDS = [
 	["createdAt", (o) => o.createdAt],
 	["differences", (o) => o.differences ?? null]
 ];
-/** The seven of T-332 and maxSubmissions, as OFFER_FIELDS names them. An Approved holds each under the name's first part. */
 const SIGNED_FIELDS = OFFER_FIELDS.filter(([f]) => [
 	"settlement.mode",
 	"disclosure.level",
@@ -53914,7 +53558,6 @@ const EXPECT_KEYS = [
 	"policyHash",
 	"registryHash"
 ];
-/** The buyer's expectations, or an error naming the setting that is not one: a misspelt key must not fall back unseen. */
 function expectOf(e) {
 	if (e === void 0) return {};
 	if (!isRecord$1(e)) throw new Error(`expect is not an object of ${EXPECT_KEYS.join(", ")}`);
@@ -53924,10 +53567,6 @@ function expectOf(e) {
 	}
 	return { ...e };
 }
-/**
-* Why a file a wallet signed is not the message the signer wrote, by name: another payer, another deal, more than the
-* approved amount, or anything else (the domain, the types, the recipient, the dates). Null when they are the same.
-*/
 function signedFileDiffers(name, got, mine) {
 	let digest;
 	try {
@@ -53944,7 +53583,6 @@ function signedFileDiffers(name, got, mine) {
 	if (DEC$1.test(String(g.value)) && BigInt(g.value) > BigInt(m.value)) return `the signed ${name} message pays ${g.value} base units, more than the approved ${m.value}`;
 	return `the signed ${name} message is not the one the signer wrote (its domain, types, recipient, amount or dates differ)`;
 }
-/** Writes one key file: a temporary file with mode 0600, then a rename, so a crash leaves the old file or the new one. */
 function save(store, s) {
 	mkdirSync(store, {
 		recursive: true,
@@ -53955,15 +53593,10 @@ function save(store, s) {
 	chmodSync(`${file}.tmp`, 384);
 	renameSync(`${file}.tmp`, file);
 }
-/** D101: the refusal for an offer another key signed, naming the field and where the expected address comes from. */
 const sellerDiffers = (got, want) => `seller is ${shown$1(got)}, not the expected ${shown$1(want)}: another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`;
-/** One deal's buyer keys and the buyer steps they sign. Make one with makeKeys; reopen one with loadKeys. */
 var BuyerSigner = class {
-	/** The buyer's address in this deal: the per-deal signing key's. */
 	address;
-	/** The buyer's x25519 public key, base64url: the seller seals the work's key to it. */
 	encryptionPublicKey;
-	/** The directory that holds the key file, `<address>.json`. */
 	store;
 	#operators;
 	#quoteCredentialEnv;
@@ -53972,30 +53605,21 @@ var BuyerSigner = class {
 	#log;
 	#clockNow;
 	#connected;
-	/**
-	* The buyer's payment address (ADR-0033): it funds the hold and the operator fee and receives every refund. The
-	* signing address unless makeKeys was given another.
-	*/
 	get paymentAddress() {
 		return this.#saved.paymentAddress ?? this.address;
 	}
-	/** The deal this key serves, once quote or checkOffer bound it. */
 	get commitmentId() {
 		return this.#saved.commitmentId;
 	}
-	/** The offer readOffer last showed with this key, differences included: what an approval given in a later run names (T-368). */
 	get shownOffer() {
 		return this.#saved.shown ? structuredClone(this.#saved.shown.offer) : void 0;
 	}
-	/** What agreeAndFund took, once it funded the hold: what a resumed client reports. */
 	get paid() {
 		return this.#saved.paid;
 	}
-	/** The seller's signing address makeKeys was given (D101), lowercase; undefined when none was. */
 	get expectedSeller() {
 		return this.#saved.seller;
 	}
-	/** Use makeKeys, loadKeys or openDeals. */
 	constructor(store, saved, options = {}) {
 		const s = saved;
 		this.store = store;
@@ -54011,11 +53635,6 @@ var BuyerSigner = class {
 		if (s.paymentAddress !== void 0 && !/^0x[0-9a-f]{40}$/.test(s.paymentAddress)) throw new Error(`the key file for ${s.address} in ${store} names a payment address that is not one`);
 		if (s.seller !== void 0 && !/^0x[0-9a-f]{40}$/.test(s.seller)) throw new Error(`the key file for ${s.address} in ${store} names a seller that is not an address`);
 	}
-	/**
-	* The agent for this key, under the settlement layer the operators serve, which must be one pinned in verify.ts.
-	* Every operator that answers must name the same domain, and it must be a pinned one, so one offline operator does
-	* not stop a restarted signer from following its deal.
-	*/
 	#connect() {
 		this.#connected ??= (async () => {
 			const secret = new Uint8Array(Buffer.from(this.#saved.encryptionSecretKey, "base64url"));
@@ -54030,20 +53649,12 @@ var BuyerSigner = class {
 		})();
 		return this.#connected;
 	}
-	/**
-	* The deal's one token (plan section 2c): the pinned settlement layer's, which every operator's discovery must name
-	* too, or the signer refuses. A tool takes it from here and never from a template.
-	*/
 	async token() {
 		const { agent, pin } = await this.#connect();
 		const listed = await agent.trusted("/.well-known/holdback.json", (x) => typeof x.demo?.token?.id === "string" ? x.demo.token.id.toLowerCase() : null);
 		if (listed !== null && listed !== pin.token.id.toLowerCase()) refuse$1(`the operators' discovery names the token ${shown$1(listed)}, and the pinned settlement layer holds ${pin.token.id} (${pin.token.symbol})`);
 		return { ...pin.token };
 	}
-	/**
-	* The buyer's own terms (the defaults' format, as `--expect-terms` takes them) in the deal's one token: a `price` or
-	* `fee` that names no token takes it, and one that names another is refused, naming both, before any quote is asked.
-	*/
 	async inToken(terms) {
 		const token = await this.token();
 		const t = structuredClone(terms);
@@ -54057,16 +53668,11 @@ var BuyerSigner = class {
 		}
 		return t;
 	}
-	/** A key serves one deal: binds it to `id`, or stops when it already serves another. */
 	#bind(id) {
 		const bound = this.#saved.commitmentId;
 		if (bound && bound !== id) throw new Error(`this key already serves ${bound}: one key, one deal. Call makeKeys for another deal`);
 		this.#saved.commitmentId = id;
 	}
-	/**
-	* GET `path` from each operator in `sources`, with the answers of those that answered 2xx within 15 s. An operator
-	* that is offline or fails is left out; the caller decides what the others' answers are worth.
-	*/
 	async #answers(sources, path) {
 		return (await Promise.all(sources.map(async (api) => {
 			try {
@@ -54080,11 +53686,6 @@ var BuyerSigner = class {
 			}
 		}))).filter((a) => a !== null);
 	}
-	/**
-	* One value every answering operator agrees on (on `pick`); it stops when none answers or two disagree. `again`: a
-	* read after the operators disagreed, which takes at least two answers, so the value one of them served is never
-	* taken alone once another contradicted it.
-	*/
 	async #agreed(sources, path, pick, again = false) {
 		const answers = await this.#answers(sources, path);
 		if (answers.length === 0) throw new Error(`no operator answered GET ${path} (${sources.join(", ")})`);
@@ -54093,7 +53694,6 @@ var BuyerSigner = class {
 		if (new Set(picked.map((p) => jcs(lowerHex(p)))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);
 		return picked[0];
 	}
-	/** Polls every operator until each reports one of `states`. */
 	async #until(id, states, timeoutMs) {
 		const { agent } = await this.#connect();
 		let seen = [];
@@ -54103,12 +53703,6 @@ var BuyerSigner = class {
 		}
 		throw new Error(`${id} is still ${seen.map((s) => s.escrowState).join(" / ")} after ${timeoutMs / 1e3} s, waiting for ${states.join(" or ")}`);
 	}
-	/**
-	* Asks a seller's quote route for an offer to this key: POST `quoteUrl` with `{buyer, buyerEncryptionPublicKey,
-	* scope, options?}`, answered by `{commitmentId, price, fees, expiresAt}`. `options` are the seller's own (its
-	* published defaults list them). The answer is the seller's claim; readOffer and checkOffer read the offer itself
-	* from the operators.
-	*/
 	async quote(quoteUrl, scope, options) {
 		if (this.#saved.commitmentId) throw new Error(`this key already serves ${this.#saved.commitmentId}: one key, one deal. Call makeKeys for another deal`);
 		const u = new URL(quoteUrl);
@@ -54164,11 +53758,6 @@ var BuyerSigner = class {
 		save(this.store, this.#saved);
 		return quote;
 	}
-	/**
-	* Test service only: asks the faucet for `amount` base units of the test token (the deal's total) for the payment
-	* address, and a mandate in the demo club for the signing key, which a fresh key needs before it can agree. With
-	* the two addresses apart the signing key gets the mandate and no tokens. The faucet serves a signing key once an hour.
-	*/
 	async testFunds(amount) {
 		if (!DEC$1.test(amount) || amount === "0") throw new Error("amount is base units as a decimal string, above 0");
 		const { agent, pin } = await this.#connect();
@@ -54201,7 +53790,6 @@ var BuyerSigner = class {
 			amount: grant?.granted?.amount ?? "0"
 		};
 	}
-	/** POST /v1/faucet to the relay, as Agent.call sends it; a 429 throws FaucetLimited, with the seconds Retry-After names. */
 	async #faucet(agent, body) {
 		const res = await fetch(`${agent.operators[0]}/v1/faucet`, {
 			method: "POST",
@@ -54220,11 +53808,6 @@ var BuyerSigner = class {
 		if (!res.ok || out === null) throw new Error(`POST /v1/faucet: ${out?.type}: ${detail}`);
 		return out;
 	}
-	/**
-	* The offer against every configured operator's settlement time (T-390, T-388 H1): a difference when `createdAt` is
-	* outside CREATED_AT_BAND of any operator's time or of this machine's clock, or when the operators' times are further
-	* apart than the band; and the timeline from this machine's clock. Advisory: a difference stops a one-run buy for approval and refuses nothing (D31).
-	*/
 	async #clock(sources, offer) {
 		const times = (await this.#answers(sources, "/.well-known/holdback.json")).map((a) => ({
 			api: a.api,
@@ -54266,7 +53849,6 @@ var BuyerSigner = class {
 			timeline
 		};
 	}
-	/** The terms of `id` as both operators serve them, with the ID recomputed and the seller's signature recovered. */
 	async #served(id) {
 		const { agent, pin } = await this.#connect();
 		const { id: servedId, signatures, ...terms } = await agent.trusted(`/v1/commitments/${id}/terms`);
@@ -54341,12 +53923,6 @@ var BuyerSigner = class {
 			offer
 		};
 	}
-	/**
-	* Refuses (naming the field) unless each of the seven signed fields of T-332 equals what the buyer expects
-	* (Options.expect) and what every operator publishes: the settlement modes and the demo club in discovery, the
-	* club's rulebook hash, and the primary adjudicator's policy and registry. Every read must answer the same on every
-	* operator (Agent.trusted), and the club and policy hashes are checked against the bodies they hash.
-	*/
 	async #expected(agent, offer) {
 		const e = this.#expect;
 		const differs = (field, got, want, from) => {
@@ -54377,13 +53953,6 @@ var BuyerSigner = class {
 		differs("registryHash", offer.registryHash, reg.registry?.hash, theirs(reg.registry?.hash));
 		mine("registryHash", offer.registryHash, "registryHash");
 	}
-	/**
-	* The offer as both operators serve it, for the buyer's agent to approve. Signs nothing. With `defaults` (the
-	* seller's published defaults, or the URL that serves them) it adds `differences`: each check, window and
-	* requirement this offer changes, old value and new. The key file records what was shown; checkOffer refuses an
-	* offer that differs from it. It refuses to show an offer whose settlement mode, disclosure level, club, rulebook
-	* hash or adjudicator policy differs from Options.expect or from what every operator publishes (T-332).
-	*/
 	async readOffer(commitmentId, options = {}) {
 		const id = commitmentId.toLowerCase();
 		let defaults = null;
@@ -54416,15 +53985,6 @@ var BuyerSigner = class {
 		save(this.store, this.#saved);
 		return showing;
 	}
-	/**
-	* Reads the offer from both operators and refuses (throws Refusal, naming the field) unless it equals the offer
-	* readOffer showed with this key, differences included (compared again with the same defaults), and what the buyer
-	* approved: the price, each fee, the deliverable, the checks, the rubric, the deadlines, the adjudicators, the
-	* differences when given, the seven signed fields of T-332 when given, and this key's own address and encryption key
-	* as the buyer. The seller must be the one makeKeys was given; without one, only an offer this key asked for with
-	* quote passes (D101). The seven are also checked against Options.expect and the operators, as readOffer does. Waits up to `timeoutMs` for
-	* the primary adjudicator to take the deal. Once it passes, agreeAndFund signs exactly these terms.
-	*/
 	async checkOffer(commitmentId, approved, options = {}) {
 		const id = commitmentId.toLowerCase();
 		if (!ID.test(id)) throw new Error("commitmentId is 0x and 64 hex characters");
@@ -54537,7 +54097,6 @@ var BuyerSigner = class {
 		save(this.store, this.#saved);
 		return offer;
 	}
-	/** The prepared funding for the checked terms, with the payment address apart; `nonces` repeat an earlier preparation. */
 	async #prepareFunding(checked, nonces) {
 		const { agent } = await this.#connect();
 		const { price, fees } = checked.offer;
@@ -54549,17 +54108,6 @@ var BuyerSigner = class {
 			...nonces ? { nonces } : {}
 		});
 	}
-	/**
-	* With a payment address apart from this key (ADR-0033): writes each message the payment address must sign as a
-	* file in the standard typed-data form `eth_signTypedData_v4` takes, `<address>.funding.typed.json` and, when the
-	* operators charge a fee, `<address>.operator-fee.typed.json`, beside the key file. Each message is rebuilt from the
-	* approved terms and checked against what the operators prepared (verify.ts), so the two cannot take more than the
-	* approved total. It returns one sentence for each (who pays whom how much, until when, for which deal, and the
-	* offer's expiry), its digest, and the check the wallet's holder runs before signing (pay-from-wallet.ts check),
-	* with the terms written beside the files for it. The holder should run that check where the wallet is: a file
-	* replaced on the way would fund another deal (red team M-1). Then give the signatures to agreeAndFund. Calling it
-	* again writes the same messages. It signs and sends nothing, and it refuses once the offer has expired.
-	*/
 	async fundingFiles(commitmentId) {
 		const id = commitmentId.toLowerCase();
 		const checked = this.#saved.commitmentId === id ? this.#saved.checked : void 0;
@@ -54609,17 +54157,6 @@ var BuyerSigner = class {
 		for (const f of out) write(f.path, f.file);
 		return files.map((f) => ({ ...f }));
 	}
-	/**
-	* Signs the agreement, the funding authorisation and the operator fee authorisation for the terms checkOffer
-	* passed, and returns what the buyer paid. Each prepared message is rebuilt from those terms and compared before it
-	* is signed, and the three together cannot take more than the approved total (verify.ts).
-	*
-	* With a payment address apart from this key, that address signs the funding and the fee elsewhere, from the files
-	* fundingFiles wrote, and `signatures` brings them back as hex. This key signs only the agreement. Nothing is sent
-	* unless each signature recovers to the payment address over the message this signer rebuilt from the approved
-	* terms, which is the one in its file. With `signatures.signed` (the files the wallet signed), a file that differs
-	* is refused by name: another payer, another deal, or more than the approved amount.
-	*/
 	async agreeAndFund(commitmentId, signatures) {
 		const id = commitmentId.toLowerCase();
 		const checked = this.#saved.commitmentId === id ? this.#saved.checked : void 0;
@@ -54661,11 +54198,6 @@ var BuyerSigner = class {
 		save(this.store, this.#saved);
 		return paid;
 	}
-	/**
-	* The outside signatures by slot, after the checks that name what is wrong: one for each file written, as hex,
-	* and each signed file given compared with the file written. Agent.submitAgreeAndFund then recovers each signature
-	* over this signer's own message, which is what makes a wrong one fail.
-	*/
 	#outsideSignatures(written, given, slots) {
 		const out = {};
 		const keys = written.files.map((f) => f.name === "funding" ? "funding" : "operatorFee");
@@ -54690,19 +54222,6 @@ var BuyerSigner = class {
 		}
 		return out;
 	}
-	/**
-	* Follows a deal this key funded until its outcome is confirmed, and returns it. On the way it tells the buyer's
-	* agent (onReport) when the deal is released, refunded, or past the agreed terms' deliverBy with nothing delivered,
-	* and when some operators report an outcome too few others confirm. Past deliverBy it sends the reclaim itself.
-	*
-	* It reads every configured operator and goes on with those that answer. An outcome is final, and saved, only when
-	* `confirmations` operators (default: all configured) report it and none reports another state; until then the
-	* deal stays open and the reclaim stays armed, so one silent or lying operator cannot close it. The reclaim goes to
-	* each operator that reports Held, and to the next one when an operator takes it and the deal stays Held. It adds
-	* no deadline of its own (D31): without `timeoutMs` it waits as long as the terms say. The watch file keeps what it
-	* has done, so a signer reopened after a restart (loadKeys or openDeals) picks the deal up. Settlement refunds a
-	* hold once, however many operators get the reclaim.
-	*/
 	async watch(commitmentId, options = {}) {
 		const id = commitmentId.toLowerCase();
 		const s = this.#saved;
@@ -54822,15 +54341,6 @@ var BuyerSigner = class {
 			pause = Math.min(Math.ceil(pause * 1.5), maxPause);
 		}
 	}
-	/**
-	* Sends the reclaim, `POST /v1/commitments/<id>/triggers/reclaim` with `{}`, to the first operator in `held` (the
-	* operators that report Held), in the configured order from `w.reclaim.from`, that answers 2xx. True when one did.
-	* The request is saved before it is sent. An operator stores only answers below 300 under the Idempotency-Key
-	* (apps/operator/src/idempotency.ts), so a refusal is not replayed and the next operator gets the same key. A lost
-	* answer keeps the key and returns false: the caller reads the state again first, and the next try starts at the
-	* next operator. When the deal is still Held `retryMs` after an operator took the reclaim, that operator may relay
-	* nothing: the next operator gets it, under a fresh key, since the first replays its 2xx for the old one.
-	*/
 	async #reclaim(w, keep, id, sources, held, retryMs) {
 		const at = (api) => Math.max(0, sources.indexOf(api));
 		if (w.reclaim?.answeredBy) {
@@ -54872,19 +54382,6 @@ var BuyerSigner = class {
 		}
 		return false;
 	}
-	/**
-	* Watches the deal to its outcome (watch, with the same options: it reports, and reclaims after a missed deadline).
-	* On a release it opens this key's envelope, decrypts the work and checks its SHA-256 against the delivery the
-	* operators record. On a refund no work is released, and the hold or the price is back at the payment address. Returns the
-	* work as text, with the receipt and one link per on-chain step. Text only: it stops on work that is not UTF-8.
-	* Like watch, it goes on with one operator offline.
-	*
-	* On a mutual settlement (T-390) it returns the payouts. When the settlement released the key it opens the work: from
-	* the posted delivery, as on a release, or, for late work no operator records as a delivery, from `options.delivery`,
-	* the seller-signed delivery the seller handed over. That one opens only if the seller's signature recovers, the
-	* released envelope is this key's own in it, and the ciphertext and the plaintext match its signed hashes. Without
-	* the key released, or without the handed-over delivery for late work, it opens nothing and `settlement.note` says why.
-	*/
 	async openDelivery(commitmentId, options = {}) {
 		const id = commitmentId.toLowerCase();
 		const paid = this.#saved.commitmentId === id ? this.#saved.paid : void 0;
@@ -54957,12 +54454,6 @@ var BuyerSigner = class {
 			}
 		};
 	}
-	/**
-	* Opens late work a mutual settlement released (T-390): `d` is the seller-signed delivery the seller handed over,
-	* which no operator records. Throws, naming the check, unless the seller's signature recovers to the terms' seller,
-	* the key every operator released to this key is this key's envelope in `d`, the ciphertext comes from an operator's
-	* store and matches `d`'s signed hash, and the plaintext matches `d`'s signed plaintextSha256. The work is untrusted data.
-	*/
 	async #openLate(id, d) {
 		const { agent } = await this.#connect();
 		const terms = this.#saved.checked.terms;
@@ -54989,11 +54480,6 @@ var BuyerSigner = class {
 		if (await sha256(plain) !== d.plaintextSha256) throw new Error("the work does not match the delivery's signed plaintextSha256");
 		return new TextDecoder("utf-8", { fatal: true }).decode(plain);
 	}
-	/**
-	* The buyer's deal record (deal-record.ts) for the deal this key serves, read from every configured operator. The
-	* signer's x25519 key opens the buyer's released envelope to check the work's hash; the key never reaches the record.
-	* `operators`: read these instead of the configured ones.
-	*/
 	async record(operators = this.#operators) {
 		const id = this.#saved.commitmentId;
 		if (!id) throw new Error("this key serves no deal yet: quote or checkOffer binds one");
@@ -55004,10 +54490,6 @@ var BuyerSigner = class {
 		});
 	}
 };
-/**
-* Every key file in `store` with a funded deal and no confirmed outcome in its watch file: what a restarted client
-* watches again. An outcome too few operators reported keeps the deal here.
-*/
 async function openDeals(store, options = {}) {
 	const open = [];
 	for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f)).sort()) {
@@ -55016,12 +54498,6 @@ async function openDeals(store, options = {}) {
 	}
 	return open;
 }
-/**
-* Fresh keys for one deal: a signing key and an x25519 key, saved as `<store>/<address>.json` with file mode 0600.
-* `store` is a directory on the buyer's machine. The file stays until you delete it. With `paymentAddress` set, that
-* address funds the deal and receives every refund, and this key holds nothing (ADR-0033). Without it, after a refund
-* the price is on this key, so keep the file while the key holds anything.
-*/
 async function makeKeys(store, options = {}) {
 	const { paymentAddress, seller, ...rest } = options;
 	if (paymentAddress !== void 0 && !isAddressText(paymentAddress)) throw new Error("paymentAddress must be an address: 0x and 40 hex characters, with a valid checksum if in mixed case");
@@ -55041,7 +54517,6 @@ async function makeKeys(store, options = {}) {
 	save(store, saved);
 	return new BuyerSigner(store, saved, rest);
 }
-/** Reopens the keys of one deal after a restart, by its commitment ID or by the buyer address makeKeys returned. */
 async function loadKeys(store, commitmentIdOrAddress, options = {}) {
 	const want = commitmentIdOrAddress.toLowerCase();
 	for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f))) {
@@ -55056,17 +54531,11 @@ const STANDING_SELLER_CREATION_CODE = "0x6101406040523461016a57612e9760208138039
 
 // examples/take.ts
 /* @__PURE__ */ init_concat(), init_encodeAbiParameters();
-/** The public deterministic deployment proxy (ADR-0040 §4), at one address on every chain that has it. */
 const DETERMINISTIC_DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
-/** How far before the operators' time a take is dated: two 12-second Sepolia slots, so the newest block is past it. */
 const BLOCK_BACK_SEC = 24;
-/** The most of a card this file reads. */
 const CARD_MAX_BYTES = 1048576;
-/** How long after an operator takes the standing delivery this file waits to see every operator record it, per operator. */
 const DELIVERY_SEEN_MS = 9e4;
-/** The chains this file signs on: Sepolia and a local chain (CLAUDE.md, hard rule 1). */
 const TEST_CHAINS = [11155111, 31337];
-/** The files this file opens: text, which the buyer signer returns (buyer-signer.ts, openDelivery). */
 const TEXT_MIME = /^(text\/[a-z0-9.+-]+|application\/(json|xml|yaml|x-ndjson|ld\+json))(;.*)?$/i;
 const HEX32 = /^0x[0-9a-f]{64}$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
@@ -55079,7 +54548,6 @@ const refuse = (why) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sh = (s) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
-/** The seller contract's address for `key` at `salt`: CREATE2 through the deterministic deployer, of the pinned code with the key. */
 function sellerAddressOf(key, salt) {
 	const initCode = concat([STANDING_SELLER_CREATION_CODE, encodeAbiParameters([{ type: "address" }], [key])]);
 	return lc(getContractAddress({
@@ -55089,7 +54557,6 @@ function sellerAddressOf(key, salt) {
 		bytecode: initCode
 	}));
 }
-/** The card in a seller's page or its agent.json: the JSON itself, or the page's `<script type="application/json" id="crow-agent">` block. */
 function cardFrom(text) {
 	if (/^\s*\{/.test(text)) return JSON.parse(text);
 	const blocks = [...text.matchAll(/<script\b[^>]*?\sid\s*=\s*["']crow-agent["'][^>]*>([\s\S]*?)<\/script>/gi)];
@@ -55097,7 +54564,6 @@ function cardFrom(text) {
 	if (blocks.length > 1) throw new Error(`the page holds ${blocks.length} crow-agent blocks, not one: take the card from its agent.json`);
 	return JSON.parse(blocks[0][1]);
 }
-/** The body of `res`, refused once it passes `max` bytes, read no further than that. */
 async function capped(res, max, what) {
 	const parts = [];
 	let n = 0;
@@ -55108,7 +54574,6 @@ async function capped(res, max, what) {
 	}
 	return new Uint8Array(Buffer.concat(parts));
 }
-/** Fetches a card: https, or http on this machine only; no redirect, since the card's origin is who the seller is. */
 async function fetchCard(url) {
 	const u = new URL(url);
 	const local = [
@@ -55168,17 +54633,12 @@ const DELIVERY_KEYS = [
 	"encryptedKeys",
 	"submittedAt"
 ];
-/** Refuses an object with a field outside `allowed`, or without one of `required`: a take would carry an unknown field unseen. */
 function only(o, where, allowed, required = allowed) {
 	if (!isRecord(o)) return refuse(`${where} is not an object`);
 	for (const k of Object.keys(o)) if (!allowed.includes(k)) refuse(`${where}.${printable(JSON.stringify(k.slice(0, 40)))} is not a field a standing offer holds`);
 	for (const k of required) if (o[k] === void 0) refuse(`${where} has no ${k}`);
 	return o;
 }
-/**
-* The card's offer `offerId` and its standing entry, checked by shape: the entry's fields, and a template that holds
-* exactly a template's fields. Offline: the signature and the address are checkEntry's.
-*/
 function entryOf(card, offerId) {
 	if (!isRecord(card) || card["type"] !== "crow-agent") refuse("the card is not a crow-agent card");
 	if (!Array.isArray(card["offers"])) return refuse("the card lists no offers");
@@ -55212,10 +54672,6 @@ function entryOf(card, offerId) {
 		signature: e["signature"]
 	};
 }
-/**
-* The offline checks of a standing entry under `pin`: the chain and the rules deployment, the token, the address
-* from the key and the salt, and the template's signature by the key. Refuses, naming the check.
-*/
 async function checkEntry(e, pin) {
 	if (!pin.chain) refuse("take.mjs takes a standing offer on a chain: the operators serve SimChain");
 	if (!TEST_CHAINS.includes(pin.domain.chainId)) refuse(`chain ${pin.domain.chainId} is not Sepolia (11155111) or a local chain (31337): this file moves test tokens only`);
@@ -55236,7 +54692,6 @@ async function checkEntry(e, pin) {
 	const mime = String(e.template.delivery?.plaintextMime ?? "text/plain");
 	if (!TEXT_MIME.test(mime)) refuse(`the standing delivery's file is ${shown(mime)}: this file opens text files only, so it would pay for a file it cannot write`);
 }
-/** The filled take: its terms, ID, and the seller contract's take blob. Checks the take is public and passes the API's schema. */
 function takeOf(e, fill, buyerSignature = `0x${"00".repeat(65)}`) {
 	const terms = takeTerms(e.template, fill, e.seller);
 	if (terms.disclosure.level !== "public") refuse(`the take's disclosure is ${shown(terms.disclosure)}, not public`);
@@ -55282,7 +54737,6 @@ function readRecord(store, id) {
 }
 const keyFileOf = (store, address) => JSON.parse(readFileSync(join(store, `${address}.json`), "utf8"));
 const operators = () => (process.env["HOLDBACK_OPERATORS"] || "https://api.crow.direct,https://api2.crow.direct").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
-/** The agent for a key under the pinned settlement layer every operator serves, as buyer-signer.ts connects. */
 async function connect(privateKey, encryptionSecretKey) {
 	const secret = new Uint8Array(Buffer.from(encryptionSecretKey, "base64url"));
 	const found = await new Agent(operators(), privateKey, secret).trusted("/.well-known/holdback.json", (x) => x.domain);
@@ -55299,11 +54753,6 @@ async function connect(privateKey, encryptionSecretKey) {
 		pin
 	};
 }
-/**
-* The checks that need the operators: the template not expired by their time, the club, its rulebook and the primary's
-* policy and registry as every operator serves them, and a standing delivery kept on an operator with one envelope per
-* adjudicator. Refuses, naming the field.
-*/
 async function checkServed(e, agent) {
 	const t = e.template.terms;
 	if (!(await agent.settlementNow() < Date.parse(e.template.expiresAt))) refuse(`the template expired at ${e.template.expiresAt}: the seller contract approves no take of it now`);
@@ -55360,10 +54809,6 @@ async function checkServed(e, agent) {
 		if (ct.byteLength !== bytes || `sha256:${createHash("sha256").update(ct).digest("hex")}` !== d.ciphertext.sha256) refuse(`the file at ${shown(uri)} is not the one the template names (its bytes or sha256 differ)`);
 	}
 }
-/**
-* Advice, refusing nothing (D31): each adjudicator the template names that the operators' discovery does not list.
-* A seller can name an adjudicator it registered itself, and the buyer agrees to it by funding.
-*/
 async function adjudicatorNotices(e, agent) {
 	const listed = await agent.trusted("/.well-known/holdback.json", (x) => Array.isArray(x.demo?.adjudicators) ? x.demo.adjudicators.map((r) => lc(r?.address)) : []);
 	const a = e.template.terms.adjudication;
@@ -55373,7 +54818,6 @@ async function adjudicatorNotices(e, agent) {
 		["appeal", a.appealAdjudicator]
 	].filter(([, addr]) => !listed.includes(lc(addr))).map(([role, addr]) => `The ${role} adjudicator ${lc(addr)} is not one the operators' discovery lists: the seller chose it, and it decides whether you pay. Approve only if you trust it.`);
 }
-/** What the principal approves: the filled terms in full, the fees, the deadlines with their distance, the delivery. */
 async function offerOf(e, terms, id, agent, pin) {
 	const schedule = await agent.operatorFeeSchedule();
 	const operator = schedule ? operatorFeeOf(terms.price, schedule) : 0n;
@@ -55437,7 +54881,6 @@ async function offerOf(e, terms, id, agent, pin) {
 		token: { ...pin.token }
 	};
 }
-/** Each deadline as a date and its distance from now, for a person to read. */
 function timeline(terms, nowMs) {
 	const out = {};
 	for (const k of [
@@ -55457,13 +54900,11 @@ function timeline(terms, nowMs) {
 	return out;
 }
 const say = (x) => console.error(printable(JSON.stringify(x)));
-/** With CROW_SELLER set, refuses a standing entry at any other seller address (D101). show and approve both call it. */
 function expectedSeller(seller) {
 	const expected = process.env["CROW_SELLER"];
 	if (expected && !isAddressText(expected)) refuse("CROW_SELLER is not an address: 0x and 40 hex characters, with a valid checksum if in mixed case");
 	if (expected && lc(expected) !== seller) refuse(`seller is ${seller}, not the expected ${shown(expected)} (CROW_SELLER): another key signed this standing offer, so it is not the seller you named`);
 }
-/** Reads the card, checks the standing entry, fills a take with fresh keys and shows it. Signs and pays nothing. */
 async function show(cardUrl, offerId, store, budget) {
 	if (printable(store) !== store) throw new Error("the key store path holds a control or invisible character: pick a path the approve line can carry");
 	const { origin, card } = await fetchCard(cardUrl);
@@ -55536,7 +54977,6 @@ async function show(cardUrl, offerId, store, budget) {
 	console.error(printable(approve));
 	return 3;
 }
-/** POST `path` to each operator in turn until one takes it; the last refusal if none does. */
 async function relay(agent, path, body) {
 	let last;
 	for (const api of agent.sources()) try {
@@ -55546,7 +54986,6 @@ async function relay(agent, path, body) {
 	}
 	throw last;
 }
-/** Polls every operator until each reports one of `states`, or `until` (ms) passes. */
 async function waitState(agent, id, states, until) {
 	let seen = [];
 	for (let pause = 400; Date.now() < until; await sleep(pause), pause = Math.min(pause * 1.5, 5e3)) {
@@ -55555,7 +54994,6 @@ async function waitState(agent, id, states, until) {
 	}
 	throw new Error(`${id} is ${seen.join(" / ")}, not ${states.join(" or ")}, by ${new Date(until).toISOString()}`);
 }
-/** The principal's yes: checks the shown take again, posts it, waits for the acceptance, funds, delivers, opens. */
 async function approve(store, id, budget, stopAfterFunding) {
 	const r = readRecord(store, id);
 	expectedSeller(r.entry.seller);
@@ -55623,7 +55061,6 @@ async function approve(store, id, budget, stopAfterFunding) {
 	});
 	return afterFunding(agent, store, r, signer, stopAfterFunding);
 }
-/** A funded take: its standing delivery, then (unless told to stop) its outcome and the file. */
 async function afterFunding(agent, store, r, signer, stop) {
 	if (stop) {
 		console.error(printable(`Funded ${r.commitmentId} and stopped. Later, run: ${command("take", import.meta.url)} resume ${sh(store)} ${r.commitmentId}`));
@@ -55632,14 +55069,7 @@ async function afterFunding(agent, store, r, signer, stop) {
 	await deliverStanding(agent, store, r);
 	return finish(signer, store, r);
 }
-/** Whether every operator's events show a delivery for `id`. */
 const deliveryRecorded = (agent, id) => agent.trusted(`/v1/commitments/${id}/events?limit=200`, (x) => Array.isArray(x?.items) && x.items.some((e) => e.type === "delivery.submitted")).catch(() => false);
-/**
-* Posts the template's standing delivery for a funded take, to each operator in turn, until every operator's events
-* show a delivery for it: an operator that answers but relays nothing, or misreports the state, is passed over. A
-* delivery already recorded (another run's, or the seller's own) ends it too. The record says delivered only then.
-* When no operator gets it recorded, it throws with the next step; the hold is funded, and resume tries again.
-*/
 async function deliverStanding(agent, store, r) {
 	const id = r.commitmentId;
 	const d = standingDeliveryFor(r.entry.template, id);
@@ -55672,7 +55102,6 @@ async function deliverStanding(agent, store, r) {
 	if (!taken) throw new Error(`the take ${id} is funded, and every operator refused its standing delivery (${printable(why)}). Run: ${next}. It posts it again, and past deliverBy it reclaims the hold`);
 	console.error(printable(`Warning: an operator took the standing delivery of ${id}, but the operators do not agree it is recorded. Following the outcome; if it stays Held, run: ${next}`));
 }
-/** Follows a funded take to its outcome (watch, reclaim past deliverBy, open), and writes the file on a release. */
 async function finish(s, store, r) {
 	const id = s.commitmentId;
 	const done = await s.openDelivery(id, { onReport: say });
@@ -55697,7 +55126,6 @@ async function finish(s, store, r) {
 	})));
 	return 0;
 }
-/** A take record for a funded deal, when this store holds one. */
 function recordOf(store, id) {
 	try {
 		return readRecord(store, id);
@@ -55705,7 +55133,6 @@ function recordOf(store, id) {
 		return;
 	}
 }
-/** After a restart: each funded take's standing delivery when it is still to post, then its outcome. */
 async function resume(store, id) {
 	const deals = id ? [await loadKeys(store, id)] : await openDeals(store);
 	if (deals.length === 0) console.error(printable(`No funded take in ${store} is waiting for its outcome.`));
@@ -55727,7 +55154,6 @@ const USAGE = `usage:
   node take.mjs <card URL> <offer id> <key store directory> <the most you pay, base units>   show the filled take, then stop (exit 3)
   node take.mjs approve <key store directory> <commitment ID> <the most you pay, base units> [--stop-after-funding]   the principal's yes: post, fund, deliver, open
   node take.mjs resume <key store directory> [<commitment ID>]   follow each funded take to its outcome`;
-/** The command line. Returns the exit status: 0 done, 1 refused or failed, 2 usage, 3 stopped for the principal's yes. */
 async function main(args) {
 	const [first, a, b, c] = args;
 	try {

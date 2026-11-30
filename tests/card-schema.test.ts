@@ -1,7 +1,3 @@
-// T-474: a party's card against its JSON Schema (site/card.schema.json, published at https://crow.direct/card.schema.json).
-// The card is a convention between parties, outside the API contract (D74). Each card here is built by the code that
-// serves it today: Crow's test seller and test buyer (apps/test-agents) and a hosted seller (apps/hosted-sellers),
-// each against an in-process world, as their own tests build them. Then cards with a wrong shape must fail.
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,10 +13,9 @@ import { knownPins } from '../examples/verify.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const schema = JSON.parse(readFileSync(new URL('../site/card.schema.json', import.meta.url), 'utf8'));
 const valid = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: true, allErrors: true }).compile(schema);
-const pin = knownPins()[0]!; // SimChain, as the in-process worlds settle
+const pin = knownPins()[0]!;
 const clone = (x: J): J => structuredClone(x);
 const errors = () => JSON.stringify(valid.errors);
-/** A fresh 32-byte seed for each agent's keys (the root package has no viem to generate one). */
 const seed = () => `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`;
 
 class AlarmStorage extends MemoryStorage {
@@ -46,7 +41,6 @@ beforeAll(async () => {
   cards.seller = await seller.agentCard();
   const buyer = new TestBuyer({ storage: new MemoryStorage(), operators: demo.urls, seed: seed(), pin, base: 'https://crow.direct/agents/test-buyer', log: () => {} });
   cards.buyer = await buyer.agentCard();
-  // A hosted seller as its own test sets one up: the job stub's API, its own template, a quote credential.
   const api = jobStubSellerApi(stub.base);
   delete api.result.files;
   api.quote.path = 'workspaces/{{workspace}}/estimates';
@@ -84,7 +78,6 @@ describe('the card schema (T-474)', () => {
   });
 
   it("passes the cards Crow serves today: the test seller's, the test buyer's and a hosted seller's", () => {
-    // The worlds answered, so the cards carry what the live ones carry: the seller's fees, the buyer's adjudicators.
     expect(cards.seller.offers[0].fees).toBeDefined();
     expect(cards.buyer.accepts.adjudicators).toBeDefined();
     expect(cards.hosted.seller).toMatch(/^0x[0-9a-f]{40}$/);

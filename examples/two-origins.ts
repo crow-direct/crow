@@ -1,25 +1,16 @@
-// One world served as two operator nodes over HTTP, for tests: http://127.0.0.1:<port> is node 0 and
-// http://localhost:<port> is node 1, on one port. A timer stands in for the Durable Object's alarm. The examples'
-// tests, the demo world's tests and the test agents' tests all serve the world through this file, the last two by
-// relative path, as they import agent.ts. Tests import it, and so does audit-deal.ts for its local run.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { PublicWorld } from '@holdback/demo-cloud';
 
 export interface TwoOriginsOptions {
-  /** Milliseconds between the world's passes. Without it no pass runs: the test calls `world.work()` itself. */
   tickMs?: number | undefined;
-  /** The client every request counts under; by default the socket's remote address. */
   client?: string | undefined;
-  /** Sends the world's own `content-length` header; by default Node sets the header from the body it sends. */
   keepContentLength?: boolean;
-  /** Replaces the body of a successful answer; `undefined` sends the world's body unchanged. */
   rewrite?: ((node: number, path: string, body: string) => string | undefined) | undefined;
 }
 
 export interface TwoOrigins {
   urls: [string, string];
-  /** Every request that carried a body, as "METHOD /path", in the order received. */
   requests: string[];
   close(): Promise<void>;
 }

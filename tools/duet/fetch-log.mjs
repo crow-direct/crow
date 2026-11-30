@@ -1,7 +1,3 @@
-// Preloaded into each client command a duet agent runs (node --import), T-391: it writes one JSON line per HTTP call
-// the command makes (the method, the origin and path, the status, the time) to the file DUET_FETCH_LOG names, so the
-// record has every API call with its status. No header, no query string and no body is written. It changes nothing
-// the command sends or receives: the command talks to the real operators, whose origins its own checks pin.
 import { appendFileSync } from 'node:fs';
 
 const file = process.env.DUET_FETCH_LOG;
@@ -18,7 +14,7 @@ if (file && typeof original === 'function') {
       where = 'unparsed';
     }
     const line = (status) => {
-      try { appendFileSync(file, `${JSON.stringify({ at: started, method, url: where, status, ms: Date.now() - started })}\n`); } catch { /* the log is best effort */ }
+      try { appendFileSync(file, `${JSON.stringify({ at: started, method, url: where, status, ms: Date.now() - started })}\n`); } catch {}
     };
     try {
       const res = await original(input, init);

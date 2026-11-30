@@ -1,6 +1,3 @@
-// The relay policy hook (ADR-0005, T-018): an operator may refuse to relay for a party. The refusal is the
-// operator's own; it has no authority over the commitment, so the SDK fails over to another operator or
-// submits directly, and the deal settles on its terms (neutrality.test.ts runs both through this hook; demo beat 7).
 import { Holdback, HoldbackError } from '@holdback/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { asOperation, holdOf, world, type World } from './_world.js';
@@ -18,7 +15,6 @@ describe('refuseParties: an operator refuses to relay for one party', () => {
     const op1 = await w.operator('op-1', { policy: refuseParties([seller], 'op-1 does not relay for this seller') });
     const only1 = new Holdback({ operators: [op1.url] });
     const hold = await holdOf(w.deal);
-    // The hold is signed by the buyer, but the commitment names the refused seller.
     const e = await only1.hold(hold).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(HoldbackError);
     expect((e as HoldbackError).problem.type).toBe('relay_refused');
@@ -30,7 +26,6 @@ describe('refuseParties: an operator refuses to relay for one party', () => {
   it('refuses operations on a commitment it learned from the settlement log (delivery and decision carry no party address)', async () => {
     const op1 = await w.operator('op-1', { policy: refuseParties([w.cast.seller.address]) });
     const op2 = await w.operator('op-2');
-    // The hold goes in through op-2; op-1 sees the commitment only on its event log.
     await new Holdback({ operators: [op2.url] }).hold(await holdOf(w.deal));
     const e = await new Holdback({ operators: [op1.url] }).submit(asOperation(await w.deal.deliver())).catch((x: unknown) => x);
     expect((e as HoldbackError).problem.type).toBe('relay_refused');

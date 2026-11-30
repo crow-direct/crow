@@ -1,6 +1,3 @@
-// ADR-0036 section 5 (T-377): when an adjudicator of this world cannot judge an open deal on its terms, the public state
-// read says which adjudicator, why, what follows and when, as soon as the terms show it, for the primary too. The notice
-// is computed at read time, so it shows on a Held deal and after a restart.
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,13 +19,11 @@ async function serve(options: Partial<PublicWorldOptions>, storage: MemoryStorag
   return { world, urls, close };
 }
 
-/** The same build, with screen-1 (the default every demo deal binds) withdrawn by a recorded decision. */
 const WITHDRAWN: KeptPolicies = {
   ...KEPT_POLICIES,
   screens: KEPT_POLICIES.screens.map((s) => (s.version === 'screen-1' ? { ...s, status: 'withdrawn' as const, decision: 'D-test', reason: 'it would put deliverable text in an instruction position' } : s)),
 };
 
-/** A rubric deal at the demo's three adjudicators, funded and Held: the seller has not delivered. */
 async function heldDeal(urls: string[]): Promise<string> {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const agent = () => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
@@ -61,7 +56,6 @@ describe('neutrality.notice-before-delivery: the state read names an adjudicator
     const storage = new MemoryStorage();
     const first = await serve({}, storage);
     const id = await heldDeal(first.urls);
-    // The build that accepted it can judge it: no notice.
     expect((await notices(first.urls[0], id)).some((n) => /cannot judge/.test(n))).toBe(false);
     await first.close();
 
@@ -75,7 +69,6 @@ describe('neutrality.notice-before-delivery: the state read names an adjudicator
     }
     await next.close();
 
-    // A restart: nothing was kept in memory, the notice is computed from the terms again.
     const again = await serve({ kept: WITHDRAWN }, storage);
     expect((await notices(again.urls[1], id)).join(' ')).toMatch(/^The primary adjudicator .* cannot judge this deal: this build withdrew screen screen-1/);
   });
@@ -169,8 +162,6 @@ describe('the guard reads the open deals through the public reads (ADR-0036 sect
 });
 
 describe('attack.live-world-binds-scripted-registry (red team H1)', () => {
-  // T-631: a live world now carries both live registries (config/judges-live.yaml and config/judges-live-2.yaml), each
-  // through the live panel; it still never carries the placeholder registry, whose judges are scripted.
   it('a live world carries only live registries, so no deal is judged there by scripted judges', async () => {
     const { panelConfig } = await import('./judges.js');
     const { markerFake, liveRegistry, liveRegistry2, placeholderRegistry } = await import('@holdback/adjudicator');

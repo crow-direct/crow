@@ -1,5 +1,3 @@
-// T-412: the benchmark's headline numbers (scripts/metrics/one-click-summary.mjs). Only live records that reached their
-// end state fill a number; a scripted record never does, and with no live deal every number reads missing, never 0.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +12,6 @@ import { COMMIT, NOW, config, sampleRun } from './helpers';
 const prices = config('model-prices.json');
 const at = (n: number) => Date.parse('2026-11-14T10:00:00Z') + n * 60_000;
 
-/** A scripted record with big numbers, so a leak into a headline would show. */
 function scripted(id: string, n: number) {
   const s = { id, ...SCENARIOS[id as keyof typeof SCENARIOS] };
   return buildBenchRecord({
@@ -49,7 +46,6 @@ describe('the summary', () => {
       scripted('s1', 5),
     ];
     const s = buildSummary({ records, generatedAtMs: NOW, commit: COMMIT });
-    // Approvals 2, 3, 4: median 3. Time without the user: 98,000, 198,000, 298,000 ms (2,000 ms approval wait each).
     expect(s.headline.approvalsPerDeal).toEqual({ state: 'measured', value: 3, deals: 3 });
     expect(s.headline.timeWithoutUserMs).toEqual({ state: 'measured', value: 198_000, deals: 3 });
     expect(s.headline.tokensPerDeal).toEqual({ state: 'measured', in: 111_000, uncachedIn: 1_000, out: 2_000, total: 113_000, deals: 3 });

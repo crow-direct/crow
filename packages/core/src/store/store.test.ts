@@ -17,7 +17,6 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
   throw new Error('expected a StoreError, got a value');
 }
 
-// sha256("abc"), FIPS 180-2 appendix B.1.
 const ABC = new TextEncoder().encode('abc');
 const ABC_ID = 'sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' as Sha256;
 const ABC_HEX = ABC_ID.slice('sha256:'.length);
@@ -159,7 +158,6 @@ describe('LocalCiphertextStore', () => {
   });
 });
 
-// ---- Review findings 2, 3, 5 and 6 ----
 const hasMkfifo = spawnSync('mkfifo', ['--version']).error === undefined && process.platform !== 'win32';
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 

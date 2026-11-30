@@ -1,14 +1,5 @@
 name: walkthrough
 
-# T-410: site/walkthrough.mjs builds one deal from site/llms.txt and the guides alone, with no Crow code. Until now
-# only the redeploy runbook's step 4 ran it, by hand (docs/redeploy-contracts.md). This job runs it on every change
-# that can make the guides and the API disagree, against a world on a fork of Sepolia: anvil forks the public chain
-# into this runner, and nothing is sent to Sepolia. apps/demo-cloud/src/live-fork.test.ts runs examples/try.ts, then
-# the walkthrough, and prints both outputs.
-#
-# It needs the network (the fork's RPC), so it is a job of its own, not part of the required `check`; it does not
-# gate a merge until Rafa adds it to the ruleset.
-
 on:
   pull_request:
     paths:
@@ -33,7 +24,6 @@ on:
 permissions:
   contents: read
 
-# T-504: a newer push to a pull request cancels that pull request's walkthrough still going; pushes to main each finish.
 concurrency:
   group: walkthrough-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -46,7 +36,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # anvil only: the fork test reads the deployed contracts from the record, not from contracts/out.
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.0.0
@@ -59,7 +48,6 @@ jobs:
       - run: pnpm build
       - name: the walkthrough on a Sepolia fork (must not skip)
         env:
-          # A public node, no key: the runbook's read node. anvil forks it into this runner.
           SEPOLIA_FORK_RPC: https://ethereum-sepolia-rpc.publicnode.com
         run: |
           set -o pipefail

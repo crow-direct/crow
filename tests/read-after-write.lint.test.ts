@@ -1,5 +1,3 @@
-// T-232: proves the read-after-write lint rule in eslint.config.js fires, so the check in docs/team.md ("A chain read
-// after a transaction sees that transaction") is real. A read of a live chain's state that names no block fails lint in
 // the settlement adapter and the apps; one that names its block, or says why on an eslint-disable line, passes.
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';

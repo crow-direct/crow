@@ -1,6 +1,3 @@
-// T-619 (ADR-0051): the buyer's command for a held reject, on the in-process sim world. Its adjudicators hold a rubric
-// deal's reject for the window the terms set (87,000 s here, as Crow's tools write for a rubric deal), so the deal stays
-// Delivered with the reject published. The command says so, and runs the buyer's early accept or its half of a settlement.
 import { startSimWorld, type SimWorld } from '@holdback/operator';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +25,6 @@ async function fresh() {
   return x;
 }
 
-/** A rubric deal the sim panel rejects (work containing FAIL-ME), on prepare's rubric windows. */
 async function rejected() {
   const seller = await fresh();
   const buyer = await fresh();
@@ -63,7 +59,6 @@ describe('examples/held-reject.ts (ADR-0051)', () => {
     expect(await main([offer.id], env(buyer))).toBe(0);
     expect(await main([offer.id, '--accept', file], env(buyer))).toBe(0);
     expect((await buyer.agent.waitFor(offer.id, ['Released'])).escrowState).toBe('Released');
-    // Nothing is held any more: the command says so and refuses a second accept.
     expect(await main([offer.id], env(buyer))).toBe(3);
     expect(await main([offer.id, '--accept', file], env(buyer))).toBe(3);
   }, 60_000);

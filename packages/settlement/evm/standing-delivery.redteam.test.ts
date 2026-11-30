@@ -1,7 +1,3 @@
-// RED TEAM (T-550, ADR-0040 §2) on anvil, the phase-one contracts unchanged: a standing delivery (envelopes for the
-// three adjudicators, none for the buyer) through the stages the change's own anvil test leaves out. Expected: no path
-// pays the seller without a key reaching the buyer unless the buyer signed for that; core and the contract agree on
-// each refusal (no "EVM/core divergence"); and every deal still ends by its terms. Needs anvil and contracts/out.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { deliveryHash, signMessage, type Delivery } from '@holdback/core';
@@ -62,7 +58,6 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
     await must(chain, cast, d.trigger('fallback'));
     expect(chain.escrowState(d.id)?.kind).toBe('FallbackJudging');
     const r = await refusal(chain, cast, await d.mutual(BigInt(d.terms.price.amount), true));
-    // T-549 steps core first for a delivery with no buyer envelope (T-550's hand-over): core's reason, nothing sent.
     expect(r).toMatch(/^invalid_terms: .*no envelope for the buyer .* a settlement that releases the key/);
     expect((await chain.stage(d.id)).stage).toBe('FallbackJudging');
     expect(await chain.keysFor(d.id, cast.buyer.address)).toEqual([]);
@@ -78,7 +73,6 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
     const s = chain.escrowState(d.id)!;
     if (s.kind !== 'Escalated') throw new Error(`expected Escalated, got ${s.kind}`);
     const r = await refusal(chain, cast, await d.mutual(BigInt(d.terms.price.amount), true));
-    // T-549 steps core first for a delivery with no buyer envelope (T-550's hand-over): core's reason, nothing sent.
     expect(r).toMatch(/^invalid_terms: .*no envelope for the buyer .* a settlement that releases the key/);
     chain.advanceTo(new Date((secs(s.escalation.at) + 1) * 1000).toISOString());
     await must(chain, cast, d.decide('appeal', 'accept', secs(s.escalation.at) + 1));
@@ -95,11 +89,9 @@ describe.skipIf(!ready)(`RED TEAM T-550: a standing delivery on anvil${ready ? '
     const late = await standing(chain, cast, d);
     const before = chain.transactions().length;
     const r = await refusal(chain, cast, await d.mutual(BigInt(d.terms.price.amount), true, late));
-    // T-549 steps core first for a delivery with no buyer envelope (T-550's hand-over): core's reason, nothing sent.
     expect(r).toBe('invalid_terms: the carried delivery has no envelope for the buyer, so there is no key to release');
     expect(chain.transactions().length).toBe(before);
     expect((await chain.stage(d.id)).stage).toBe('Held');
-    // Info: both parties sign a settlement paying the seller the whole price for late work and keeping the key.
     await must(chain, cast, d.mutual(BigInt(d.terms.price.amount), false));
     expect(chain.escrowState(d.id)).toMatchObject({ kind: 'Settled', keyReleased: false });
     expect(await chain.keysFor(d.id, cast.buyer.address)).toEqual([]);

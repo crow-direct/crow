@@ -1,6 +1,3 @@
-// T-066: refresh-prices.mjs with fake JSON-RPC only. It reads Ethereum and Base mainnet for fee data, so these tests
-// pin that it sends read methods only, that `asOf` never reads fresher than its oldest value, and that a refresh that
-// read nothing changes nothing.
 import { describe, expect, it } from 'vitest';
 import { check } from '../../scripts/metrics/check.mjs';
 import { Sources } from '../../scripts/metrics/lib.mjs';
@@ -9,18 +6,15 @@ import { NOW, config } from './helpers';
 
 const word = (n: bigint) => n.toString(16).padStart(64, '0');
 const UPDATED_AT = BigInt(Math.floor(Date.parse('2026-11-05T15:25:11Z') / 1000));
-/** latestRoundData's five words: round 1, answer 2,273.205 USD (8 decimals), started 0, updated 15:25:11 UTC, round 1. */
 const ROUND = `0x${[1n, 227_320_500_000n, 0n, UPDATED_AT, 1n].map(word).join('')}`;
 const L1_FEE = `0x${word(1_089_173_992_688n)}`;
 const HISTORY = {
-  // The next block's base fee is the last entry: 1 gwei on Ethereum, 0.01 gwei on Base.
   ethereum: { baseFeePerGas: ['0x3b9aca00', '0x3b9aca00'], reward: [['0x5f5e100'], ['0x2faf080'], ['0x77359400']] },
   base: { baseFeePerGas: ['0x989680', '0x989680'], reward: [['0xf4240']] },
 };
 
 type Call = { id: number; method: string; params: unknown[] };
 
-/** A fake fetch for both mainnet RPCs. It records every method sent; hosts in `down` refuse the connection. */
 function fakeRpc({ down = [] as string[], chain = { ethereum: '0x1', base: '0x2105' } } = {}) {
   const methods: string[] = [];
   const net = (host: string) => (host === new URL(RPC.ethereum).host ? 'ethereum' : host === new URL(RPC.base).host ? 'base' : null);
@@ -43,7 +37,6 @@ function fakeRpc({ down = [] as string[], chain = { ethereum: '0x1', base: '0x21
   return { fetchImpl, methods };
 }
 
-/** The tracked price file with every value read on 2026-01-01, so a stale date shows. */
 function stale() {
   const f = config('ops-cost-prices.json');
   const old = '2026-01-01T00:00:00Z';
@@ -57,7 +50,6 @@ function stale() {
 
 describe('refresh-prices parsers', () => {
   it("prices gas as the next block's base fee plus the median tip", () => {
-    // 1 gwei + the median of 0.1, 0.05 and 2 gwei (nearest rank: 0.1 gwei) = 1.1 gwei.
     expect(gasPriceFromFeeHistory(HISTORY.ethereum)).toBe('1100000000');
     expect(gasPriceFromFeeHistory({ baseFeePerGas: ['0x1'], reward: [] })).toBe(null);
     expect(gasPriceFromFeeHistory({ baseFeePerGas: ['not hex'], reward: [['0x1']] })).toBe(null);

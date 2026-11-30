@@ -1,19 +1,9 @@
-// The adjudicator policy the commitment binds (ADR-0006): panel parameters, the SHA-256 of the
-// first-instance and appeal templates, the aggregation rule and screen versions. policyHash is the
-// keccak256 of its RFC 8785 canonical JSON.
-//
-// ADR-0036: a build honours every version it keeps, not only its default. kept-policies.json records each version and
-// registry a released build registered, with a retired or withdrawn mark when one leaves; @holdback/judgment's KEPT
-// table holds the code. A bound policy is honoured when its hash matches and the build carries each of its four values:
-// in the code, and not marked retired or withdrawn in the data file. A withdrawn value is declined, never replaced.
 import { err, ok, policyHash, problem, type AdjudicatorPolicy, type Hex32, type Problem, type Result } from '@holdback/core';
 import { implementationsFor, KEPT, keptLabels, type KeptTable, type PolicyImpl, type PolicyVersions } from '@holdback/judgment';
 import KEPT_FILE from './kept-policies.json' with { type: 'json' };
 
-/** Core's policyHash, typed to an adjudicator policy. */
 export const policyHashOf: (policy: AdjudicatorPolicy) => Hex32 = policyHash;
 
-/** kept: carried. retired: left the build by a decision that showed no open deal binds it. withdrawn: declined at once. */
 export type KeptStatus = 'kept' | 'retired' | 'withdrawn';
 type Mark = { status: KeptStatus; since?: string; decision?: string; reason?: string };
 
@@ -28,7 +18,6 @@ export interface KeptPolicies {
 const HEX32 = /^0x[0-9a-f]{64}$/;
 const STATUSES: readonly KeptStatus[] = ['kept', 'retired', 'withdrawn'];
 
-/** Reads and checks the data file's shape; a retired or withdrawn mark needs its decision reference and reason. */
 export function parseKeptPolicies(doc: unknown): KeptPolicies {
   const bad = (why: string): never => {
     throw new Error(`kept-policies: ${why}`);
@@ -66,7 +55,6 @@ export function parseKeptPolicies(doc: unknown): KeptPolicies {
   return out;
 }
 
-/** This build's kept-policies data file. */
 export const KEPT_POLICIES: KeptPolicies = parseKeptPolicies(KEPT_FILE);
 
 const mark = <T extends Mark>(entries: readonly T[], match: (e: T) => boolean): Mark | null => entries.find(match) ?? null;
@@ -79,7 +67,6 @@ function marksOf(v: PolicyVersions, kept: KeptPolicies): Array<[string, Mark | n
   ];
 }
 
-/** A withdrawal of one of the four values (ADR-0036 section 2): declined at once, never replaced; null when none is. */
 export function withdrawnProblem(v: PolicyVersions, kept: KeptPolicies = KEPT_POLICIES): Problem | null {
   for (const [what, m] of marksOf(v, kept)) {
     if (m?.status === 'withdrawn') return problem('policy_mismatch', `this build withdrew ${what} (${m.decision}: ${m.reason}); it declines every open deal bound to it and judges none under another version`);
@@ -87,7 +74,6 @@ export function withdrawnProblem(v: PolicyVersions, kept: KeptPolicies = KEPT_PO
   return null;
 }
 
-/** Why this build cannot run one of the four values: withdrawn, or not carried (absent, retired or not in the code). */
 export function versionsProblem(v: PolicyVersions, kept: KeptPolicies = KEPT_POLICIES, code: KeptTable = KEPT): Result<PolicyImpl, Problem> {
   const withdrawn = withdrawnProblem(v, kept);
   if (withdrawn) return err(withdrawn);
@@ -98,7 +84,6 @@ export function versionsProblem(v: PolicyVersions, kept: KeptPolicies = KEPT_POL
   return impl.ok ? ok(impl.value) : err(problem('policy_mismatch', impl.error));
 }
 
-/** Why this build cannot judge under the registry `hash`, from the data file's marks; null when it is not marked out. */
 export function registryMarkProblem(hash: Hex32, kept: KeptPolicies = KEPT_POLICIES): Problem | null {
   const m = kept.registries.find((r) => r.hash === hash);
   if (m?.status === 'withdrawn') return problem('registry_mismatch', `this build withdrew registry ${hash} (${m.decision}: ${m.reason}); it declines every open deal bound to it and judges none under another registry`);
@@ -106,10 +91,6 @@ export function registryMarkProblem(hash: Hex32, kept: KeptPolicies = KEPT_POLIC
   return null;
 }
 
-/**
- * The static check (ADR-0036 section 4): the data file and the code agree. Every value the file keeps is in the code,
- * every value in the code is in the file, and the default is kept. Returns the disagreements; empty means consistent.
- */
 export function keptConsistency(kept: KeptPolicies = KEPT_POLICIES, code: KeptTable = KEPT): string[] {
   const labels = keptLabels(code);
   const out: string[] = [];
@@ -126,7 +107,6 @@ export function keptConsistency(kept: KeptPolicies = KEPT_POLICIES, code: KeptTa
   return out;
 }
 
-/** The defaults in docs/judgment-and-defenses.md (Panel policy), with this build's default versions (kept-policies.json). */
 export function defaultPolicy(id: string, over: Partial<AdjudicatorPolicy> = {}): AdjudicatorPolicy {
   return {
     id,
@@ -147,11 +127,6 @@ export function defaultPolicy(id: string, over: Partial<AdjudicatorPolicy> = {})
   };
 }
 
-/**
- * Checks that `policy` is the one the commitment bound and that this build carries it: its hash equals the bound
- * policyHash (the detail names the fixture `error.policy-hash-mismatch`), and this build carries each of its four
- * values (ADR-0036: "this build does not carry screen-0", or a withdrawal). Problem type policy_mismatch.
- */
 export function checkPolicyBinding(policy: AdjudicatorPolicy, boundPolicyHash: Hex32, kept: KeptPolicies = KEPT_POLICIES): Result<PolicyImpl, Problem> {
   const h = policyHashOf(policy);
   if (h !== boundPolicyHash) return err(problem('policy_mismatch', `policy-hash-mismatch: policy hashes to ${h}; the commitment binds ${boundPolicyHash}`));

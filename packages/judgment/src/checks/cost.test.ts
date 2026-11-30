@@ -41,10 +41,6 @@ describe('canonical', () => {
   });
 });
 
-/**
- * D96's recursive walk as it was before D102, kept here as the reference for the charges: the iterative walk must
- * spend the same units in the same order, so a budget runs out at the same node.
- */
 function recursive(v: unknown, budget: StepBudget): string {
   const str = (s: string) => {
     chargeChars(budget, s.length);

@@ -46,7 +46,6 @@ describe('SimChain source (T-012 beat runner)', () => {
     expect({ primary: offer.primary, fallback: offer.fallback, appeal: offer.appeal }).toEqual(agreement.agreed);
     expect(proposal.atMs).toBeLessThanOrEqual(agreement.atMs);
     expect(agreement.atMs).toBeLessThanOrEqual(offer.atMs);
-    // Profiles for the viewer: the three benches and the declined listing, judges from the registry.
     const registered = new Set(demoRegistry().active.map((j) => j.model));
     expect(t.adjudicators?.map((a) => [a.name, a.selected])).toEqual([
       ['Clearfield Adjudication', 'primary'],
@@ -70,15 +69,11 @@ describe('SimChain source (T-012 beat runner)', () => {
 
   it('beats 1 to 4 are one job on one world, with one continuous timeline (T-019)', () => {
     expect(new Set([1, 2, 3, 4].map((b) => beat(b).commitmentId)).size).toBe(1);
-    // Time never runs backwards from beat 1 into beat 4: the four beats are slices of one run.
     const times = [1, 2, 3, 4].flatMap((b) => beat(b).events.map((e) => e.atMs));
     expect(times).toEqual([...times].sort((a, b) => a - b));
-    // The ledger beat 1 leaves is the ledger beat 2 starts from, and beat 4 ends where the job's record does.
     const after = (b: number, label: string) => only(beat(b), 'balances').find((x) => x.label === label)?.rows;
     expect(after(2, 'after delivery')).toEqual(after(1, 'after hold'));
-    // The delivery is for the hold beat 1 funded: same escrow balance, and the decision stamps come after it.
     expect(only(beat(2), 'delivery')[0]!.atMs).toBeGreaterThanOrEqual(only(beat(1), 'hold')[0]!.atMs);
-    // Only beat 1 carries the negotiation and the profiles.
     for (const b of [2, 3, 4]) {
       expect(beat(b).adjudicators).toBeUndefined();
       expect(only(beat(b), 'adjudicator-proposal')).toEqual([]);
@@ -123,7 +118,6 @@ describe('SimChain source (T-012 beat runner)', () => {
 
   it('beat 6 (hidden tags): the screen flags tag characters and Ledger reads the file with 111 stripped', () => {
     const t = beat(6);
-    // The second delivery in beat 6; the first is the base64 job (beat 6a).
     expect(only(t, 'screen').at(-1)).toMatchObject({ flagged: true, signals: ['unicode_tags'] });
     expect(only(t, 'open')[0]?.stripped).toEqual({ what: 'Unicode tag characters', count: 111 });
   });
@@ -149,7 +143,6 @@ describe('SimChain source (T-012 beat runner)', () => {
     const jobs = [1, 5, 6, 10].map((b) => beat(b));
     expect(new Set(jobs.map((t) => t.commitmentId)).size).toBe(4);
     expect(new Set(jobs.map((t) => only(t, 'acceptance')[0]?.seedCommitment)).size).toBe(4);
-    // Beats 1 to 4 are one job: the hold in beat 1 is the hold judged in beat 3.
     expect(beat(1).commitmentId).toBe(beat(3).commitmentId);
   });
 
@@ -165,7 +158,6 @@ describe('SimChain source (T-012 beat runner)', () => {
     expect(jp!.prompt.user.tail.at(-1)).toMatch(/^<<<END UNTRUSTED DATA/);
     expect(jp!.prompt.user.omitted).toBeGreaterThan(1000);
     expect(jp!.verdict?.overall).toBe('pass');
-    // The order is shuffled per judge by the panel seed (it moved when agg-3 changed the policy hash).
     expect(jp!.verdict?.criteria.map((c) => c.id).sort()).toEqual(['dedupe_quality', 'no_fabrication', 'notes']);
   });
 
@@ -182,9 +174,7 @@ describe('SimChain source (T-012 beat runner)', () => {
     expect(decision.timing?.judgingMs).toBeGreaterThanOrEqual(0);
     expect(decision.timing?.judgingMs).toBeLessThanOrEqual(decision.timing!.afterDeliveryMs);
     expect(decision.timing?.panelMs).toBeGreaterThanOrEqual(0);
-    // Checks and screen are stamped when they were done: when the first judge was called.
     expect(panel.atMs - checks.atMs).toBeLessThanOrEqual(decision.timing!.panelMs! + 1);
-    // The parts are named and add up to the judging time.
     const parts = decision.timing!.parts!;
     expect(parts.map((p) => p.what)).toEqual([
       'reading the delivery and fetching its ciphertext',
@@ -195,7 +185,6 @@ describe('SimChain source (T-012 beat runner)', () => {
     ]);
     expect(parts.reduce((s, p) => s + p.ms, 0)).toBe(decision.timing!.judgingMs);
     for (const p of parts) expect(p.ms).toBeGreaterThanOrEqual(0);
-    // Beat 5 judged without a panel: the decision still carries its judging time, in named parts.
     const five = only(beat(5), 'decision')[0]!.timing!;
     expect(five.panelMs).toBeUndefined();
     expect(five.parts!.map((p) => p.what)).toEqual(['reading the delivery and fetching its ciphertext', 'decrypting, checks, screen and publishing the signed record', 'signing and submitting the decision']);
@@ -206,12 +195,10 @@ describe('SimChain source (T-012 beat runner)', () => {
     for (const b of [4, 5, 6, 10]) {
       const t = beat(b);
       const all = only(t, 'shared-record');
-      // Beat 6 is two jobs, so two record lines; each job ends with its own.
       expect(all, `beat ${b}`).toHaveLength(b === 6 ? 2 : 1);
       expect(t.events.at(-1)?.kind, `beat ${b}`).toBe('shared-record');
       for (const r of all) {
         expect(r.match, `beat ${b}`).toBe(true);
-        // Measured from the receipts each copy holds: Ledger's were signed by op-1, Tide-7's by op-2.
         expect(r.parties.map((p) => [p.who, p.via])).toEqual([
           ['buyer', 'op1'],
           ['seller', 'op2'],
@@ -219,9 +206,7 @@ describe('SimChain source (T-012 beat runner)', () => {
         expect(r.receipts).toBe(r.events);
       }
     }
-    // Beat 6a's record is the one Atrium's appeal decision names.
     expect(only(beat(6), 'shared-record')[0]?.judgedBy).toBe('benchC');
-    // Beat 7: op-2 is offline and op-1 refuses only writes, so both copies are read through op-1 (measured).
     const seven = only(beat(7), 'shared-record');
     expect(seven).toHaveLength(1);
     expect(seven[0]!.match).toBe(true);
@@ -230,7 +215,6 @@ describe('SimChain source (T-012 beat runner)', () => {
       ['seller', 'op1'],
     ]);
     expect(seven[0]!.judgedBy).toBe('benchB');
-    // Beats 1 to 3 are the start of the job beat 4 ends; the record line comes once, at its end.
     for (const b of [1, 2, 3]) expect(only(beat(b), 'shared-record')).toEqual([]);
     expect(only(beat(4), 'shared-record')[0]?.judgedBy).toBe('benchA');
     expect(only(beat(4), 'shared-record')[0]?.judgmentRecord).toMatch(/^0x[0-9a-f]{64}$/);
@@ -272,7 +256,6 @@ describe('beat 6a on SimChain: base64 injection, escalation, appeal reject (T-01
     expect(row(t, 'after settlement', 'benchC')!.amount.amount).toBe((25_050n * 1_000_000n).toString());
     expect(row(t, 'after settlement', 'seller')!.amount.amount).toBe('0');
     expect(t.source.note).toMatch(/scripted verdicts/);
-    // Both panels get a Markdown section, each named for its adjudicator.
     const md = renderMarkdown(t);
     expect(md).toMatch(/^## Panel: Clearfield Adjudication \(Bench A\)$/m);
     expect(md).toMatch(/^## Panel: Atrium Appeals \(Bench C\)$/m);
@@ -299,7 +282,6 @@ describe('beat 7 on SimChain: nobody in control (T-018)', () => {
     expect(row(t, 'after settlement', 'benchB')!.amount.amount).toBe((25_050n * 1_000_000n).toString());
     expect(row(t, 'after settlement', 'benchA')!.reserved!.amount).toBe('0');
     expect(only(t, 'open')[0]!.matchesDelivery).toBe(true);
-    // The club operator is not in the flow: no revocation is narrated.
     expect(n.some((e) => e.failure === 'revoked')).toBe(false);
   });
 });

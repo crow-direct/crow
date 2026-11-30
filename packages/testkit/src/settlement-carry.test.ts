@@ -1,6 +1,3 @@
-// T-357 review, L5: SimChain reads a settlement's carried delivery only in Held (late work, ADR-0031 SC-5b). Once a
-// delivery is posted the settlement names that one, and a carried delivery is ignored: the key released is the
-// posted delivery's buyer envelope, never the carried one's.
 import { deliveryHash, type Delivery } from '@holdback/core';
 import { Deal, SimChain, sign, simActor, simCast, simClub, simGenesis } from '@holdback/settlement/sim';
 import { describe, expect, it } from 'vitest';
@@ -22,7 +19,6 @@ async function deliveredDeal(): Promise<{ chain: SimChain; deal: Deal; posted: D
   return { chain, deal, posted: deal.delivery!, buyer: cast.buyer.address, seller: cast.seller };
 }
 
-/** A second delivery the seller signs for the same deal and never posts: `posted` with `over` applied. */
 async function unposted(posted: Delivery, seller: ReturnType<typeof simCast>['seller'], over: Partial<Omit<Delivery, 'signature'>>): Promise<Delivery> {
   const body: Partial<Delivery> = { ...posted, ...over };
   delete body.signature;
@@ -33,7 +29,6 @@ async function unposted(posted: Delivery, seller: ReturnType<typeof simCast>['se
 describe('a settlement in Delivered ignores a carried delivery (T-357 review, L5)', () => {
   it('releases the posted delivery’s buyer key, not the carried delivery’s', async () => {
     const { chain, deal, posted, buyer, seller } = await deliveredDeal();
-    // A second delivery the seller signed but never posted, with its own content and its own buyer envelope.
     const carried = await unposted(posted, seller, {
       plaintextSha256: `sha256:${'e'.repeat(64)}`,
       encryptedKeys: posted.encryptedKeys.map((k) => ({ ...k, ciphertext: `${k.ciphertext}-other` })),

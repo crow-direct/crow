@@ -1,5 +1,3 @@
-// SDK decrypt helper (ADR-0021): { plaintext, screen, removed }, a normalized view by default, the raw bytes on
-// request, and the plaintext hash always checked on the raw bytes.
 import { CryptoError, generateEncryptionKeyPair, seal, sha256, wrapKeyForRecipients } from '@holdback/core/crypto';
 import type { Address } from '@holdback/core';
 import { describe, expect, it } from 'vitest';

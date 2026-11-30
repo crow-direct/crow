@@ -1,11 +1,3 @@
-// T-372: a store read that never returns. T-347 made a read that fails cost only its own deal; a read that hangs
-// stalled the whole pass, so every later deal went unjudged. Every read the pass awaits now has a time limit
-// (`storeReadTimeoutMs`). Past it, the deal is refused as an unreadable delivery is: nothing is judged, signed or
-// published, it is never reported as declined, the pass goes on, and the deal is tried again on a later pass.
-//
-// T-574: the tests that bound how long a pass waits run on fake timers (`onFakeTime`), so each bound counts the
-// milliseconds the pass's own time limits waited, not the machine's speed. One failed at a load average of 36
-// (238 ms against 160 ms) on the wall clock.
 import { readFileSync } from 'node:fs';
 import type { Commitment, Hex32 } from '@holdback/core';
 import { fakeProvider, loadRegistry, type JudgeRequest, type JudgmentCheck, type RegistryDoc } from '@holdback/judgment';
@@ -32,12 +24,9 @@ const C = party(3);
 const BUYER = party(4);
 const SELLERS = [party(5), party(6), party(7), party(8), party(9), party(10)];
 const EXAMPLE = JSON.parse(readFileSync(new URL('../../../spec/examples/commitment.example.json', import.meta.url), 'utf8')) as Commitment;
-/** The example's checks with an empty rubric, so stage 1 alone decides and no judge is called. */
 const CHECKS_ONLY = { deterministicChecks: EXAMPLE.acceptance.deterministicChecks, rubric: { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'];
-/** The limit these tests run under, in milliseconds: short, so a hung read costs the test little. */
 const LIMIT_MS = 40;
 const never = <T>() => new Promise<T>(() => {});
-/** A shorter limit for the tests that wait out a read's retire age (STORE_READ_RETIRE_LIMITS limits), in milliseconds. */
 const SHORT_MS = 10;
 const retired = () => new Promise((r) => setTimeout(r, SHORT_MS * (STORE_READ_RETIRE_LIMITS + 2)));
 
@@ -66,7 +55,6 @@ function bench(p: typeof A, name: string, s: TestSettlement, storeReadTimeoutMs:
 
 const recipients = () => [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey }));
 
-/** A pass that must return within `ms`: today's hung read would leave it pending, and the test fails with a reason. */
 async function pass(adj: Adjudicator, ms = 2_000): Promise<RunReport> {
   if (vi.isFakeTimers()) return driven(adj.runOnce(), ms);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,27 +66,16 @@ async function pass(adj: Adjudicator, ms = 2_000): Promise<RunReport> {
   }
 }
 
-/**
- * T-574: fakes the clock the time limits read (setTimeout and Date) for one test, from a fixed instant. Time moves only
- * when a pass's timer fires, so `Date.now()` before and after a pass gives the milliseconds it waited, whatever the load.
- */
 function onFakeTime() {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.parse('2026-11-01T10:00:00Z') });
 }
 afterEach(() => void vi.useRealTimers());
 
-/**
- * On fake timers: runs a pass to its end, firing its timers in order. It fails when the pass waits on what no timer ends,
- * or past `ms`. It assumes every store read settles in promise steps or never, as TestSettlement's in-memory reads do:
- * a healthy read that waited on real I/O would have its time limit fired early here (review of T-574, Low 2).
- */
 async function driven<T>(run: Promise<T>, ms: number): Promise<T> {
   let settled = false;
   const result = run.finally(() => (settled = true));
   const started = Date.now();
   while (!settled) {
-    // No timer is due: the pass is doing real work (hashing, decryption), so give it real turns of the event loop
-    // (setImmediate is not faked). A pass that neither ends nor sets a timer for 10,000 turns waits on nothing.
     for (let turns = 0; !settled && vi.getTimerCount() === 0; turns++) {
       if (turns === 10_000) throw new Error('the pass waits on a read no time limit ends: a store read stalled it');
       await new Promise<void>((r) => setImmediate(r));
@@ -110,7 +87,6 @@ async function driven<T>(run: Promise<T>, ms: number): Promise<T> {
   return result;
 }
 
-/** `n` funded, delivered deals with one primary, in task-list order. Returns their ciphertext URIs too. */
 async function deals(n: number, acceptance: Commitment['acceptance'] = CHECKS_ONLY, limitMs = LIMIT_MS) {
   const s = new TestSettlement();
   const a = bench(A, 'bench-a', s, limitMs);
@@ -127,7 +103,6 @@ async function deals(n: number, acceptance: Commitment['acceptance'] = CHECKS_ON
   return { s, a, cs, uris };
 }
 
-/** Makes the store hang forever on the URIs in `stuck`, counting each read it is asked for. */
 function hang(s: TestSettlement, stuck: Set<string>) {
   const inner = s.ciphertext.bind(s);
   const reads = new Map<string, number>();
@@ -201,8 +176,6 @@ describe('a store read that never returns (T-372)', () => {
     expect(first.decided.map((d) => d.commitmentId)).toEqual([cs[5]!.id]);
     const started = Date.now();
     const second = await pass(a.adj);
-    // Each read still in flight from the first pass is joined, not asked again: the second pass waits at most what is
-    // left of one limit (the last read cut short by the first pass's spent wait), never five limits.
     expect(Date.now() - started).toBeLessThanOrEqual(limit);
     expect(second.refused).toHaveLength(5);
     for (const uri of stuck) expect(reads.get(uri)).toBe(1);
@@ -222,8 +195,6 @@ describe('a store read that never returns (T-372)', () => {
   it('a deal whose read timed out goes after the others on the next pass', async () => {
     const { s, a, cs, uris } = await deals(3);
     hang(s, new Set([uris[0]!]));
-    // The first pass: the stuck deal is first in the list; the two others are judged, but their submissions fail, so
-    // all three are still tasks on the next pass.
     s.failNextDecisions = 2;
     await pass(a.adj);
     const order: Hex32[] = [];
@@ -275,7 +246,6 @@ describe('a store read that never returns (T-372)', () => {
     s.registration = () => (calls++, never());
     const started = Date.now();
     const report = await pass(a.adj);
-    // One limit waited for five deals, not one each.
     expect(Date.now() - started).toBe(LIMIT_MS);
     expect(report.refused.map((r) => r.commitmentId).sort()).toEqual(cs.map((c) => c.id).sort());
     expect(report.decided).toEqual([]);
@@ -290,7 +260,6 @@ describe('a store read that never returns (T-372)', () => {
     const started = Date.now();
     const report = await pass(a.adj, 5_000);
     const took = Date.now() - started;
-    // 2 full waits (1,000 ms) and 3 short ones of a tenth (150 ms), not 5 full waits (2,500 ms).
     expect(took).toBe(limit * PASS_WAIT_LIMITS + 3 * (limit / 10));
     expect(report.refused).toHaveLength(5);
     expect(report.decided.map((d) => d.commitmentId)).toEqual([cs[5]!.id]);
@@ -300,7 +269,6 @@ describe('a store read that never returns (T-372)', () => {
     onFakeTime();
     const { s, a, cs } = await deals(1);
     const ref = s.store(new TextEncoder().encode('customer_id,email\n100000,customer0@example.com'));
-    // One reference under a URI of its own per offer, so no read joins another.
     const uris = SELLERS.slice(1).map((_, i) => `mem://offer-${i}/${ref.sha256}`);
     const late = SELLERS.slice(1).map((seller, i) => {
       const check: JudgmentCheck = { id: 'ref', type: 'reference_row_match_min', required: true, reference: { uri: uris[i]!, sha256: ref.sha256 }, keyColumn: 'customer_id', minBps: 9500 };
@@ -316,7 +284,6 @@ describe('a store read that never returns (T-372)', () => {
     const report = await pass(a.adj);
     expect(report.decided.map((d) => d.commitmentId)).toEqual([cs[0]!.id]);
     expect(report.refused).toHaveLength(late.length);
-    // Before any wait at all, so before any offer's read could time out.
     expect(judgedAfter).toBe(0);
   });
 

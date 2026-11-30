@@ -1,7 +1,3 @@
-// T-489: the test seller's quote address, as a buyer that follows site/buy.txt meets it. The buyer is the pinned
-// site/buy.mjs itself, unchanged, run in its own Node process from a folder that holds only it and its two packages,
-// as crow-buy does; the seller is served over HTTP and worked as its Durable Object's alarm works it; the public demo's
-// own world runs on two origins in this process. No network beyond 127.0.0.1, no credential.
 import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -20,10 +16,9 @@ import { TestSeller, type Limits, type SellerOptions } from './seller.ts';
 import { serveWorld, type TestWorld } from './test-world.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const pin = knownPins()[0]!; // SimChain, as the in-process world settles
+const pin = knownPins()[0]!;
 const BUY = new URL('../../../site/buy.mjs', import.meta.url);
 
-/** The test seller over HTTP at http://127.0.0.1:<port>/agents/test-seller, worked as the alarm works it. */
 async function serveSeller(operators: readonly string[], o: Partial<SellerOptions> = {}): Promise<{ url: string; seller: TestSeller; close(): Promise<void> }> {
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -55,7 +50,6 @@ async function serveSeller(operators: readonly string[], o: Partial<SellerOption
   };
 }
 
-/** A folder like crow-buy: the pinned buy.mjs and its two packages, nothing else. */
 function crowBuy(): string {
   const dir = mkdtempSync(join(tmpdir(), 'crow-buy-quote-'));
   mkdirSync(join(dir, 'node_modules'));
@@ -65,7 +59,6 @@ function crowBuy(): string {
 }
 
 type Run = { code: number | null; stdout: string; stderr: string };
-/** One buy.mjs command, as buy.txt writes it: HOLDBACK_OPERATORS and nothing else of this process's environment. */
 function buy(dir: string, operators: readonly string[], args: string[]): Promise<Run> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['buy.mjs', ...args], { cwd: dir, env: { PATH: process.env['PATH'] ?? '', HOME: dir, HOLDBACK_OPERATORS: operators.join(',') } });
@@ -107,19 +100,16 @@ describe('a buyer that follows buy.txt with the pinned buy.mjs', () => {
       const card = await (await fetch(`${s.url}/agent.json`)).json();
       const offer = card.offers.find((o: J) => o.id === QUOTE_ID);
       expect(offer.pricing).toEqual({ kind: 'quoted', quote: `${s.url}/quote`, defaults: `${s.url}/defaults` });
-      // Step 3: quote, then stop. Exit 3, nothing signed or paid, the offer and how it differs from the defaults.
       const stop = await buy(dir, demo.urls, [offer.pricing.quote, 'deal-1', '{"rows":5}', '5000000', offer.pricing.defaults]);
       expect(stop.code, stop.stderr).toBe(3);
       const shown = JSON.parse(stop.stdout.trim().split('\n').pop()!);
       expect(shown.approval).toBe('needed');
       expect(shown.seller).toBe(card.seller);
       expect(shown.price).toEqual({ token: pin.token.id, amount: QUOTE_PRICE_UNITS });
-      // The offer is the published defaults filled with this scope: no term differs (a clock entry is not a term).
       expect(shown.differences.filter((d: J) => !['createdAt', 'settlementTime'].includes(d.field))).toEqual([]);
       expect(shown.checks.map((c: J) => [c.id, c.min, c.max])).toEqual([['cols', undefined, undefined], ['rows', 5, 5], ['uniq', undefined, undefined]]);
       const approve = stop.stderr.trim().split('\n').pop()!;
       expect(approve).toMatch(/node buy\.mjs approve deal-1 0x[0-9a-f]{64} 5000000$/);
-      // Step 5: the approve command the stop printed, unchanged: it funds and follows the deal to its end.
       const id = /approve deal-1 (0x[0-9a-f]{64})/.exec(approve)![1]!;
       const end = await buy(dir, demo.urls, ['approve', 'deal-1', id, '5000000']);
       expect(end.code, end.stderr).toBe(0);
@@ -152,7 +142,6 @@ describe('the quote address', () => {
     const other = await post(seller, { ...body, scope: { rows: 6 } }, { key: 'k-1' });
     expect(other.status).toBe(409);
     expect((await other.json()).detail).toMatch(/new key store directory/);
-    // The offer on Crow names the buyer, the sample's terms filled with the scope, and the quote's windows.
     const terms = await (await fetch(`${demo.urls[0]}/v1/commitments/${a.commitmentId}/terms`)).json();
     expect(terms.buyer.toLowerCase()).toBe(body.buyer.toLowerCase());
     expect(terms.acceptance.deterministicChecks.find((c: J) => c.id === 'rows')).toMatchObject({ min: 5, max: 5 });
@@ -189,7 +178,6 @@ describe('the quote address', () => {
     expect((await post(seller, null, { raw: 'not json' })).status).toBe(400);
     expect((await post(seller, quoteBody(), { key: null })).status).toBe(400);
     expect((await post(seller, null, { raw: JSON.stringify({ ...quoteBody(), pad: 'x'.repeat(QUOTE_LIMITS.bodyBytes) }) })).status).toBe(413);
-    // Nothing above used the client's one request this hour.
     expect((await post(seller, quoteBody())).status).toBe(200);
   }, 30_000);
 
@@ -215,7 +203,6 @@ describe('the quote address', () => {
     const j = await third.json();
     expect(j).toMatchObject({ type: 'rate_limited', retryAfterSec: sec });
     expect(j.detail).toMatch(new RegExp(`Wait ${sec} s, then run buy\\.mjs again`));
-    // Another client is not held up.
     expect((await post(seller, quoteBody(), { client: '198.51.100.2' })).status).toBe(200);
   }, 60_000);
 
@@ -227,7 +214,6 @@ describe('the quote address', () => {
     expect(full.status).toBe(429);
     const j = await full.json();
     expect(j.detail).toMatch(/2 offers by quote are waiting to be funded/);
-    // The next slot frees about 90 s after the first unfunded offer expires.
     expect(j.retryAfterSec).toBeGreaterThan(QUOTE_TIMING.offerExpiresInSec + 60);
     expect(j.retryAfterSec).toBeLessThanOrEqual(QUOTE_TIMING.offerExpiresInSec + 95);
   }, 60_000);
@@ -295,8 +281,8 @@ describe('the quote address after the review (T-489)', () => {
     const r = await post(seller, quoteBody(), { client: '192.0.2.70' });
     expect(r.status).toBe(429);
     expect((await r.json()).detail).toMatch(/1 offers by quote in the last hour\. Wait \d+ s/);
-    expect(QUOTE_LIMITS.perHour).toBeLessThan(20); // LIMITS.perHour: the intake keeps the rest
-    expect(QUOTE_LIMITS.perDay).toBeLessThan(100); // LIMITS.perDay
+    expect(QUOTE_LIMITS.perHour).toBeLessThan(20);
+    expect(QUOTE_LIMITS.perDay).toBeLessThan(100);
   }, 30_000);
 
   it('refuses a client at its cap before the line, so it cannot fill the line for others (red team M2)', async () => {
@@ -344,7 +330,6 @@ describe('the quote address after the review (T-489)', () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       const res = await real(input, init);
-      // The first submitted offer reaches the operator, and its answer is lost on the way back.
       if (dropped === 0 && init?.method === 'POST' && /\/v1\/commitments$/.test(new URL(url).pathname)) {
         dropped++;
         throw new TypeError('fetch failed');

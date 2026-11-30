@@ -1,9 +1,3 @@
-// The signer, buying half (T-439), on a local chain: the phase-one contracts and TestUSDC deployed to anvil, the demo
-// world relaying to them (examples/e2e-world.ts, as the round's tests run it). The signer's rules pin that deployment
-// ("network": "local"), so it signs the ERC-3009 ReceiveWithAuthorization the escrow's collector redeems. Rung 1 shown by
-// the token itself: a signature it made for one deal does not move money for another deal, a higher amount or another
-// payout address, and a signature by the agent's deal key does not move the float's money (A1, A2). Skipped, saying
-// why, without anvil and contracts/out; CI's anvil job runs it in its world leg, where a skip fails the job (T-504).
 import { encodeFunctionData, parseAbi, type Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ANVIL_SKIP, anvilReady, anvilWorld, type AnvilWorld } from './e2e-world.ts';
@@ -45,7 +39,6 @@ describe.skipIf(!anvilReady)(`the signer on anvil, the phase-one contracts and T
     cleanup(dirs);
   });
 
-  /** Asks the token, as its collector would, whether it takes this authorization now: eth_call, nothing is sent. */
   const tokenTakes = async (m: { from: string; value: bigint; validBefore: bigint; nonce: Hex }, signature: Hex): Promise<string> => {
     const data = encodeFunctionData({ abi: TOKEN_ABI, functionName: 'receiveWithAuthorization', args: [m.from as Hex, a.deployment.erc3009Collector as Hex, m.value, 0n, m.validBefore, m.nonce, signature] });
     const res = (await (await fetch(a.rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ from: a.deployment.erc3009Collector, to: a.deployment.token.address, data }, 'latest'] }) })).json()) as J;
@@ -58,20 +51,16 @@ describe.skipIf(!anvilReady)(`the signer on anvil, the phase-one contracts and T
     const r = await s.post({ kind: 'payment', terms: one.terms, file: one.file });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const m = one.file.message, validBefore = BigInt(m.validBefore), value = BigInt(m.value);
-    // The control: the token takes it for this deal, at this amount.
     expect(await tokenTakes({ from: c.float, value, validBefore, nonce: m.nonce }, r.body.funding)).toBe('taken');
-    // Another deal's nonce (it commits to that deal's ID, amount and payout address), a higher amount, and the agent's own deal key.
     const pin = pinOf(a.deployment);
     expect(fundingNonceOf(two.terms, commitmentIdOf(two.terms), pin.chain!)).toBe(two.file.message.nonce);
     expect(await tokenTakes({ from: c.float, value, validBefore, nonce: two.file.message.nonce }, r.body.funding)).toMatch(/^refused: .*invalid signature/);
     expect(await tokenTakes({ from: c.float, value: value + 1n, validBefore, nonce: m.nonce }, r.body.funding)).toMatch(/^refused: .*invalid signature/);
     const deal = privateKeyToAccount(JSON.parse(readFileSync(join(one.dir, `${one.buyer.address}.json`), 'utf8')).privateKey);
     expect(await tokenTakes({ from: c.float, value, validBefore, nonce: m.nonce }, await deal.signTypedData(one.file))).toMatch(/^refused: .*invalid signature/);
-    // The deal funds from the float through the operators, and releases to the listed payout address.
     const before = await balance(w, c.float);
     await expect(one.buyer.agreeAndFund(one.id, { funding: r.body.funding })).resolves.toMatchObject({ total: { amount: '10000000' } });
     expect(await balance(w, c.float)).toBe(before - 10_000_000n);
-    // Used once, the authorization is spent: the same signature again is refused by the token.
     expect(await tokenTakes({ from: c.float, value, validBefore, nonce: m.nonce }, r.body.funding)).toMatch(/^refused: .*authorization is used/);
     const done = await one.buyer.openDelivery(one.id, { onReport: () => {} });
     expect(done.outcome).toBe('Released');

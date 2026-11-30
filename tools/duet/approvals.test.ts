@@ -1,5 +1,3 @@
-// T-571: the approvals runner's own parts, with no key and no network: the hard budget, the sell command's fence,
-// and the count of approvals from a record.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,15 +28,15 @@ const fake = (usage = { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 })
 
 describe('the hard budget', () => {
   it('sends a turn that fits and adds its list-price cost', async () => {
-    const b = new Budget(1_000_000); // USD 1
+    const b = new Budget(1_000_000);
     const p = fake();
     await b.guard(p).turn('system', [{ role: 'user', text: 'brief' }], []);
     expect(p.calls).toBe(1);
-    expect(b.spent).toBe(4000 + 2000); // 1,000 input at USD 4 and 100 output at USD 20 per million tokens, in micro-USD
+    expect(b.spent).toBe(4000 + 2000);
   });
 
   it('sends no turn whose worst case could pass the budget', async () => {
-    const b = new Budget(100_000); // USD 0.10: the output cap alone, 8,192 tokens at USD 20 per million, is USD 0.16
+    const b = new Budget(100_000);
     const p = fake();
     await expect(b.guard(p).turn('system', [{ role: 'user', text: 'brief' }], [])).rejects.toThrow(/the budget/);
     expect(p.calls).toBe(0);
@@ -49,7 +47,7 @@ describe('the hard budget', () => {
     const p = fake();
     p.turn = async () => { p.calls++; throw new Error('HTTP 500'); };
     await expect(b.guard(p).turn('system', [{ role: 'user', text: 'brief' }], [])).rejects.toThrow(/500/);
-    expect(b.spent).toBeGreaterThan(160_000); // at least the output cap, 8,192 tokens at USD 20 per million
+    expect(b.spent).toBeGreaterThan(160_000);
     expect(b.stopped).toBe(false);
   });
 
@@ -62,7 +60,7 @@ describe('the hard budget', () => {
   it('counts a large history against the budget before sending', async () => {
     const b = new Budget(1_000_000);
     const p = fake();
-    const big = 'x'.repeat(600_000); // about 200,000 tokens at three characters a token: USD 1 at the cache-write price
+    const big = 'x'.repeat(600_000);
     await expect(b.guard(p).turn('system', [{ role: 'user', text: big }], [])).rejects.toThrow(/the budget/);
     expect(p.calls).toBe(0);
   });
@@ -225,13 +223,12 @@ describe("the buyer's run (N215): the usage line once, no probe, the guide read"
       expect(r.isError).toBe(true);
       expect(r.content).toMatch(/does not answer --help.*<quote URL> <key store>/);
     }
-    // A call with arguments reaches the command's own fence, not the usage refusal.
     expect((await tools.call('run_command', { command: 'buy-with-signer', args: ['approve'] })).content).not.toMatch(/does not answer --help/);
   });
 
   it('sends the workspace ID header only when it is set', async () => {
     const seen: Array<Record<string, string>> = [];
-    const made_up = 'x'.repeat(16); // stands in for a key: nothing is sent
+    const made_up = 'x'.repeat(16);
     const f = (async (_u: unknown, init: { headers: Record<string, string> }) => { seen.push(init.headers); return new Response(JSON.stringify({ content: [], usage: {} }), { status: 200 }); }) as unknown as typeof fetch;
     await anthropic('claude-opus-5-5', made_up, f).ping();
     await anthropic('claude-opus-5-5', made_up, f, 'wrkspc_1').ping();
@@ -250,7 +247,6 @@ describe("the buyer's run (N215): the usage line once, no probe, the guide read"
     const m = measureRun(events, 'buyer', 'buy', 'r');
     expect(m.guide_reads).toContain('/buy.txt');
     expect(m.help_probes).toBe(0);
-    // One count for both sides: each web read, command and file write is one approval, from the record alone.
     expect(m.approvals).toBe(m.approvals_by_step.length);
     expect(m.approvals_by_step.map((s) => s.tool).every((t) => ['fetch_url', 'run_command', 'write_file'].includes(t))).toBe(true);
     expect(m.approvals).toBeGreaterThanOrEqual(5);
@@ -258,7 +254,6 @@ describe("the buyer's run (N215): the usage line once, no probe, the guide read"
 });
 
 describe('a scripted run with a known number of approvals', () => {
-  /** Plays the calls through the real loop, fences and record, then measures the record alone. */
   async function measured(role: 'buyer' | 'seller', calls: (url: string) => Array<{ name: string; input: Record<string, unknown> }>) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'approvals-count-')));
     made.push(dir);
@@ -305,7 +300,6 @@ describe('a scripted run with a known number of approvals', () => {
 describe("the buyer's NAME=value settings before a command (P-16, T-611's CROW_SELLER)", () => {
   const SELLER = `0x${'ab'.repeat(20)}`;
   const OPERATORS = ['http://127.0.0.1:1', 'http://127.0.0.1:2'];
-  /** A buyer's toolbox whose buy command is a stand-in that prints what reached it. */
   function buyer() {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'p16-settings-')));
     made.push(base);
@@ -389,7 +383,6 @@ describe("the buyer's NAME=value settings before a command (P-16, T-611's CROW_S
     expect(m.approvals).toBe(1);
     expect(m.seller_named).toBe(SELLER);
     expect(measureRun(events.filter((e) => e.kind !== 'command'), 'buyer', 'buy', 'x').seller_named).toBeNull();
-    // A setting on a command that did not open this deal names no seller for it.
     const other = events.map((e) => (e.kind === 'command' ? { ...e, stdout: '', exit: 1 } : e)) as unknown as Event[];
     expect(measureRun(other, 'buyer', 'buy', 'x').seller_named).toBeNull();
   });
@@ -397,7 +390,6 @@ describe("the buyer's NAME=value settings before a command (P-16, T-611's CROW_S
 
 describe('the files the buying command saves beside the key store (T-617, T-623)', () => {
   const ID = `0x${'ab'.repeat(32)}`;
-  /** A buyer's company as a run lays it out, with the two files the shipped saver writes for one finished deal. */
   async function company(role: 'buyer' | 'seller' = 'buyer') {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 't623-')));
     made.push(base);
@@ -464,7 +456,7 @@ describe('the files the buying command saves beside the key store (T-617, T-623)
     const c = await company();
     writeFileSync(join(c.work, 'terms.json'), '{}');
     const ran = await c.tools.call('run_command', { command: 'check-delivery', args: ['terms.json', c.saved] });
-    expect(ran.content).toMatch(/^exit /); // the command ran: it was given the saved file
+    expect(ran.content).toMatch(/^exit /);
     expect(c.rec.events.filter((e) => e.kind === 'file' && e['saved'] === true)).toMatchObject([{ op: 'command-input', command: 'check-delivery', path: expect.stringContaining('keys-files') }]);
     expect((await c.tools.call('run_command', { command: 'check-delivery', args: ['terms.json', c.keyFile] })).content).toMatch(/^Refused: /);
   });

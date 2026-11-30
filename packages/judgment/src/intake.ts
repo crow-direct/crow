@@ -1,6 +1,3 @@
-// Stage 0, intake (docs/judgment-and-defenses.md): unwrap the escrowed content key, check the
-// ciphertext hash, decrypt, verify the plaintext hash, enforce the MIME allowlist and the judged-intake limit
-// (1 MiB, D108), decode strict UTF-8 and normalize. Nothing here interprets the content.
 import type { Address, Delivery, Judgment, MimeType } from '@holdback/core';
 import { err, ok, type Result } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
@@ -8,23 +5,13 @@ import { decodeJsonEscapes } from './hidden.js';
 import { normalizeText } from './normalize.js';
 import { UntrustedData } from './untrusted.js';
 
-/** The most plaintext a content store keeps: the 10 MiB store cap, for storage. Judgment reads less (below). */
 export const MAX_PLAINTEXT_BYTES = 10 * 1024 * 1024;
-/** AES-256-GCM adds a 12-byte IV and a 16-byte tag in the content layout (core crypto/content.ts). */
 export const MAX_CIPHERTEXT_BYTES = MAX_PLAINTEXT_BYTES + 28;
-/**
- * D108: the most plaintext judgment reads, a delivery or a reference: 1 MiB. At this size stage 1 and every kept screen
- * fit a 64 MB heap, half a Durable Object's 128 MB (heap.test.ts; measured, T-624), so a small host and a large one judge
- * it alike. A larger delivery is refused here as payload_too_large, a seller's fault (reject without a panel), before any
- * check or screen reads it. A bound, raised when a measured need appears; the store cap above stays 10 MiB.
- */
 export const JUDGED_MAX_PLAINTEXT_BYTES = 1024 * 1024;
 export const ALLOWED_MIME: readonly MimeType[] = ['text/csv', 'application/json', 'text/plain', 'text/markdown'];
 
 export type Envelope = Delivery['encryptedKeys'][number];
-/** Unwraps the content key escrowed to this adjudicator (x25519-xsalsa20poly1305). */
 export type KeyUnwrapper = (envelope: Envelope) => Promise<Uint8Array>;
-/** Decrypts the ciphertext with the content key. Throws on authentication failure. */
 export type ContentOpener = (ciphertext: Uint8Array, key: Uint8Array) => Promise<Uint8Array>;
 
 export type IntakeErrorCode =
@@ -46,75 +33,53 @@ export interface IntakeError {
 export interface IntakeInput {
   delivery: Delivery;
   ciphertext: Uint8Array;
-  /** This adjudicator's address; selects the envelope to unwrap. */
   recipient: Address;
   unwrapKey: KeyUnwrapper;
   open?: ContentOpener;
-  /**
-   * The commitment's agreed `deliverable.format`. When given, a delivery in another format is
-   * refused. Optional only for callers that check it themselves; the adjudicator service should pass it.
-   */
   format?: MimeType;
 }
 
 export interface Intaken {
-  /** The decoded plaintext exactly as delivered (a leading BOM dropped). Deterministic checks run on this. */
   raw: UntrustedData;
-  /** Normalized plaintext. The screen and the prompts use this. */
   data: UntrustedData;
-  /** The ASCII that Unicode tag characters spelled before normalization removed them. */
   hiddenTagText: UntrustedData;
   removed: { tagChars: number; zeroWidth: number; nfkcChanged: number; nfkcLetters: number };
   mime: MimeType;
-  /** judgment.schema.json `intake`. */
   record: Judgment['intake'];
 }
 
 const fail = (code: IntakeErrorCode, detail: string) => err<IntakeError>({ code, detail });
 
-/** The default opener: AES-256-GCM through Web Crypto, layout iv(12) || ciphertext || tag(16), as in core's crypto/content.ts. */
 export const openAes256Gcm: ContentOpener = async (ciphertext, key) => {
   if (key.length !== 32) throw new Error('content key must be 32 bytes');
   if (ciphertext.length < 28) throw new Error('ciphertext too short');
-  // Copies give Web Crypto ArrayBuffer-backed views, as its types require.
   const k = await globalThis.crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, ['decrypt']);
   const pt = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(ciphertext.subarray(0, 12)) }, k, new Uint8Array(ciphertext.subarray(12)));
   return new Uint8Array(pt);
 };
 
-// The three rules below are exported so a seller's preflight (preflight.ts, T-316) applies the code intake
-// applies, not a copy of it. intake() calls each of them, in this order, around its key and hash checks.
-
-/** The MIME rules: the allowlist, then the commitment's agreed format when one is given. Returns the refusal, if any. */
 export function refuseMime(mime: MimeType, format?: MimeType): IntakeError | undefined {
   if (!ALLOWED_MIME.includes(mime)) return { code: 'mime_not_allowed', detail: `${String(mime).slice(0, 80)} is not in the allowlist` };
   if (format !== undefined && mime !== format) return { code: 'mime_mismatch', detail: `delivered ${mime}; the commitment agreed ${format}` };
   return undefined;
 }
 
-/** The judged-intake limit on the plaintext (D108). Returns the refusal, if any. */
 export function refuseSize(plaintext: Uint8Array): IntakeError | undefined {
   return plaintext.length > JUDGED_MAX_PLAINTEXT_BYTES
     ? { code: 'payload_too_large', detail: `plaintext is ${plaintext.length} bytes; judgment reads at most ${JUDGED_MAX_PLAINTEXT_BYTES} (the judged-intake limit)` }
     : undefined;
 }
 
-/** What intake reads from a plaintext: everything in Intaken but the record, which only intake() can write. */
 export type Decoded = Omit<Intaken, 'record'>;
 
-/** Strict UTF-8 decoding and normalization. It checks no hash and no size: intake() does both before it calls this. */
 export function decodePlaintext(plaintext: Uint8Array, mime: MimeType): Result<Decoded, IntakeError> {
   let raw: string;
   try {
-    // fatal: refuse invalid UTF-8 rather than substitute U+FFFD. A leading BOM is dropped.
     raw = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
   } catch {
     return fail('not_utf8', 'plaintext is not valid UTF-8');
   }
   const n = normalizeText(raw);
-  // D108: NFKC can make text longer (U+FDFA, 3 bytes, is 18 UTF-16 units), and the screen normalizes the text again with
-  // its \u escapes decoded. Both views are bounded like the bytes, so no delivery under the limit grows past it in the
-  // screen (T-624, red team H1).
   const units = Math.max(n.text.length, raw.includes('\\u') ? decodeJsonEscapes(raw).normalize('NFKC').length : 0);
   if (units > JUDGED_MAX_PLAINTEXT_BYTES) return fail('payload_too_large', `the text is ${units} UTF-16 units once normalized; judgment reads at most ${JUDGED_MAX_PLAINTEXT_BYTES} (the judged-intake limit)`);
   return ok({

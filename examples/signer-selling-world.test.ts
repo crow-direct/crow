@@ -1,7 +1,3 @@
-// The seller adapter signing through Crow's signer (T-443), against the public demo's own world on SimChain served in
-// this process: the adapter runs with CROW_SIGNER_URL and no HOLDBACK_KEY, so it holds no key; the signer holds the
-// selling key in its own process. A buyer that is not Crow's quotes, funds, and gets the work; the release pays Crow's
-// payout address. The adapter refuses to start with a key beside a signer, or with per-deal keys.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,8 +34,6 @@ beforeAll(async () => {
   discovery = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
   const token = discovery.demo.token.id;
   stub = await startStubSellerApi({ port: 0, token, quoteOverride: { price: { token, amount: '5000000' } } });
-  // A probe: the same adapter with a throwaway key shows the product, the reviewers and the club its offers carry,
-  // which Crow's administrator writes into the signer's rules once.
   const probe = await startSellerAdapter(adapterConfig({ payoutAddress: undefined }), { HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: demo.urls.join(',') });
   const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
   const q = await buyer.quote(`${probe.url}/quote`, SCOPE);
@@ -52,7 +46,6 @@ beforeAll(async () => {
     reviewers: { adjudicator: a.adjudicator, fallbackAdjudicator: a.fallbackAdjudicator, appealAdjudicator: a.appealAdjudicator, policyId: a.policyId, policyHash: a.policyHash, registryHash: a.registryHash, fee: a.fee.amount },
     products: [{ deliverable: t.deliverable, acceptance: t.acceptance }],
   });
-  // The adapter's own windows, as the signer pins them: the shipped configuration's (the design's S4 values are for Crow's own product, T-444).
   const created = Date.parse(t.createdAt), sec = (k: string, from: number) => (Date.parse(t.timing[k]) - from) / 1000;
   rules.selling.windows = { offerExpiresInSec: sec('offerExpiresAt', created), fundWithinSec: sec('fundBy', created), deliverWithinSec: sec('deliverBy', created), judgeWithinSec: sec('judgeBy', Date.parse(t.timing.deliverBy)), fallbackWithinSec: sec('fallbackBy', Date.parse(t.timing.judgeBy)) };
   rules.selling.terms = { ...rules.selling.terms, appealDecideSec: t.timing.appealDecideSec, appealWindowSec: t.timing.appealWindowSec };
@@ -124,7 +117,6 @@ describe('the seller adapter through the signer', () => {
   });
 
   it('a delivery whose send fails after the signer signed it is sent again, the same body, and the deal releases', async () => {
-    // A stand-in in front of the first operator answers the first delivery send 503; everything else passes through.
     let failed = 0;
     const proxy = createServer(async (req, res) => {
       const chunks: Buffer[] = [];

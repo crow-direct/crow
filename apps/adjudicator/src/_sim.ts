@@ -1,8 +1,3 @@
-// Test harness: a small in-memory settlement on core's `step` behind the AdjudicatorSettlement port, for
-// unit tests that need to skip agreement and funding, inject failures (submission, record store) or open
-// an appeal directly. Core checks the seeds (ADR-0018) from the beacon fact this harness supplies; the
-// harness holds fallback and appeal envelopes until takeover (ADR-0020) and verifies every signature.
-// The end-to-end path runs on the real SimChain through simchain-adapter.ts. Test-only; not exported.
 import {
   beaconRoundFor,
   type BeaconFact,
@@ -47,9 +42,6 @@ export const T0 = '2026-11-01T09:00:00Z';
 
 export { tusd };
 
-// ---------------------------------------------------------------- a fake drand relay network (T-217)
-
-/** When fixtures/beacon/drand-relays.json was recorded: the relays' clock for its published and future rounds. */
 export const RELAYS_AT: Timestamp = '2026-11-04T14:19:09Z';
 
 interface RecordedRound {
@@ -65,7 +57,6 @@ const relaysFile = fixture('drand-relays.json') as {
   serviceRounds: { rounds: RecordedRound[] };
   otherChains: Record<string, { body: string }>;
 };
-/** Every recorded quicknet round: T-209's seven, the published round, the latest round and the tests' rounds. */
 const QUICKNET_ROUNDS = new Map<number, RecordedRound>(
   [
     ...(fixture('drand-quicknet.json') as { rounds: RecordedRound[] }).rounds,
@@ -77,19 +68,8 @@ const QUICKNET_ROUNDS = new Map<number, RecordedRound>(
 const LATEST = JSON.parse(relaysFile.roundZero.answers['https://api2.drand.sh']!.body) as RecordedRound;
 const OTHER_CHAIN = JSON.parse(relaysFile.otherChains['quicknet-t']!.body) as RecordedRound;
 
-/**
- * How one relay answers: as the real relays did for a recorded round ('answer'), or 'not-yet' (425; Cloudflare 404),
- * 'refuse' (500), 'stall' (until the caller aborts), 'throw' (no connection), 'bad-json', or a lie: 'tamper' (a flipped
- * signature bit), 'other-round' (the latest round, as /public/0 answers), 'other-chain' (quicknet-t's round under the
- * asked number), 'wrong-randomness' (the right signature beside a randomness field that is not its hash).
- */
 export type RelayMode = 'answer' | 'not-yet' | 'refuse' | 'stall' | 'throw' | 'bad-json' | 'tamper' | 'other-round' | 'other-chain' | 'wrong-randomness';
 
-/**
- * A fake drand relay network on recorded answers (fixtures/beacon/drand-relays.json): `fetch` serves
- * `{relay}/{chain hash}/public/{round}`, an unrecorded round answers "not yet", and `modes` sets each relay's behaviour
- * by origin (default 'answer'; change it between passes). `requests` lists every URL asked.
- */
 export function fakeRelays(modes: Partial<Record<string, RelayMode>> = {}) {
   const requests: string[] = [];
   const statusFor = (origin: string): number => (origin === 'https://drand.cloudflare.com' ? 404 : 425);
@@ -125,7 +105,6 @@ export interface Party {
   address: Address;
   enc: EncryptionKeyPair;
 }
-/** Every party's signing key by address, so the harness can sign a delivery as its seller. */
 const KEYS = new Map<string, `0x${string}`>();
 export function party(n: number): Party {
   const key = `0x${n.toString(16).padStart(2, '0').repeat(32)}` as `0x${string}`;
@@ -144,10 +123,8 @@ export interface CommitmentOver {
   registryHash: Hex32;
   buyer: Party;
   seller: Party;
-  /** Overrides of the default windows (a sham deal's, T-211). */
   timing?: Partial<Timing>;
   fee?: TokenAmount;
-  /** Replaces the example's acceptance (a deal with a reference check, T-327). */
   acceptance?: Commitment['acceptance'];
 }
 export function makeCommitment(o: CommitmentOver): Commitment {
@@ -179,7 +156,6 @@ export function makeCommitment(o: CommitmentOver): Commitment {
   return { ...terms, id, signatures: { seller: `0x${'aa'.repeat(65)}` } } as Commitment;
 }
 
-/** Roughly the demo's cleaned customer CSV: 9,500 rows, about 0.5 MB, passes the example's checks. */
 export const demoCsv = (rows = 9500): string =>
   ['customer_id,name,email,signup_date,email_valid', ...Array.from({ length: rows }, (_, k) => `${100000 + k},Customer ${k} Example,customer${k}@example.com,2024-0${1 + (k % 9)}-1${k % 10},true`)].join('\n');
 
@@ -198,25 +174,17 @@ export class TestSettlement implements AdjudicatorSettlement {
   readonly blobs = new Map<string, Uint8Array>();
   readonly records = new Map<string, Judgment>();
   readonly registrations = new Map<string, AdjudicatorRegistration>();
-  /** Every policy a registration ever carried, by hash, as an operator's store keeps them (T-221 review). */
   readonly policies = new Map<string, AdjudicatorPolicy>();
   readonly submitted: Array<AdjudicatorAcceptance | Decision> = [];
-  /** True: it stands in for a chain settlement, which runs core's phase-one profile (ADR-0031 §8). Default: SimChain. */
   phaseOne = false;
-  /** Refuse the next N decision submissions (a transient failure). */
   failNextDecisions = 0;
-  /** Throw on the next N record publications (a transient store failure). */
   failNextPublishes = 0;
-  /** Throw on the next N appeal expiries (an unreachable settlement layer). */
   failNextExpiries = 0;
   // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
-  /** Free bond per adjudicator (lowercase address), as the contract's `freeOf` reads it. Unset: ample. */
   readonly bonds = new Map<string, bigint>();
   readonly sim: RandomnessSource = simBeacon(SIM_SEED, () => this.now());
-  /** The drand-quicknet source the port hands out for a commitment whose rulebook names it (T-217); null: none. */
   drand: RandomnessSource | null = null;
 
-  /** Stores bytes as `POST /v1/ciphertext` does, under their SHA-256 (a reference file, T-327). */
   store(bytes: Uint8Array): { uri: string; sha256: `sha256:${string}` } {
     const id = sha256(bytes);
     const uri = `mem://ciphertext/${id}`;
@@ -229,7 +197,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     this.clock = Date.parse(ts);
   }
 
-  /** `beaconSource`: the randomness source of the commitment's club rulebook, which core keeps from the offer. */
   offer(c: Commitment, beaconSource: EscrowState['beaconSource'] = 'sim') {
     this.cases.set(c.id, { commitment: c, state: { kind: 'Offered', id: c.id, terms: termsOf(c), beaconSource, sellerSignature: c.signatures.seller }, held: new Map() });
   }
@@ -249,7 +216,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     return r;
   }
 
-  /** Agreement and funding are not under test: jump to Held after the acceptance. */
   fund(id: Hex32) {
     const c = this.get(id);
     if (c.state.kind !== 'AcceptedByAdjudicator') throw new Error(`fund in ${c.state.kind}`);
@@ -257,10 +223,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     c.state = { kind: 'Held', id, terms: c.state.terms, beaconSource: c.state.beaconSource, acceptance: c.state.acceptance, hold: { amount, funding: {} as FundingAuthorization, heldAt: this.now() } };
   }
 
-  /**
-   * The seller seals the work to the three adjudicators and the buyer, and signs the delivery after `mutate`, as the
-   * seller of the commitment. `signer` signs it instead (another key: a delivery the seller never signed).
-   */
   async deliver(id: Hex32, plaintext: string, recipients: Array<{ recipient: Address; publicKey: Uint8Array }>, mutate?: (d: Delivery) => Delivery, signer?: `0x${string}`): Promise<ContentKey> {
     const c = this.get(id);
     const bytes = new TextEncoder().encode(plaintext);
@@ -294,10 +256,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     return sealed.key;
   }
 
-  /**
-   * The seller-signed delivery as posted, which a task carries so the adjudicator can check the signature and name
-   * its hash (ADR-0029). The fallback and appeal adjudicators still open only the envelope released to them.
-   */
   private signedDelivery(c: Case): Delivery {
     return c.delivery!;
   }
@@ -361,7 +319,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     return this.apply(this.get(id), { type: 'trigger_fallback', at: this.now() });
   }
 
-  /** Like the contract, the harness reserves nothing for a fallback or appeal adjudicator before it decides. */
   async bondCover(adj: Hex32) {
     return this.bonds.get(adj.toLowerCase()) ?? 100_000_000_000n;
   }
@@ -410,7 +367,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     return this.registrations.get(address.toLowerCase()) ?? null;
   }
 
-  /** Stores a registration as the one for its address, and keeps its policy by hash for good. */
   register(r: AdjudicatorRegistration): void {
     this.registrations.set(r.address.toLowerCase(), r);
     this.policies.set(r.policyHash, r.policy);
@@ -420,11 +376,6 @@ export class TestSettlement implements AdjudicatorSettlement {
     return this.policies.get(hash) ?? null;
   }
 
-  /**
-   * The beacon fact core's step checks for fallback and appeal decisions (ADR-0018): the sim beacon's value, as SimChain
-   * supplies it; for drand-quicknet, the value of the decision's own proof when it proves the fixed round, as the rules
-   * contract's DrandQuicknetBeacon does (T-209).
-   */
   private async beaconFact(c: Case, m: Decision): Promise<BeaconFact | null | undefined> {
     if (m.role === 'primary') return undefined;
     const round = beaconRoundFor(c.state, m.role);

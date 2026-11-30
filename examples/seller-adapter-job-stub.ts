@@ -1,67 +1,34 @@
-// A stub of a seller's job API of another shape than seller-adapter-stub.ts, for the tests of T-366. It stands for a
-// service that runs long jobs: every call needs a credential header, a quote is an estimate, a start returns a
-// numeric run ID, a run is read by GET with a state field, and a finished run names proof files that are fetched
-// one by one. Nothing in it is a real service's shape.
-//
-// Under <url>/api/v2/, each call with `X-Api-Key: <key>`:
-//   POST estimates            {target, depth, client}           -> {estimate: {id, cost: {units}, validSeconds, turnaroundSeconds}}
-//   POST runs                 {estimate, reference, input}      -> 201 {run: {id}}; the same X-Request-Key gives the same run
-//   GET  runs/<id>                                              -> {run: {id, state}, output?}; state queued, running, complete or error
-//   GET  runs/<id>/files/<path>                                 -> the file's bytes
-//   GET  runs/<id>/notes                                        -> a list of notes on a finished run, [] before (T-501)
-// The price is made up for the tests: 100.00 tUSD plus 50.00 tUSD per depth, one day per depth. Test data only.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface JobStubOptions {
-  /** The credential the stub takes in X-Api-Key. */
   key: string;
-  /** How many reads of a run answer `queued` then `running` before it is complete. Default 2. */
   readsUntilComplete?: number;
-  /** The run ends in state `error`: the job failed. */
   fail?: boolean;
-  /** The first start makes the run, then answers 503: a crash between the seller's work and its answer. */
   failFirstStart?: boolean;
-  /** Every start answers 503 and makes no run, until `startsUp()`: the seller's API is down. */
   startsDown?: boolean;
-  /** The files the finished run names, in order. Default two proof files. */
   fileList?: J;
-  /** Files by path. Default a short text for each default path. */
   files?: Record<string, string | Uint8Array>;
-  /** Paths whose fetch answers 500, until `fixFiles()`. */
   brokenFiles?: string[];
-  /** The run ID the start answers. Default 41, 42, … */
   runId?: J;
-  /** Fields that replace the estimate's own. */
   estimateOverride?: J;
-  /**
-   * The stub serves accounts (T-435): estimates and runs live under `workspaces/<id>/`, and a run's answer names the
-   * account it ran in as `run.workspace`. `reportsWorkspace` replaces that name, as a job that ran elsewhere would.
-   */
   workspaces?: boolean;
   reportsWorkspace?: string;
-  /** Runs that exist before any start, such as a job that finished for an earlier deal (T-501). */
   seedRuns?: Array<{ id: J; input: J; workspace?: string; state?: 'complete' | 'running' | 'error' }>;
-  /** The status and body the notes route answers; default 200 and one note per run. */
   notesStatus?: number;
   notesBody?: J;
-  /** A finished run's output by its input's target, in place of the made-up review (T-502: reports that fail a check). */
   outputs?: Record<string, J>;
 }
 
 export interface JobStub {
   url: string;
   base: string;
-  /** Every request: method, path, and the headers the stub reads. */
   requests: Array<{ method: string; path: string; apiKey: string | undefined; requestKey: string | undefined; body: J }>;
-  /** With `workspaces`: the account each estimate and run request named, in order. */
   workspacesNamed: string[];
-  /** The runs made: one for each distinct X-Request-Key. */
   runs(): Array<{ id: J; key: string; reference: string }>;
   fixFiles(): void;
-  /** Ends `startsDown`: later starts make runs. */
   startsUp(): void;
   close(): Promise<void>;
 }
@@ -143,7 +110,6 @@ export async function startJobStub(o: JobStubOptions): Promise<JobStub> {
         const until = o.readsUntilComplete ?? 2;
         const named = o.reportsWorkspace ?? run.workspace;
         const where = named === undefined ? {} : { workspace: named };
-        // The run's own request, as the job's answer names it: what jobScope reads (T-501).
         if (run.state === 'running' || (run.state === undefined && n < until)) return send(200, { run: { id: run.id, state: run.state ?? (n === 0 ? 'queued' : 'running'), input: run.input, ...where } });
         if (run.state === 'error' || o.fail) return send(200, { run: { id: run.id, state: 'error', input: run.input, ...where }, detail: 'the job ran out of memory' });
         const given = o.outputs && typeof run.input?.target === 'string' && Object.hasOwn(o.outputs, run.input.target) ? o.outputs[run.input.target] : undefined;
@@ -170,7 +136,6 @@ export async function startJobStub(o: JobStubOptions): Promise<JobStub> {
   };
 }
 
-/** The `sellerApi` block for this stub: what a seller with a job API writes in its configuration file. */
 export function jobStubSellerApi(base: string, extra: { files?: J } = {}): J {
   return {
     baseUrl: base,

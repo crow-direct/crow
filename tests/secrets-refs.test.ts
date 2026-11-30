@@ -1,5 +1,3 @@
-// T-480, row N137: the references files in config/secrets/ hold 1Password references and plain configuration only,
-// never a secret, and nothing in the repository's scripts or standing docs loads or asks for a local .env file.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -102,7 +100,6 @@ describe('nothing loads or asks for a local .env', () => {
   });
 
   it('no standing doc or script tells anyone to load or fill .env', () => {
-    // Dated records keep their commands as they ran (docs/writing.md, Numbers that drift).
     const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '--', ':(exclude,glob)**/.env*', ':(exclude)docs/tasks', ':(exclude)docs/reviews', ':(exclude)docs/research', ':(exclude)docs/decisions', ':(exclude)docs/audit', ':(exclude)docs/cutover-phase-one.md', ':(exclude)tests/secrets-refs.test.ts'], { encoding: 'utf8' })
       .split('\n').filter((f) => /\.(md|mjs|ts|js|json|sh|template|txt|refs)$/.test(f));
     const bad = /--env-file(-if-exists)?=\.env\b|in (the git-ignored )?`?\.env`?( at the repo(sitory)? root)? as |(cp|cat) config\/keys[^ ]* >*\s*\.env|appends it to \.env|in \.env as /;

@@ -1,6 +1,3 @@
-// What the signer's tests against a demo world share (T-439, T-440): a seller that offers by Agent.offerDirect and
-// delivers once the hold is funded, the version 1 rules for that world's club and reviewers, the administrator's
-// top-up of the float, and the buying agent's steps up to the payment. Only tests import it. Keys are made in memory.
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -16,10 +13,8 @@ import { jcsHash } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n';
-/** The version 1 windows, and a judge and fallback of 60 s each, as the selling agent's offer has them (S4). */
 export const TIMING = { offerExpiresInSec: 300, fundWithinSec: 600, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: V1.buying.terms.appealDecideSec };
 
-/** A temporary folder for one key store, removed by the caller's cleanup. */
 export const storeIn = (dirs: string[]) => () => {
   const d = mkdtempSync(join(tmpdir(), 'crow-agent-'));
   dirs.push(d);
@@ -33,7 +28,6 @@ export const post = async (base: string, path: string, body: J) => {
 export type Seller = { quoteUrl: string; address: string; payout: string; set(o: { price?: J; payout?: string }): void; close(): Promise<void> };
 export type World = { urls: string[]; seller: Seller; found: J; token: string };
 
-/** A seller that answers POST /quote with an offer built by Agent.offerDirect, and delivers once the hold is funded. */
 export async function serveSeller(operators: string[], found: J, token: string, o: { domain?: J; chain?: J } = {}): Promise<Seller> {
   const agent = new Agent(operators, generatePrivateKey(), nacl.randomBytes(32), ...((o.domain ? [o.domain, o.chain] : []) as []));
   await agent.call('POST', '/v1/faucet', { address: agent.address });
@@ -75,7 +69,6 @@ export async function serveSeller(operators: string[], found: J, token: string, 
   };
 }
 
-/** The version 1 rules for this world: its club, its reviewers and the seller's product, as a probe offer names them. */
 export async function rulesForWorld(w: World, c: Cast, store: () => string, chain: J = { network: 'simchain' }): Promise<J> {
   const probe = await makeKeys(store(), { operators: w.urls, paymentAddress: c.float, log: () => {} });
   const q = await probe.quote(w.seller.quoteUrl, 'rows');
@@ -92,19 +85,16 @@ export async function rulesForWorld(w: World, c: Cast, store: () => string, chai
   };
 }
 
-/** The administrator's top-up of the float, by hand: the faucet sends `amount` to the float (the test service's money). */
 export const topUp = (w: World, float: string, amount: string) => post(w.urls[0]!, '/v1/faucet', { address: fresh(), paymentAddress: float, amount });
 export const balance = async (w: World, a: string) => BigInt(((await (await fetch(`${w.urls[1]}/v1/balances/${a}`)).json()) as J).amount ?? '0');
 
 export type UpToPayment = { buyer: BuyerSigner; id: Hex; terms: J; file: J; dir: string; files: PaymentFile[] };
-/** The agent's side up to the payment: quote, read and check the offer, a mandate for the deal key, the funding file. */
 export async function upToPayment(w: World, float: string, store: () => string): Promise<UpToPayment> {
   const dir = store();
   const buyer = await makeKeys(dir, { operators: w.urls, paymentAddress: float, log: () => {} });
   const q = await buyer.quote(w.seller.quoteUrl, 'rows');
   const offer = await buyer.readOffer(q.commitmentId);
   await buyer.checkOffer(q.commitmentId, offer);
-  // The deal key's mandate in the demo club, and 1 base unit of the test token to the deal key itself: nothing to the float.
   expect((await post(w.urls[0]!, '/v1/faucet', { address: buyer.address, amount: '1' })).status).toBe(200);
   const files = await buyer.fundingFiles(q.commitmentId);
   return { buyer, id: q.commitmentId, terms: JSON.parse(readFileSync(join(dir, `${buyer.address}.terms.json`), 'utf8')), file: JSON.parse(readFileSync(files[0]!.path, 'utf8')), dir, files };

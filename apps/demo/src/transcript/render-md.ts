@@ -1,4 +1,3 @@
-// <beat>.md: the narrated transcript a reader can follow without the docs.
 import { labelOf } from './cast.js';
 import { closing } from './closing.js';
 import { formatAmount } from './money.js';
@@ -11,20 +10,14 @@ export const eventsOf = <K extends DemoEvent['kind']>(t: BeatTranscript, kind: K
 
 const sameRows = (a: Of<'balances'>, b: Of<'balances'>) => JSON.stringify(a.rows) === JSON.stringify(b.rows);
 
-/**
- * The balance snapshots worth a table: each one that differs from the snapshot before it, plus the first
- * as the starting point. A beat that moved no money gets none.
- */
 export function leanBalances(t: BeatTranscript): Of<'balances'>[] {
   const all = eventsOf(t, 'balances');
   const changed = all.filter((b, i) => i > 0 && !sameRows(b, all[i - 1]!));
   return changed.length ? [all[0]!, ...changed] : [];
 }
 
-/** One prompt or verdict line inside a fence: plain again, so a renderer is safe without the source's pass. */
 const fenceBody = (lines: readonly string[]) => lines.map(plain).join('\n');
 
-/** Seat, model, hashes, the prompt (head, omitted count, tail) and the verdict, each in its own fence. */
 function judgeSection(j: Of<'judge-prompt'>): string[] {
   const u = j.prompt.user;
   const omitted = u.omitted ? ['', `\\[${u.omitted.toLocaleString('en-US')} line${u.omitted === 1 ? '' : 's'} of the data section omitted here; the input hash covers them.\\]`, '', fenced('text', fenceBody(u.tail))] : [];
@@ -49,7 +42,6 @@ function judgeSection(j: Of<'judge-prompt'>): string[] {
   ];
 }
 
-/** The verdict with its strings plain, for a fence or <pre>. */
 export const verdictJson = (j: Of<'judge-prompt'>) =>
   j.verdict
     ? {
@@ -60,12 +52,9 @@ export const verdictJson = (j: Of<'judge-prompt'>) =>
       }
     : null;
 
-/** A code span for an identifier: plain text with backticks removed, so it cannot close early. */
 const code = (s: string) => `\`${plain(s).replaceAll('`', '')}\``;
 const mark = (e: { standIn?: true }) => (e.standIn ? ' [stand-in]' : '');
 
-// Every string that reaches Markdown goes through mdText (escaped, one line) or code; check details, screen
-// details, aggregate reasons and the seller's terms can carry deliverable or party text (docs/team.md).
 export function renderMarkdown(t: BeatTranscript): string {
   const out: string[] = [`# Beat ${t.beat}: ${mdText(t.title)}`, '', mdText(t.summary), '', ...header(t).map((l) => `> ${mdText(l)}`), ''];
   if (t.commitmentId) out.push(`Commitment ${code(t.commitmentId)}.`, '');
@@ -73,7 +62,6 @@ export function renderMarkdown(t: BeatTranscript): string {
   out.push('## Timeline', '', ...t.events.filter((e) => e.kind !== 'balances').map((e) => `- ${mdText(narrate(e))}`), '');
 
   if (t.adjudicators?.length) {
-    // Registration names and profile text are party text: escaped like every other line.
     out.push('## Adjudicators considered', '', 'Judges are pinned registry model IDs; effort is what each bench declares (scripted judges apply none). History is role-play, invented for this demo.', '');
     const rules = eventsOf(t, 'adjudicator-proposal')[0]?.rules ?? [];
     if (rules.length) out.push('Rules applied by the buyer (club rulebook):', '', ...rules.map((r) => `- ${mdText(r)}`), '');
@@ -87,7 +75,6 @@ export function renderMarkdown(t: BeatTranscript): string {
     }
   }
 
-  // One section per panel; a job with an escalation has two (beat 6a: the primary's, then the appeal's).
   const panels = eventsOf(t, 'panel');
   for (const p of panels) {
     out.push(`## Panel${panels.length > 1 ? `: ${mdText(labelOf(p.actor))}` : ''}${mark(p)}`, '', `${p.standIn ? '\\[stand-in\\] ' : ''}Seed ${code(p.seed)} (${mdText(p.seedSource)}); ${mdText(p.rule)}; outcome ${mdText(p.outcome)}.`, '');
@@ -112,7 +99,6 @@ export function renderMarkdown(t: BeatTranscript): string {
   for (const s of eventsOf(t, 'signed')) {
     out.push(`## Signed message${mark(s)}`, '', `${mdText(s.messageType)}, signed by ${mdText(labelOf(s.actor))} (${code(s.signer)}).`, '', fenced('json', safeJson({ ...s.body, signature: s.signature })), '');
   }
-  // Last: the prompt keeps the deliverable's line breaks, inside fences only.
   for (const j of eventsOf(t, 'judge-prompt')) out.push(...judgeSection(j));
   return `${out.join('\n').trimEnd()}\n`;
 }

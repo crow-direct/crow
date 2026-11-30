@@ -1,13 +1,3 @@
-// `pnpm openapi`: builds spec/openapi.json (OpenAPI 3.1) from spec/schemas and the hand-written paths file
-// spec/openapi/paths.json (ADR-0017 §11). No body schema is written twice:
-// - every spec schema becomes components.schemas.<PascalCase file name> and every $defs entry
-//   components.schemas.<def name>, with each $ref rewritten to a local #/components/schemas/... pointer;
-// - a paths-file schema with `x-holdback-extends: <Name>` is that schema deep-merged with the paths file's
-//   additions (`null` deletes a key, `required` lists are joined), for operator answers such as a commitment
-//   state plus a receipt, which spec schemas close with additionalProperties: false;
-// - every operation gets the problem responses its `x-holdback-errors` lists, plus 500, and every response
-//   the Request-Id and Holdback-Schema-Version headers.
-// `pnpm validate:spec` rebuilds it in memory and fails when the committed file differs (`checkOpenApi`).
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,14 +15,12 @@ const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const pascal = (file) => file.replace('.schema.json', '').split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
 
-/** Applies `f` to every $ref string under `node`, returning a copy. */
 function mapRefs(node, f) {
   if (Array.isArray(node)) return node.map((x) => mapRefs(x, f));
   if (!isObject(node)) return node;
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === '$ref' && typeof v === 'string' ? f(v) : mapRefs(v, f)]));
 }
 
-/** spec/schemas as flat components: top-level bodies by file name, $defs by their own names. */
 export function schemaComponents(dir = SCHEMA_DIR) {
   const files = readdirSync(dir).filter((f) => f.endsWith('.schema.json')).sort();
   const out = {};
@@ -55,13 +43,11 @@ export function schemaComponents(dir = SCHEMA_DIR) {
       return def ? `${SCHEMAS}${def[1]}${def[2]}` : `${SCHEMAS}${pascal(owner)}${pointer}`;
     };
     for (const [name, def] of Object.entries($defs)) add(name, mapRefs(def, rewrite), file);
-    // A file of $defs only (common.schema.json) has no body of its own.
     if (Object.keys(body).some((k) => !['title', 'description'].includes(k))) add(pascal(file), mapRefs(body, rewrite), file);
   }
   return { schemas: out, version };
 }
 
-/** Deep merge for x-holdback-extends: objects merge, `null` deletes, `required` lists join, other values replace. */
 function merge(base, over) {
   const out = { ...base };
   for (const [k, v] of Object.entries(over)) {
@@ -86,7 +72,6 @@ export function buildOpenApi() {
     if (base !== undefined && !specSchemas[base]) throw new Error(`${name} extends ${base}, which is not a spec schema`);
     schemas[name] = base === undefined ? schema : { ...merge(specSchemas[base], schema) };
   }
-  // The operator's problem table (apps/operator/src/problems.ts): core's types plus internal and not_implemented.
   schemas.Problem = merge(schemas.Problem, { properties: { type: { enum: [...API_PROBLEM_TYPES] } } });
 
   const common = { 'Request-Id': { $ref: '#/components/headers/RequestId' }, 'Holdback-Schema-Version': { $ref: '#/components/headers/SchemaVersion' } };
@@ -102,7 +87,6 @@ export function buildOpenApi() {
       outPaths[path][method] = { ...rest, responses };
     }
   }
-  // Response objects and response components alike carry the two headers every response has.
   const withHeaders = (r) => (r.$ref ? r : { ...r, headers: { ...common, ...(r.headers ?? {}) } });
   for (const item of Object.values(outPaths)) for (const op of Object.values(item)) op.responses = Object.fromEntries(Object.entries(op.responses).map(([s, r]) => [s, withHeaders(r)]));
   const responses = Object.fromEntries(Object.entries(paths.components.responses).map(([n, r]) => [n, withHeaders(r)]));
@@ -122,7 +106,6 @@ export function buildOpenApi() {
   return doc;
 }
 
-/** Every $ref in the document must resolve to a node inside it. */
 export function checkRefs(doc) {
   const missing = [];
   mapRefs(doc, (ref) => {
@@ -146,7 +129,6 @@ export function resolvePointer(doc, pointer) {
 
 export const serialize = (doc) => `${JSON.stringify(doc, null, 2)}\n`;
 
-/** Every schema object in the document: components, parameters, headers, bodies; keyed by JSON pointer. */
 export function schemaObjects(doc) {
   const out = {};
   for (const [name, s] of Object.entries(doc.components.schemas)) out[`/components/schemas/${name}`] = s;
@@ -164,11 +146,6 @@ export function schemaObjects(doc) {
   return out;
 }
 
-/**
- * Ajv 2020-12 in strict mode, with formats and the two Holdback annotation keywords, holding every schema of
- * the document under one `$defs` (references rewritten to it). Returns the Ajv instance and the `$defs` key of
- * each schema pointer; `getSchema(`${OPENAPI_SCHEMA_ID}#/$defs/${key}`)` gives a validator.
- */
 export const OPENAPI_SCHEMA_ID = 'urn:holdback:openapi';
 export function openApiValidators(doc, { strict = true } = {}) {
   const ajv = new Ajv2020({ strict, allErrors: true });
@@ -192,7 +169,6 @@ export function openApiValidators(doc, { strict = true } = {}) {
   return { ajv, keys, validator: (pointer) => ajv.getSchema(`${OPENAPI_SCHEMA_ID}#/$defs/${keys[pointer]}`) };
 }
 
-/** For validate:spec: the committed document equals a fresh build, and each of its schemas compiles strictly. */
 export function checkOpenApiDocument({ file = OPENAPI_FILE } = {}) {
   let doc;
   try {

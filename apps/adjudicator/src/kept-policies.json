@@ -88,6 +88,11 @@
       "version": "agg-6",
       "status": "kept",
       "since": "T-616, ADR-0050, D106, 2026-11-25: agg-5's rule over coded verdicts; evidence the pipeline cannot use is dropped and counted, and the record keeps anchors, never judge text; pairs only with template pair 3"
+    },
+    {
+      "version": "agg-7",
+      "status": "kept",
+      "since": "T-634, ADR-0052, 2026-11-30: agg-6 with each valid seat voting from its own weighted score against the terms' pass threshold; carried beside agg-6, read only with template pair 3; the default moves after a live calibration"
     }
   ],
   "registries": [

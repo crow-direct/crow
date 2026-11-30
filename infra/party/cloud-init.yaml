@@ -1,13 +1,4 @@
 #cloud-config
-# A simulated party's machine: infra/party/README.md says what it is and how up.mjs makes it.
-# This file holds no secret, no address and no name of the project: it is readable on the machine and through
-# the cloud's metadata service, so it must stay that way. Rafa reviews every change to it.
-#
-# One user, "party", receives the SSH key the create request names and logs in with it only.
-# Root cannot log in. Password login is off. Security updates install themselves.
-# Node, the assistant's command-line tool and, for a seller that publishes, Caddy come after the first
-# SSH session, from infra/party/provision.sh, so that their versions follow the repository's pins.
-
 disable_root: true
 ssh_pwauth: false
 system_info:

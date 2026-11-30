@@ -1,9 +1,3 @@
-// pnpm demo [--beat n] [--live] [--out dir]
-// Runs the beats, prints the narration, and writes demo/out/beat-<n>.md, beat-<n>.json, closing.md and
-// index.html. Scripted judges by default, with no keys. --live seats config/judges-live.yaml and calls
-// the models, given HOLDBACK_ANTHROPIC_API_KEY, HOLDBACK_OPENAI_COMPATIBLE_API_KEY and
-// HOLDBACK_OPENAI_COMPATIBLE_BASE_URL in `io.env` (bin.ts passes the environment for --live only); without them it
-// refuses and names what is missing. Values are never printed.
 import { liveJudges, liveRegistry, LIVE_REGISTRY_URI, missingLiveEnv, type JudgeUsage } from '@holdback/adjudicator';
 import { useLiveJudges } from '@holdback/demo/agents/bench.js';
 import type { JudgeProvider } from '@holdback/judgment';
@@ -60,11 +54,8 @@ export interface Io {
   log: (line: string) => void;
   error: (line: string) => void;
   source?: EventSource;
-  /** Milliseconds since some fixed origin; defaults to performance.now(). */
   now?: () => number;
-  /** The environment, for --live only: the live providers read their keys from it. */
   env?: Readonly<Record<string, string | undefined>>;
-  /** Stands in for the live models (tests): --live runs as if the keys reached real providers. */
   liveProvider?: JudgeProvider;
 }
 
@@ -75,7 +66,6 @@ export const liveRefusal = (missing: readonly string[]) =>
     'Run `pnpm demo` for scripted mode: the same beats with scripted judges and no keys.',
   ].join('\n');
 
-/** Returns the process exit code: 0 on success, 2 on a usage error or refusal. */
 export async function main(argv: readonly string[], io: Io): Promise<number> {
   const now = io.now ?? (() => performance.now());
   const started = now();
@@ -133,8 +123,6 @@ async function run(args: Args, io: Io, now: () => number, started: number): Prom
     writeFileSync(join(outDir, `beat-${beat}.json`), renderJson(t));
     firstMs ??= Math.round(now() - started);
     transcripts.push(t);
-    // Terminal: every line is plain (no escape sequences, bidi or tag characters, no embedded line breaks).
-    // The first beat's mode, source and units print once; later beats print only what differs.
     shared ??= sharedHeader([t]);
     if (transcripts.length === 1) for (const line of shared.lines) io.log(plain(line));
     io.log(`\nBeat ${t.beat}: ${plain(t.title)}`);

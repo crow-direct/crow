@@ -1,6 +1,3 @@
-// The signature_valid check (ADR-0045): the exact bytes at one JSON pointer carry a valid signature by the key whose
-// fingerprint the terms pin. Nothing is canonicalised and nothing from the delivery or the terms is executed. The only
-// limits are sizes and the shared work budget; there is no timer, so every adjudicator reaches the same result.
 import type { JudgmentCheck } from '../terms.js';
 import { StepBudget } from './safe-regex.js';
 import {
@@ -16,22 +13,18 @@ import {
 
 type SignatureCheck = Extract<JudgmentCheck, { type: 'signature_valid' }>;
 export type SignatureOutcome = { passed: boolean; detail?: string };
-/** The delivery as JSON.parse read it, or ok false when it is not JSON. Stage 1 parses once per run and shares it. */
 export type ParsedDelivery = { ok: true; value: unknown } | { ok: false };
 
-/** Work units (section 6). Part of the kind: a change to them is a change to judgment and takes a new policy version. */
 export const SIGNATURE_WORK = { perVerification: 200_000, perComparedValue: 1 } as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** True when `value` is an object with every `required` key and no key outside `required` and `optional`. */
 export function hasShape(value: unknown, required: string[], optional: string[] = []): value is Record<string, unknown> {
   if (!isObject(value)) return false;
   const keys = Object.keys(value);
   return required.every((k) => keys.includes(k)) && keys.every((k) => required.includes(k) || optional.includes(k));
 }
 
-/** Code points, as the schema's maxLength counts them (a lone surrogate counts one), so both refuse the same pointers. */
 const codePoints = (s: string): number => {
   let n = s.length;
   for (let i = 0; i < s.length - 1; i++) {
@@ -46,7 +39,6 @@ const codePoints = (s: string): number => {
 };
 export const isPointer = (p: unknown): p is string => typeof p === 'string' && p.length <= 2 * MAX.pointer && codePoints(p) <= MAX.pointer && /^(\/([^~/]|~[01])*)*$/.test(p);
 
-/** Static validation for offer time: why the terms' check is malformed, or undefined. Every parameter must be a string. */
 export function validateSignatureCheck(check: unknown): string | undefined {
   if (!hasShape(check, ['id', 'type', 'required', 'alg', 'publicKey', 'message', 'signature'])) return 'signature_valid needs exactly id, type, required, alg, publicKey, message and signature';
   const { id, alg, publicKey, message, signature } = check;
@@ -66,7 +58,6 @@ export function validateSignatureCheck(check: unknown): string | undefined {
   return undefined;
 }
 
-/** The value at an RFC 6901 pointer, through own members only, as `{ value }`; `undefined` when nothing is there. */
 export function resolve(document: unknown, pointer: string): { value: unknown } | undefined {
   let value = document;
   for (const token of pointer.split('/').slice(1)) {
@@ -79,7 +70,6 @@ export function resolve(document: unknown, pointer: string): { value: unknown } 
   return { value };
 }
 
-/** Equality of two parsed JSON values (section 3), one budget unit per value visited. A stack, so deep nesting cannot overflow. */
 function jsonEqual(left: unknown, right: unknown, budget: StepBudget): boolean {
   const pending: [unknown, unknown][] = [[left, right]];
   while (pending.length > 0) {
@@ -110,10 +100,6 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 const fail = (detail: string): SignatureOutcome => ({ passed: false, detail });
 
-/**
- * The check's result on the delivered text, in the order of ADR-0045 section 4, stopping at the first failure. A detail
- * names the step and never quotes the message, the key or the signature. Throws only BudgetExhausted.
- */
 export function evaluateSignatureValid(check: SignatureCheck, delivered: string | (() => ParsedDelivery), budget: StepBudget): SignatureOutcome {
   const invalid = validateSignatureCheck(check);
   if (invalid) return fail(`check invalid: ${invalid}`);
@@ -144,14 +130,11 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
   let message: Uint8Array;
   let prepaid = 0;
   if (check.message.encoding === 'utf8') {
-    // Part of the hashing charge, paid before the scan and the encode run, so a message refused here still spends its
-    // length. A string's UTF-16 units never exceed its UTF-8 bytes, so the total charge does not change.
     prepaid = strings.message.length;
     budget.spend(prepaid);
     if (LONE_SURROGATE.test(strings.message)) return fail('message: not well-formed text');
     message = new TextEncoder().encode(strings.message);
   } else {
-    // One unit per byte decoded, charged before the decode allocates; the hashing below charges the bytes again.
     budget.spend((strings.message.length / 4) * 3);
     const decoded = strictBase64(strings.message);
     if (!decoded) return fail('message: not valid base64');
@@ -165,7 +148,6 @@ export function evaluateSignatureValid(check: SignatureCheck, delivered: string 
   if (check.message.jsonEquals !== undefined) {
     let signed: unknown;
     try {
-      // A byte order mark stays in the text, so JSON.parse refuses it.
       signed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message));
     } catch {
       return fail('message: not JSON');

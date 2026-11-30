@@ -83,7 +83,6 @@ describe('csv parser', () => {
   });
 });
 
-// A character-by-character reading of RFC 4180, the parser's reference: same records, same errors.
 function referenceCsv(text: string): { ok: true; value: { header: string[]; rows: number; cells: Array<string | null> } } | { ok: false; error: string } {
   const records: string[][] = [];
   let field = '';
@@ -148,7 +147,6 @@ describe('csv parser: agrees with a character-by-character reading', () => {
   });
 });
 
-// The reading null_rate_max keeps: code points trimmed from both ends, then the token test.
 function referenceNullish(c: string): boolean {
   const blank = /[\s\p{Cf}͏ᅟᅠ឴឵᠋-᠏⠀ㅤ︀-️ﾠ\u{E0100}-\u{E01EF}]/u;
   const chars = [...c];
@@ -381,9 +379,9 @@ describe('null_rate_max: blank-looking and non-scalar cells are null', () => {
 });
 
 describe('hidden_characters_max (D17)', () => {
-  const PERSIAN = 'name,note\n1,\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645\n'; // ZWNJ inside a Persian word
-  const HEART = 'name,note\n1,\u2764\uFE0F\n'; // VS16
-  const ENGLAND = 'name,note\n1,\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}\n'; // 6 tag characters
+  const PERSIAN = 'name,note\n1,\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645\n';
+  const HEART = 'name,note\n1,\u2764\uFE0F\n';
+  const ENGLAND = 'name,note\n1,\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}\n';
   const ALL = `name,note\n1,\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 \u2764\uFE0F \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}\n`;
   const hc = (max: Extract<DeterministicCheck, { type: 'hidden_characters_max' }>['max'], required = true): DeterministicCheck => ({ id: 'hid', required, type: 'hidden_characters_max', max });
 

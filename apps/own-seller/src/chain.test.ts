@@ -1,6 +1,3 @@
-// Test tokens only (T-478): the seller's own Worker starts only on a chain in TEST_CHAINS. The core is replaced here
-// by one that reports another chain, as an operator set that serves a mainnet deployment would; the object closes it,
-// signs nothing and answers 503.
 import { generatePrivateKey } from 'viem/accounts';
 import { MemoryStorage } from '@holdback/demo-cloud';
 import { describe, expect, it, vi } from 'vitest';

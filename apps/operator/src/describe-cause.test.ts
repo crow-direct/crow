@@ -1,5 +1,3 @@
-// T-609: the line a node logs for an `internal`. It names the cause and carries nothing that names a party, a deal or
-// a secret (D39): no URL path (a keyed RPC's key), no address, calldata or signature, no request body.
 import { BlockNotFoundError, HttpRequestError, InvalidInputRpcError, RpcRequestError } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { describeCause } from './describe-cause.js';

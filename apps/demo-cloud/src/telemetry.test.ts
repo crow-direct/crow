@@ -1,5 +1,3 @@
-// T-031: the demo's minimal telemetry. A request log by hour for seven days, this Durable Object's free-tier use with
-// a warning before it runs out, and hourly and daily summaries of what the operator nodes already see.
 import type { SettlementEvent, SettlementEventType } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from './storage.js';
@@ -120,7 +118,6 @@ describe('summaries', () => {
       ev('judgment.decided', 'A', 180, adj!),
       ev('settlement.released', 'A', 180, 'anyone'),
       ev('offer.expired', 'B', 3600, 'anyone'),
-      // D: the buyer accepts early, so the release is its decision, final at once.
       ev('commitment.offered', 'D', 20, s3!, { terms: { buyer: b3, seller: s3 } }),
       ev('hold.funded', 'D', 80, b3!),
       ev('delivery.submitted', 'D', 140, s3!),
@@ -134,7 +131,6 @@ describe('summaries', () => {
     };
     const day = Date.parse('2026-11-03T00:00:00Z');
     const f = dealFacts(events, (id) => views[id], { from: day, to: day + 86_400_000 });
-    // B expired: an outcome, not final.
     expect(f.deals).toEqual({
       offered: { deals: 3, medianSecFromPrevious: null },
       funded: { deals: 2, medianSecFromPrevious: 60 },
@@ -143,7 +139,6 @@ describe('summaries', () => {
       final: { deals: 2, medianSecFromPrevious: 0 },
     });
     expect(f.outcomes).toMatchObject({ released: 2, expired: 1, refunded: 0, reclaimed: 0 });
-    // s1 acted the day before, so b1, s2, s3 and b3 are new; the first deals of b1, s3 and b3 completed, s2's expired.
     expect(f.signers).toEqual({ active: 5, fresh: 4, firstDealCompleted: 3 });
     expect(JSON.stringify(f)).not.toMatch(/0x/);
   });
@@ -169,8 +164,6 @@ describe('summaries', () => {
     expect(lines).toHaveLength(2);
   });
 
-  // T-221 review: the rows kept for good (adjudicator registrations) are counted once, when they change, so every new
-  // UTC day must carry the count, or its day line would lose the storage growth until the next registration.
   it('carries the rows kept for good into each new UTC day: its usage view and its day line, also across a cold start', async () => {
     const storage = new MemoryStorage();
     const c = clock(Date.parse('2026-11-03T23:59:00Z'));
@@ -184,7 +177,6 @@ describe('summaries', () => {
     const yesterday = lines.find((l) => l.line['day'] === '2026-11-03')!.line;
     expect(yesterday['usage']).toMatchObject({ rows: { ar: 3, ph: 1 } });
 
-    // A cold start on the new day, then the next midnight: the day line of 2026-11-04 carries the count too.
     const again = await Telemetry.open({ storage, now: c.now, log });
     c.advance(86_400_000);
     again.invoked();
@@ -202,13 +194,11 @@ describe('summaries', () => {
     t.timeout('reclaim');
     t.timeout('reclaim');
     t.timeout('default');
-    // The hour closes: its line carries today's use so far.
     c.advance(31 * 60_000);
     t.invoked();
     await t.flush();
     const hour = lines.find((l) => l.line['telemetry'] === 'hour' && l.line['hour'] === '2026-11-06T22')!.line;
     expect(hour['usageToday']).toMatchObject({ operatorTimeouts: { reclaim: 2, default: 1 } });
-    // The day closes: its line carries the day's count, and the new day starts from none.
     c.advance(60 * 60_000);
     t.invoked();
     await t.flush();

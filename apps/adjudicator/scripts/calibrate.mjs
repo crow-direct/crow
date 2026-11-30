@@ -1,8 +1,3 @@
-// ADR-0050 section 7 (T-633): the same deliveries judged under the live default (pair 2, agg-5) and the coded policy
-// (pair 3, agg-6), with the live judges of config/judges-live-2.yaml. Each delivery, policy and round runs once.
-// Usage (from the repo root, after tsc -b apps/adjudicator):
-//   node --env-file=<.env> apps/adjudicator/scripts/calibrate.mjs run <manifest.json> <out dir>
-//   node apps/adjudicator/scripts/calibrate.mjs report <manifest.json> <out dir>
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -20,7 +15,7 @@ const live = JSON.parse(readFileSync(resolve(ROOT, 'apps/adjudicator/src/kept-po
 const coded = kept.templatePairs.find((p) => p.since.startsWith('T-616'));
 const POLICIES = {
   prose: { ...kept.default },
-  coded: { screenVersion: kept.default.screenVersion, promptTemplateHash: coded.promptTemplateHash, appealPromptTemplateHash: coded.appealPromptTemplateHash, aggregationVersion: 'agg-6' },
+  coded: { screenVersion: kept.default.screenVersion, promptTemplateHash: coded.promptTemplateHash, appealPromptTemplateHash: coded.appealPromptTemplateHash, aggregationVersion: process.env.CALIBRATION_CODED_AGGREGATION ?? 'agg-6' },
 };
 const RECIPIENT = '0x5d10fecab9242e66cb134b77309a3566ed75e3dd';
 

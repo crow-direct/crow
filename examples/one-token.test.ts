@@ -1,7 +1,3 @@
-// One token (plan section 2c, T-379): no tool offers or signs a deal in a token the operators refuse. Against two
-// operators that serve only a discovery document for a test deployment whose token is an address, not SimChain's
-// `tUSD`, a terms file or template that names `tUSD` stops each tool at start, naming both tokens, before any offer
-// is posted or any quote asked. One that names no token takes the operators'.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -21,9 +17,7 @@ import { Refusal } from './verify.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const at = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
-/** A made-up test deployment: its token is an address, as on every chain. Chain ID 31338, a local test chain. */
 const TOKEN = at(0x70);
-/** Only the fields a pin reads (verify.ts pinOf); a phase-one record has no second collector or bond vault. */
 const DEPLOYMENT = {
   chainId: 31_338, fromBlock: 0, token: { address: TOKEN, name: 'Test USDC', version: '1', symbol: 'tUSDC', decimals: 6 },
   escrow: at(0xe5), erc3009Collector: at(0xc0), multicall: '0xca11bde05977b3631167028862be2a173976ca11', rules: at(0x91), beacon: at(0xbe), expiryMarginSec: 86_400,
@@ -80,7 +74,6 @@ describe('one token: a terms file in another token stops each tool at start, nam
     const before = posted().length;
     await expect(start({ token: 'tUSD', amount: '1000000' })).rejects.toThrow(new RegExp(`fee names the token tUSD, and these operators settle in ${TOKEN} \\(tUSDC\\) only`));
     expect(posted().length).toBe(before);
-    // A fee that names no token gets past the template; this fake world then stops the start at the mandate, which it cannot grant.
     await expect(start({ amount: '1000000' })).rejects.toThrow(/mandate|faucet|holds no/);
   });
 

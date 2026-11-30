@@ -1,6 +1,3 @@
-// Neutrality (ADR-0001, ADR-0005, ADR-0017 §3): two operator nodes over one SimChain. Whatever an operator does
-// (refuse, go offline, throttle, drop a response after relaying), the SDK completes the commitment through the
-// other operator or straight to the settlement layer, and nothing is applied twice.
 import { Holdback } from '@holdback/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { asOperation, holdOf, world, type World } from './_world.js';
@@ -12,7 +9,6 @@ beforeEach(async () => {
 });
 afterEach(async () => w.close());
 
-/** The demo path through an SDK client: hold, deliver, decide, released. */
 async function demoPath(hb: Holdback) {
   const vias: string[] = [];
   vias.push((await hb.hold(await holdOf(w.deal))).via);
@@ -75,7 +71,6 @@ describe('two operators on one SimChain', () => {
     expect(r.via).toBe(op2.url);
     expect(r.state.escrowState).toBe('Held');
     expect(w.chain.log().filter((e) => e.type === 'hold.funded')).toHaveLength(1);
-    // op-2 signs its own receipt for the event op-1 relayed.
     expect(r.receipt?.eventSeq).toBe(w.chain.log().at(-1)!.seq);
   });
 

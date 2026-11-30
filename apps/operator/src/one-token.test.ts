@@ -1,6 +1,3 @@
-// T-378, the contract plan's 2c (Rafa, 2026-11-12): every route that takes terms refuses a token other than the
-// deployment's, before it prepares or relays anything, and names the accepted token's identifier, symbol and decimals.
-// Discovery states the same token. One test per route, over HTTP against a SimChain node; then the 37 s notice.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseClub, parseCommitment, rulebookHash, type TokenAmount } from '@holdback/core';
@@ -29,7 +26,6 @@ const post = async (path: string, body: unknown) => {
   return { status: r.status, body: (await r.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 };
 const other = (amount = '2000000000') => ({ token: 'USDX', amount }) as TokenAmount;
-/** A deal on the same chain whose price is in another token, signed by the same cast. */
 const usdxDeal = () => new Deal(w.chain, w.cast, { club: w.club, price: other() });
 const offerInput = (over: Record<string, unknown> = {}) => ({
   disclosure: 'public',
@@ -59,7 +55,6 @@ describe('one token: every route that takes terms refuses another (the plan, 2c)
       expect((await post(path, offer.commitment)).body, path).toMatchObject({ type: 'invalid_terms', field: 'price.token', detail: expect.stringMatching(NAMED) });
     }
     expect(w.chain.log().length).toBe(before);
-    // The same deal in tUSD is relayed.
     const ok = await w.deal.offer();
     if (ok.kind !== 'offer') throw new Error('expected an offer');
     expect((await post('/v1/commitments', ok.commitment)).status).toBe(200);
@@ -88,7 +83,6 @@ describe('one token: every route that takes terms refuses another (the plan, 2c)
   });
 });
 
-// The offer prepare route reads the primary's registration, which the full sim world publishes (`pnpm sim`'s world).
 describe('one token at the offer prepare route, on the sim world', () => {
   let sim: SimWorld;
   beforeAll(async () => {
@@ -142,15 +136,12 @@ describe('the escalation and fallback windows below what the deployment can deci
   const k = parseClub(load('club.example.json'));
   if (!c.ok || !k.ok) throw new Error('the spec examples must parse');
   const ex = c.value as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  // A club that lets the parties choose a short escalation window, on the drand beacon a Sepolia rules contract reads.
   const drand = { ...k.value, rulebook: { ...k.value.rulebook, minWindowsSec: { ...k.value.rulebook.minWindowsSec, appealDecide: 1 }, randomness: { source: 'drand-quicknet' } } } as typeof k.value;
-  // A fallback window of 120 s (the repository's), so only the escalation's notice shows unless a test shortens it.
   const timing = (appealDecideSec: number, fallbackSec = 120) => ({ ...ex['timing'], appealDecideSec, fallbackBy: new Date(Date.parse(ex['timing'].judgeBy) + fallbackSec * 1000).toISOString().replace('.000Z', 'Z') });
   const at = (club: typeof drand, appealDecideSec: number, margin: number, fallbackSec?: number) => beaconWindowNotices(club, { timing: timing(appealDecideSec, fallbackSec) }, margin);
 
   it('the floors follow ADR-0032: 37 s and 44 s at the 29 s margin on drand quicknet', () => {
     expect([escalationFloorSec(29, 3), fallbackFloorSec(29, 3)]).toEqual([37, 44]);
-    // A larger margin moves both: three slots instead of two at a 41 s margin (ADR-0032 §4's table: 49 s).
     expect(escalationFloorSec(41, 3)).toBe(49);
   });
 
@@ -159,9 +150,7 @@ describe('the escalation and fallback windows below what the deployment can deci
     expect(at(drand, 37, 29)).toEqual([]);
     expect(at(drand, 37, 29, 43)).toEqual([expect.stringMatching(/^the fallback window \(fallbackBy − judgeBy\) is 43 s, below the 44 s .* You may still choose it$/)]);
     expect(at(drand, 37, 29, 44)).toEqual([]);
-    // SimChain and a local chain report a margin of 0: no floor to warn about, whatever the windows.
     expect(at(drand, 5, 0, 5)).toEqual([]);
-    // The margin, not the beacon, decides: a sim-beacon club on a contract with a margin is warned for that margin.
     const sim = { ...drand, rulebook: { ...drand.rulebook, randomness: { source: 'sim' } } } as typeof drand;
     expect(at(sim, 5, 7)).toEqual([expect.stringMatching(/below the 13 s/)]);
   });
@@ -188,7 +177,6 @@ describe('the escalation and fallback windows below what the deployment can deci
     };
     const p = await prepare('offer', ctx, body);
     expect((p.submit.body as { timing: { appealDecideSec: number } }).timing.appealDecideSec).toBe(20);
-    // PR 412 review, Info 3: a fee the caller left out comes from the primary's registration, and the refusal says so.
     const usdxPrimary = { ...ctx, token: TUSD, registration: async () => ({ ...(await ctx.registration('0x' as never))!, fee: { min: { token: 'USDX', amount: '1' } } }) } as unknown as PrepareContext;
     const { fee: _fee, ...noFee } = body; // eslint-disable-line @typescript-eslint/no-unused-vars
     const r = await prepare('offer', usdxPrimary, noFee).then(() => null, (e: { problem: unknown }) => e.problem);

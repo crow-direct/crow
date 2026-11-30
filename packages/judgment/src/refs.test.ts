@@ -1,4 +1,3 @@
-// ADR-0050 section 1 and 3: the references a coded verdict makes into the work, and the anchors the record keeps.
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ANCHOR_TAG, anchorIndex, anchorKey, anchorOf, NO_REFS, plaintextBytes, resolves, workView, type WorkView } from './refs.js';

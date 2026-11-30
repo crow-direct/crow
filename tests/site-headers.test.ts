@@ -1,6 +1,3 @@
-// T-451: every answer of the site Worker (crow-site) carries the security headers; HTML pages carry a content security
-// policy that names the build's inline hashes, and nothing else about an answer changes: its body's bytes, its
-// Cache-Control and its CORS header stay as the asset server or the route sent them.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- plain ESM Worker without type declarations
 import site from '../apps/site/worker.js';
@@ -12,7 +9,6 @@ type Fetcher = { fetch(request: Request, env: unknown, ctx?: unknown): Promise<R
 const S = `sha256-${'A'.repeat(43)}=`, T = `sha256-${'B'.repeat(43)}=`;
 const HASHES = { scripts: [S], styles: [T] };
 
-/** A stand-in assets binding: each path answers its own type; /csp-hashes.json answers `hashes` (or 404 when null). */
 function assets(hashes: unknown = HASHES) {
   const asked: string[] = [];
   const types: Record<string, string> = { '/llms.txt': 'text/plain', '/security.txt': 'text/plain', '/try.mjs': 'text/javascript', '/favicon.ico': 'image/vnd.microsoft.icon', '/status.json': 'application/json', '/version.json': 'application/json' };
@@ -126,7 +122,6 @@ describe('the security headers on the site Worker (T-451)', () => {
       expect(r.status).toBe(200);
       expect(r.headers.get('content-security-policy')).toContain("script-src 'self';");
     }
-    // The failure is not kept: the next request reads the file again.
     const ok = assets();
     expect((await get('https://crow.direct/', ok.env)).headers.get('content-security-policy')).toContain(`'${S}'`);
   });
@@ -171,9 +166,7 @@ describe('the security headers on the site Worker (T-451)', () => {
       expect(inlineBlocks(page).scripts, end).toEqual(['a()', 'b()']);
       expect(scriptCountProblem(page), end).toBeNull();
     }
-    // '</scripts>' is not an end tag of script; the reader refuses the text rather than guess.
     expect(() => inlineBlocks('<script>a("</scripts>")</script>')).toThrow(/holds/);
-    // Styles end the same way.
     expect(inlineBlocks('<style>p{}</STYLE ><style>q{}</style>').styles).toEqual(['p{}', 'q{}']);
   });
 
@@ -185,7 +178,6 @@ describe('the security headers on the site Worker (T-451)', () => {
       'a script that never ends': '<script>a()',
       'a script inside <svg>': '<svg><script>a()</script></svg>',
       '<plaintext>': '<plaintext><script>a()</script>',
-      // The red team's second pass: inputs where the reader lost track of <svg> or of what a browser runs.
       'a comment ended by --!> hiding <svg>': '<!-- --!><svg> --><script>a()</script></svg>',
       'CDATA inside <svg> holding </svg>': '<svg><![CDATA[></svg>]]><script>a()</script></svg>',
       'an integration point inside <svg>': '<svg><foreignObject><span></svg></span></foreignObject><script>a()</script></svg>',
@@ -202,7 +194,6 @@ describe('the security headers on the site Worker (T-451)', () => {
       }
       expect(problem, why).not.toBeNull();
     }
-    // A "<script" the reader skips (a comment, an attribute, a title) makes the counts differ, and the build refuses.
     for (const page of ['<!-- <script>a()</script> --><p>x</p>', '<a title="<script>x</script>">y</a>', '<title><script>a()</script></title>']) {
       expect(elements(page).scripts).toEqual([]);
       expect(scriptCountProblem(page), page).not.toBeNull();

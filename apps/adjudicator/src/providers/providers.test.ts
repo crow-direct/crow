@@ -1,5 +1,3 @@
-// Adjudicator-side providers (T-009, T-028): the judge timeout, routing by provider, the live providers' refusal
-// without keys, and the live request shape against a stubbed fetch. No test here makes a network call.
 import { canonicalJson } from '@holdback/core';
 import { fakeProvider, recordedProvider, type JudgeProvider, type JudgeRecording, type JudgeRequest } from '@holdback/judgment';
 import { createHash } from 'node:crypto';
@@ -148,8 +146,6 @@ describe('live request shape (stubbed fetch)', () => {
   });
 });
 
-// T-631: a third model family, Google Gemini, behind provider name "google" and HOLDBACK_GOOGLE_API_KEY. Off until a
-// registry seats it: live judging does not need the key, and no registry the build carries names the provider.
 describe('the Google Gemini provider (T-631, stubbed fetch)', () => {
   const KEY = 'gemini-secret-value';
   const geminiFetch = (json: unknown, status = 200) => {
@@ -203,7 +199,6 @@ describe('the Google Gemini provider (T-631, stubbed fetch)', () => {
     expect(c.body['contents']).toEqual([{ role: 'user', parts: [{ text: 'data' }] }]);
     expect(c.body['generationConfig']).toEqual({ maxOutputTokens: 1000, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } });
     expect(Object.keys(c.body).sort()).toEqual(['contents', 'generationConfig', 'systemInstruction']);
-    // Thinking tokens are billed as output, so they count as output here.
     expect(usage).toEqual([{ provider: 'google', model: 'gemini-3.8-flash@2026-11-26', inputTokens: 130, outputTokens: 35 }]);
   });
 

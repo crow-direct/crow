@@ -1,6 +1,3 @@
-// The drand quicknet source (T-217, research §7) on recorded relay answers: no network. The local check runs on the
-// seven real rounds of T-209 and on mutated copies; the source on a fake relay network (_sim.ts) that answers each
-// request from fixtures/beacon/drand-relays.json, or refuses, stalls or lies as a test sets it.
 import { readFileSync } from 'node:fs';
 import { DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, type Hex32 } from '@holdback/core';
 import { sha256, type Hex } from 'viem';
@@ -20,9 +17,7 @@ const hex = (s: string): Hex => `0x${s}`;
 const round1000 = vectors.rounds.find((r) => r.round === 1000)!;
 const PUBLISHED = 33_666_095;
 const published = JSON.parse(recorded.published.answers['https://api2.drand.sh']!.body) as { signature: string; randomness: string };
-/** p, the BLS12-381 base field modulus. */
 const P = '1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab';
-/** Flips the bits `mask` of hex digit `at`. */
 const flip = (sig: string, at: number, mask = 1): string => sig.slice(0, at) + (parseInt(sig[at]!, 16) ^ mask).toString(16) + sig.slice(at + 1);
 
 describe('the local check: quicknet BLS on G1, RFC 9380 hash to curve (T-217)', () => {
@@ -52,7 +47,6 @@ describe('the local check: quicknet BLS on G1, RFC 9380 hash to curve (T-217)', 
     expect(await quicknetValue(round, hex(signature))).toBeNull();
   });
 
-  // noble reduces a compressed x modulo p, so x + p decodes to the real point; DrandQuicknetBeacon refuses x >= p.
   it('refuses a real signature re-encoded with x + p, which decodes to the same point', async () => {
     const { signature } = serviceRounds.find((r) => r.round === 33_574_633)!;
     expect(await quicknetValue(33_574_633, hex(signature))).not.toBeNull();
@@ -64,7 +58,6 @@ describe('the local check: quicknet BLS on G1, RFC 9380 hash to curve (T-217)', 
     expect(await quicknetValue(33_574_633, hex(reencoded))).toBeNull();
   });
 
-  // The PR 186 review measured about 48 ms of CPU to load the curve module: a Worker's startup must not pay it.
   it('loads the BLS library on first use, not when the package is imported', () => {
     const source = readFileSync(new URL('./drand.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/^import [^;]*'@noble\/curves/m);
@@ -125,8 +118,6 @@ describe('the drand-quicknet source (T-217, research §7)', () => {
   });
 });
 
-// The plan's neutrality.beacon-relay-refuses at the source: one relay refuses or lies and the next is used; when all
-// refuse, nothing stands in. The service half (no decision signed, a retry at the next pass) is in service.test.ts.
 describe('neutrality.beacon-relay-refuses (source)', () => {
   it.each([
     ['answers 500', 'refuse', 'HTTP 500'],

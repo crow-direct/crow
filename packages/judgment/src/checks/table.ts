@@ -1,6 +1,3 @@
-// A tabular view of a deliverable for the column checks: CSV (header plus rows) or a JSON array of
-// flat objects. A cell is a string, null (empty CSV cell, JSON null or ""), or a non-scalar JSON
-// value (object, array, boolean) kept apart so no check mistakes it for text.
 import { err, ok, type MimeType, type Result } from '@holdback/core';
 import { canonical, chargeChars, chargeSort, MAX_CANONICAL_DEPTH, TooDeep } from './cost.js';
 import { parseCsv } from './csv.js';
@@ -14,18 +11,13 @@ export type Cell = string | null | NonScalar;
 
 export interface Table {
   columns: string[];
-  /** Data rows. */
   rows: number;
-  /** Cells row by row, in one array: see cellAt. */
   cells: Cell[];
 }
 
 export const isNonScalar = (c: Cell): c is NonScalar => typeof c === 'object' && c !== null;
-/** The cell as text for string checks; null and non-scalars have none. */
 export const cellText = (c: Cell): string | null => (typeof c === 'string' ? c : null);
-/** Units per JSON row, beside its cells: reading the row object and listing its keys. */
 const ROW_UNITS = 4;
-/** The cell in row `r` (from 0) and column `c`. */
 export const cellAt = (t: Table, r: number, c: number): Cell => t.cells[r * t.columns.length + c]!;
 
 function cell(v: unknown, budget: StepBudget | undefined): Cell {
@@ -36,10 +28,6 @@ function cell(v: unknown, budget: StepBudget | undefined): Cell {
   return { nonScalar: Array.isArray(v) ? 'array' : 'object', text: canonical(v, budget) };
 }
 
-/**
- * A parsed JSON delivery as a table, charging the budget for each cell and each row's keys. A cell nested deeper than
- * MAX_CANONICAL_DEPTH levels makes it no table.
- */
 export function jsonTable(parsed: unknown, budget?: StepBudget): Result<Table, string> {
   if (!Array.isArray(parsed)) return err('JSON deliverable is not an array of objects');
   const first: unknown = parsed[0];
@@ -60,7 +48,6 @@ export function jsonTable(parsed: unknown, budget?: StepBudget): Result<Table, s
       try {
         cells.push(cell((r as Record<string, unknown>)[c], budget));
       } catch (e) {
-        // D102: a fixed count, never the stack, so every adjudicator fails the same cell with the same line.
         if (e instanceof TooDeep) return err(`JSON row ${i} has a cell nested deeper than ${MAX_CANONICAL_DEPTH} levels`);
         throw e;
       }
@@ -69,7 +56,6 @@ export function jsonTable(parsed: unknown, budget?: StepBudget): Result<Table, s
   return ok({ columns, rows: parsed.length, cells });
 }
 
-/** Reads `text` as a table, charging the budget for its length, each cell, and each row's keys. */
 export function toTable(text: string, mime: MimeType, budget?: StepBudget): Result<Table, string> {
   if (mime === 'application/json') {
     chargeChars(budget, text.length);

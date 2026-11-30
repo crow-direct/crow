@@ -1,8 +1,3 @@
-// T-312: crow.direct is the canonical home, and the old escrow.stream hostnames forward to it. The site Worker sends
-// every escrow.stream request to the same path on crow.direct with a 301 and serves the static assets for crow.direct;
-// the early-access Worker sends join.escrow.stream to join.crow.direct (301 for GET, 308 for POST, which keeps the
-// method and body) and keeps one KV namespace for both hostnames. A retired page's address answers a 301 to its
-// replacement (T-586).
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM Worker without type declarations
 import site from '../apps/site/worker.js';
@@ -11,13 +6,11 @@ import join from '../apps/early-access/worker.js';
 
 type Fetcher = { fetch(request: Request, env: unknown): Promise<Response> };
 
-/** A stand-in for the static assets binding: it records each path it is asked for. */
 const assets = () => {
   const asked: string[] = [];
   return { asked, ASSETS: { fetch: async (r: Request) => (asked.push(new URL(r.url).pathname), new Response('asset', { status: 200 })) } };
 };
 
-/** A stand-in KV namespace. */
 const kv = () => {
   const store = new Map<string, string>();
   return { store, EMAILS: { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => void store.set(k, v) } };

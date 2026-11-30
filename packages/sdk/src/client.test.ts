@@ -1,5 +1,3 @@
-// SDK failover (ADR-0005, ADR-0017 §3): ordered operators, one capped Retry-After wait, then direct submission.
-// Operators here are stub HTTP servers, so each refusal shape is exact; apps/operator runs the real ones.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CommitmentStateView, Hex32 } from '@holdback/core';
@@ -35,7 +33,6 @@ async function stub(handler: Handler): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-/** A URL nothing listens on: an operator that is offline. */
 async function offline(): Promise<string> {
   const server = createServer();
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -52,7 +49,6 @@ const json = (res: ServerResponse, status: number, body: unknown, headers: Recor
 const throttled = (retryAfter: string) => (_req: IncomingMessage, _b: string, res: ServerResponse) =>
   json(res, 429, { type: 'rate_limited', title: 'rate_limited', status: 429, detail: 'slow down' }, { 'retry-after': retryAfter });
 
-/** A Settlement that records direct submissions and accepts them. */
 function directSettlement(state = view('Released')) {
   const calls: Array<{ submission: Submission; options: SubmitOptions | undefined }> = [];
   const validated: unknown[] = [];

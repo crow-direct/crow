@@ -1,10 +1,3 @@
-// T-233: Cloudflare counts a Worker's start-up (its global scope) against a CPU limit of 1 s and refuses an upload
-// above it (code 10021). Compiling every JSON Schema with Ajv when core was imported took most of that start-up
-// (measured, T-233), so core now loads validators compiled ahead of time. This test keeps the cost out: it imports
-// the built Worker in Node with code generation from strings disallowed, the rule workerd applies inside a request,
-// then runs every core parser on the spec examples. A module that compiles a schema at import, or calls `eval` or
-// `new Function` there for any other reason, fails it. It reads apps/demo-cloud/dist and packages/core/dist, so
-// `pnpm build` (or `pnpm typecheck`) runs first, as in CI.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +7,6 @@ const worker = new URL('../dist/worker.js', import.meta.url);
 const core = new URL('../../../packages/core/dist/index.js', import.meta.url);
 const examples = new URL('../../../spec/examples/', import.meta.url);
 
-/** Imports the Worker, then parses each example with the parser named by its file name; prints what ran. */
 const script = `
 import { readdirSync, readFileSync } from 'node:fs';
 const worker = await import(${JSON.stringify(worker.href)});
@@ -42,7 +34,6 @@ describe('the Worker start-up', () => {
     expect(r.stderr, 'the import or a parser generated code (or failed); see stderr').toBe('');
     expect(r.status).toBe(0);
     const out = JSON.parse(r.stdout) as { parsers: string[]; ran: string[] };
-    // Every parser ran on at least one example, so none was left to compile on first use.
     expect(out.ran).toEqual(out.parsers);
   });
 });

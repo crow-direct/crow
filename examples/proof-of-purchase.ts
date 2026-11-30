@@ -1,19 +1,3 @@
-// A ledger row and a one-page proof of purchase from one finished deal's evidence file (T-538, roadmap row N197).
-//
-//   node examples/proof-of-purchase.ts <evidence file> --as buyer|seller --receipt <file> [--facts <file>]
-//        [--name <text>] [--counterparty-name <text>] [--reference <text>]
-//        [--fiat-value <decimal>] [--fiat-currency <code>] [--rate <decimal>] [--rate-source <text>] [--rate-time <text>]
-//
-// It runs `examples/evidence.ts check` on the file and on the chain read (`--receipt`, the settlement transaction's
-// receipt, which shows the money moved) and writes nothing when either fails or is missing. Then it writes two
-// files beside the evidence file: `<name>.ledger.json`, one ledger row, and `<name>.proof.md`, a page a bookkeeper can
-// file. It makes no network call.
-//
-// Rails, not a record-keeper: every deal fact comes from the checked file. The party's own facts (its name, the
-// counterparty's name, its reference, a fiat value with its rate, source and time) come only from what the party types
-// here or in the facts file; anything it leaves out is null in the row and "not stated" on the page. The command never
-// looks up a rate and never computes a fiat value. The page is a record of a settled deal, not an invoice: the seller
-// issues invoices. Exit 0: both files written; 1: the evidence check failed, nothing written; 2: could not run.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -24,7 +8,6 @@ import { plain } from './plain.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const ROW_FORMAT = 'crow-ledger-row/1';
 type Role = 'buyer' | 'seller';
-/** What the party states about itself. The command fills none of these. */
 export type Facts = { name?: string; counterpartyName?: string; reference?: string; fiatValue?: string; fiatCurrency?: string; rate?: string; rateSource?: string; rateTime?: string };
 const FACT_KEYS = ['name', 'counterpartyName', 'reference', 'fiatValue', 'fiatCurrency', 'rate', 'rateSource', 'rateTime'] as const;
 const FLAG_OF: Record<string, keyof Facts> = {
@@ -38,7 +21,6 @@ const lc = (s: unknown) => String(s).toLowerCase();
 
 class UsageError extends Error {}
 
-/** The party's facts, checked for shape only: text is one plain line, a value or a rate is a decimal string. */
 export function factsOf(input: Record<string, unknown>): Facts {
   const out: Facts = {};
   for (const [key, v] of Object.entries(input)) {
@@ -52,29 +34,17 @@ export function factsOf(input: Record<string, unknown>): Facts {
   return out;
 }
 
-/**
- * Text for the Markdown page: one plain line, with the characters Markdown reads as markup escaped, and the colon of a
- * URL scheme and the dot after "www" escaped so that no autolink forms.
- */
 const md = (s: unknown) => plain(String(s)).replace(/[\\`*_[\]<>|#~]/g, '\\$&').replace(/([a-z0-9])(:\/\/)/gi, '$1\\$2').replace(/\b(www)\./gi, '$1\\.');
 const stated = (s: string | undefined) => (s === undefined ? `*${NOT_STATED}*` : md(s));
 const TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$/;
 
 export type Made = { row: J; page: string };
 
-/**
- * Checks the evidence and the chain read, then builds the row and the page. Returns `{ ok: false, code }` with the
- * lines to print: code 1 when the check failed, 2 when the file is one this command does not cover or the chain read
- * is missing. `file` is the evidence file's bytes as read, which the page fingerprints.
- */
 export async function make(file: Buffer, o: { role: Role; facts?: Facts; receipt?: J; fileName: string }): Promise<{ ok: true; made: Made } | { ok: false; code: 1 | 2; lines: string[] }> {
   const b = JSON.parse(file.toString('utf8')) as J;
-  // The operator fee is a transfer the operator records as `fee.operator` (docs/api.md, "Operator fee"), and the
-  // evidence check does not check it. It is 0 on the pilots, so no such event exists; a file with one is not covered.
   if (Array.isArray(b?.events) && b.events.some((e: J) => e?.type === 'fee.operator')) return { ok: false, code: 2, lines: ['This deal paid an operator fee, which the evidence check does not cover yet, so this command cannot state what you paid.'] };
   const r = await checkBundle(b, o.receipt !== undefined ? { receipt: o.receipt } : {});
   if (!r.ok) return { ok: false, code: 1, lines: r.lines };
-  // A proof of payment needs the chain read: without it the file proves the signed messages, not that money moved.
   if (o.receipt === undefined) {
     return { ok: false, code: 2, lines: ['The evidence check passed, but a proof of payment needs the one chain read that shows the settlement transaction succeeded. From a node you trust:', `  ${r.rpcCommand} > receipt.json`, 'then run this command again with --receipt receipt.json.'] };
   }
@@ -92,12 +62,11 @@ export async function make(file: Buffer, o: { role: Role; facts?: Facts; receipt
   const decided = ev('judgment.decided');
   const j = b.judgment;
 
-  // Amounts, in base units, from the checked terms. The token is the pinned deployment's when the terms name it.
   const known = lc(t.price.token) === lc(pin.token.id);
   const amount = (x: bigint) => ({ base: x.toString(), decimal: known ? decimalOf(x, pin.token.decimals) : null });
   const price = BigInt(t.price.amount);
   const fee = BigInt(t.adjudication.fee.amount);
-  const operatorFee = 0n; // a file with a fee.operator event was refused above
+  const operatorFee = 0n;
   const role = o.role;
   const paid = role === 'buyer' ? price + fee : 0n;
   const received = role === 'buyer' ? (released ? 0n : price) : released ? price : 0n;
@@ -107,10 +76,9 @@ export async function make(file: Buffer, o: { role: Role; facts?: Facts; receipt
   const own = role === 'buyer' ? { address: lc(t.buyer), paymentAddress: lc(t.buyerPaymentAddress) } : { address: lc(t.seller), payoutAddress: lc(t.sellerPayoutAddress) };
   const explorer = (tx: string) => (chainId === SEPOLIA_CHAIN ? `https://sepolia.etherscan.io/tx/${tx}` : null);
   const sha = createHash('sha256').update(file).digest('hex');
-  const chainRead = o.receipt?.result ?? o.receipt; // checked by checkBundle: a successful receipt of the decide transaction
+  const chainRead = o.receipt?.result ?? o.receipt;
   const block = BigInt(chainRead.blockNumber).toString();
   const stateOr = (k: keyof Facts) => facts[k] ?? null;
-  // The settlement time is the operator's record (the chain receipt carries no time); a value that is not a UTC time is null.
   const at = TIME.test(String(closing.at)) ? String(closing.at) : null;
 
   const row = {
@@ -216,7 +184,6 @@ export async function make(file: Buffer, o: { role: Role; facts?: Facts; receipt
   return { ok: true, made: { row, page } };
 }
 
-/** `deal.json` → `deal`; `2026-11-17-x.evidence.json` → `2026-11-17-x`. */
 const stem = (f: string) => basename(f).replace(/(\.evidence)?\.json$/, '');
 
 const USAGE = [

@@ -1,9 +1,3 @@
-// `node apps/demo-cloud/scripts/relayer.mjs` (D41, ADR-0028): makes a fresh Sepolia-only relayer key and sets it as
-// the Worker secret SEPOLIA_RELAYER_KEY on holdback-op1, the Worker whose Durable Object relays for both nodes. The
-// key is generated in memory and piped to `wrangler secret bulk` on stdin: it is never printed, logged or written to
-// disk. Only public addresses are printed: the funding lane, which Rafa funds with Sepolia ETH, and the deal lanes
-// it derives, which the world tops up from the funding lane. It refuses when the secret already exists, so a funded
-// key is never replaced by accident; --replace overrides.
 import { spawn, spawnSync } from 'node:child_process';
 import { DEAL_LANES, laneKey } from '@holdback/settlement/live';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';

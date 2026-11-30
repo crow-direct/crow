@@ -1,12 +1,3 @@
-// The scripted agent of scenario s9 (T-489): a buyer that follows https://crow.direct/buy.txt step by step, with the
-// pinned site/buy.mjs itself, against Crow's test seller's quote address in the in-process world bench.mjs serves.
-// It copies buy.mjs into a folder of its own beside its two packages, as buy.txt's step 1 leaves crow-buy, reads the
-// seller's card for the quoted offer (step 2), asks for a price and reads the stop (steps 3 and 4), runs the approve
-// command the stop printed, unchanged (step 5), and reads the final JSON (steps 8 and 9). Each buy.mjs runs in its own
-// Node process with this process's flags, so the fetch probe counts its calls too. It prints one line per step and ends
-// with `done      commitment <id> Released`; it exits 1 otherwise.
-//
-//   HOLDBACK_OPERATORS=<url>,<url> node --experimental-transform-types tools/one-click/scripted/buy-by-quote.ts --seller <test seller base URL>
 import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +8,7 @@ const at = process.argv.indexOf('--seller');
 const seller = at > 0 ? (process.argv[at + 1] ?? '') : '';
 const operators = process.env['HOLDBACK_OPERATORS'] ?? '';
 const SCOPE = '{"rows":5}';
-const MOST = '5000000'; // 5 tUSDC: the price is 1 tUSDC, and the fees are below 4
+const MOST = '5000000';
 const dir = mkdtempSync(join(tmpdir(), 'crow-buy-s9-'));
 
 function buy(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
@@ -49,7 +40,6 @@ try {
   if (shown.approval !== 'needed' || terms.length > 0) throw new Error(`the offer differs from the defaults: ${JSON.stringify(terms).slice(0, 300)}`);
   if (String(shown.seller).toLowerCase() !== String(card.seller).toLowerCase()) throw new Error("the offer's seller is not the card's");
   console.log(`steps 3-4 offer ${shown.commitmentId}: ${shown.fees.total.amount} base units in all, no difference from the defaults`);
-  // The stop's last line: `HOLDBACK_OPERATORS=... node buy.mjs approve deal-1 <id> <most>`, run as written.
   const words = last(stop.stderr).split(' ');
   const i = words.indexOf('buy.mjs');
   if (i < 1 || words[i - 1] !== 'node' || words[i + 1] !== 'approve') throw new Error(`the stop printed no approve command: ${last(stop.stderr)}`);

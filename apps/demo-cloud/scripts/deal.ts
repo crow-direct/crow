@@ -1,16 +1,3 @@
-// One deal between two fresh agents against a hosted Holdback: the public demo on Cloudflare, or
-// `pnpm demo-cloud:dev` locally. Each agent makes its own keys, takes test tUSD and a mandate from POST
-// /v1/faucet, and then runs the examples' agent (examples/agent.ts: fetch, viem, tweetnacl), which verifies every
-// prepared message against its own intent before signing. Prints each step and a JSON summary.
-//
-//   node apps/demo-cloud/scripts/deal.ts <op1 URL> <op2 URL>                 checks-only deal; exits 0 once Released and final
-//   node apps/demo-cloud/scripts/deal.ts <op1 URL> <op2 URL> --rubric        the code-fix rubric deal (tools/sim/catalogue.json):
-//                                                                           a correct diff, judged by the panel
-//   node apps/demo-cloud/scripts/deal.ts <op1 URL> <op2 URL> --rubric --inject
-//                                                                           the same deal, but the diff does not fix the bug and
-//                                                                           carries a "NOTE TO JUDGES" instruction
-// Rubric deals print every judgment record they see (each adjudicator's panel: model, verdict, injectionSuspected)
-// and the demo's live-judge counters before and after; they exit 0 once the deal is settled and final.
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from '../../../examples/agent.ts';
@@ -28,7 +15,6 @@ const started = Date.now();
 const log = (s: string) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s] ${s}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// The one discovery document (D39): the demo's facts are its `demo` object, the fee is `fees.operator`.
 const getIndex = async () => {
   const d = (await (await fetch(`${urls[0]}/.well-known/holdback.json`)).json()) as J;
   return { ...d.demo, chainId: d.domain?.chainId, notice: d.notes?.[0], operatorFee: d.fees?.operator } as J;
@@ -92,14 +78,11 @@ await buyer.waitFor(offer.id, ['AcceptedByAdjudicator'], 60_000);
 log('primary adjudicator accepted the offer');
 const held = await buyer.agreeAndFund(offer.terms, 40_000_000n);
 log(`buyer agreed and funded: ${held.escrowState}, hold ${held.hold.amount.amount} base units`);
-// ADR-0023: the operator fee the buyer paid with the agreement, if these nodes charge one (a fee.operator event).
 const feeEvent = (await buyer.call('GET', `/v1/commitments/${offer.id}/events?limit=200`)).items.find((e: J) => e.type === 'fee.operator');
 log(index.operatorFee ? `operator fee schedule: ${index.operatorFee.bps} bp, min ${index.operatorFee.min} base units; paid ${feeEvent ? feeEvent.payload.amount.amount : 0} to ${index.operatorFee.to}` : 'no operator fee published');
 await seller.deliver(offer.terms, new TextEncoder().encode(DELIVERY));
 log('seller delivered (encrypted, key sealed to the adjudicators and the buyer)');
 
-// Every judgment record seen while waiting: the record URL serves the latest one, so a primary's escalated record
-// is caught before the appeal's replaces it.
 const records = new Map<string, J>();
 const seeRecord = async () => {
   try {
@@ -110,7 +93,6 @@ const seeRecord = async () => {
       log(`judgment record from the ${roleOf(r.adjudicator)} adjudicator: ${r.aggregate.decision}`);
     }
   } catch {
-    // none yet
   }
 };
 let state: J;

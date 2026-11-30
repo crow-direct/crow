@@ -1,22 +1,3 @@
-// `node setup.mjs cloudflare` (T-478): a seller's own Worker on the party's own Cloudflare account, for work whose
-// terms name the buyer's own input, so a program must answer each buyer's quote with a signed offer (D82). A fixed
-// file or job needs no program: `publish` makes a standing offer for it (T-552). The Worker is the seller adapter's
-// core in its own shell (apps/own-seller); it starts each job at the party's own API over HTTPS and delivers the
-// result itself. Crow runs nothing of it, and no step needs a Crow account.
-//
-//   cloudflare --config <file> --account <ID> --at <address> (--quote-credential | --open) --quotes-per-day <n>
-//                prepares the deploy in <folder>/cloudflare: wrangler.json for the account and the address the
-//                person named, worker.mjs (site/seller-worker.mjs, checked by its SHA-256) and seller-bundle.txt, the
-//                seller's bundle with no secret. It writes the card's quote entry into the card's folder. A missing
-//                answer prints its question and exits 3; nothing is inferred. It sends nothing to the account.
-//   cloudflare --key
-//                after the person's first deploy: makes the Worker's own signing key in memory and pipes it to the
-//                account's secret store on standard input (`wrangler secret bulk`). It checks first: a key it set is
-//                kept, and a key it did not set is refused. The key is never printed, never an argument, never a file.
-//
-// The person runs the login and the deploy, and types the API key and the quote credentials at Wrangler's own hidden
-// prompt: the commands are printed. Every Wrangler run is one pinned version, and the command refuses to run while
-// an account's token or ID is in the environment, which would choose the account without a word on the command line.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -33,49 +14,27 @@ import { jcs } from './verify.ts';
 
 const plain = (s: unknown, max = 300) => plainLine(String(s ?? '')).slice(0, max);
 
-/** The one Wrangler version every run uses: the repository's pin, since the key travels through it to the secret store. */
 export const WRANGLER_VERSION = '4.151.3';
-// No --yes, and npm_config_yes=false in the child's environment: npx runs a Wrangler the person installed and never
-// resolves or installs a package at run time (Decision 8, as the journeys session adopted it on 2026-11-25).
 export const WRANGLER = [`wrangler@${WRANGLER_VERSION}`];
-/** How a printed command runs Wrangler: the pinned version, through npx. */
 export const WRANGLER_LINE = `npx ${WRANGLER.join(' ')}`;
-/** How the person installs the pinned Wrangler once, before the first command that runs it. */
 export const WRANGLER_INSTALL = `npx --yes wrangler@${WRANGLER_VERSION} --version`;
-/** The file the person's deploy writes Wrangler's output to, in the deploy folder: the deployed addresses. */
 export const DEPLOY_OUTPUT = 'deploy-output.ndjson';
-/** Where the prebuilt Worker is published; the command takes its bytes only with the SHA-256 setup.mjs carries. */
 export const SELLER_WORKER_URL = 'https://crow.direct/seller-worker.mjs';
-/** The folder's directory for the deploy, and its three files. */
 export const CF_DIR = 'cloudflare';
 export const CF_FILES = { worker: 'worker.mjs', bundle: 'seller-bundle.txt', config: 'wrangler.json' } as const;
-/** The Worker secret that holds the quote credentials, when the person chose one. */
 export const QUOTE_ENV = 'QUOTE_CREDENTIALS';
-/** Variables that pick a Cloudflare account, or carry its credential, without a word on the command line. */
 export const ACCOUNT_VARIABLES: readonly string[] = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CLOUDFLARE_EMAIL', 'CLOUDFLARE_ACCOUNT_ID', 'CF_API_TOKEN', 'CF_API_KEY', 'CF_EMAIL', 'CF_ACCOUNT_ID',
-  // and, for the person's own Wrangler runs the command prints, the ones that send its requests elsewhere or log them whole (red team, T-478)
   'CLOUDFLARE_API_BASE_URL', 'CF_API_BASE_URL', 'WRANGLER_LOG_SANITIZE', 'WRANGLER_LOG_PATH', 'WRANGLER_LOG'];
-/**
- * The only variables a Wrangler run the command starts gets from this process: what npx and Wrangler need to find
- * themselves, the npm cache and the person's login. Anything else, such as a variable that names another API host,
- * stays out (red team, T-478).
- */
 const PASSED = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'npm_config_cache', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'SystemRoot'];
-/** Crow's own zones: no address, route or zone the command writes is under one. */
 export const CROW_ZONES: readonly string[] = ['crow.direct', 'escrow.stream'];
-/** The configuration fields the Node adapter uses and the Worker has no use for: it opens no port and keeps no file. */
 const NODE_ONLY = ['port', 'journal', 'events'];
-/** The largest configuration, template or mapping file the command reads, and the largest Worker file it takes. */
 const MAX_FILE_BYTES = 262_144;
 const MAX_WORKER_BYTES = 16 * 1024 * 1024;
-/** One label of a host name. */
 const LABEL = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
 const WORKERS_DEV = new RegExp(`^(${LABEL})\\.(${LABEL})\\.workers\\.dev$`);
 const HOST = new RegExp(`^(${LABEL}\\.)+[a-z]{2,63}$`);
-/** The windows of a Cloudflare compatibility date this Worker is tested with. */
 const COMPATIBILITY = { compatibility_date: '2025-09-15', compatibility_flags: ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env', 'disallow_importable_env'] };
 
-/** What the folder records of its Worker, in crow.json under `cloudflare`. No secret. */
 export interface CloudflareRecord {
   config: string;
   account: string;
@@ -86,29 +45,19 @@ export interface CloudflareRecord {
   quotesPerDay: number;
   offerId: string;
   preparedAt: string;
-  /** Set before the key is made, so a run that stopped after the secret store took it knows the key is its own. */
   keyStartedAt?: string;
   keySetAt?: string;
-  /** The Worker's own key's address, public: `check --published` checks the Worker's signature against it. */
   workerAddress?: string;
   leftAt?: string;
 }
 type WithCloudflare = State & { cloudflare?: CloudflareRecord };
 export const recordOf = (state: State | undefined): CloudflareRecord | undefined => (state as WithCloudflare | undefined)?.cloudflare;
 
-/** One run of the pinned Wrangler. `input` goes to its standard input and nowhere else. */
 export type Tool = (args: string[], o?: { input?: string }) => Promise<{ code: number; stdout: string; stderr: string }>;
-/**
- * Wrangler through npx, with this process's environment (main() has removed every HOLDBACK_* and CROW_* variable), run
- * in `cwd`, the folder's deploy directory: Wrangler loads a .env file from the directory it starts in, and one in the
- * person's current folder could carry an account token past the environment check (T-478 review).
- */
 export const npxWrangler = (cwd: string): Tool => (args, o = {}) =>
   new Promise((done) => {
     const dotenv = readdirSync(cwd).find((n) => /^\.env/.test(n) || n === '.dev.vars' || n === '.npmrc');
     if (dotenv) return done({ code: 2, stdout: '', stderr: `${join(cwd, dotenv)} is there, and ${dotenv === '.npmrc' ? 'npx' : 'Wrangler'} would load it: remove it` });
-    // Wrangler logs each request whole to a file unless it sanitizes its log: it sanitizes, and logs into a folder of
-    // this run's own that is removed when the run ends, so no request body that carries a secret stays on disk.
     const logs = mkdtempSync(join(tmpdir(), 'crow-wrangler-'));
     const env: Record<string, string> = { WRANGLER_LOG_SANITIZE: 'true', WRANGLER_LOG_PATH: logs, WRANGLER_SEND_METRICS: 'false', npm_config_yes: 'false' };
     for (const name of PASSED) if (process.env[name] !== undefined) env[name] = process.env[name]!;
@@ -122,13 +71,11 @@ export const npxWrangler = (cwd: string): Tool => (args, o = {}) =>
     child.stdin.end(o.input ?? '');
   });
 
-/** Why the environment may choose an account by itself, or '' when it cannot. */
 export function accountVariableSet(env: Record<string, string | undefined> = process.env): string {
   return ACCOUNT_VARIABLES.find((name) => env[name] !== undefined && env[name] !== '') ?? '';
 }
 const isCrowHost = (host: string) => CROW_ZONES.some((z) => host === z || host.endsWith(`.${z}`));
 
-/** The address the person named: a workers.dev name, a host on the party's own zone, or this machine under --test-world. */
 export function addressOf(at: string, testWorld: boolean): { url: string; host: string; name: string; workersDev: boolean; local: boolean } {
   const text = at.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
   if (testWorld && /^(127\.0\.0\.1|localhost):\d{1,5}$/.test(text)) return { url: `http://${text}/`, host: text, name: 'crow-seller-local', workersDev: false, local: true };
@@ -147,7 +94,6 @@ const QUESTIONS: Record<string, string> = {
   '--quotes-per-day': 'How many offers a day may the Worker make, over all callers? A whole number, such as 100. The Worker counts them in its storage for each UTC day; past it, it answers 429 until the next day.',
 };
 
-/** Reads a file the person named, up to MAX_FILE_BYTES: never an environment file. */
 function readNamed(path: string, flag: string): string {
   refuseEnvFile(path, flag);
   let size: number;
@@ -169,10 +115,6 @@ const isHttpsHost = (v: unknown): boolean => {
   }
 };
 
-/**
- * The seller's bundle from the person's configuration: the Node-only fields dropped, the payout address the folder's,
- * the quote access the person's answers. Throws, naming the field, on anything the Worker would refuse.
- */
 export function bundleFrom(configPath: string, o: { name: string; offerId: string; owner: string; payout: string; access: 'credential' | 'open'; quotesPerDay: number; keyFile?: string }): { bundle: { owner: string; seller: J }; dropped: string[]; credentialVars: string[]; configSha256: string } {
   let c: J;
   try {
@@ -189,19 +131,16 @@ export function bundleFrom(configPath: string, o: { name: string; offerId: strin
   c.signingKey ??= 'per-deal';
   if (o.access === 'credential') c.quoteAuth = { kind: 'bearer', env: QUOTE_ENV };
   c.quoteRateLimit = { overall: { requests: o.quotesPerDay, windowSec: 86_400 } };
-  // The Worker sends the party's API key to these addresses: https, and not this machine.
   const api = c.sellerApi;
   if (api === null || typeof api !== 'object') throw new Error("--config: sellerApi is required: your API's quote, start and result calls");
   for (const k of ['quote', 'start', 'result']) if (typeof api[k] === 'string' && !isHttpsHost(api[k])) throw new Error(`--config: sellerApi.${k} must be an https address that is not this machine: the Worker calls it from Cloudflare`);
   if (api.baseUrl !== undefined && !isHttpsHost(api.baseUrl)) throw new Error('--config: sellerApi.baseUrl must be an https address that is not this machine: the Worker calls it from Cloudflare');
   if (c.alerts?.callback !== undefined && !isHttpsHost(c.alerts.callback)) throw new Error('--config: alerts.callback must be an https address that is not this machine');
-  // The files the configuration names, read beside it, under the names it gives them.
   const files: Record<string, string> = {};
   const here = dirname(resolve(configPath));
   for (const field of ['template', 'reportMapping']) {
     const name = c[field];
     if (name === undefined) continue;
-    // A name of a file beside the configuration, never a path out of it: the file is uploaded with the Worker.
     if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,120}$/.test(name) || name.startsWith('.') || isAbsolute(name)) throw new Error(`--config: ${field} must name a file beside the configuration, with no folder in the name`);
     const path = join(here, name);
     if (o.keyFile !== undefined && existsSync(path) && existsSync(o.keyFile) && statSync(path).ino === statSync(o.keyFile).ino && statSync(path).dev === statSync(o.keyFile).dev) throw new Error(`--config: ${field} names the folder's signing key: a key is never uploaded`);
@@ -217,11 +156,6 @@ export function bundleFrom(configPath: string, o: { name: string; offerId: strin
   return { bundle: { owner: o.owner, seller }, dropped, credentialVars: checkSeller(seller), configSha256: sellerSha256(seller) };
 }
 
-/**
- * The seller's configuration through the adapter's own loader, with the files beside it, as the Worker loads it at
- * start (apps/hosted-sellers/src/bundle.ts, checkBundle, which the Worker runs and a test runs on this output).
- * Returns the variables it names for its credentials. Throws, naming the field, on anything malformed.
- */
 export function checkSeller(seller: { slug: string; config: J; files: Record<string, string> }): string[] {
   const has = (name: string) => Object.hasOwn(seller.files, name);
   configFrom(seller.config, '--config', {
@@ -245,16 +179,13 @@ export function checkSeller(seller: { slug: string; config: J; files: Record<str
   if (new Set(vars).size !== vars.length) throw new Error('--config names one variable for two credentials: each needs its own');
   return vars;
 }
-/** The SHA-256 the Worker shows on its card and /health: the bundle's seller in canonical JSON, as bundleSha256 hashes it. */
 export const sellerSha256 = (s: { slug: string; card: unknown; config: unknown; files: unknown }): string => createHash('sha256').update(jcs({ slug: s.slug, card: s.card, config: s.config, files: s.files }), 'utf8').digest('hex');
 
-/** The deploy configuration: the account and the address the person named, the Worker's one object, no secret. */
 export function wranglerConfigFor(o: { name: string; account: string; url: string; host: string; workersDev: boolean; local: boolean; operators: string[] }): Record<string, unknown> {
   return {
     name: o.name,
     account_id: o.account,
     main: CF_FILES.worker,
-    // The pinned bytes are uploaded as they are, with the bundle beside them as a text module: Wrangler bundles nothing.
     no_bundle: true,
     rules: [{ type: 'Text', globs: ['**/*.txt'], fallthrough: false }],
     ...COMPATIBILITY,
@@ -268,7 +199,6 @@ export function wranglerConfigFor(o: { name: string; account: string; url: strin
   };
 }
 
-/** The prebuilt Worker's bytes: from --worker-file, or from crow.direct, and only with the SHA-256 setup.mjs carries. */
 async function workerBytes(c: Call): Promise<Buffer> {
   const file = c.flags.get('--worker-file');
   let bytes: Buffer;
@@ -288,7 +218,6 @@ async function workerBytes(c: Call): Promise<Buffer> {
   return bytes;
 }
 
-/** The card's quote entry in the card's folder: other offers kept, the draft's marks dropped. */
 function writeCard(state: State, offerId: string, base: string, configSha256: string): string {
   const card = state.card!;
   mkdirSync(card, { recursive: true });
@@ -296,7 +225,6 @@ function writeCard(state: State, offerId: string, base: string, configSha256: st
   try {
     was = JSON.parse(readFileSync(join(card, CARD_FILE), 'utf8'));
   } catch {
-    // no card yet, or one that is not JSON: written anew
   }
   const { status: _s, sells: _sells, ...rest } = was && typeof was === 'object' && !Array.isArray(was) ? was : ({} as J); // eslint-disable-line @typescript-eslint/no-unused-vars
   const kept = Array.isArray(rest.offers) ? rest.offers.filter((o: J) => o?.id !== offerId) : [];
@@ -306,7 +234,6 @@ function writeCard(state: State, offerId: string, base: string, configSha256: st
   return file;
 }
 
-/** `cloudflare` and `cloudflare --key`. */
 export async function cloudflare(c: Call, tool: Tool = npxWrangler(join(c.folder, CF_DIR))): Promise<number> {
   const state = readState(c.folder) as WithCloudflare | undefined;
   if (!state || !state.payout || !state.address) {
@@ -353,7 +280,6 @@ async function prepare(c: Call, state: WithCloudflare): Promise<number> {
   const made = bundleFrom(config!, { name: state.name, offerId, owner: state.address!, payout: state.payout!.address, access: access as 'credential' | 'open', quotesPerDay: perDay, keyFile: join(c.folder, FILES.key) });
   const worker = await workerBytes(c);
 
-  // The deploy folder: each file written whole, and only when its bytes change.
   const dir = join(c.folder, CF_DIR);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const files: Array<[string, string | Buffer]> = [
@@ -404,13 +330,11 @@ async function setKey(c: Call, state: WithCloudflare, tool: Tool): Promise<numbe
     c.say({ step: 'cloudflare-key', ok: false, detail: 'this folder has no prepared Worker: run cloudflare first. Nothing was sent.' });
     return 1;
   }
-  // The deploy's own record of where it put the Worker: the address the person typed must be one of its targets.
   const deployed = deployedAt(join(c.folder, CF_DIR, DEPLOY_OUTPUT), rec);
   if (deployed) {
     c.say({ step: 'cloudflare-key', ok: false, detail: `${deployed} The person deploys with: cd ${dirname(cfg)} && WRANGLER_OUTPUT_FILE_PATH=${DEPLOY_OUTPUT} ${WRANGLER_LINE} deploy --config ${CF_FILES.config}. Nothing was set.` });
     return 1;
   }
-  // Check before create: the account's secret store, by name only (Wrangler shows no value).
   const list = await tool(['secret', 'list', '--config', cfg, '--format', 'json']);
   if (list.code !== 0) {
     c.say({ step: 'cloudflare-key', ok: false, detail: `${WRANGLER_LINE} secret list exited with ${list.code}: ${plain(list.stderr, 300)}. The person installs the pinned Wrangler if it is missing (${WRANGLER_INSTALL}), logs in (${WRANGLER_LINE} login) and deploys first. Nothing was set.` });
@@ -446,9 +370,8 @@ async function setKey(c: Call, state: WithCloudflare, tool: Tool): Promise<numbe
   c.hide(key);
   c.hide(holdingKeyOf(key));
   rec.keyStartedAt = new Date().toISOString();
-  // The key's address is public: `check --published` asks the Worker to sign with the key and checks it against this.
   rec.workerAddress = privateKeyToAccount(key).address.toLowerCase();
-  writeState(c.folder, state); // first: a stop after the store took the key leaves a folder that knows the key is its own
+  writeState(c.folder, state);
   const put = await tool(['secret', 'bulk', '--config', cfg], { input: JSON.stringify({ HOLDBACK_KEY: key }) });
   if (put.code !== 0) {
     c.say({ step: 'cloudflare-key', ok: false, detail: `${WRANGLER_LINE} secret bulk exited with ${put.code}: ${plain(put.stderr, 300)}. Run the same command again: it checks the store first.` });
@@ -465,11 +388,6 @@ async function setKey(c: Call, state: WithCloudflare, tool: Tool): Promise<numbe
   return 0;
 }
 
-/**
- * Why the deploy's output does not show the Worker at the address the person typed, or '' when it does. The deploy
- * writes one JSON line per event to WRANGLER_OUTPUT_FILE_PATH; a `deploy` line names the Worker and its targets, the
- * workers.dev address as https://<host> and a custom domain as "<host> (custom domain)".
- */
 export function deployedAt(file: string, rec: CloudflareRecord): string {
   let text: string;
   try {
@@ -492,13 +410,11 @@ export function deployedAt(file: string, rec: CloudflareRecord): string {
   return hosts.size === 0 ? `The deploy's output names no deploy of the Worker ${rec.name}.` : `The deploy put the Worker ${rec.name} at ${[...hosts].slice(0, 3).map((h) => plain(h, 120)).join(', ')}, not at ${rec.at}, the address this folder was given: check the account's workers.dev subdomain, then run cloudflare --at with the address the deploy shows.`;
 }
 
-/** The card's quote entry, written once the deploy shows the address: from the folder's bundle, whose SHA-256 the Worker shows. */
 function cardOf(folder: string, state: State, rec: CloudflareRecord): string {
   const b = JSON.parse(readFileSync(join(folder, CF_DIR, CF_FILES.bundle), 'utf8')) as { seller: { slug: string; card: unknown; config: unknown; files: unknown } };
   return writeCard(state, rec.offerId, `https://${rec.at}/`, sellerSha256(b.seller));
 }
 
-/** The credential variables the prepared bundle names, or undefined when there is no bundle. */
 function bundleVars(folder: string): string[] | undefined {
   try {
     const b = JSON.parse(readFileSync(join(folder, CF_DIR, CF_FILES.bundle), 'utf8')) as { seller: { slug: string; config: J; files: Record<string, string> } };

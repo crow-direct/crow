@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Checks a metrics file against its JSON Schema (2020-12, Ajv strict), as `pnpm validate:spec` checks spec/examples.
-// The schemas describe Crow Control's inputs, not the API, so they live here and not in spec/ (T-066).
-//
-//   node scripts/metrics/check.mjs deal-timing reports/scratch/deal-timing.json
-//   names: one-click, deal-timing, throughput, ops-cost, model-prices, ops-cost-prices
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -12,7 +7,6 @@ import { ROOT, isMain } from './lib.mjs';
 
 export const SCHEMA_DIR = join(ROOT, 'scripts/metrics/schemas');
 
-/** One Ajv with every metrics schema loaded; `validator(name)` returns its compiled check. */
 export function loadSchemas() {
   const ajv = new Ajv2020({ strict: true, allErrors: true });
   addFormats(ajv);
@@ -33,7 +27,6 @@ export function loadSchemas() {
   };
 }
 
-/** { ok, errors[] } for a parsed value. */
 export function check(name, value, schemas = loadSchemas()) {
   const validate = schemas.validator(name);
   const ok = validate(value);

@@ -30,7 +30,6 @@ describe('test adjudicator fake judges', () => {
     }
   });
 
-  // ADR-0050: the mark is the placeholder- model prefix; a coded verdict has no free text, and passes unchanged.
   it('leaves a coded verdict as the fake wrote it: the seat model prefix is its mark', async () => {
     const coded = { ...req, system: `${req.system}\n${RULE_9_PAIR_3}` };
     const inner = fakeProvider({ 'claude-a': 'fail' });
@@ -57,7 +56,6 @@ describe('test adjudicator fake judges', () => {
   });
 });
 
-// T-217: the Sepolia world passes its drand source here (T-220); a world without one decides drand deals never.
 describe("the test adjudicator's randomness source", () => {
   const options = { name: 'bench-a', label: 'bench-a', signingKey: `0x${'01'.repeat(32)}` as const, encryptionSecretKey: new Uint8Array(32).fill(7), store: { ciphertext: async () => new Uint8Array(), publishRecord: async () => '' }, registration: async () => null, domain: holdbackDomain(31337), fee: { token: 'tUSD', amount: '1' } as TokenAmount };
   const chain = { escrowState: () => ({ kind: 'FallbackJudging', beaconSource: 'drand-quicknet' }) } as unknown as SettlementReads;

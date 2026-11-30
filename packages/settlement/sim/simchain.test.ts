@@ -1,4 +1,3 @@
-// SimChain demo paths and guards, end to end through signed submissions (docs/architecture.md postings table).
 import { MAINNET_CHAIN_IDS, parseCommitmentState, parseEvent, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
 import { encodePacked, keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
@@ -66,7 +65,6 @@ describe('startup guard (hard rule: no real money)', () => {
     expect(() => new SimChain({ ...genesis, chainId })).toThrow(/SimChain refuses mainnet chain ID \d+ \(hard rule: no real money\)/);
   });
 
-  // T-313: SimChain's own list had 10 IDs; it now reads the 21 in @holdback/core. Gnosis, Celo, Blast and Zora were not on it.
   it.each([100, 42220, 81457, 7777777])('refuses mainnet chain ID %i, which only the longer list names', async (chainId) => {
     const { genesis } = await world();
     expect(() => new SimChain({ ...genesis, chainId })).toThrow(RangeError);
@@ -148,7 +146,6 @@ describe('happy path (demo beats 1-4)', () => {
   });
 
   it('reads an empty key ciphertext as no key, as the contract does', async () => {
-    // EIP-712 hashes an absent key and an empty one alike, so a relayer can add the empty one to a signed decision.
     const withEmptyKey = (s: Submission): Submission => (s.kind === 'decide' ? { ...s, message: { ...s.message, keyForBuyer: { scheme: '', ciphertext: '' } as unknown as SealedKey } } : s);
     const w = await world();
     await delivered(w);
@@ -164,7 +161,6 @@ describe('happy path (demo beats 1-4)', () => {
     const relayer = simActor('relayer');
     const s = await w.deal.decide('primary', 'accept');
     if (s.kind !== 'decide' || !s.message.keyForBuyer) throw new Error('expected a decision with a key');
-    // SealedKey signs scheme and ciphertext only; the relayer smuggles a recipient past the signature.
     const tampered = { ...s, message: { ...s.message, keyForBuyer: { ...s.message.keyForBuyer, recipient: relayer.address } } } as Submission;
     const r = await w.ok(tampered);
     expect(r.state.escrowState).toBe('Released');
@@ -246,7 +242,6 @@ describe('fallback (primary silent)', () => {
     expect(types(await w.ok(w.deal.trigger('default')))).toEqual(['default.triggered']);
     const r = await w.ok(w.deal.trigger('apply_default'));
     expect(types(r)).toEqual(['settlement.refunded', 'bond.slashed', 'bond.slashed']);
-    // 10% of the price (rulebook 1000 bps), split between the primary and the fallback.
     expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n);
     expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n + 200_000_000n);
     expect(w.chain.pool(w.cast.primary.address)).toEqual({ junior: BOND - 100_000_000n, senior: 0n, reserved: 0n });
@@ -265,7 +260,6 @@ describe('escalation', () => {
     expect(w.chain.pool(w.cast.primary.address).reserved).toBe(0n);
     expect(w.chain.pool(w.cast.appeal.address).reserved).toBe(PRICE);
     expect(await w.chain.keysFor(w.deal.id, w.cast.appeal.address)).toHaveLength(1);
-    // The round strictly after the escalation is not published yet.
     expect(await w.refused(w.deal.decide('appeal', 'reject'))).toBe('seed_mismatch');
     w.chain.advance(1);
     const r = await w.ok(w.deal.decide('appeal', 'reject'));
@@ -309,7 +303,7 @@ describe('party appeal (D21: the appeal fee is held until decided)', () => {
     await w.ok(w.deal.decide('primary', 'accept'));
     w.chain.advance(10);
   }
-  const appealBond = 100_000_000n; // ceil(2000 tUSD x 500 bps)
+  const appealBond = 100_000_000n;
   const appealFee = 25_000_000n;
 
   it('overturned: the primary bond pays the seller the price, the appeal adjudicator gets the held fee, the appellant its bond back', async () => {
@@ -329,9 +323,6 @@ describe('party appeal (D21: the appeal fee is held until decided)', () => {
     expect(await w.chain.keysFor(w.deal.id, w.cast.buyer.address)).toEqual([]);
   });
 
-  // T-206 H-2 (ADR-0012, the formal model's KeyOnlyWithPayment): a decision carries the buyer's key only with an
-  // accept, and never on a deal that stands Refunded. The refused appeal stays open; the same verdict without the key
-  // settles it.
   it.each([
     ['an overturned rejection', rejected, 'seller', 'accept', 'overturned'],
     ['an upheld rejection', rejected, 'seller', 'reject', 'upheld'],
@@ -404,7 +395,7 @@ describe('party appeal (D21: the appeal fee is held until decided)', () => {
 
   it('rounds the appeal bond up when the price does not divide exactly (ADR-0022)', async () => {
     const w = await world();
-    const price = 2_000_000_001n; // 500 bps of it is 100_000_000.05, so the bond is 100_000_001
+    const price = 2_000_000_001n;
     const deal = new Deal(w.chain, w.cast, { club: w.club, price: tusd(price), tag: 'odd-price' });
     await w.ok(deal.offer());
     await w.ok(deal.accept());
@@ -505,7 +496,6 @@ describe('mutual settlement (ADR-0019)', () => {
   });
 });
 
-// T-357, ADR-0031 SC-5b: late work settled by agreement, the key released from the unposted delivery both signed.
 describe('late-work settlement in Held (SC-5b)', () => {
   async function lateDeal(): Promise<{ w: World; late: Extract<Submission, { kind: 'deliver' }>['delivery'] }> {
     const w = await world();
@@ -513,9 +503,9 @@ describe('late-work settlement in Held (SC-5b)', () => {
     await w.ok(w.deal.accept());
     await w.ok(w.deal.agreeAndFund());
     const deliverBy = secondsAt(w.deal.terms.timing.deliverBy);
-    w.chain.advance(deliverBy - secondsAt(w.chain.now()) + 60); // a minute after deliverBy
+    w.chain.advance(deliverBy - secondsAt(w.chain.now()) + 60);
     const sub = (await w.deal.deliver()) as Extract<Submission, { kind: 'deliver' }>;
-    expect(await w.refused(sub)).toBe('deadline_passed'); // the late delivery cannot land
+    expect(await w.refused(sub)).toBe('deadline_passed');
     return { w, late: sub.delivery };
   }
 
@@ -560,14 +550,13 @@ describe('coverage gate (ADR-0014 §2a, ADR-0007)', () => {
     w.chain.advanceTo(w.deal.terms.timing.judgeBy);
     await w.ok(w.deal.trigger('fallback'));
     await w.ok(b.trigger('fallback'));
-    // A reserved 2,000 of the fallback's 2,500; B could reserve only the 500 left.
     expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: 2_500_000_000n, senior: 0n, reserved: 2_500_000_000n });
     await w.ok(b.decide('fallback', 'reject'));
     await w.ok(b.appealBy('seller'));
     w.chain.advance(1);
     const sellerBefore = await w.bal(w.cast.seller);
     await w.ok(b.decide('appeal', 'accept'));
-    expect(await w.bal(w.cast.seller)).toBe(sellerBefore + 500_000_000n + 100_000_000n); // capped payout + appeal bond back
+    expect(await w.bal(w.cast.seller)).toBe(sellerBefore + 500_000_000n + 100_000_000n);
     expect(w.chain.pool(w.cast.fallback.address)).toEqual({ junior: 2_000_000_000n, senior: 0n, reserved: 2_000_000_000n });
   });
 

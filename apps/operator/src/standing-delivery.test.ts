@@ -1,8 +1,3 @@
-// T-550, ADR-0040 §2: a standing delivery over HTTP, against a sim world (SimChain, two operators, three test
-// adjudicators). The seller signs, right after its offer, one delivery with envelopes for the three adjudicators and
-// none for the buyer, and acts no more. The buyer funds and posts that delivery itself. The settlement layer refuses an
-// early accept and a settlement that releases the key, each with its reason; the primary accepts, its decision wraps
-// the content key to the buyer's terms key, and the buyer opens the file.
 import { type Address, type Hex32 } from '@holdback/core';
 import { open, seal, unwrapKey, wrapKeyForRecipients, type EncryptedKey } from '@holdback/core/crypto';
 import { hashTypedData } from 'viem';
@@ -39,7 +34,6 @@ function ints(types: Record<string, Array<{ name: string; type: string }>>, type
   return /^u?int\d*$/.test(type) ? BigInt(v as string) : v;
 }
 
-/** What an agent does: check the digest, sign its slots with its own key. */
 async function sign(p: Prepared, label: string): Promise<Prepared> {
   const account = privateKeyToAccount(acct(label).privateKey);
   for (const s of p.sign.filter((x) => x.signer.toLowerCase() === account.address.toLowerCase())) {
@@ -65,7 +59,6 @@ async function waitFor(id: Hex32, states: string[]): Promise<{ escrowState: stri
 const nonce = () => `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`;
 let deals = 0;
 
-/** The seller's setup: an offer, and one delivery for it with no envelope for the buyer, signed and handed over. */
 async function setup() {
   const buyer = acct('standing-buyer');
   const seller = acct('standing-seller');
@@ -98,7 +91,6 @@ async function setup() {
   expect(pd.check.join(' ')).toMatch(/none for the buyer .* only with an adjudicator's accept/);
   expect(pd.notices).toEqual([expect.stringMatching(/^Buyer envelope: none for 0x[0-9a-f]{40}\. If you meant a delivery for this buyer only/)]);
   const delivery = (await sign(pd, 'standing-seller')).submit.body;
-  // From here on the seller is offline: it signs nothing more.
   await waitFor(id, ['AcceptedByAdjudicator']);
   const af = (await call<Prepared>('POST', '/v1/prepare/agree-and-fund', { commitmentId: id, agreeNonce: nonce(), fundingNonce: nonce() })).body;
   expect((await submit(await sign(af, 'standing-buyer'))).body.escrowState).toBe('Held');
@@ -109,10 +101,8 @@ describe('a standing delivery without the buyer envelope, over the operator API 
   it('the buyer posts it; early accept and key release are refused with the reason; the primary accepts and the buyer opens the file', async () => {
     const primary = (silent: boolean) => fetch(`${world.url}/adjudicators/primary`, { method: 'POST', body: JSON.stringify({ silent }) });
     const { id, sealed, delivery, deliveriesPath } = await setup();
-    // The primary waits until both refusals are shown, so no decision lands first.
     expect((await primary(true)).ok).toBe(true);
     try {
-      // The buyer posts the seller's delivery: anyone may, the signature is the seller's.
       expect((await call('POST', deliveriesPath, delivery)).body.escrowState).toBe('Delivered');
 
       const ea = (await call<Prepared>('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce: nonce() })).body;
@@ -121,8 +111,6 @@ describe('a standing delivery without the buyer envelope, over the operator API 
       expect([early.status, early.body.type]).toEqual([400, 'invalid_terms']);
       expect(early.body.detail).toMatch(/no envelope for the buyer .* comes only with an adjudicator's accept/);
 
-      // A settlement that releases the key needs the seller's signature too; the test signs with its key to show the
-      // settlement layer's refusal, which stands whoever signs.
       const ps = (await call<Prepared>('POST', '/v1/prepare/settlement', { commitmentId: id, nonce: nonce(), toSellerBps: 10000, releaseKey: true })).body;
       expect(ps.check.join(' ')).toMatch(/if it holds none \(a standing delivery, ADR-0040 §2\), the settlement layer refuses releaseKey true/);
       const released = await submit(await sign(await sign(ps, 'standing-buyer'), 'standing-seller'));

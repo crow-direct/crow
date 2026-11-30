@@ -1,5 +1,3 @@
-// Hard rule "idempotency" (docs/api.md): the same Idempotency-Key with the same body replays the stored response;
-// with a different body it is 409 idempotency_conflict. A refusal is not stored, so a corrected call can retry.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { IdempotencyStore, fingerprint, type StoredResponse } from './idempotency.js';
@@ -56,7 +54,6 @@ describe('IdempotencyStore', () => {
             else pending.push(Promise.resolve(await p));
           }
           const results = await Promise.all(pending);
-          // The first call for each key (in arrival order) fixes its body.
           const firstBody = new Map<string, number>();
           for (const c of calls) if (!firstBody.has(c.key)) firstBody.set(c.key, c.body);
           for (const [key, n] of runs) expect([key, n]).toEqual([key, 1]);

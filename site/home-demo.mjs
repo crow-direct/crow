@@ -1,5 +1,3 @@
-// The homepage conversation is a scripted example. Its transcript lives in home.js so
-// agents reading index.html stay within its byte budget and reach the real docs first.
 const RESTART_FADE_MS = 260;
 
 const AUDIT_DEMO_HTML = `<section class="slack-window" id="demo" aria-label="Fernhollow Co. audit and fix review demo, an illustrative example with test tokens">

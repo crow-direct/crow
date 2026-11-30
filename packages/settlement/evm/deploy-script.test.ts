@@ -1,9 +1,3 @@
-// The deploy script (contracts/script/deploy-sepolia.sh), rehearsed on a local anvil (T-383). The script runs as Rafa
-// runs it on Sepolia: five `forge create` calls from a keystore, the wiring and creation-code checks, and a record,
-// written to a file DEPLOY_RECORD names so contracts/deployments/sepolia.json is never touched. Multicall3's canonical
-// code is etched at its address first, the same bytes contracts/test/crosscheck/Erc6492Prepare.t.sol pins.
-//
-// Needs anvil, forge, cast and jq on PATH and `forge build` output in contracts/out; the CI anvil job has all four.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingMessage } from 'node:http';
@@ -24,7 +18,6 @@ const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 const have = (cmd: string) => spawnSync(cmd, ['--version'], { encoding: 'utf8' }).status === 0;
 const ready = anvilAvailable() && have('forge') && have('cast') && have('jq') && existsSync(join(root, 'contracts', 'out', 'HoldbackRules.sol', 'HoldbackRules.json'));
 
-/** Multicall3's canonical runtime, as the crosscheck test pins it (fetched read-only from Sepolia there). */
 function multicall3Code(): string {
   const src = readFileSync(join(root, 'contracts', 'test', 'crosscheck', 'Erc6492Prepare.t.sol'), 'utf8');
   const m = /MULTICALL3_CODE\s*=\s*hex"([0-9a-fA-F]+)"/.exec(src);
@@ -50,7 +43,6 @@ export interface Run {
   stderr: string;
 }
 
-/** Runs a command to its end; never throws on a non-zero exit. */
 export function run(cmd: string, args: string[], env: Record<string, string> = {}): Promise<Run> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd: root, env: { ...process.env, ...env } });
@@ -63,7 +55,6 @@ export function run(cmd: string, args: string[], env: Record<string, string> = {
   });
 }
 
-/** A local anvil with Multicall3 etched and a funded throwaway keystore: what the script needs to deploy. */
 export class Rehearsal {
   private constructor(
     readonly rpc: string,
@@ -109,30 +100,22 @@ export class Rehearsal {
     return body.result;
   }
 
-  /**
-   * The script's deploy mode, writing `record`. anvil mines a block only for a transaction, so its finalized block
-   * stays 64 behind; a rehearsal takes `latest` unless a test names DEPLOY_FINALITY.
-   */
   deploy(record: string, env: Record<string, string> = {}): Promise<Run> {
     return run('bash', [SCRIPT, this.rpc, this.keystore, this.passwordFile], { DEPLOY_RECORD: record, DEPLOY_FINALITY: 'latest', ...env });
   }
 
-  /** The deployer's mined nonce. */
   async nonce(): Promise<number> {
     return Number(await this.rpcCall('eth_getTransactionCount', [this.address, 'latest']));
   }
 
-  /** The script with any arguments. */
   run(args: string[], env: Record<string, string> = {}): Promise<Run> {
     return run('bash', [SCRIPT, ...args], env);
   }
 
-  /** The script's read-only check of `record`. */
   check(record: string, env: Record<string, string> = {}): Promise<Run> {
     return run('bash', [SCRIPT, '--check', this.rpc], { DEPLOY_RECORD: record, ...env });
   }
 
-  /** A copy of `record` with `edit` applied, beside it. */
   planted(record: string, name: string, edit: (r: Record<string, unknown>) => void): string {
     const out = join(this.dir, `${name}.json`);
     const r = JSON.parse(readFileSync(record, 'utf8')) as Record<string, unknown>;
@@ -146,6 +129,37 @@ export class Rehearsal {
     rmSync(this.dir, { recursive: true, force: true });
   }
 }
+
+function unexplained(stderr: string): string {
+  return stderr.replace(
+    /^deploy-sepolia: forge create (\w+) at nonce (\d+) failed \(exit 1\): Error: contract was not deployed \ndeploy-sepolia: the chain holds \1 at 0x[0-9a-fA-F]{40} from nonce \2 \(0x[0-9a-f]{64}\), this build's code; nothing is sent again\n/gm,
+    '',
+  );
+}
+
+describe('a creation anvil 1.0.0 mined while its receipt read null, which forge 1.0.0 reports as not deployed (T-635)', () => {
+  const lost = 'deploy-sepolia: forge create DrandQuicknetBeacon at nonce 2 failed (exit 1): Error: contract was not deployed \n';
+  const adopted = "deploy-sepolia: the chain holds DrandQuicknetBeacon at 0xFC681Fc93028be080795e8F2eeeDAcaACa288D0C from nonce 2 (0x9df610b0e84d847f06d150e3c4ee993e47ea5076e698f58181cd04912150663b), this build's code; nothing is sent again\n";
+
+  it('leaves nothing when the script took that creation from the chain at the same nonce', () => {
+    expect(unexplained(lost + adopted)).toBe('');
+  });
+
+  it('keeps any other failure, a creation taken under another name or nonce, a second send and any other line', () => {
+    const underpriced = lost.replace('Error: contract was not deployed', 'Error: server returned an error response: error code -32000: replacement transaction underpriced');
+    for (const stderr of [
+      underpriced + adopted,
+      lost + adopted.replace('holds DrandQuicknetBeacon', 'holds TestUSDC'),
+      lost + adopted.replace('from nonce 2', 'from nonce 3'),
+      lost + 'deploy-sepolia: nonce 2 is unused and nothing is pending; sending DrandQuicknetBeacon again at the same nonce (attempt 2 of 3)\n',
+      lost,
+      adopted,
+      `${lost}${adopted}deploy-sepolia: anything else\n`,
+    ]) {
+      expect(unexplained(stderr)).not.toBe('');
+    }
+  });
+});
 
 describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' : ' (SKIPPED: needs anvil, forge, cast, jq and contracts/out)'}`, () => {
   let chain: Rehearsal;
@@ -161,17 +175,16 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
   afterAll(() => chain?.stop());
 
   it('deploys the five contracts with the beacon margin of 29 s and writes the record', () => {
-    expect(deployed.stderr).toBe('');
+    expect(unexplained(deployed.stderr)).toBe('');
     expect(deployed.code).toBe(0);
     expect(deployed.stdout).toContain(`wrote ${record}`);
     const r = JSON.parse(readFileSync(record, 'utf8'));
     expect(r.chainId).toBe(31337);
     expect(r.beaconMarginSec).toBe(29);
-    // The first creation's block time, which names the record's dated copy (scripts/record-copies.mjs keep).
     expect(r.deployedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     expect(r.expiryMarginSec).toBe(86_400);
     expect(r.contracts.HoldbackRules.args).toEqual([r.escrow, r.erc3009Collector, '86400', r.beacon, r.token.address, '29']);
-    expect(r.contracts.DrandQuicknetBeacon.args).toEqual(['250000']); // T-528: the beacon's pairing gas
+    expect(r.contracts.DrandQuicknetBeacon.args).toEqual(['250000']);
     expect(Object.keys(r.contracts).sort()).toEqual(['AuthCaptureEscrow', 'DrandQuicknetBeacon', 'ERC3009PaymentCollector', 'HoldbackRules']);
   });
 
@@ -189,7 +202,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     expect(c.stderr).toContain("the record's beaconMarginSec is 30; this script deploys 29");
   }, 300_000);
 
-  /** An accepted-token table with one entry for the local chain. */
   const table = (address: string): string => {
     const file = join(chain.dir, `table-${address.toLowerCase()}.json`);
     writeFileSync(file, JSON.stringify({ '31337': { address, symbol: 'tUSDC', decimals: 6 } }));
@@ -237,12 +249,9 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     const wrong = chain.planted(record, 'wrong-token', (r) => ((r['token'] as Record<string, unknown>)['address'] = other));
     const c = await chain.check(wrong);
     expect(c.code).not.toBe(0);
-    // The rules contract's creation input carries its token, so the creation-code check is the first to refuse.
     expect(c.stderr).toContain('src/HoldbackRules.sol:HoldbackRules: the creation input differs from this build');
   }, 300_000);
 
-  // Source verification (T-410): the committed tool, scripts/sourcify-verify.mjs, through Sourcify's API v2. No test
-  // reaches Sourcify: a stand-in server on this machine answers as Sourcify's documentation says it does.
   describe('--verify', () => {
     it('checks the record first, then the five contracts against the chain, and sends nothing under VERIFY_DRY_RUN=1', async () => {
       const r = JSON.parse(readFileSync(record, 'utf8'));
@@ -262,7 +271,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
       expect(ids).toHaveLength(5);
     });
 
-    /** A stand-in for Sourcify's API v2, on this machine: what it was sent, and what it answers. */
     async function standIn(answers: { conflict?: string[]; partial?: string[]; refuse?: string[] } = {}) {
       const posts: { address: string; body: Record<string, unknown>; agent: string | undefined }[] = [];
       const verified = new Map<string, string>();
@@ -315,7 +323,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
         const v = await chain.run(['--verify', chain.rpc], { DEPLOY_RECORD: record, SOURCIFY_URL: sourcify.url });
         expect(v.stderr).toBe('');
         expect(v.code).toBe(0);
-        // The beacon first; then the rest, each with its identifier, its creation transaction and the full compiler version.
         const order = [['DrandQuicknetBeacon', r.beacon, r.contracts.DrandQuicknetBeacon.tx], ['AuthCaptureEscrow', r.escrow, r.contracts.AuthCaptureEscrow.tx], ['ERC3009PaymentCollector', r.erc3009Collector, r.contracts.ERC3009PaymentCollector.tx], ['TestUSDC', r.token.address, r.token.tx], ['HoldbackRules', r.rules, r.contracts.HoldbackRules.tx]];
         expect(sourcify.posts.map((p) => p.address)).toEqual(order.map(([, a]) => a.toLowerCase()));
         for (const [i, [name, address, tx]] of order.entries()) {
@@ -366,11 +373,9 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
       const live = await chain.run(['--verify', chain.rpc], { DEPLOY_RECORD: record });
       expect(live.code).not.toBe(0);
       expect(live.stderr).toContain('no explorer serves the local chain');
-      // A stand-in server not on this machine is refused before anything is sent.
       const away = await chain.run(['--verify', chain.rpc], { DEPLOY_RECORD: record, SOURCIFY_URL: 'https://sourcify.example' });
       expect(away.code).not.toBe(0);
       expect(away.stdout).toContain('--sourcify names a stand-in server, on this machine and for the local chain only');
-      // An argument the record holds, changed: the whole-record comparison refuses, so nothing is verified.
       const wrong = chain.planted(record, 'verify-wrong-argument', (r) => {
         const c = (r['contracts'] as Record<string, { args: string[] }>)['ERC3009PaymentCollector']!;
         c.args = [c.args[0]!, '0x00000000000000000000000000000000000BeEF0'];
@@ -382,11 +387,7 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     }, 300_000);
   });
 
-  // The nonce (T-410). On 2026-11-13 a send failed with "replacement transaction underpriced" from a lagging backend.
-  // A stand-in for forge fails one creation in a chosen way; the script must settle it from the chain and never create
-  // a second copy of a contract: the deployer ends exactly five nonces on, and the record checks.
   describe('a failed send', () => {
-    /** A stand-in for forge that fails the first `forge create` of `target` in `mode`, and runs forge otherwise. */
     const shim = (name: string, target: string, mode: 'after' | 'before' | 'foreign' | 'pending' | 'wrong') => {
       const file = join(chain.dir, `forge-${name}.sh`);
       const log = join(chain.dir, `forge-${name}.log`);
@@ -398,7 +399,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
         mode === 'after' ? `  forge "$@" >/dev/null 2>&1; ${underpriced}; exit 1` : '',
         mode === 'before' ? `  ${underpriced}; exit 1` : '',
         mode === 'foreign' ? `  cast send '${chain.address}' --value 1 --keystore '${chain.keystore}' --password-file '${chain.passwordFile}' --rpc-url '${chain.rpc}' >/dev/null || exit 9` : '',
-        // Another contract's code at this creation's nonce: the beacon's, with the pairing gas the deploy script sets (T-528).
         ...(mode === 'wrong'
           ? [
               `  n=$(sed -E 's/.*--nonce ([0-9]+).*/\\1/' <<<"$*")`,
@@ -406,7 +406,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
               `  ${underpriced}; exit 1`,
             ]
           : []),
-        // The creation goes to the pool with mining off, forge reports a failure, and a block comes 4 s later.
         ...(mode === 'pending'
           ? [
               `  n=$(sed -E 's/.*--nonce ([0-9]+).*/\\1/' <<<"$*")`,
@@ -465,7 +464,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
       expect(d.code).not.toBe(0);
       expect(d.stderr).toContain('lib/commerce-payments/src/AuthCaptureEscrow.sol:AuthCaptureEscrow: the creation input differs from this build');
       expect(d.stderr).not.toContain('the chain holds AuthCaptureEscrow');
-      // Only the stand-in's one transaction: nothing was built on it.
       expect(await chain.nonce()).toBe(start + 1);
       expect(f.calls().filter((c) => c.startsWith('create '))).toHaveLength(1);
       expect(existsSync(out)).toBe(false);
@@ -516,11 +514,9 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     }, 300_000);
   });
 
-  // Finality (T-410): the record pins five creations, so it is written only once the last one's block is final.
   describe('the record waits for finality', () => {
     it('with a second RPC, writes the record only when it holds every creation in the same block', async () => {
       const out = join(chain.dir, 'crosschecked.json');
-      // The same anvil by another spelling of its URL: the script asks it as a second node.
       const d = await chain.deploy(out, { DEPLOY_CROSSCHECK_RPC: chain.rpc.replace('127.0.0.1', 'localhost') });
       expect(d.code, d.stderr).toBe(0);
       expect(d.stdout).toContain('the second RPC holds all five creations in the same blocks');
@@ -530,7 +526,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     it('a second RPC that does not hold the creations stops the run before the record (red team of T-410, M2)', async () => {
       const other = await Rehearsal.start();
       try {
-        // Ahead of the deploy's chain, as Sepolia's real head would be, so the wait passes and the receipts decide.
         await other.rpcCall('anvil_mine', ['0x1f4']);
         const out = join(chain.dir, 'other-chain.json');
         const d = await chain.deploy(out, { DEPLOY_CROSSCHECK_RPC: other.rpc });
@@ -555,7 +550,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
 
     it('waits until the finalized block passes the last creation, then writes the record', async () => {
       const out = join(chain.dir, 'final.json');
-      // anvil's finalized block is 64 behind its head; blocks mined beside the run let it pass.
       const miner = setInterval(() => void chain.rpcCall('anvil_mine', ['0x1']).catch(() => {}), 100);
       try {
         const d = await chain.deploy(out, { DEPLOY_FINALITY: 'finalized', DEPLOY_POLL_SEC: '1' });
@@ -573,7 +567,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     const none = await run('bash', [SCRIPT, '--check', chain.rpc], { DEPLOY_RECORD: '' });
     expect(none.code).not.toBe(0);
     expect(none.stderr).toContain('needs DEPLOY_RECORD');
-    // Every spelling of the Sepolia record, and any other file beside it (review of PR 422, H1).
     for (const spelling of [
       join(root, 'contracts', 'deployments', 'sepolia.json'),
       'contracts/deployments/sepolia.json',
@@ -590,12 +583,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     expect(deployed.stderr).toContain('a rehearsal must not write or check');
   }, 120_000);
 
-  // The routine twice, with no hand edit between runs (T-383, "done looks like"), now the rehearsal command (T-410):
-  // on a copy of the repository's tracked files, scripts/deploy-rehearsal.mjs runs steps 2.1 to 3.3 of
-  // docs/redeploy-contracts.md against its own anvil and prints each step's Sepolia command. What this shows is the
-  // chain side: the record, the dated copy, the table and examples/deployments.ts move with no hand edit, and the check
-  // and the source check pass each time. The site's pins, the rebuild and a sweep that catches a miss are shown on the
-  // Sepolia record by tests/record-copies.test.ts instead.
   it('the rehearsal command runs the whole routine twice on a local chain with no hand edit', async () => {
     const lines: string[] = [];
     const code = await rehearse({ root, runs: 2, log: (l: string) => lines.push(l) });
@@ -605,14 +592,12 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
     expect(out).toMatch(/^step 0\.4 +pass/m);
     expect(out).toContain('on Sepolia: DEPLOY_CROSSCHECK_RPC=$R $W/contracts/script/deploy-sepolia.sh $D <keystore-file> <password-file>');
     expect(out).toContain('on Sepolia: $W/contracts/script/deploy-sepolia.sh --verify $R');
-    // Two dated copies with two names, and both runtime hashes equal at each run.
     const dated = [...out.matchAll(/keep the live record under its dated name: (\S+)/g)].map((m) => m[1]);
     expect(new Set(dated).size).toBe(2);
     expect(out).toContain('deploy-rehearsal: pass: 15 steps, 2 run(s); nothing was sent to a network');
   }, 900_000);
 
   it('the local chain id behind a URL that is not exactly a local origin is refused', async () => {
-    // The same anvil, reached with user info in the URL: the chain answers 31337, and the script still refuses it.
     const c = await run('bash', [SCRIPT, '--check', chain.rpc.replace('http://', 'http://rehearsal@')], { DEPLOY_RECORD: record });
     expect(c.code).not.toBe(0);
     expect(c.stderr).toContain('is not a local RPC');
@@ -620,10 +605,6 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
   });
 });
 
-// The chain the script is pointed at (T-410). A development node answering Sepolia's chain id is a fork, a rehearsal
-// that never writes the Sepolia record; a node that answers as Sepolia takes no stand-in and no knob; any other chain
-// id, mainnet's included, is refused before anything is read or sent. The "Sepolia" here is a local anvil behind a
-// proxy that names itself as another client: no test reaches a network.
 describe.skipIf(!ready)('the chain the deploy script is pointed at (T-410)', () => {
   let fork: Rehearsal;
   const servers: { close: () => void }[] = [];
@@ -636,7 +617,6 @@ describe.skipIf(!ready)('the chain the deploy script is pointed at (T-410)', () 
     for (const s of servers) s.close();
   });
 
-  /** A proxy to the fork that answers `chainId` and `client` in place of anvil's own. */
   async function posingAs(chainId: string, client: string): Promise<string> {
     const server = createHttpServer((req, res) => {
       let b = '';
@@ -690,7 +670,6 @@ describe.skipIf(!ready)('the chain the deploy script is pointed at (T-410)', () 
       expect(d.code, knob).not.toBe(0);
       expect(d.stderr, knob).toContain(`on Sepolia ${knob} is not taken; unset it`);
     }
-    // A deploy on Sepolia needs a second RPC, and not a development node; no FOUNDRY_* setting; a strict dry run.
     const alone = await run('bash', [SCRIPT, sepolia, fork.keystore, fork.passwordFile], { DEPLOY_RECORD: '' });
     expect(alone.stderr).toContain('a deploy on Sepolia needs DEPLOY_CROSSCHECK_RPC');
     const dev = await run('bash', [SCRIPT, sepolia, fork.keystore, fork.passwordFile], { DEPLOY_RECORD: '', DEPLOY_CROSSCHECK_RPC: fork.rpc });

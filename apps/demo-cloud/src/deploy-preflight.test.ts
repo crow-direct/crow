@@ -1,6 +1,3 @@
-// T-313: the pre-flight of `pnpm demo-cloud:deploy`, which every deploy runs. The decision is a pure function
-// (scripts/deploy-lib.mjs at the repository root), tested with plain facts. The script itself then runs in temporary git repositories whose `origin` is a local bare
-// repository, with stand-ins for pnpm and npx first on the PATH: no network, no build, no wrangler, no upload.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +25,6 @@ describe('the deploy pre-flight decision', () => {
     const many = refusal({ ...clean, status: { code: 0, out: ['M  a.ts', ' M b.ts', 'D  c.ts', 'R  old.ts -> d.ts', ' M e.ts', ' M f.ts', ' M g.ts'].join('\n') } });
     expect(many).toMatch(/^Refused: 7 tracked files differ from the checked-out commit \(a\.ts, b\.ts, c\.ts, old\.ts -> d\.ts, e\.ts and 2 more\)/);
     expect(many).toMatch(/commit or stash the change, then run pnpm demo-cloud:deploy again\.$/);
-    // Each deploy names its own command.
     expect(refusal({ ...clean, command: 'pnpm site:deploy', status: { code: 0, out: ' M site/llms.txt\n' } })).toMatch(/then run pnpm site:deploy again\.$/);
     expect(many!.split('\n')).toHaveLength(1);
   });
@@ -42,7 +38,6 @@ describe('the deploy pre-flight decision', () => {
     const r = refusal({ ...clean, fetch: { code: 128, out: "warning: retrying\nfatal: unable to access 'https://github.com/': Could not resolve host\n" } });
     expect(r).toMatch(/^Refused: `git fetch origin main` failed \(fatal: unable to access 'https:\/\/github\.com\/': Could not resolve host\)/);
     expect(r!.split('\n')).toHaveLength(1);
-    // A fetch that timed out has no exit code.
     expect(refusal({ ...clean, fetch: { code: null, out: '' } })).toMatch(/^Refused: `git fetch origin main` failed/);
   });
 
@@ -51,7 +46,6 @@ describe('the deploy pre-flight decision', () => {
     expect(r).toMatch(/^Refused: branch `t-100-old` lacks commits from origin\/main/);
     expect(r).toMatch(/custom domains/);
     expect(refusal({ ...clean, branch: '', ancestor: { code: 1, out: '' } })).toMatch(/^Refused: this detached checkout lacks commits from origin\/main/);
-    // Any other exit code means git could not compare: no origin/main ref, say.
     expect(refusal({ ...clean, ancestor: { code: 128, out: 'fatal: Not a valid object name origin/main' } })).toMatch(/^Refused: git cannot compare this checkout with origin\/main/);
   });
 
@@ -73,10 +67,6 @@ describe('pnpm demo-cloud:deploy, before the build', () => {
     return d;
   };
 
-  /**
-   * Stand-ins for pnpm and npx: each says it ran and fails, so a run that reaches the build stops there. And for gh
-   * (N166), so the deploy's last step, which asks GitHub for a Crow Control build, never reaches GitHub from a test.
-   */
   const bin = temp('crow-deploy-bin-');
   for (const name of ['pnpm', 'npx', 'gh']) {
     writeFileSync(join(bin, name), `#!/bin/sh\necho "stand-in ${name} ran: $*"\nexit 1\n`);
@@ -89,7 +79,6 @@ describe('pnpm demo-cloud:deploy, before the build', () => {
     return r.stdout.trim();
   };
 
-  /** A repository with the deploy and the helper it imports at their real paths, pushed to a local bare `origin`, on branch t-999-deploy. */
   function repo() {
     const origin = temp('crow-deploy-origin-');
     git(origin, 'init', '-q', '--bare', '-b', 'main');
@@ -117,7 +106,6 @@ describe('pnpm demo-cloud:deploy, before the build', () => {
     expect(r.stdout).not.toContain('stand-in npx ran');
     expect(r.stderr).toContain('FAIL: the build failed');
     expect(r.stdout).toMatch(new RegExp(`\\*\\*Deploy \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC, commit \`${git(root, 'rev-parse', 'HEAD').slice(0, 7)}\` on branch \`t-999-deploy\`: FAIL, the build failed\\.\\*\\*`));
-    // N166: the last step asks for a Crow Control build; the stand-in gh refuses, and the deploy says so and keeps its code
     expect(r.stdout).toMatch(/^Crow Control: no build started \(gh exit 1\); the page shows this deploy at its next build, or run: gh workflow run control-hourly\.yml --repo rafaeldavid\/crow-ops-private --ref main$/m);
     expect(r.status).toBe(1);
   });
@@ -134,7 +122,6 @@ describe('pnpm demo-cloud:deploy, before the build', () => {
 
   it("refuses a checkout that lacks main's commits with exit code 2, before the build", () => {
     const { root } = repo();
-    // main moves on at origin; this branch stays behind.
     git(root, 'checkout', '-q', 'main');
     writeFileSync(join(root, 'tracked.txt'), 'two\n');
     git(root, 'commit', '-q', '-am', 'main moves on');
@@ -144,7 +131,6 @@ describe('pnpm demo-cloud:deploy, before the build', () => {
     expect(r.status).toBe(2);
     expect(r.stderr.trim()).toMatch(/^Refused: branch `t-999-deploy` lacks commits from origin\/main.*\.$/);
     expect(r.stdout).toBe('');
-    // Merged, the same branch passes on to the build.
     git(root, 'merge', '-q', '--ff-only', 'main');
     expect(deploy(root).stdout).toContain('stand-in pnpm ran');
   });
@@ -174,13 +160,7 @@ describe('the deploy waits until discovery names the deployed commit (T-370, T-6
   type Waited = { failure: string | null; seconds: number; last: string | null };
   type WaitOpts = { nodes: string[]; commit: string; deadline: number; fetchImpl: unknown; sleep: (ms: number) => Promise<void>; now: () => number; everyMs?: number; readTimeoutMs?: number };
   const wait = waitForCommit as (o: WaitOpts) => Promise<Waited>;
-  /**
-   * One read's answer: a commit, null (discovery without the field), 'error' (the connection fails), 'notjson',
-   * 'hang' (no answer until the read is aborted; the fake clock then moves 30 s, as a real read's timeout would),
-   * 'slowbody' (a 200 whose body never ends until the read is aborted; the clock moves 30 s too), or an HTTP status.
-   */
   type Answer = string | null | 'error' | 'notjson' | 'hang' | 'slowbody' | number;
-  /** A fake clock and a fetch that answers each node from a script, one answer per read (the last repeats), or from a function of the clock. */
   function world(answers: Record<string, Answer[] | ((t: number) => Answer)>) {
     let t = 0;
     const reads: string[] = [];
@@ -225,8 +205,6 @@ describe('the deploy waits until discovery names the deployed commit (T-370, T-6
     expect(r.last).toBe(OLD);
   });
 
-  // 2026-11-26, at 9375c7d: the last read hung during the handover, and the message said "names commit none", hiding the
-  // 590 s of reads that had named the old commit.
   it('names the old commit and the read that timed out after it', async () => {
     const w = world({ 'https://op1.test': (t) => (t <= 590_000 ? OLD : 'hang'), 'https://op2.test': [NEW] });
     const r = await wait(w.opts);
@@ -251,13 +229,11 @@ describe('the deploy waits until discovery names the deployed commit (T-370, T-6
   it('waits past the 677 s measured on a passing deploy while the old commit is still served', async () => {
     const w = world({ 'https://op1.test': (t) => (t < 1_000_000 ? OLD : NEW), 'https://op2.test': [NEW] });
     expect(await wait({ ...w.opts, deadline: 1_200_000 })).toMatchObject({ failure: null, seconds: 1000 });
-    // the deploy's own ceilings, forward and after a rollback
     const script = readFileSync(fileURLToPath(new URL('../scripts/deploy.mjs', import.meta.url)), 'utf8');
     expect(script).toMatch(/^const COMMIT_TIMEOUT_MS = 1_200_000;/m);
     expect(script).toMatch(/^const ROLLBACK_COMMIT_TIMEOUT_MS = 1_200_000;/m);
   });
 
-  // 2026-11-26: one read hung about 30 s during the handover. Four hangs in a row (140 s) are still a handover.
   it('waits through failed reads after the old commit, as in a handover', async () => {
     const w = world({ 'https://op1.test': [OLD, ...Array<Answer>(4).fill('hang'), NEW], 'https://op2.test': [NEW] });
     expect(await wait({ ...w.opts, deadline: 1_200_000 })).toMatchObject({ failure: null, seconds: 145 });
@@ -279,7 +255,6 @@ describe('the deploy waits until discovery names the deployed commit (T-370, T-6
     expect((await wait({ ...w.opts, deadline: 30_000 })).failure).toBe('https://op1.test did not name 8d20405 in discovery after 35 s: named 00be274 at 0 s, then 1 read timed out at 35 s');
   });
 
-  // A World deployed by hand without --var BUILD_COMMIT answers discovery with no commit: it answered, like an old commit.
   it('waits through a World that answers with no commit, as through the old commit', async () => {
     const w = world({ 'https://op1.test': (t) => (t < 300_000 ? null : NEW), 'https://op2.test': [NEW] });
     expect(await wait({ ...w.opts, deadline: 1_200_000 })).toMatchObject({ failure: null, seconds: 300 });
@@ -323,7 +298,6 @@ describe('the deploy waits until discovery names the deployed commit (T-370, T-6
     ];
     const facts = { title: 'Deploy', startedAt: new Date('2026-11-26T07:29:00Z'), commit: NEW, branch: '', failure: 'the smoke deal did not end Released within 180 s', workers };
 
-    // 2026-11-26: wrangler showed the old versions at 100%, and discovery named the new commit for 40 to 55 minutes more.
     it('says the World is still on the new commit while discovery names it', async () => {
       const w = world({ 'https://op1.test': [NEW], 'https://op2.test': [NEW] });
       const r = await back({ ...w.opts, before: OLD, deadline: 1_200_000 });
@@ -399,7 +373,6 @@ describe('the deploy waits until discovery names the deployed commit (T-370, T-6
   });
 });
 
-// ADR-0036 section 4 (T-377): the deal guard's decision, with plain facts. No network, no git.
 // @ts-expect-error -- a plain ESM script without type declarations
 import { guardDecision as guardDecisionUntyped } from '../../../scripts/deploy-lib.mjs';
 import { defaultPolicy, KEPT_POLICIES, type KeptPolicies } from '@holdback/adjudicator';
@@ -440,7 +413,6 @@ describe('the deal guard (ADR-0036 section 4)', () => {
 
   it('refuses a deploy that drops a registry an open deal binds', () => {
     const next = { ...KEPT_POLICIES, registries: KEPT_POLICIES.registries.filter((x) => x.hash !== OTHER_REG) };
-    // The live adjudicators reach both registries here (one of them uses the other).
     const both = { ...live, registrations: [...registrations, { policy: primary, registryHash: OTHER_REG }] };
     const r = guardDecision({ ...facts, live: both, next, deals: [deal('0x03', 'screen-1', OTHER_REG)] });
     expect(r.refused).toMatch(/0x03 Held.*does not carry registry 0x6dc7342b/);
@@ -449,7 +421,6 @@ describe('the deal guard (ADR-0036 section 4)', () => {
   it('refuses a new default the live build does not carry: a new default ships in two deploys', () => {
     const next = { ...KEPT_POLICIES, default: { ...KEPT_POLICIES.default, screenVersion: 'screen-3' }, screens: [...KEPT_POLICIES.screens, { version: 'screen-3', status: 'kept' as const }] };
     expect(guardDecision({ ...facts, next }).refused).toMatch(/^Refused: the new default names screen-3, which the live build does not carry, so a rollback could not judge a deal accepted under it\. Ship it in two deploys/);
-    // The second deploy, once the live build carries it, passes.
     expect(guardDecision({ ...facts, live: { ...live, kept: next }, next }).refused).toBeNull();
   });
 
@@ -461,16 +432,13 @@ describe('the deal guard (ADR-0036 section 4)', () => {
 
   it('honours the override for its named withdrawal only', () => {
     const next = withdraw(KEPT_POLICIES, 'screen-0');
-    // Without the override the withdrawal still orphans the deal.
     expect(guardDecision({ ...facts, next }).refused).toMatch(/0x01 Held/);
     const ok = guardDecision({ ...facts, next, override: 'screen-0' });
     expect(ok.refused).toBeNull();
     expect(ok.withdrawnOrphans.map((o) => o.id)).toEqual(['0x01']);
-    // A deal orphaned for another reason still refuses under the override.
     const both = { ...next, registries: next.registries.filter((x) => x.hash !== OTHER_REG) };
     const reachesBoth = { ...live, registrations: [...registrations, { policy: primary, registryHash: OTHER_REG }] };
     expect(guardDecision({ ...facts, live: reachesBoth, next: both, deals: [deal('0x01', 'screen-0'), deal('0x04', 'screen-1', OTHER_REG)], override: 'screen-0' }).refused).toMatch(/0x04 Held.*registry 0x6dc7342b/);
-    // An override naming a version the file does not mark withdrawn is refused outright.
     expect(guardDecision({ ...facts, override: 'screen-1' }).refused).toMatch(/^Refused: HOLDBACK_DEPLOY_WITHDRAWN names "screen-1", which kept-policies\.json does not mark withdrawn/);
   });
 
@@ -502,8 +470,6 @@ describe('the deal guard (ADR-0036 section 4)', () => {
   });
 
   it('counts only the registries the live adjudicators reach, since a deploy keeps the secrets (red team M3)', () => {
-    // The live build reaches only REG; a deal bound to OTHER_REG cannot be judged by it, so it is not the deploy's to orphan,
-    // and the new build, which reaches the same registries, cannot judge it either.
     const r = guardDecision({ ...facts, deals: [deal('0x0a', 'screen-1', OTHER_REG)] });
     expect(r).toMatchObject({ refused: null, orphans: [] });
   });
@@ -516,9 +482,7 @@ describe('the deal guard (ADR-0036 section 4)', () => {
 
   it('the first deploy carrying both screens: a live build from before kept-policies.json carries exactly its registered defaults', () => {
     const first = { live: { kept: null, registrations }, next: KEPT_POLICIES, hashOf: policyHash as (p: AdjudicatorPolicy) => string };
-    // Every open deal binds screen-1 on the live build today; the new build carries it: the guard passes.
     expect(guardDecision({ ...first, deals: [deal('0x06', 'screen-1')] })).toEqual({ refused: null, warnings: [], orphans: [], withdrawnOrphans: [], checked: 1 });
-    // A deal still bound to screen-0 cannot be judged by the live build; the new build can, so nothing is orphaned.
     expect(guardDecision({ ...first, deals: [deal('0x07', 'screen-0')] }).refused).toBeNull();
   });
 });

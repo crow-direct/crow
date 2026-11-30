@@ -8,7 +8,6 @@ describe('startup guard (hard rule: no real money)', () => {
     for (const id of [1, 10, 56, 100, 137, 324, 8453, 42161, 43114, 59144, 534352, ...MAINNET_CHAIN_IDS]) expect(() => assertSafeChain(id)).toThrow(RangeError);
   });
 
-  // T-313: one list, in @holdback/core, for this guard, SimChain and the operator.
   it('refuses the list in @holdback/core, under the name this module always exported', () => {
     expect(MAINNET_CHAIN_IDS).toBe(CORE_MAINNET_CHAIN_IDS);
     expect(MAINNET_CHAIN_IDS).toHaveLength(21);

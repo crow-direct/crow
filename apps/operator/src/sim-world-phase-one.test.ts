@@ -1,7 +1,3 @@
-// T-378 (the plan's 2b, "the partner-facing local tools run phase-one rules"): `pnpm sim`, which the seller adapter's
-// --sim connects to, runs SimChain on core's phase-one profile. A non-zero appeal window is refused there with the chain's
-// own problem (core's APPEAL_WINDOW_PROBLEM, which the contract enforces as InvalidMessage), at prepare and at a direct
-// submission of signed terms. The full protocol, the default for every other world, still takes it.
 import { readFileSync } from 'node:fs';
 import { seal, wrapKeyForRecipients } from '@holdback/core/crypto';
 import { APPEAL_WINDOW_PROBLEM, ZERO_HOLD_PROBLEM } from '@holdback/core';
@@ -50,7 +46,6 @@ function ints(types: Record<string, Array<{ name: string; type: string }>>, type
   if (types[type]) return Object.fromEntries(types[type]!.map((f) => [f.name, ints(types, f.type, (v as Record<string, unknown>)[f.name])]));
   return /^u?int\d*$/.test(type) ? BigInt(v as string) : v;
 }
-/** Signed terms with an appeal window of 300 s, prepared on the full world, whose SimChain has the same domain and club. */
 async function signedWithWindow(w: SimWorld): Promise<Record<string, unknown>> {
   const p = (await post(w, '/v1/prepare/offer', offerInput(w, { appealWindowSec: 300 }))).body as Prepared;
   const s = p.sign[0]!;
@@ -82,14 +77,12 @@ describe('pnpm sim runs the phase-one rules (T-378)', () => {
     expect((await post(full, '/v1/commitments', body)).body.escrowState).toBe('Offered');
   });
 
-  // AL-1's leftover (T-356): the zero-hold refusal at the route, over HTTP, before the seller signs.
   it('the offer prepare route refuses a deal that holds nothing (price and fee 0); the full protocol prepares it', async () => {
     const nothing = (w: SimWorld) => ({ ...offerInput(w, {}), price: { token: 'tUSD', amount: '0' }, fee: { token: 'tUSD', amount: '0' } });
     expect(await post(phaseOne, '/v1/prepare/offer', nothing(phaseOne))).toMatchObject({ status: 400, body: { type: 'invalid_terms', field: 'price', detail: ZERO_HOLD_PROBLEM } });
     expect((await post(full, '/v1/prepare/offer', nothing(full))).status).toBe(200);
   });
 
-  // PR 416 review M1 and L5: one whole deal on the phase-one world reads as it does on the chain. The primary reserves no
   // bond, the decision is final when it settles, the appeal state reads none, and the trigger for the appeal window's expiry, not in phase one, is refused.
   it('a deal on the phase-one world: no bond reserved, final at the decision, appealState none, no appeal expiry', async () => {
     const w = phaseOne;

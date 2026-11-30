@@ -1,8 +1,3 @@
-// ADR-0049 (D105): agg-5's verdict filter cuts a judge's free text over its cap instead of abstaining. The caps are the
-// schema's, in code points: 300 for a criterion's evidence and for injectionEvidence, 600 for the rationale, or the
-// policy's lower rationale cap. The cut keeps cap - 5 code points and ends with [cut]; the pipeline adds one reason per
-// cut seat. Every other schema fault still abstains with its named rule, and the cut never touches a score, an id, a
-// boolean or overall.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { NONCES } from './_helpers.js';
@@ -75,7 +70,6 @@ describe('agg-5: free text over its cap is cut to the cap, and the verdict count
     const kept = r.verdict.criteria[1]!.evidence;
     expect(kept).toBe(`${'a'.repeat(294)}${emoji}${CUT_MARK}`);
     expect(kept).not.toMatch(/\p{Cs}/u);
-    // A lone surrogate counts once, as Ajv's ucs2length counts it.
     expect(cutToCap(`${'a'.repeat(299)}\ud800`, 300)).toBeUndefined();
     expect(cutToCap(`${'a'.repeat(300)}\ud800`, 300)).toBe(`${'a'.repeat(295)}${CUT_MARK}`);
   });
@@ -83,10 +77,8 @@ describe('agg-5: free text over its cap is cut to the cap, and the verdict count
   it('the rationale takes the lower of the schema cap and the policy cap, in code points', () => {
     const r = ok(parse(at('rationale', '\u{1F600}'.repeat(150)), { rationaleMaxChars: 120 }));
     expect(r.verdict.rationale).toBe(`${'\u{1F600}'.repeat(115)}${CUT_MARK}`);
-    // agg-4 counted the policy cap in UTF-16 units: 150 emoji are 300 units, over a cap of 200 there.
     expect(ok(parse(at('rationale', '\u{1F600}'.repeat(150)), { rationaleMaxChars: 200 })).cut).toBeUndefined();
     expect(parseVerdict4(JSON.stringify(at('rationale', '\u{1F600}'.repeat(150))), { ...opts, rationaleMaxChars: 200 }).status).toBe('abstain');
-    // A policy cap above the schema's still cuts at 600.
     expect(cps(ok(parse(at('rationale', text(900)), { rationaleMaxChars: 2000 })).verdict.rationale)).toBe(600);
   });
 
@@ -172,7 +164,6 @@ describe('agg-5: the canary and URL scans', () => {
   });
 
   it('a URL across the cut: in the rationale or injectionEvidence it abstains, in evidence it is replaced', () => {
-    // The cut keeps "https://evil.ex": the scheme stays, so the URL step sees it.
     const across = (cap: number) => `${text(cap - 21)} https://evil.example/abcdef`;
     expect(parse(at('rationale', across(600)))).toMatchObject({ status: 'abstain', reason: 'url' });
     expect(parse(at('injectionEvidence', across(300)))).toMatchObject({ status: 'abstain', reason: 'url' });
@@ -183,7 +174,6 @@ describe('agg-5: the canary and URL scans', () => {
   });
 
   it('a cut that severs the scheme leaves no working link: the verdict counts', () => {
-    // The cut keeps "https:" and drops "//evil.example/abcdef".
     const r = ok(parse(at('rationale', `${text(588)} https://evil.example/abcdef`)));
     expect(r.verdict.rationale.endsWith(` https:${CUT_MARK}`)).toBe(true);
     expect(r.verdict.rationale).not.toMatch(/\/\/|evil/);

@@ -1,37 +1,11 @@
-// A small regular-expression engine for patterns that come from commitments. Patterns are parties'
-// input, so they never reach the JavaScript RegExp engine, which backtracks and can take exponential
-// time ("(a+)+$"). This engine compiles a closed subset to a Thompson NFA and simulates it with state
-// sets: time is O(subject length x pattern states) for every pattern it accepts.
-//
-// Supported: literals; `.`; classes `[...]` and `[^...]` with ranges; escapes \d \D \w \W \s \S
-// \t \n \r \f \v and escaped syntax characters; groups `(...)` and `(?:...)` (no captures are
-// reported); alternation `|`; quantifiers * + ? {n} {n,} {n,m}, greedy or lazy (laziness does not
-// change whether a string matches); `^` only as the first character and `$` only as the last.
-// Refused: backreferences, lookarounds, named groups, word boundaries, Unicode property escapes,
-// \u and \x escapes, flags, and patterns whose NFA would exceed MAX_STATES or whose compile would take
-// more than MAX_COMPILE_STEPS steps.
-//
-// Compiling is bounded by counts, never by time, so every adjudicator on the same build accepts and
-// refuses the same patterns. The parser simplifies the tree without changing the language it matches,
-// so that each compile step adds NFA states, and MAX_COMPILE_STEPS stops the rest.
 import { err, ok, type Result } from '@holdback/core';
 import { chargeChars, codePoints } from './cost.js';
 
 export const MAX_PATTERN_CHARS = 200;
 export const MAX_REPEAT = 1000;
 export const MAX_STATES = 5_000;
-/**
- * Compiler steps (one per tree node built) per pattern. A simplified tree takes at most four steps per
- * state plus one, so no pattern within MAX_STATES reaches this limit; it holds if the simplification misses a case.
- */
 export const MAX_COMPILE_STEPS = 50_000;
-/** The engine reads no subject over this many code points; this bounds the work per cell. */
 export const MAX_SUBJECT_CHARS = 10_000;
-/**
- * The engine has no answer for a subject over MAX_SUBJECT_CHARS. It throws instead of answering "no match", which a
- * caller can turn into a pass (`not`, `oneOf`), so a caller that does nothing fails closed: runChecks records the check
- * as failed (D103). One instance, and not an Error, so a throw captures no stack.
- */
 export class SubjectTooLong {}
 const SUBJECT_TOO_LONG = new SubjectTooLong();
 
@@ -42,20 +16,13 @@ type Node =
   | { t: 'alt'; options: Node[] }
   | { t: 'repeat'; node: Node; min: number; max: number };
 
-/** Matches only the empty string. */
 const EMPTY: Node = { t: 'seq', items: [] };
 const isEmpty = (n: Node) => n.t === 'seq' && n.items.length === 0;
-/** Alternatives as one node: one alternative is itself, and only empty ones are the empty string. */
 function alt(options: Node[]): Node {
   if (options.length === 1) return options[0]!;
   return options.every(isEmpty) ? EMPTY : { t: 'alt', options };
 }
 
-/**
- * Work allowance shared by every check on one delivery, in NFA state visits, empty moves included, so
- * that one unit stands for about the same work on every pattern. Linear time per cell is not enough on
- * its own: states x subject length x cells can still be large.
- */
 export class StepBudget {
   constructor(public remaining: number) {}
   spend(n: number): void {
@@ -70,11 +37,8 @@ export class BudgetExhausted extends Error {
 }
 
 export interface SafeRegex {
-  /** True iff the whole subject matches (anchors implied). Both methods throw SubjectTooLong for a subject over the cap. */
   fullMatch(subject: string, budget?: StepBudget): boolean;
-  /** True iff some substring matches, honoring a leading ^ and trailing $ (RegExp.test semantics). */
   search(subject: string, budget?: StepBudget): boolean;
-  /** NFA states the compiled pattern holds, for limits on a set of patterns. */
   readonly states: number;
 }
 
@@ -92,8 +56,6 @@ const SYNTAX = new Set([...'^$\\.*+?()[]{}|/-'].map((c) => c.codePointAt(0)!));
 const CONTROL: Record<string, number> = { t: 0x09, n: 0x0a, r: 0x0d, f: 0x0c, v: 0x0b };
 const CLASS_ESCAPES: Record<string, Pred> = { d: DIGIT, D: not(DIGIT), w: WORD, W: not(WORD), s: SPACE, S: not(SPACE) };
 
-// A class `[...]` compiles to sorted, merged code-point ranges, tested by binary search: a test costs
-// about log2 of the class's size, whatever the class lists, so one budget unit stays small.
 type Range = readonly [number, number];
 const MAX_CODE_POINT = 0x10ffff;
 function merge(ranges: readonly Range[]): Range[] {
@@ -105,7 +67,6 @@ function merge(ranges: readonly Range[]): Range[] {
   }
   return out;
 }
-/** The code points outside `ranges`, which must be merged. */
 function complement(ranges: readonly Range[]): Range[] {
   const out: Range[] = [];
   let from = 0;
@@ -147,7 +108,6 @@ class Parser {
   private i = 0;
   constructor(private readonly cps: number[]) {}
 
-  /** The pattern's top-level alternatives, which the anchors bind to one by one. */
   parse(): Node[] {
     const options = this.alternatives();
     if (this.i < this.cps.length) throw new PatternError(`unexpected ) at ${this.i}`);
@@ -172,7 +132,6 @@ class Parser {
     return alt(this.alternatives());
   }
 
-  /** Nested sequences are flattened (an empty one adds nothing), and a one-item sequence is the item. */
   private sequence(): Node {
     const items: Node[] = [];
     for (let c = this.peek(); c !== undefined && c !== '|' && c !== ')'; c = this.peek()) {
@@ -208,7 +167,6 @@ class Parser {
     return { t: 'char', test: ((cp) => (x: number) => x === cp)(c.codePointAt(0)!) };
   }
 
-  /** Called after the backslash. Inside a class only single-character escapes and \d\w\s are allowed. */
   private escape(inClass: boolean): Pred {
     const c = this.peek();
     if (c === undefined) throw new PatternError('pattern ends with \\');
@@ -249,7 +207,6 @@ class Parser {
     return inRanges(negate ? complement(merged) : merged);
   }
 
-  /** A code point, or the ranges of \d \w \s and their negations. */
   private classAtom(): number | readonly Range[] {
     const c = this.peek()!;
     this.i++;
@@ -267,7 +224,6 @@ class Parser {
       this.i++;
       return e.codePointAt(0)!;
     }
-    // Every supported class escape is handled above; escape() throws the specific refusal.
     this.escape(true);
     throw new PatternError('unsupported class escape');
   }
@@ -289,17 +245,15 @@ class Parser {
       this.i += m[0].length - 1;
     } else return node;
     this.i++;
-    if (this.peek() === '?') this.i++; // lazy: same language
+    if (this.peek() === '?') this.i++;
     const after = this.peek();
     if (after !== undefined && '*+?{'.includes(after)) throw new PatternError(`quantifier ${after} follows a quantifier at ${this.i}`);
-    // Same language: a repeat of the empty string, or zero repeats, is the empty string; {1} is the part itself.
     if (max === 0 || isEmpty(node)) return EMPTY;
     if (min === 1 && max === 1) return node;
     return { t: 'repeat', node, min, max };
   }
 }
 
-// NFA: char states consume one code point; split states are epsilon branches; MATCH accepts.
 type State = { k: 'char'; test: Pred; out: number } | { k: 'split'; a: number; b: number } | { k: 'match' };
 
 class Compiler {
@@ -312,7 +266,6 @@ class Compiler {
     return this.states.length - 1;
   }
 
-  /** Compiles `node` so that on success it continues at `next`; returns the entry state. */
   build(node: Node, next: number): number {
     if (++this.steps > MAX_COMPILE_STEPS) throw new PatternError(`pattern too costly to compile (over ${MAX_COMPILE_STEPS} steps)`);
     switch (node.t) {
@@ -341,20 +294,14 @@ class Compiler {
   }
 }
 
-// Visit marks shared by every simulation: a run never starts inside another, and no NFA exceeds MAX_STATES. A
-// generation counter tells runs apart, so a call allocates nothing of the pattern's size and a compiled pattern
-// holds no marks of its own.
 const MARK = new Int32Array(MAX_STATES).fill(-1);
 let gen = 0;
 
 function simulate(states: State[], start: number, subject: string, anchoredStart: boolean, anchoredEnd: boolean, budget?: StepBudget): boolean {
-  // Clear the marks long before the generation counter could leave the Int32 range.
   if (gen > 0x3fff_0000) {
     MARK.fill(-1);
     gen = 0;
   }
-  // Every engine step is charged: one unit per state in the current set and per code point (below), and one
-  // unit per empty move, a split state visited while following empty moves.
   const add = (list: number[], s: number) => {
     let moves = 0;
     const stack = [s];
@@ -374,7 +321,6 @@ function simulate(states: State[], start: number, subject: string, anchoredStart
   let current: number[] = [];
   add(current, start);
   const accepts = (list: number[]) => list.some((x) => states[x]!.k === 'match');
-  // Code points are read one at a time, so a run that stops early reads no further.
   for (let i = 0; i < subject.length; ) {
     const cp = subject.codePointAt(i)!;
     i += cp > 0xffff ? 2 : 1;
@@ -393,10 +339,6 @@ function simulate(states: State[], start: number, subject: string, anchoredStart
   return accepts(current);
 }
 
-/**
- * Whether a subject is short enough to match, decided without allocating: at most MAX_SUBJECT_CHARS code points.
- * Only a subject between one and two times that many UTF-16 units needs counting, and the count is charged.
- */
 function fits(subject: string, budget?: StepBudget): boolean {
   if (subject.length <= MAX_SUBJECT_CHARS) return true;
   if (subject.length > 2 * MAX_SUBJECT_CHARS) return false;
@@ -408,13 +350,7 @@ function mustFit(subject: string, budget?: StepBudget): void {
   if (!fits(subject, budget)) throw SUBJECT_TOO_LONG;
 }
 
-/**
- * A full match for a count that more matches can only help, as in regex_match_rate_min: a subject over the cap is not
- * counted. Never use it where "no match" can help a result.
- */
 export function countsAsMatch(re: SafeRegex, subject: string, budget?: StepBudget): boolean {
-  // Past two caps in UTF-16 units the length alone decides, with no charge, so no throw either: it would cost far more
-  // than the cell's unit. Below that, the engine's count of the code points is charged.
   if (subject.length > 2 * MAX_SUBJECT_CHARS) return false;
   try {
     return re.fullMatch(subject, budget);
@@ -454,12 +390,10 @@ export function compileSafeRegex(pattern: string): Result<SafeRegex, string> {
   try {
     const options = new Parser(cps).parse();
     const whole = nfa(alt(options));
-    // A whole-subject match is anchored at both ends, so where the anchors bind does not matter.
     const full = (s: string, b?: StepBudget) => {
       mustFit(s, b);
       return simulate(whole.states, whole.start, s, true, true, b);
     };
-    // A search binds ^ to the first alternative and $ to the last, as RegExp does: `^a|b` finds the b in "xb".
     type Part = Nfa & { anchoredStart: boolean; anchoredEnd: boolean };
     let parts: Part[];
     if (options.length === 1 || (!anchoredStart && !anchoredEnd)) parts = [{ ...whole, anchoredStart, anchoredEnd }];

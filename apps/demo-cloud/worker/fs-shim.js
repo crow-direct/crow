@@ -1,7 +1,3 @@
-// node:fs for the bundled Worker (wrangler alias): read-only access to the repository files embedded by
-// scripts/embed.mjs, matched by their path from the repository root. Anything else does not exist. The
-// bundle's import.meta.url is a fixed file URL (wrangler define), so modules resolve their usual relative
-// paths (../../../spec/schemas/ and the like) to paths ending in those repository paths.
 import { FILES } from './generated-files.js';
 
 const pathOf = (p) => (p instanceof URL ? p.pathname : String(p).startsWith('file:') ? new URL(String(p)).pathname : String(p)).replace(/\/+$/, '');

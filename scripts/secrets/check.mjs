@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// The check (T-480, row N137): run under `op run`, it says for each name in the references files it is given whether
-// the variable is set and its length class (empty, short or plausible), never the value. Rafa runs it himself:
-//
-//   op run --env-file=config/secrets/judges.refs -- node scripts/secrets/check.mjs config/secrets/judges.refs
-//
-// Several files: repeat --env-file for op and list the same files here. While the local env file still exists it also
-// says, per name, whether 1Password's value is the same as the file's, and lists by name the variables in the file
-// that no references file names. Options: --from <file> (default: the .env at the repository root, when present),
-// --inventory <file or folder>, repeatable (default: config/secrets), the files that count as the inventory.
-// Exit 0 when every name is set and not empty, 1 when one is not, 2 on a usage error.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

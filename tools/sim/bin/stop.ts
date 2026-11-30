@@ -1,6 +1,3 @@
-// pnpm sim:stop <run-id>: stops the world a run started. It signals the pid in world.json only after the
-// run's own audit endpoint (served by that same process) answers with this run id, so a pid the OS has since
-// reused for another process is never signalled.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNS_DIR, validRunId, type WorldFile } from '../world.ts';

@@ -1,13 +1,3 @@
-// Partner C's refund, 2026-11-25 (commitment 0x59f42180...): an honest kit, every check passed, every judge that
-// answered passed it, and four of eight seats over the two panels abstained on "output rejected by a filter
-// (schema)". The verdict schema caps each criterion's evidence at 300 characters and the rationale at 600, and the
-// hard rule keeps that filter: output that fails the schema abstains. Template pair 1 states the caps only as
-// `string<=300` and `string<=600` inside a type sketch, and a rubric whose criteria list many items (roles, sizes,
-// contrast pairs, CSS tokens) draws evidence up to the cap: the live DeepSeek flash verdict wrote 288 of 300.
-// On the appeal after an escalation one lost seat turns a unanimous pass into a reject (D27a).
-//
-// Template pair 2 keeps the filter, the caps and every other line of pair 1, and states the limits in words with
-// targets well under them, so a judge that overshoots its target still fits the schema.
 import type { JudgeVerdict } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { ADJUDICATOR, criterion, delivery, fakeUnwrap, NONCES, POLICY, seal, utf8 } from './_helpers.js';
@@ -30,7 +20,6 @@ const verdictOf = (evidence: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-// agg-3 and agg-4 keep this filter (kept/verdict-0.ts). agg-5 cuts overlong free text instead (ADR-0049, cut.test.ts).
 describe('agg-3 and agg-4: output that fails the verdict schema abstains, and names its rule', () => {
   const opts = { criterionIds: IDS, canary: NONCES.canary, rationaleMaxChars: 600 };
   const third = (evidence: string) => verdictOf('ok', { criteria: IDS.map((id, i) => ({ id, score: 4, evidence: i === 2 ? evidence : 'ok' })) });
@@ -137,8 +126,6 @@ describe('template pair 2 states the verdict limits in words, under the schema c
   });
 });
 
-// The live deal's shape: a JSON kit, four criteria weighted 30/30/20/20, passThreshold 300, the appeal after the
-// primary escalated, five seats over two families, every judge passing, three writing evidence past 300 characters.
 describe("partner C's appeal, replayed on the pipeline", () => {
   const RUBRIC: JudgmentRubric = { criteria: [criterion('fit', 30), criterion('coherent', 30), criterion('distinct', 20), criterion('usable', 20)], passThreshold: 300 };
   const SEATS: PanelSeat[] = [
@@ -213,8 +200,6 @@ describe("partner C's appeal, replayed on the pipeline", () => {
     expect(d.aggregate.passCount).toBe(5);
   });
 
-  // A model of the hypothesis, not a measurement: judges that write to the target they are told, and past the cap when
-  // told only `string<=300`. Live judges decide whether pair 2 helps; this shows the words reach every seat.
   it('under template pair 2 every judge reads the limits in words, and the record names pair 2', async () => {
     const agg4 = { ...NEWEST_VERSIONS, aggregationVersion: 'agg-4' };
     const versions = { ...agg4, promptTemplateHash: TEMPLATE_PAIR_2.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_2_HASH };

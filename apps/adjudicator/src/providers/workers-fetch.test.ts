@@ -1,15 +1,8 @@
-// T-632: after T-631's flip every live judge seat errored on the operators. The cause, measured on 2026-11-26 in the
-// local Workers runtime (wrangler 4.151.3 dev, compatibility date 2025-09-15, nodejs_compat): fetch with
-// `redirect: 'error'` throws "TypeError: Invalid redirect value, must be one of "follow" or "manual"". Node accepts it,
-// so every test passed. The adapter turned the throw into a transport error, the pipeline retried once, and the seat
-// ended in error with no tokens. This test runs the deployed registry through the construction the Worker uses
-// (liveJudges with the providers the default registry seats) against a fetch that refuses what workerd refuses.
 import type { JudgeRequest } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
 import { liveRegistry, liveRegistry2 } from '../test-adjudicator.js';
 import { LIVE_KEY_ENV, liveJudges, OPENAI_COMPATIBLE_BASE_URL_ENV, type JudgeCallError, type LiveProviderName } from './live.js';
 
-/** workerd's fetch: `redirect` must be "follow" or "manual"; anything else throws before any network. */
 function workersFetch(answer: (url: string) => unknown, status = 200) {
   const inits: RequestInit[] = [];
   const fetch = (async (url: string, init: RequestInit = {}) => {

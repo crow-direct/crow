@@ -1,6 +1,3 @@
-// neutrality.operator-lies-in-prepare: an operator that edits a prepared message, even consistently (typed data,
-// digest and body together), gets no signature. Operator proposes, agent verifies (docs/team.md, Rules and
-// checks). The snap runner drives SimChain directly and has no prepare step, so this is a test, not a fixture.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { startSimWorld, typesFor, type SimWorld } from '@holdback/operator';
@@ -12,7 +9,6 @@ import { Agent } from './agent.ts';
 import { appealBondOf, checkPaymentFile, commitmentIdOf, ERC3009_TYPES, freshNonce, fundingNonceOf, openOwnEnvelope, Refusal, SIMCHAIN_DOMAIN, typedDataFile, TYPES, verifyPrepared, type ChainPin, type Intent } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-/** A lying operator's own x25519 public key, derived at test time from a public label (no key literal in source). */
 const OPERATOR_PUBLIC_KEY = Buffer.from(nacl.box.keyPair.fromSecretKey(hexToBytes(keccak256(toBytes('holdback/test/lying-operator')))).publicKey).toString('base64url');
 let world: SimWorld;
 let honest: string[];
@@ -20,7 +16,6 @@ let seller: Agent;
 let buyer: Agent;
 let liar: Server;
 let liarUrl: string;
-/** What the lying operator rewrites, by path pattern. */
 let lie: ((path: string, body: J) => J) | null = null;
 
 const keys = new Map<Agent, { privateKey: `0x${string}`; enc: Uint8Array }>();
@@ -34,7 +29,6 @@ const fresh = async () => {
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {} });
   honest = [...world.info.operators];
-  // A proxy in front of operator 1 that can rewrite any JSON answer.
   liar = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -58,7 +52,6 @@ afterAll(async () => {
   await world.close();
 });
 
-/** Settlement-layer time: the verifier's clock, never the wall clock. */
 const now = () => Date.parse(world.chain.now());
 const verify = (p: J, intent: Intent, me: string) => verifyPrepared(p, intent, me, SIMCHAIN_DOMAIN, now());
 const slate = () => ({ primary: world.info.adjudicators[0]!.address, fallback: world.info.adjudicators[1]!.address, appeal: world.info.adjudicators[2]!.address });
@@ -79,7 +72,6 @@ const request = (over: J = {}) => ({
 });
 const ints = (types: J, type: string, v: J): J =>
   type.endsWith('[]') ? v.map((x: J) => ints(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((x: J) => [x.name, ints(types, x.type, v?.[x.name])])) : /^u?int\d*$/.test(type) ? BigInt(v) : v;
-/** A consistent lie: after editing, the digest is recomputed from the edited typed data. */
 const redigest = (p: J): J => {
   for (const s of p.sign) {
     const types = { ...s.typedData.types };
@@ -87,12 +79,10 @@ const redigest = (p: J): J => {
     try {
       s.digest = hashTypedData({ ...s.typedData, types, message: ints(types, s.typedData.primaryType, s.typedData.message) });
     } catch {
-      // An edit viem cannot even hash (a primary type with no definition) keeps the old digest.
     }
   }
   return p;
 };
-/** Applies each edit to a copy, recomputes the digest, and expects a refusal. */
 const refusesEach = (p: J, intent: Intent, me: string, edits: Array<[string, (q: J) => void]>) => {
   for (const [name, edit] of edits) {
     const q = structuredClone(p);
@@ -100,13 +90,11 @@ const refusesEach = (p: J, intent: Intent, me: string, edits: Array<[string, (q:
     expect(() => verify(redigest(q), intent, me), name).toThrow(Refusal);
   }
 };
-/** Both sides of a field, in the typed data of slot i and in the body at `path`. */
 const both = (i: number, field: string, value: J, path: string[] = [field]) => (q: J) => {
   q.sign[i].typedData.message[field] = value;
   path.slice(0, -1).reduce((o: J, k) => o[k], q.submit.body)[path.at(-1)!] = value;
 };
 const offerIntent = async (req: J): Promise<Intent> => ({ kind: 'offer', request: req, registration: await seller.registration(req.adjudicators.primary), rulebookHash: await seller.rulebookHash(req.clubId) });
-/** An offer agreed and funded; the primary may be silenced first to keep the deal in Delivered later. */
 async function held(over: J = {}): Promise<{ id: Hex; terms: J }> {
   const offer = await seller.offer(request(over));
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
@@ -144,14 +132,12 @@ describe('neutrality.operator-lies-in-prepare', () => {
       ['createdAt 5 minutes ahead', (p) => { p.submit.body.createdAt = ahead; }],
       ['submit path', (p) => { p.submit.path = '/v1/commitments/0x00/agree'; }],
     ]);
-    // An agent that sends no nonce of its own is told to pick one.
     const { nonce: _n, ...noNonce } = req; // eslint-disable-line @typescript-eslint/no-unused-vars
     expect(() => verify(honestOffer, { ...(intent as Extract<Intent, { kind: 'offer' }>), request: noNonce }, seller.address)).toThrow(/generate nonce yourself/);
   });
 
   it('offer: the money addresses come from the agent\'s own request; a prepared offer that substitutes either is refused (ADR-0033 §6)', async () => {
     const payout = '0x00000000000000000000000000000000000000a1', payment = '0x00000000000000000000000000000000000000b2', attacker = '0x000000000000000000000000000000000000dead';
-    // Without the inputs, each money address is its party's signing address, and the honest prepared offer verifies.
     const plainReq = request();
     const plain = await seller.call('POST', '/v1/prepare/offer', plainReq);
     const plainIntent = await offerIntent(plainReq);
@@ -160,7 +146,6 @@ describe('neutrality.operator-lies-in-prepare', () => {
       ['attack.prepare-substitutes-payout-address', both(0, 'sellerPayoutAddress', attacker)],
       ['attack.prepare-substitutes-payment-address', both(0, 'buyerPaymentAddress', attacker)],
     ]);
-    // With the inputs, the agent's own terms carry them: an operator that leaves them out or changes them is refused.
     const req = request({ sellerPayoutAddress: payout, buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, paymentAddress: payment } });
     const intent = await offerIntent(req);
     const prepared = await seller.call('POST', '/v1/prepare/offer', req);
@@ -174,7 +159,6 @@ describe('neutrality.operator-lies-in-prepare', () => {
       ['payout address to the attacker', both(0, 'sellerPayoutAddress', attacker)],
       ['payment address to the attacker', both(0, 'buyerPaymentAddress', attacker)],
     ]);
-    // A malformed address in the agent's own request stops it before anything is compared.
     expect(() => verify(prepared, { ...(intent as Extract<Intent, { kind: 'offer' }>), request: { ...req, sellerPayoutAddress: '0x12' } }, seller.address)).toThrow(/sellerPayoutAddress must be an address/);
   });
 
@@ -194,7 +178,6 @@ describe('neutrality.operator-lies-in-prepare', () => {
     const prepared = await buyer.call('POST', '/v1/prepare/agree-and-fund', { commitmentId: offer.id, ...nonces });
     const intent: Intent = { kind: 'agree-and-fund', terms: offer.terms, me: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey, maxTotal: 26_000_000n, ...nonces };
     expect(() => verify(prepared, intent, buyer.address)).toThrow(`refusing to sign: the terms name ${other} as the payment address, not your ${buyer.address}`);
-    // Named as the buyer's own payment address, the funding and fee slots are the payment address's to sign, not this agent's.
     const mine = verify(prepared, { ...intent, paymentAddress: other }, buyer.address);
     expect(mine.toSign.map((s) => s.slot)).toEqual(['signature']);
     expect(prepared.sign.map((s: J) => [s.slot, s.signer.toLowerCase()])).toEqual([['signature', buyer.address], ['fund.signature', other]]);
@@ -227,16 +210,13 @@ describe('neutrality.operator-lies-in-prepare', () => {
     expect(() => verify(prepared, { ...intent, fundingNonce: nonces.agreeNonce }, buyer.address)).toThrow(/must differ/);
     expect(() => verify(prepared, { ...intent, maxTotal: 25_000_000n }, buyer.address)).toThrow(/exceeds your limit/);
     expect(() => verify(prepared, { ...intent, encryptionPublicKey: seller.encryptionPublicKey }, buyer.address)).toThrow(/key you do not hold/);
-    // T-025: the price agreed by mail, and optionally the whole terms' hash, bind even within maxTotal.
     expect(verify(prepared, { ...intent, expectedPrice: { token: 'tUSD', amount: '25000000' }, expectedCommitmentId: offer.id }, buyer.address).toSign).toHaveLength(2);
     expect(() => verify(prepared, { ...intent, expectedPrice: { token: 'tUSD', amount: '24000000' } }, buyer.address)).toThrow(/price 25000000 tUSD is not the 24000000 tUSD you agreed/);
     expect(() => verify(prepared, { ...intent, expectedPrice: { token: 'USDC', amount: '25000000' } }, buyer.address)).toThrow(/not the 25000000 USDC you agreed/);
     expect(() => verify(prepared, { ...intent, expectedCommitmentId: `0x${'cd'.repeat(32)}` }, buyer.address)).toThrow(/terms you were sent are not the ones you expected/);
-    // Money rule: a decimal string of base units, nothing looser (a float, leading zeros, a number, an exponent).
     for (const amount of ['25.0', '025000000', 25000000, '2.5e7', ' 25000000', '']) {
       expect(() => verify(prepared, { ...intent, expectedPrice: { token: 'tUSD', amount } as J }, buyer.address), String(amount)).toThrow(/decimal string/);
     }
-    // The honest message, signed from the agent's own typed data, is accepted by the settlement layer.
     expect((await buyer.signAndSubmit(prepared, intent)).escrowState).toBe('Held');
   });
 
@@ -259,18 +239,17 @@ describe('neutrality.operator-lies-in-prepare', () => {
 
   it('early accept: refuses another buyer, attempt, delivery, nonce or a far expiry', async () => {
     const { id, terms } = await held();
-    await silence('primary', true); // keep the deal in Delivered so the buyer can accept early
+    await silence('primary', true);
     try {
       const { delivery } = await seller.deliverAndShare(terms, new TextEncoder().encode('a\n1\n'));
       const nonce = freshNonce();
       const prepared = await buyer.call('POST', '/v1/prepare/early-accept', { commitmentId: id, nonce });
-      const opened = await openOwnEnvelope(await buyer.envelopeMaterial(terms, delivery)); // T-024, D32: open before accepting
+      const opened = await openOwnEnvelope(await buyer.envelopeMaterial(terms, delivery));
       const intent: Intent = { kind: 'early-accept', terms, nonce, deliveryHash: opened.deliveryHash };
       expect(verify(prepared, intent, buyer.address).toSign).toHaveLength(1);
       refusesEach(prepared, intent, buyer.address, [
         ['buyer', both(0, 'buyer', seller.address)],
         ['attempt', both(0, 'attempt', 2)],
-        // ADR-0029: an accept prepared for a delivery the buyer did not open.
         ['deliveryHash', both(0, 'deliveryHash', `0x${'4b'.repeat(32)}`)],
         ['nonce', both(0, 'nonce', freshNonce())],
         ['expiry two days out', (p) => { p.submit.body.expiresAt = new Date(now() + 2 * 86_400_000).toISOString(); }],
@@ -284,7 +263,7 @@ describe('neutrality.operator-lies-in-prepare', () => {
   it('appeal: the bond is exactly the rulebook rate of the price, never what the operator asks', async () => {
     // The full protocol's party appeal, SimChain only (ADR-0031 §8): the terms name an appeal window; the default is phase one's 0.
     const { id, terms } = await held({ timing: { appealWindowSec: 300 } });
-    await seller.deliver(terms, new TextEncoder().encode('b\n2\n')); // wrong column: refunded
+    await seller.deliver(terms, new TextEncoder().encode('b\n2\n'));
     await buyer.waitFor(id, ['Refunded']);
     // SimChain only: phase one's operators refuse this prepare.
     const prepared = await seller.call('POST', '/v1/prepare/appeal', { commitmentId: id, appellant: seller.address });
@@ -292,7 +271,7 @@ describe('neutrality.operator-lies-in-prepare', () => {
     const intent: Intent = { kind: 'appeal', terms, me: seller.address, appealBondRateBps: rulebook.appealBondRateBps };
     expect(verify(prepared, intent, seller.address).toSign).toHaveLength(1);
     // SimChain only: the appeal bond.
-    expect(prepared.submit.body.bond.amount).toBe(appealBondOf(terms.price, rulebook.appealBondRateBps)); // 1.25 tUSD
+    expect(prepared.submit.body.bond.amount).toBe(appealBondOf(terms.price, rulebook.appealBondRateBps));
     refusesEach(prepared, intent, seller.address, [
       ['a larger bond (the settlement layer would accept it)', (p) => { p.sign[0].typedData.message.bond.amount = '20000000'; p.submit.body.bond.amount = '20000000'; }],
       ['bond token', (p) => { p.sign[0].typedData.message.bond.token = 'USDC'; p.submit.body.bond.token = 'USDC'; }],
@@ -323,7 +302,6 @@ describe('neutrality.operator-lies-in-prepare', () => {
   it('a seller never seals the key to a recipient or key an operator substitutes', async () => {
     const { terms } = await held();
     const operatorKey = OPERATOR_PUBLIC_KEY;
-    // The same seller, relaying through the lying operator first and reading the honest one as its second source.
     const liarSeller = new Agent([liarUrl, honest[1]!], keys.get(seller)!.privateKey, keys.get(seller)!.enc);
     lie = (path, body) => (path.endsWith('/recipients') ? { ...body, recipients: body.recipients.map((r: J) => (r.role === 'buyer' ? { ...r, encryptionPublicKey: operatorKey } : r)) } : body);
     await expect(liarSeller.deliver(terms, new TextEncoder().encode('a\n1\n'))).rejects.toThrow(/do not seal/);
@@ -347,14 +325,11 @@ describe('neutrality.operator-lies-in-prepare', () => {
     const intent = await offerIntent(req);
     expect(Math.abs((await seller.settlementNow()) - now())).toBeLessThanOrEqual(1000);
     expect(verifyPrepared(p, intent, seller.address, SIMCHAIN_DOMAIN, await seller.settlementNow()).toSign).toHaveLength(1);
-    // Against the wall clock, an hour behind, the same honest offer would be refused.
     expect(() => verifyPrepared(p, intent, seller.address, SIMCHAIN_DOMAIN, Date.now())).toThrow(/settlement time/);
     expect(commitmentIdOf((await seller.offer(request())).terms)).toMatch(/^0x/);
   });
 });
 
-// ADR-0023: the buyer computes the operator fee itself from the schedule both operators publish, signs the third
-// slot only for that amount, and refuses a fee above the schedule or to another address.
 describe('operator fee: the agent checks the fee slot against the published schedule', () => {
   let feeWorld: SimWorld;
   const accountIn = async (w: SimWorld) => {
@@ -391,7 +366,6 @@ describe('operator fee: the agent checks the fee slot against the published sche
     expect(() => check(prepared, { ...intent, operatorFee: undefined })).toThrow(/above the schedule/);
     expect(() => check(prepared, { ...intent, maxTotal: 26_000_000n })).toThrow(/exceeds your limit/);
     expect(() => check(prepared, { ...intent, operatorFee: { ...fee, schedule: { ...schedule, min: '5000000000' } } })).toThrow(Refusal);
-    // The whole flow through Agent.agreeAndFund: it reads the schedule from both operators itself.
     const before = BigInt((await b.call('GET', `/v1/balances/${b.address}`)).amount);
     expect((await b.agreeAndFund(offer.terms, 27_000_000n)).escrowState).toBe('Held');
     expect(before - BigInt((await b.call('GET', `/v1/balances/${b.address}`)).amount)).toBe(26_010_000n);
@@ -399,10 +373,7 @@ describe('operator fee: the agent checks the fee slot against the published sche
   });
 });
 
-// ADR-0030: an adjudicator agent signs its acceptance, decision and registration from these types, and llms.txt
-// publishes them from TYPES, so they must be core's, struct for struct.
 describe('the holder of a payment address checks the funding file alone, from the terms and its own pinned deployment (ADR-0033 §3, §10)', () => {
-  // A chain deployment pinned in the holder's own configuration. Addresses made up for the test: the check is pure.
   const at = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Hex;
   const chain: ChainPin = { tokenDomain: { name: 'Test USDC', version: '2', chainId: 11_155_111, verifyingContract: at(0x70) }, escrow: at(0xe5), collector: at(0xc0), rules: at(0x91), expiryMarginSec: 86_400 };
   const domain = { name: 'Holdback' as const, version: '0.8', chainId: 11_155_111, verifyingContract: at(0x91) };
@@ -415,7 +386,6 @@ describe('the holder of a payment address checks the funding file alone, from th
     timing: { offerExpiresAt: '2026-11-12T10:15:00Z', fundBy: '2026-11-12T10:30:00Z', deliverBy: '2026-11-13T10:00:00Z', judgeBy: '2026-11-13T10:05:00Z', fallbackBy: '2026-11-13T10:10:00Z', appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
     settlement: { mode: 'guaranteed_on_decision', token: at(0x70) }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' }, buyerEncryptionPublicKey: 'k', nonce: `0x${'44'.repeat(32)}`, createdAt: '2026-11-12T10:00:00Z',
   };
-  /** The funding file a prepare route would hand over, built from `t` on `c`: what the holder's wallet would be shown. */
   const fileFor = (t: J, c: ChainPin) => typedDataFile({
     domain: c.tokenDomain, types: { ReceiveWithAuthorization: ERC3009_TYPES.ReceiveWithAuthorization }, primaryType: 'ReceiveWithAuthorization',
     message: { from: t.buyerPaymentAddress, to: c.collector, value: 26_000_000n, validAfter: 0n, validBefore: BigInt(Date.parse(t.timing.fundBy) / 1000), nonce: fundingNonceOf(t, commitmentIdOf(t), c) },
@@ -437,7 +407,7 @@ describe('the holder of a payment address checks the funding file alone, from th
     ];
     for (const [name, t, c] of cases) {
       const file = fileFor(t, c);
-      if (name === 'another chain ID') file.domain.chainId = chain.tokenDomain.chainId; // a wallet prompt that looks right
+      if (name === 'another chain ID') file.domain.chainId = chain.tokenDomain.chainId;
       expect(() => check(file), name).toThrow(/^refusing to sign: the message's nonce 0x[0-9a-f]{64} is not the 0x[0-9a-f]{64} these terms give on your pinned deployment/);
     }
   });

@@ -1,12 +1,7 @@
-// The slice of Durable Object storage the public world uses (get, put and delete of a batch, list by prefix), and
-// an in-memory twin for tests. Values are structured-cloned, as Durable Object storage does.
 export interface WorldStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
-  /** Writes up to 128 keys at once (the Durable Object limit). */
   put(entries: Record<string, unknown>): Promise<void>;
-  /** Deletes up to 128 keys at once; returns how many existed. */
   delete(keys: string[]): Promise<number>;
-  /** Every key with the prefix, in key order; with `end`, only keys before it. */
   list<T = unknown>(options: { prefix: string; end?: string }): Promise<Map<string, T>>;
 }
 

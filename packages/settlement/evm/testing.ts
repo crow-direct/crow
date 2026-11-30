@@ -1,6 +1,3 @@
-// Test support for EvmSettlement: a deal whose messages are signed under the rules contract's EIP-712 domain, with
-// the deployed token's address as the token identifier (ADR-0025), and funding signed as ERC-3009 for CPP.
-// Keys are derived from public labels and guard no value.
 import {
   canonicalKeccak,
   commitmentId,
@@ -90,7 +87,6 @@ export async function evmGenesis(o: { cast: EvmCast; token: string; chainId: num
     const body = { principal: principal.address, agent: who.address, clubId: club.id, scope: { roles: ['buyer', 'seller'], maxPerCommitment: big, maxDaily: big, expiresAt: plusSeconds(o.start, 365 * 86400) }, nonce: keccak256(stringToBytes(`mandate/${who.name}`)), issuedAt: o.start } as Omit<Mandate, 'signature'>;
     mandates.push({ ...body, signature: await signMessage(principal.key, domain, { ...body, type: 'Mandate' } as UnsignedMessage) } as Mandate);
   }
-  // The phase-one contracts hold no bond (ADR-0031 §8): the genesis bonds only name the adjudicators.
   const bond = { junior: '0', senior: '0' };
   return {
     club,
@@ -122,9 +118,7 @@ export class EvmDeal {
     tag: string,
     price = 2_000_000_000n,
     fee = 50_000_000n,
-    /** ADR-0033: the buyer's payment address (an actor, since it signs the funding) and the seller's payout address. */
     private readonly money?: { payment: TestActor; payout: Address },
-    /** Fields that replace the built terms before the ID is taken: a contract as buyer or seller (T-549), a take's nonce. */
     over: Partial<CommitmentTerms> = {},
   ) {
     const now = chain.now();
@@ -149,7 +143,7 @@ export class EvmDeal {
         registryHash: canonicalKeccak({ registry: 'evm' }),
         policyHash: canonicalKeccak({ policy: 'evm' }),
       },
-      timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 }, // phase one: no party appeal (ADR-0033 §2b)
+      timing: { offerExpiresAt: plusSeconds(now, 900), fundBy: plusSeconds(now, 1800), deliverBy: plusSeconds(now, 3600), judgeBy: plusSeconds(now, 4200), fallbackBy: plusSeconds(now, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 },
       settlement: { mode: 'guaranteed_on_decision', token: chain.token },
       remedy: { onReject: 'full_refund' },
       disclosure: { level: 'public' },
@@ -218,7 +212,6 @@ export class EvmDeal {
     return { kind: 'agree_and_fund', agree, funding, operatorFee };
   }
 
-  /** The actor whose key signs the funding and the operator fee: the payment address's (ADR-0033 §3). */
   private payer(): TestActor {
     return this.money?.payment ?? this.cast.buyer;
   }
@@ -243,7 +236,6 @@ export class EvmDeal {
     return { kind: 'deliver', delivery: this.delivery };
   }
 
-  /** The delivery a signature names (ADR-0029): the one this deal built, or `over` to name another. */
   named(over?: Hex32): Hex32 {
     return over ?? (this.delivery ? deliveryHash(this.delivery) : `0x${'00'.repeat(32)}`);
   }
@@ -278,7 +270,6 @@ export class EvmDeal {
     return { kind: 'decide', message: message as unknown as Decision };
   }
 
-  /** `carry`: the unposted delivery a settlement in Held names and releases (late work, ADR-0031 SC-5b, T-357). */
   async mutual(toSeller: bigint, releaseKey: boolean, carry?: Delivery): Promise<Submission> {
     const price = BigInt(this.terms.price.amount);
     const payouts = [

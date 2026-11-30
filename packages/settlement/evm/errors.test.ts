@@ -55,8 +55,6 @@ describe('contract reverts as SimChain problem types', () => {
   });
 });
 
-// HoldbackRules calls the beacon, and the beacon's revert reaches the relay unchanged; the ABI the relay passes has
-// no beacon in it (T-540).
 describe("the beacon's errors through the rules contract's ABI", () => {
   const beacon = (errorName: string) => encodeErrorResult({ abi: BEACON_ERRORS, errorName } as Parameters<typeof encodeErrorResult>[0]);
 
@@ -78,7 +76,6 @@ describe("the beacon's errors through the rules contract's ABI", () => {
     const declared = (JSON.parse(readFileSync(built, 'utf8')).abi as Item[]).filter((x) => x.type === 'error').map(sig);
     expect(declared.length).toBeGreaterThan(0);
     expect((BEACON_ERRORS as readonly Item[]).map(sig)).toEqual(expect.arrayContaining(declared));
-    // And each has its problem type by name: without one it would decode, then fall back to invalid_state (T-559).
     const names = (JSON.parse(readFileSync(built, 'utf8')).abi as Item[]).filter((x) => x.type === 'error').map((e) => e.name!);
     expect(names.filter((n) => !Object.hasOwn(BY_NAME, n))).toEqual([]);
   });

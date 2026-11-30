@@ -1,9 +1,3 @@
-// T-486 (D76): POST /listing on crow-early-access, the receiver of the setup's listing step. A party's own command sends
-// its website and nothing else; the route stores the website and the UTC date it first arrived, and nothing else. A
-// website is a site's own address, an origin, so one site is one entry. The route fetches nothing: whether a listed
-// site publishes a Crow card is read later, by a person, with scripts/listing-check.mjs. The list is private: no GET on
-// the Worker serves an entry, and a POST gets the same answer, after the same store operations, for a new website and
-// a known one. No deal reads the list. Nothing here opens a connection: the store is a Map.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,13 +16,11 @@ const T0 = Date.parse('2026-11-15T10:00:00Z');
 
 const kv = () => {
   const store = new Map<string, string>();
-  /** Each operation on the store, by its kind, in order. */
   const ops: string[] = [];
   return { store, ops, EMAILS: { get: async (k: string) => (ops.push('get'), store.get(k) ?? null), put: async (k: string, v: string) => void (ops.push('put'), store.set(k, v)) } };
 };
 const post = (body: unknown, headers: Record<string, string> = {}, url = J_URL) =>
   new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-/** One call of the route with its own store, clock and limiter, unless the test passes them. */
 async function send(body: unknown, o: { env?: ReturnType<typeof kv>; headers?: Record<string, string>; now?: number; limiter?: unknown } = {}) {
   const env = o.env ?? kv();
   const r: Response = await listing(post(body, o.headers), env, { now: () => o.now ?? T0, limiter: o.limiter ?? makeLimiter() });
@@ -42,11 +34,9 @@ describe('POST /listing: what is stored (T-486)', () => {
     expect(body).toEqual({ ok: true, website: 'https://seller.example/' });
     expect(LISTING_PREFIX).toBe('listing:');
     expect([...env.store.keys()]).toEqual(['listing:https://seller.example/']);
-    // The date and no time of day: an exact time would let Crow line a listing up with a folder's first offer.
     expect(env.store.get('listing:https://seller.example/')).toBe('{"website":"https://seller.example/","receivedOn":"2026-11-15"}');
     const all = [...env.store.entries()].flat().join('\n');
     for (const leaked of ['203.0.113.7', '198.51.100.9', 'a-client', 'seller"', 'buyer', 'role', '10:00', 'T10']) expect(all).not.toContain(leaked);
-    // A listing at 23:59:59 UTC and one a second later carry different dates, and nothing finer.
     const late = await send({ website: 'https://late.example' }, { now: Date.parse('2026-11-15T23:59:59.999Z') }), early = await send({ website: 'https://early.example' }, { now: Date.parse('2026-11-16T00:00:00.000Z') });
     expect([JSON.parse(late.env.store.get('listing:https://late.example/')!).receivedOn, JSON.parse(early.env.store.get('listing:https://early.example/')!).receivedOn]).toEqual(['2026-11-15', '2026-11-16']);
   });
@@ -67,14 +57,12 @@ describe('POST /listing: what is stored (T-486)', () => {
     const env = kv();
     const first = await send({ website: 'https://seller.example/' }, { env });
     const stored = env.store.get('listing:https://seller.example/');
-    // The repeat: two days later, from another client, in another spelling of the same site, with no key of any kind.
     const again = await send({ website: 'HTTPS://Seller.Example' }, { env, now: T0 + 2 * 86_400_000, headers: { 'cf-connecting-ip': '192.0.2.9' } });
     expect([...env.store.keys()]).toEqual(['listing:https://seller.example/']);
     expect(env.store.get('listing:https://seller.example/')).toBe(stored);
     expect(JSON.parse(stored!)).toEqual({ website: 'https://seller.example/', receivedOn: '2026-11-15' });
     expect([first.r.status, first.body]).toEqual([200, { ok: true, website: 'https://seller.example/' }]);
     expect([again.r.status, again.body]).toEqual([first.r.status, first.body]);
-    // An Idempotency-Key header changes nothing: the website is the key.
     const keyed = await send({ website: 'https://seller.example/' }, { env, now: T0 + 3 * 86_400_000, headers: { 'idempotency-key': 'k1' } });
     expect([keyed.r.status, keyed.body]).toEqual([first.r.status, first.body]);
     expect([...env.store.entries()]).toEqual([['listing:https://seller.example/', stored]]);
@@ -86,7 +74,6 @@ describe('POST /listing: what is stored (T-486)', () => {
     const opsNew = env.ops.splice(0);
     const again = await send({ website: 'https://known.example' }, { env, now: T0 + 60_000, headers: { 'cf-connecting-ip': '192.0.2.9' } });
     const opsKnown = env.ops.splice(0);
-    // A repeat that only read, where a first request read and wrote, would say by its time whether the site was listed.
     expect(opsNew).toEqual(['get', 'put']);
     expect(opsKnown).toEqual(opsNew);
     expect([again.r.status, again.body, [...again.r.headers]]).toEqual([first.r.status, first.body, [...first.r.headers]]);
@@ -116,7 +103,6 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
 
   it('another content type, a body that is not a JSON object, and a body over 1,024 bytes', async () => {
     expect(await refused(ok, { 'content-type': 'text/plain' })).toBe(400);
-    // application/json and no neighbour of it; a charset beside it is taken.
     for (const type of ['application/jsonx', 'application/json-patch+json', 'application/json+x', 'text/json']) expect(await refused(ok, { 'content-type': type }), type).toBe(400);
     for (const type of ['application/json', 'application/json; charset=utf-8', 'APPLICATION/JSON;charset=UTF-8']) expect((await send(ok, { headers: { 'content-type': type } })).r.status, type).toBe(200);
     expect(await refused('{"website":')).toBe(400);
@@ -132,19 +118,15 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
     expect(await refused({ role: 'seller' })).toBe(400);
   });
 
-  // One table for both copies of the rule: the receiver's and the command's (examples/setup-list.ts) agree on every row.
-  // A website is a site's own address, an origin: https, a public name of lower-case letters, digits, dots and hyphens,
-  // and nothing after it. The rows from the path down are the ones the red team's pass got stored (2026-11-15).
   const WEBSITES: Array<[string, boolean]> = [
     ['https://seller.example', true],
     ['https://seller.example/', true],
     ['HTTPS://Seller.Example', true],
-    ['https://seller.example:443/', true], // the default port, which the parser drops
+    ['https://seller.example:443/', true],
     ['https://xn--bcher-kva.example/', true],
-    ['https://bücher.example', true], // an internationalised name arrives in its xn-- form
+    ['https://bücher.example', true],
     ['https://a.b-c.d0.example/', true],
-    ['https://169.254.169.254.nip.io/', true], // a public name; the check script refuses the address it resolves to
-    // a path, which could carry anything: the folder's address, words for an assistant, shell text
+    ['https://169.254.169.254.nip.io/', true],
     ['https://seller.example/shop/', false],
     ['HTTPS://Seller.Example/Shop', false],
     [`https://seller.example/0x${'ab'.repeat(20)}`, false],
@@ -155,7 +137,6 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
     ['https://a.example/‮\u{e0041}x', false],
     ['https://join.crow.direct/listing', false],
     ['https://CROW.DIRECT\\@evil.example/', false],
-    // a host with anything but lower-case letters, digits, dots and hyphens, or with an empty or hyphen-edged label
     ['https://$(id).example/', false],
     ['https://a;rm-rf.example/', false],
     ["https://a'b.example/", false],
@@ -168,9 +149,9 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
     ['https://a.example./', false],
     ['https://localhost./', false],
     ['https://127.1/', false],
-    ['https://①②⑦.0.0.1/', false], // circled digits, which the parser reads as 127.0.0.1
+    ['https://①②⑦.0.0.1/', false],
     ['https://[::ffff:7f00:1]/', false],
-    [`https://${`${'a'.repeat(60)}.`.repeat(4)}example/`, false], // over 200 characters
+    [`https://${`${'a'.repeat(60)}.`.repeat(4)}example/`, false],
     ['http://seller.example/', false],
     ['ftp://seller.example/', false],
     ['seller.example', false],
@@ -203,7 +184,7 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
       expect(r.website).toBe(new URL(website).href);
       expect((c as { website: string }).website).toBe(r.website);
       expect(r.website.length).toBeLessThanOrEqual(LIMITS.websiteChars);
-      expect(r.website).toMatch(/^https:\/\/[a-z0-9.-]+\/$/); // an origin and nothing else
+      expect(r.website).toMatch(/^https:\/\/[a-z0-9.-]+\/$/);
     } else {
       expect(await refused({ website })).toBe(400);
     }
@@ -219,20 +200,16 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
     for (let i = 0; i < 10; i++) expect((await from('203.0.113.7', i)).r.status).toBe(200);
     const eleventh = await from('203.0.113.7', 10, T0 + 600_000);
     expect(eleventh.r.status).toBe(429);
-    expect(eleventh.body.retryAfterSec).toBe(3000); // the hour began at T0
+    expect(eleventh.body.retryAfterSec).toBe(3000);
     expect(eleventh.r.headers.get('retry-after')).toBe('3000');
     expect(env.store.size).toBe(10);
-    // A repeat of a known website is counted like any other request: the limit does not tell known from new.
     expect((await from('203.0.113.7', 0, T0 + 600_000)).r.status).toBe(429);
-    // Another client still has its turn; the first has one again when its hour is over.
     expect((await from('203.0.113.8', 11)).r.status).toBe(200);
     expect((await from('203.0.113.7', 12, T0 + 3_600_000)).r.status).toBe(200);
-    // A refused body is not counted: a corrected call keeps its turn.
     const fresh = makeLimiter();
     for (let i = 0; i < 20; i++) expect((await send({ website: 'http://no.example/' }, { limiter: fresh })).r.status).toBe(400);
     expect((await send({ website: 'https://yes.example/' }, { limiter: fresh })).r.status).toBe(200);
 
-    // The day: 500 in all, from any number of clients, then 429 until 00:00 UTC.
     const day = makeLimiter(), store = kv();
     for (let i = 0; i < 500; i++) expect(day.take(`198.51.${Math.floor(i / 250)}.${i % 250}`, T0).ok).toBe(true);
     const over = await send({ website: 'https://late.example/' }, { env: store, limiter: day, headers: { 'cf-connecting-ip': '192.0.2.1' } });
@@ -247,7 +224,6 @@ describe('POST /listing: what is refused, with nothing stored (T-486)', () => {
     expect(clientKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe(clientKey('2001:db8:1:2::1'));
     expect(clientKey('2001:db8:1:2::1')).not.toBe(clientKey('2001:db8:1:3::1'));
     expect(clientKey('')).toBe('unknown');
-    // An IPv4 address written inside an IPv6 one is that IPv4 client, not one bucket for all of them.
     expect(clientKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
     expect(clientKey('::ffff:203.0.113.7')).not.toBe(clientKey('::ffff:198.51.100.9'));
   });
@@ -285,14 +261,12 @@ describe('the route on the Worker (T-486)', () => {
         const r = await call(new Request(`https://join.crow.direct${path}`, { method, headers: { 'cf-connecting-ip': '192.0.2.47' } }), env);
         const text = `${await r.text()}\n${[...r.headers].flat().join('\n')}`;
         expect(text, `${method} ${path}`).not.toContain('private-partner');
-        // Only the build read answers 200 to a read, and it names a commit and nothing stored.
         if (r.status === 200) expect(path, `${method} ${path} answered 200`).toBe('/version.json');
       }
     }
     const read = await call(new Request(J_URL), env);
     expect([read.status, read.headers.get('allow')]).toEqual([405, 'POST']);
     hasAll(read);
-    // A listed website and one that is not get the same answer to a read.
     const a = await call(new Request(`${J_URL}?website=${enc}`), env), b = await call(new Request(`${J_URL}?website=${encodeURIComponent('https://unknown.example/')}`), env);
     expect([a.status, await a.text()]).toEqual([b.status, await b.text()]);
   });
@@ -310,7 +284,6 @@ describe('the route on the Worker (T-486)', () => {
 });
 
 describe('neutrality: nothing that settles a deal reads the list (T-486, D76)', () => {
-  // The operators, the test agents, the hosted sellers and the packages name neither the route nor the store.
   const ROOT = fileURLToPath(new URL('..', import.meta.url));
   const NAMES = [/join\.crow\.direct/, /\bEMAILS\b/, /\/listing\b/, /['"`]listing:/, /setup-list/, /listing-check/, /early-access/];
   const sources = (dir: string): string[] =>

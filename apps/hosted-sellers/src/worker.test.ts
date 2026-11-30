@@ -1,7 +1,3 @@
-// The hosted seller (T-435, ADR-0037 section 11) on the in-process world, against the job stub with accounts: its page
-// and card, a whole deal driven by the object's alarm, a reset of the object mid-deal, no secret in storage, logs,
-// card or health, and the refusals of a bad bundle or a stray variable. The Durable Object's state is faked as
-// apps/test-agents does: MemoryStorage with an alarm.
 import type { Hex } from 'viem';
 import { MemoryStorage } from '@holdback/demo-cloud';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
@@ -49,7 +45,6 @@ afterEach(async () => {
   stub = undefined;
 });
 
-/** One seller's bundle: the job stub's API with the account pinned, its own template, a quote credential. */
 function bundleFor(base: string, over: { config?: J; slug?: string; card?: J } = {}): HostedBundle {
   const api = jobStubSellerApi(base);
   delete api.result.files;
@@ -86,7 +81,6 @@ async function fund(buyer: Agent, id: Hex) {
   delete terms.signatures;
   await buyer.agreeAndFund(terms, 2_100_000_000n);
 }
-/** Runs the object's alarm, as Cloudflare would at each set time, until `ok`. */
 async function alarmsUntil(o: HostedSellerObject, storage: FakeStorage, what: string, ok: () => Promise<boolean>, timeoutMs = 20_000) {
   for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
     if (storage.alarm !== null) await o.alarm();
@@ -115,14 +109,14 @@ describe('a hosted seller (T-435): its page, its card and its health', () => {
     expect(((await defaults.json()) as J).scope).toEqual(SCOPE_RULES);
     const health = (await (await get(object, '/health')).json()) as J;
     expect(health).toMatchObject({ status: 'operational', seller: SLUG, configSha256: card.configSha256, open: 0 });
-    expect(JSON.stringify({ html, health })).not.toContain(WS); // the account is the configuration's, not the page's
+    expect(JSON.stringify({ html, health })).not.toContain(WS);
   }, 30_000);
 
   it('the quote route takes the quote credential only', async () => {
     const { object } = await seller();
     expect((await quote(object, agent('buyer-1'), 'not-it')).status).toBe(401);
     expect((await quote(object, agent('buyer-1'), SECRETS.READY_CREDENTIALS)).status).toBe(401);
-    expect(stub!.requests).toEqual([]); // nothing reached the seller's API
+    expect(stub!.requests).toEqual([]);
   }, 30_000);
 });
 
@@ -133,13 +127,12 @@ describe('a hosted seller (T-435): deals', () => {
     const q = await quote(object, buyer);
     expect(q.status, JSON.stringify(q.body)).toBe(200);
     const id = q.body.commitmentId as Hex;
-    expect(storage.alarm).not.toBeNull(); // an open deal sets the alarm
+    expect(storage.alarm).not.toBeNull();
     await fund(buyer, id);
     await alarmsUntil(object, storage, 'the delivery', async () => (await stageOf(storage, id)) === 'delivered');
     expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     expect(stub!.runs()).toHaveLength(1);
     expect(stub!.workspacesNamed).toEqual([WS, WS]);
-    // No secret in the object's storage, its log lines, its card or its health.
     const stored = JSON.stringify([...(await storage.list({ prefix: '' })).entries()]);
     const shown = (await (await get(object, '')).text()) + JSON.stringify(await (await get(object, '/health')).json());
     for (const secret of [...Object.values(SECRETS), acct('seller-1').privateKey]) {
@@ -148,20 +141,18 @@ describe('a hosted seller (T-435): deals', () => {
       expect(shown).not.toContain(secret);
     }
     expect(logs.join('\n')).toContain(`serves POST ${BASE}/quote; journal in its Durable Object`);
-    // One entry per deal and per replay: no single value grows with every quote.
     const keys = [...(await storage.list({ prefix: '' })).keys()];
     expect(keys).toContain(`deal:${id}`);
     expect(keys).not.toContain('journal');
   }, 45_000);
 
   it('a reset of the object after the job started starts no second job and delivers once', async () => {
-    stub = await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 50, workspaces: true }); // the job runs a while
+    stub = await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 50, workspaces: true });
     const first = await seller();
     const buyer = agent('buyer-2');
     const id = (await quote(first.object, buyer)).body.commitmentId as Hex;
     await fund(buyer, id);
     await alarmsUntil(first.object, first.storage, 'the start', async () => (await stageOf(first.storage, id)) === 'started');
-    // The object resets: nothing in memory survives; a new instance reads the same storage.
     const second = await seller({ storage: first.storage });
     await alarmsUntil(second.object, first.storage, 'the delivery', async () => (await stageOf(first.storage, id)) === 'delivered');
     expect(stub!.runs()).toHaveLength(1);
@@ -173,7 +164,7 @@ describe('a hosted seller (T-435): a start that cannot be repeated', () => {
   it('a lost start answer, then a reset of the object: no second start, and the deal waits for a person', async () => {
     stub = await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 1, workspaces: true, failFirstStart: true });
     const b = bundleFor(stub.base);
-    (b.config as J).sellerApi.start.repeatable = false; // the company's API would charge a second start
+    (b.config as J).sellerApi.start.repeatable = false;
     const first = await seller({ bundle: b });
     const buyer = agent('buyer-1');
     const id = (await quote(first.object, buyer)).body.commitmentId as Hex;
@@ -199,7 +190,7 @@ describe('a hosted seller (T-435): a deal keeps the start it was priced with', (
     (moved.config as J).sellerApi.workspace.id = 'ws-hosted-2';
     const second = await seller({ storage: first.storage, bundle: moved });
     await alarmsUntil(second.object, first.storage, 'start-unknown', async () => (await stageOf(first.storage, id)) === 'start-unknown');
-    expect(stub!.workspacesNamed).toEqual([WS]); // the quote only: no start went to either account
+    expect(stub!.workspacesNamed).toEqual([WS]);
     expect(stub!.runs()).toEqual([]);
     expect(logs.join('\n')).toContain(`ALERT ${id} job.config_changed`);
   }, 45_000);
@@ -216,12 +207,12 @@ describe('a hosted seller (T-435): refusals', () => {
       const { object, storage } = await seller({ env });
       const health = await get(object, '/health');
       expect(health.status).toBe(503);
-      expect(((await health.json()) as J).reason).toBe('the seller could not start; its log says why'); // the detail is the log's
+      expect(((await health.json()) as J).reason).toBe('the seller could not start; its log says why');
       expect(logs.join('\n')).toContain(reason);
-      const again = await get(object, '/quote'); // within the minute after a failed start: 503 at once, no second start
+      const again = await get(object, '/quote');
       expect(again.status).toBe(503);
       await expect(object.alarm()).resolves.toBeUndefined();
-      expect(storage.alarm).not.toBeNull(); // it tries again later
+      expect(storage.alarm).not.toBeNull();
     }
   }, 30_000);
 
@@ -269,8 +260,8 @@ describe('the hosted seller\'s journal store (T-435)', () => {
     const journal: J = { deals, quotes: { k1: { bodyHash: 'h', answer: { commitmentId: '0x1' } } }, mandatesSeen: ['0xab club'] };
     store.save(journal);
     await new Promise((r) => setTimeout(r, 0));
-    expect(puts).toEqual([128, 4]); // 130 deals, 1 replay, 1 mandate list
-    store.save(journal); // nothing changed: nothing written
+    expect(puts).toEqual([128, 4]);
+    store.save(journal);
     journal.deals[Object.keys(deals)[5]!].stage = 'starting';
     store.save(journal);
     await new Promise((r) => setTimeout(r, 0));
