@@ -1,6 +1,6 @@
 # The Holdback Protocol: the seed
 
-- **Version:** v0.20007
+- **Version:** v0.20008
 - **Status:** Draft, until section 1's rule for leaving draft is met.
 - **Canonical copy:** https://github.com/rafaeldavid/crow-v0.2. Other copies follow it.
 
@@ -81,6 +81,8 @@ A settlement platform can host the protocol only if it provides each of these. A
 11. **Immutable programs.** A deployed settlement program that no account can change, pause or upgrade. A new version is a new deployment that parties opt into by signing under its domain.
 12. **Permissionless submission.** Anyone can submit a transaction to the settlement program without a role granted by anyone.
 
+13. **Public event log.** An append-only record of each step the settlement program takes, which anyone can read without permission and filter by commitment ID.
+
 A platform that lacks one of these cannot host a conforming deployment.
 
 ## 6. Messages and encoding
@@ -94,6 +96,24 @@ A platform that lacks one of these cannot host a conforming deployment.
 7. Settlement MUST refuse only what is malformed, unrepresentable or self-contradictory. It MUST NOT refuse a value because it is large or unusual.
 8. **Robustness.** An implementation MUST ignore fields it does not know in anything it only reads, such as a state report or an event. It MUST NOT sign, and settlement MUST NOT accept, a message with a field it does not know.
 9. **Extensions.** The terms MAY carry extensions. Each names an identifier, whether it is critical, and the hash of its body. A party, an adjudicator or settlement that does not implement a critical extension MUST refuse the deal before it is funded. A non-critical extension MAY be ignored by those that do not implement it. No extension may break a rule in this document.
+10. **Events.** Settlement MUST record every state change in the public event log (5.13), so anyone can follow a deal without a relay:
+
+    | Event | Recorded when | Carries |
+    | --- | --- | --- |
+    | Funded | The hold is funded | commitment ID, buyer, seller, the hold |
+    | Delivered | A delivery is posted | commitment ID, attempt, delivery hash |
+    | Decided | A decision is applied | commitment ID, adjudicator, role, outcome, judgment record hash, seed |
+    | FallbackStarted | The fallback's turn begins | commitment ID |
+    | Accepted | The buyer accepts | commitment ID, attempt |
+    | KeyReleased | The buyer's key is released | commitment ID, the buyer's sealed key |
+    | Paid | Tokens leave the hold | commitment ID, account, amount |
+    | Closed | The deal reaches a final stage | commitment ID, the final stage |
+
+    - Every event MUST carry the commitment ID.
+    - Folding a deal's events in order, with its terms, MUST give the stage, the payments and the released key that settlement holds.
+    - Events carry accounts, hashes, amounts, stages and sealed keys only, never identities or content.
+    - A binding MAY add events and fields. It MUST NOT drop or rename one, in this version or a later one.
+    - Readers MUST ignore event fields they do not know (6.8).
 
 ## 7. The deal
 
@@ -239,7 +259,9 @@ A binding maps section 5's primitives onto one platform, and names the cipher an
 | Key sealing | `x25519-xsalsa20poly1305` (X25519 key agreement with XSalsa20-Poly1305, the NaCl box) |
 | Funding authorization | [ERC-3009] `ReceiveWithAuthorization` from the payment account to the custody program's collector |
 | Custody | An escrow contract whose only operator is the settlement program |
-| Clock and widths | Block time in seconds; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; `appealDecideWindow` is the field `appealDecideSec` and `rejectGraceWindow` is `rejectGraceSec`, each at most 2^32 − 1 seconds; amounts `uint256` |
+| Clock and widths | Block time in seconds; deadlines `uint64`, no later than 9999-12-31T23:59:59-23:59; `appealDecideWindow` and `rejectGraceWindow` in seconds, each at most 2^32 − 1; amounts `uint256` |
+| Field names | Section 13's names, unchanged, in every EIP-712 type string |
+| Events | Solidity events in the contract's ABI, with the commitment ID as the first indexed topic. The settlement program's events are a deal's record; the token's own ERC-20 `Transfer` events are not part of it |
 | Beacon | A threshold-signed public beacon verified on chain |
 | Immutability | No owner, role, pause, upgrade proxy, fallback or receive function |
 
@@ -261,7 +283,7 @@ A deal's terms can be settled only by a deployment at or above the level the ter
 
 ## 13. Message fields
 
-These are the signed messages, by field, independent of any platform. Types: **account**, **hash** (a structure, body or content hash, as section 5 names), **amount** (a token identifier and an integer of base units), **time** and **window** (integers in the binding's time unit), **count** (an integer, 1 or more), **bytes**, **text** and the listed choices. "Optional" fields may be empty; a binding encodes empty values so that empty and present never collide. A binding MAY add fields that no rule here reads; it MUST NOT drop or change one.
+These are the signed messages, by field, independent of any platform. Types: **account**, **hash** (a structure, body or content hash, as section 5 names), **amount** (a token identifier and an integer of base units), **time** and **window** (integers in the binding's time unit), **count** (an integer, 1 or more), **bytes**, **text** and the listed choices. "Optional" fields may be empty; a binding encodes empty values so that empty and present never collide. A binding MAY add fields that no rule here reads; it MUST NOT drop or change one. Field names avoid words reserved in common contract languages, so a binding uses them unchanged.
 
 **Terms** (signed by the seller as the offer; its structure hash is the commitment ID):
 
@@ -272,8 +294,8 @@ These are the signed messages, by field, independent of any platform. Types: **a
 | `buyerPayment`, `sellerPayout` | account |
 | `deliverableHash`, `acceptanceHash` | hash, body hashes |
 | `price` | amount |
-| `primary`, `fallback`, `appeal` | account, each optional |
-| `policyHash`, `registryHash` | hash, required when `primary` is named |
+| `primaryAdjudicator`, `fallbackAdjudicator`, `appealAdjudicator` | account, each optional |
+| `policyHash`, `registryHash` | hash, required when `primaryAdjudicator` is named |
 | `fees` | list of { `recipient`: account, or the deciding adjudicator; `amount`: amount; `paidAt`: a set of ends } |
 | `defaultOutcome` | `buyer` or `seller` |
 | `offerExpiresAt`, `fundBy`, `deliverBy`, `judgeBy`, `fallbackBy` | time |
