@@ -1,12 +1,12 @@
-# T-642: Discovery names the build the World runs, after a rollback too
+# T-644: Discovery names the build the World runs, after a rollback too
 
 - **Lane:** api
 - **Phase:** 2
 - **Depends on:** T-413, T-422, T-629
-- **Paths this task may touch:** `apps/demo-cloud/src/worker.ts`; `apps/demo-cloud/src/world.ts`; `apps/demo-cloud/src/limits.test.ts`; `spec/openapi/paths.json`; `spec/openapi.json` (generated); `docs/api.md` (the discovery fields table); `docs/decisions/ADR-0055-discovery-names-the-world-build.md`; this file.
+- **Paths this task may touch:** `apps/demo-cloud/src/worker.ts`; `apps/demo-cloud/src/world.ts`; `apps/demo-cloud/src/limits.test.ts`; `spec/openapi/paths.json`; `spec/openapi.json` (generated); `docs/api.md` (the discovery fields table); `docs/decisions/ADR-0056-discovery-names-the-world-build.md`; this file.
 - **Human gate:** no. The change runs no deploy; the next operator deploy carries it on Rafa's word.
 - **Status:** review
-- **Agent/session:** t-r9-discovery-build session, 2026-11-30; branch `t-642-discovery-build`
+- **Agent/session:** t-r9-discovery-build session, 2026-11-30; branch `t-644-discovery-build`
 - **Roadmap row:** N235
 - **Change kind:** API and operator code (kind 4): `apps/demo-cloud`, plus the OpenAPI paths file
 
@@ -20,7 +20,7 @@ Make one discovery read describe one build. Commit and time both come from the h
 
 ## Acceptance criteria
 
-- [x] An ADR says what `demo.build.commit` and `deployedAt` mean across a deploy and a rollback (ADR-0055).
+- [x] An ADR says what `demo.build.commit` and `deployedAt` mean across a deploy and a rollback (ADR-0056).
 - [x] A test deploys A, deploys B, rolls the front Workers back while the World runs B, then moves the World to A: every read names one version, commit and time together, on both nodes, and the last names A with A's time.
 - [x] Without the World's binding, `deployedAt` is `null` on both nodes.
 - [x] The front Worker forwards no deploy time and drops one a caller sent.
@@ -45,7 +45,7 @@ All on 2026-11-30, at this branch's head, after `pnpm install` and `pnpm build`.
 
 ## Decisions
 
-- **The World's version, not the front Worker's** (ADR-0055). The World serves every route, and T-629's wait depends on discovery following it.
+- **The World's version, not the front Worker's** (ADR-0056). The World serves every route, and T-629's wait depends on discovery following it.
 - **No new field.** A front Worker's own version is in `wrangler deployments status`.
 - **OpenAPI revision 0.5, schema version unchanged.** The field's shape is the same; only its meaning on holdback-op2 changes.
 

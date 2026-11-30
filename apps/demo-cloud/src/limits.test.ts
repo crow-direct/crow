@@ -510,7 +510,7 @@ describe('each Worker, before the World object', () => {
   });
 });
 
-describe('discovery names the build the World runs, across a deploy and a rollback (ADR-0055)', () => {
+describe('discovery names the build the World runs, across a deploy and a rollback (ADR-0056)', () => {
   const A = { commit: 'a'.repeat(40), id: 'a', timestamp: '2026-11-25T12:47:01.000Z' };
   const B = { commit: 'b'.repeat(40), id: 'b', timestamp: '2026-11-26T06:19:30.000Z' };
   const B2 = { ...B, id: 'b2', timestamp: '2026-11-26T06:20:10.000Z' };

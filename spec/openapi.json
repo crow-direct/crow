@@ -8511,7 +8511,7 @@
                       "null"
                     ],
                     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
-                    "description": "When Cloudflare created the version of holdback-op1 that the World object runs (its version-metadata binding), in ISO 8601 UTC with milliseconds; it describes the same version as `commit`, so both nodes name the same pair. After a rollback, it names the newer version until the World object moves back. `null` when the World has no binding (T-413, ADR-0055)"
+                    "description": "When Cloudflare created the version of holdback-op1 that the World object runs (its version-metadata binding), in ISO 8601 UTC with milliseconds; it describes the same version as `commit`, so both nodes name the same pair. After a rollback, it names the newer version until the World object moves back. `null` when the World has no binding (T-413, ADR-0056)"
                   }
                 }
               },
