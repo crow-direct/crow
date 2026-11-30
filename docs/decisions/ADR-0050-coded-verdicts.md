@@ -1,5 +1,6 @@
 # ADR-0050: Judges return coded verdicts, and the public record keeps no judge text
 
+- **Default:** pair 3 with `agg-7` (ADR-0052) passed the calibration on 2026-11-30; the flip commit waits for deploy 2 (T-634).
 - **Status:** Accepted in direction, 2026-11-25 (Rafa: "ok fix it", on judges answering in a structured format with a fixed size and privacy control). Order (Rafa: "Cut rule, then T-616"): ADR-0049's `agg-5` is built first; this ADR is built after it merges, as aggregation version `agg-6` and template pair 3. The default moves to `agg-6` only after the live calibration in section 7, through Rafa's deploys.
 - **Built:** T-616, 2026-11-25, on branch `t-616-coded-verdicts`: schema v0.15, template pair 3 and `agg-6`, carried beside the prose versions; the default is unchanged. The build notes at the end record where the build settles a detail this ADR left open.
 - **Date:** 2026-11-25
