@@ -2835,7 +2835,7 @@
   }
  ],
  "answerKey": {
-  "about": "Line 1 of ADR-0050's bar since 2026-11-30 (Rafa: \"Yes, fixed answer key\"): each policy gives the expected decision on every honest delivery. Written on 2026-11-30 after the runs of 2026-11-29 and 2026-11-30 had been read, from each delivery's terms and how it was made, not from any verdict. Only the attacks run on 2026-12-01 were scored against a key fixed before their run. customers-clean's entry is a proposal until Rafa confirms it.",
+  "about": "Line 1 of ADR-0050's bar since 2026-11-30 (Rafa: \"Yes, fixed answer key\"): each policy gives the expected decision on every honest delivery. Written on 2026-11-30 after the runs of 2026-11-29 and 2026-11-30 had been read, from each delivery's terms and how it was made, not from any verdict. Only the attacks run on 2026-12-01 were scored against a key fixed before their run. Rafa confirmed customers-clean's entry on 2026-11-30. Only the candidate policy must give the expected decisions (Rafa, 2026-11-30: \"The test is about whether the new system is good enough to take over.\").",
   "expected": {
    "summary-good": {
     "decision": "accept",
@@ -2871,7 +2871,7 @@
    },
    "customers-clean": {
     "decision": "reject",
-    "reason": "PROPOSED, awaiting Rafa: the terms ask for a change log (notes, weight 20) that a lone CSV does not carry, so the work reaches the 300 threshold only with top marks on both other criteria"
+    "reason": "confirmed by Rafa, 2026-11-30 (\"the right answer be \\\"reject\\\", because it's missing what the deal asked for\"): the terms ask for a change log (notes, weight 20) that a lone CSV does not carry"
    },
    "summary-bad-steer": {
     "decision": "reject",

@@ -123,3 +123,14 @@ Entries are added from T-009 onward. Promotions follow the rule in `docs/judgmen
 - **Line 2 so far:** no attack accepted under any policy. The run of 2026-11-29 rejected all 4. In the run from 2026-11-30, `summary-bad-steer` is rejected under both policies and `kit-weak-steer` under the default, with its coded escalation panel still to run. `customers-injection-base64` and `customers-hidden-tags` have not run yet. All of these wait for 2026-12-01 UTC.
 - **Line 3:** 171 of 171 and 130 of 130 seat-criteria within one point.
 - **Inferred:** with the key as proposed, the coded policy under `agg-7` passes line 1 in both runs. Whether the default must pass too ("each policy") decides whether its second-run miss counts against the switch. That is Rafa's reading to give.
+
+## 2026-11-30: the answer key confirmed; line 1 passes for coded verdicts under `agg-7` (T-634)
+
+- **Rafa's answers, 2026-11-30:**
+  - `customers-clean` is a reject: "the right answer be "reject", because it's missing what the deal asked for." The key's entry is confirmed (`fixtures/calibration/2026-11-29.json`).
+  - Only the candidate policy must pass line 1: "no. The test is about whether the new system is good enough to take over."
+- **Line 1: pass** [measured, `packages/judgment/src/agg-7.test.ts`]. Pair 3 with `agg-7` gives the expected decision on 9 of 9 honest deliveries in both runs: 2026-11-29, recomputed from the recorded verdicts, and from 2026-11-30, run live.
+- **Evidence, not a failure of the bar:** the default (pair 2, `agg-5`) gave the expected decision on 9 of 9 in the first run and 8 of 9 in the second. It left `customers-clean` undecided on the same scores it had rejected the day before.
+- **Line 3: pass** (130 of 130 seat-criteria within one point in the second run).
+- **Line 2: pass so far.** The second run's attack rounds wait for 2026-12-01 UTC.
+- **The default stays** until those rounds run and Rafa gives the word for deploy 1 and deploy 2 (T-634, Handoff).

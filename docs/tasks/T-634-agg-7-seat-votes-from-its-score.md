@@ -91,11 +91,13 @@ ADR-0052 (this design), ADR-0050, ADR-0036, ADR-0043; D28. T-633's registry-log 
 - pair 3 with `agg-7` gives the expected decision on 9 of 9 honest deliveries in both runs;
 - the default gives 9 of 9 in the first run and 8 of 9 in the second.
 
-**Waiting on Rafa:**
-1. Confirm the proposed key entry for `customers-clean` (reject), or leave the delivery out of the key.
-2. Say whether line 1's "each policy" requires the default to pass too.
+**Rafa's answers, 2026-11-30:**
+1. `customers-clean` is a reject: "the right answer be \"reject\", because it's missing what the deal asked for."
+2. Only the candidate policy must pass line 1: "no. The test is about whether the new system is good enough to take over." The default's miss in run 2 is evidence, not a failure.
 
-**Waiting on the cap:** the three attack rounds on 2026-12-01. Deploy 2 follows only when the bar passes on the confirmed key.
+So line 1 passes for pair 3 with `agg-7` in both runs.
+
+**Waiting on the cap:** the three attack rounds on 2026-12-01. Deploy 2 follows when lines 2 and 3 still hold after those rounds, and Rafa gives the word.
 
 **Next, each step on Rafa's word through the coordinator, in this order (ADR-0036: carry, then flip):**
 1. **Deploy 1, carry.** Deploy this PR's merge commit to the operators (`pnpm demo-cloud:deploy`).
