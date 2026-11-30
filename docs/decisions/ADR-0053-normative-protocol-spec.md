@@ -37,6 +37,15 @@ Everything else wraps around the seed and MUST keep every seed rule: early accep
 - Every MUST cites an ADR, a D number, a schema or a contract function. BCP 14's boilerplate appears exactly as RFC 8174 section 2 gives it.
 - **A home of its own.** Rafa chose on 2026-11-30 a public repository for the seed alone: `rafaeldavid/crow-v0.2`, Apache-2.0, created the same day with `protocol.md`, a README and a changelog. The definition is written there from now on; this repository's `spec/protocol.md` is a copy of it, and the copy and the commit it came from are named in each change. A later task replaces the copy with a pinned version and a check that the two match.
 
+### 2a. The seed stands alone, with two companions
+
+Rafa, 2026-11-30: "Put all ADR references in a separate document, as this needs to be core and not dependent on any other documents." And: "This protocol needs to be cross referenced with the historical reading material on escrow to represent a historical continuation of escrow at machine speed for machine-to-machine agreements."
+
+- **`protocol.md`** cites nothing but external standards (BCP 14, RFC 8785, EIP-712, ERC-1271, ERC-3009). It defines its own terms, so it reads without this repository.
+- **`sources.md`** (`spec/protocol-sources.md` here) maps each rule to its ADR, D number, schema or contract function, says what the reference implementation runs today, and holds the OPEN items. It is informative.
+- **`lineage.md`** (`spec/protocol-lineage.md` here) places each seed rule in the history of escrow, from the reading list of 2026-11-18 (`docs/research/2026-11-18-reading-list.md`): the escrow deed, the letter of credit, the bill-broker, the merchant court, cotton arbitration, Babbage's cost of checking, Holmes on agreed words. It says what changes when both sides are machines. It is informative.
+- Every MUST still has a source; the source now lives in `sources.md`.
+
 ### 2b. The seed is VM-agnostic
 
 Rafa, 2026-11-30: "The protocol spec must also be EVM agnostic, it must be able to be implemented in any VM."

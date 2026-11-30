@@ -1,0 +1,132 @@
+# The Holdback Protocol: sources and open items
+
+- **For:** `protocol.md` v0.20004.
+- **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
+
+All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
+
+## 1. Sources by section
+
+### Section 1, conventions
+
+| Rule | Source |
+| --- | --- |
+| Precedence of `protocol.md` over every other part | ADR-0053 section 2 |
+| VM-agnostic, with bindings | ADR-0053 section 2b; amends ADR-0004 at the protocol level |
+| The version number | ADR-0053 section 3 |
+
+### Section 3, the parties
+
+| Rule | Source |
+| --- | --- |
+| Parties name all three adjudicators | ADR-0001; `CLAUDE.md`, Objective 1 |
+| Payment account and payout account | ADR-0033 |
+| Program accounts as buyer or seller | ADR-0040 section 5; ADR-0041 section 2; `common.schema.json#/$defs/PartySignature` |
+| Anyone submits; relays have no authority | ADR-0005 |
+
+### Section 4, the seed rules
+
+| Rule | Source |
+| --- | --- |
+| 1. Signed terms bind | ADR-0016; D28 |
+| 2. Every state change is signed | ADR-0005 |
+| 3. The hold is neutral | ADR-0001; ADR-0002 |
+| 4. Every hold ends | ADR-0002; ADR-0007 |
+| 5. Work committed before judged | D8; ADR-0012 |
+| 6. Verification is defended | ADR-0006 |
+| 7. Settlement happens once | ADR-0019; ADR-0033 |
+| 8. Money is exact | ADR-0022 |
+| 9. No one is required | ADR-0001; `docs/neutrality.md` |
+| 10. A failed judgment can be revisited | ADR-0048 (grace period, accepted); ADR-0054 (seller attempts, proposed) |
+
+### Section 5, primitives
+
+| Primitive | Source |
+| --- | --- |
+| Program-account authorization | ADR-0040 section 5; `HoldbackRules._requireSigned` |
+| Domain-separated typed signature | ADR-0005; ADR-0023; `HoldbackRules._domainNameAndVersion` |
+| Structure hash | `HoldbackTypes.commitmentId`; ADR-0029 |
+| Body hash | `packages/core/src/eip712.ts` |
+| Content hash | `delivery.schema.json` |
+| Funding authorization | ADR-0005; ADR-0031 section 3 |
+| Beacon verification | ADR-0018; ADR-0032 |
+| Immutable programs | ADR-0001; ADR-0002 |
+| Permissionless submission | ADR-0004; ADR-0005 |
+
+### Section 6, messages and encoding
+
+| Rule | Source |
+| --- | --- |
+| Signer builds its own domain | ADR-0028; `docs/team.md`, "Operator proposes, agent verifies" |
+| Domain version moves with signed structures | ADR-0023 |
+| Messages name the commitment and delivery | ADR-0029 |
+| Expiry | `HoldbackRules`, `MessageExpired` |
+| Amounts and rates | ADR-0022; `common.schema.json#/$defs/TokenAmount` |
+| Unrepresentable values | D31; `HoldbackRules.agreeAndFund`, `Unrepresentable` |
+| Refuse only the malformed | D31 |
+
+### Section 7, the deal
+
+| Rule | Source |
+| --- | --- |
+| What the terms bind | `commitment.schema.json`; `HoldbackTypes.TERMS_TYPEHASH` |
+| Deadline order; escalation window at least 1 | ADR-0031 section 6; `agreeAndFund` |
+| `rejectGraceSec` | ADR-0048 section 1 |
+| `maxSubmissions` | ADR-0031 section 6; ADR-0054 (proposed) |
+| Steps | `agreeAndFund`, `deliver`, `decide`, `reclaim`, `triggerFallback`, `triggerDefault` |
+| Steps after a reject | ADR-0048 sections 2 to 5 |
+| Primary commit-reveal | ADR-0016 |
+| Fallback and appeal seeds from the beacon | ADR-0018; ADR-0032 |
+| The appeal adjudicator never escalates | `HoldbackTypes.isValidOutcome` |
+| Where the money goes | ADR-0033; ADR-0031 section 4; `docs/architecture.md`, postings |
+
+### Sections 8 to 10
+
+| Rule | Source |
+| --- | --- |
+| The work's key released with the payment | D8; `HoldbackRules.decide` |
+| The buyer's evidence | D26 |
+| Checks first; no code execution | ADR-0006 |
+| Pinned models, two families, no one-family decision | ADR-0006; ADR-0043 |
+| No re-roll | ADR-0006; `docs/team.md`, "No re-roll" |
+| Untrusted content; schema-valid or abstain | ADR-0006; ADR-0049; ADR-0050 |
+| Judges check the terms only | D28 |
+| Neutrality | ADR-0001; ADR-0005; ADR-0018; `docs/neutrality.md` |
+| Never in the protocol | ADR-0002; ADR-0005; ADR-0006; ADR-0022; D28; D31; D35; ADR-0053 section 2b |
+
+### Section 11, the EVM binding
+
+| Row | Source |
+| --- | --- |
+| Signatures | `HoldbackRules._requireSigned` (SignatureCheckerLib) |
+| Domain and types | `contracts/src/HoldbackTypes.sol`; `packages/core/src/eip712.ts` |
+| Funding | ADR-0031 section 3; ERC-3009 collector |
+| Custody | Commerce Payments `AuthCaptureEscrow`; ADR-0003 |
+| Widths | `agreeAndFund`; `_paymentInfo` |
+| Beacon | `DrandQuicknetBeacon`; ADR-0018 |
+| Immutability | `HoldbackRules`, contract header; `contracts/test/fuzz/NoAdmin.fuzz.t.sol` |
+
+## 2. What the reference implementation runs today
+
+The phase-one contracts on Sepolia, frozen for an audit, run the seed with these limits:
+
+- **Grace period:** not built. A reject refunds at once. ADR-0048 builds it with the next contract version; until then Crow's own adjudicators hold a rubric deal's reject about a day before signing (ADR-0051).
+- **Seller attempts:** `maxSubmissions` must be 1 (ADR-0031 section 6). A retry is possible only as a settlement both parties sign. ADR-0054 proposes the rules.
+- **Party appeals, bonds and clubs:** SimChain only (D57, ADR-0031 section 8). They are not part of the seed.
+- **Built around the seed:** early acceptance, mutual settlement, one token per deployment (ADR-0019, ADR-0031); the operator API's idempotency keys, receipts, fees and permission checks (`docs/api.md`, ADR-0017, ADR-0023, ADR-0038); privacy options (ADR-0020, ADR-0024); the judgment pipeline's defaults (`docs/judgment-and-defenses.md`).
+- **Versions:** signing domain 0.8; schema v0.15.
+
+## 3. Open items
+
+Each is a place where the reference implementation and `protocol.md` disagree, or a decision is not made.
+
+- **OPEN-1.** Three version numbers: this document's, the schema's (0.15) and the signing domain's (0.8).
+- **OPEN-2.** The schemas define an `Offer` message; settlement checks the seller's signature over the terms and never reads `Offer`.
+- **OPEN-3.** The schema allows adjudicators only 65-byte ECDSA signatures; the rules contract also accepts ERC-1271, and the operators check adjudicators by key only.
+- **OPEN-4.** `messages.schema.json` says the adjudicator's acceptance "reserves bond"; phase one requires 0.
+- **OPEN-5.** `CLAUDE.md` says panels are "selected by commit-reveal"; only the primary's seed is a commit-reveal.
+- **OPEN-6.** Seed rule 10 is not in the phase-one contracts (section 2 above).
+- **OPEN-7.** The signed structures' fields are defined only in the EVM binding's code and the schemas. A VM-neutral list belongs in `protocol.md`.
+- **OPEN-8.** An adjudicator has one account for signing and its fee; the buyer and the seller each have two. A separate fee account would change a signed structure.
+- **OPEN-9.** `protocol.md` lists the grace period and the attempts among the terms. The phase-one terms carry `maxSubmissions` and no `rejectGraceSec`.
+- **OPEN-10.** `protocol.md` names the state after a reject `Rejected`. The phase-one contracts have no such state; ADR-0048 adds it.
