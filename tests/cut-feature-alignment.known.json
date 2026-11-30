@@ -46,6 +46,7 @@
     "spec/examples/event.bond-slashed.example.json": "spec/ [R6 part 2 (A); R6c-1 (G)]",
     "spec/openapi.json": "spec/ [R6 part 2 (A); R6c-1 (G)]",
     "spec/openapi/paths.json": "spec/ [R6 part 2 (A); R6c-1 (G)]",
+    "spec/protocol.md": "spec/ [R6 part 2 (A); R6c-1 (G)]",
     "spec/schemas/appeal.schema.json": "spec/ [R6 part 2 (A); R6c-1 (G)]",
     "spec/schemas/club.schema.json": "spec/ [R6 part 2 (A); R6c-1 (G)]",
     "spec/schemas/event.schema.json": "spec/ [R6 part 2 (A); R6c-1 (G)]"
