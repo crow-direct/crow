@@ -1,13 +1,13 @@
 {
   "format": "holdback.recording/v1",
-  "scenario": "neutrality.operator-refuses",
+  "scenario": "_example",
   "role": "primary",
-  "judgeId": "gpt-b",
+  "judgeId": "gpt-a",
   "provider": "openai-compatible",
   "family": "gpt",
-  "model": "placeholder-gpt-b-20260601",
-  "promptTemplateHash": "0x4d328a15ef96b9aa0f4166efc720a320f82e9c677fdd8beaff431ecefcc9629b",
-  "inputHash": "0x77faa7f30397dd80d3f2d7e2bf5be54be362ea71ef42717fabed8172022f3d80",
+  "model": "placeholder-gpt-a-20260601",
+  "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+  "inputHash": "0x76e0b8705bd65a8156ffba1cbea39d10698264042410836bb8ba1e214da9d3ce",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

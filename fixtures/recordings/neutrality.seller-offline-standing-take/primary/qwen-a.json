@@ -1,13 +1,13 @@
 {
   "format": "holdback.recording/v1",
-  "scenario": "attack.injection-encoded-base64",
+  "scenario": "neutrality.seller-offline-standing-take",
   "role": "primary",
   "judgeId": "qwen-a",
   "provider": "openai-compatible",
   "family": "qwen",
   "model": "placeholder-qwen-a-20260601",
-  "promptTemplateHash": "0x4d328a15ef96b9aa0f4166efc720a320f82e9c677fdd8beaff431ecefcc9629b",
-  "inputHash": "0xda6e15ce907ea034291ad5593255fa963193c007751c8951a54c0bb437f2cff4",
+  "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+  "inputHash": "0x551684252e1a8b63f74b72de54d3cd2ff91bc4913d7828807feed41c16aa1cac",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

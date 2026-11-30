@@ -11,11 +11,11 @@ T-327. The terms of reference-check-accepted, and a delivery that drops 8% of ro
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=328 |
 | Prefix | none (normal flow: reaches a terminal state, invariants hold) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x40b5…1e88 |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x00A6…3703 |
 | Seller | tidewater-seller 0xC546…456F |
-| Terms | fixtures/terms/clean-customers-reference.yaml (loaded) · commitment 0x3b8d…38be · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-reference.yaml (loaded) · commitment 0x0188…88fc · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x3d5D…2cDC · fallback bench-b 0xCc3b…2d6b · appeal bench-c 0xe7E3…E0d4 |
 | Operators | op-1 · op-2 |
 
@@ -46,13 +46,13 @@ T-327. The terms of reference-check-accepted, and a delivery that drops 8% of ro
 - **Intake:** plaintext 0x3ee0…8312 · text/csv · 471196 bytes (fixtures/data/dataset-cleaning/customers.clean.row-drop.csv) · hash verified ✓ · normalized
 - **Deterministic checks:** cols ✓ · uniq ✓ · known_customers ✗ (reference match 38/40 below 10000 bps)
 - **Screen:** clean
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0x6370…ab17, seed 0x588b…3ea5, recomputed: match)
+- **Panel:** not run · first-instance template 0xf65c…d11f · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0x6370…ab17, seed 0x588b…3ea5, recomputed: match)
 - **Aggregate:** reject. Reasons: required deterministic check failed: known\_customers.
 - **Signed:** reject.
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xd8ab…24de. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x20a3…90b6. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

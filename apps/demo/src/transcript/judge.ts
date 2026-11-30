@@ -1,4 +1,4 @@
-import type { JudgeVerdict } from '@holdback/core';
+import type { CodedRecordVerdict, JudgeVerdict } from '@holdback/core';
 import type { PromptView, VerdictView } from './types.js';
 import { plain } from '@holdback/testkit';
 
@@ -21,7 +21,16 @@ export function judgePromptView(system: string, user: string): PromptView {
   };
 }
 
-export function verdictView(v: JudgeVerdict): VerdictView {
+export function verdictView(v: JudgeVerdict | CodedRecordVerdict): VerdictView {
+  if ('format' in v) {
+    return {
+      overall: v.overall,
+      criteria: v.criteria.map((c) => ({ id: plain(c.id), score: c.score, evidence: c.reasons.join(', ') })),
+      injectionSuspected: v.injectionSuspected,
+      ...(v.injectionKinds.length ? { injectionEvidence: v.injectionKinds.join(', ') } : {}),
+      rationale: '',
+    };
+  }
   return {
     overall: v.overall,
     criteria: v.criteria.map((c) => ({ id: plain(c.id), score: c.score, evidence: plain(c.evidence) })),
