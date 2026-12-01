@@ -25,12 +25,14 @@ Non-goals: contract changes; `buy.mjs` or `try.mjs`.
 
 ## Acceptance criteria
 
-- [ ] An ended deal through `vault-buy` leaves `<purchase>-files/<id>.record.json` and a `{"record": …}` line on stderr.
-- [ ] `CROW_SELLER` naming another key refuses the offer before signing; a malformed address is refused.
+- [x] An ended deal through `vault-buy` leaves `<purchase>-files/<id>.record.json` and a `{"record": …}` line on stderr.
+- [x] `CROW_SELLER` naming another key refuses the offer before signing; a malformed address is refused.
 
 ## Evidence
 
-Filled in on the vault PR.
+- **The record, 2026-12-01** [measured]: the client's own loaders (`dealFiles`, `dealRecordModule` in `client/holdback.ts`) and the call `vault-buy` makes, run against the live operators for R6's deal `0xa544…d402`, read-only. The outcome line printed first. The record saved as `v-1-files/0xa544…d402.record.json`, 14,684 bytes, with 17 checks passed and 0 failed. The checks it left unrun need the deal key, which `vault-buy` passes.
+- **CROW_SELLER, 2026-12-01** [measured, against a local anvil]: `CROW_SELLER=0x12` is refused ("CROW_SELLER is not an address"). A valid address that conflicts with `CROW_EXPECT.seller` is refused ("name one seller"). A valid address goes on to the quote.
+- **Not measured**: a full purchase through `vault-buy` after this change. The local scripted world (`client/agents/run.ts`) fails to deploy at `client/agents/world.ts:125` (an ABI argument-count mismatch). That file is outside this diff. Rafa's live re-run measures the whole path (T-647, Handoff).
 
 ## Handoff
 

@@ -44,7 +44,9 @@ Non-goals: any change to `buy.mjs`, `try.mjs` or their pinned bundle; a live re-
   - Before: setup 2 rules (`WebFetch(domain:crow.direct)`, `Bash(vault-buy:*)`), 2 approvals after setup over 1 deal, 7 asks per deal.
   - After: setup 3 rules (`WebFetch(domain:crow.direct)`, `Bash(vault-buy:*)`, `Bash(deal-record:*)`), **0 approvals after setup** over 1 deal, 6 asks per deal (quote, approve, record, limits, resume, limits). 15 asks in all and 1 failed call, both unchanged.
 - **With T-648, setup takes 2 rules** [inferred]: the run's only `Bash(deal-record:*)` asks were its two record calls; `vault-buy` now saves the record, and the runner no longer offers `deal-record` in the vault mode. A live re-run measures it (Handoff).
-- **Local checks** [measured]: see the PR.
+- **Local checks, 2026-12-01** [measured]: `pnpm exec vitest run tools/duet`: 3 files, 103 of 103 tests passed, 2 of them new. `pnpm typecheck` and `eslint tools/duet` are clean. `node site/build.mjs && node site/check.mjs` pass; the first-deal paths are 4,997 (buyer) and 4,998 (seller) of 5,000 tokens, unchanged, since `vault.txt` is not on them.
+- **Review** [measured]: one reviewer pass, four non-blocking issues; fixed: the task ID out of the brief's usage line, `vault.txt` names the record's path in its own sentence, and the merge order and the positional boundary are written down here.
+- **Not in this PR** [measured]: on this machine `node site/build.mjs` also rewrites `examples/seller-worker-pin.ts`, `site/seller-worker.mjs` and `site/setup.mjs` against `origin/main` at `7df6a342`. Those files are outside this task, so they are left out.
 
 ## Decisions
 
