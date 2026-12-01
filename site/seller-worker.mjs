@@ -72329,6 +72329,19 @@ function executionFailed(e) {
 function chainSignerCheck(client, ctx, at = {}) {
 	let pinned;
 	const block = () => pinned ??= typeof at.blockNumber === "function" ? at.blockNumber().then((blockNumber) => ({ blockNumber })) : Promise.resolve(at.blockNumber !== void 0 ? { blockNumber: at.blockNumber } : {});
+	let rulesCode;
+	const realRules = () => {
+		rulesCode ??= block().then(async (b) => {
+			const c = await client.getCode({
+				address: ctx.rules,
+				...b
+			}) ?? "0x";
+			if (c === "0x") throw new Error(`the rules contract ${ctx.rules} has no code`);
+			return c;
+		});
+		rulesCode.catch(() => rulesCode = void 0);
+		return rulesCode;
+	};
 	return contractSignerRule({
 		code: async (address) => await client.getCode({
 			address,
@@ -72350,6 +72363,10 @@ function chainSignerCheck(client, ctx, at = {}) {
 					{
 						address: ctx.rules,
 						code: RULES_CHECKER
+					},
+					{
+						address: RULES_CODE_AT,
+						code: await realRules()
 					},
 					{
 						address: ctx.from,
@@ -72383,14 +72400,20 @@ function chainSignerCheck(client, ctx, at = {}) {
 		...ctx.plannedCode ? { plannedCode: (address, signature) => ctx.plannedCode(address, signature) } : {}
 	});
 }
-var ERC1271, YES_WORD, EXECUTION, RULES_CHECKER, CHECK_GAS, CHECK_BALANCE;
+var ERC1271, YES_WORD, EXECUTION, RULES_CODE_AT, RULES_CHECKER, CHECK_GAS, CHECK_BALANCE;
 var init_signer_reads = __esmMin((() => {
 	init_dist$3();
 	init__esm();
 	ERC1271 = parseAbi(["function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)"]);
 	YES_WORD = `${ERC1271_MAGIC}${"0".repeat(56)}`;
 	EXECUTION = /execution reverted|revert|out of gas|outofgas|invalid opcode|invalidfeopcode|opcodenotfound|invalid ?jump|stack ?(under|over)flow|max call depth|calltoodeep|return ?data out of bounds|outofoffset|EVM error/i;
-	RULES_CHECKER = "0x60203603806020600037602060008260006000355afa3d6020111516602357600080fd5b60206000f3";
+	RULES_CODE_AT = getAddress(`0x${keccak256(stringToBytes("holdback.signer-read.rules-code")).slice(-40)}`);
+	RULES_CHECKER = concat([
+		"0x3332141560305760203603806020600037602060008260006000355afa3d6020111516602a57600080fd5b60206000f3",
+		"0x5b3660006000376000600036600073",
+		RULES_CODE_AT,
+		"0x5af43d600060003e6062573d6000fd5b3d6000f3"
+	]);
 	CHECK_GAS = 3000000n;
 	CHECK_BALANCE = toHex(10n ** 24n);
 }));
