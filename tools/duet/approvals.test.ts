@@ -324,6 +324,21 @@ describe("the buyer's NAME=value settings before a command (P-16, T-611's CROW_S
     expect(b.ran()[0]!['settings']).toEqual({ CROW_SELLER: SELLER });
   });
 
+  it("hands CROW_SELLER to an installed command that takes settings, such as vault-buy, and refuses it for one that does not (T-648)", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 't648-settings-')));
+    made.push(base);
+    const [repo, work, owner] = ['repo', 'work', 'owner'].map((n) => { const p = join(base, n); mkdirSync(p); return p; }) as [string, string, string];
+    const script = join(base, 'cmd.ts');
+    writeFileSync(script, "console.log(JSON.stringify({ argv: process.argv.slice(2), seller: process.env.CROW_SELLER ?? null, operators: process.env.HOLDBACK_OPERATORS }));\n");
+    const installed = (settings: boolean) => ({ commands: { 'vault-buy': { script, check: (a: string[]) => a, ...(settings ? { settings: true } : {}) } } });
+    const tools = (settings: boolean) => new Toolbox({ role: 'buyer', work, owner, repo, operators: OPERATORS, allow: [], secrets: new Secrets(), rec: new Recorder(join(base, `record-${settings}.jsonl`), new Secrets()), installed: installed(settings) });
+    const args = [`CROW_SELLER=${SELLER}`, 'https://seller.example/quote', '{"rows":5}', '5000000'];
+    const r = await tools(true).call('run_command', { command: 'vault-buy', args });
+    expect(r.isError).toBe(false);
+    expect(printed(r.content)).toMatchObject({ argv: args.slice(1), seller: SELLER });
+    expect(printed((await tools(false).call('run_command', { command: 'vault-buy', args })).content).argv).toEqual(args);
+  });
+
   it('sets no seller when the agent gives none', async () => {
     const b = buyer();
     expect(printed((await b.buy(b.quote)).content).seller).toBeNull();
@@ -602,8 +617,15 @@ describe('a buyer that pays from its vault (R6)', () => {
   it('counts the allow rules of the first deal as setup, and per deal after it only the asks no rule covers', () => {
     const asks = [read('/llms.txt'), read('/buy.txt'), read('/vault.txt'), vb('https://q', '{}', '5'), vb('approve', ID, '5'), vb('https://q', '{}', '5'), vb('approve', ID, '5'), vb('https://q', '{}', '5'), vb('approve', ID, '5')];
     expect(setupSplit(asks)).toEqual({ setup_rules: ['WebFetch(domain:crow.direct)', 'Bash(vault-buy:*)'], approvals_setup: 2, deals_after_setup: 2, approvals_after_setup: 0, asks_after_setup: 2 });
-    const more = [...asks.slice(0, 5), tool('write_file', { path: 'a', content: 'x' }), vb('https://q', '{}', '5'), vb('approve', ID, '5')];
+    const more = [...asks.slice(0, 5), vb('https://q', '{}', '5'), tool('write_file', { path: 'a', content: 'x' }), vb('approve', ID, '5')];
     expect(setupSplit(more)).toMatchObject({ approvals_after_setup: 1, asks_after_setup: 3, deals_after_setup: 1 });
+  });
+
+  it("ends setup at the second deal's first quote, so the first deal's own record call is setup (T-647)", () => {
+    const rec = (n: number) => tool('run_command', { command: 'deal-record', args: [ID, '--as', 'buyer', '--out', `deal-${n}.json`] });
+    const asks = [read('/llms.txt'), vb('limits'), vb('CROW_SELLER=0x1', 'https://q', '{}', '5'), vb('https://q', '{}', '5'), vb('approve', ID, '5'), rec(1), vb('https://q', '{}', '5'), vb('approve', ID, '5'), rec(2), vb('limits'), vb('resume', ID)];
+    expect(setupSplit(asks)).toEqual({ setup_rules: ['WebFetch(domain:crow.direct)', 'Bash(vault-buy:*)', 'Bash(deal-record:*)'], approvals_setup: 3, deals_after_setup: 1, approvals_after_setup: 0, asks_after_setup: 5 });
+    expect(setupSplit(asks.slice(0, 6))).toMatchObject({ approvals_setup: 3, deals_after_setup: 0, approvals_after_setup: null });
   });
 
   it('has no after-setup count for a run that never approved, and does not take a refused approve as a deal', () => {
@@ -628,6 +650,8 @@ describe('a buyer that pays from its vault (R6)', () => {
     for (const ok of [['https://s/quote', '{"rows":5}', '5000000'], ['https://s/quote', '{}', '5', 'https://s/defaults'], ['approve', ID, '5000000'], ['approve', ID, '5', '--stop-after-funding'], ['limits'], ['resume'], ['resume', ID]]) expect(check(ok)).toEqual(ok);
     for (const bad of [['--help'], [], ['approve', 'x', '5'], ['https://s/quote', 'not json', '5'], ['limits', 'x'], ['https://s/quote', '{}', '5.5']]) expect(() => check(bad), bad.join(' ')).toThrow(/vault-buy|scope/);
     expect(i.commands['vault-buy']!.long!(['approve', ID, '5'])).toBe(true);
+    expect(i.commands['vault-buy']!.settings).toBe(true);
+    expect(i.repository).toEqual(['check-delivery']);
     writeFileSync(join(root, 'gas.json'), JSON.stringify({ privateKey: 'short' }));
     expect(() => vaultBuy(setup, '/x')).toThrow(/privateKey/);
   });
@@ -636,6 +660,7 @@ describe('a buyer that pays from its vault (R6)', () => {
     const brief = vaultBrief();
     for (const part of [`A seller we found: ${TEST_SELLER}.`, '{"rows":5}', `Buy it ${VAULT_DEALS} times`, 'at most 5000000 base units', 'a deal', '"cols", "rows" and "uniq"', 'vault-buy', START_AT_DOCS]) expect(brief).toContain(part);
     for (const [name, usage] of Object.entries(VAULT_USAGE)) expect(brief.split(`- ${name} ${usage}`)).toHaveLength(2);
-    expect(brief).not.toMatch(/key store is|buy-with-signer/);
+    expect(brief).not.toMatch(/key store is|buy-with-signer|- deal-record/);
+    expect(brief).toContain('CROW_SELLER=0x<seller address>');
   });
 });

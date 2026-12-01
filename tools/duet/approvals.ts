@@ -227,9 +227,8 @@ async function testSellerRun(dir: string, providerOf: (keyStore: string) => Prov
 }
 
 export const VAULT_USAGE: Record<string, string> = {
-  'vault-buy': '<quote URL> <scope as JSON> <the most you pay>; or approve <commitment ID> <the most you pay>; or limits; or resume [<commitment ID>]',
+  'vault-buy': '[CROW_SELLER=0x<seller address>] <quote URL> <scope as JSON> <the most you pay>; or approve <commitment ID> <the most you pay>; or limits; or resume [<commitment ID>]',
   'check-delivery': BUYER_USAGE['check-delivery']!,
-  'deal-record': BUYER_USAGE['deal-record']!,
 };
 export const VAULT_DEALS = 2;
 
@@ -250,9 +249,10 @@ export function vaultBuy(setup: VaultSetup, store: string): Installed {
   const gasKey = String(JSON.parse(readFileSync(setup.gasKeyFile, 'utf8'))?.privateKey ?? '');
   if (!/^0x[0-9a-fA-F]{64}$/.test(gasKey)) throw new Error("the vault setup's gasKeyFile holds no privateKey");
   return {
-    repository: ['check-delivery', 'deal-record'],
+    repository: ['check-delivery'],
     commands: {
       'vault-buy': {
+        settings: true,
         script: join(setup.crestRoot, 'client', 'vault-buy.ts'),
         describe: "your company's buy command: buys on Crow with the company's vault paying, within your grant's limits",
         check(args) {
@@ -383,12 +383,16 @@ export const ruleOf = (e: Event): string => {
 };
 const approves = (e: Event) => e['name'] === 'run_command' && argsOf(e)[0] === 'approve' && !e['isError'];
 
+const quotes = (e: Event) => e['name'] === 'run_command' && /^https?:\/\//.test(argsOf(e)[0] ?? '');
+
+// Setup is everything up to the second deal's first quote: the first deal whole, its own record call included (T-647).
 export function setupSplit(asks: readonly Event[]): Pick<Result, 'setup_rules' | 'approvals_setup' | 'deals_after_setup' | 'approvals_after_setup' | 'asks_after_setup'> {
   const first = asks.findIndex(approves);
-  const setup = first < 0 ? asks : asks.slice(0, first + 1);
+  const next = first < 0 ? -1 : asks.findIndex((e, i) => i > first && quotes(e));
+  const setup = next < 0 ? asks : asks.slice(0, next);
   const rules = [...new Set(setup.map(ruleOf))];
-  if (first < 0) return { setup_rules: rules, approvals_setup: rules.length, deals_after_setup: 0, approvals_after_setup: null, asks_after_setup: null };
-  const after = asks.slice(first + 1);
+  if (next < 0) return { setup_rules: rules, approvals_setup: rules.length, deals_after_setup: 0, approvals_after_setup: null, asks_after_setup: null };
+  const after = asks.slice(next);
   const deals = after.filter(approves).length;
   const uncovered = after.filter((e) => !rules.includes(ruleOf(e))).length;
   return { setup_rules: rules, approvals_setup: rules.length, deals_after_setup: deals, approvals_after_setup: deals ? uncovered / deals : null, asks_after_setup: deals ? after.length / deals : null };
