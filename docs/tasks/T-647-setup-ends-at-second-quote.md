@@ -58,4 +58,5 @@ Non-goals: any change to `buy.mjs`, `try.mjs` or their pinned bundle; a live re-
 
 - Done: the runner's split, the settings pass-through, the vault mode's commands, `vault.txt`.
 - **Order:** this PR merges, and the site deploys, only after T-648's vault PR merges. Before it, `vault.txt`'s 2 rules and the record sentence are not yet true, and the runner would hand `CROW_SELLER` to a `vault-buy` that ignores it.
+- **The live re-run, Rafa's command** (Rafa's model keys; Sepolia test tokens; at most USD 5). First update the vault clone that R6's setup file names as `crestRoot` to the vault's `main` with T-648 (`git -C <crestRoot> pull`). Then, from a Crow checkout with this PR merged and built (`pnpm build`), give the runner R6's setup file and this branch's `vault.txt` as a draft until the site deploys: `node --env-file=<holdback>/.env tools/duet/approvals.ts run --runs claude:buy --budget-usd 5 --test-seller --vault <R6 setup.json> --vault-page site/vault.txt`.
 - Waiting: T-648's vault PR merged, then Rafa's live re-run (command in the PR). Expected: 2 setup rules, 0 approvals after setup, no failed call.

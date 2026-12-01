@@ -26,7 +26,7 @@ Non-goals: contract changes; `buy.mjs` or `try.mjs`.
 ## Acceptance criteria
 
 - [x] An ended deal through `vault-buy` leaves `<purchase>-files/<id>.record.json` and a `{"record": …}` line on stderr.
-- [x] `CROW_SELLER` naming another key refuses the offer before signing; a malformed address is refused.
+- [x] `CROW_SELLER` naming another key refuses the offer before signing (by reading: `VaultBuyer.served()` and Holdback's `readOffer`); a malformed address is refused (measured).
 
 ## Evidence
 
@@ -34,6 +34,9 @@ Non-goals: contract changes; `buy.mjs` or `try.mjs`.
 - **CROW_SELLER, 2026-12-01** [measured, against a local anvil]: `CROW_SELLER=0x12` is refused ("CROW_SELLER is not an address"). A valid address that conflicts with `CROW_EXPECT.seller` is refused ("name one seller"). A valid address goes on to the quote.
 - **Not measured**: a full purchase through `vault-buy` after this change. The local scripted world (`client/agents/run.ts`) fails to deploy at `client/agents/world.ts:125` (an ABI argument-count mismatch). That file is outside this diff. Rafa's live re-run measures the whole path (T-647, Handoff).
 
+- **Review** [measured]: one reviewer pass. Its regression is fixed: the agent path's purchase listing read the new `p-…-files` record folder as a purchase. So is its minor gap: a queued record is now saved before a failure exits.
+
 ## Handoff
 
-See the vault PR.
+- The vault PR is https://github.com/rafaeldavid/crow-agent-vault/pull/24. Merge it before rafaeldavid/crow#877 (T-647).
+- After both merge: update the vault clone the runner's setup names (`crestRoot`) to the vault's `main`, then run Rafa's live re-run (T-647, Handoff).
