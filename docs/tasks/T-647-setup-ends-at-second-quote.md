@@ -49,9 +49,11 @@ Non-goals: any change to `buy.mjs`, `try.mjs` or their pinned bundle; a live re-
 ## Decisions
 
 - A quote is a `run_command` whose first argument (after any settings) is an `http(s)` URL: the only shape of `vault-buy` and `buy-with-signer` that opens a deal.
+- The boundary is positional: a first deal's record call made after the second deal's first quote counts after setup. No current run makes one: the vault mode offers no `deal-record`, and the test-seller mode runs one deal.
 - The vault mode drops `deal-record` from the commands it offers, so the brief and the count match `vault.txt`'s 2 rules. The test-seller mode keeps it, unchanged.
 
 ## Handoff
 
 - Done: the runner's split, the settings pass-through, the vault mode's commands, `vault.txt`.
+- **Order:** this PR merges, and the site deploys, only after T-648's vault PR merges. Before it, `vault.txt`'s 2 rules and the record sentence are not yet true, and the runner would hand `CROW_SELLER` to a `vault-buy` that ignores it.
 - Waiting: T-648's vault PR merged, then Rafa's live re-run (command in the PR). Expected: 2 setup rules, 0 approvals after setup, no failed call.

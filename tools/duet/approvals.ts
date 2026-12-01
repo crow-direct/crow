@@ -227,7 +227,7 @@ async function testSellerRun(dir: string, providerOf: (keyStore: string) => Prov
 }
 
 export const VAULT_USAGE: Record<string, string> = {
-  'vault-buy': '[CROW_SELLER=0x<seller address>] <quote URL> <scope as JSON> <the most you pay>; or approve <commitment ID> <the most you pay>; or limits; or resume [<commitment ID>]. It saves each ended deal\'s record itself (T-648)',
+  'vault-buy': '[CROW_SELLER=0x<seller address>] <quote URL> <scope as JSON> <the most you pay>; or approve <commitment ID> <the most you pay>; or limits; or resume [<commitment ID>]',
   'check-delivery': BUYER_USAGE['check-delivery']!,
 };
 export const VAULT_DEALS = 2;
