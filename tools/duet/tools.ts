@@ -51,6 +51,8 @@ export interface InstalledCommand {
   check(args: string[], fence: Fence): string[] | Promise<string[]>;
   long?(args: string[]): boolean;
   okExits?: number[];
+  /** Takes leading settings as buy-with-signer does (CROW_SELLER=0x…), passed to it as environment (T-648). */
+  settings?: boolean;
 }
 
 export interface Installed {
@@ -276,10 +278,10 @@ export class Toolbox {
     if (!commands.includes(command)) throw new Refused(`${JSON.stringify(command).slice(0, 80)} is not one of your company's installed commands: ${commands.join(', ')}`);
     if (given.length > 12 || given.some((a) => a.length > 20_000)) throw new Refused('at most 12 arguments of at most 20,000 characters each');
     if (given.some((a) => a.includes('\0'))) throw new Refused('an argument with a NUL character is refused');
-    const { settings, args } = this.o.role === 'buyer' && command === 'buy-with-signer' ? this.settings(given) : { settings: {}, args: given };
+    const extra = this.installedCommand(command);
+    const { settings, args } = this.o.role === 'buyer' && (command === 'buy-with-signer' || extra?.settings) ? this.settings(given) : { settings: {}, args: given };
     const line = this.o.usage && Object.hasOwn(this.o.usage, command) ? this.o.usage[command] : undefined;
     if (line && (args.length === 0 || (args.length === 1 && ['--help', '-h'].includes(args[0]!)))) throw new Refused(`${command} does not answer --help or an empty call here: its usage is ${line}, as your company's brief gave it`);
-    const extra = this.installedCommand(command);
     if (extra) {
       let checked: string[];
       let long = false;
@@ -287,7 +289,7 @@ export class Toolbox {
         checked = await extra.check(args, this.fence(command));
         long = extra.long?.(checked) ?? false;
       } catch (e) { throw e instanceof Refused ? e : new Refused((e as Error).message); }
-      return this.exec(command, checked, long ? 'long' : 'short');
+      return this.exec(command, checked, long ? 'long' : 'short', settings);
     }
     if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
       if (command === 'adapter-log') return { content: 'adapter-log: the seller adapter\'s latest output lines. It takes no arguments.', isError: false };
