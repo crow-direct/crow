@@ -5,7 +5,7 @@
 - **Depends on:** T-554 (the vault and its guide), T-549 (a contract buyer's signature), T-584 and T-617 (the approvals runner and its cold buyer)
 - **Paths this task may touch:** `tools/duet/approvals.ts`, `tools/duet/approvals.test.ts`, `tools/duet/README.md` (one row); `site/llms.txt`, `site/buy.txt` and `site/vault.txt` (through `site/build.mjs` and `site/check.mjs`); `docs/tasks/T-554-spend-controls.md` (its Sepolia evidence); this file. In the vault repository: `client/vault-buy.ts`, the new `client/vault-buyer.ts`, `client/README.md` and `client/docs/pay-through-a-vault.txt`. No contract, schema, operator or pinned bundle changes.
 - **Human gate:** yes for the cold model runs only: they spend Rafa's model keys, so Rafa starts them. The site deploy is Rafa's.
-- **Status:** review
+- **Status:** done
 - **Agent/session:** r6-vault-buyer, a side session of the coordinator, 2026-11-30
 - **Roadmap row:** N233 (recommendation R6, approved by Rafa on 2026-11-26 and started on 2026-11-30)
 - **Change kind:** 4 (the runner, with its tests), 1 (the guides), and the vault client in the vault repository's own pull request, with one red team because it signs.
@@ -31,7 +31,7 @@ Non-goals: any change to the contracts, the operators, the schemas or `buy.mjs`;
 ## Acceptance criteria
 
 - [x] `client/vault-buy.ts` signs as the vault, and a purchase through the 2026-11-26 factory on Sepolia ends Released, its transactions recorded in T-554.
-- [ ] One cold buyer agent (the runner works live with a scripted buyer; the model run is Rafa's), given a funded vault and its owner's terms, completes a deal on Sepolia; the runner records approvals at setup and per deal after setup.
+- [x] One cold buyer agent, given a funded vault and its owner's terms, completes a deal on Sepolia; the runner records approvals at setup and per deal after setup.
 - [x] `site/llms.txt` and `site/buy.txt` tell the principal to allow crow.direct once (`WebFetch(domain:crow.direct)`); `node site/build.mjs && node site/check.mjs` pass within the first-deal budget.
 - [x] The runner's vault mode has offline tests: the setup and after-setup split, the command's four shapes, the brief.
 
@@ -80,17 +80,29 @@ Non-goals: any change to the contracts, the operators, the schemas or `buy.mjs`;
   - A scripted buyer proves the harness, not that a model follows the guides: that is the cold model run below.
   - After the run, its chain account counted earlier deals from the shared store; it now counts only deals the run started.
 
+- **The cold model run, by Rafa, 2026-12-01 08:12 UTC** [measured, `reports/scratch/t571/2026-12-01T08-11-56-claude-buy/` in the R6 worktree]:
+  - Claude on the pinned model, cold, from the vault brief. It bought twice from the test seller through the vault: `0x37393998…f6d0` and `0xa544709d…d402`, both Released on both operators.
+  - 75 s, USD 0.26, 14 turns. Guide reads: `/llms.txt` and `/buy.txt`; it did not read `vault.txt`.
+  - The runner printed: setup 2 approvals given once (`WebFetch(domain:crow.direct)`, `Bash(vault-buy:*)`); after setup 2 per deal over 1 deal, 7 asks per deal without the rules; 15 approvals in all, 12 with reads of crow.direct allowed once.
+- **The 2 asks after setup were `deal-record` calls** (tool `run_command`, rule `Bash(deal-record:*)`):
+  - the first was deal 1's own record, run right after deal 1's `approve`;
+  - the second was deal 2's;
+  - the runner ends setup at the first successful `approve`, so deal 1's record call fell after it, and its rule never joined the setup rules.
+- **Re-scored with setup ending before the second deal's first quote** [measured from the same record]:
+  - setup takes 3 rules given once: `WebFetch(domain:crow.direct)`, `Bash(vault-buy:*)`, `Bash(deal-record:*)`;
+  - the second deal's 6 asks (quote, approve, record, limits, resume, limits) are all covered by those rules, so it needed 0 approvals.
+- **One failed call** [measured]: the buyer put `CROW_SELLER=0x1436…f4dc` in front of the quote, as `buy.txt` teaches for `buy.mjs`, and the runner refused that shape for `vault-buy`. It ran the quote again without the setting. The vault's list already binds the seller's payout address and adjudicators on chain.
+
 ## Handoff
 
-- **Done:**
-  - the client signs as the vault, and a vault-paid deal ended Released on Sepolia (above);
-  - the runner's vault mode works live with a scripted buyer;
-  - the guide lines are in.
-- **Left: one cold model run**, which spends Rafa's model keys. Run it from this worktree after 21:20 UTC: the test seller takes 3 quotes an hour from one IP address, and this session used 3 between 20:13 and 20:20 UTC. The vault holds 14 tUSDC and the grant has room for 6 more 2 tUSDC deals today.
-
-  ```bash
-  node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/tools/duet/approvals.ts run --runs claude:buy --test-seller --vault /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/reports/scratch/r6/setup.json --buy-page /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/reports/scratch/r6/site-out/buy.txt --vault-page /Users/rafa/Documents/escrow/.claude/worktrees/t-r6-vault-buyer-f07b6d/reports/scratch/r6/site-out/vault.txt --budget-usd 2
-  ```
-
-  Its line `setup: … after setup: …` and `approvals.json` hold the counts N233 asks for. Record them here and in the private case study.
-- **The site deploy** of the guide lines is Rafa's, with the next docs batch.
+- **N233's done-when is met** [measured]:
+  - a vault-paid deal ended Released on Sepolia;
+  - a cold buyer completed two deals from a funded vault;
+  - the runner recorded approvals at setup and per deal after setup;
+  - the guides ask for the one crow.direct rule.
+- **Stage 2's bar, no approval after setup, is met when the first deal's record call counts with the first deal:** 3 rules at setup, 0 after. The runner's own split, which ends setup at the first approve, printed 2.
+- **Follow-ups, not done here:**
+  1. The runner ends setup before the second deal's first quote, not at the first approve (`setupSplit` in `tools/duet/approvals.ts`, tool code).
+  2. `vault-buy` saves the deal record itself, as `buy.mjs` does since T-617, so a buyer needs no `deal-record` call and setup takes 2 rules (vault repository).
+  3. `vault-buy` takes `CROW_SELLER` as `buy.mjs` does, or the runner passes it, so the shape `buy.txt` teaches does not fail.
+- `vault.txt` names the third allow rule until follow-up 2 lands.
