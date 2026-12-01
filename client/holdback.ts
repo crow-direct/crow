@@ -29,6 +29,9 @@ export const agentModule = (): Promise<J> => load(join(holdbackRoot(), 'examples
 export const verify = (): Promise<J> => load(join(holdbackRoot(), 'examples', 'verify.ts'));
 export const encode = (): Promise<J> => load(join(holdbackRoot(), 'packages', 'settlement', 'dist', 'evm', 'encode.js'));
 export const chains = (): Promise<J> => load(join(holdbackRoot(), 'packages', 'core', 'dist', 'chains.js'));
+/** Holdback's deal files (saveWork, keepRecords) and deal record, so a purchase saves its record as buy-with-signer does (T-617). */
+export const dealFiles = (): Promise<J> => load(join(holdbackRoot(), 'examples', 'deal-files.ts'));
+export const dealRecordModule = (): Promise<J> => load(join(holdbackRoot(), 'examples', 'deal-record.ts'));
 
 /** A forge artifact's ABI from Crest's own build (`forge build` writes out/). */
 export function crestAbi(name: string): J[] {

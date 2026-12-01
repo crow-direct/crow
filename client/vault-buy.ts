@@ -4,13 +4,14 @@
 // nothing: the call carries the agent's signed agreement, and the vault approves only the payment it has just checked.
 // Test tokens only: it refuses a mainnet chain.
 //
-//   node client/vault-buy.ts <quote URL> <scope, as JSON> <the most you pay, base units> [<defaults URL>]
+//   [CROW_SELLER=0x<seller address>] node client/vault-buy.ts <quote URL> <scope, as JSON> <the most you pay, base units> [<defaults URL>]
 //       asks the seller for a quote with the vault as the payment address, reads the offer from every operator, asks the
 //       vault in a dry run whether its limits allow this payment, prints all of it, and stops with exit status 3:
 //       nothing is signed or paid. Its last line on stderr is the approve command.
 //   node client/vault-buy.ts approve <commitment ID> <the most you pay, base units> [--stop-after-funding]
 //       funds exactly the offer the stop showed, if every operator still serves it and the vault's limits allow it, then
-//       follows the deal to its outcome and tells the vault the deal has ended. A refusal by a limit names the limit,
+//       follows the deal to its outcome, tells the vault the deal has ended, and saves the deal's record beside its
+//       purchase folder (<purchase>-files/<commitment ID>.record.json), as buy-with-signer does. A refusal by a limit names the limit,
 //       the grant and the numbers; nothing is sent.
 //   node client/vault-buy.ts limits
 //       the agent's grant and every grant above it: limits, what is used, state, and the vault's balance.
@@ -21,19 +22,21 @@
 // HOLDBACK_DEPLOYMENT (a test chain's deployment file, as JSON) or Sepolia's pin, CREST_RPC, CREST_VAULT, CREST_MODULE,
 // CREST_KEY_FILE (the agent's key file: privateKey and encryptionSecretKey, kept where the agent cannot read it),
 // CREST_STORE (a folder for each purchase's key store), CREST_GAS_KEY (the helper that pays gas), CROW_EXPECT as for
-// Holdback's buy-with-signer, CREST_BUYER (agent, the default, or vault: the vault is the buyer and the agent signs for it), and with CREST_BUYER=vault, CREST_DEAL_KEY_FILE
+// Holdback's buy-with-signer, CROW_SELLER (the seller's signing address, as it gave it by its own channel: an offer
+// signed by any other key is refused), CREST_BUYER (agent, the default, or vault: the vault is the buyer and the agent signs for it), and with CREST_BUYER=vault, CREST_DEAL_KEY_FILE
 // (the deal's decryption key, encryptionSecretKey, a copy of which the principal keeps). Exit status: 0 done, 1 error, 2 usage, 3 stopped for approval, 5 refused by the vault.
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentModule, buyerSigner, chains, crestAbi, encode, fundingErrors, verify, viem, type J } from './holdback.ts';
+import { agentModule, buyerSigner, chains, crestAbi, dealFiles, dealRecordModule, encode, fundingErrors, verify, viem, type J } from './holdback.ts';
 import { Refusal, VaultBuyer, type Hex, type Purchase } from './vault-buyer.ts';
 
 const USAGE = `vault-buy: buy from a seller on Crow, paid from your company's Crest vault within your grant's limits.
   vault-buy <quote URL> <scope, as JSON> <the most you pay, base units> [<defaults URL>]   quote, check, show; stops (exit 3) before paying
-  vault-buy approve <commitment ID> <the most you pay, base units> [--stop-after-funding]    fund that offer from the vault, follow it to its outcome
+  vault-buy approve <commitment ID> <the most you pay, base units> [--stop-after-funding]    fund that offer from the vault, follow it to its outcome, save its record
   vault-buy limits                                                                           your grant's limits, what is used, and the vault's balance
   vault-buy resume [<commitment ID>]                                                         follow funded deals again
-Example: vault-buy https://seller.example/quote '{"rows": 5}' 2000000`;
+Example: vault-buy https://seller.example/quote '{"rows": 5}' 2000000
+With the seller's signing address, as it gave it to you: CROW_SELLER=0x<address> vault-buy <quote URL> ...`;
 
 const MAX = { u128: (1n << 128n) - 1n, u32: (1n << 32n) - 1n };
 const args = process.argv.slice(2);
@@ -56,7 +59,12 @@ if (pos[0] === '--help' || pos[0] === '-h') { console.log(USAGE); process.exit(0
 if (!pos[0]) { console.error(USAGE); process.exit(2); }
 
 const v = await viem();
-const { BuyerSigner, printable } = await buyerSigner();
+const { BuyerSigner, printable, sellerOf } = await buyerSigner();
+const { keepRecords } = await dealFiles();
+const { dealRecord } = await dealRecordModule();
+// Each ended deal's record, read from every operator and saved as a file, as buy-with-signer saves it (T-617): the outcome
+// prints first, and a record not read within 30 s is reported as not saved.
+const records = keepRecords((line: unknown) => say(line));
 const { Agent } = await agentModule();
 const { knownPins } = await verify();
 const enc = await encode();
@@ -91,7 +99,10 @@ if (!encryptionSecretKey) throw new Error(BUYER === 'vault' ? 'CREST_DEAL_KEY_FI
 const agentAccount = v.accounts.privateKeyToAccount(keyFile.privateKey);
 const me = agentAccount.address.toLowerCase();
 const operators = env('HOLDBACK_OPERATORS').split(',').map((s: string) => s.trim()).filter(Boolean);
-const expect = JSON.parse(process.env['CROW_EXPECT'] || '{}');
+const expectGiven = JSON.parse(process.env['CROW_EXPECT'] || '{}');
+const seller: string | undefined = sellerOf(process.env['CROW_SELLER'] || undefined, undefined)?.toLowerCase();
+if (seller !== undefined && expectGiven.seller !== undefined && String(expectGiven.seller).toLowerCase() !== seller) throw new Error(`CROW_SELLER is ${seller} and CROW_EXPECT.seller is ${String(expectGiven.seller).toLowerCase()}: name one seller`);
+const expect = expectGiven;
 const read = (address: string, abi: J[], functionName: string, a: unknown[] = []) => publicClient.readContract({ address, abi, functionName, args: a });
 // A module deployed with VAULT_IS_BUYER, the only kind Crest's deploy script deploys, refuses deals whose buyer is the
 // agent's key. An older module has no such flag and takes them.
@@ -109,7 +120,7 @@ function newPurchase(): { dir: string; saved: J } {
   mkdirSync(store, { recursive: true, mode: 0o700 });
   const dir = join(store, `p-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`);
   mkdirSync(dir, { mode: 0o700 });
-  const saved = { version: 1, address: me, privateKey: keyFile.privateKey, encryptionSecretKey, createdAt: new Date().toISOString(), paymentAddress: vault };
+  const saved = { version: 1, address: me, privateKey: keyFile.privateKey, encryptionSecretKey, createdAt: new Date().toISOString(), paymentAddress: vault, ...(seller ? { seller } : {}) };
   const file = join(dir, `${me}.json`);
   writeFileSync(file, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
   chmodSync(file, 0o600);
@@ -257,10 +268,11 @@ async function follow(p: { dir: string; saved: J }, extra: J = {}) {
   const done = await signer.openDelivery(p.saved.commitmentId, { onReport: say });
   const closed = await closeEnded().catch((e: Error) => [{ error: e.message }]);
   out({ commitmentId: p.saved.commitmentId, buyer: me, paidFrom: vault, paid: signer.paid?.total, outcome: done.outcome, ...(done.settlement ? { settlement: done.settlement } : {}), work: done.work, transactions: done.transactions, ...extra, vaultTold: closed });
+  records.add({ store: p.dir, commitmentId: p.saved.commitmentId, record: () => signer.record() });
 }
 
 async function vaultMain(): Promise<void> {
-  const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey as Hex, dealSecret: encryptionSecretKey, store, expect, moduleAbi: MODULE, log: (l) => console.error(l) });
+  const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey as Hex, dealSecret: encryptionSecretKey, store, expect, ...(seller ? { seller } : {}), moduleAbi: MODULE, log: (l) => console.error(l) });
   const tell = async (except?: string) => {
     const done: Array<{ commitmentId: string; tx: string }> = [];
     for (const p of vb.purchases()) {
@@ -285,6 +297,7 @@ async function vaultMain(): Promise<void> {
     vb.save(p);
     const closed = await tell().catch((e: Error) => [{ error: e.message }]);
     out({ commitmentId: id, buyer: vault, signedBy: me, paidFrom: vault, paid: p.shown?.total, outcome: done.outcome, work: done.work, ...(saved ? { saved: { work: saved } } : {}), transactions: done.transactions, ...(p.funding ? { funding: p.funding } : {}), vaultTold: closed });
+    records.add({ store: p.dir, commitmentId: id, record: () => dealRecord(id, { operators, party: 'buyer', encryptionSecretKey }) });
   };
   if (pos[0] === 'resume') {
     const list = vb.purchases().filter((p) => p.funding && (!pos[1] || p.commitmentId === pos[1].toLowerCase()));
@@ -402,10 +415,10 @@ try {
     const shown = signer.shownOffer;
     const total = BigInt(shown.fees.total.amount);
     if (total > BigInt(maxRaw!)) throw new Refused(`the offer costs ${shown.fees.total.amount} base units, above ${maxRaw}: nothing is signed or paid`);
-    if (signer.paid) { await follow(p); process.exit(0); }
+    if (signer.paid) { await follow(p); await records.end(); process.exit(0); }
     // A run that funded and then stopped before it saved: the operators record the funding, so save it and follow the deal.
     const state = String(((await (await fetch(`${operators[0]}/v1/commitments/${id}`)).json()) as J)?.escrowState ?? '');
-    if (p.saved.funding && ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'].includes(state)) { await signer.agreeAndFund(id); await follow(reload(p)); process.exit(0); }
+    if (p.saved.funding && ['Held', 'Delivered', 'Released', 'Refunded', 'Settled'].includes(state)) { await signer.agreeAndFund(id); await follow(reload(p)); await records.end(); process.exit(0); }
     await signer.checkOffer(id, shown); // every operator still serves exactly this offer, and the adjudicator accepted it
     const closed = await closeEnded(id); // tells the vault about this agent's ended deals; it moves no money
     await signer.fundingFiles(id); // records the funding nonces the operators prepared; the vault signs nothing
@@ -471,6 +484,7 @@ try {
     console.error(approve);
     process.exit(3);
   }
+  await records.end();
 } catch (e) {
   die(e);
 }
