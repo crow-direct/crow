@@ -52,7 +52,8 @@ const limitText = (n: bigint, max: bigint, unit = ' tUSDC') => (n === max ? 'no 
 // An RPC address can carry a provider key in its path: no message shows more of it than its origin.
 const RPC_RAW = process.env['CREST_RPC'] ?? '';
 const redact = (t: string) => { try { return RPC_RAW ? t.split(RPC_RAW).join(`${new URL(RPC_RAW).origin}/…`) : t; } catch { return t.split(RPC_RAW).join('<the RPC>'); } };
-const die = (e: unknown) => { console.error(redact(String((e as Error)?.message ?? e)).replace(/[^\x20-\x7e\n]/g, '?').slice(0, 2000)); process.exit(e instanceof Refused || e instanceof Refusal ? 5 : 1); };
+const report = (e: unknown) => { console.error(redact(String((e as Error)?.message ?? e)).replace(/[^\x20-\x7e\n]/g, '?').slice(0, 2000)); return e instanceof Refused || e instanceof Refusal ? 5 : 1; };
+const die = (e: unknown) => process.exit(report(e));
 process.on('uncaughtException', die);
 process.on('unhandledRejection', die);
 if (pos[0] === '--help' || pos[0] === '-h') { console.log(USAGE); process.exit(0); }
@@ -112,7 +113,8 @@ if (BUYER === 'agent' && vaultIsBuyer) throw new Error(`the module ${module} tak
 /** Each purchase keeps its own key store, a folder holding a copy of the agent's one key, so its records never mix. */
 function purchases(): Array<{ dir: string; saved: J }> {
   if (!existsSync(store)) return [];
-  return readdirSync(store).filter((d) => d.startsWith('p-')).sort().map((d) => ({ dir: join(store, d), saved: JSON.parse(readFileSync(join(store, d, `${me}.json`), 'utf8')) }));
+  // A purchase folder holds the agent's key file; its record folder (<purchase>-files) does not.
+  return readdirSync(store).filter((d) => d.startsWith('p-') && existsSync(join(store, d, `${me}.json`))).sort().map((d) => ({ dir: join(store, d), saved: JSON.parse(readFileSync(join(store, d, `${me}.json`), 'utf8')) }));
 }
 const signerOf = (p: { dir: string; saved: J }) => new BuyerSigner(p.dir, p.saved, { expect, operators });
 const reload = (p: { dir: string }) => ({ dir: p.dir, saved: JSON.parse(readFileSync(join(p.dir, `${me}.json`), 'utf8')) });
@@ -486,5 +488,8 @@ try {
   }
   await records.end();
 } catch (e) {
-  die(e);
+  // A deal that ended before this failure keeps its record: the queued records are saved (each within 30 s) first.
+  process.exitCode = report(e);
+  await records.end();
+  process.exit(process.exitCode);
 }
