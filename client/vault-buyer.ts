@@ -31,6 +31,8 @@ export interface VaultBuyerOptions {
   dealSecret: string;
   store: string;
   expect: J;
+  /** The seller's signing address as the seller gave it by its own channel (CROW_SELLER): an offer signed by any other key is refused. */
+  seller?: string;
   moduleAbi: J[];
   log: (line: string) => void;
 }
@@ -169,6 +171,7 @@ export class VaultBuyer {
     const a = terms.adjudication;
     const reg = await agent.registration(a.adjudicator);
     if (a.policyId !== reg.policy?.id || lc(a.policyHash) !== lc(reg.policyHash) || lc(a.registryHash) !== lc(reg.registry?.hash)) refuse("the policy or registry is not the primary adjudicator's as every operator serves it");
+    if (this.o.seller !== undefined && lc(terms.seller) !== lc(this.o.seller)) refuse(`seller is ${lc(terms.seller)}, not the expected ${lc(this.o.seller)} (CROW_SELLER): another key signed this offer. The address you expect is the one the seller gave you by its own channel; an offer signed by any other key is a copy`);
     for (const [field, got] of [['seller', terms.seller], ['sellerPayoutAddress', terms.sellerPayoutAddress], ['policyId', a.policyId], ['policyHash', a.policyHash], ['registryHash', a.registryHash], ['rulebookHash', terms.rulebookHash]] as const) {
       if (e[field] !== undefined && lc(e[field]) !== lc(got)) refuse(`${field} is ${got}, not the expected ${e[field]} (CROW_EXPECT.${field})`);
     }
