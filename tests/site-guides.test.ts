@@ -9,7 +9,7 @@ const answer = (status: number, body: unknown) => async () => new Response(JSON.
 
 describe("the plain-HTTP buyer's budget (T-426)", () => {
   it('is the front door plus the three reference pages a first purchase over HTTP reads', () => {
-    expect(HTTP_BUYER_BUDGET).toEqual({ tokens: 9450, target: 8700, path: ['llms.txt', 'ref/http.txt', 'ref/signing.txt', 'ref/http-buyer.txt'] });
+    expect(HTTP_BUYER_BUDGET).toEqual({ tokens: 9520, target: 8700, path: ['llms.txt', 'ref/http.txt', 'ref/signing.txt', 'ref/http-buyer.txt'] });
     for (const p of HTTP_BUYER_BUDGET.path) expect(guideFiles()).toContain(p);
   });
 
@@ -26,7 +26,7 @@ describe("the plain-HTTP buyer's budget (T-426)", () => {
 
 describe('the first-deal budget', () => {
   it('is stated once, for the buyer and the seller, each the front door plus its page', () => {
-    expect(FIRST_DEAL_BUDGET.tokens).toBe(5000);
+    expect(FIRST_DEAL_BUDGET.tokens).toBe(5100);
     expect(FIRST_DEAL_BUDGET.paths).toEqual({ buyer: ['llms.txt', 'buy.txt'], seller: ['llms.txt', 'sell.txt'] });
     expect(guideFiles().slice(0, 3)).toEqual(['llms.txt', 'buy.txt', 'sell.txt']);
   });

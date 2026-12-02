@@ -146,20 +146,47 @@ function pinOf(d, explorer) {
 		}
 	};
 }
-function knownPins() {
+/**
+* A deployment from HOLDBACK_DEPLOYMENT. Any deployment on the local chain; on any other chain, only the built-in one
+* (null: already pinned), or an earlier deployment on the built-in chain for a read-only check, which reports it as unpinned.
+*/
+function envDeploymentPin(d, o = {}) {
+	const pin = pinOf(d);
+	if (typeof d.chainId === "number" && d.chainId === 31337) return pin;
+	const builtIn = SEPOLIA ? pinOf(SEPOLIA) : null;
+	if (builtIn && jcs(pin) === jcs(builtIn)) return null;
+	if (o.readOnly && builtIn && pin.domain.chainId === builtIn.domain.chainId) return {
+		...pin,
+		unpinned: true
+	};
+	throw new Refusal(`HOLDBACK_DEPLOYMENT names chain ${printableText(d.chainId, 20)} and rules contract ${printableText(d.rules)}, not the built-in Sepolia deployment: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only. Unset HOLDBACK_DEPLOYMENT`);
+}
+/** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+function knownPins(o = {}) {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
+	const fromEnv = env ? envDeploymentPin(JSON.parse(env), o) : null;
 	return [
 		{
 			domain: configuredDomain(),
-			token: {
-				id: "tUSD",
-				symbol: "tUSD",
-				decimals: 6
-			}
+			token: { ...SIM_TOKEN }
 		},
 		...SEPOLIA ? [pinOf(SEPOLIA, "https://sepolia.etherscan.io")] : [],
-		...env ? [pinOf(JSON.parse(env))] : []
+		...fromEnv ? [fromEnv] : []
 	];
+}
+/**
+* Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
+* report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
+* another chain ID.
+*/
+function checkServedSettlement(pin, settlement) {
+	const s = settlement ?? null;
+	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? `chain ${printableText(s.chainId, 20)}` : "no settlement";
+	if (!pin.chain) {
+		if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) === 31337) return;
+		throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
+	}
+	if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) !== pin.domain.chainId) throw new Refusal(`refusing to sign: the operators serve the domain on chain ${pin.domain.chainId} and report ${reported}`);
 }
 function moneyAddressWarnings(role, address, pin, adjudicators) {
 	const a = address.toLowerCase();
@@ -930,7 +957,7 @@ async function verifyDelegation(d, want, domain) {
 	if (!(want.nowMs < Date.parse(d.expiresAt)) || !(want.nowMs < Date.parse(d.scope.expiresAt))) refuse$1("the delegation has expired");
 	if (d.scope.maxPerCommitment.token !== want.price.token || BigInt(d.scope.maxPerCommitment.amount) < BigInt(want.price.amount)) refuse$1("the price exceeds the delegation per-commitment cap");
 }
-var SIMCHAIN_DOMAIN, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, b64u, hexBytes, aadOf;
+var SIMCHAIN_DOMAIN, LOCAL_CHAIN_ID, SIM_TOKEN, printableText, configuredDomain, MULTICALL3, ERC3009, ZERO_ADDRESS, PAYMENT_INFO_TYPEHASH, operatorFeeNonceOf, erc3009Typed, f, exp, TYPES, DEFAULT_TIMING, Refusal, refuse$1, jcs, jcsHash, lower, secs, iso, amt, HEX32, freshNonce, own, CREATED_AT_BAND, nearTo, appealBondOf, DEC$1, operatorFeeOf, termsMessage, commitmentIdOf, ENCODE, typedOf, ADDRESS$1, isAddressText, moneyAddress, diff, ints, domainType, asJson, CANONICAL, deliveryHashOf, sha256Of, SALT, whole, b64u, hexBytes, aadOf;
 var init_verify = __esmMin((() => {
 	init_deployments();
 	SIMCHAIN_DOMAIN = {
@@ -939,11 +966,23 @@ var init_verify = __esmMin((() => {
 		chainId: 31337,
 		verifyingContract: "0x00000000000000000000000000000000484f4c44"
 	};
-	configuredDomain = () => ({
-		...SIMCHAIN_DOMAIN,
-		...process.env["HOLDBACK_CHAIN_ID"] ? { chainId: Number(process.env["HOLDBACK_CHAIN_ID"]) } : {},
-		...process.env["HOLDBACK_VERIFYING_CONTRACT"] ? { verifyingContract: process.env["HOLDBACK_VERIFYING_CONTRACT"] } : {}
-	});
+	LOCAL_CHAIN_ID = 31337;
+	SIM_TOKEN = {
+		id: "tUSD",
+		symbol: "tUSD",
+		decimals: 6
+	};
+	printableText = (x, n = 60) => String(x).replace(/[^\x20-\x7e]/g, "?").slice(0, n);
+	configuredDomain = () => {
+		const chainId = process.env["HOLDBACK_CHAIN_ID"];
+		if (chainId && chainId !== String(31337)) throw new Refusal(`HOLDBACK_CHAIN_ID is ${printableText(chainId, 20)}: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only, and Sepolia is built in. Unset HOLDBACK_CHAIN_ID`);
+		const contract = process.env["HOLDBACK_VERIFYING_CONTRACT"];
+		if (contract && !/^0x[0-9a-fA-F]{40}$/.test(contract)) throw new Refusal(`HOLDBACK_VERIFYING_CONTRACT is ${printableText(contract)}, not an address`);
+		return {
+			...SIMCHAIN_DOMAIN,
+			...contract ? { verifyingContract: contract } : {}
+		};
+	};
 	MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
 	ERC3009 = [
 		"from:address",
@@ -2119,14 +2158,15 @@ async function view(a, id, o, cache) {
 		...ok === null ? { why: note } : { how: note }
 	});
 	const domain = a.discovery.domain;
-	const pin = knownPins().find((p) => jcs({
+	const pin = knownPins({ readOnly: true }).find((p) => jcs({
 		...p.domain,
 		verifyingContract: lc(p.domain.verifyingContract)
 	}) === jcs({
 		...domain,
 		verifyingContract: lc(domain?.verifyingContract)
 	}));
-	add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
+	if (pin?.unpinned) add("domain is pinned", null, `the operator serves EIP-712 domain ${jcs(domain)}, a deployment HOLDBACK_DEPLOYMENT names and verify.ts does not pin: these results hold only if you trust that file`);
+	else add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
 	const events = a.events;
 	const of = (type) => events.filter((e) => e.type === type);
 	const first = (type) => of(type)[0] ?? null;
@@ -2990,9 +3030,21 @@ var init_buyer_signer = __esmMin((() => {
 			this.#connected ??= (async () => {
 				const secret = new Uint8Array(Buffer.from(this.#saved.encryptionSecretKey, "base64url"));
 				const boot = new Agent(this.#operators, this.#saved.privateKey, secret);
-				const found = await this.#agreed(boot.sources(), "/.well-known/holdback.json", (x) => x.domain);
+				const funded = this.#saved.funding !== void 0 || this.#saved.paid !== void 0;
+				const served = await this.#agreed(boot.sources(), "/.well-known/holdback.json", (x) => ({
+					domain: x.domain,
+					settlement: x.settlement ?? null
+				}), false, !funded);
+				const found = served.domain;
 				const pins = knownPins();
 				const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(" or ")})`);
+				checkServedSettlement(pin, served.settlement);
+				const domain = jcs(lowerHex(pin.domain));
+				if (this.#saved.domain !== void 0 && this.#saved.domain !== domain) refuse(`the operators serve EIP-712 domain ${shown(found)}, and this key agreed on ${this.#saved.domain}`);
+				if (this.#saved.domain === void 0) {
+					this.#saved.domain = domain;
+					save(this.store, this.#saved);
+				}
 				return {
 					agent: new Agent(this.#operators, this.#saved.privateKey, secret, pin.domain, pin.chain),
 					pin
@@ -3037,9 +3089,10 @@ var init_buyer_signer = __esmMin((() => {
 				}
 			}))).filter((a) => a !== null);
 		}
-		async #agreed(sources, path, pick, again = false) {
+		async #agreed(sources, path, pick, again = false, all = false) {
 			const answers = await this.#answers(sources, path);
 			if (answers.length === 0) throw new Error(`no operator answered GET ${path} (${sources.join(", ")})`);
+			if (all && answers.length < sources.length) throw new Error(`${answers.length} of ${sources.length} operators answered GET ${path}: this read needs every operator to answer and agree; do not proceed`);
 			if (again && answers.length < 2) throw new Error(`operators disagree on ${path}; do not proceed (after they differed, ${answers.length} answered)`);
 			const picked = answers.map((a) => pick(a.body));
 			if (new Set(picked.map((p) => jcs(lowerHex(p)))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);
@@ -3894,7 +3947,7 @@ var init_pay_from_wallet = __esmMin((async () => {
 		} else if (command === "check" && a && b && c) {
 			if (fee && !(/^0x[0-9a-fA-F]{40}$/.test(fee[0] ?? "") && /^(0|[1-9][0-9]*)$/.test(fee[1] ?? ""))) throw new Refusal("refusing to sign: --fee takes the fee's recipient (an address) and its amount (base units as a decimal string)");
 			const env = process.env["HOLDBACK_DEPLOYMENT"];
-			const pin = sim ? knownPins()[0] : env ? pinOf(JSON.parse(env)) : SEPOLIA ? pinOf(SEPOLIA) : (() => {
+			const pin = sim ? knownPins()[0] : env ? envDeploymentPin(JSON.parse(env)) ?? pinOf(SEPOLIA) : SEPOLIA ? pinOf(SEPOLIA) : (() => {
 				throw new Error("no deployment pinned: set HOLDBACK_DEPLOYMENT, or pass --sim");
 			})();
 			const file = JSON.parse(readFileSync(a, "utf8"));

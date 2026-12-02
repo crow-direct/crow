@@ -107,8 +107,8 @@ const CLOCK = {
 	aheadFailSec: 600
 };
 const REDIRECTS = {
-	HOLDBACK_DEPLOYMENT: "adds a deployment the tools accept",
-	HOLDBACK_CHAIN_ID: "changes the chain of the tools' local pin",
+	HOLDBACK_DEPLOYMENT: "adds a local-chain (31337) deployment; the signing tools refuse any other",
+	HOLDBACK_CHAIN_ID: "must be the local chain's (31337), or the tools refuse to start",
 	HOLDBACK_VERIFYING_CONTRACT: "changes the contract of the tools' local pin",
 	HOLDBACK_SIM_URL: "points the tools at a local SimChain"
 };

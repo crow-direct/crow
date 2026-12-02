@@ -10104,11 +10104,24 @@ const SIMCHAIN_DOMAIN = {
 	chainId: 31337,
 	verifyingContract: "0x00000000000000000000000000000000484f4c44"
 };
-const configuredDomain = () => ({
-	...SIMCHAIN_DOMAIN,
-	...process.env["HOLDBACK_CHAIN_ID"] ? { chainId: Number(process.env["HOLDBACK_CHAIN_ID"]) } : {},
-	...process.env["HOLDBACK_VERIFYING_CONTRACT"] ? { verifyingContract: process.env["HOLDBACK_VERIFYING_CONTRACT"] } : {}
-});
+/** The local chain's ID (anvil and SimChain). Pins from the environment hold for it only (R17 item 6). */
+const LOCAL_CHAIN_ID = 31337;
+const SIM_TOKEN = {
+	id: "tUSD",
+	symbol: "tUSD",
+	decimals: 6
+};
+const printableText$3 = (x, n = 60) => String(x).replace(/[^\x20-\x7e]/g, "?").slice(0, n);
+const configuredDomain = () => {
+	const chainId = process.env["HOLDBACK_CHAIN_ID"];
+	if (chainId && chainId !== String(31337)) throw new Refusal(`HOLDBACK_CHAIN_ID is ${printableText$3(chainId, 20)}: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only, and Sepolia is built in. Unset HOLDBACK_CHAIN_ID`);
+	const contract = process.env["HOLDBACK_VERIFYING_CONTRACT"];
+	if (contract && !/^0x[0-9a-fA-F]{40}$/.test(contract)) throw new Refusal(`HOLDBACK_VERIFYING_CONTRACT is ${printableText$3(contract)}, not an address`);
+	return {
+		...SIMCHAIN_DOMAIN,
+		...contract ? { verifyingContract: contract } : {}
+	};
+};
 function pinOf(d, explorer) {
 	const lc = (a) => a.toLowerCase();
 	return {
@@ -10138,20 +10151,47 @@ function pinOf(d, explorer) {
 		}
 	};
 }
-function knownPins() {
+/**
+* A deployment from HOLDBACK_DEPLOYMENT. Any deployment on the local chain; on any other chain, only the built-in one
+* (null: already pinned), or an earlier deployment on the built-in chain for a read-only check, which reports it as unpinned.
+*/
+function envDeploymentPin(d, o = {}) {
+	const pin = pinOf(d);
+	if (typeof d.chainId === "number" && d.chainId === 31337) return pin;
+	const builtIn = SEPOLIA ? pinOf(SEPOLIA) : null;
+	if (builtIn && jcs(pin) === jcs(builtIn)) return null;
+	if (o.readOnly && builtIn && pin.domain.chainId === builtIn.domain.chainId) return {
+		...pin,
+		unpinned: true
+	};
+	throw new Refusal(`HOLDBACK_DEPLOYMENT names chain ${printableText$3(d.chainId, 20)} and rules contract ${printableText$3(d.rules)}, not the built-in Sepolia deployment: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only. Unset HOLDBACK_DEPLOYMENT`);
+}
+/** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+function knownPins(o = {}) {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
+	const fromEnv = env ? envDeploymentPin(JSON.parse(env), o) : null;
 	return [
 		{
 			domain: configuredDomain(),
-			token: {
-				id: "tUSD",
-				symbol: "tUSD",
-				decimals: 6
-			}
+			token: { ...SIM_TOKEN }
 		},
 		...SEPOLIA ? [pinOf(SEPOLIA, "https://sepolia.etherscan.io")] : [],
-		...env ? [pinOf(JSON.parse(env))] : []
+		...fromEnv ? [fromEnv] : []
 	];
+}
+/**
+* Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
+* report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
+* another chain ID.
+*/
+function checkServedSettlement(pin, settlement) {
+	const s = settlement ?? null;
+	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? `chain ${printableText$3(s.chainId, 20)}` : "no settlement";
+	if (!pin.chain) {
+		if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) === 31337) return;
+		throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
+	}
+	if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) !== pin.domain.chainId) throw new Refusal(`refusing to sign: the operators serve the domain on chain ${pin.domain.chainId} and report ${reported}`);
 }
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
 function moneyAddressWarnings(role, address, pin, adjudicators) {
@@ -11427,14 +11467,15 @@ async function view(a, id, o, cache) {
 		...ok === null ? { why: note } : { how: note }
 	});
 	const domain = a.discovery.domain;
-	const pin = knownPins().find((p) => jcs({
+	const pin = knownPins({ readOnly: true }).find((p) => jcs({
 		...p.domain,
 		verifyingContract: lc$1(p.domain.verifyingContract)
 	}) === jcs({
 		...domain,
 		verifyingContract: lc$1(domain?.verifyingContract)
 	}));
-	add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
+	if (pin?.unpinned) add("domain is pinned", null, `the operator serves EIP-712 domain ${jcs(domain)}, a deployment HOLDBACK_DEPLOYMENT names and verify.ts does not pin: these results hold only if you trust that file`);
+	else add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
 	const events = a.events;
 	const of = (type) => events.filter((e) => e.type === type);
 	const first = (type) => of(type)[0] ?? null;
@@ -69444,6 +69485,7 @@ async function pinnedSeller(operators, key) {
 	};
 	const served = await reader.trusted("/.well-known/holdback.json", (x) => ({
 		domain: x?.domain ?? null,
+		settlement: x?.settlement ?? null,
 		clubId: typeof x?.demo?.clubId === "string" ? x.demo.clubId : null,
 		adjudicators: {
 			primary: role(x, "primary"),
@@ -69455,6 +69497,7 @@ async function pinnedSeller(operators, key) {
 	const pins = knownPins();
 	const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
 	if (!pin) throw new Error(`the operators serve EIP-712 domain ${plain$8(jcs(served.domain)).slice(0, 300)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(" or ")})`);
+	checkServedSettlement(pin, served.settlement);
 	return {
 		seller: new Agent(operators, key, /* @__PURE__ */ new Uint8Array(32), pin.domain, pin.chain),
 		pin,
@@ -72147,12 +72190,14 @@ async function pinnedReader(c, nothing) {
 	const plain = (s) => plain$8(String(s ?? "")).slice(0, 300);
 	const found = await new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).trusted("/.well-known/holdback.json", (x) => ({
 		domain: x.domain,
+		settlement: x.settlement ?? null,
 		token: x.demo?.token?.id
 	}));
 	const pin = knownPins().find((p) => same(p.domain, found.domain));
 	const sepolia = pin !== void 0 && pin.domain.chainId === SEPOLIA_CHAIN_ID && pin.chain !== void 0;
 	if (!c.testWorld && !sepolia) throw new Error(`these operators serve the EIP-712 domain ${plain(jcs(found.domain))}, not Crow's deployment on Sepolia (chain ${SEPOLIA_CHAIN_ID}). ${nothing}`);
 	if (c.testWorld && (pin === void 0 || sepolia)) throw new Error(`--test-world takes a local test world, and these operators serve the EIP-712 domain ${plain(jcs(found.domain))}. ${nothing}`);
+	checkServedSettlement(pin, found.settlement);
 	if (found.token !== pin.token.id) throw new Error(`these operators run no ${pin.token.symbol} demo. ${nothing}`);
 	return {
 		reader: new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32)), pin.domain, pin.chain),
@@ -74089,7 +74134,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "fbe4681a7c83e8e1e7d94f3c84c5d24aff4c68993faf5a5bc5f1c5fc6c392355";
+const SELLER_WORKER_SHA256 = "3d00a028e2fa1db87d85779507b94b80805eb5c4b0bb603955a5c370c3722c38";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -74415,7 +74460,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "fbe4681a7c83e8e1e7d94f3c84c5d24aff4c68993faf5a5bc5f1c5fc6c392355") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "3d00a028e2fa1db87d85779507b94b80805eb5c4b0bb603955a5c370c3722c38") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

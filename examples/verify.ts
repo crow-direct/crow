@@ -4,11 +4,17 @@ import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 
 export type Domain = { name: 'Holdback'; version: string; chainId: number; verifyingContract: Hex };
 export const SIMCHAIN_DOMAIN: Domain = { name: 'Holdback', version: '0.8', chainId: 31337, verifyingContract: '0x00000000000000000000000000000000484f4c44' };
-export const configuredDomain = (): Domain => ({
-  ...SIMCHAIN_DOMAIN,
-  ...(process.env['HOLDBACK_CHAIN_ID'] ? { chainId: Number(process.env['HOLDBACK_CHAIN_ID']) } : {}),
-  ...(process.env['HOLDBACK_VERIFYING_CONTRACT'] ? { verifyingContract: process.env['HOLDBACK_VERIFYING_CONTRACT'] as Hex } : {}),
-});
+/** The local chain's ID (anvil and SimChain). Pins from the environment hold for it only (R17 item 6). */
+export const LOCAL_CHAIN_ID = 31337;
+const SIM_TOKEN = { id: 'tUSD', symbol: 'tUSD', decimals: 6 };
+const printableText = (x: unknown, n = 60) => String(x).replace(/[^\x20-\x7e]/g, '?').slice(0, n);
+export const configuredDomain = (): Domain => {
+  const chainId = process.env['HOLDBACK_CHAIN_ID'];
+  if (chainId && chainId !== String(LOCAL_CHAIN_ID)) throw new Refusal(`HOLDBACK_CHAIN_ID is ${printableText(chainId, 20)}: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only, and Sepolia is built in. Unset HOLDBACK_CHAIN_ID`);
+  const contract = process.env['HOLDBACK_VERIFYING_CONTRACT'];
+  if (contract && !/^0x[0-9a-fA-F]{40}$/.test(contract)) throw new Refusal(`HOLDBACK_VERIFYING_CONTRACT is ${printableText(contract)}, not an address`);
+  return { ...SIMCHAIN_DOMAIN, ...(contract ? { verifyingContract: contract as Hex } : {}) };
+};
 
 export type ChainPin = {
   tokenDomain: { name: string; version: string; chainId: number; verifyingContract: Hex };
@@ -18,7 +24,7 @@ export type ChainPin = {
   expiryMarginSec: number;
   explorer?: string;
 };
-export type Pin = { domain: Domain; token: { id: string; symbol: string; decimals: number }; chain?: ChainPin };
+export type Pin = { domain: Domain; token: { id: string; symbol: string; decimals: number }; chain?: ChainPin; unpinned?: true };
 
 export function pinOf(d: DeploymentFile, explorer?: string): Pin {
   const lc = (a: string) => a.toLowerCase() as Hex;
@@ -33,13 +39,43 @@ export function pinOf(d: DeploymentFile, explorer?: string): Pin {
   };
 }
 
-export function knownPins(): Pin[] {
+/**
+ * A deployment from HOLDBACK_DEPLOYMENT. Any deployment on the local chain; on any other chain, only the built-in one
+ * (null: already pinned), or an earlier deployment on the built-in chain for a read-only check, which reports it as unpinned.
+ */
+export function envDeploymentPin(d: DeploymentFile, o: { readOnly?: boolean } = {}): Pin | null {
+  const pin = pinOf(d);
+  if (typeof d.chainId === 'number' && d.chainId === LOCAL_CHAIN_ID) return pin;
+  const builtIn = SEPOLIA ? pinOf(SEPOLIA) : null;
+  if (builtIn && jcs(pin) === jcs(builtIn)) return null;
+  if (o.readOnly && builtIn && pin.domain.chainId === builtIn.domain.chainId) return { ...pin, unpinned: true };
+  throw new Refusal(`HOLDBACK_DEPLOYMENT names chain ${printableText(d.chainId, 20)} and rules contract ${printableText(d.rules)}, not the built-in Sepolia deployment: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only. Unset HOLDBACK_DEPLOYMENT`);
+}
+
+/** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+export function knownPins(o: { readOnly?: boolean } = {}): Pin[] {
   const env = process.env['HOLDBACK_DEPLOYMENT'];
+  const fromEnv = env ? envDeploymentPin(JSON.parse(env) as DeploymentFile, o) : null;
   return [
-    { domain: configuredDomain(), token: { id: 'tUSD', symbol: 'tUSD', decimals: 6 } },
+    { domain: configuredDomain(), token: { ...SIM_TOKEN } },
     ...(SEPOLIA ? [pinOf(SEPOLIA, 'https://sepolia.etherscan.io')] : []),
-    ...(env ? [pinOf(JSON.parse(env) as DeploymentFile)] : []),
+    ...(fromEnv ? [fromEnv] : []),
   ];
+}
+
+/**
+ * Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
+ * report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
+ * another chain ID.
+ */
+export function checkServedSettlement(pin: Pin, settlement: unknown): void {
+  const s = (settlement ?? null) as { kind?: unknown; chainId?: unknown } | null;
+  const reported = s?.kind === 'sim' ? 'SimChain' : s?.kind === 'chain' ? `chain ${printableText(s.chainId, 20)}` : 'no settlement';
+  if (!pin.chain) {
+    if (s?.kind === 'sim' || (s?.kind === 'chain' && Number(s.chainId) === LOCAL_CHAIN_ID)) return;
+    throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
+  }
+  if (s?.kind === 'sim' || (s?.kind === 'chain' && Number(s.chainId) !== pin.domain.chainId)) throw new Refusal(`refusing to sign: the operators serve the domain on chain ${pin.domain.chainId} and report ${reported}`);
 }
 
 const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11';

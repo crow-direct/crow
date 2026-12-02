@@ -6,7 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { command } from './entry.ts';
 import { dealRecord, type DealRecord } from './deal-record.ts';
-import { commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, CREATED_AT_BAND, deliveryHashOf, digestOfFile, isAddressText, jcs, knownPins, moneyAddressWarnings, openEnvelopeKey, operatorFeeOf, paymentSentence, Refusal, typedDataFile, typedOf, type Intent, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -127,6 +127,7 @@ type Saved = {
   checked?: { terms: J; offer: Offer };
   funding?: { commitmentId: Hex; nonces: { agreeNonce: Hex; fundingNonce: Hex; operatorFeeNonce?: Hex }; files: PaymentFile[] };
   paid?: Paid;
+  domain?: string;
 };
 
 type Watched = {
@@ -359,9 +360,20 @@ export class BuyerSigner {
     this.#connected ??= (async () => {
       const secret = new Uint8Array(Buffer.from(this.#saved.encryptionSecretKey, 'base64url'));
       const boot = new Agent(this.#operators, this.#saved.privateKey, secret);
-      const found = await this.#agreed(boot.sources(), '/.well-known/holdback.json', (x) => x.domain);
+      // Before any payment file exists, every operator must answer and agree (R17 item 6). After, one operator still
+      // serves the domain this key agreed on with all of them, so a reclaim survives the other going offline.
+      const funded = this.#saved.funding !== undefined || this.#saved.paid !== undefined;
+      const served = await this.#agreed(boot.sources(), '/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }), false, !funded);
+      const found = served.domain;
       const pins = knownPins();
       const pin = pins.find((p) => same(p.domain, found)) ?? refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+      checkServedSettlement(pin, served.settlement);
+      const domain = jcs(lowerHex(pin.domain));
+      if (this.#saved.domain !== undefined && this.#saved.domain !== domain) refuse(`the operators serve EIP-712 domain ${shown(found)}, and this key agreed on ${this.#saved.domain}`);
+      if (this.#saved.domain === undefined) {
+        this.#saved.domain = domain;
+        save(this.store, this.#saved);
+      }
       return { agent: new Agent(this.#operators, this.#saved.privateKey, secret, pin.domain, pin.chain), pin };
     })();
     return this.#connected;
@@ -405,9 +417,10 @@ export class BuyerSigner {
     return got.filter((a): a is { api: string; body: J } => a !== null);
   }
 
-  async #agreed<T>(sources: string[], path: string, pick: (x: J) => T, again = false): Promise<T> {
+  async #agreed<T>(sources: string[], path: string, pick: (x: J) => T, again = false, all = false): Promise<T> {
     const answers = await this.#answers(sources, path);
     if (answers.length === 0) throw new Error(`no operator answered GET ${path} (${sources.join(', ')})`);
+    if (all && answers.length < sources.length) throw new Error(`${answers.length} of ${sources.length} operators answered GET ${path}: this read needs every operator to answer and agree; do not proceed`);
     if (again && answers.length < 2) throw new Error(`operators disagree on ${path}; do not proceed (after they differed, ${answers.length} answered)`);
     const picked = answers.map((a) => pick(a.body));
     if (new Set(picked.map((p) => jcs(lowerHex(p)))).size !== 1) throw new Error(`operators disagree on ${path}; do not proceed`);

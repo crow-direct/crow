@@ -7,7 +7,7 @@ import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
 import { FilesNotAdded, isRedirect, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
-import { commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -655,6 +655,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   };
   const served = await reader.trusted('/.well-known/holdback.json', (x) => ({
     domain: x?.domain ?? null,
+    settlement: x?.settlement ?? null,
     clubId: typeof x?.demo?.clubId === 'string' ? x.demo.clubId : null,
     adjudicators: { primary: role(x, 'primary'), fallback: role(x, 'fallback'), appeal: role(x, 'appeal') },
     faucet: x?.demo?.faucet?.path === '/v1/faucet',
@@ -662,6 +663,7 @@ export async function pinnedSeller(operators: string[], key: string | undefined)
   const pins = knownPins();
   const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
   if (!pin) throw new Error(`the operators serve EIP-712 domain ${plain(jcs(served.domain)).slice(0, 300)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+  checkServedSettlement(pin, served.settlement);
   return { seller: new Agent(operators, key as Hex, new Uint8Array(32), pin.domain, pin.chain), pin, discovered: { clubId: served.clubId, adjudicators: served.adjudicators, faucet: served.faucet } };
 }
 

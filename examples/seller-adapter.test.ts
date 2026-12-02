@@ -438,7 +438,7 @@ process.stdout.write = (chunk, ...rest) => {
 
   it('stops on a zero-address adjudicator, and when neither the file nor discovery names a club', async () => {
     await expect(adapter({ adjudicators: { primary: `0x${'0'.repeat(40)}`, fallback: acct('seller-1').address, appeal: acct('seller-1').address } })).rejects.toThrow(/^adjudicators\.primary is the zero address/);
-    const served = await discoveryOnly({ domain: knownPins()[0]!.domain });
+    const served = await discoveryOnly({ domain: knownPins()[0]!.domain, settlement: { kind: 'sim' } });
     stub = await startStubSellerApi({ port: 0 });
     try {
       const start = startSellerAdapter({ ...shipped, port: 0, sellerApi: stub.api, journal: join(mkdtempSync(join(tmpdir(), 't331-')), 'journal.json'), log: () => {} }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: served.urls.join(',') });
