@@ -358,7 +358,7 @@ export class CrowSlackApp {
       }
       if (l.kind === 'proposal.sent') {
         const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
-        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Proposal sent to ${who}: ${this.amount(l.priceBaseUnits) ?? 'a price'} for the work, plus the ${this.amount(l.feeBaseUnits) ?? 'adjudication'} fee. Waiting for an offer.`, [['job', job.jobId], ['request', l.requestId], ['open until', l.expiresAt]]) });
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Proposal sent to ${who}: ${this.amount(l.priceBaseUnits) ?? 'a price'} for the work, plus the ${this.amount(l.feeBaseUnits) ?? 'adjudication'} fee. Waiting for their approval and offer.`, [['job', job.jobId], ['request', l.requestId], ['open until', l.expiresAt]]) });
         return;
       }
       if (l.kind === 'quote.waiting') {

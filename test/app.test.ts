@@ -267,7 +267,7 @@ describe('the inbox and verifier steps', () => {
     await a.handle(mention({ ts: '1764669990.000100' }));
     await a.idle();
     const [sent, got] = made('chat.postMessage').map((c) => c.body.text as string);
-    assert.match(sent!, /^Proposal sent to the &lt;!here&gt; robotics lab: 199\.00 tUSDC for the work, plus the 1\.00 tUSDC fee\. Waiting for an offer\./);
+    assert.match(sent!, /^Proposal sent to the &lt;!here&gt; robotics lab: 199\.00 tUSDC for the work, plus the 1\.00 tUSDC fee\. Waiting for their approval and offer\./);
     assert.match(got!, /^Offer received from the robotics lab at 180\.00 tUSDC\. A counter-offer: you proposed 199\.00 tUSDC\. Checking it against your rules\./);
   });
 
