@@ -4,7 +4,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const ZONE = 'crow.direct';
 export const OPERATORS = 'https://api.crow.direct,https://api2.crow.direct';
-export const WRANGLER = ['--yes', 'wrangler@4.151.3'];
+export const WRANGLER = ['exec', 'wrangler'];
 export const MAX_DELAY_SEC = 300;
 export const CHECK_TIMEOUT_MS = (MAX_DELAY_SEC + 120) * 1000;
 const GUARD_TRIES = 3;
@@ -167,7 +167,7 @@ export async function deploySeller(fx: DeployEffects): Promise<number> {
   fx.log(`Seller ${s.slug}: Worker ${name} at ${base}, bundle SHA-256 ${s.configSha256}.`);
   if (flags.has('--dry-run')) {
     const gen = fx.writeGenerated(bundle, (bundlePath) => wranglerConfig(s, { main: fx.main, bundlePath, commit: '' }));
-    const r = await fx.sh('npx', [...WRANGLER, 'deploy', '--dry-run', '--config', gen.configPath]);
+    const r = await fx.sh('pnpm', [...WRANGLER, 'deploy', '--dry-run', '--config', gen.configPath]);
     return r.code === 0 ? 0 : (r.code ?? 1);
   }
   const first = flags.has('--first');
@@ -207,7 +207,7 @@ export async function deploySeller(fx: DeployEffects): Promise<number> {
       const gen = fx.writeGenerated(bundle, (bundlePath) => wranglerConfig(s, { main: fx.main, bundlePath, commit }));
       fx.log(before ? `${name} serves \`${before}\` now: the rollback target. Uploading.` : `${name} has never been deployed. Uploading its first version.`);
       uploaded = true;
-      const r = await fx.sh('npx', [...WRANGLER, 'deploy', '--config', gen.configPath]);
+      const r = await fx.sh('pnpm', [...WRANGLER, 'deploy', '--config', gen.configPath]);
       version = /Current Version ID:\s*([0-9a-f-]{36})/.exec(r.out)?.[1] ?? null;
       if (r.code !== 0 || !version) fail(`${name}'s upload was refused`);
       fx.log(`Uploaded \`${version}\`. Reading ${base}/health every ${POLL_MS / 1000} s, for at most ${CHECK_TIMEOUT_MS / 1000} s.`);
@@ -277,7 +277,7 @@ export async function setSecrets(fx: SecretsEffects): Promise<number> {
   const name = workerName(s.slug);
   const plan = secretPlan(s);
   const wanted = [plan.signing, ...(plan.apiVar ? [plan.apiVar] : []), ...plan.generated.map((g) => g.name)];
-  const list = await fx.sh('npx', [...WRANGLER, 'secret', 'list', '--name', name, '--format', 'json'], { show: false });
+  const list = await fx.sh('pnpm', [...WRANGLER, 'secret', 'list', '--name', name, '--format', 'json'], { show: false });
   if (list.code !== 0) return fx.error(`wrangler secret list failed (exit ${list.code}): log wrangler in, and deploy ${name} once with --first`), 1;
   let have: string[];
   try {
@@ -304,7 +304,7 @@ export async function setSecrets(fx: SecretsEffects): Promise<number> {
   const generated = plan.generated.map((g) => ({ ...g, value: fx.newCredential() }));
   const secrets: Record<string, string> = { [plan.signing]: signing.key, ...(plan.apiVar ? { [plan.apiVar]: apiKey! } : {}), ...Object.fromEntries(generated.map((g) => [g.name, g.value])) };
   for (const g of generated) fx.writeSecretFile(out, g.file, `${g.value}\n`);
-  const r = await fx.sh('npx', [...WRANGLER, 'secret', 'bulk', '--name', name], { input: JSON.stringify(secrets) });
+  const r = await fx.sh('pnpm', [...WRANGLER, 'secret', 'bulk', '--name', name], { input: JSON.stringify(secrets) });
   if (r.code !== 0) return fx.error(`wrangler secret bulk exited with ${r.code}: nothing was set. The credential files in ${out} are not in use; delete them`), 1;
   fx.log(`Set ${Object.keys(secrets).join(', ')} on ${name}.`);
   fx.log(`The seller signs as ${signing.address}; its payout address is the configuration's (payoutAddress).`);

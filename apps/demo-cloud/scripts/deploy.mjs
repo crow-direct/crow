@@ -45,7 +45,7 @@ try {
   for (const w of WORKERS) w.before = (await liveVersion(w.name)) ?? fail(`wrangler cannot read ${w.name}'s live version (is it logged in?)`);
   for (const w of WORKERS) {
     uploaded = true;
-    const r = await sh('npx', ['-y', 'wrangler@4.151.3', 'deploy', '-c', here(`../${w.config}`), ...(/^[0-9a-f]{40}$/.test(commit) ? ['--var', `BUILD_COMMIT:${commit}`] : [])]);
+    const r = await sh('pnpm', ['exec', 'wrangler', 'deploy', '-c', here(`../${w.config}`), ...(/^[0-9a-f]{40}$/.test(commit) ? ['--var', `BUILD_COMMIT:${commit}`] : [])]);
     w.version = /Current Version ID:\s*([0-9a-f-]{36})/.exec(r.out)?.[1];
     if (r.code !== 0 || !w.version) fail(`${w.name}'s upload was refused`);
   }
@@ -72,7 +72,7 @@ try {
     if (now === w.before) continue;
     w.version ??= now ?? 'unknown';
     w.rolledBack = await rollback(w.name, w.before, 'pnpm demo-cloud:deploy failed a check');
-    if (!w.rolledBack) console.error(`ROLLBACK FAILED for ${w.name}. Run: npx wrangler@4.151.3 rollback ${w.before} --name ${w.name}`);
+    if (!w.rolledBack) console.error(`ROLLBACK FAILED for ${w.name}. Run: pnpm exec wrangler rollback ${w.before} --name ${w.name}`);
   }
   world = await worldAfterRollback({ workers: WORKERS, worldWorker: WORKERS[0].name, before: guard?.liveCommit, nodes: NODES, ceilingMs: ROLLBACK_COMMIT_TIMEOUT_MS });
 }

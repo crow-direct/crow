@@ -11,4 +11,7 @@ minimumReleaseAge: 20160
 minimumReleaseAgeExclude: []
 
 strictDepBuilds: true
-allowBuilds: {}
+# esbuild and workerd (Wrangler, cf) ship their binaries as optional platform packages; their install scripts only check them, so they stay off (R17 item 8).
+allowBuilds:
+  esbuild: false
+  workerd: false

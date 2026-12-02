@@ -69,8 +69,12 @@ function toolPins(): { file: string; tool: string; version: string }[] {
     const text = readFileSync(join(root, file), 'utf8');
     for (const m of text.matchAll(/\b(wrangler|cf)@([0-9][^\s'"`,)\]]*|latest|next)/g)) pins.push({ file, tool: m[1]!, version: m[2]! });
   }
+  const dev = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }).devDependencies ?? {};
+  for (const tool of ['wrangler', 'cf']) if (dev[tool] !== undefined) pins.push({ file: 'package.json', tool, version: dev[tool] });
   return pins;
 }
+
+const BUNDLE_FOR_THE_PARTY = /^(site\/[^/]+\.mjs|examples\/setup-cloudflare(\.test)?\.ts)$/;
 
 describe('the install rules (T-518)', () => {
   const yaml = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
@@ -104,7 +108,7 @@ describe('the install rules (T-518)', () => {
     expect(installRuleProblems(yaml.replace(/^minimumReleaseAge: .*$/m, ''))).toContain('minimumReleaseAge must be at least 20160 (14 days in minutes)');
     expect(installRuleProblems(yaml.replace(/^minimumReleaseAge: .*$/m, 'minimumReleaseAge: 1440'))).toContain('minimumReleaseAge must be at least 20160 (14 days in minutes)');
     expect(installRuleProblems(yaml.replace(/^strictDepBuilds: .*$/m, ''))).toContain('strictDepBuilds must be true');
-    expect(installRuleProblems(yaml.replace(/^allowBuilds: .*$/m, ''))).toContain('allowBuilds must be present ({} when no package may build)');
+    expect(installRuleProblems(yaml.replace(/^allowBuilds:.*$/m, ''))).toContain('allowBuilds must be present ({} when no package may build)');
     expect(installRuleProblems(`${yaml}\ndangerouslyAllowAllBuilds: true\n`)).toContain('dangerouslyAllowAllBuilds must not be set');
     expect(installRuleProblems(`${yaml}\nminimumReleaseAgeStrict: false\n`)).toContain('minimumReleaseAgeStrict must not be false');
   });
@@ -127,5 +131,18 @@ describe('the install rules (T-518)', () => {
       const versions = new Set(pins.filter((p) => p.tool === tool).map((p) => p.version));
       expect([...versions], `${tool} versions in use`).toHaveLength(1);
     }
+  });
+
+  it('run wrangler from the lockfile and cf through pnpm dlx, never through npx (R17 item 8)', () => {
+    const dev = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }).devDependencies ?? {};
+    expect(dev.wrangler, 'wrangler is an exact root dev dependency').toMatch(/^\d+\.\d+\.\d+$/);
+    const scripts = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
+    // cf stays out of the lockfile: its zod would become abitype's optional peer and change the pinned bundles' bytes. pnpm dlx applies minimumReleaseAge to cf and its tree.
+    expect(scripts.cf, 'pnpm cf runs cf through pnpm dlx at an exact version').toMatch(/^pnpm dlx cf@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+    const code = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => /\.(m?js|ts|json|sh)$/.test(f) && f !== 'pnpm-lock.yaml' && !BUNDLE_FOR_THE_PARTY.test(f) && existsSync(join(root, f)));
+    const fetched = code.filter((f) => /\bnpx\b[^\n]{0,40}\b(wrangler|cf)@/.test(readFileSync(join(root, f), 'utf8')));
+    expect(fetched, 'run them with pnpm exec').toEqual([]);
   });
 });
