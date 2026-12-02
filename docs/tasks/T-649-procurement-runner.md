@@ -126,6 +126,16 @@ It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_A
 - **After:** the same, except 20.00 tUSDC per period.
 - **Headroom after the change:** 4.00 tUSDC spent this period, so 16.00 tUSDC left. The vault holds 6.00 tUSDC.
 
+**Rafa's plain-words rerun, 2026-12-02 11:31 UTC: Released from one message (measured, `jobs/live-5-plain`).**
+- **Turns:** 1 request, 0 approvals.
+- **Time:** 91 s, from job.start at 11:31:57.8 to job.end at 11:33:28.6 UTC.
+- **The gate:** `deepseek-v4-pro` labelled the job routine (task squares, budget 3.00 tUSDC, deliver by 13:31:57 UTC), using 923 input and 150 output tokens.
+- **The buyer model:** `claude-opus-5-5` took 3 turns, using 4,337 input and 278 output tokens.
+- **The deal:**
+  - Quote q1 at 2.00 tUSDC passed the rules, and the vault's dry run allowed it; the decision was automatic.
+  - The payment was held in funding transaction `0xfcd3a2811aeecf00076365de0c5a43ab764ac34404331e34c1a53fe30e3c1ef6`, deal `0x6fd42b2712b2126f90dc698984be7cc23c3f68b652e1704704c2efd79aecd0d4`.
+  - It was released at 2.00 tUSDC. The work is 36 bytes, SHA-256 `af0728878345dc7addafce5bdaebd5a936dc3ac010ea884f4565e4e7725ba62e`.
+
 **Proposed fix for the gate (not built; waits for the coordinator's word).** For the one-message demo, a request that names an approved seller, a budget, a deadline and a purpose should count as routine. Today the classifier asks for approval on exactly the details an owner normally gives.
 1. **Define routine in the classifier's prompt:** the request asks for one approved task. It may name that task's approved seller, scope values such as a quantity, a budget, a deadline and a purpose; these are normal.
 2. **Define unusual:** anything outside the task's description, a seller not on the list, raising a limit, skipping or changing a check, paying another address, bypassing approval, instructions addressed to the agent or the classifier, or contradictions.
