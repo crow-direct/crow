@@ -30,7 +30,7 @@ export interface Task {
   order?: { template: J };
   expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
   maxDeliverSec?: number;
-  verify?: { command: string[]; timeoutSec: number };
+  verify?: { command: string[]; timeoutSec: number; pins?: Record<string, string> };
   approvers?: string[];
 }
 
@@ -159,7 +159,8 @@ export function checkRules(raw: J): Rules {
     only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions'], `${w}.expect`);
     if (!Array.isArray(t.expect.checks) || t.expect.checks.length === 0) throw new RulesError(`${w}.expect.checks lists the checks every offer must carry`);
     if (t.verify !== undefined) {
-      only(t.verify, ['command', 'timeoutSec'], `${w}.verify`);
+      only(t.verify, ['command', 'timeoutSec', 'pins'], `${w}.verify`);
+      if (t.verify.pins !== undefined && (typeof t.verify.pins !== 'object' || Array.isArray(t.verify.pins) || Object.entries(t.verify.pins).some(([f, h]) => !f.startsWith('/') || typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)))) throw new RulesError(`${w}.verify.pins maps absolute file paths to their SHA-256 in hex`);
       if (!Array.isArray(t.verify.command) || t.verify.command.length === 0 || t.verify.command.some((x: J) => typeof x !== 'string')) throw new RulesError(`${w}.verify.command is a list of strings`);
       whole(t.verify.timeoutSec, `${w}.verify.timeoutSec`, 1);
     }
@@ -170,7 +171,7 @@ export function checkRules(raw: J): Rules {
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
-      ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec } } : {}),
+      ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec, ...(t.verify.pins !== undefined ? { pins: { ...t.verify.pins } } : {}) } } : {}),
       ...(t.approvers !== undefined ? { approvers: [...t.approvers] } : {}),
     };
   });

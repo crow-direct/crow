@@ -7,11 +7,33 @@ node tools/procure/procure.ts setup <folder> --vault 0x… --module 0x… --rule
 node tools/procure/procure.ts check <folder>
 node tools/procure/procure.ts run <folder> --job-id <id> [--requester <id>] "<job>" | -
 node tools/procure/procure.ts approve <folder> <request> fund|skip --by <identity>
-node tools/procure/procure.ts show <folder> <job> status|details|why|work
+node tools/procure/procure.ts show <folder> <job> status|details|why|work|chart
 node tools/procure/procure.ts resume <folder>
 ```
 
 Exit status: 0 released, 3 waiting for an approver, 4 not bought (refused, declined or refunded), 5 refused by the vault, 1 error.
+
+## Buying from any vendor
+
+A new vendor is data in the rules file, never new code in the runner. Each vendor gets two entries:
+
+- **A vendor:** its `id`, its signing address (`seller`), `policy`, and optionally `card`, `name` and `aliases`.
+- **A task:** what the organisation buys from it, and how the price is found.
+  - **`quote`:** the seller prices each job at an HTTP quote URL.
+  - **`inbox`:** the runner reads the seller's card at `card`, checks that it names the approved seller, and posts a sealed proposal through the operators' request inbox (`site/ref/requests.txt`).
+    - The proposal names the vault as the buyer, the task's checks and deliverable, the order, and a price: `price`, or else the budget minus the adjudication fee.
+    - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault.
+    - A counter-offer goes through the same rules as any quote: automatic within `autoLimit`, an approver above it, refused above the budget.
+  - **`order.template`:** an order the seller carries out, filled with a fresh `nonce`. The runner fills `{{orderText}}`, `{{orderSha256}}` and `{{nonce}}` into the task's `expect` checks and deliverable, so the offer must name this order.
+  - **`expect`:** the exact checks and deliverable every offer must carry.
+  - **`verify`:** an optional verifier the vendor supplies, run after release.
+
+**The verifier contract.** `verify.command` is run as `<command> <work file> [<order file>] <output folder>`, inside a macOS sandbox:
+- no network and no new process;
+- writes only to the output folder;
+- no reads of the agent folder, `~/crow-*` folders or `.env` files.
+
+It prints one JSON line, `{"valid": true|false, "summary": "<fixed words>", "series": {"names": [...], "points": [[x, y1, y2, ...], ...]}}`. The runner draws `series` as a PNG line chart. `verify.pins` maps each of the verifier's files to its SHA-256, and the runner refuses to run a verifier whose pinned files changed. The result is reported in the `verified` line and in `job.end`. It changes nothing paid: the agreed checks already settled the deal.
 
 ## Who decides
 

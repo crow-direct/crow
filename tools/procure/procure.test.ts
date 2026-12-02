@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type Vaul
 import { isStructured, parseRequest } from './request.ts';
 import { quoteLog, readCard } from './vaultbuy.ts';
 import { matchesRequest, proposalOf } from './vault-inbox.ts';
-import { readVerdict, sandboxProfile } from './verifywork.ts';
+import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { encodePng, lineChart } from './chart.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -774,6 +775,20 @@ describe('the verifier and the chart', () => {
     for (const rule of ['(deny network*)', '(deny process-fork)', '(deny file-write*)', '(deny file-read* (regex #"^/Users/x/crow-"))', '(deny file-read* (subpath "/tmp/agent"))']) expect(p).toContain(rule);
     expect(p).toContain('(deny file-read* (regex #"/\\.env[^/]*$"))');
     expect(p.indexOf('(allow file-read* (subpath "/tmp/v"))')).toBeGreaterThan(p.indexOf('(deny file-read* (subpath "/tmp/agent"))'));
+  });
+
+  it('runs a vendor-supplied verifier only while its pinned files are unchanged', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pins-'));
+    const file = join(dir, 'verify.py');
+    writeFileSync(file, 'print(1)');
+    const sha = createHash('sha256').update('print(1)').digest('hex');
+    expect(pinProblems({ [file]: sha })).toEqual([]);
+    writeFileSync(file, 'print(2)');
+    expect(pinProblems({ [file]: sha })).toEqual(['verify.py changed since the owner pinned it']);
+    expect(pinProblems({ [join(dir, 'gone.py')]: sha })).toEqual(['gone.py is missing']);
+    const task = inboxRules((t) => { t.verify.pins = { [file]: sha }; }).rules.tasks.find((t) => t.id === 'arm-run')!;
+    expect(await verifyWork(task, { workFile: file, dir, hidden: [], platform: 'darwin' })).toEqual({ ran: false, valid: false, summary: 'not run: verify.py changed since the owner pinned it' });
+    expect(() => inboxRules((t) => { t.verify.pins = { 'relative.py': sha }; })).toThrow(/absolute file paths/);
   });
 
   it('draws a PNG chart with no packages', () => {

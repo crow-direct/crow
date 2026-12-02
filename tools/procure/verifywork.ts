@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { COLORS, lineChart, type Series } from './chart.ts';
 import type { Task } from './rules.ts';
 
@@ -36,6 +37,14 @@ export function sandboxProfile(o: { writable: string; readable: string[]; hidden
   ].join('');
 }
 
+export function pinProblems(pins: Record<string, string> | undefined): string[] {
+  return Object.entries(pins ?? {}).flatMap(([file, want]) => {
+    if (!existsSync(file)) return [`${basename(file)} is missing`];
+    const got = createHash('sha256').update(readFileSync(file)).digest('hex');
+    return got === want ? [] : [`${basename(file)} changed since the owner pinned it`];
+  });
+}
+
 export function readSeries(x: J): Series | undefined {
   if (!x || !Array.isArray(x.names) || !Array.isArray(x.points)) return undefined;
   const names = x.names.slice(0, COLORS.length).map((n: J) => printable(n, 24));
@@ -60,6 +69,8 @@ export function readVerdict(stdout: string, code: number | null): { valid: boole
 export async function verifyWork(task: Task, o: { workFile: string; orderText?: string; dir: string; hidden: string[]; platform?: string }): Promise<Verified> {
   if (!task.verify) return { ran: false, valid: false, summary: 'no verifier is set' };
   if ((o.platform ?? process.platform) !== 'darwin') return { ran: false, valid: false, summary: 'not run: the verifier runs only inside the macOS sandbox' };
+  const changed = pinProblems(task.verify.pins);
+  if (changed.length) return { ran: false, valid: false, summary: `not run: ${printable(changed.join('; '))}` };
   const out = join(o.dir, 'verify');
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const args = [o.workFile];
