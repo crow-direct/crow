@@ -9,6 +9,10 @@ on:
       - pnpm-workspace.yaml
       - osv-scanner.toml
       - .github/workflows/dependency-scan.yml
+  # Weekly, so an advisory published after the last lockfile change still shows (R17 item 8).
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
