@@ -10,6 +10,7 @@ import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { checkRules, jobLimits, rulesHash, RulesError, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
+import { quoteLog } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -672,5 +673,15 @@ describe('resume', () => {
     expect(out[0]).toMatchObject({ state: 'released' });
     expect(w.followed).toHaveLength(1);
     expect(w.funded).toEqual([]);
+  });
+});
+
+describe('the vault client\'s quote output', () => {
+  it('drops its stop-and-run lines, since the runner decides whether to fund', () => {
+    const id = `0x${'ab'.repeat(32)}`;
+    expect(quoteLog('Stopped before funding: nothing is signed or paid. The vault allows this payment in a dry run. To fund exactly this offer from the vault, run:')).toBeNull();
+    expect(quoteLog(`vault-buy approve ${id} 3000000`)).toBeNull();
+    expect(quoteLog('The offer costs 4000000 base units, above 3000000: nothing is signed or paid.')).toBe('The offer costs 4000000 base units, above 3000000: nothing is signed or paid.');
+    expect(quoteLog(`vault-buy approve ${id} 3000000 && rm -rf /`)).not.toBeNull();
   });
 });
