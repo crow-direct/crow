@@ -43,6 +43,17 @@ All measured on 2026-12-02 in this worktree.
 - The bridge in manual mode: `test_bridge_proposals.py` 13 of 13, `test_bridge_validation.py` 217 of 217, `test_bridge_http.py` 62 of 62.
 - The patched `crow_bridge.py` hashes: LF `97117f1ec14685b2a781a799f6da3b90e8cfe2c73c74e2eea882399fb1420e1e`, CRLF `cb1208ec156c1ed8ab334e2e92c6147352a2cf466a7a877a761ec065b2977f49`.
 
+- **The bundles, rebuilt in the last commit** on main at `e440276f`, SHA-256 before and after, measured:
+
+  | Bundle | Before (main) | After |
+  | --- | --- | --- |
+  | `site/serve.mjs` | `cb1af432f813a51c0c64281ec9048b571133d3191093e3cfe3a0b3c370b6a90a` | `bf7eea15dc29ff9e534a6141c42446a6341c903a3bd7f93aaa92791bc0293b62` |
+  | `site/setup.mjs` | `e321b4a1e3764d64e36561aae23914119c80e6814a038518362244172d5f9ed4` | `521a163321ac056d86ce4443d144f032c90c48ccd2f32183710872f042276099` |
+  | `site/seller-worker.mjs` | `1cbdb49c4bfa6aef7e1e87846bce7b36704d3deeced0e3eb6c7045c3b12ebc85` | `68f831ae7c7d14a9cd4da62cade39ba17ca17a2be0dfd8cd63412e1daab609b4` |
+  | `site/take.mjs`, `buy.mjs`, `try.mjs` | unchanged | unchanged |
+
+  `site/certified.json` and `examples/seller-worker-pin.ts` move with them.
+
 **Before the pause:**
 
 - `examples/seller-inbox.test.ts`: 6 of 6 pass. At or above the floor the offer takes the proposed price; below it the offer counters at the catalogue price, and that deal funds and ends Released on SimChain. A refused scope, a request posted again and a proposal sealed to another key get no offer; a per-deal signing key is refused at start; a forged row (wrong ID, another seller, expired, changed after signing) is refused by the tool itself.
@@ -56,7 +67,7 @@ All measured on 2026-12-02 in this worktree.
 - **The same rehearsal on SimChain:** Released in 20.2 s.
 - **The bridge in proposals mode** (parked): `test_bridge_proposals.py` 15 of 15, `test_bridge_validation.py` 217 of 217 and `test_bridge_http.py` 62 of 62 pass.
 - `pnpm typecheck && pnpm test`: 7,137 tests passed in 339 files; 2 tests failed, both stale-bundle checks (`examples/setup-bundle.test.ts`, `examples/serve.test.ts`), because the rebuilt bundles are left out of this parked draft.
-- `node site/build.mjs` moves `site/serve.mjs`, `site/setup.mjs` and `site/seller-worker.mjs`, which carry the seller adapter. `buy.mjs`, `try.mjs` and `take.mjs` do not move. The rebuilt bundles are not committed, since this PR is parked.
+- At the pause, the rebuilt bundles were left out of the draft; they are in the last commit now.
 
 ## Decisions
 
