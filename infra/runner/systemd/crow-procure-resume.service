@@ -1,4 +1,3 @@
-# Crow's always-on runner (T-659): after a restart, follows each deal funded before it to its end, then exits.
 [Unit]
 Description=Crow: follow deals funded before a restart to their end
 Requires=crow-secrets.service

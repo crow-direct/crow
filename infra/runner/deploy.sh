@@ -1,9 +1,4 @@
 #!/bin/bash
-# Installs or updates Crow's always-on runner from Rafa's Mac (T-659, row N265). Run it from a holdback checkout:
-#   infra/runner/deploy.sh --host <server address> [--ref main] [--agent <agent folder>]
-# It uploads Crow's Slack app (a private repository), the vault client's ABIs and the Slack app config, then runs
-# install.sh from holdback at the chosen commit on the server. It sends no secret: the key files of an agent folder
-# never leave the Mac by this script, and the server reads its secrets from 1Password.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,7 +26,6 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$host" ] || die "usage: infra/runner/deploy.sh --host <server address> [--ref main] [--agent <agent folder>]"
 
-# Holdback at a commit GitHub has: the server clones it from there.
 if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"; else
   sha="$(git ls-remote "$REPO" "refs/heads/$ref" | cut -f1)"
   [ -n "$sha" ] || die "GitHub has no branch $ref"

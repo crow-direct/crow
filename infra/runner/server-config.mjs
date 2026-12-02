@@ -1,12 +1,8 @@
-// Rewrites the Mac's files for the always-on runner (T-659). Neither file holds a secret.
-//   node server-config.mjs slack <config.json>                         Crow's Slack app config, for the server
-//   node server-config.mjs agent <agent.json> <vault dir> [<deployment>] the agent file, with the server's paths
 import { readFileSync } from 'node:fs';
 
 export const AGENT_DIR = '/srv/crow/agent';
 export const RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
 
-/** The Slack app's config on the server: the server's runner and folder; the owner signer and seller tool stay off. */
 export function slackConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('the Slack app config is not a JSON object');
   if (typeof raw.teamId !== 'string') throw new Error('the Slack app config has no teamId');
@@ -23,7 +19,6 @@ export function slackConfig(raw) {
   return { config: out, notes };
 }
 
-/** agent.json on the server: the vault client's folder there, and the deployment file if one came with it. */
 export function agentFile(raw, vaultDir, deployment) {
   if (!raw || typeof raw !== 'object' || raw.version !== 1) throw new Error('agent.json is not a version 1 agent file');
   if (!/^[0-9a-f]{40}$/.test(String(raw.vaultClient?.commit ?? ''))) throw new Error('agent.json pins no vault client commit');

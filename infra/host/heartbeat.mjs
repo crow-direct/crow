@@ -1,8 +1,3 @@
-// A Crow machine's heartbeat (infra/host, T-659). crow-heartbeat.timer runs it every minute. It reads which units
-// must run and which log lines show a socket up or down from /etc/crow/heartbeat.json (README.md, "The heartbeat").
-// A problem older than CROW_HEARTBEAT_MINUTES posts once to #alerts through CROW_ALERTS_WEBHOOK, again every hour
-// while it lasts, and once more when everything is back. Without a webhook the alert stays in the journal. It never
-// reads a secret but the webhook, and never prints it.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -12,7 +7,6 @@ const REMIND_MS = 60 * 60 * 1000;
 const WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/;
 const UNIT = /^[a-z0-9][a-z0-9@._-]*\.service$/;
 
-/** The heartbeat config, checked: {role, units: [{unit, name, mustRun}], sockets: [{unit, name, grep, up, down}], logs}. */
 export function readConfig(raw) {
   const bad = (why) => { throw new Error(`heartbeat config: ${why}`); };
   if (typeof raw?.role !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/.test(raw.role)) bad('role is a short lower-case name, such as runner');
@@ -27,7 +21,6 @@ export function readConfig(raw) {
   return { role: raw.role, units: raw.units, sockets, logs: typeof raw.logs === 'string' ? raw.logs : '' };
 }
 
-/** The problem a unit's `systemctl show` fields describe, or null. */
 export function unitProblem(u, show) {
   const state = show.ActiveState ?? 'unknown';
   const sub = show.SubState ?? '';
@@ -36,7 +29,6 @@ export function unitProblem(u, show) {
   return null;
 }
 
-/** Whether a socket is down, from its unit's log lines since the unit started, oldest first. */
 export function socketDown(s, messages) {
   const up = new RegExp(s.up);
   const down = new RegExp(s.down);
@@ -48,7 +40,6 @@ export function socketDown(s, messages) {
   return isDown;
 }
 
-/** One step: the new state and the posts to make. Each problem is {key, text}; its key keeps the time first seen. */
 export function step(state, problems, now, minutes) {
   const seen = {};
   for (const p of problems) seen[p.key] = state.problems?.[p.key] ?? now;

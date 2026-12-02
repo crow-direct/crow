@@ -1,4 +1,3 @@
-// Test helpers for infra/host/load-secrets.sh: a stand-in for op and a runner for the script (T-659).
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +7,6 @@ const H = join(import.meta.dirname, '..', 'infra/host');
 
 export const mark = (s: string) => `0xSEKRIT${s}`;
 
-/** A stand-in for op: `read --no-newline <ref>` and `document get <item> --vault v --out-file f --force`. */
 export function stubOp(dir: string, values: Record<string, string>, docs: Record<string, string>) {
   writeFileSync(join(dir, 'values.json'), JSON.stringify(values));
   writeFileSync(join(dir, 'docs.json'), JSON.stringify(docs));
@@ -25,7 +23,6 @@ process.exit(2);
   return op;
 }
 
-/** Runs load-secrets.sh with a manifest whose text may use {run} and {refs} for the test's folders. */
 export function loadSecrets(manifest: string, values: Record<string, string>, docs: Record<string, string>, o: { token?: string; refs?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'crow-secrets-'));
   const etc = join(dir, 'etc');

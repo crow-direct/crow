@@ -1,6 +1,3 @@
-# A Crow machine's base (infra/host, T-659): one look at the units and sockets /etc/crow/heartbeat.json names; posts to
-# #alerts when one has been down longer than CROW_HEARTBEAT_MINUTES. The webhook is optional (/etc/crow/alerts.env);
-# without it, the journal only.
 [Unit]
 Description=Crow: heartbeat of this machine's services
 

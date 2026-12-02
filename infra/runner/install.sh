@@ -1,9 +1,4 @@
 #!/bin/bash
-# Installs or updates Crow's always-on runner on the server (T-659, row N265), on the shared machine base
-# (infra/host). deploy.sh runs it as root over SSH with the files it uploaded to /srv/crow/incoming; running it again
-# with the same inputs changes nothing.
-#   sudo bash install.sh --holdback <commit>
-# It never reads a secret. The secrets reach the machine only at start, from 1Password (infra/host/load-secrets.sh).
 set -euo pipefail
 umask 022
 
@@ -20,7 +15,6 @@ done
 [[ "$holdback" =~ ^[0-9a-f]{40}$ ]] || { echo "install: --holdback takes a full commit hash" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "install: run as root (sudo)" >&2; exit 1; }
 
-# 1. Holdback at the given commit, owned by root: the services can read it and cannot change it. It carries the base.
 install -d -m 0755 /srv/crow
 if [ ! -d /srv/crow/holdback/.git ]; then git clone --quiet --filter=blob:none "$REPO" /srv/crow/holdback; fi
 git -C /srv/crow/holdback fetch --quiet origin
@@ -32,7 +26,6 @@ R="$SRV/holdback/infra/runner"
 IN="$SRV/incoming"
 say "holdback at $holdback"
 
-# 2. The base: folders, users, Node, the 1Password tool, holdback's packages.
 host_dirs
 ensure_user crow-runner
 ensure_user crow-slack
@@ -42,7 +35,6 @@ corepack enable
 (cd "$SRV/holdback" && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm install --frozen-lockfile --ignore-scripts --reporter=silent)
 say "holdback packages installed"
 
-# 3. The agent folder: agent.json and rules.json from the upload; the key files are links into /run/crow (memory).
 install -d -m 0700 -o crow-runner -g crow-runner "$SRV/agent"
 if [ -f "$IN/agent.tar" ]; then
   stage="$(mktemp -d)"
@@ -62,7 +54,6 @@ for f in agent-key.json deal-key.json gas-key.json; do
   chown -h crow-runner:crow-runner "$SRV/agent/$f"
 done
 
-# 4. The vault client at the commit agent.json pins, with the ABIs forge built on Rafa's Mac.
 if [ -f "$SRV/agent/agent.json" ]; then
   vc="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).vaultClient.commit)' "$SRV/agent/agent.json")"
   [[ "$vc" =~ ^[0-9a-f]{40}$ ]] || die "agent.json pins no vault client commit"
@@ -79,7 +70,6 @@ if [ -f "$SRV/agent/agent.json" ]; then
   say "vault client at $vc"
 fi
 
-# 5. Crow's Slack app, unpacked from the uploaded archive, owned by root.
 if [ -f "$IN/slack-app.tar" ]; then
   rm -rf "$SRV/slack-app.next"
   install -d -m 0755 "$SRV/slack-app.next"
@@ -95,7 +85,6 @@ if [ -f "$IN/slack-config.json" ]; then
   say "Slack app config installed"
 fi
 
-# 6. The base's scripts and units with the runner's manifest and heartbeat config; the wrapper, the sudo rule, the units.
 install_host "$R/secrets.manifest" "$R/heartbeat.json" "$R/slack.refs" "$R/runner.refs" "$R/runner.optional.refs"
 install -m 0755 -o root -g root "$R/procure.sh" "$LIB/"
 visudo -cqf "$R/sudoers.crow" || die "sudoers.crow does not pass visudo"
@@ -103,7 +92,6 @@ install -m 0440 -o root -g root "$R/sudoers.crow" /etc/sudoers.d/crow
 install -m 0644 -o root -g root "$R"/systemd/crow-* /etc/systemd/system/
 rm -rf "${IN:?}"/*
 
-# 7. Start, or say what is missing.
 [ -f "$ETC/slack-config.json" ] || { say "installed, not started: the Slack app config is missing (deploy.sh uploads it)"; systemctl daemon-reload; exit 0; }
 [ -f "$SRV/agent/agent.json" ] || { say "installed, not started: the agent folder is missing (deploy.sh --agent)"; systemctl daemon-reload; exit 0; }
 host_start crow-slack.service crow-procure-resume.service

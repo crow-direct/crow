@@ -19,6 +19,22 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 - The runner's user cannot read the Slack tokens or the 1Password token.
 - CI checks each of these on every change (`ci-test.sh`).
 
+**The files in this folder:**
+
+| File | What it does |
+| --- | --- |
+| `deploy.sh` | Runs on the Mac. Uploads the Slack app (a private repository), the vault client's ABIs, the rewritten Slack config and, with `--agent`, `agent.json` and `rules.json`; then runs `install.sh` from holdback at the chosen commit. It never sends a key file |
+| `install.sh` | Runs on the server as root, on the base (`infra/host/base.sh`). Running it again with the same inputs changes nothing |
+| `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; the owner signer and seller tool off) and `agent.json` (the server's vault client folder) |
+| `procure.sh` | The one way into the runner. It takes only the job commands on `/srv/crow/agent`, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
+| `sudoers.crow` | Lets the Slack app's user start `procure.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
+| `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
+| `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
+| `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, and the Slack socket from the app's own log lines |
+| `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo |
+| `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, then exits |
+| `ci-test.sh` | The CI check on a throwaway Ubuntu machine, with a stand-in `op`, Slack app and agent folder |
+
 **What changes for Rafa:** vault changes from Slack ("show limits", "set limits", "add seller") stay off on the server, because they need the owner signer next to the agent folder. Until the passkey approvals (row N269), make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below). In Slack, @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
 
 ## One-time setup

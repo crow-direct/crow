@@ -1,2 +1,1 @@
-# Optional for the runner: an item missing from the vault is skipped, and the runner uses agent.json's public RPC.
 CREST_RPC=op://crow-runner/runner-sepolia-rpc/credential

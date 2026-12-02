@@ -1,9 +1,4 @@
 #!/bin/bash
-# The shared base of Crow's always-on machines (infra/host, T-659). A machine's install.sh sources this file from a
-# holdback checkout at a pinned commit, as root, and calls the functions below. It reads no secret.
-#   . <holdback>/infra/host/base.sh
-#   host_dirs; ensure_user <name>; install_node <major>; install_op
-#   install_host <secrets manifest> <heartbeat config> <refs file>...; host_start <unit>...
 [ "$(id -u)" = 0 ] || { echo "base: run as root (sudo)" >&2; exit 1; }
 HOST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRV=/srv/crow
@@ -14,8 +9,6 @@ export HOME=/root DEBIAN_FRONTEND=noninteractive
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 say() { printf 'install: %s\n' "$*"; }
 
-# The folders every machine has: code in /srv/crow (root, read-only to services), scripts in /usr/local/lib/crow,
-# configuration and the token in /etc/crow (traversable, files root-only unless a machine says otherwise).
 host_dirs() {
   install -d -m 0755 -o root -g root "$SRV" "$LIB"
   chmod 0755 "$SRV"
@@ -23,12 +16,10 @@ host_dirs() {
   install -d -m 0711 -o root -g root "$ETC"
 }
 
-# A service user: no login shell, no password, no sudo, home in /var/lib.
 ensure_user() {
   id -u "$1" >/dev/null 2>&1 || useradd --system --user-group --home-dir "/var/lib/$1" --create-home --shell /usr/sbin/nologin "$1"
 }
 
-# Node at a major version, from nodejs.org, checked against its SHA-256 list.
 install_node() {
   local major="$1" narch work base file
   [[ "$major" =~ ^[0-9]+$ ]] || die "install_node takes a major version"
@@ -47,7 +38,6 @@ install_node() {
   say "node $(node --version)"
 }
 
-# The 1Password command-line tool, from 1Password's signed package repository, its key checked by fingerprint.
 install_op() {
   local arch key
   if ! command -v op >/dev/null 2>&1; then
@@ -67,7 +57,6 @@ install_op() {
   say "$(op --version | sed 's/^/1Password CLI /')"
 }
 
-# The shared scripts and units, the machine's secrets manifest, heartbeat config and references files.
 install_host() {
   local manifest="$1" heartbeat="$2"
   shift 2
@@ -81,7 +70,6 @@ install_host() {
   install -m 0644 -o root -g root "$HOST_DIR"/systemd/crow-* /etc/systemd/system/
 }
 
-# Starts the machine, or says what is missing. Each argument is one of the machine's own units.
 host_start() {
   local u
   systemctl daemon-reload

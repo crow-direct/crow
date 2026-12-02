@@ -1,8 +1,4 @@
 #!/bin/bash
-# Installs the always-on runner on a throwaway Ubuntu machine with systemd (the CI runner) and checks it (T-659).
-# It stands in for what CI cannot have: a stub op returns test values, a stub Slack app logs a connected socket,
-# and a test agent folder pins the public vault client. Run as root on a machine you will throw away:
-#   sudo bash infra/runner/ci-test.sh <holdback commit>
 set -euo pipefail
 sha="${1:?holdback commit}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +10,6 @@ on_exit() { local rc=$?; [ "$rc" = 0 ] || { echo "ci-test: stopped with status $
 trap on_exit EXIT
 ok() { printf 'ci-test: ok: %s\n' "$*"; }
 
-# The uploads deploy.sh would make, with test stand-ins.
 install -d -m 0700 "$IN"
 work="$(mktemp -d)"
 mkdir -p "$work/app/src" "$work/agent" "$work/vault/out/Probe.sol"
@@ -36,7 +31,6 @@ echo '{"abi":[]}' > "$work/vault/out/Probe.sol/Probe.json"
 tar -C "$work/vault" -czf "$IN/vault-out.tgz" out
 echo "$VAULT_COMMIT" > "$IN/vault-commit"
 
-# 1. Install without a token: everything is in place and nothing starts.
 bash "$HERE/install.sh" --holdback "$sha" | tee "$work/install1.log"
 grep -q 'installed, not started' "$work/install1.log" || fail "install started without a token"
 grep -q '/etc/crow/op-token' "$work/install1.log" || fail "install did not name the missing token"
@@ -56,7 +50,6 @@ grep -q '"dir": "/srv/crow/vault-client"' /srv/crow/agent/agent.json || fail "ag
 sudo -u crow-runner git -C /srv/crow/vault-client status --porcelain --untracked-files=no >/dev/null || fail "crow-runner cannot read the vault client's git state"
 ok "vault client pinned and readable by crow-runner"
 
-# 2. A stub op ahead of the real one on systemd's PATH, and a token: the services start.
 cat > /usr/local/sbin/op <<'EOF'
 #!/bin/bash
 [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 9
@@ -79,7 +72,6 @@ bash "$HERE/install.sh" --holdback "$sha" | tee "$work/install2.log"
 for u in crow-secrets crow-slack; do [ "$(systemctl is-active "$u")" = active ] || { journalctl -u "$u" -n 30 --no-pager; fail "$u is not active"; }; done
 ok "crow-secrets and crow-slack are active"
 
-# 3. Who can read what.
 [ "$(stat -c '%U %a' /run/crow/slack.env)" = "root 400" ] || fail "slack.env is not root 0400"
 [ "$(stat -c '%U %a' /run/crow/runner/runner.env)" = "crow-runner 400" ] || fail "runner.env is not crow-runner 0400"
 for f in agent-key.json deal-key.json gas-key.json; do
@@ -97,7 +89,6 @@ tr '\0' '\n' < "/proc/$pid/environ" | grep -q '^SLACK_BOT_TOKEN=CITESTVALUE-runn
 tr '\0' '\n' < "/proc/$pid/environ" | grep -q HOLDBACK_AGENT && fail "the Slack app got the runner's model keys"
 ok "each user reads only its own secrets"
 
-# 4. The bridge: the Slack app's user reaches the runner's job commands, and nothing else.
 out="$(sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/procure.sh show /srv/crow/agent nojob status 2>&1 || true)"
 echo "$out" | grep -q 'only the agent folder\|not loaded\|not permitted\|password is required' && fail "the bridge refused a job command: $out"
 sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/procure.sh setup /tmp/x >/dev/null 2>&1 && fail "the bridge ran setup"
@@ -105,7 +96,6 @@ sudo -u crow-slack sudo -n -u crow-runner /bin/cat /run/crow/runner/runner.env >
 sudo -u crow-slack sudo -n -u crow-runner CROW_AGENT=/tmp /usr/local/lib/crow/procure.sh show /tmp x status >/dev/null 2>&1 && fail "the Slack app's user can set the wrapper's variables"
 ok "the bridge takes only job commands on the agent folder"
 
-# 5. The heartbeat: quiet while everything runs; an alert in the journal when the Slack app stays down.
 echo "ci-test: the heartbeat's sandbox, reading a unit's state:"
 systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes -p SupplementaryGroups=systemd-journal -p ProtectSystem=strict -p NoNewPrivileges=yes systemctl show crow-secrets.service --timestamp=unix -p ActiveState,ActiveEnterTimestamp 2>&1 || echo "ci-test: (status $?)"
 systemctl start crow-heartbeat.service
@@ -118,7 +108,6 @@ systemctl start crow-heartbeat.service
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'back: every watched service runs' || fail "the heartbeat did not say it was back"
 ok "heartbeat alerts after the set minutes and says when it is back"
 
-# 6. No secret in the journal; stopping the loader removes every secret from memory.
 journalctl --no-pager -o cat | grep -q 'CITESTVALUE\|CITESTTOKEN' && fail "a secret reached the journal"
 ok "no secret in the journal"
 systemctl stop crow-secrets

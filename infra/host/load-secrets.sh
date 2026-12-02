@@ -1,9 +1,4 @@
 #!/bin/bash
-# Reads a Crow machine's secrets from 1Password into memory at start (infra/host, T-659). crow-secrets.service runs
-# it as root. What to read and where to write it comes from a manifest (README.md, "The secrets manifest").
-# - The service-account token comes from /etc/crow/op-token (root, mode 0400 or 0600), never from a repository.
-# - Each value goes to a file under /run/crow (a tmpfs: memory only, gone at stop or reboot), mode 0400.
-# - It prints item names and counts, never a value.
 set -euo pipefail
 umask 077
 
@@ -31,7 +26,6 @@ built() { printf '%s.building' "$1"; }
 cleanup() { local o; for o in $outs; do rm -f "$(built "$o")" "$(built "$o").owner"; done; }
 trap cleanup EXIT
 
-# env <refs file> <out file> <owner> <required|optional>: appends NAME='value' lines to the out file.
 env_line() {
   local refs="$1" out="$2" who="$3" need="$4" label="${1##*/}" n=0 skipped=0 line name value v b
   [ -f "$refs" ] || die "no references file $refs"
@@ -59,7 +53,6 @@ env_line() {
   printf 'load-secrets: %s: %d value(s) for %s%s\n' "$label" "$n" "$out" "$([ "$skipped" = 0 ] || printf ', %d optional item(s) not in the vault' "$skipped")"
 }
 
-# doc <item> <out file> <owner>: a 1Password document holding a JSON object of strings, such as a key file.
 doc_line() {
   local item="$1" out="$2" who="$3" tmp
   tmp="$(mktemp "$out.XXXXXX")"
@@ -72,7 +65,6 @@ doc_line() {
   printf 'load-secrets: %s written to %s\n' "$item" "$out"
 }
 
-# file <item> <out file> <owner>: a 1Password document's bytes as they are, such as a PEM key.
 file_line() {
   local item="$1" out="$2" who="$3" tmp
   tmp="$(mktemp "$out.XXXXXX")"

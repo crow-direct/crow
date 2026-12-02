@@ -1,7 +1,4 @@
 #cloud-config
-# Crow's always-on runner (T-659, row N265): the base machine only. No secret and no code of Crow's is in this file;
-# infra/runner/deploy.sh installs both later over SSH. The hardening is the party base's (infra/party/cloud-init.yaml),
-# with one admin login, crow, for Rafa's SSH key; the service users get no sudo (install.sh makes them).
 disable_root: true
 ssh_pwauth: false
 system_info:
