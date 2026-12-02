@@ -31,7 +31,7 @@ describe('no comments in code (N263)', () => {
   });
 
   it('leaves generated, vendored and out-of-scope files alone', () => {
-    for (const f of ['site/try.mjs', 'site/buy.mjs', 'packages/core/src/validators.generated.ts', 'contracts/lib/x/A.sol', 'contracts/scripts/mutate.mjs', 'docs/research/x.mjs', 'a/node_modules/b.js']) expect(inScope(f)).toBe(false);
+    for (const f of ['site/try.mjs', 'site/buy.mjs', 'packages/core/src/validators.generated.ts', 'contracts/lib/x/A.sol', 'contracts/scripts/mutate.mjs', 'fixtures/x.mjs', 'contracts/test/differential/old/A.sol', 'a/node_modules/b.js']) expect(inScope(f)).toBe(false);
     for (const f of ['examples/verify.ts', 'site/build.mjs', 'contracts/src/HoldbackRules.sol']) expect(inScope(f)).toBe(true);
   });
 });
