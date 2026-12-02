@@ -14,7 +14,7 @@ export interface QuoteRequest {
 }
 
 export type OwnerAnswer = { offerBaseUnits: string } | { decline: true };
-export type OfferSink = (requestId: string, answer: { offerBaseUnits: string }, by: string) => Promise<{ ok: true; note?: string } | { ok: false; why: string }>;
+export type OfferSink = ((requestId: string, answer: { offerBaseUnits: string }, by: string) => Promise<{ ok: true; note?: string } | { ok: false; why: string }>) & { decline?: (requestId: string, by: string) => Promise<void> };
 
 export const stubSink: OfferSink = async () => ({ ok: false, why: 'offers from Slack wait for the seller tool (rows N268, N236); nothing was offered' });
 
@@ -104,6 +104,7 @@ export class CrowSellerApp {
     }
     item.done = true;
     if ('decline' in answer) {
+      await this.sink.decline?.(item.req.id, `slack:${this.c.teamId}:${e.user}`).catch(() => {});
       await this.api.update({ channel: e.channel, ts: item.ts, ...this.status(item.req, `Status: Declined by <@${e.user}>. Nothing is sent; the request lapses on its own.`, COLOR.declined) });
       return true;
     }
@@ -140,10 +141,10 @@ export function requestFrom(x: J): QuoteRequest | null {
   return r;
 }
 
-export async function pollPending(app: CrowSellerApp, run: Run, asked: Set<string>): Promise<number> {
-  const r = await run(['pending']);
+export async function pollPending(app: CrowSellerApp, tool: SellerTool | Run, asked: Set<string>): Promise<number> {
+  const lines = typeof tool === 'function' ? (await tool(['pending'])).lines : await tool.pending();
   let n = 0;
-  for (const line of r.lines) {
+  for (const line of lines) {
     const req = requestFrom(line);
     if (!req || asked.has(req.id)) continue;
     asked.add(req.id);
@@ -151,4 +152,38 @@ export async function pollPending(app: CrowSellerApp, run: Run, asked: Set<strin
     n++;
   }
   return n;
+}
+
+export interface SellerTool {
+  pending(): Promise<J[]>;
+  sink: OfferSink;
+}
+
+export function commandTool(run: Run): SellerTool {
+  return { pending: async () => (await run(['pending'])).lines, sink: commandSink(run) };
+}
+
+export function httpTool(base: string, credential: string, f: typeof fetch = fetch): SellerTool {
+  const u = new URL(base);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) throw new Error('the seller tool must be https, or http on this machine');
+  const root = base.replace(/\/+$/, '');
+  const call = async (method: string, path: string, body?: J) => {
+    const res = await f(`${root}${path}`, { method, redirect: 'error', headers: { authorization: `Bearer ${credential}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30_000) });
+    return { status: res.status, body: (await res.json().catch(() => null)) as J };
+  };
+  const sink = (async (requestId: string, answer: { offerBaseUnits: string }, by: string) => {
+    if (!/^0x[0-9a-f]{64}$/.test(requestId) || !AMOUNT.test(answer.offerBaseUnits)) return { ok: false as const, why: 'the request or the price is malformed' };
+    const r = await call('POST', `/requests/${requestId}/approve`, { price: answer.offerBaseUnits, by });
+    if (r.status >= 200 && r.status < 300 && /^0x[0-9a-f]{64}$/.test(String(r.body?.commitmentId))) return { ok: true as const, note: String(r.body.commitmentId) };
+    return { ok: false as const, why: `the seller tool answered ${r.status}${typeof r.body?.detail === 'string' ? `: ${r.body.detail.replace(/[^\x20-\x7e]/g, '?').slice(0, 160)}` : ''}` };
+  }) as OfferSink;
+  sink.decline = async (requestId, by) => { if (/^0x[0-9a-f]{64}$/.test(requestId)) await call('POST', `/requests/${requestId}/decline`, { by }); };
+  return {
+    sink,
+    async pending() {
+      const r = await call('GET', '/requests');
+      const items: J[] = Array.isArray(r.body?.items) ? r.body.items : [];
+      return items.filter((x) => x?.status === 'pending').map((x) => ({ id: String(x.requestId ?? '').toLowerCase(), buyer: x.buyer, task: 'robot run', priceBaseUnits: x.proposed?.amount, catalogueBaseUnits: x.catalogue?.amount, want: x.want, expiresAt: x.expiresAt }));
+    },
+  };
 }

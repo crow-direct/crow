@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { commandSink, CrowSellerApp, pollPending, readAnswer, requestFrom, stubSink, toBaseUnits, type OfferSink, type QuoteRequest } from '../src/seller.ts';
+import { commandSink, CrowSellerApp, httpTool, pollPending, readAnswer, requestFrom, stubSink, toBaseUnits, type OfferSink, type QuoteRequest } from '../src/seller.ts';
+import { createServer } from 'node:http';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
@@ -109,6 +110,38 @@ describe('the seller half', () => {
     const no = commandSink(async () => ({ code: 4, lines: [], stderr: 'the request expired\n' }));
     assert.deepEqual(await no(`0x${'ab'.repeat(32)}`, { offerBaseUnits: '199000000' }, 'slack:T1:USELLER'), { ok: false, why: 'the request expired' });
     assert.deepEqual(await no('0x12', { offerBaseUnits: '199000000' }, 'slack:T1:USELLER'), { ok: false, why: 'the request or the price is malformed' });
+  });
+
+  it('lists pending requests and approves or declines through the seller tool\'s HTTP routes, with its credential', async () => {
+    const ID = `0x${'ab'.repeat(32)}`;
+    const seen: Array<{ method: string; url: string; auth: string; body: string }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (d) => (body += d)).on('end', () => {
+        seen.push({ method: req.method!, url: req.url!, auth: String(req.headers.authorization), body });
+        res.setHeader('content-type', 'application/json');
+        if (req.url === '/requests') return res.end(JSON.stringify({ items: [{ requestId: ID, status: 'pending', buyer: `0x${'be'.repeat(20)}`, proposed: { amount: '19000000' }, catalogue: { amount: '20000000' }, want: 'a run', expiresAt: '2026-12-02T20:00:00Z' }, { requestId: `0x${'cd'.repeat(32)}`, status: 'offered' }] }));
+        if (req.url === `/requests/${ID}/approve`) return res.end(JSON.stringify({ requestId: ID, status: 'offered', commitmentId: `0x${'ef'.repeat(32)}` }));
+        res.statusCode = req.url?.endsWith('/decline') ? 200 : 409;
+        res.end(JSON.stringify({ detail: 'declined or expired' }));
+      });
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const base = `http://127.0.0.1:${(server.address() as J).port}`;
+    try {
+      const tool = httpTool(base, 'lab-credential');
+      const pending = await tool.pending();
+      assert.deepEqual(pending, [{ id: ID, buyer: `0x${'be'.repeat(20)}`, task: 'robot run', priceBaseUnits: '19000000', catalogueBaseUnits: '20000000', want: 'a run', expiresAt: '2026-12-02T20:00:00Z' }]);
+      assert.deepEqual(await tool.sink(ID, { offerBaseUnits: '19000000' }, 'slack:T1:USELLER'), { ok: true, note: `0x${'ef'.repeat(32)}` });
+      assert.deepEqual(JSON.parse(seen[1]!.body), { price: '19000000', by: 'slack:T1:USELLER' });
+      assert.deepEqual(await tool.sink(`0x${'cd'.repeat(32)}`, { offerBaseUnits: '19000000' }, 'slack:T1:USELLER'), { ok: false, why: 'the seller tool answered 409: declined or expired' });
+      await tool.sink.decline!(ID, 'slack:T1:USELLER');
+      assert.equal(seen.at(-1)!.url, `/requests/${ID}/decline`);
+      assert.ok(seen.every((x) => x.auth === 'Bearer lab-credential'));
+      assert.throws(() => httpTool('http://lab.example', 'x'), /https/);
+    } finally {
+      server.close();
+    }
   });
 
   it('ignores mentions outside an open request thread', async () => {
