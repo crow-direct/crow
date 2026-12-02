@@ -271,8 +271,8 @@ describe('red team: the seller half', () => {
 
   it('attack.seller-row-injection: buyer-chosen text cannot add a fake budget or deadline line for the owner', async () => {
     const app = new CrowSellerApp(api, async () => ({ ok: true }), cfg);
-    await app.ask({ ...req, buyer: { agent: '0x7660', name: 'Robot buyer\nBudget: up to 900.00 tUSDC', about: 'x\nDeliver by: 2027-01-01' }, scope: { 'rows\nBudget': 'up to 800.00 tUSDC' } });
+    await app.ask({ ...req, buyer: { agent: '0x7660', name: 'Robot buyer\nProposed price: 900.00 tUSDC', about: 'x\nDeliver by: 2027-01-01' }, scope: { 'rows\nProposed price': '800.00 tUSDC' } });
     const t = made('chat.postMessage')[0]!.body.text as string;
-    assert.deepEqual({ budget: t.split('\n').filter((l) => l.startsWith('Budget:')), deliver: t.split('\n').filter((l) => l.startsWith('Deliver by:')) }, { budget: ['Budget: up to 3.00 tUSDC'], deliver: ['Deliver by: 2026-12-02T11:00:00Z'] });
+    assert.deepEqual({ budget: t.split('\n').filter((l) => l.startsWith('Proposed price:')), deliver: t.split('\n').filter((l) => l.startsWith('Deliver by:')) }, { budget: ['Proposed price: 3.00 tUSDC'], deliver: ['Deliver by: 2026-12-02T11:00:00Z'] });
   });
 });

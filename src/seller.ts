@@ -10,6 +10,7 @@ export interface QuoteRequest {
   budgetBaseUnits?: string;
   deliverBy?: string;
   expiresAt?: string;
+  catalogueBaseUnits?: string;
 }
 
 export type OwnerAnswer = { offerBaseUnits: string } | { decline: true };
@@ -73,7 +74,7 @@ export class CrowSellerApp {
 
   async ask(req: QuoteRequest): Promise<string> {
     const owners = this.c.owners.map((o) => `<@${o}>`).join(' ');
-    const rows = [req.buyer.about ? `About: ${esc(req.buyer.about).slice(0, 200)}` : '', req.budgetBaseUnits ? `Budget: up to ${fromBaseUnits(req.budgetBaseUnits, this.c.decimals)} ${this.c.symbol}` : '', req.deliverBy ? `Deliver by: ${esc(req.deliverBy)}` : '', req.expiresAt ? `Answer by: ${esc(req.expiresAt)}` : ''].filter(Boolean).join('\n');
+    const rows = [req.buyer.about ? `About: ${esc(req.buyer.about).slice(0, 200)}` : '', req.budgetBaseUnits ? `Proposed price: ${fromBaseUnits(req.budgetBaseUnits, this.c.decimals)} ${this.c.symbol}${req.catalogueBaseUnits ? ` (catalogue ${fromBaseUnits(req.catalogueBaseUnits, this.c.decimals)} ${this.c.symbol})` : ''}` : '', req.deliverBy ? `Deliver by: ${esc(req.deliverBy)}` : '', req.expiresAt ? `Answer by: ${esc(req.expiresAt)}` : ''].filter(Boolean).join('\n');
     const s = this.status(req, `Status: waiting for an owner. Reply in this thread with "@Crow offer at <price>" or "@Crow no".`, COLOR.waiting);
     const ts = await this.api.post({ channel: this.c.channel, text: `${owners} ${s.text}${rows ? `\n${rows}` : ''}`, attachments: s.attachments });
     this.open.set(ts, { req, ts, done: false });
@@ -112,4 +113,42 @@ export class CrowSellerApp {
     await this.api.update({ channel: e.channel, ts: item.ts, ...s });
     return true;
   }
+}
+
+type Run = (args: string[]) => Promise<{ code: number; lines: J[]; stderr: string }>;
+const AMOUNT = /^[1-9][0-9]{0,30}$/;
+
+export function commandSink(run: Run): OfferSink {
+  return async (requestId, answer, by) => {
+    if (!/^0x[0-9a-f]{64}$/.test(requestId) || !AMOUNT.test(answer.offerBaseUnits)) return { ok: false, why: 'the request or the price is malformed' };
+    const r = await run(['offer', requestId, answer.offerBaseUnits, '--by', by]);
+    const c = r.lines.find((l) => typeof l?.commitmentId === 'string');
+    if (r.code === 0 && c && /^0x[0-9a-f]{64}$/.test(c.commitmentId)) return { ok: true, note: c.commitmentId };
+    return { ok: false, why: String(r.stderr.trim().split('\n').at(-1) ?? 'the seller tool refused').replace(/[^\x20-\x7e]/g, '?').slice(0, 200) };
+  };
+}
+
+export function requestFrom(x: J): QuoteRequest | null {
+  if (!x || !/^0x[0-9a-f]{64}$/.test(String(x.id)) || !/^0x[0-9a-fA-F]{40}$/.test(String(x.buyer))) return null;
+  const text = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : undefined);
+  const amount = (v: unknown) => (typeof v === 'string' && AMOUNT.test(v) ? v : undefined);
+  const r: QuoteRequest = { id: String(x.id), buyer: { agent: String(x.buyer).toLowerCase(), ...(text(x.want, 200) ? { about: text(x.want, 200)! } : {}) }, task: text(x.task, 60) ?? 'unnamed task', scope: {} };
+  const price = amount(x.priceBaseUnits), cat = amount(x.catalogueBaseUnits);
+  if (price) r.budgetBaseUnits = price;
+  if (cat) r.catalogueBaseUnits = cat;
+  if (text(x.expiresAt, 40)) r.expiresAt = text(x.expiresAt, 40)!;
+  return r;
+}
+
+export async function pollPending(app: CrowSellerApp, run: Run, asked: Set<string>): Promise<number> {
+  const r = await run(['pending']);
+  let n = 0;
+  for (const line of r.lines) {
+    const req = requestFrom(line);
+    if (!req || asked.has(req.id)) continue;
+    asked.add(req.id);
+    await app.ask(req);
+    n++;
+  }
+  return n;
 }

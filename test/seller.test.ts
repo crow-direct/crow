@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { CrowSellerApp, readAnswer, stubSink, toBaseUnits, type OfferSink, type QuoteRequest } from '../src/seller.ts';
+import { commandSink, CrowSellerApp, pollPending, readAnswer, requestFrom, stubSink, toBaseUnits, type OfferSink, type QuoteRequest } from '../src/seller.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
@@ -39,7 +39,7 @@ describe('the seller half', () => {
     const ask = made('chat.postMessage')[0]!.body;
     assert.match(ask.text, /^<@USELLER> Quote request from Robot buyer \(agent 0x7660\) for squares \(rows: 6\)\./);
     assert.match(ask.text, /About: buys test data &lt;!channel&gt;/);
-    assert.match(ask.text, /Budget: up to 3\.00 tUSDC/);
+    assert.match(ask.text, /Proposed price: 3\.00 tUSDC/);
     assert.equal(ask.attachments[0].color, '#9a9a9a');
     assert.equal(await app.handle(reply({ thread: ts, user: 'USTRANGER' })), true);
     assert.match(made('chat.postEphemeral')[0]!.body.text, /Only the listed owners/);
@@ -75,6 +75,40 @@ describe('the seller half', () => {
     await app.handle(reply({ thread: ts, text: 'no' }));
     assert.equal(calls, 0);
     assert.match(made('chat.update')[0]!.body.attachments[0].text, /^Status: Declined by <@USELLER>\. Nothing is sent/);
+  });
+
+  it('asks the owners once for each pending request from the seller tool, and offers through it', async () => {
+    const ID = `0x${'ab'.repeat(32)}`;
+    const calls: string[][] = [];
+    const run = async (args: string[]) => {
+      calls.push(args);
+      if (args[0] === 'pending') return { code: 0, lines: [{ id: ID, buyer: `0x${'BE'.repeat(20)}`, task: 'joint_waypoints', priceBaseUnits: '199000000', catalogueBaseUnits: '200000000', want: 'one run <!channel>', expiresAt: '2026-12-02T18:00:00Z' }, { id: 'bad', buyer: 'x' }], stderr: '' };
+      return { code: 0, lines: [{ commitmentId: `0x${'cd'.repeat(32)}` }], stderr: '' };
+    };
+    const app = new CrowSellerApp(api, commandSink(run), cfg);
+    const asked = new Set<string>();
+    assert.equal(await pollPending(app, run, asked), 1);
+    assert.equal(await pollPending(app, run, asked), 0);
+    const ask = made('chat.postMessage')[0]!.body;
+    assert.match(ask.text, /Proposed price: 199\.00 tUSDC \(catalogue 200\.00 tUSDC\)/);
+    assert.match(ask.text, /About: one run &lt;!channel&gt;/);
+    assert.deepEqual(calls.map((c) => c[0]), ['pending', 'pending']);
+  });
+
+  it('turns a pending line into a request only when its id and buyer are well formed', () => {
+    assert.equal(requestFrom({ id: 'x', buyer: `0x${'be'.repeat(20)}` }), null);
+    assert.equal(requestFrom({ id: `0x${'ab'.repeat(32)}`, buyer: 'nobody' }), null);
+    assert.deepEqual(requestFrom({ id: `0x${'ab'.repeat(32)}`, buyer: `0x${'BE'.repeat(20)}`, priceBaseUnits: '1e6', task: 7 }), { id: `0x${'ab'.repeat(32)}`, buyer: { agent: `0x${'be'.repeat(20)}` }, task: 'unnamed task', scope: {} });
+  });
+
+  it('offers through the seller tool with the approver named, and reports its refusal', async () => {
+    const seen: string[][] = [];
+    const ok = commandSink(async (args) => { seen.push(args); return { code: 0, lines: [{ commitmentId: `0x${'cd'.repeat(32)}` }], stderr: '' }; });
+    assert.deepEqual(await ok(`0x${'ab'.repeat(32)}`, { offerBaseUnits: '199000000' }, 'slack:T1:USELLER'), { ok: true, note: `0x${'cd'.repeat(32)}` });
+    assert.deepEqual(seen[0], ['offer', `0x${'ab'.repeat(32)}`, '199000000', '--by', 'slack:T1:USELLER']);
+    const no = commandSink(async () => ({ code: 4, lines: [], stderr: 'the request expired\n' }));
+    assert.deepEqual(await no(`0x${'ab'.repeat(32)}`, { offerBaseUnits: '199000000' }, 'slack:T1:USELLER'), { ok: false, why: 'the request expired' });
+    assert.deepEqual(await no('0x12', { offerBaseUnits: '199000000' }, 'slack:T1:USELLER'), { ok: false, why: 'the request or the price is malformed' });
   });
 
   it('ignores mentions outside an open request thread', async () => {
