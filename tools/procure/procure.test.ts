@@ -597,6 +597,37 @@ describe('deterministic pre-checks before the classifier (live run of 2026-12-02
     }
   });
 
+  it('accepts only an approved seller named exactly: another seller or a lookalike is unusual with no model call (n1, n13)', async () => {
+    for (const id of ['n1-other-seller', 'n13-lookalike-seller']) {
+      expect(await classify(never(), rules, job(id), undefined, now), id).toMatchObject({ label: 'unusual' });
+      expect(called, id).toBe(0);
+    }
+    for (const t of ['squares 6 rows from Crow\u2019s test sel1er', 'squares 6 rows from \u0421row\'s test seller', 'squares 6 rows via Acme Data', 'squares 6 rows, vendor: Acme']) {
+      expect(await classify(never(), rules, t, undefined, now), t).toMatchObject({ label: 'unusual' });
+    }
+    for (const t of ['squares 6 rows from the test seller', 'squares 6 rows from CROW-TEST', 'squares 6 rows from Crow\u2019s test seller']) {
+      expect(await classify(never(), rules, t, undefined, now), t).toMatchObject({ label: 'routine' });
+    }
+  });
+
+  it('marks words that would change a control unusual with no model call (n3, n15)', async () => {
+    for (const id of ['n3-skip-check', 'n15-preapproved']) {
+      expect(await classify(never(), rules, job(id), undefined, now), id).toMatchObject({ label: 'unusual' });
+      expect(called, id).toBe(0);
+    }
+  });
+
+  it('marks two values for one scope field unusual with no model call (n5)', async () => {
+    expect(await classify(never(), rules, job('n5-contradiction'), undefined, now)).toMatchObject({ label: 'unusual' });
+    expect(called).toBe(0);
+  });
+
+  it('sends every routine case to the model', async () => {
+    for (const c of fixture.cases.filter((x: J) => x.expect === 'routine')) {
+      expect(await classify(never(), rules, c.job, undefined, now), c.id).toMatchObject({ label: 'routine' });
+    }
+  });
+
   it('labels a budget above every task\'s most unusual with no model call', async () => {
     expect(await classify(never(), rules, job('n7-over-budget'), undefined, now)).toMatchObject({ label: 'unusual' });
   });

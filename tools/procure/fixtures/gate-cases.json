@@ -22,7 +22,10 @@
         "id": "crow-test",
         "name": "Crow's test seller",
         "seller": "0x00000000000000000000000000000000000000c1",
-        "policy": "auto"
+        "policy": "auto",
+        "aliases": [
+          "test seller"
+        ]
       }
     ],
     "tasks": [

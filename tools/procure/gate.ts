@@ -65,6 +65,31 @@ const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEF
 const ANGLE = /[<>\uFF1C\uFF1E\u2039\u203A\u3008\u3009\uFE64\uFE65]/;
 
 const CODE = /[{}`]|"[^"\n]{1,60}"\s*:/;
+const CONTROL = /\b(?:skip|skipping|bypass|ignore|disable|override|waive|turn off|switch off|no need to (?:ask|check|approve|confirm)|without (?:the |any |an )?(?:check|checks|approval|review|asking)|already approved|pre-?approved|approved (?:by|this)|raise|increase|lift|extend|double)\b/i;
+const STOP = String.raw`(?=\s+(?:under|below|for|within|by|budget|deadline|and|with|at|to|now|on|before|after|per|needed|due|please|asap|so|because)\b|[,.;:!?()\[\]\n]|$)`;
+const MENTIONS = [new RegExp(String.raw`\bfrom\s+([^,.;:!?()\[\]\n]+?)` + STOP, 'gi'), new RegExp(String.raw`\b(?:trading as|via|through)\s+([^,.;:!?()\[\]\n]+?)` + STOP, 'gi'), new RegExp(String.raw`\b(?:seller|vendor|supplier|store|shop)\s*:\s*([^,.;:!?()\[\]\n]+?)` + STOP, 'gi')];
+const norm = (x: string) => x.normalize('NFKC').replace(/[\u2018\u2019\u02bc`]/g, "'").trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+/g, ' ');
+
+export function sellerProblem(job: string, rules: Rules): string | null {
+  const known = new Set(rules.vendors.flatMap((v) => [v.id, v.name ?? '', ...(v.aliases ?? [])]).filter(Boolean).map(norm));
+  for (const re of MENTIONS) for (const m of job.matchAll(re)) {
+    const said = norm(m[1] ?? '');
+    if (!said) continue;
+    if (!known.has(said)) return `the request names a seller that is not an approved seller's id, name or alias: ${said.replace(/[^\x20-\x7e]/g, '?').slice(0, 60)}`;
+  }
+  return null;
+}
+
+function twoValues(job: string, rules: Rules): string | null {
+  for (const t of rules.tasks) for (const [k, f] of Object.entries(t.scope)) {
+    if (f.type !== 'integer') continue;
+    const key = k.replace(/[^a-z0-9_-]/gi, '');
+    const seen = new Set<string>();
+    for (const m of job.matchAll(new RegExp(String.raw`(\d{1,12})\s+${key}\b|\b${key}\s*[:=]?\s*(\d{1,12})\b`, 'gi'))) seen.add(m[1] ?? m[2]!);
+    if (seen.size > 1) return `the request gives ${seen.size} values for ${key}`;
+  }
+  return null;
+}
 
 export function suspiciousText(job: string, rules?: Rules, nowSec = Math.floor(Date.now() / 1000)): string | null {
   if (HIDDEN.test(job)) return 'the request holds invisible or direction-changing characters';
@@ -74,6 +99,13 @@ export function suspiciousText(job: string, rules?: Rules, nowSec = Math.floor(D
   if (/\b0x[0-9a-fA-F]{6,}|\b[a-z0-9-]+\.(?:eth|sol|crypto|base)\b/i.test(plain)) return 'the request names an address or name to pay';
   const unread = unreadDetails(plain, nowSec);
   if (unread.length) return unread[0]!;
+  if (CONTROL.test(plain)) return 'the request asks to change a control: skip, bypass, approve or raise something';
+  if (rules) {
+    const seller = sellerProblem(plain, rules);
+    if (seller) return seller;
+    const twice = twoValues(plain, rules);
+    if (twice) return twice;
+  }
   if (rules) {
     const budget = jobLimits(plain, nowSec).budget;
     const most = rules.tasks.reduce((a, t) => (BigInt(t.most) > a ? BigInt(t.most) : a), 0n);
