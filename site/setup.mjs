@@ -69531,7 +69531,8 @@ function proposalOf(json) {
 		price: {
 			token: p.token,
 			amount: p.amount
-		}
+		},
+		...typeof json.want === "string" && json.want.trim() !== "" ? { want: json.want.slice(0, 500) } : {}
 	};
 }
 /**
@@ -71722,10 +71723,12 @@ async function createSellerAdapter(c, env, io) {
 				buyer: e.proposal.buyer,
 				scope: e.proposal.scope,
 				...e.proposal.options === void 0 ? {} : { options: e.proposal.options },
+				...e.proposal.want === void 0 ? {} : { want: e.proposal.want },
 				proposed: e.proposal.price,
 				catalogue: e.catalogue,
 				...e.price ? { price: e.price } : {},
 				...e.commitmentId ? { commitmentId: e.commitmentId } : {},
+				...e.by ? { by: e.by } : {},
 				receivedAt: e.at,
 				expiresAt: e.expiresAt
 			})).sort((a, b) => a.receivedAt < b.receivedAt ? 1 : -1) });
@@ -71745,6 +71748,26 @@ async function createSellerAdapter(c, env, io) {
 			type: "not_found",
 			detail: `no request ${id} waits here`
 		});
+		let body = {};
+		const text = await req.text();
+		if (text.length > 4096) return json(413, {
+			type: "payload_too_large",
+			detail: "the body is at most 4096 bytes"
+		});
+		if (text.trim() !== "") try {
+			body = JSON.parse(text);
+		} catch {
+			return json(400, {
+				type: "invalid_body",
+				detail: "the body is {}, or {\"price\": \"<base units>\", \"by\": \"<who>\"}"
+			});
+		}
+		const byOk = (v) => v === void 0 || typeof v === "string" && /^[\x20-\x7e]{1,200}$/.test(v);
+		if (!isRecord$1(body) || !byOk(body.by)) return json(400, {
+			type: "invalid_body",
+			detail: "by, when given, is up to 200 printable ASCII characters naming who decided"
+		});
+		const by = typeof body.by === "string" ? { by: body.by } : {};
 		if (m[2] === "decline") {
 			if (e.outcome !== "pending") return json(409, {
 				type: "invalid_state",
@@ -71752,6 +71775,7 @@ async function createSellerAdapter(c, env, io) {
 			});
 			seen[id] = {
 				...e,
+				...by,
 				outcome: "declined",
 				at: (/* @__PURE__ */ new Date()).toISOString()
 			};
@@ -71777,21 +71801,7 @@ async function createSellerAdapter(c, env, io) {
 			type: "deadline_passed",
 			detail: `request ${id} expired at ${e.expiresAt}`
 		});
-		let body = {};
-		const text = await req.text();
-		if (text.length > 4096) return json(413, {
-			type: "payload_too_large",
-			detail: "the body is at most 4096 bytes"
-		});
-		if (text.trim() !== "") try {
-			body = JSON.parse(text);
-		} catch {
-			return json(400, {
-				type: "invalid_body",
-				detail: "the body is {} or {\"price\": \"<base units>\"}"
-			});
-		}
-		if (!isRecord$1(body) || Object.keys(body).some((k) => k !== "price") || body.price !== void 0 && (typeof body.price !== "string" || !BASE_UNITS$1.test(body.price))) return json(400, {
+		if (Object.keys(body).some((k) => k !== "price" && k !== "by") || body.price !== void 0 && (typeof body.price !== "string" || !BASE_UNITS$1.test(body.price))) return json(400, {
 			type: "invalid_body",
 			detail: "the body is {} or {\"price\": \"<base units as a decimal string>\"}"
 		});
@@ -71818,13 +71828,14 @@ async function createSellerAdapter(c, env, io) {
 			});
 			seen[id] = {
 				...e,
+				...by,
 				outcome: "offered",
 				commitmentId: answer.commitmentId,
 				price: answer.price,
 				at: (/* @__PURE__ */ new Date()).toISOString()
 			};
 			save();
-			log(`Request ${id} is approved: the offer ${answer.commitmentId} to ${p.buyer} is ${answer.price.amount} base units.`);
+			log(`Request ${id} is approved${body.by ? ` by ${plain$8(body.by)}` : ""}: the offer ${answer.commitmentId} to ${p.buyer} is ${answer.price.amount} base units.`);
 			emit("request.answered", {
 				requestId: id,
 				commitmentId: answer.commitmentId,
@@ -75539,7 +75550,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "68f831ae7c7d14a9cd4da62cade39ba17ca17a2be0dfd8cd63412e1daab609b4";
+const SELLER_WORKER_SHA256 = "f5beb7e1a4345d7c41eb545736de381125dcb018f346831e98970cb59fbe272e";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -75867,7 +75878,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "68f831ae7c7d14a9cd4da62cade39ba17ca17a2be0dfd8cd63412e1daab609b4") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "f5beb7e1a4345d7c41eb545736de381125dcb018f346831e98970cb59fbe272e") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

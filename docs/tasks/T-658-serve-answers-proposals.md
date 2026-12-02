@@ -47,9 +47,9 @@ All measured on 2026-12-02 in this worktree.
 
   | Bundle | Before (main) | After |
   | --- | --- | --- |
-  | `site/serve.mjs` | `cb1af432f813a51c0c64281ec9048b571133d3191093e3cfe3a0b3c370b6a90a` | `bf7eea15dc29ff9e534a6141c42446a6341c903a3bd7f93aaa92791bc0293b62` |
-  | `site/setup.mjs` | `e321b4a1e3764d64e36561aae23914119c80e6814a038518362244172d5f9ed4` | `521a163321ac056d86ce4443d144f032c90c48ccd2f32183710872f042276099` |
-  | `site/seller-worker.mjs` | `1cbdb49c4bfa6aef7e1e87846bce7b36704d3deeced0e3eb6c7045c3b12ebc85` | `68f831ae7c7d14a9cd4da62cade39ba17ca17a2be0dfd8cd63412e1daab609b4` |
+  | `site/serve.mjs` | `cb1af432f813a51c0c64281ec9048b571133d3191093e3cfe3a0b3c370b6a90a` | `57dcc49584a1f2806c7dd76cd736f8685e421528ef5cf96d5d12388ea173b4f3` |
+  | `site/setup.mjs` | `e321b4a1e3764d64e36561aae23914119c80e6814a038518362244172d5f9ed4` | `7adc84a68ae082dd352194b86f03e1ee8c643f33638387a2b8e32ca431782706` |
+  | `site/seller-worker.mjs` | `1cbdb49c4bfa6aef7e1e87846bce7b36704d3deeced0e3eb6c7045c3b12ebc85` | `f5beb7e1a4345d7c41eb545736de381125dcb018f346831e98970cb59fbe272e` |
   | `site/take.mjs`, `buy.mjs`, `try.mjs` | unchanged | unchanged |
 
   `site/certified.json` and `examples/seller-worker-pin.ts` move with them.
