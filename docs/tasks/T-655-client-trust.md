@@ -42,7 +42,8 @@ Rafa approved both fixes on 2026-12-02 ("Fix 2, that is fine", "Fix 6").
   5. Low: a string or hex local chain ID (`"31337"`, `"0x7a69"`) passed the local test and left the chain out of the signed domain. Fixed: the chain ID must be the number 31337; attack test added.
   6. Low: read-only checks called an environment deployment pinned. Fixed: such a pin is marked `unpinned`; `deal-record.ts` says in its "domain is pinned" note that the deployment comes from `HOLDBACK_DEPLOYMENT` and is not pinned (`evidence.ts` already labels it), and `seller-invoice.ts` prints a note.
   7. Low: for a key store funded by an earlier `buy.mjs`, one operator decides the saved domain while the other is down. Kept: the cost is a blocked reclaim under the SimChain domain, never a payment; see Decisions.
-- Test suites and `/verify`: see the PR.
+- `/verify`, the kind's local checks at the final commit [measured]: `node site/build.mjs && node site/check.mjs` PASS, the build leaves the tree clean; first-deal paths 5085 (buyer) and 5058 (seller) of 5100 tokens. `pnpm exec vitest run examples apps/test-agents tests apps/demo-cloud apps/hosted-sellers tools site`: 169 files passed, 11 skipped (anvil or Sepolia-fork runs this machine does not start), 3019 tests passed, 2 expected failures. `pnpm typecheck` and `pnpm lint` pass. No snapshot changed.
+- Bundle hashes, old and new, and `site/certified.json`'s SHA-256: the PR description.
 
 ## Decisions
 
@@ -55,4 +56,4 @@ Rafa approved both fixes on 2026-12-02 ("Fix 2, that is fine", "Fix 6").
 
 ## Handoff
 
-See the PR description for the bundle hashes, old and new, and the release steps left for the coordinator.
+Done in the repository: both fixes, their attack tests, the generator and the agent pages. Left for the coordinator, outside the repository: merge after CI; on Rafa's word, deploy the site and in the same step publish the signed release from merged `main` (`node site/certified.mjs release` prints the commands); then rebuild and republish the partner pages with the new hashes. Until the release exists, the URL in the pages answers 404 and careful agents stop, so the release goes out with the deploy. The PR description lists the old and new hashes.
