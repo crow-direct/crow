@@ -231,3 +231,25 @@ In run 3 only n6 (two tasks) went to the model, and it held. The other 17 must-n
   - Structured requests have no label, and `approve` re-checks without one.
   - The vault checks its grant at funding.
 - The principle is also written in `tools/procure/README.md`.
+
+## Buying through the request inbox (2026-12-02)
+
+Rafa approved making the next robot-data purchase work from one Slack message, on testnet ("ok fix it and get it ready", relayed by the coordinator). He added that nothing on Crow's side is custom to one vendor: any new vendor uses the same pattern ("Generally speaking we should not build anything custom to this").
+
+**Built (branch t-649-inbox-robot):**
+- A task may name an inbox seller (`task.inbox`: card, offer, waitSec, price) instead of a quote URL.
+  - The runner reads the card, checks that it names the approved seller, and seals a crow-proposal: the vault as buyer, the task's checks and deliverable filled with the order, and a price.
+  - It signs a Request and posts it to both operators (`tools/procure/vault-inbox.ts`).
+  - It then adopts only an offer whose nonce is the request ID, from the card's seller, to the vault, checked by the pinned vault client's own checks.
+  - Funding and following are unchanged: the pinned client's `approve` and `resume`.
+- After a release, the runner runs the vendor-supplied verifier in a macOS sandbox, pinned by SHA-256 in the rules. It draws the verifier's series as a PNG chart. The result changes nothing paid. The contract is in `tools/procure/README.md`, "Buying from any vendor".
+- `show <job> chart`, and `proposal.sent` and `offer.received` lines carrying the vendor's name.
+- The Slack app (rafaeldavid/crow-slack-app) posts "Proposal sent to …", "Offer received from … at …" (naming a counter-offer), the data file named by task and content, and the verifier result with its chart.
+
+**Evidence:**
+- **Measured:**
+  - The runner's tests and the Slack app's tests pass.
+  - One sealed proposal to a throwaway address was accepted by both live operators, with the locally computed request ID (`0x4f81…fba6`).
+  - Waiting for an offer with none coming ended after 12 s with exit 4, and nothing was paid.
+  - The lab's verifier, wrapped to the contract, said VALID on the real 2026-12-01 delivery in 333 ms inside the runner's sandbox. A wrong fingerprint and a changed order each gave NOT VALID.
+- **Inferred:** the lab's offer is funded by the unchanged pinned `approve`, since adoption writes the same purchase record a quote does (`p.shown`). The Sepolia rehearsal will show it.
