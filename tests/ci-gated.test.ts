@@ -22,6 +22,7 @@ const EXEMPT: Record<string, string> = {
   'tests/outside-scan.test.ts': "two cases need Crow's private repository, which CI must not have; the public checks run in the shards",
   'packages/judgment/src/partner-c-record.test.ts': "needs the partner's deal record from Crow's private repository, which CI must not have",
   'packages/judgment/src/redteam.test.ts': 'an opt-in performance run (HOLDBACK_PERF=1), off by design',
+  'tools/procure/redteam-inbox.test.ts': "its verifier-sandbox cases need macOS sandbox-exec, which the Linux CI runners lack; the runner refuses to run a verifier off macOS, and the file's other cases run in the shards",
 };
 
 const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples/', 'tools/', 'tests/'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
