@@ -2,7 +2,7 @@
 
 State: built and tested in CI on a fresh Ubuntu 24.04 machine (T-659, row N265). Nothing is created yet. Rafa creates the server and the 1Password service account; this page says what to click and what to type.
 
-The runner puts Crow's Slack app and the procurement runner on a small server, so @Crow answers when the Mac is closed. The vault owner's key stays on the Mac: a hijacked Slack account or server can make the agent buy within its limits, and cannot raise them.
+The runner puts Crow's Slack app and the procurement runner on a small server, so @Crow answers when the Mac is closed. It is built on the shared machine base in `infra/host` (its README holds the choices every Crow machine shares). The vault owner's key stays on the Mac: a hijacked Slack account or server can make the agent buy within its limits, and cannot raise them.
 
 ## What runs where
 
@@ -65,7 +65,7 @@ In DigitalOcean, team `crow-parties`, Create → Droplets:
 - **Region:** Frankfurt (`fra1`).
 - **Authentication:** SSH key: the Mac's public key. No password.
 - **Hostname:** `crow-runner-1`. **Tag:** `crow-runner`. Never the tag `party` and never a name starting with `party-`: the party tools delete those (`infra/party/README.md`).
-- **Advanced → User data:** paste the whole of `infra/runner/cloud-init.yaml`.
+- **Advanced → User data:** paste the whole of `infra/host/cloud-init.yaml`.
 
 Then Networking → Firewalls → Create, named `crow-runner`:
 - **Inbound:** one rule, SSH, TCP 22, from your own address only. When your home address changes, update this rule.

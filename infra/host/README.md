@@ -1,0 +1,93 @@
+# The base of Crow's always-on machines
+
+State: used by the procurement runner's machine (`infra/runner`, T-659). Gofer's machine (row N272, repository `rafaeldavid/gofer`) is planned on the same base. Each machine is separate: neither can reach the other's keys.
+
+A machine is this base plus its own install script, units and files. The base fixes the choices below, so every machine is set up, secured, watched and updated the same way. Rafa creates the machines and the 1Password service accounts; the sessions never do.
+
+## The fixed choices
+
+| Choice | What every machine does |
+| --- | --- |
+| Provider and image | A DigitalOcean Droplet, Ubuntu 24.04 LTS, created by Rafa. Its own tag (such as `crow-runner` or `crow-gofer`), never `party` |
+| First boot | `cloud-init.yaml`: one admin login `crow` for Rafa's SSH key; no password or root login; ufw allows SSH in and everything out; automatic security updates; a persistent journal of up to 1 GB and 90 days. No code and no secret |
+| Network | A DigitalOcean cloud firewall allows SSH from Rafa's address only. Outbound is open unless a machine adds its own rules |
+| Install and update | One command on Rafa's Mac (`deploy.sh` of the machine). It shows the commits, waits for a typed yes, uploads what the server cannot clone to `/srv/crow/incoming`, and runs the machine's `install.sh` from a pinned commit over SSH. The same command updates after a merge. The server holds no credential for deploys |
+| Code | Under `/srv/crow`, owned by root, read-only to the services |
+| Services | One system user per service: no login shell, no password, no sudo. systemd restarts each 10 s after any stop, and never gives up (`StartLimitIntervalSec=0`). Sandboxing: `ProtectSystem=full`, `ProtectHome=true`, `PrivateTmp=true` and `NoNewPrivileges=true` where no sudo rule is needed |
+| Secrets | One 1Password service account per machine, which reads one vault (`crow-<machine>`) and nothing else. `crow-secrets.service` reads them at start into `/run/crow` (memory), as the manifest says. Stopping it removes them, and stops the units that require it |
+| Heartbeat | `crow-heartbeat.timer`, every minute, posts to `#alerts` (below) |
+
+## Files
+
+- `cloud-init.yaml`: paste it as the Droplet's user data.
+- `base.sh`: the machine's `install.sh` sources it from a holdback checkout at a pinned commit, as root.
+  - `host_dirs` makes `/srv/crow`, `/usr/local/lib/crow` and `/etc/crow`.
+  - `ensure_user <name>` adds a service user.
+  - `install_node <major>` installs Node from nodejs.org, checked against its SHA-256 list.
+  - `install_op` installs the 1Password tool from 1Password's apt repository, its signing key checked by fingerprint.
+  - `install_host <manifest> <heartbeat config> <refs files…>` installs the shared scripts and units and the machine's files.
+  - `host_start <units…>` starts the machine, or names the missing token.
+- `load-secrets.sh` and `systemd/crow-secrets.service`: the secrets loader.
+- `heartbeat.mjs`, `systemd/crow-heartbeat.service` and `.timer`: the heartbeat.
+
+Holdback is public, so a machine in another repository clones holdback at a pinned commit and sources `infra/host/base.sh` from it.
+
+## The secrets manifest
+
+`/etc/crow/secrets.manifest` (root, mode 0600) says what to read and where to write it. One line per instruction:
+
+```text
+vault crow-runner
+dir /run/crow/runner crow-runner
+env /usr/local/lib/crow/runner.refs /run/crow/runner/runner.env crow-runner required
+env /usr/local/lib/crow/runner.optional.refs /run/crow/runner/runner.env crow-runner optional
+doc runner-agent-key /run/crow/runner/keys/agent-key.json crow-runner
+```
+
+- **`vault <name>`** comes first. Every reference must name this vault.
+- **`dir <path> <owner>`** makes a folder of mode 0700.
+- **`env <refs file> <out file> <owner> required|optional`** reads each line of a references file and appends `NAME='value'` to the out file.
+  - A references line is `NAME=op://<vault>/<item>/credential`, or plain configuration.
+  - A missing item stops the loader when the line says `required`, and is skipped when it says `optional`.
+  - Several `env` lines may write to one out file.
+  - A value with a quote or a line break is refused.
+- **`doc <item> <out file> <owner>`** reads a 1Password document, checks that it is a JSON object of strings (a key file), and writes it.
+
+Every out file has mode 0400 and the stated owner. A service reads an env file with `EnvironmentFile=` (systemd reads it as root, so the file may stay root-only) or `node --env-file=`. The loader prints item names and counts, never a value. The service-account token sits in `/etc/crow/op-token`, root, mode 0400 or 0600; Rafa writes it there:
+
+```bash
+ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo nano /etc/crow/op-token'
+```
+
+## The heartbeat
+
+`/etc/crow/heartbeat.json` names what to watch:
+
+```json
+{
+  "role": "runner",
+  "units": [{ "unit": "crow-slack.service", "name": "Crow's Slack app", "mustRun": true }],
+  "sockets": [{ "unit": "crow-slack.service", "name": "the Slack app's socket", "grep": "socket: ", "up": "socket: connected$", "down": "socket: could not open" }],
+  "logs": "journalctl -u crow-slack -n 100"
+}
+```
+
+- **Units:** a unit with `mustRun` is a problem whenever it is not active. Any other unit is a problem only when it fails, or keeps restarting.
+- **Sockets:** a socket is down when the newest log line of its unit since the unit started, among those matching `grep`, matches `down` rather than `up`.
+- **Alerts:** a problem that lasts `CROW_HEARTBEAT_MINUTES` (default 5) posts one message to `#alerts`: `Crow <role> <hostname>: down: • <problem>, for N min`. While it lasts, `still down: …` follows every hour. When everything is back, `back: …` follows.
+- **The webhook:** `CROW_ALERTS_WEBHOOK` in `/etc/crow/alerts.env` (root, mode 0600). It is kept out of 1Password on purpose, so an alarm still goes out when 1Password access is what failed. Without it, alerts stay in the journal:
+
+```bash
+ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
+```
+
+The heartbeat runs as a temporary user (`DynamicUser`) that reads the journal and nothing else.
+
+## Testing a machine
+
+A machine's CI job installs it on a fresh `ubuntu-24.04` GitHub runner, which has systemd. A stand-in `op` at `/usr/local/sbin/op` comes before the real one on systemd's path and returns test values. `infra/runner/ci-test.sh` is the pattern: users, `systemd-analyze verify`, who can read which secret, the heartbeat's alert and recovery, no test value in the journal, and stopping `crow-secrets` wiping `/run/crow`.
+
+## Not in the base yet
+
+- **An outbound allowlist.** Gofer's machine needs one (Anthropic, GitHub, Slack). Allowlists by address break on content networks, so it likely takes a forward proxy with domain rules. When it is built as a base module, the runner can adopt it.
+- **An outside check that the machine is up.** The heartbeat runs on the machine, so it cannot report the machine being off.

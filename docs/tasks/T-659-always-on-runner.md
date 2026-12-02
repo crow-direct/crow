@@ -3,11 +3,11 @@
 - **Lane:** ops
 - **Phase:** 2
 - **Depends on:** T-649 (Crow's Slack app and the runner, live on Rafa's Mac on 2026-12-02)
-- **Paths this task may touch:** `infra/runner/`, `.github/workflows/runner-install.yml`, `tests/infra-runner.test.ts`, this file.
+- **Paths this task may touch:** `infra/host/`, `infra/runner/`, `tests/infra-host.test.ts`, `tests/infra-op-stub.ts`, `.github/workflows/runner-install.yml`, `tests/infra-runner.test.ts`, this file.
 - **Human gate:** yes, outside the repository. Rafa creates the Droplet, the 1Password vault and service account, and runs the deploy (`infra/runner/README.md`).
 - **Status:** review
-- **Agent/session:** t-always-on-runner, on the coordinator's brief of 2026-12-02 (Rafa: "Yes start it all")
-- **Roadmap row:** N265 (its remainder: the machine). N269 (passkey owner approvals) is research only, in crow-private.
+- **Agent/session:** t-always-on-runner, on the coordinator's brief of 2026-12-02 (Rafa: "Yes start it all"). This PR covers N265's remainder, the machine; N269 (passkey owner approvals) is research only, in crow-private.
+- **Roadmap row:** N265
 
 ## Intent
 
@@ -32,6 +32,7 @@ Filled in with the PR's CI run.
 
 ## Handoff
 
+- **A shared base for every always-on machine** (coordinator, 2026-12-02): `infra/host/` holds cloud-init, `base.sh`, the manifest-driven secrets loader and the config-driven heartbeat; `infra/runner/` adds only the runner's pieces. Gofer's machine (N272) builds on the same base; its README states the fixed choices, agreed with the Gofer session.
 - **Design choices:** the brief's vault "Runner" is `crow-runner` (the repo's references files use lower-case vault names). The key files are 1Password documents, so moving them needs no copying of values. The alerts webhook lives in a root-only file on the server, so the alarm works when 1Password access fails. Code is uploaded from the Mac, because the Slack app's repository is private and the server holds no GitHub credential.
 - **Vault changes from Slack are off on the server.** `owner.ts` shares files with the Slack app and creates new agent folders where it runs; with the owner key on the Mac, that cannot work across two machines. N269 (a passkey signing page) is the intended fix.
 - **Open:** an outside check that the machine is up; a log line when the Slack app's socket closes (in `rafaeldavid/crow-slack-app`), so the heartbeat sees a silent drop; the verifier on Linux.

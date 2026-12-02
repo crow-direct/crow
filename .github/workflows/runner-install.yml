@@ -1,13 +1,13 @@
 name: runner-install
 
-# T-659: installs Crow's always-on runner (infra/runner) on a fresh Ubuntu 24.04 runner with systemd and checks the
+# T-659: installs Crow's always-on runner (infra/runner, on the base infra/host) on a fresh Ubuntu 24.04 runner with systemd and checks the
 # users, the secrets in memory, the sudo bridge, the heartbeat and the journal. A stub op stands in for 1Password.
 on:
   pull_request:
-    paths: ['infra/runner/**', '.github/workflows/runner-install.yml']
+    paths: ['infra/host/**', 'infra/runner/**', '.github/workflows/runner-install.yml']
   push:
     branches: [main]
-    paths: ['infra/runner/**', '.github/workflows/runner-install.yml']
+    paths: ['infra/host/**', 'infra/runner/**', '.github/workflows/runner-install.yml']
 
 permissions:
   contents: read

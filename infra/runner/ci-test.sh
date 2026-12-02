@@ -43,9 +43,11 @@ for u in crow-runner crow-slack; do
   ! sudo -l -U "$u" 2>/dev/null | grep -q '(ALL' || fail "$u has sudo to all"
 done
 ok "service users have no login shell and no general sudo"
-systemd-analyze verify /etc/systemd/system/crow-*.service /etc/systemd/system/crow-heartbeat.timer 2>&1 | grep 'crow-' | tee "$work/verify.log"
+{ systemd-analyze verify /etc/systemd/system/crow-*.service /etc/systemd/system/crow-heartbeat.timer 2>&1 || true; } | { grep 'crow-' || true; } | tee "$work/verify.log"
 [ ! -s "$work/verify.log" ] || fail "systemd-analyze verify reported problems"
 ok "systemd-analyze verify passes"
+[ "$(stat -c '%U %a' /etc/crow/secrets.manifest)" = "root 600" ] || fail "the secrets manifest is not root 0600"
+[ "$(stat -c '%U %a' /etc/crow/heartbeat.json)" = "root 644" ] || fail "the heartbeat config is not root 0644"
 [ "$(git -C /srv/crow/vault-client rev-parse HEAD)" = "$VAULT_COMMIT" ] || fail "vault client not at the pinned commit"
 grep -q '"dir": "/srv/crow/vault-client"' /srv/crow/agent/agent.json || fail "agent.json keeps the Mac path"
 sudo -u crow-runner git -C /srv/crow/vault-client status --porcelain --untracked-files=no >/dev/null || fail "crow-runner cannot read the vault client's git state"
@@ -108,7 +110,7 @@ systemctl start crow-heartbeat.service; sleep 4; systemctl start crow-heartbeat.
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q "down: • Crow's Slack app is not running" || { journalctl -u crow-heartbeat --no-pager -n 20; fail "the heartbeat did not alert"; }
 systemctl start crow-slack; sleep 3
 systemctl start crow-heartbeat.service
-journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'back: every service runs' || fail "the heartbeat did not say it was back"
+journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'back: every watched service runs' || fail "the heartbeat did not say it was back"
 ok "heartbeat alerts after the set minutes and says when it is back"
 
 # 6. No secret in the journal; stopping the loader removes every secret from memory.

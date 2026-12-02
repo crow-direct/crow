@@ -1,24 +1,34 @@
-// The always-on runner's heartbeat (T-659). crow-heartbeat.timer runs it every minute. It checks that the secrets
-// are loaded, the Slack app runs, its socket is connected and the resume service has not failed. A problem older
-// than CROW_HEARTBEAT_MINUTES posts once to #alerts through CROW_ALERTS_WEBHOOK, again every hour while it lasts,
-// and once more when everything is back. Without a webhook the alert stays in the journal. It never reads a secret
-// but the webhook, and never prints it.
+// A Crow machine's heartbeat (infra/host, T-659). crow-heartbeat.timer runs it every minute. It reads which units
+// must run and which log lines show a socket up or down from /etc/crow/heartbeat.json (README.md, "The heartbeat").
+// A problem older than CROW_HEARTBEAT_MINUTES posts once to #alerts through CROW_ALERTS_WEBHOOK, again every hour
+// while it lasts, and once more when everything is back. Without a webhook the alert stays in the journal. It never
+// reads a secret but the webhook, and never prints it.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 
-export const UNITS = Object.freeze({
-  'crow-secrets.service': { name: 'the secrets loader', mustRun: true },
-  'crow-slack.service': { name: "Crow's Slack app", mustRun: true },
-  'crow-procure-resume.service': { name: 'the runner (resume after restart)', mustRun: false },
-});
 const REMIND_MS = 60 * 60 * 1000;
 const WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/;
+const UNIT = /^[a-z0-9][a-z0-9@._-]*\.service$/;
+
+/** The heartbeat config, checked: {role, units: [{unit, name, mustRun}], sockets: [{unit, name, grep, up, down}], logs}. */
+export function readConfig(raw) {
+  const bad = (why) => { throw new Error(`heartbeat config: ${why}`); };
+  if (typeof raw?.role !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/.test(raw.role)) bad('role is a short lower-case name, such as runner');
+  if (!Array.isArray(raw.units) || raw.units.length === 0) bad('units lists the units to watch');
+  for (const u of raw.units) if (!UNIT.test(String(u?.unit)) || typeof u.name !== 'string' || typeof u.mustRun !== 'boolean') bad('each unit is {unit: "x.service", name, mustRun}');
+  const sockets = raw.sockets ?? [];
+  if (!Array.isArray(sockets)) bad('sockets is a list');
+  for (const s of sockets) {
+    if (!UNIT.test(String(s?.unit)) || typeof s.name !== 'string') bad('each socket is {unit, name, grep, up, down}');
+    for (const k of ['grep', 'up', 'down']) { if (typeof s[k] !== 'string' || !s[k]) bad(`socket ${s.unit} needs ${k}`); new RegExp(s[k]); }
+  }
+  return { role: raw.role, units: raw.units, sockets, logs: typeof raw.logs === 'string' ? raw.logs : '' };
+}
 
 /** The problem a unit's `systemctl show` fields describe, or null. */
-export function unitProblem(unit, show) {
-  const u = UNITS[unit];
+export function unitProblem(u, show) {
   const state = show.ActiveState ?? 'unknown';
   const sub = show.SubState ?? '';
   if (u.mustRun) return state === 'active' ? null : `${u.name} is not running (${state}${sub && sub !== state ? `, ${sub}` : ''})`;
@@ -26,14 +36,16 @@ export function unitProblem(unit, show) {
   return null;
 }
 
-/** Whether the socket is down, from the Slack app's own log lines since its current start, oldest first. */
-export function socketDown(messages) {
-  let down = true;
+/** Whether a socket is down, from its unit's log lines since the unit started, oldest first. */
+export function socketDown(s, messages) {
+  const up = new RegExp(s.up);
+  const down = new RegExp(s.down);
+  let isDown = true;
   for (const m of messages) {
-    if (/socket: connected$/.test(m)) down = false;
-    else if (/socket: (could not open a connection|Slack asked to reconnect)/.test(m) || /Slack app started/.test(m)) down = true;
+    if (up.test(m)) isDown = false;
+    else if (down.test(m)) isDown = true;
   }
-  return down;
+  return isDown;
 }
 
 /** One step: the new state and the posts to make. Each problem is {key, text}; its key keeps the time first seen. */
@@ -51,7 +63,7 @@ export function step(state, problems, now, minutes) {
     posts.push(`still down: ${lines}`);
     next.lastPost = now;
   } else if (!overdue.length && next.alerting) {
-    posts.push('back: every service runs and the Slack socket is connected.');
+    posts.push('back: every watched service runs and every socket is connected.');
     Object.assign(next, { alerting: false, lastPost: now });
   }
   return { state: next, posts };
@@ -62,26 +74,31 @@ function show(unit) {
   return Object.fromEntries(out.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 }
 
-function slackLines(sinceUnix) {
-  const out = execFileSync('journalctl', ['-u', 'crow-slack.service', '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-g', 'socket: |Slack app started'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+function logLines(unit, grep, sinceUnix) {
+  const out = execFileSync('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   return out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).MESSAGE; } catch { return null; } }).filter((m) => typeof m === 'string');
 }
 
 export async function main(env = process.env, now = Date.now()) {
+  const cfg = readConfig(JSON.parse(readFileSync(env.CROW_HEARTBEAT_CONFIG || '/etc/crow/heartbeat.json', 'utf8')));
   const dir = env.STATE_DIRECTORY || '/var/lib/crow-heartbeat';
   const file = join(dir, 'state.json');
   const minutes = Number(env.CROW_HEARTBEAT_MINUTES) > 0 ? Number(env.CROW_HEARTBEAT_MINUTES) : 5;
   let state = {};
   try { state = JSON.parse(readFileSync(file, 'utf8')); } catch {}
   const problems = [];
-  for (const unit of Object.keys(UNITS)) {
-    const s = show(unit);
-    const p = unitProblem(unit, s);
-    if (p) problems.push({ key: unit, text: p });
-    if (unit === 'crow-slack.service' && !p) {
-      const since = Number(String(s.ActiveEnterTimestamp ?? '').replace('@', '')) || Math.floor(now / 1000) - 3600;
-      if (socketDown(slackLines(since))) problems.push({ key: 'socket', text: "the Slack app's socket to Slack is not connected" });
-    }
+  const shown = new Map();
+  for (const u of cfg.units) {
+    const s = show(u.unit);
+    shown.set(u.unit, s);
+    const p = unitProblem(u, s);
+    if (p) problems.push({ key: u.unit, text: p });
+  }
+  for (const s of cfg.sockets) {
+    const unit = shown.get(s.unit) ?? show(s.unit);
+    if (unit.ActiveState !== 'active') continue;
+    const since = Number(String(unit.ActiveEnterTimestamp ?? '').replace('@', '')) || Math.floor(now / 1000) - 3600;
+    if (socketDown(s, logLines(s.unit, s.grep, since))) problems.push({ key: `socket:${s.unit}`, text: `${s.name} is not connected` });
   }
   const r = step(state, problems, now, minutes);
   mkdirSync(dir, { recursive: true });
@@ -89,7 +106,7 @@ export async function main(env = process.env, now = Date.now()) {
   renameSync(`${file}.tmp`, file);
   const hook = env.CROW_ALERTS_WEBHOOK ?? '';
   for (const p of r.posts) {
-    const text = `Crow runner ${hostname()}: ${p}\nLogs: journalctl -u crow-slack -u crow-secrets -u crow-procure-resume -n 100`;
+    const text = `Crow ${cfg.role} ${hostname()}: ${p}${cfg.logs ? `\nLogs: ${cfg.logs}` : ''}`;
     if (!hook) { console.log(`heartbeat: no alerts webhook is set, so this alert stays here: ${text}`); continue; }
     if (!WEBHOOK.test(hook)) { console.log(`heartbeat: CROW_ALERTS_WEBHOOK is not a Slack incoming webhook address, so nothing was posted: ${text}`); continue; }
     const res = await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch((e) => ({ ok: false, status: String(e.message).slice(0, 80) }));
