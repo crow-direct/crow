@@ -35,6 +35,30 @@ A new vendor is data in the rules file, never new code in the runner. Each vendo
 
 It prints one JSON line, `{"valid": true|false, "summary": "<fixed words>", "series": {"names": [...], "points": [[x, y1, y2, ...], ...]}}`. The runner draws `series` as a PNG line chart. `verify.pins` maps each of the verifier's files to its SHA-256, and the runner refuses to run a verifier whose pinned files changed. The result is reported in the `verified` line and in `job.end`. It changes nothing paid: the agreed checks already settled the deal.
 
+## Changing the vault from Slack
+
+A chat message alone never changes the vault: the owner's key signs every change, and the chat app never holds it. `owner.ts` is a separate process the owner runs on the machine that holds the key.
+
+```bash
+node tools/procure/owner.ts show <owner folder>
+node tools/procure/owner.ts plan <owner folder> limits <per payment> <per day> <lifetime>
+node tools/procure/owner.ts plan <owner folder> seller <name or address>
+node tools/procure/owner.ts request <owner folder> <plan hash> slack:<team>:<user>
+node tools/procure/owner.ts watch <owner folder>
+```
+
+1. **Ask.** A listed owner types `@Crow show limits`, `@Crow set limits per-payment 250 per-day 250 lifetime 1000` or `@Crow add seller <name or address>`.
+   - `plan` makes the change from the chain and from rules files the owner staged in `<owner folder>/staged/`. Adding a seller adopts the one staged rules file that adds it: a new agent key, a new grant salted with the rules file's SHA-256, its seller-list entries, and the old grant closed once it has no open deals.
+   - The chat card shows the change and its plan hash.
+2. **Approve.** An owner presses "Approve and sign". `request` records the approval. A non-owner, an app or another workspace cannot.
+3. **Confirm and sign.** `watch` makes the plan again. It refuses if the hash differs from the one approved, or if the plan was already decided. Otherwise it shows the change in its terminal and asks for the owner's confirmation:
+   - Touch ID through 1Password's `op` (`key.op` in `owner.json`);
+   - on a test network, a typed `yes` with the key file as the fallback (`key.file`).
+
+   Only then does it send the transactions, and the chat card shows them.
+
+`owner.json`: `{"vault": "0x…", "agentLink": "<absolute path of the link to the current agent folder>", "key": {"op": "op://…", "file": "<fallback>"}, "decimals": 6}`. The runner and the chat app use `agentLink` as the agent folder, so adopting new rules moves them to the new agent key.
+
 ## Who decides
 
 Rafa set the principle on 2026-12-02: "It's ok if some issues are escalated to model recommendations, as long as either User Primary Agent or the Principal itself (e.g. User / Human) is the one making core decisions."

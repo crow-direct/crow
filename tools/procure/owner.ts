@@ -169,9 +169,11 @@ export const localConfirm: Confirm = async (lines, cfg) => {
     process.stderr.write('Confirm with 1Password (Touch ID) to sign, or cancel to refuse.\n');
     const r = spawnSync('op', ['read', '--no-newline', cfg.key.op], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], timeout: 120_000 });
     const k = String(r.stdout ?? '').trim();
-    return r.status === 0 && /^0x[0-9a-fA-F]{64}$/.test(k) ? (k as `0x${string}`) : null;
+    if (r.status === 0 && /^0x[0-9a-fA-F]{64}$/.test(k)) return k as `0x${string}`;
+    if (!cfg.key.file) return null;
+    process.stderr.write('1Password gave no key. The key file is the fallback.\n');
   }
-  if (!process.stdin.isTTY) return null;
+  if (!cfg.key.file || !process.stdin.isTTY) return null;
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   const answer = await new Promise<string>((ok) => rl.question('Type yes to sign with the owner key file, anything else refuses: ', ok));
   rl.close();
