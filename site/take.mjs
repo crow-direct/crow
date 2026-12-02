@@ -7293,7 +7293,6 @@ const typed = (domain, primaryType, message) => ({
 	primaryType,
 	message
 });
-/** ADR-0057: a request signs keccak256 of the RFC 8785 JSON of its sealed proposal, so the body carries no hash that could disagree. */
 const requestBodyHash = (sealed) => canonicalKeccak(sealed);
 async function sign(privateKey, t) {
 	return signTypedData({

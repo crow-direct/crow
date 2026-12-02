@@ -16,13 +16,6 @@ interface Entry {
 
 const passed = (e: Entry, now: number) => Date.parse(e.retentionUntil) <= now;
 
-/**
- * ADR-0057: the World's request inbox, in Durable Object storage, which reads its own writes, so a seller that lists
- * right after a notice sees the request. Both operator nodes share it, as they share the ciphertext store. Rows hold
- * the signed request and its times only, never a client address. Memory holds a small index per row (`rqi:`); the
- * sealed bodies (`rq:`) stay in storage and are read only when their seller lists. Rows past retentionUntil are
- * deleted at the next post, or at their seller's next list, in chunks of at most 128 keys.
- */
 export class StorageInbox implements InboxStore {
   private readonly byTo = new Map<string, Entry[]>();
 

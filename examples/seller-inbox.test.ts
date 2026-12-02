@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { config as shipped, startSellerAdapter, type RunningAdapter, type SellerAdapterConfig } from './seller-adapter.ts';
 import { startStubSellerApi, type StubSellerApi } from './seller-adapter-stub.ts';
-import { priceFor, readRow, type Row } from './seller-inbox.ts';
+import { INBOX_PAGE, priceFor, readRow, type Row } from './seller-inbox.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SAMPLE = JSON.parse(readFileSync(new URL('../fixtures/data/audit-report/report.json', import.meta.url), 'utf8'));
@@ -257,5 +257,12 @@ describe('attack.inbox-forged-row: the seller tool trusts no operator for a row'
     expect(priceFor({ token: 'tUSD', amount: FLOOR }, cat, FLOOR)).toEqual({ price: { token: 'tUSD', amount: FLOOR }, countered: false });
     expect(priceFor({ token: 'tUSD', amount: '1899999999' }, cat, FLOOR)).toEqual({ price: cat, countered: true });
     expect(priceFor({ token: 'OTHER', amount: '9000000000' }, cat, FLOOR)).toEqual({ price: cat, countered: true });
+  });
+});
+
+describe('the approval page (T-658)', () => {
+  it('shows every buyer-written field as text, never as markup', () => {
+    expect(INBOX_PAGE).toContain('textContent');
+    expect(INBOX_PAGE).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   });
 });

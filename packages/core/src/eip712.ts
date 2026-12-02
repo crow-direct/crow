@@ -510,7 +510,6 @@ export function registeredBody(record: AdjudicatorRegistration | Omit<Registered
   return body;
 }
 
-/** ADR-0057: a request signs keccak256 of the RFC 8785 JSON of its sealed proposal, so the body carries no hash that could disagree. */
 export const requestBodyHash = (sealed: SealedProposal): Hex32 => canonicalKeccak(sealed);
 
 export const registrationBodyHash = (record: AdjudicatorRegistration | Omit<RegisteredAdjudicator, 'registration'>): Hex32 => canonicalKeccak(registeredBody(record));
@@ -550,7 +549,6 @@ export async function verifyRegistration(domain: HoldbackDomain, record: Adjudic
 export const messageDigest = (domain: HoldbackDomain, message: UnsignedMessage): Hex32 =>
   hashTypedData(typed(domain, message.type, encodeMessage(message)) as Parameters<typeof hashTypedData>[0]);
 
-/** ADR-0057: a request's ID is its EIP-712 digest, which names no operator, so every operator files it under one ID. */
 export const requestId = (domain: HoldbackDomain, r: Omit<InboxRequest, 'signature'> | InboxRequest): Hex32 => {
   const unsigned = { ...(r as InboxRequest) } as Partial<InboxRequest>;
   delete unsigned.signature;

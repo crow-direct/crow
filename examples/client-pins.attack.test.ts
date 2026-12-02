@@ -8,7 +8,6 @@ import { loadKeys, makeKeys } from './buyer-signer.ts';
 import { SEPOLIA } from './deployments.ts';
 import { checkServedSettlement, configuredDomain, jcs, knownPins, LOCAL_CHAIN_ID, pinOf, Refusal, SIMCHAIN_DOMAIN } from './verify.ts';
 
-// R17 item 6 (T-655): the clients take their settlement pins from the code, not from the environment or one operator.
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const ATTACKER = `0x${'a7'.repeat(20)}`;
 const sepolia = SEPOLIA!;
@@ -120,7 +119,7 @@ describe('attack.domain-read-one-operator: the buyer tool reads the settlement d
     const lied = await loadKeys(dir, signer.address, { operators: [await operator(sim), await operator(null)], log: () => {} });
     await expect(lied.token()).rejects.toThrow(/this key agreed on/);
     const kept = await loadKeys(dir, signer.address, { operators: [await operator(live), await operator(null)], log: () => {} });
-    await expect(kept.token()).rejects.toThrow(/^GET \/\.well-known\/holdback\.json: down/); // past the domain read; the token read still asks both
+    await expect(kept.token()).rejects.toThrow(/^GET \/\.well-known\/holdback\.json: down/);
   });
   it('accepts the domain when both operators answer and agree', async () => {
     const discovery = { domain: sepoliaDomain(), settlement: { kind: 'chain', chainId: String(sepolia.chainId) }, demo: { token: { id: pinOf(sepolia).token.id } } };

@@ -348,7 +348,6 @@ export interface AdjudicatorRegistrationMessage extends MessageBase {
   issuedAt: Timestamp;
 }
 
-/** A buyer's sealed proposal to a seller, kept in an operator's request inbox (ADR-0057). Changes no settlement state. */
 export interface InboxRequest extends MessageBase {
   type: 'Request';
   from: Address;

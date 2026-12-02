@@ -14,7 +14,6 @@ export interface DailyCapLimits {
   fundedDeals: number;
   ciphertextBytes: number;
   fundedDealsAll: number;
-  /** ADR-0057: new inbox requests per client per operator per UTC day, and across all clients. */
   requests?: number;
   requestsAll?: number;
 }

@@ -22,9 +22,7 @@ export interface JudgeUsage {
   model: string;
   inputTokens: number;
   outputTokens: number;
-  /** The model ID the provider's response names (R17 item 13), when it names a well-formed one. */
   served?: string;
-  /** Set when `served` differs from the pinned ID sent to the provider: a flag to log, never a reason to re-roll. */
   mismatch?: true;
 }
 
@@ -37,7 +35,6 @@ export interface LiveOptions {
 
 export const providerModelId = (model: string): string => model.replace(/@\d{4}-\d{2}-\d{2}$/, '');
 
-/** A provider-returned model ID, kept only when it is a short plain identifier; Gemini's `models/` prefix is dropped. */
 export const servedModelId = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const id = v.replace(/^models\//, '');

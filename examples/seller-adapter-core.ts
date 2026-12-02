@@ -48,7 +48,6 @@ export interface SellerAdapterConfig {
   alerts?: { callback?: string; secretEnv?: string; timeoutMs?: number };
   redelivery?: { refetchEverySec?: number; readyAuth?: { kind: 'bearer'; env: string } };
   shareDelivery?: 'held-reject' | 'delivered' | 'never';
-  /** ADR-0057: answer sealed proposals in the operators' request inbox (T-658). */
   inbox?: InboxConfig;
   scope: Record<string, ScopeRule>;
   options?: Record<string, OptionRule>;
@@ -238,10 +237,8 @@ export interface InboxEntry {
   commitmentId?: string;
   why?: string;
   expiresAt?: string;
-  /** Manual approval: what the seller's person sees, kept until the request expires. */
   from?: string;
   proposal?: { buyer: string; buyerEncryptionPublicKey: string; buyerPaymentAddress?: string; scope: J; options?: J; price: { token: string; amount: string }; want?: string };
-  /** Who approved or declined, as the caller names them (for example slack:<team>:<user>); the seller's own record. */
   by?: string;
   catalogue?: { token: string; amount: string };
   price?: { token: string; amount: string };
@@ -729,7 +726,6 @@ export interface SellerAdapterCore {
   address: string;
   perDealKeys: boolean;
   chainId: number;
-  /** ADR-0057: the card to publish, and a list token for one operator's stream; both only with an inbox. */
   card?: J;
   inboxToken?(api: string): Promise<string>;
 }
@@ -888,7 +884,6 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   if (perDeal && !faucet) throw new Error(`signingKey "per-deal" takes a mandate for each deal key from the test service's faucet, and ${m.fromFaucet === false ? 'mandate.fromFaucet is false' : `these operators serve no faucet for club ${plain(String(clubId))}`}: set signingKey to "standing"`);
   const sellerKey = env['HOLDBACK_KEY'] as Hex;
   const holding = perDeal ? new Agent(operators, holdingKeyOf(sellerKey), new Uint8Array(32)).address : undefined;
-  // ADR-0057: requests go to the selling address and the offer must come from it, from a key this adapter holds.
   const inbox = c.inbox;
   if (inbox && (remote || perDeal)) throw new Error('inbox: requests go to the selling address and the offer must come from that address, so the inbox needs HOLDBACK_KEY and signingKey "standing"');
   if (inbox && inbox.approve !== 'manual' && !BASE_UNITS.test(inbox.floor ?? '')) throw new Error('inbox.floor must be base units as a decimal string');
@@ -1044,7 +1039,6 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   else log(`Payout address: ${payout}. Payments go there; the signing address ${seller.address} receives none.`);
   for (const w of moneyAddressWarnings('payout', payout, pin, adjudicators)) log(w);
 
-  // ADR-0057, manual approval: the seller's API prices the scope (and refuses one it does not run) before a person sees it.
   async function catalogueFor(buyer: string, scope: J, options: J): Promise<{ token: string; amount: string }> {
     refusalFor(c, template, scope, options);
     let quoted: J;
@@ -1400,9 +1394,6 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       }
     }
   }
-  // ADR-0057 (T-658): each pass lists the requests to this seller, checks and opens each new one itself, and answers
-  // with an offer from the selling address at the proposed price (at or above inbox.floor) or the catalogue price.
-  // A request answered or ignored once is never answered again; a 503 from the seller's side is tried next pass.
   async function answerRequests(passNow: () => Promise<number>): Promise<void> {
     const seen = (journal.inbox ??= {});
     const { rows, failures } = await inboxReader!.list();
@@ -1491,8 +1482,6 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
 
   type Send = (status: number, body: unknown, headers?: Record<string, string>) => Response;
 
-  // ADR-0057, manual approval: GET /inbox (the page), GET /requests, POST /requests/<id>/approve and /decline. Every call
-  // but the page needs the approval credential (inbox.approveAuth), so another site's page cannot call them.
   const approving = new Set<string>();
   const statusOf = (e: InboxEntry): string => (e.outcome === 'countered' ? 'offered' : e.outcome);
   async function inboxRoute(req: Request, path: string): Promise<Response | undefined> {

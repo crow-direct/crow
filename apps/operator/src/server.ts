@@ -134,7 +134,6 @@ export interface OperatorOptions {
   onInternal?: (failure: InternalFailure) => void;
   policy?: RelayPolicy;
   store?: CiphertextStore;
-  /** ADR-0057: the request inbox. Without one, `/v1/requests` answers 404 and the stream sends no notice. */
   inbox?: InboxStore;
   inboxLimits?: InboxLimits;
   maxCiphertextBytes?: number;
@@ -1157,7 +1156,6 @@ export class Operator {
     }
   }
 
-  /** ADR-0057: requests expire and are kept by the settlement clock, as read tokens and registrations are. */
   private inboxNow(): number {
     return Date.parse(this.settlementNow());
   }
@@ -1416,8 +1414,6 @@ export class Operator {
         res.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(this.projectEvent(e))}\n\n`);
         next = e.seq + 1;
       }
-      // ADR-0057: a notice carries no id line, so a follower's last event ID stays a settlement sequence number.
-      // The token is checked at open; its notices stop when it expires, and the stream lists only when something is new.
       if (viewer && this.inboxNow() < Date.parse(token!.expiresAt) && (await inbox!.latest(viewer)) > heard) {
         for (const r of await inbox!.list(viewer, this.inboxNow())) {
           if (r.seq <= heard) continue;

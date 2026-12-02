@@ -376,7 +376,6 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const disclosed = await http('POST', `${api}/v1/commitments/${po.id}/disclosure`, { commitmentId: po.id, publish, keys: { acceptanceKey: Buffer.from(po.keys.acceptance).toString('base64url') } }, key('disclose'));
     expect(disclosed.body.disclosed.acceptance.deterministicChecks[0].columns).toEqual(['id']);
 
-    // ADR-0057: a buyer's sealed request, listed by the seller's list token.
     const asker = testAccount('contract-asker');
     const lister = testAccount('contract-lister');
     const status = (await http('GET', `${api}/v1/status`)).body;

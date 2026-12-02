@@ -242,7 +242,6 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
       const core = await this.open(seller);
       core.wake();
       await core.idle();
-      // ADR-0057: with an inbox the Worker keeps listing requests, every INBOX_POLL_MS while no deal is open.
       next = core.hasOpen() ? Date.now() + core.pollMs : core.card ? Date.now() + Math.max(core.pollMs, INBOX_POLL_MS) : null;
     } catch {
       next = Date.now() + RETRY_MS;

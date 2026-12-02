@@ -2,7 +2,6 @@ import { isAddressEqual } from 'viem';
 import { parseMessage, parseReadTokenHeader, requestId, verifyMessage, type Address, type Hex32, type HoldbackDomain, type InboxRequest, type Timestamp } from '@holdback/core';
 import { fieldOf, type ApiProblem } from './problems.js';
 
-/** ADR-0057: one operator's service limits for its request inbox, published in discovery as `limits.requests`. */
 export const INBOX_LIMITS = { maxBodyBytes: 24_576, retentionSec: 604_800 } as const;
 
 export interface InboxLimits {
@@ -20,16 +19,10 @@ export interface StoredRequest {
 
 export type NewRequest = Omit<StoredRequest, 'seq'>;
 
-/**
- * Where an operator keeps requests until they expire. Two operators may share one store (the live nodes do) or keep
- * their own; a request posted twice under one ID is kept once either way. A store holds no client address.
- */
 export interface InboxStore {
   get(id: Hex32): Promise<StoredRequest | undefined>;
   put(row: NewRequest): Promise<{ row: StoredRequest; stored: boolean }>;
-  /** Requests addressed to `to` that have not passed `retentionUntil` at `now` (ms), in the order they arrived. */
   list(to: Address, now: number): Promise<StoredRequest[]>;
-  /** The highest `seq` of any request kept for `to`, or -1: a cheap check a stream makes each pass before it lists. */
   latest(to: Address): Promise<number>;
 }
 
@@ -84,7 +77,6 @@ const refuse = (problem: ApiProblem): never => {
 
 const wholeSecond = (ms: number): Timestamp => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
 
-/** Checks a posted request: its shape, its signature by `from` (ECDSA, no chain call) and its expiry. Returns it with its ID. */
 export async function checkRequest(raw: unknown, c: { domain: HoldbackDomain; now: number }): Promise<{ id: Hex32; request: InboxRequest }> {
   const r = parseMessage(raw);
   if (!r.ok) refuse({ type: r.error.type, detail: r.error.detail, ...(fieldOf(r.error.detail) ? { field: fieldOf(r.error.detail)! } : {}) });
@@ -105,10 +97,6 @@ export function newRow(id: Hex32, request: InboxRequest, now: number, limits: In
 
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
-/**
- * The viewer a list read is for: a ReadToken with a zero commitmentId, audience this operator, unexpired, signed by its
- * viewer (ADR-0057). The audience is required here, so a token one operator saw cannot list at another.
- */
 export async function listViewer(header: string | undefined, c: { domain: HoldbackDomain; operator: Address; now: number }): Promise<{ viewer: Address; expiresAt: Timestamp }> {
   const no = (detail: string): never => refuse({ type: 'unauthorized', detail });
   if (header === undefined || header === '') no('listing requests takes the seller\'s ReadToken: Authorization: Holdback-ReadToken <base64url JSON>, with viewer the address requests are sent to, commitmentId 32 zero bytes and audience this operator\'s receiptSigner');
@@ -122,5 +110,4 @@ export async function listViewer(header: string | undefined, c: { domain: Holdba
   return { viewer: t.viewer, expiresAt: t.expiresAt };
 }
 
-/** A stream reads a list token only under its own scheme, so a follower that sends another Authorization header is unchanged. */
 export const isListTokenHeader = (h: unknown): h is string => typeof h === 'string' && /^Holdback-ReadToken /.test(h);

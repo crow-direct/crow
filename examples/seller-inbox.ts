@@ -1,5 +1,3 @@
-// The seller's side of the request inbox (ADR-0057, T-658): list the sealed proposals sent to the seller's address,
-// check and open each one, and choose the offer's price by the seller's own rule. The adapter makes the offer.
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type Hex32, type InboxRequest } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal } from '@holdback/core/crypto';
 import { hexToBytes, type Hex } from 'viem';
@@ -7,10 +5,6 @@ import { plain } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/**
- * The configuration's `inbox` block. `approve: "manual"` holds each request for the seller's person, who approves it
- * (at the proposed price or another) or declines it through the adapter's /requests routes; otherwise `floor` decides.
- */
 export interface InboxConfig {
   approve: 'floor' | 'manual';
   floor?: string;
@@ -26,7 +20,6 @@ export interface Proposal {
   scope: J;
   options?: J;
   price: { token: string; amount: string };
-  /** The buyer's own words, untrusted, at most 500 characters: shown to the seller's person, never acted on. */
   want?: string;
 }
 
@@ -34,6 +27,7 @@ export type Row = { id: Hex32; receivedAt: string; retentionUntil: string; reque
 export type Read = { ok: true; id: Hex32; proposal: Proposal; expiresAt: string } | { ok: false; id: Hex32; why: string };
 
 export const MAX_PROPOSAL_BYTES = 16_384;
+export const UNTRUSTED_WANT_MAX_CHARS = 500;
 const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const X25519 = /^[A-Za-z0-9_-]{43}$/;
@@ -41,7 +35,6 @@ const ZERO32 = `0x${'00'.repeat(32)}` as Hex32;
 const isRecord = (v: J): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
 const INBOX_KEYS = ['approve', 'floor', 'approveAuth', 'offers', 'card'];
 
-/** Checks the `inbox` block of a seller's configuration; `beside` resolves the card's path next to the file. */
 export function inboxConfigFrom(v: J, file: string, beside: (p: string) => string): InboxConfig {
   if (!isRecord(v)) throw new Error(`${file}: inbox must be an object: {"approve": "manual", "approveAuth": {"kind": "bearer", "env": "<VAR>"}} or {"floor": "<base units>"}, with "offers" and "card"`);
   for (const k of Object.keys(v)) if (!INBOX_KEYS.includes(k)) throw new Error(`${file}: inbox has a field the adapter does not take: ${plain(k).slice(0, 60)}`);
@@ -56,28 +49,23 @@ export function inboxConfigFrom(v: J, file: string, beside: (p: string) => strin
     throw new Error(`${file}: inbox.offers must be the card's offers, at most 32, each an object with an id`);
   }
   if (v.card !== undefined && (typeof v.card !== 'string' || v.card === '')) throw new Error(`${file}: inbox.card must be a file path`);
-  // A hosted seller's bundle holds no card file, and its Worker serves the card at /agent.json instead.
   let card = v.card ?? 'agent.json';
   try {
     card = beside(card);
   } catch {
-    // the name stays as given
   }
   return { approve, ...(approve === 'floor' ? { floor: v.floor } : { approveAuth: { kind: 'bearer', env: v.approveAuth.env } }), offers: v.offers ?? [], card };
 }
 
-/** The intake key a proposal is sealed to, derived from the selling key so the seller keeps no second secret. */
 export function intakeKeys(derive: (label: string) => Hex): { secretKey: Uint8Array; publicKey: string } {
   const pair = encryptionKeyPairFromSecretKey(hexToBytes(derive('crow.seller-adapter.intake/1')));
   return { secretKey: pair.secretKey, publicKey: encodePublicKey(pair.publicKey) };
 }
 
-/** The seller's card (site/card.schema.json): publish it on the seller's own site for buyers to read. */
 export function cardOf(seller: string, publicKey: string, offers: J[]): J {
   return { type: 'crow-agent', seller, intake: { encryptionPublicKey: publicKey, scheme: 'x25519-xsalsa20poly1305' }, offers, testTokensOnly: true };
 }
 
-/** The offer's price: the proposed one at or above the floor, else the catalogue price (a counter). */
 export function priceFor(proposed: { token: string; amount: string }, catalogue: { token: string; amount: string }, floor: string): { price: { token: string; amount: string }; countered: boolean } {
   const same = proposed.token.toLowerCase() === catalogue.token.toLowerCase();
   if (same && BigInt(proposed.amount) >= BigInt(floor)) return { price: { token: catalogue.token, amount: proposed.amount }, countered: false };
@@ -100,14 +88,10 @@ function proposalOf(json: J): Proposal | string {
     scope: json.scope,
     ...(json.options === undefined ? {} : { options: json.options }),
     price: { token: p.token, amount: p.amount },
-    ...(typeof json.want === 'string' && json.want.trim() !== '' ? { want: json.want.slice(0, 500) } : {}),
+    ...(typeof json.want === 'string' && json.want.trim() !== '' ? { want: json.want.slice(0, UNTRUSTED_WANT_MAX_CHARS) } : {}),
   };
 }
 
-/**
- * Checks one listed row by itself, trusting no operator: the ID is the request's own digest, the signature recovers to
- * `from`, `to` is this seller, it has not expired, and the sealed body opens with the intake key into a proposal.
- */
 export async function readRow(row: Row, o: { domain: ReturnType<typeof holdbackDomain>; to: string; now: number; secretKey: Uint8Array }): Promise<Read> {
   const r = row?.request;
   const fallbackId = (typeof row?.id === 'string' ? row.id : ZERO32) as Hex32;
@@ -148,7 +132,6 @@ export interface InboxReaderOptions {
   fetch?: typeof fetch;
 }
 
-/** Lists the requests to `to` at each operator with a list token per operator, and drops duplicates by ID. */
 export class InboxReader {
   private readonly tokens = new Map<string, { header: string; until: number }>();
   private readonly o: InboxReaderOptions;
@@ -160,7 +143,6 @@ export class InboxReader {
     return this.o.fetch ?? fetch;
   }
 
-  /** A list token for one operator (ADR-0057: zero commitmentId, audience required), reused for 10 minutes. */
   async token(api: string): Promise<string> {
     const now = await this.o.now();
     const held = this.tokens.get(api);
@@ -175,7 +157,6 @@ export class InboxReader {
     return header;
   }
 
-  /** Every row the operators list, one per ID; an operator that fails is reported, not fatal. */
   async list(): Promise<{ rows: Row[]; failures: string[] }> {
     const byId = new Map<string, Row>();
     const failures: string[] = [];
@@ -193,11 +174,6 @@ export class InboxReader {
   }
 }
 
-/**
- * The page the seller's person approves requests on (GET /inbox). It holds no data: it asks for the approval credential,
- * keeps it in this tab only, and calls GET /requests and POST /requests/<id>/approve or /decline with it. Every field a
- * buyer wrote is shown as text, never as markup.
- */
 export const INBOX_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
 <style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>

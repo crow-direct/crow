@@ -137,8 +137,7 @@ describe('the install rules (T-518)', () => {
     const dev = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }).devDependencies ?? {};
     expect(dev.wrangler, 'wrangler is an exact root dev dependency').toMatch(/^\d+\.\d+\.\d+$/);
     const scripts = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
-    // cf stays out of the lockfile: its zod would become abitype's optional peer and change the pinned bundles' bytes. pnpm dlx applies minimumReleaseAge to cf and its tree.
-    expect(scripts.cf, 'pnpm cf runs cf through pnpm dlx at an exact version').toMatch(/^pnpm dlx cf@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+    expect(scripts.cf, 'pnpm cf runs cf through pnpm dlx at an exact version, so cf stays out of the lockfile: its zod would become abitype\'s optional peer and change the pinned bundles\' bytes').toMatch(/^pnpm dlx cf@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     const code = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
       .split('\n')
       .filter((f) => /\.(m?js|ts|json|sh)$/.test(f) && f !== 'pnpm-lock.yaml' && !BUNDLE_FOR_THE_PARTY.test(f) && existsSync(join(root, f)));

@@ -128,7 +128,6 @@ export function bundleFrom(configPath: string, o: { name: string; offerId: strin
   for (const k of ['quoteAuth', 'quoteRateLimit']) if (c[k] !== undefined) throw new Error(`--config sets ${k}: the command writes it from your answers (--quote-credential or --open, and --quotes-per-day). Remove the field`);
   if (c.payoutAddress !== undefined && String(c.payoutAddress).toLowerCase() !== o.payout) throw new Error(`--config pays ${plain(c.payoutAddress, 42)}, and this folder's payout address is ${o.payout}: remove payoutAddress, or make the folder with that --payout`);
   c.payoutAddress = o.payout;
-  // ADR-0057: requests go to the selling address and the offer must come from it, so an inbox signs with the standing key.
   if (c.inbox !== undefined && c.signingKey === 'per-deal') throw new Error('--config has an inbox and signingKey "per-deal": requests go to the selling address, so the inbox needs signingKey "standing". Remove signingKey');
   c.signingKey ??= c.inbox !== undefined ? 'standing' : 'per-deal';
   if (o.access === 'credential') c.quoteAuth = { kind: 'bearer', env: QUOTE_ENV };

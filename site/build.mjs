@@ -467,7 +467,6 @@ export function setupCommand(sha = setupSha256()) {
 
 export const NODE_PERMISSION = '--permission --allow-fs-read=.';
 
-// Every bundle crow.direct serves, as published names: the certified set lists each one's SHA-256 (site/certified.mjs).
 export const SERVED_BUNDLES = () => [...['try', 'buy', ...Object.keys(GOALS), PREFLIGHT.name, 'setup', 'take', 'serve', 'seller-worker'].map((n) => `${n}.mjs`), STANDING_CODE_FILE];
 export async function certified(read = (name) => (name === STANDING_CODE_FILE ? standingCodeText() : readFileSync(here(name)))) {
   const { knownPins } = await import('../examples/verify.ts');

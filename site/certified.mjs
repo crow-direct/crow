@@ -1,11 +1,3 @@
-// The certified set (R17 item 2, T-655): the Sepolia domain and deployment the clients pin, and the SHA-256 of each
-// bundle crow.direct serves. `node site/build.mjs` writes site/certified.json and `node site/check.mjs` fails when it is
-// stale. A signed release of this repository carries the same file at CERTIFIED_URL: a second origin that an agent
-// compares once before its first run, so whoever controls crow.direct cannot change the pins and hashes unseen.
-//
-// `node site/certified.mjs release` prints the steps that publish the release. It runs none of them: publishing goes
-// out to people, so the coordinator runs them on Rafa's word, in the same step as the site deploy that serves these
-// bundles.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -16,7 +8,6 @@ export const CERTIFIED_URL = `https://github.com/${CERTIFIED_REPO}/releases/late
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-/** The certified set as the file's text. `bundles` maps each served file name to its bytes. */
 export function certifiedText({ domain, deployment, npm, bundles }) {
   const set = {
     name: 'Crow certified set',
