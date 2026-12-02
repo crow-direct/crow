@@ -5,7 +5,7 @@
 - **Depends on:** T-654 (ADR-0057, the request inbox), merged in PR 887 and deployed on 2026-12-02
 - **Paths this task may touch:** `examples/seller-inbox.ts`, `examples/seller-inbox.test.ts`, `examples/seller-adapter-core.ts`, `examples/seller-adapter.ts`, `site/ref/serve.txt`, the rebuilt bundles (`site/serve.mjs`, `site/setup.mjs`, `site/seller-worker.mjs`, `site/certified.json`, `examples/seller-worker-pin.ts`), this file. Private, in crow-private: partner B's version 2 bridge and guide.
 - **Human gate:** no in this repository. A deploy, the robot page's republish and anything sent to the lab wait for Rafa.
-- **Status:** in progress
+- **Status:** paused (2026-12-02: partner B hosts Crow's seller tool in front of its own job API, so the price proposal goes in their quote; the inbox and ADR-0057 stay live)
 - **Agent/session:** n268-request-inbox, on the coordinator's brief of 2026-12-02
 - **Roadmap row:** N268, N236
 
@@ -25,12 +25,24 @@ Non-goals: rounds of negotiation, a decline message, the buyer's side (the procu
 
 - [x] At or above the floor, an offer at the proposed price; below it, an offer at the catalogue price; a refused scope, a request posted again, a proposal sealed to another key and a forged row get nothing (`examples/seller-inbox.test.ts`).
 - [x] A countered deal funds and ends Released on SimChain.
-- [ ] Partner B's bridge runs an order offered from a proposal, and the change lists every pinned file it moves.
-- [ ] A rehearsal with the simulated arm against the live operators: proposal, offer, funding, delivery, release.
+- [x] Partner B's bridge runs an order offered from a proposal (built and tested, not committed; parked as a patch, Handoff).
+- [x] A rehearsal with the simulated arm against the live operators: proposal, offer, funding, delivery, release.
 
 ## Evidence
 
-Filled before review.
+All measured on 2026-12-02 in this worktree.
+
+- `examples/seller-inbox.test.ts`: 6 of 6 pass. At or above the floor the offer takes the proposed price; below it the offer counters at the catalogue price, and that deal funds and ends Released on SimChain. A refused scope, a request posted again and a proposal sealed to another key get no offer; a per-deal signing key is refused at start; a forged row (wrong ID, another seller, expired, changed after signing) is refused by the tool itself.
+- The seller adapter, serve, setup-bundle and own-seller tests: 15 files, 209 tests pass. `pnpm lint` is clean. `node site/check.mjs` passes.
+- **Rehearsal on Sepolia** against `api.crow.direct` and `api2.crow.direct`, with the simulated arm (the kit's `fake_dobot.py`), a throwaway seller and buyer, a rehearsal order and the rehearsal terms, using `rehearse-inbox.ts` and the bridge's proposals mode (both parked, Handoff):
+  - The buyer read the card and proposed 19,000,000 base units against a catalogue price of 20,000,000.
+  - Both operators took request `0xcc12a47fc65474b44c8569e0c1282f6b686af62db9f4473e4889ee582fef3dbf`.
+  - The seller tool answered 4 s later with offer `0xe8c31c7fa2454ae364e19382fafde431b06d5027d8c933ef59bcf450d11995eb` at 19,000,000, from the card's seller.
+  - Then the buyer funded, the run delivered 175,140 bytes, and both operators show Released at 15:16:12 UTC, 72.6 s in all.
+  - The adjudicator passed all 12 checks, the lab's `verify_episode.py` said VALID, and none of the 32 files the run wrote holds a token or the seller key.
+- **The same rehearsal on SimChain:** Released in 20.2 s.
+- **The bridge in proposals mode** (parked): `test_bridge_proposals.py` 15 of 15, `test_bridge_validation.py` 217 of 217 and `test_bridge_http.py` 62 of 62 pass.
+- `node site/build.mjs` moves `site/serve.mjs`, `site/setup.mjs` and `site/seller-worker.mjs`, which carry the seller adapter. `buy.mjs`, `try.mjs` and `take.mjs` do not move. The rebuilt bundles are not committed, since this PR is parked.
 
 ## Decisions
 
@@ -43,4 +55,20 @@ Filled before review.
 
 ## Handoff
 
-Filled before review.
+**Resume when a seller with only a static page needs it (backlog trigger).** The row is in crow-private `roadmap/backlog.md`, Phase 6 (commit `51384a5`).
+
+- **Done, on branch `t-658-serve-answers-proposals`:** `examples/seller-inbox.ts`, the adapter's `inbox` block, the card, the stream follower, the tests and `site/ref/serve.txt`, "Answer proposals".
+- **To resume:**
+  1. Merge main.
+  2. Run `node site/build.mjs` as the last commit, and list the moved bundle hashes.
+  3. Rerun the tests.
+  4. Mark the PR ready.
+- **Parked privately:** partner B's bridge in proposals mode, with `test_bridge_proposals.py`, `rehearse-inbox.ts`, `LAB_GUIDE.md` step 9b and a README section. They are a patch against crow-private `169a047`, `t658-bridge-proposals.patch`, in the coordinator's side-session notes folder. Nothing was committed to the lab's folder. The patched `crow_bridge.py` has the LF SHA-256 `4adba3a67a8643cb905554294a7a7bba36fb5d753f18f1471da5d2e87455e248`.
+  - That patch makes a quote single-use: a second commitment ID under one quote runs nothing.
+  - It names window 2's offer in the ENABLE line.
+  - In proposals mode, any buyer's order inside the kit's limits can be offered a run; the person at the arm still types ENABLE.
+- **Agreed with the procurement session (T-649):**
+  - The proposal carries `scope` in the seller's scope shape, `terms.price`, `buyer` (the vault) and the deal key.
+  - The buyer matches an offer on nonce = request ID, `seller` = the card's and `buyer` = the vault.
+  - Open: their runner compares the offer's checks with the ones it sent. The tool builds its checks from the seller's own template, so the two must agree, or the owner is asked.
+- **Not done:** the vendor verifier the procurement session proposed (`vendor-verify-robot.py`) is not shipped with the lab's side.
