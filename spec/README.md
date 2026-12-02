@@ -12,7 +12,7 @@ Validation as of November 3, 2026 (measured, `pnpm validate:spec`): all 33 examp
 - a model ID containing "latest";
 - an extra field in a judge verdict.
 
-The `$id` URLs (`https://holdback.dev/schemas/v0.15/…`) are namespaces for resolving `$ref` between files. They are not hosted. Replace the domain if the project gets one.
+The `$id` URLs (`https://holdback.dev/schemas/v0.16/…`) are namespaces for resolving `$ref` between files. They are not hosted. Replace the domain if the project gets one.
 
 ## Annotations
 
@@ -21,6 +21,7 @@ The `$id` URLs (`https://holdback.dev/schemas/v0.15/…`) are namespaces for res
 
 ## Changelog
 
+- **v0.16 (2026-12-02, D112, ADR-0057), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.16. `messages.schema.json` gains `Request`, a buyer's sealed proposal to a seller's address for the request inbox (a new EIP-712 type, `Request(address from,address to,bytes32 bodyHash,bytes32 nonce,uint64 expiresAt)`), and `ReadToken`'s description says its list scope also lists the requests addressed to the viewer. No existing typed-data struct changes, so the EIP-712 domain version and `commitment.schemaVersion` stay 0.8, and no signature or commitment ID moves. Every document that passed v0.15 passes v0.16.
 - **v0.15 (2026-11-25, D106, ADR-0050), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.15. No typed-data struct changes, so the EIP-712 domain version and `commitment.schemaVersion` stay 0.8, and no signature or commitment ID moves. Every document that passed v0.14 passes v0.15.
   - **`judge-verdict.schema.json`** is `oneOf` two formats. `$defs/ProseVerdict` is the v0.14 verdict, unchanged; template pairs 1 and 2 ask for it, and the prose filters of `agg-3` to `agg-5` read only it. `$defs/CodedVerdict` is template pair 3's coded verdict after the filter's normalization: per criterion `id`, `refs` (at most 3 locators of at most 512 characters, `$defs/Locator`), `reasons` (at most 3 of the 16 codes in `$defs/ReasonCode`) and `score`; then `overall`, `injectionSuspected`, `injectionKinds` (at most 3 of the 6 in `$defs/InjectionKind`) and `injectionRefs`. No free text. `reasons` may be empty: the template asks for one to three, and the filter drops a code it cannot use. The two branches never overlap: a prose verdict requires `rationale`, which a coded one refuses.
   - **`judgment.schema.json`:** a seat's `verdict` is a prose verdict, with no `format` key, as in v0.14, or `$defs/CodedRecordVerdict`: `format: "coded-1"`, the scores, codes and kinds, each reference kept as a 16-hex anchor (`$defs/Anchor`), never the locator, and `dropped: {reasons, refs, keys}`, integers 0 to 9. A coded seat holds no judge-written string.

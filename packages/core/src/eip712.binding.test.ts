@@ -147,6 +147,7 @@ export const fixtures: Record<string, UnsignedMessage> = {
     expiresAt: at,
   },
   KeyRegistration: { type: 'KeyRegistration', adjudicator: C, encryptionPublicKey: 'a2V5Ng', keyId: 'bench-a/2026-11', nonce: h('1c'), expiresAt: at },
+  Request: { type: 'Request', from: B, to: A, sealed: { ciphertext: 'c2VhbGVkLXByb3Bvc2Fs', envelope: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'ZW52ZWxvcGU' } }, nonce: h('1d'), expiresAt: at },
   AdjudicatorRegistration: {
     type: 'AdjudicatorRegistration',
     adjudicator: C,
@@ -220,6 +221,7 @@ const encodeTypePins: Record<string, string> = {
   ReadToken: 'ReadToken(address viewer,bytes32 commitmentId,bool hasAudience,address audience,bytes32 nonce,uint64 expiresAt)',
   Delegation: `Delegation(address principal,address agent,address dealKey,string dealEncryptionKey,string clubId,Scope scope,bytes32 nonce,uint64 expiresAt)Scope(string[] roles,TokenAmount maxPerCommitment,TokenAmount maxDaily,bool hasCategories,string[] categories,uint64 expiresAt)${TOKEN}`,
   KeyRegistration: 'KeyRegistration(address adjudicator,string encryptionPublicKey,string keyId,bytes32 nonce,uint64 expiresAt)',
+  Request: 'Request(address from,address to,bytes32 bodyHash,bytes32 nonce,uint64 expiresAt)',
   AdjudicatorRegistration: `AdjudicatorRegistration(address adjudicator,string encryptionPublicKey,string keyId,bytes32 policyHash,bytes32 registryHash,TokenAmount fee,bytes32 poolTermsHash,bytes32 bodyHash,uint64 issuedAt,bytes32 nonce,uint64 expiresAt)${TOKEN}`,
   CommitmentTerms:
     'CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)' +
@@ -251,6 +253,7 @@ const digestPins: Record<string, Hex> = {
   ReadToken: '0xaf6ff6a1bc7409b783fdaf82074ec496af27435b2d6a3ec02bd8539e833fd082',
   Delegation: '0x7c3c0b07bb158bebbe63bf9a2425c2990643c02c87e906dee07bf8b178e90928',
   KeyRegistration: '0xf69f65f7b28d45c092eec9f7b41e5fd19b4e1d0f71198ac2744a3379f82d7710',
+  Request: '0x0b59aa2ce0546f90a91f960514bf873812acfd6c52b8211f08d82409cd958ad9',
   AdjudicatorRegistration: '0x6bc7c12b513432a57f7c08a80673bbaddf145fe0593a1d35371ed747213b1766',
   CommitmentTerms: '0x5e8149bb4b432dd21a4e334ccd8c8ca820d76fc09927cf09e16fd7ddeee20498',
 };

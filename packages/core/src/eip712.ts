@@ -23,6 +23,8 @@ import type {
   Receipt,
   RegisteredAdjudicator,
   Scope,
+  SealedProposal,
+  InboxRequest,
   Signature,
   SignedMessage,
   Timestamp,
@@ -215,6 +217,7 @@ export const messageTypes = {
     ...expiring,
   ],
   KeyRegistration: [field('adjudicator', 'address'), field('encryptionPublicKey', 'string'), field('keyId', 'string'), ...expiring],
+  Request: [field('from', 'address'), field('to', 'address'), field('bodyHash', 'bytes32'), ...expiring],
   AdjudicatorRegistration: [
     field('adjudicator', 'address'),
     field('encryptionPublicKey', 'string'),
@@ -438,6 +441,8 @@ function encodeMessage(m: UnsignedMessage): Encoded {
       };
     case 'KeyRegistration':
       return { adjudicator: m.adjudicator, encryptionPublicKey: m.encryptionPublicKey, keyId: m.keyId, ...expiry(m) };
+    case 'Request':
+      return { from: m.from, to: m.to, bodyHash: requestBodyHash(m.sealed), ...expiry(m) };
     case 'AdjudicatorRegistration':
       return {
         adjudicator: m.adjudicator,
@@ -505,6 +510,9 @@ export function registeredBody(record: AdjudicatorRegistration | Omit<Registered
   return body;
 }
 
+/** ADR-0057: a request signs keccak256 of the RFC 8785 JSON of its sealed proposal, so the body carries no hash that could disagree. */
+export const requestBodyHash = (sealed: SealedProposal): Hex32 => canonicalKeccak(sealed);
+
 export const registrationBodyHash = (record: AdjudicatorRegistration | Omit<RegisteredAdjudicator, 'registration'>): Hex32 => canonicalKeccak(registeredBody(record));
 
 export function registrationMessageOf(record: AdjudicatorRegistration | RegisteredAdjudicator): AdjudicatorRegistrationMessage {
@@ -541,6 +549,12 @@ export async function verifyRegistration(domain: HoldbackDomain, record: Adjudic
 
 export const messageDigest = (domain: HoldbackDomain, message: UnsignedMessage): Hex32 =>
   hashTypedData(typed(domain, message.type, encodeMessage(message)) as Parameters<typeof hashTypedData>[0]);
+
+/** ADR-0057: a request's ID is its EIP-712 digest, which names no operator, so every operator files it under one ID. */
+export const requestId = (domain: HoldbackDomain, r: Omit<InboxRequest, 'signature'> | InboxRequest): Hex32 => {
+  const { signature: _signature, ...unsigned } = r as InboxRequest;
+  return messageDigest(domain, unsigned);
+};
 
 export const termsDigest = (domain: HoldbackDomain, terms: AnyCommitmentTerms): Hex32 =>
   hashTypedData(typed(domain, 'CommitmentTerms', typedTermsOf(terms)) as Parameters<typeof hashTypedData>[0]);
