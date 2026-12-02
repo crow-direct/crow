@@ -175,7 +175,7 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   must('bundle shape', ID.test(String(id)) && keysOf(b.operator) === 'domain,receiptSigner' && Array.isArray(b.events) && Array.isArray(b.receipts) && HEX.test(String(b.ciphertext)), 'a field is malformed');
 
   const d = b.operator.domain;
-  const pin = knownPins().find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
+  const pin = knownPins({ readOnly: true }).find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
   must('pinned settlement layer', pin, `the bundle's EIP-712 domain ${plain(JSON.stringify(d)).slice(0, 200)} is not a chain deployment this command pins (examples/deployments.ts); for an earlier deployment, pass its file from contracts/deployments/ as HOLDBACK_DEPLOYMENT`);
   const c = pin!.chain!;
   const own = !SEPOLIA || lc(c.rules) !== lc(SEPOLIA.rules);

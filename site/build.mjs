@@ -10,6 +10,7 @@ import { headerBar, ICON_FILES, iconBytes, iconLinks, kitCss, listRows, sectionH
 import { AUDIT_DEMO_CSS, AUDIT_DEMO_JS } from './home-demo.mjs';
 export const LIVE_LINE = 'Available today for demo only';
 import { writeInlineHashes } from './csp.mjs';
+import { CERTIFIED_FILE, certifiedText } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
 
@@ -465,6 +466,17 @@ export function setupCommand(sha = setupSha256()) {
 }
 
 export const NODE_PERMISSION = '--permission --allow-fs-read=.';
+
+// Every bundle crow.direct serves, as published names: the certified set lists each one's SHA-256 (site/certified.mjs).
+export const SERVED_BUNDLES = () => [...['try', 'buy', ...Object.keys(GOALS), PREFLIGHT.name, 'setup', 'take', 'serve', 'seller-worker'].map((n) => `${n}.mjs`), STANDING_CODE_FILE];
+export async function certified(read = (name) => (name === STANDING_CODE_FILE ? standingCodeText() : readFileSync(here(name)))) {
+  const { knownPins } = await import('../examples/verify.ts');
+  const sepolia = knownPins().find((p) => p.domain.chainId === 11155111 && p.chain);
+  if (!sepolia) throw new Error('examples/deployments.ts pins no Sepolia deployment: the certified set needs one');
+  const deployment = Object.fromEntries(Object.entries(sepolia.chain).filter(([k]) => k !== 'explorer'));
+  const { viem, tweetnacl } = pins();
+  return certifiedText({ domain: sepolia.domain, deployment, npm: { viem, tweetnacl }, bundles: new Map(SERVED_BUNDLES().map((name) => [name, read(name)])) });
+}
 export const NODE_MIN = '22.18';
 
 export const trySha256 = () => createHash('sha256').update(readFileSync(here('try.mjs'))).digest('hex');
@@ -1068,6 +1080,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(here('try.mjs'), bundle);
     writeFileSync(here('buy.mjs'), buy);
     for (const [name, code] of Object.entries(goals)) writeFileSync(here(`${name}.mjs`), code);
+    writeFileSync(here(CERTIFIED_FILE), await certified());
     writeFileSync(here('index.html'), page(md));
     writeFileSync(here('home.css'), HOME_CSS);
     writeFileSync(here('home.js'), HOME_JS);
@@ -1090,6 +1103,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (readFileSync(here('take.mjs'), 'utf8') !== take) throw new Error('site/take.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
     if (readFileSync(here('seller-worker.mjs'), 'utf8') !== sellerWorker || readFileSync(here('../examples/seller-worker-pin.ts'), 'utf8') !== sellerWorkerPin(sellerWorkerSha256(sellerWorker))) throw new Error('site/seller-worker.mjs or its pin is stale against apps/own-seller: run node site/build.mjs, commit, then publish');
     if (readFileSync(here('serve.mjs'), 'utf8') !== serve) throw new Error('site/serve.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
+    if (readFileSync(here(CERTIFIED_FILE), 'utf8') !== (await certified())) throw new Error(`site/${CERTIFIED_FILE} is stale against the bundles: run node site/build.mjs, commit, then publish and release it (node site/certified.mjs release)`);
     const guides = publishedGuides({ op1: arg('op1'), op2: arg('op2') });
     const txt = guides.get('llms.txt');
     mkdirSync(join(out, 'ref'), { recursive: true });

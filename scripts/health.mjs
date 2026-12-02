@@ -63,7 +63,11 @@ export function gatedOutsideCi(tests, ciPaths) {
 }
 
 export function ciAnvilPaths(workflow) {
-  return [...new Set(workflow.split(/\s+/).filter((w) => /^(?:apps|packages|examples|tests|tools)\/[\w./-]+$/.test(w)))];
+  const at = workflow.indexOf('\n  anvil:');
+  const rest = at < 0 ? workflow : workflow.slice(at + 1);
+  const end = rest.search(/\n  [\w-]+:/);
+  const job = at < 0 || end < 0 ? rest : rest.slice(0, end);
+  return [...new Set(job.split(/\s+/).filter((w) => /^(?:apps|packages|examples|tests|tools)\/[\w./-]+$/.test(w)))];
 }
 
 const median = (xs) => {

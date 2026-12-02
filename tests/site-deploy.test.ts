@@ -46,6 +46,7 @@ interface Stage {
   args?: string[];
   status?: string;
   build?: number;
+  tsc?: number;
   check?: number;
   live?: (string | null)[];
   upload?: { code: number | null; out: string };
@@ -68,6 +69,7 @@ async function run(stage: Stage = {}) {
       if (cmd === 'git' && args[0] === 'status') return { code: 0, stdout: stage.status ?? '', out: stage.status ?? '' };
       if (cmd === 'git' && args[0] === 'branch') return { code: 0, stdout: 't-313-deploy-lib\n', out: '' };
       if (cmd === 'git') return { code: 0, stdout: '016c28e0123456789abcdef0123456789abcdef0\n', out: '' };
+      if (line === 'pnpm exec tsc -b') return { code: stage.tsc ?? 0, stdout: '', out: '' };
       if (line.startsWith('node site/build.mjs ')) return { code: stage.build ?? 0, stdout: '', out: '' };
       if (line === 'node site/check.mjs') return { code: stage.check ?? 0, stdout: '', out: '' };
       if (/ deployments status /.test(line)) {
@@ -95,6 +97,7 @@ async function run(stage: Stage = {}) {
 }
 const BUILD = 'node site/build.mjs --op1 https://api.crow.direct --op2 https://api2.crow.direct --out reports/site-out';
 const CHECK = 'node site/check.mjs';
+const TSC = 'pnpm exec tsc -b';
 const CLEAN = 'empty reports/site-out';
 const STATUS = 'deployments status --name crow-site --json';
 const UPLOAD = 'deploy --config apps/site/wrangler.jsonc';
@@ -104,7 +107,7 @@ describe('pnpm site:deploy', () => {
   it('builds, checks, reads the live version, uploads, waits for the live files, and exits 0', async () => {
     const r = await run({ tryMjs: [ok('// the try.mjs from before\n'), ok(TRY)] });
     expect(r.code).toBe(0);
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS, UPLOAD]);
     expect(r.commands).toContain('git status --porcelain --untracked-files=no --ignore-submodules=dirty');
     expect(r.probes).toEqual([0, 0, 0, 5000, 5000, 5000].map((at, i) => ({ url: [SITE, `${SITE}llms.txt`, `${SITE}try.mjs`][i % 3], at })));
     expect(r.record).toBe(`**Site deploy 2026-11-11 09:05 UTC, commit \`016c28e\` on branch \`t-313-deploy-lib\`: pass.** crow-site \`${AFTER}\` (rollback target \`${BEFORE}\`).`);
@@ -126,25 +129,29 @@ describe('pnpm site:deploy', () => {
   it('uploads nothing when the build or site/check.mjs fails, and exits 1', async () => {
     const check = await run({ check: 1 });
     expect(check.code).toBe(1);
-    expect(check.ran).toEqual([CLEAN, BUILD, CHECK]);
+    expect(check.ran).toEqual([CLEAN, TSC, BUILD, CHECK]);
     expect(check.probes).toEqual([]);
     expect(check.record).toContain('FAIL, site/check.mjs failed, so nothing was uploaded.** crow-site `not deployed` (rollback target `unknown`).');
     const build = await run({ build: 1 });
     expect(build.code).toBe(1);
-    expect(build.ran).toEqual([CLEAN, BUILD]);
+    expect(build.ran).toEqual([CLEAN, TSC, BUILD]);
+    const tsc = await run({ tsc: 1 });
+    expect(tsc.code).toBe(1);
+    expect(tsc.ran).toEqual([CLEAN, TSC]);
+    expect(tsc.record).toContain('FAIL, tsc -b failed, so nothing was built or uploaded.**');
   });
 
   it('uploads nothing when wrangler cannot say which version is live', async () => {
     const r = await run({ live: [null] });
     expect(r.code).toBe(1);
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS]);
     expect(r.record).toContain("FAIL, wrangler cannot read crow-site's live version");
   });
 
   it('exits 1 after a refused upload without a check or a rollback, when the live version did not change', async () => {
     const r = await run({ upload: { code: 1, out: 'Authentication error [code: 10000]' } });
     expect(r.code).toBe(1);
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD, STATUS]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS, UPLOAD, STATUS]);
     expect(r.probes).toEqual([]);
     expect(r.record).toContain(`FAIL, crow-site's upload was refused.** crow-site \`not deployed\` (rollback target \`${BEFORE}\`).`);
   });
@@ -154,7 +161,7 @@ describe('pnpm site:deploy', () => {
     const r = await run({ tryMjs: [ok(stale)], live: [BEFORE, AFTER, BEFORE] });
     expect(r.code).toBe(1);
     expect(r.probes.filter((p) => p.url === SITE).map((p) => p.at)).toEqual(Array.from({ length: 25 }, (_, i) => i * 5000));
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD, STATUS, ROLLBACK, STATUS]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS, UPLOAD, STATUS, ROLLBACK, STATUS]);
     const why = `the live site did not pass its check within 120 s: ${SITE}try.mjs answered 200, but its SHA-256 starts ${sha256(stale).slice(0, 12)}, and the build pinned ${BUILT.trySha256.slice(0, 12)}`;
     expect(r.err).toContain(`FAIL: ${why}`);
     expect(r.record).toBe(`**Site deploy 2026-11-11 09:05 UTC, commit \`016c28e\` on branch \`t-313-deploy-lib\`: FAIL, ${why}.** crow-site \`${AFTER}\` (rollback target \`${BEFORE}\`, rolled back).`);

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { OG_IMAGE } from './footer.ts';
 import { trustFacts } from './trust.mjs';
 import { ICON_FILES } from './brand/kit.mjs';
-import { sellerWorkerBundle, sellerWorkerPin, sellerWorkerSha256 } from './build.mjs';
+import { certified, sellerWorkerBundle, sellerWorkerPin, sellerWorkerSha256 } from './build.mjs';
+import { CERTIFIED_FILE, CERTIFIED_URL } from './certified.mjs';
 import { GOALS, goalBundle, goalCommand, goalSha256, goalUrl, NODE_MIN, NODE_PERMISSION, PREFLIGHT, preflightCommand, REFERENCE_PATH, referenceText, SETUP_MJS_URL, setupBundle, setupCommand, setupSha256, TAKE_COMMANDS, TAKE_MJS_URL, takeBundle, takeInstall, takeSha256, serveBundle, serveInstall, serveInstallWindows, serveSha256, SERVE_MJS_URL, STANDING_CODE_FILE, standingCodeText } from './build.mjs';
 import { ASSETS, BASE, BUY_COMMANDS, CARD_SCHEMA, HOME_CSS, HOME_JS, notFoundPage, BUY_MJS_URL, BUY_URL, buyBundle, buyInstall, buySha256, filled, page, pins, problemPages, publishedGuides, SELL_URL, SITE_URL, sourceCommitOf, strip, TEST_SELLER_URL, tryBundle, tryCommand, trySha256, TRY_URL } from './build.mjs';
 import { STATUS_PATH } from '../apps/site/status.js';
@@ -100,6 +101,13 @@ const types = jsonBlock(signing, '## EIP-712 types');
 expect(JSON.stringify(Object.fromEntries(Object.keys(types).map((k) => [k, TYPES[k]]))) === JSON.stringify(types), 'the EIP-712 types differ from examples/verify.ts');
 expect(JSON.stringify(jsonBlock(md, 'Pin this EIP-712 domain')) === JSON.stringify(sepolia?.domain), 'the pinned domain in llms.txt differs from the Sepolia pin in examples/verify.ts');
 expect(JSON.stringify(jsonBlock(md, 'Pin this deployment too')) === JSON.stringify(deployment), 'the pinned deployment in llms.txt differs from the Sepolia pin in examples/verify.ts');
+const certifiedSet = read(CERTIFIED_FILE);
+expect(certifiedSet === (await certified()), `site/${CERTIFIED_FILE} is stale against the bundles or examples/deployments.ts: run node site/build.mjs, then release it (node site/certified.mjs release)`);
+expect(JSON.stringify(JSON.parse(certifiedSet).domain) === JSON.stringify(jsonBlock(md, 'Pin this EIP-712 domain')) && JSON.stringify(JSON.parse(certifiedSet).deployment) === JSON.stringify(jsonBlock(md, 'Pin this deployment too')), `the certified set's domain or deployment differs from llms.txt's pins`);
+for (const [name, src] of [['llms.txt', md], ['setup.txt', read('setup.txt')]]) expect(src.includes(CERTIFIED_URL), `${name} does not name the certified set's second origin, ${CERTIFIED_URL}`);
+for (const [name, src] of [['llms.txt', md], ['setup.txt', read('setup.txt')]]) expect(src.includes('env -i PATH="$PATH" HOME="$HOME" node'), `${name} does not tell agents to run its bundle with an empty environment (env -i PATH="$PATH" HOME="$HOME" node ...)`);
+expect(read('../README.md').includes(CERTIFIED_URL), `README.md does not name the certified set, ${CERTIFIED_URL}: the second origin must be findable without crow.direct`);
+for (const [name, src] of [['buy.txt', buy], ['ref/serve.txt', ref('serve.txt')], ['ref/take.txt', ref('take.txt')]]) expect(src.includes('certified set and run it under `env -i`'), `${name} does not send agents to the certified set and the empty environment`);
 expect(JSON.stringify(jsonBlock(signing, "USDC's ERC-3009 types")) === JSON.stringify(ERC3009_TYPES), 'the ERC-3009 types in ref/signing.txt differ from examples/verify.ts');
 const vectors = (src) => [...src.slice(src.indexOf('| recipient secret key')).matchAll(/^\| ([^|]+) \| (.+) \|$/gm)].slice(0, 11).map((m) => `${m[1].trim()}=${m[2].trim()}`);
 const seller = ref('http-seller.txt');
@@ -532,8 +540,7 @@ const SETUP_SAYS = [
   ['that every deal on the live service is public', '**Every deal on the live service is public.**'],
   ['the ways the setup leans on Crow-run hosts', '## What leans on Crow-run hosts'],
   ['what the hash does not protect', 'It does not protect against whoever controls crow.direct'],
-  ["the optional command that compares the file with the repository's copy", 'curl -fsSL https://raw.githubusercontent.com/rafaeldavid/crow/main/site/setup.mjs | shasum -a 256'],
-  ['what an answer of the comparison means when the file was not found', 'An answer that starts `e3b0c442` is the hash of nothing'],
+  ['the command that fetches the certified set from a second origin', 'curl -fsSL https://github.com/rafaeldavid/crow/releases/latest/download/certified.json'],
   ['the preview the person sees before the first deal', '`node ~/.crow/setup.mjs first-deal --preview`'],
   ['what this version sends before the marker', 'Before the marker, this version sends nothing to a Crow-run host'],
   ['that this version registers nothing but the website', 'This version registers nothing at Crow but the website `list` sends'],

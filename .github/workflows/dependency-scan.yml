@@ -6,6 +6,8 @@ on:
       - '**/pnpm-lock.yaml'
       - '**/package-lock.json'
       - '**/package.json'
+      - '**/Cargo.lock'
+      - '**/osv-scanner.toml'
       - pnpm-workspace.yaml
       - osv-scanner.toml
       - .github/workflows/dependency-scan.yml

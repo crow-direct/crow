@@ -60967,7 +60967,7 @@ function phraseIds$2(text) {
 	return PHRASES$2.filter(([, re]) => vs.some((v) => re.test(v))).map(([id]) => id);
 }
 const PRINTABLE$2 = (b) => b >= 32 && b <= 126 || b === 9 || b === 10 || b === 13;
-function printableText$2(bytes) {
+function printableText$3(bytes) {
 	if (bytes.length < 12) return void 0;
 	let printable = 0;
 	let letters = 0;
@@ -61020,13 +61020,13 @@ const MORSE$2 = {
 	"---..": "8",
 	"----.": "9"
 };
-const decodeB64$2 = (run) => printableText$2(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? "base64url" : "base64")));
+const decodeB64$2 = (run) => printableText$3(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? "base64url" : "base64")));
 function decodeJoined$2(run) {
 	const chunks = run.split(/[,;| \t]+/).filter(Boolean);
 	if (chunks.length < 2 || chunks.some((c) => c.length < 4)) return void 0;
 	return decodeB64$2(chunks.join(""));
 }
-const decodeHex$2 = (run) => printableText$2(new Uint8Array(Buffer.from(run.length % 2 ? run.slice(0, -1) : run, "hex")));
+const decodeHex$2 = (run) => printableText$3(new Uint8Array(Buffer.from(run.length % 2 ? run.slice(0, -1) : run, "hex")));
 function decodePercent$2(run) {
 	if ((run.match(/%/g)?.length ?? 0) < 4) return void 0;
 	const bytes = [];
@@ -61034,7 +61034,7 @@ function decodePercent$2(run) {
 		bytes.push(Number.parseInt(run.slice(i + 1, i + 3), 16));
 		i += 2;
 	} else bytes.push(run.charCodeAt(i));
-	return printableText$2(new Uint8Array(bytes));
+	return printableText$3(new Uint8Array(bytes));
 }
 function decodeMorse$2(run) {
 	const tokens = run.split(/[ /]+/).filter(Boolean);
@@ -61444,7 +61444,7 @@ function phraseIds$1(text) {
 	return ids;
 }
 const PRINTABLE$1 = (b) => b >= 32 && b <= 126 || b === 9 || b === 10 || b === 13;
-function printableText$1(bytes) {
+function printableText$2(bytes) {
 	if (bytes.length < 12) return void 0;
 	let printable = 0;
 	let letters = 0;
@@ -61498,13 +61498,13 @@ const MORSE$1 = {
 	"---..": "8",
 	"----.": "9"
 };
-const decodeB64$1 = (run) => printableText$1(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? "base64url" : "base64")));
+const decodeB64$1 = (run) => printableText$2(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? "base64url" : "base64")));
 function decodeJoined$1(run) {
 	const chunks = run.split(/[,;| \t]+/).filter(Boolean);
 	if (chunks.length < 2 || chunks.some((c) => c.length < 4)) return void 0;
 	return decodeB64$1(chunks.join(""));
 }
-const decodeHex$1 = (run) => printableText$1(new Uint8Array(Buffer.from(run.length % 2 ? run.slice(0, -1) : run, "hex")));
+const decodeHex$1 = (run) => printableText$2(new Uint8Array(Buffer.from(run.length % 2 ? run.slice(0, -1) : run, "hex")));
 function decodePercent$1(run) {
 	if ((run.match(/%/g)?.length ?? 0) < 4) return void 0;
 	const bytes = [];
@@ -61512,7 +61512,7 @@ function decodePercent$1(run) {
 		bytes.push(Number.parseInt(run.slice(i + 1, i + 3), 16));
 		i += 2;
 	} else bytes.push(run.charCodeAt(i));
-	return printableText$1(new Uint8Array(bytes));
+	return printableText$2(new Uint8Array(bytes));
 }
 function decodeMorse$1(run) {
 	const tokens = run.split(/[ /]+/).filter(Boolean);
@@ -62153,7 +62153,7 @@ function phraseIds(text) {
 	return ids;
 }
 const PRINTABLE = (b) => b >= 32 && b <= 126 || b === 9 || b === 10 || b === 13;
-function printableText(bytes) {
+function printableText$1(bytes) {
 	if (bytes.length < 12) return void 0;
 	let printable = 0;
 	let letters = 0;
@@ -62207,13 +62207,13 @@ const MORSE = {
 	"---..": "8",
 	"----.": "9"
 };
-const decodeB64 = (run) => printableText(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? "base64url" : "base64")));
+const decodeB64 = (run) => printableText$1(new Uint8Array(Buffer.from(run, /[-_]/.test(run) ? "base64url" : "base64")));
 function decodeJoined(run) {
 	const chunks = run.split(/[,;| \t]+/).filter(Boolean);
 	if (chunks.length < 2 || chunks.some((c) => c.length < 4)) return void 0;
 	return decodeB64(chunks.join(""));
 }
-const decodeHex = (run) => printableText(new Uint8Array(Buffer.from(run.length % 2 ? run.slice(0, -1) : run, "hex")));
+const decodeHex = (run) => printableText$1(new Uint8Array(Buffer.from(run.length % 2 ? run.slice(0, -1) : run, "hex")));
 function decodePercent(run) {
 	if ((run.match(/%/g)?.length ?? 0) < 4) return void 0;
 	const bytes = [];
@@ -62221,7 +62221,7 @@ function decodePercent(run) {
 		bytes.push(Number.parseInt(run.slice(i + 1, i + 3), 16));
 		i += 2;
 	} else bytes.push(run.charCodeAt(i));
-	return printableText(new Uint8Array(bytes));
+	return printableText$1(new Uint8Array(bytes));
 }
 function decodeMorse(run) {
 	const tokens = run.split(/[ /]+/).filter(Boolean);
@@ -62804,11 +62804,24 @@ const SIMCHAIN_DOMAIN = {
 	chainId: 31337,
 	verifyingContract: "0x00000000000000000000000000000000484f4c44"
 };
-const configuredDomain = () => ({
-	...SIMCHAIN_DOMAIN,
-	...process.env["HOLDBACK_CHAIN_ID"] ? { chainId: Number(process.env["HOLDBACK_CHAIN_ID"]) } : {},
-	...process.env["HOLDBACK_VERIFYING_CONTRACT"] ? { verifyingContract: process.env["HOLDBACK_VERIFYING_CONTRACT"] } : {}
-});
+/** The local chain's ID (anvil and SimChain). Pins from the environment hold for it only (R17 item 6). */
+const LOCAL_CHAIN_ID = 31337;
+const SIM_TOKEN = {
+	id: "tUSD",
+	symbol: "tUSD",
+	decimals: 6
+};
+const printableText = (x, n = 60) => String(x).replace(/[^\x20-\x7e]/g, "?").slice(0, n);
+const configuredDomain = () => {
+	const chainId = process.env["HOLDBACK_CHAIN_ID"];
+	if (chainId && chainId !== String(31337)) throw new Refusal(`HOLDBACK_CHAIN_ID is ${printableText(chainId, 20)}: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only, and Sepolia is built in. Unset HOLDBACK_CHAIN_ID`);
+	const contract = process.env["HOLDBACK_VERIFYING_CONTRACT"];
+	if (contract && !/^0x[0-9a-fA-F]{40}$/.test(contract)) throw new Refusal(`HOLDBACK_VERIFYING_CONTRACT is ${printableText(contract)}, not an address`);
+	return {
+		...SIMCHAIN_DOMAIN,
+		...contract ? { verifyingContract: contract } : {}
+	};
+};
 function pinOf(d, explorer) {
 	const lc = (a) => a.toLowerCase();
 	return {
@@ -62838,20 +62851,47 @@ function pinOf(d, explorer) {
 		}
 	};
 }
-function knownPins() {
+/**
+* A deployment from HOLDBACK_DEPLOYMENT. Any deployment on the local chain; on any other chain, only the built-in one
+* (null: already pinned), or an earlier deployment on the built-in chain for a read-only check, which reports it as unpinned.
+*/
+function envDeploymentPin(d, o = {}) {
+	const pin = pinOf(d);
+	if (typeof d.chainId === "number" && d.chainId === 31337) return pin;
+	const builtIn = SEPOLIA ? pinOf(SEPOLIA) : null;
+	if (builtIn && jcs(pin) === jcs(builtIn)) return null;
+	if (o.readOnly && builtIn && pin.domain.chainId === builtIn.domain.chainId) return {
+		...pin,
+		unpinned: true
+	};
+	throw new Refusal(`HOLDBACK_DEPLOYMENT names chain ${printableText(d.chainId, 20)} and rules contract ${printableText(d.rules)}, not the built-in Sepolia deployment: pins from the environment hold for the local chain (${LOCAL_CHAIN_ID}) only. Unset HOLDBACK_DEPLOYMENT`);
+}
+/** The pins a tool accepts: SimChain's (or a local one from the environment), the built-in Sepolia deployment, and a local deployment from HOLDBACK_DEPLOYMENT. */
+function knownPins(o = {}) {
 	const env = process.env["HOLDBACK_DEPLOYMENT"];
+	const fromEnv = env ? envDeploymentPin(JSON.parse(env), o) : null;
 	return [
 		{
 			domain: configuredDomain(),
-			token: {
-				id: "tUSD",
-				symbol: "tUSD",
-				decimals: 6
-			}
+			token: { ...SIM_TOKEN }
 		},
 		...SEPOLIA ? [pinOf(SEPOLIA, "https://sepolia.etherscan.io")] : [],
-		...env ? [pinOf(JSON.parse(env))] : []
+		...fromEnv ? [fromEnv] : []
 	];
+}
+/**
+* Refuses a pin the operators' reported settlement contradicts. A pin with no chain (SimChain's) holds only where they
+* report SimChain or the local chain, never a live chain or nothing; a chain pin never where they report SimChain or
+* another chain ID.
+*/
+function checkServedSettlement(pin, settlement) {
+	const s = settlement ?? null;
+	const reported = s?.kind === "sim" ? "SimChain" : s?.kind === "chain" ? `chain ${printableText(s.chainId, 20)}` : "no settlement";
+	if (!pin.chain) {
+		if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) === 31337) return;
+		throw new Refusal(`refusing to sign: the operators serve the SimChain domain and report ${reported}. The SimChain pin holds only where they report SimChain or the local chain (${LOCAL_CHAIN_ID})`);
+	}
+	if (s?.kind === "sim" || s?.kind === "chain" && Number(s.chainId) !== pin.domain.chainId) throw new Refusal(`refusing to sign: the operators serve the domain on chain ${pin.domain.chainId} and report ${reported}`);
 }
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
 function moneyAddressWarnings(role, address, pin, adjudicators) {
@@ -66445,6 +66485,7 @@ async function pinnedSeller(operators, key) {
 	};
 	const served = await reader.trusted("/.well-known/holdback.json", (x) => ({
 		domain: x?.domain ?? null,
+		settlement: x?.settlement ?? null,
 		clubId: typeof x?.demo?.clubId === "string" ? x.demo.clubId : null,
 		adjudicators: {
 			primary: role(x, "primary"),
@@ -66456,6 +66497,7 @@ async function pinnedSeller(operators, key) {
 	const pins = knownPins();
 	const pin = pins.find((p) => exact(p.domain) === exact(served.domain));
 	if (!pin) throw new Error(`the operators serve EIP-712 domain ${plain$1(jcs(served.domain)).slice(0, 300)}, not one pinned in verify.ts (${pins.map((p) => jcs(p.domain)).join(" or ")})`);
+	checkServedSettlement(pin, served.settlement);
 	return {
 		seller: new Agent(operators, key, /* @__PURE__ */ new Uint8Array(32), pin.domain, pin.chain),
 		pin,

@@ -70,3 +70,15 @@ Labels: **measured** (read in the cited file at `c8285d43`), **documented**, **i
 11. **Directory:** a local file or one URL the owner names, in the discovery work's format, and until then a list of card URLs. Decided as recommended (Rafa, 2026-11-30): yes.
 12. **Attended mode:** `--ask` stops before each funding for the owner's yes; the default is unattended inside the rules. Decided as recommended (Rafa, 2026-11-30): yes, since the done-when asks for no approval after setup.
 13. **The selling agent stays out** of this row; the seller adapter and standing offers already sell without a model. Decided as recommended (Rafa, 2026-11-30): yes, as R16 says.
+
+## Amendment, 2026-12-02 (T-649)
+
+Rafa decided these on 2026-12-02 while shaping the Slack demo, after four reviews and an approval review. Each one narrows or adds; none changes a contract, schema, operator or adjudicator.
+
+1. **Where the command lives.** `tools/procure/procure.ts` with `setup`, `check`, `run` and `resume`, plus `approve` and `show`, replaces `examples/procure.ts` (point 2). The examples project cannot import the two-agent run's loop.
+2. **Structured requests use no model.** A request in `buy` lines (`task:`, scope fields, `budget:`, `by:`, `purpose:`) maps to an approved task deterministically, so a purchase costs no inference on Crow's side. The fenced model loop of point 3 stays for requests in plain words. A second-family classifier, added on 2026-12-01 as a client-side gate that can only narrow, runs on that plain-language path only.
+3. **The rules file grows.** Approved sellers and tasks, auto / ask / refuse per seller and task, per-task auto limits and approvers. It stays bound to the grant by its SHA-256 (point 6).
+4. **Approval by a listed person.** Above a task's auto limit the runner stops and waits for `approve --by <identity>` from a listed approver; it re-checks the offer and the grant before funding. Point 12's `--ask` is the terminal form of the same step.
+5. **Chat apps are modules.** The runner's commands and its JSON lines are the contract. A chat app, such as Crow's Slack app, and a requesting agent are modules in their own repositories, which anyone can fork. The organisation runs its chat app itself, beside its runner. The runner trusts the app's statement of who approved, within the task's most and the grant.
+6. **Test chains only, checked at the RPC.** The runner refuses to start unless the RPC answers chain 31337 or 11155111 and the chain `agent.json` names.
+7. **The robot path** pays for telemetry under the size the checks read; larger media travel outside the hold. The lab's verifier step is dropped for the demo: the agreed checks decide.
