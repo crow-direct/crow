@@ -80,6 +80,12 @@ async function fetchCard(url: string): Promise<J> {
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 
+export const gist = (s: string, n = 300) => {
+  const lines = s.trim().split('\n').map((l) => l.trim()).filter(Boolean);
+  const hit = lines.find((l) => /insufficient funds|exceeds the balance|reverted|refused|not enough|nonce too low|replacement transaction/i.test(l)) ?? lines.find((l) => /error|failed|cannot/i.test(l) && !/^[0-9a-fx]{40,}$/i.test(l));
+  return (hit ?? lines.slice(-3).join(' ')).replace(/[^\x20-\x7e]/g, '?').slice(0, n);
+};
+
 const tail = (s: string, n = 400) => s.trim().split('\n').slice(-3).join(' ').replace(/[^\x20-\x7e]/g, '?').slice(-n);
 
 export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
@@ -173,7 +179,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const j = lastJson(r.stdout);
       if (r.code === 0 && j?.funded === true) return { ok: true, tx: String(j.tx) };
       if (r.code === 5 && j?.refused) return { ok: false, refused: String(j.refused), said: String(j.said ?? '') };
-      return { ok: false, refused: r.code === 5 ? 'refused' : 'error', said: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
+      return { ok: false, refused: r.code === 5 ? 'refused' : 'error', said: `vault-buy exited ${r.code}: ${gist(r.stderr)}` };
     },
     async limits(): Promise<J> {
       const r = await run(['limits']);

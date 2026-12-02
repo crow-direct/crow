@@ -361,7 +361,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, p.task, built.values));
   if (!q.ok) {
     j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400) });
-    return j.end('not_bought', 'no offer');
+    return j.end('not_bought', `no offer: ${text(q.reason, 200)}`);
   }
   const ref: QuoteRef = { ref: 'q1', task: p.task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
   j.say('quote', { quote: 'q1', task: p.task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
@@ -391,6 +391,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   let declined = false;
   let waiting: ApprovalRequest | undefined;
   let refusedBuy: string[] | undefined;
+  let noOffer: string | undefined;
 
   const result = (content: unknown, isError = false): ToolResult => ({ content: secrets.scrub(typeof content === 'string' ? content : json(content)), isError });
   const calls: Record<string, (input: J) => Promise<ToolResult>> = {
@@ -425,6 +426,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, task, built.values));
       if (!q.ok) {
         j.say('quote.failed', { task: task.id, why: text(q.reason, 400) });
+        noOffer = text(q.reason, 200);
         return result({ failed: text(q.reason, 400) }, true);
       }
       const refusals = offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows);
@@ -477,7 +479,8 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   if (funded) return followDeal(j, funded.task);
   if (declined) return j.end('declined', 'declined by the owner', { model });
   if (waiting) return j.end('needs_approval', 'waiting for a listed approver', { model });
-  return j.end(refusedBuy ? 'refused' : 'not_bought', refusedBuy ? 'refused: nothing bought' : 'nothing bought', { model, ...(refusedBuy ? { refusals: refusedBuy } : {}) });
+  const why = refusedBuy ? `refused: ${text(refusedBuy.join('; '), 200)}` : quotes.length === 0 && noOffer ? `no offer: ${noOffer}` : `the agent bought nothing: ${text(ended.outcome, 200)}`;
+  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}) });
 }
 
 export interface ApproveOptions extends Env {

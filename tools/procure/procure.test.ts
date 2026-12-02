@@ -12,7 +12,7 @@ import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { quoteLog, readCard } from './vaultbuy.ts';
+import { gist, quoteLog, readCard } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
@@ -187,7 +187,7 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
   it('1. a quote above mostPerJob and the task limit', async () => {
     const r = await job({ world: (f) => fakeVault(() => offer({ total: '9000000' }), { folder: f }) });
     expect(r.world.funded).toEqual([]);
-    expect(r.last).toMatchObject({ outcome: 'refused: nothing bought' });
+    expect(r.last).toMatchObject({ outcome: expect.stringMatching(/^refused: price: /) });
     expect(JSON.stringify(r.last)).toMatch(/above the limit of 3000000/);
   });
 
@@ -953,5 +953,34 @@ describe('a chart from a CSV inside the delivered work', () => {
     expect(inboxRules((t) => { t.chart = spec; }).rules.tasks.find((t) => t.id === 'arm-run')?.chart?.csv).toEqual({ pointer: '/telemetry_gz_b64', encoding: 'base64-gzip' });
     expect(() => inboxRules((t) => { t.chart = { ...spec, csv: { pointer: '/x', encoding: 'zip' } }; })).toThrow(/text or base64-gzip/);
     expect(() => inboxRules((t) => { t.chart = { ...spec, x: { pointer: '/a' } }; })).toThrow(/CSV column name/);
+  });
+});
+
+describe('a job that ends with nothing bought says why', () => {
+  it('carries the agent\'s own reason when it finishes without buying a passed quote', async () => {
+    const r = await job({ buyer: buyerScript([
+      () => ({ calls: [call('ask_quote', { task: 'squares', scope: { rows: 5 } })] }),
+      () => ({ calls: [call('finish', { reason: 'The quote was exactly 2 tUSDC, not under 2.' })] }),
+    ]) });
+    expect(r.result.state).toBe('not_bought');
+    expect(r.last).toMatchObject({ kind: 'job.end', state: 'not_bought', outcome: 'the agent bought nothing: The quote was exactly 2 tUSDC, not under 2.' });
+  });
+
+  it('says no offer came, with the reason, when the seller gives none', async () => {
+    const world = (folder: string) => {
+      const w = fakeVault(undefined, { folder });
+      w.vault.quote = async () => ({ ok: false, reason: 'no offer from the seller within 7200 s: nothing was paid' });
+      return w;
+    };
+    const r = await job({ text: 'buy\ntask: squares\nrows: 5\nbudget: 3 tUSDC', world });
+    expect(r.last).toMatchObject({ state: 'not_bought', outcome: 'no offer: no offer from the seller within 7200 s: nothing was paid' });
+  });
+});
+
+describe('a vault client failure names its cause', () => {
+  it('picks the line that says what failed, not the call data after it', () => {
+    const err = 'Funding failed.\nContractFunctionExecutionError: The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.\nRequest Arguments:\n  from: 0xa4ee\n  data: 0x' + 'ab'.repeat(200) + '\n000000000000000000000000000000000f4240ff7d5d1a72724248ab66877c7fc97484c9e8223a2514';
+    expect(gist(err)).toMatch(/exceeds the balance of the account/);
+    expect(gist('a\nb\nc')).toBe('a b c');
   });
 });

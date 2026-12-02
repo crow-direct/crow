@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -219,11 +219,12 @@ export function newAgentFolder(dir: string, bytes: Buffer, name: string): string
   const cfg = readOwnerConfig(dir);
   const cur = agentOf(cfg.agentLink);
   const folder = join(dirname(resolve(dir)), `agent-${rulesHash(bytes).slice(2, 10)}`);
-  if (existsSync(join(folder, 'agent.json'))) return folder;
-  const staged = join(dir, 'staged', name);
-  const r = spawnSync(process.execPath, ['--no-warnings', join(HERE, 'procure.ts'), 'setup', folder, '--vault', cur.vault, '--module', cur.module, '--rules', staged, '--vault-client', `${cur.vaultClient.dir}@${cur.vaultClient.commit}`], { encoding: 'utf8' });
-  if (!existsSync(join(folder, 'agent.json'))) throw new Error(`setup failed (exit ${r.status}): ${String(r.stderr).trim().split('\n').at(-1) ?? ''}`);
-  copyFileSync(join(cfg.agentLink, 'gas-key.json'), join(folder, 'gas-key.json'));
+  if (!existsSync(join(folder, 'agent.json'))) {
+    const staged = join(dir, 'staged', name);
+    const r = spawnSync(process.execPath, ['--no-warnings', join(HERE, 'procure.ts'), 'setup', folder, '--vault', cur.vault, '--module', cur.module, '--rules', staged, '--vault-client', `${cur.vaultClient.dir}@${cur.vaultClient.commit}`], { encoding: 'utf8' });
+    if (!existsSync(join(folder, 'agent.json'))) throw new Error(`setup failed (exit ${r.status}): ${String(r.stderr).trim().split('\n').at(-1) ?? ''}`);
+  }
+  if (realpathSync(folder) !== realpathSync(cfg.agentLink)) copyFileSync(join(cfg.agentLink, 'gas-key.json'), join(folder, 'gas-key.json'));
   return folder;
 }
 
