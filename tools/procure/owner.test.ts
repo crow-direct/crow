@@ -1,0 +1,146 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { planHash, planLimits, planRules, recordApproval, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const VAULT = `0x${'be'.repeat(20)}`;
+const OLD = `0x${'a1'.repeat(20)}`;
+const NEW = `0x${'a2'.repeat(20)}`;
+const SELLER = `0x${'14'.repeat(20)}`;
+const LAB = `0x${'69'.repeat(20)}`;
+const ADJ = { primary: `0x${'7c'.repeat(20)}`, fallback: `0x${'6d'.repeat(20)}`, appeal: `0x${'0c'.repeat(20)}` };
+const KEY = `0x${'11'.repeat(32)}` as const;
+const CAPS: Caps = { perSpend: '3000000', perPeriod: '20000000', lifetime: '20000000', maxOpen: 3, period: 86400, expiresAt: 0, mayDelegate: false, list: `0x${'e5'.repeat(20)}` };
+setGrantIdOf((_p, agent, salt) => `0x${Buffer.from(`${agent}${salt}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`);
+
+const rules = (vendors: J[]) => ({
+  version: 1, mostPerJob: '250000000', maxDeliverSec: 86400, maxQuotesPerJob: 2, maxModelTokensPerJob: 60000, requireChecks: [], acceptAdjudicators: [ADJ], vendors,
+  tasks: [{ id: 'squares', vendor: 'crow-test', description: 'squares', policy: 'auto', autoLimit: '2000000', most: '3000000', quote: { url: 'https://crow.direct/q' }, scope: {}, expect: { checks: [{ id: 'rows' }] } }],
+});
+const TEST = { id: 'crow-test', seller: SELLER, policy: 'auto', name: "Crow's test seller" };
+const LABV = { id: 'robotics-lab', seller: LAB, policy: 'auto', name: 'the robotics lab', aliases: ['robotics lab'] };
+
+function world(o: { open?: number } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'owner-'));
+  const dir = join(root, 'owner');
+  const agentDir = join(root, 'agent-old');
+  mkdirSync(dir);
+  mkdirSync(agentDir);
+  writeFileSync(join(agentDir, 'agent.json'), JSON.stringify({ agent: OLD, vault: VAULT, module: `0x${'bf'.repeat(20)}`, vaultClient: { dir: '/x', commit: 'c' } }));
+  writeFileSync(join(agentDir, 'rules.json'), JSON.stringify(rules([TEST])));
+  const link = join(root, 'agent');
+  symlinkSync(agentDir, link);
+  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, key: { file: join(dir, 'owner-key.json') } }));
+  const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
+  const sent: Step[] = [];
+  const chain: OwnerChain = {
+    chainId: async () => 11155111,
+    grantOf: async (a) => grants.get(a) ?? null,
+    counterpartyOf: async (payout, a) => `0x${payout.slice(2, 10)}${a.primary.slice(2, 10)}`.padEnd(66, '0'),
+    send: async (step) => { sent.push(step); if (step.call === 'setCaps') grants.get(OLD)!.caps = step.caps; return `0x${String(sent.length).padStart(64, '0')}`; },
+  };
+  const newFolder = () => {
+    const f = join(root, 'agent-new');
+    mkdirSync(f, { recursive: true });
+    writeFileSync(join(f, 'agent.json'), JSON.stringify({ agent: NEW, vault: VAULT, module: `0x${'bf'.repeat(20)}`, vaultClient: { dir: '/x', commit: 'c' } }));
+    return f;
+  };
+  return { root, dir, link, chain, grants, sent, newFolder };
+}
+
+const yes = async () => KEY;
+const no = async () => null;
+
+describe('the owner signer', () => {
+  it('reads amounts as base units without floats', () => {
+    expect(units('250', 6)).toBe('250000000');
+    expect(units('0.5', 6)).toBe('500000');
+    expect(() => units('1e3', 6)).toThrow();
+    expect(() => units('0.0000001', 6)).toThrow();
+  });
+
+  it('plans a limits change from the chain, shows before and after, and refuses per payment above per day', async () => {
+    const w = world();
+    const p = await planLimits(w.dir, w.chain, { perPayment: '250', perDay: '250', lifetime: '1000' });
+    expect(p).toMatchObject({ kind: 'limits', vault: VAULT, agent: OLD, before: { perSpend: '3000000' }, after: { perSpend: '250000000', perPeriod: '250000000', lifetime: '1000000000', maxOpen: 3, list: CAPS.list } });
+    await expect(planLimits(w.dir, w.chain, { perPayment: '300', perDay: '250', lifetime: '1000' })).rejects.toThrow(/at most per day/);
+  });
+
+  it('signs only an approved, unchanged plan, once, after the owner confirms on the signing machine', async () => {
+    const w = world();
+    const args = { kind: 'limits', perPayment: '250', perDay: '250', lifetime: '1000' };
+    const replan = async (a: J) => planLimits(w.dir, w.chain, a);
+    const p = await replan(args);
+    const h = writePending(w.dir, p, args);
+    expect(await signRequest(w.dir, h, w.chain, yes, replan)).toEqual({ status: 'refused', why: 'no approved request for this plan' });
+    expect(() => recordApproval(w.dir, h, 'U0CNMFQM97F', 'now')).toThrow(/Slack user identity/);
+    expect(() => recordApproval(w.dir, `0x${'00'.repeat(32)}`, 'slack:T1:U1', 'now')).toThrow(/no pending plan/);
+    recordApproval(w.dir, h, 'slack:T1:U1', '2026-12-02T15:00:00Z');
+    const r = await signRequest(w.dir, h, w.chain, yes, replan);
+    expect(r).toMatchObject({ status: 'done', txs: [{ call: 'setCaps' }] });
+    expect(w.sent).toEqual([{ call: 'setCaps', grant: p.grant, caps: p.after }]);
+    expect(await signRequest(w.dir, h, w.chain, yes, replan)).toEqual({ status: 'refused', why: 'this plan was already decided' });
+    expect(() => recordApproval(w.dir, h, 'slack:T1:U1', 'now')).toThrow(/already decided/);
+    expect(w.sent.length).toBe(1);
+  });
+
+  it('refuses when the owner does not confirm locally, as when a hijacked Slack account approves', async () => {
+    const w = world();
+    const args = { kind: 'limits', perPayment: '250', perDay: '250', lifetime: '1000' };
+    const replan = async (a: J) => planLimits(w.dir, w.chain, a);
+    const h = writePending(w.dir, await replan(args), args);
+    recordApproval(w.dir, h, 'slack:T1:U1', 'now');
+    expect(await signRequest(w.dir, h, w.chain, no, replan)).toEqual({ status: 'refused', why: 'the owner did not confirm on the signing machine' });
+    expect(w.sent).toEqual([]);
+  });
+
+  it('refuses a change that differs from the one shown: the chain moved, or the request was edited', async () => {
+    const w = world();
+    const args = { kind: 'limits', perPayment: '250', perDay: '250', lifetime: '1000' };
+    const replan = async (a: J) => planLimits(w.dir, w.chain, a);
+    const h = writePending(w.dir, await replan(args), args);
+    recordApproval(w.dir, h, 'slack:T1:U1', 'now');
+    w.grants.get(OLD)!.caps.maxOpen = 9;
+    expect(await signRequest(w.dir, h, w.chain, yes, replan)).toMatchObject({ status: 'refused', why: expect.stringMatching(/differs from the one shown/) });
+    const w2 = world();
+    const replan2 = async (a: J) => planLimits(w2.dir, w2.chain, a);
+    const h2 = writePending(w2.dir, await replan2(args), args);
+    recordApproval(w2.dir, h2, 'slack:T1:U1', 'now');
+    const f = join(w2.dir, 'requests', `${h2}.json`);
+    const req = JSON.parse(readFileSync(f, 'utf8'));
+    writeFileSync(f, JSON.stringify({ ...req, args: { ...req.args, perPayment: '5000', perDay: '5000', lifetime: '5000' } }));
+    expect(await signRequest(w2.dir, h2, w2.chain, yes, replan2)).toMatchObject({ status: 'refused', why: expect.stringMatching(/differs from the one shown/) });
+    expect([...w.sent, ...w2.sent]).toEqual([]);
+  });
+
+  it('adds a seller by adopting a staged rules file: a new agent key, a new grant, its sellers, and the old grant closed', async () => {
+    const w = world();
+    mkdirSync(join(w.dir, 'staged'));
+    writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
+    const p = await planRules(w.dir, w.chain, 'the robotics lab', w.newFolder);
+    expect(p).toMatchObject({ kind: 'rules', staged: 'with-lab.json', newAgent: NEW, closeOld: true });
+    expect(p.sellers!.map((s) => s.seller)).toEqual([SELLER, LAB]);
+    expect(p.steps.map((s) => s.call)).toEqual(['grant', 'list', 'list', 'close']);
+    expect(await planRules(w.dir, w.chain, LAB, w.newFolder)).toEqual(p);
+    await expect(planRules(w.dir, w.chain, 'another lab', w.newFolder)).rejects.toThrow(/no staged rules file adds a seller named another lab/);
+    const replan = async (a: J) => planRules(w.dir, w.chain, a.query, w.newFolder);
+    const h = writePending(w.dir, p, { kind: 'rules', query: 'the robotics lab' });
+    recordApproval(w.dir, h, 'slack:T1:U1', 'now');
+    expect(await signRequest(w.dir, h, w.chain, yes, replan)).toMatchObject({ status: 'done', newAgent: NEW });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-new'));
+  });
+
+  it('leaves the old grant open while it still has open deals', async () => {
+    const w = world({ open: 1 });
+    mkdirSync(join(w.dir, 'staged'));
+    writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
+    const p = await planRules(w.dir, w.chain, 'robotics lab', w.newFolder);
+    expect(p.closeOld).toBe(false);
+    expect(p.steps.map((s) => s.call)).toEqual(['grant', 'list', 'list']);
+    expect(planHash(p)).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(existsSync(join(w.dir, 'results'))).toBe(false);
+  });
+});
