@@ -42,6 +42,7 @@ All measured on 2026-12-02 in this worktree.
   - The adjudicator passed all 12 checks, the lab's `verify_episode.py` said VALID, and none of the 32 files the run wrote holds a token or the seller key.
 - **The same rehearsal on SimChain:** Released in 20.2 s.
 - **The bridge in proposals mode** (parked): `test_bridge_proposals.py` 15 of 15, `test_bridge_validation.py` 217 of 217 and `test_bridge_http.py` 62 of 62 pass.
+- `pnpm typecheck && pnpm test`: 7,137 tests passed in 339 files; 2 tests failed, both stale-bundle checks (`examples/setup-bundle.test.ts`, `examples/serve.test.ts`), because the rebuilt bundles are left out of this parked draft.
 - `node site/build.mjs` moves `site/serve.mjs`, `site/setup.mjs` and `site/seller-worker.mjs`, which carry the seller adapter. `buy.mjs`, `try.mjs` and `take.mjs` do not move. The rebuilt bundles are not committed, since this PR is parked.
 
 ## Decisions
