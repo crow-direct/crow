@@ -37,7 +37,7 @@
 
 ## Sepolia (chain 11155111), the earlier factory, since 2026-11-19
 
-The 2026-11-19 deployment below stays for the vaults made from it. `11155111.json` no longer holds its addresses; this section does.
+**Retired for new vaults: do not create a vault here.** Its module takes the agent's key as a deal's buyer, so that key can still accept early a delivered hold after every stop (known limit K-1, `docs/audit/readiness.md`). New vaults come only from the factory above. The 2026-11-19 deployment keeps working for the vaults already made from it, and nothing moves them: to move, create a vault on the current factory and `withdraw` from the old one into it. `11155111.json` no longer holds its addresses; this section keeps them as the record.
 
 
 **State: deployed, verified on chain and on Sourcify.** Test tokens only.
