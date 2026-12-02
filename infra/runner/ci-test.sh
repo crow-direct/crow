@@ -106,6 +106,8 @@ sudo -u crow-slack sudo -n -u crow-runner CROW_AGENT=/tmp /usr/local/lib/crow/pr
 ok "the bridge takes only job commands on the agent folder"
 
 # 5. The heartbeat: quiet while everything runs; an alert in the journal when the Slack app stays down.
+echo "ci-test: the heartbeat's sandbox, reading a unit's state:"
+systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes -p SupplementaryGroups=systemd-journal -p ProtectSystem=strict -p NoNewPrivileges=yes systemctl show crow-secrets.service --timestamp=unix -p ActiveState,ActiveEnterTimestamp 2>&1 || echo "ci-test: (status $?)"
 systemctl start crow-heartbeat.service
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'down:' && fail "the heartbeat alerted while everything ran"
 systemctl stop crow-slack

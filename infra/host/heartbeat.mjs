@@ -70,7 +70,12 @@ export function step(state, problems, now, minutes) {
 }
 
 function show(unit) {
-  const out = execFileSync('systemctl', ['show', unit, '--timestamp=unix', '-p', 'ActiveState,SubState,ActiveEnterTimestamp'], { encoding: 'utf8' });
+  let out;
+  try {
+    out = execFileSync('systemctl', ['show', unit, '--timestamp=unix', '-p', 'ActiveState,SubState,ActiveEnterTimestamp'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    throw new Error(`systemctl show ${unit} failed (status ${e.status}, signal ${e.signal}): ${String(e.stderr ?? '').trim().slice(0, 200) || 'no error output'}`);
+  }
   return Object.fromEntries(out.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 }
 
