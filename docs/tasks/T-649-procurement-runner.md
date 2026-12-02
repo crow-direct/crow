@@ -102,3 +102,11 @@ Setup, with fresh keys and test tokens only. The vault owner's key is in the ses
 ## Handoff
 
 PR 1 commits the runner core with the test-chain check and the ADR amendment. PR 2 adds the contract: `run --job-id` (structured `buy` lines with no model, or plain words through the model loop), `approve --by`, `show`, `resume`, and `check` with the grant's limits. Exit codes: 0 released, 3 waiting for approval, 4 not bought (refused, declined, refunded), 5 refused by the vault, 1 error. Resume with the live run: fresh keys, a vault on the current factory, a grant salted with the rules file's SHA-256, a seller-list entry for the test seller, gas from the coordinator. `docs/procurement-agent.md` still names `examples/procure.ts` and the five-tool loop as the only path; the coordinator may point it at the amendment in its daily docs commit.
+
+**The run from plain words, for Rafa to run himself.** The permission check refused loading the model key from `.env`, so this run waits for him. Run it after 2026-12-03 00:00 UTC: the vault's daily cap of 4.00 tUSDC is spent until then, so the vault would refuse it at funding. The test seller also makes at most 3 offers an hour. The command loads the keys without showing them:
+
+```bash
+node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/tools/procure/procure.ts run /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/reports/scratch/procure-live/agent-1 --job-id live-4-plain --requester cli:owner "Get me squares.csv with 6 rows from the test seller under 3 tUSDC within 2 hours"
+```
+
+It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY` with `HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL` for the classifier from a second model family. Without them it stops before any quote and says which is missing. Exit status 0 means Released. Its lines, with the model's tokens, go to `reports/scratch/procure-live/agent-1/jobs/live-4-plain/`.
