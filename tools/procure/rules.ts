@@ -28,6 +28,7 @@ export interface Task {
   expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
   maxDeliverSec?: number;
   verify?: { command: string[]; timeoutSec: number };
+  approvers?: string[];
 }
 
 export interface Rules {
@@ -36,6 +37,7 @@ export interface Rules {
   maxDeliverSec: number;
   maxQuotesPerJob: number;
   maxModelTokensPerJob: number;
+  minOfferWindowSec?: number;
   requireChecks: Array<{ id?: string; type?: string }>;
   acceptAdjudicators: Adjudicators[];
   vendors: Vendor[];
@@ -48,6 +50,7 @@ const AMOUNT = /^(0|[1-9][0-9]{0,30})$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ENV_NAME = /^HOLDBACK_AGENT_[A-Z0-9_]{1,60}$/;
+const APPROVER = /^[a-z][a-z0-9-]{0,20}:[^\s]{1,200}$/;
 
 function only(o: J, keys: string[], where: string): void {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) throw new RulesError(`${where} is not an object`);
@@ -100,12 +103,13 @@ function field(v: J, where: string): Field {
 }
 
 export function checkRules(raw: J): Rules {
-  only(raw, ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', 'maxModelTokensPerJob', 'requireChecks', 'acceptAdjudicators', 'vendors', 'tasks'], 'the rules');
+  only(raw, ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', 'maxModelTokensPerJob', 'minOfferWindowSec', 'requireChecks', 'acceptAdjudicators', 'vendors', 'tasks'], 'the rules');
   if (raw.version !== 1) throw new RulesError('the rules are version 1');
   const mostPerJob = amount(raw.mostPerJob, 'mostPerJob');
   const maxDeliverSec = whole(raw.maxDeliverSec, 'maxDeliverSec', 1);
   const maxQuotesPerJob = whole(raw.maxQuotesPerJob, 'maxQuotesPerJob', 1);
   const maxModelTokensPerJob = whole(raw.maxModelTokensPerJob, 'maxModelTokensPerJob', 1000);
+  const minOfferWindowSec = raw.minOfferWindowSec === undefined ? undefined : whole(raw.minOfferWindowSec, 'minOfferWindowSec', 0);
   if (!Array.isArray(raw.requireChecks)) throw new RulesError('requireChecks is a list');
   const requireChecks = raw.requireChecks.map((c: J, i: number) => {
     only(c, ['id', 'type'], `requireChecks[${i}]`);
@@ -127,7 +131,8 @@ export function checkRules(raw: J): Rules {
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) throw new RulesError('tasks lists at least one approved task');
   const tasks: Task[] = raw.tasks.map((t: J, i: number) => {
     const w = `tasks[${i}]`;
-    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify'], w);
+    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify', 'approvers'], w);
+    if (t.approvers !== undefined && (!Array.isArray(t.approvers) || t.approvers.some((x: J) => typeof x !== 'string' || !APPROVER.test(x)))) throw new RulesError(`${w}.approvers is a list of identities such as slack:T0123:U0456`);
     if (typeof t.id !== 'string' || !ID.test(t.id)) throw new RulesError(`${w}.id is lower-case letters, digits and dashes`);
     if (!vendors.some((v) => v.id === t.vendor)) throw new RulesError(`${w}.vendor names no approved vendor`);
     if (typeof t.description !== 'string' || t.description.length === 0 || t.description.length > 400) throw new RulesError(`${w}.description is 1 to 400 characters`);
@@ -154,10 +159,11 @@ export function checkRules(raw: J): Rules {
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
       ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec } } : {}),
+      ...(t.approvers !== undefined ? { approvers: [...t.approvers] } : {}),
     };
   });
   if (new Set(tasks.map((t) => t.id)).size !== tasks.length) throw new RulesError('two tasks share an id');
-  return { version: 1, mostPerJob, maxDeliverSec, maxQuotesPerJob, maxModelTokensPerJob, requireChecks, acceptAdjudicators, vendors, tasks };
+  return { version: 1, mostPerJob, maxDeliverSec, maxQuotesPerJob, maxModelTokensPerJob, ...(minOfferWindowSec !== undefined ? { minOfferWindowSec } : {}), requireChecks, acceptAdjudicators, vendors, tasks };
 }
 
 export const rulesHash = (bytes: Buffer | string): `0x${string}` => `0x${createHash('sha256').update(bytes).digest('hex')}`;
@@ -247,8 +253,19 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
     if (limits.deliverBy !== undefined && deliverBy > limits.deliverBy) out.push(`deadline: delivery is due at ${new Date(deliverBy * 1000).toISOString()}, after the job's deadline ${new Date(limits.deliverBy * 1000).toISOString()}`);
   }
   if (task.expect.maxSubmissions !== undefined && offer.deadlines?.maxSubmissions !== task.expect.maxSubmissions) out.push(`submissions: the offer allows ${offer.deadlines?.maxSubmissions} deliveries, not ${task.expect.maxSubmissions}`);
+  for (const [field, name] of [['offerExpiresAt', 'the offer'], ['fundBy', 'the funding window']] as const) {
+    const at = Date.parse(String(offer.deadlines?.[field] ?? '')) / 1000;
+    if (Number.isFinite(at) && at <= nowSec) out.push(`window: ${name} lapsed at ${new Date(at * 1000).toISOString()}`);
+  }
+  const lapse = offerLapse(offer);
+  if (rules.minOfferWindowSec !== undefined && lapse !== undefined && lapse > nowSec && lapse - nowSec < rules.minOfferWindowSec) out.push(`window: the offer lapses in ${Math.round(lapse - nowSec)} s, under the ${rules.minOfferWindowSec} s the rules ask for`);
   if (vaultAllows === false) out.push('vault: the vault refuses this hold in its dry run');
   return out;
+}
+
+export function offerLapse(offer: Offer): number | undefined {
+  const at = ['offerExpiresAt', 'fundBy'].map((f) => Date.parse(String(offer.deadlines?.[f] ?? '')) / 1000).filter((x) => Number.isFinite(x));
+  return at.length ? Math.min(...at) : undefined;
 }
 
 export function templateMatches(task: Task, offer: Offer, values: Record<string, J>): string[] {

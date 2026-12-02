@@ -7,7 +7,7 @@ import { Secrets } from '../duet/record.ts';
 import { addressOfKey, bindingOf, newAgentKeys, rpcChainId, testChainProblem, viemReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
 import { checkRules, rulesHash, type Rules } from './rules.ts';
-import { reporterTo, resumeJobs, runJob, type Approver, type JobEnd, type Prices, type Reporter } from './runner.ts';
+import { approveJob, reporterTo, resumeJobs, runJob, showJob, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
 import { pinProblem, vaultBuyClient } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -161,26 +161,41 @@ export async function check(folder: string, env = process.env): Promise<J> {
   if (addressOfKey(key) !== agent.agent) throw new Error('agent-key.json does not hold the key agent.json names');
   const binding = await bindingOf(viemReads(env['CREST_RPC'] || agent.rpc, agent.vault), agent.agent, rulesHash(rulesBytes), Math.floor(Date.now() / 1000));
   const pin = pinProblem(agent.vaultClient.dir, agent.vaultClient.commit);
-  return { agent: agent.agent, vault: agent.vault, rulesSha256: rulesHash(rulesBytes), binding, vaultClient: pin ?? `pinned at ${agent.vaultClient.commit.slice(0, 12)}`, buyer: agent.buyer, classifier: agent.classifier, vendors: rules.vendors.map((v) => `${v.id} (${v.policy})`), tasks: rules.tasks.map((t) => `${t.id}: ${t.policy}, auto up to ${t.autoLimit}, most ${t.most} base units`) };
+  const limits = pin ? null : await vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env) }).limits?.();
+  return { agent: agent.agent, limits, vault: agent.vault, rulesSha256: rulesHash(rulesBytes), binding, vaultClient: pin ?? `pinned at ${agent.vaultClient.commit.slice(0, 12)}`, buyer: agent.buyer, classifier: agent.classifier, vendors: rules.vendors.map((v) => `${v.id} (${v.policy})`), tasks: rules.tasks.map((t) => `${t.id}: ${t.policy}, auto up to ${t.autoLimit}, most ${t.most} base units`) };
 }
 
-export async function runFolder(folder: string, job: string, o: { ask?: boolean; approve: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; jobId?: string; signal?: AbortSignal }): Promise<JobEnd> {
-  const env = o.env ?? process.env;
+function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?: string): Env & { agent: AgentFile } {
   const { agent, rules, rulesBytes } = loadFolder(folder);
-  await onTestChain(agent, env);
   const secrets = secretsOf(folder, env);
-  const { buyer, classifier } = providers(agent, env);
-  const jobId = o.jobId ?? `j-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${Math.random().toString(16).slice(2, 8)}`;
-  mkdirSync(join(folder, 'jobs', jobId), { recursive: true, mode: 0o700 });
-  const report = reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); o.also?.(l); });
+  const report: Reporter = jobId ? reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); also?.(l); }) : (l) => { console.log(JSON.stringify(l)); also?.(l); };
   const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env), credential: (n) => env[n], log: (l) => console.error(secrets.scrub(l)) });
+  return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(viemReads(env['CREST_RPC'] || agent.rpc, agent.vault), agent.agent, salt, Math.floor(Date.now() / 1000)) };
+}
+
+export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<JobEnd> {
+  const env = o.env ?? process.env;
+  const e = envFor(folder, env, o.also, o.jobId);
+  await onTestChain(e.agent, env);
   return runJob({
-    folder, job, rules, rulesBytes, buyer, classifier, vault, approve: o.approve, report, secrets, jobId,
-    chain: (salt) => bindingOf(viemReads(env['CREST_RPC'] || agent.rpc, agent.vault), agent.agent, salt, Math.floor(Date.now() / 1000)),
+    ...e, job, jobId: o.jobId, ...(o.requester ? { requester: o.requester } : {}),
+    models: () => providers(e.agent, env),
     fetchCard: async (url) => { const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); return (await r.text()).slice(0, 200_000); },
-    ...(agent.prices ? { prices: agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.signal ? { signal: o.signal } : {}),
+    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}),
   });
 }
+
+export async function approveFolder(folder: string, requestId: string, answer: 'fund' | 'skip', by: string, env = process.env): Promise<ApproveEnd> {
+  const base = envFor(folder, env);
+  await onTestChain(base.agent, env);
+  const jobs = join(folder, 'jobs');
+  const { readdirSync } = await import('node:fs');
+  const jobId = existsSync(jobs) ? readdirSync(jobs).find((d) => existsSync(join(jobs, d, 'job.json')) && JSON.parse(readFileSync(join(jobs, d, 'job.json'), 'utf8')).pending?.requestId === requestId) : undefined;
+  const e = jobId ? envFor(folder, env, undefined, jobId) : base;
+  return approveJob({ ...e, requestId, answer, by });
+}
+
+const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, unknown: 1 };
 
 export const terminalApprover: Approver = async (req) => {
   if (!process.stdin.isTTY) return 'skip';
@@ -190,11 +205,25 @@ export const terminalApprover: Approver = async (req) => {
   return answer.trim() === 'fund' ? 'fund' : 'skip';
 };
 
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(`--${name}`);
+  if (i < 0) return undefined;
+  const v = args[i + 1];
+  args.splice(i, 2);
+  return v;
+}
+
+async function readStdin(): Promise<string> {
+  let s = '';
+  for await (const c of process.stdin) s += c;
+  return s;
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
-  if (!folder || !['check', 'run', 'resume'].includes(cmd ?? '')) {
-    console.error('node tools/procure/procure.ts setup|check|run|resume <folder> ["<job>"] [--ask]');
+  if (!folder || !['check', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
+    console.error('node tools/procure/procure.ts setup|check|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work');
     return 2;
   }
   const dir = resolve(folder);
@@ -204,17 +233,42 @@ export async function main(argv: string[]): Promise<number> {
     return c.binding.ok && !String(c.vaultClient).includes('not') ? 0 : 1;
   }
   if (cmd === 'run') {
-    const job = rest.filter((a) => a !== '--ask').join(' ').trim();
-    if (!job) throw new Error('run takes the job in plain words');
-    const end = await runFolder(dir, job, { ask: rest.includes('--ask'), approve: terminalApprover });
-    return end.outcome === 'Released' ? 0 : 1;
+    const args = [...rest];
+    const jobId = flag(args, 'job-id') ?? `j-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${Math.random().toString(16).slice(2, 8)}`;
+    const requester = flag(args, 'requester');
+    const ask = args.includes('--ask');
+    const words = args.filter((a) => a !== '--ask');
+    const job = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ');
+    if (!job.trim()) throw new Error('run takes the job: plain words, or "buy" lines, or - to read them from stdin');
+    const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), ask, ...(ask ? { approve: terminalApprover } : {}) });
+    return EXIT[end.state];
   }
-  const { agent, rules } = loadFolder(dir);
-  await onTestChain(agent, process.env);
-  const secrets = secretsOf(dir, process.env);
-  const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(dir, agent, process.env), log: (l) => console.error(secrets.scrub(l)) });
-  const report: Reporter = (l) => { console.log(JSON.stringify(l)); writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); };
-  const done = await resumeJobs({ folder: dir, rules, vault, report, secrets });
+  if (cmd === 'approve') {
+    const args = [...rest];
+    const by = flag(args, 'by');
+    const [requestId, answer] = args;
+    if (!by || !requestId || (answer !== 'fund' && answer !== 'skip')) throw new Error('approve <folder> <request> fund|skip --by <identity>');
+    const end = await approveFolder(dir, requestId, answer, by);
+    if ('refused' in end) {
+      console.error(end.refused);
+      return 4;
+    }
+    return EXIT[end.state];
+  }
+  if (cmd === 'show') {
+    const [jobId, what] = rest;
+    if (!jobId || !['status', 'details', 'why', 'work'].includes(what ?? '')) throw new Error('show <folder> <job> status|details|why|work');
+    const r = showJob(dir, jobId, what as 'status');
+    if (what === 'work' && r.file && existsSync(r.file)) {
+      process.stdout.write(readFileSync(r.file));
+      return 0;
+    }
+    console.log(JSON.stringify(r));
+    return r.error ? 4 : 0;
+  }
+  const e = envFor(dir, process.env);
+  await onTestChain(e.agent, process.env);
+  const done = await resumeJobs({ ...e, report: (l) => { console.log(JSON.stringify(l)); writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); writeFileSync(join(dir, 'jobs', l.job, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); } });
   if (done.length === 0) console.error('No funded deal to follow.');
   return 0;
 }
