@@ -14,7 +14,7 @@ Crow Vault knows how to pay; it knows nothing of what it pays for. A module per 
 - **The code:** `main` at `8decee3`. It includes the fixes found after the stable tag `vault-stable-1`: RT-2 and SF-4 (`docs/design.md`, section 20).
 - **Source verified on Sourcify:** an exact match for the runtime and the creation code of all four contracts [measured, 2026-11-26]. `node script/sourcify-verify.mjs` checks the chain against this checkout's build, and with `--submit` sends the sources through Sourcify's API v2, with no key.
 - **No fee.** The factory charges a rate of 0 and names no sweeper (address 0), so no fee can ever be owed. A factory with a real rate needs the maintainer's sweeper address first, and is a new factory at a new address. `verify()` for this one runs from commit `8decee3`, the deployed code, with `CREST_FEE_BPS` and `CREST_FEE_SWEEPER` unset.
-- **The earlier deployment stays.** The factory deployed on 2026-11-19 from `36485df` keeps working for the vaults made from it, with that build's known limit: its module also takes the agent's key as the buyer, and that key can still accept early a delivered hold after every stop. New vaults come from the new factory. `deployments/README.md` keeps both records.
+- **Create new vaults only from this factory.** Its address is the `factory` field of `deployments/11155111.json`. `deployments/README.md` keeps the record of every deployment, the retired ones included. A retired factory is history, not a choice for a new vault.
 
 - `docs/design.md`: the design record and the decisions still open.
 - `docs/audit/readiness.md`: the scope, trust model and invariants for an outside scan, each invariant mapped to its tests, with the recorded runs, the static analysis and the known limits.
