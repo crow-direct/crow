@@ -239,7 +239,7 @@ Rafa approved making the next robot-data purchase work from one Slack message, o
 **Built (branch t-649-inbox-robot):**
 - A task may name an inbox seller (`task.inbox`: card, offer, waitSec, price) instead of a quote URL.
   - The runner reads the card, checks that it names the approved seller, and seals a crow-proposal: the vault as buyer, the task's checks and deliverable filled with the order, and a price.
-  - It signs a Request and posts it to both operators (`tools/procure/vault-inbox.ts`).
+  - It signs a Request and posts it to both operators (`tools/procure/vault-offer.ts`).
   - It then adopts only an offer whose nonce is the request ID, from the card's seller, to the vault, checked by the pinned vault client's own checks.
   - Funding and following are unchanged: the pinned client's `approve` and `resume`.
 - After a release, the runner runs the vendor-supplied verifier in a macOS sandbox, pinned by SHA-256 in the rules. It draws the verifier's series as a PNG chart. The result changes nothing paid. The contract is in `tools/procure/README.md`, "Buying from any vendor".
@@ -253,3 +253,36 @@ Rafa approved making the next robot-data purchase work from one Slack message, o
   - Waiting for an offer with none coming ended after 12 s with exit 4, and nothing was paid.
   - The lab's verifier, wrapped to the contract, said VALID on the real 2026-12-01 delivery in 333 ms inside the runner's sandbox. A wrong fingerprint and a changed order each gave NOT VALID.
 - **Inferred:** the lab's offer is funded by the unchanged pinned `approve`, since adoption writes the same purchase record a quote does (`p.shown`). The Sepolia rehearsal will show it.
+
+**Added on the same branch, 2026-12-02:**
+- **Quotes that wait for a person.**
+  - `task.quote.options`, such as a proposed price, is sent beside the scope. `task.quote.waitSec` keeps asking while the seller answers that a person must approve, with a backoff from 10 s to 120 s.
+  - The thread says "Waiting for the seller's approval".
+  - The quote is made by the runner's child process with the pinned vault client's own checks (`vault-offer.ts quote`), because the pinned client sends no options.
+- **The delivered bytes, exactly.** After a release the runner opens the work from the operators by its signed hash and keeps only bytes that match the signed plaintext hash. The pinned client's text copy loses a leading byte-order mark and breaks binary work. Measured on live-5: 36 bytes, the recorded SHA-256, 1.8 s.
+- **Charts from JSON pointers** (`task.chart`), so a vendor whose work carries its own preview needs no verifier.
+- **The owner signer** (`owner.ts`, `examples/procure-owner.ts`).
+  - Vault changes are asked and approved in Slack: limits, or adopting staged rules that add a seller.
+  - The signer acts only after it makes the same plan again with the same hash, and after the owner confirms on the signing machine: Touch ID through `op`, or a typed `yes` with the key file on a test network.
+  - The Slack app never holds the key.
+- **Red team** (`tools/procure/redteam-inbox.test.ts`, and the Slack app's `test/redteam-inbox.test.ts`).
+  - Found 9 runner and 2 Slack holes, all fixed:
+    - a verifier's symlink made the runner overwrite a file outside the sandbox;
+    - a command file in home opened all reads;
+    - the default sandbox allowed reads of any unnamed file;
+    - the pins could be bypassed by a planted module, a swap after the check, or an unpinned script;
+    - a chart could wedge the runner;
+    - a huge card was read whole;
+    - Slack showed bare links and format characters from vendor text.
+  - It confirmed these hold:
+    - forged offers;
+    - counter-offers above the budget;
+    - changed checks;
+    - bad cards;
+    - replays;
+    - that only the agreed checks move funds.
+
+**Evidence (measured):**
+- `pnpm vitest run tools/procure`: 118 tests pass. The Slack app's 66 tests pass.
+- A lab-style verifier, every file pinned, runs inside the hardened sandbox on the real 2026-12-01 delivery: VALID in 328 ms, and NOT VALID with a wrong key fingerprint.
+- `owner.ts show` and `owner.ts plan limits 250 250 1000` against the live vault produce the before and after limits and a plan hash. Nothing was signed.
