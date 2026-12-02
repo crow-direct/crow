@@ -11,8 +11,8 @@
     "@holdback/core": "workspace:*",
     "@holdback/judgment": "workspace:*",
     "@holdback/settlement": "workspace:*",
-    "@noble/curves": "1.9.1",
-    "viem": "^2.57.13",
+    "@noble/curves": "2.4.0",
+    "viem": "^2.58.0",
     "yaml": "^2.9.1"
   }
 }
