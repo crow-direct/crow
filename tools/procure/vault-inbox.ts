@@ -28,7 +28,7 @@ export interface ProposeInput {
   deliverable: J;
   checks: J[];
   adjudicators: { primary: string; fallback: string; appeal: string };
-  order?: { text: string; sha256: string; nonce: string };
+  scope?: Record<string, unknown>;
   expiresInSec: number;
 }
 
@@ -41,7 +41,7 @@ export function proposalOf(i: ProposeInput, o: { vault: string; encryptionPublic
     want: i.want,
     budget: { token: o.token, amount: i.budget, covers: 'total' },
     terms: { price: { token: o.token, amount: o.price.toString() }, deliverable: i.deliverable, template: 'checks-only', disclosure: 'public', checks: i.checks, adjudicators: i.adjudicators },
-    ...(i.order ? { order: i.order } : {}),
+    ...(i.scope ? { scope: i.scope } : {}),
   };
 }
 

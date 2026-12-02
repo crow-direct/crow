@@ -90,7 +90,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       child.on('close', (code) => resolve({ code, stdout, stderr }));
     });
   };
-  const inboxQuote = async (task: Task, seller: string, budget: bigint, x: QuoteExtra): Promise<QuoteResult> => {
+  const inboxQuote = async (task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra): Promise<QuoteResult> => {
     const inbox = task.inbox!;
     let card: Card | string;
     try {
@@ -105,7 +105,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       to: card.to, cardKey: card.key, ...(inbox.offer ? { offer: inbox.offer } : {}), want: task.description, budget: budget.toString(),
       ...(inbox.price ? { price: inbox.price } : {}),
       deliverable: fill(task.expect.deliverable ?? {}, values), checks: fill(task.expect.checks, values), adjudicators: x.adjudicators,
-      ...(typeof values['orderText'] === 'string' ? { order: { text: values['orderText'], sha256: String(values['orderSha256']), nonce: String(values['nonce']) } } : {}),
+      ...(scope && typeof scope === 'object' ? { scope } : {}),
       expiresInSec: Math.max(inbox.waitSec, 600),
     };
     const env = { CROW_SELLER: card.seller, CREST_CLIENT_DIR: o.checkout };
@@ -123,7 +123,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
   };
   return {
     async quote(task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra = {}): Promise<QuoteResult> {
-      if (task.inbox) return inboxQuote(task, seller, budget, x);
+      if (task.inbox) return inboxQuote(task, seller, scope, budget, x);
       if (!task.quote) return { ok: false, reason: 'the task names no quote' };
       const credential = task.quote.credentialEnv ? o.credential?.(task.quote.credentialEnv) : undefined;
       if (task.quote.credentialEnv && !credential) return { ok: false, reason: `the task needs ${task.quote.credentialEnv} in the runner's environment: nothing was asked` };

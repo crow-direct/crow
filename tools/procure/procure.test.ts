@@ -740,9 +740,9 @@ describe('an inbox seller', () => {
     expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key, address: `0x${'12'.repeat(20)}` } }, LAB)).toMatchObject({ to: `0x${'12'.repeat(20)}` });
   });
 
-  it('proposes with the vault as the buyer, a total budget, the checks and the order', () => {
-    const p = proposalOf({ to: LAB, cardKey: 'k', offer: 'robot-arm-run', want: 'one run', budget: '5000000', deliverable: { kind: 'dataset' }, checks: [{ id: 'rows' }], adjudicators: ADJ, order: { text: '{"a":1}', sha256: 'ab', nonce: 'cd' }, expiresInSec: 600 }, { vault: VAULT, encryptionPublicKey: 'pub', token: COIN, price: 4000000n });
-    expect(p).toEqual({ type: 'crow-proposal', offer: 'robot-arm-run', buyer: VAULT, buyerEncryptionPublicKey: 'pub', want: 'one run', budget: { token: COIN, amount: '5000000', covers: 'total' }, terms: { price: { token: COIN, amount: '4000000' }, deliverable: { kind: 'dataset' }, template: 'checks-only', disclosure: 'public', checks: [{ id: 'rows' }], adjudicators: ADJ }, order: { text: '{"a":1}', sha256: 'ab', nonce: 'cd' } });
+  it('proposes with the vault as the buyer, a total budget, the checks and the task\'s scope', () => {
+    const p = proposalOf({ to: LAB, cardKey: 'k', offer: 'robot-arm-run', want: 'one run', budget: '5000000', deliverable: { kind: 'dataset' }, checks: [{ id: 'rows' }], adjudicators: ADJ, scope: { orderText: '{"a":1}', orderSha256: 'ab', nonce: 'cd' }, expiresInSec: 600 }, { vault: VAULT, encryptionPublicKey: 'pub', token: COIN, price: 4000000n });
+    expect(p).toEqual({ type: 'crow-proposal', offer: 'robot-arm-run', buyer: VAULT, buyerEncryptionPublicKey: 'pub', want: 'one run', budget: { token: COIN, amount: '5000000', covers: 'total' }, terms: { price: { token: COIN, amount: '4000000' }, deliverable: { kind: 'dataset' }, template: 'checks-only', disclosure: 'public', checks: [{ id: 'rows' }], adjudicators: ADJ }, scope: { orderText: '{"a":1}', orderSha256: 'ab', nonce: 'cd' } });
   });
 
   it('takes an offer only from the card\'s seller, to the vault, answering this request', () => {
