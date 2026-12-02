@@ -12,7 +12,7 @@ import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, un
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { quoteLog, readCard } from './vaultbuy.ts';
-import { matchesRequest, proposalOf } from './vault-inbox.ts';
+import { agreedDelivery, matchesRequest, proposalOf } from './vault-inbox.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { encodePng, lineChart } from './chart.ts';
 
@@ -762,6 +762,18 @@ describe('an inbox seller', () => {
   });
 });
 
+describe('opening the delivered bytes', () => {
+  const ev = (sha: string, plain: string) => [{ type: 'delivery.submitted', payload: { ciphertext: { sha256: sha }, plaintextSha256: plain } }];
+  const A = `sha256:${'a'.repeat(64)}`, B = `sha256:${'b'.repeat(64)}`;
+  it('opens only a delivery every answering operator records the same, with sha256 hashes', () => {
+    expect(agreedDelivery([ev(A, B), ev(A, B)])).toEqual({ sha256: A, plaintextSha256: B });
+    expect(agreedDelivery([ev(A, B), ev(B, B)])).toBe('the operators do not record the same delivery');
+    expect(agreedDelivery([[], []])).toBe('no delivery is recorded');
+    expect(agreedDelivery([])).toBe('no operator answered');
+    expect(agreedDelivery([ev('sha1:ab', B)])).toBe('the recorded hashes are not sha256 and 64 hex characters');
+  });
+});
+
 describe('the verifier and the chart', () => {
   it('counts a run as valid only on exit 0 with valid true, and keeps only well-formed series', () => {
     expect(readVerdict('{"valid":true,"summary":"VALID","series":{"names":["J1"],"points":[[0,1],[1,2]]}}', 0)).toEqual({ valid: true, summary: 'VALID', series: { names: ['J1'], points: [[0, 1], [1, 2]] } });
@@ -800,7 +812,7 @@ describe('the verifier and the chart', () => {
 });
 
 describe('a robot run from one message, through the inbox', () => {
-  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string } = {}) {
+  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string; open?: 'exact' | 'fails' } = {}) {
     const r = inboxRules();
     const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-'));
     const lines: Line[] = [];
@@ -821,6 +833,11 @@ describe('a robot run from one message, through the inbox', () => {
         writeFileSync(file, '{"episode":"run-1"}');
         return { outcome: 'Released', work: file };
       },
+      ...(o.open ? { async open(_id: string, file: string) {
+        if (o.open === 'fails') return { ok: false as const, why: 'no operator released a key to the vault' };
+        writeFileSync(file, Buffer.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]));
+        return { ok: true as const, bytes: 5, sha256: 'sha256:ee' };
+      } } : {}),
     };
     const verified: J[] = [];
     const result = await runJob({
@@ -840,6 +857,15 @@ describe('a robot run from one message, through the inbox', () => {
     expect(r.verified[0].orderText).toBe(r.quoted[0].values.orderText);
     expect(r.last).toMatchObject({ state: 'released', verify: { valid: true, summary: 'VALID' } });
     expect(r.lines.find((l) => l.kind === 'verified')).toMatchObject({ note: expect.stringMatching(/changes nothing paid/) });
+  });
+
+  it('keeps the delivered bytes exactly, byte-order mark included, and falls back to the text copy when they cannot be opened', async () => {
+    const exact = await run({ open: 'exact' });
+    expect(exact.kinds.slice(-4)).toEqual(['following', 'opened', 'verified', 'job.end']);
+    expect(readFileSync(exact.verified[0].workFile)).toEqual(Buffer.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]));
+    const fails = await run({ open: 'fails' });
+    expect(fails.lines.find((l) => l.kind === 'open.failed')).toMatchObject({ why: 'no operator released a key to the vault' });
+    expect(readFileSync(fails.verified[0].workFile, 'utf8')).toBe('{"episode":"run-1"}');
   });
 
   it('asks the owner for a counter-offer above the automatic limit, and refuses one above the ceiling', async () => {

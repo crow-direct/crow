@@ -32,6 +32,7 @@ export interface VaultClient {
   quote(task: Task, seller: string, scope: J, budget: bigint, extra?: QuoteExtra): Promise<QuoteResult>;
   fund(commitmentId: string, max: bigint): Promise<FundResult>;
   follow(commitmentId: string): Promise<FollowResult>;
+  open?(commitmentId: string, file: string): Promise<{ ok: true; bytes: number; sha256: string } | { ok: false; why: string }>;
   limits?(): Promise<J>;
 }
 
@@ -232,10 +233,17 @@ async function followDeal(j: Job, task: Task): Promise<JobEnd> {
   const id = (j.state.funded ?? j.state.funding).commitmentId;
   j.say('following', { commitmentId: id });
   const f = await j.e.vault.follow(id);
-  if (f.work && existsSync(f.work)) {
-    const workFile = join(j.dir, 'work');
-    if (!existsSync(workFile)) copyFileSync(f.work, workFile);
+  const workFile = join(j.dir, 'work');
+  const exact = f.outcome === 'Released' && j.e.vault.open ? await j.e.vault.open(id, workFile).catch((e: Error) => ({ ok: false as const, why: e.message })) : undefined;
+  if (exact?.ok) {
     j.state.workFile = workFile;
+    j.say('opened', { commitmentId: id, bytes: exact.bytes, plaintextSha256: exact.sha256 });
+  } else {
+    if (exact) j.say('open.failed', { commitmentId: id, why: text(exact.why, 300), note: 'the work below is the vault client\'s text copy' });
+    if (f.work && existsSync(f.work)) {
+      if (!existsSync(workFile)) copyFileSync(f.work, workFile);
+      j.state.workFile = workFile;
+    }
   }
   const state: State = f.outcome === 'Released' ? 'released' : f.outcome === 'Refunded' ? 'refunded' : f.outcome === 'Settled' ? 'settled' : 'unknown';
   const verified = state === 'released' && task.verify && j.state.workFile ? await verifyStep(j, task) : undefined;

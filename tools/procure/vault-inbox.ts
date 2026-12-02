@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -66,11 +67,11 @@ async function setup() {
   if (!dealSecret) throw new Error('CREST_DEAL_KEY_FILE holds no encryptionSecretKey');
   const vault = lc(env('CREST_VAULT'));
   const module = lc(env('CREST_MODULE'));
-  const seller = lc(env('CROW_SELLER'));
+  const seller = lc(process.env['CROW_SELLER'] ?? '');
   const operators = env('HOLDBACK_OPERATORS').split(',').map((s) => s.trim()).filter(Boolean);
   const me = lc(v.accounts.privateKeyToAccount(keyFile.privateKey).address);
-  const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey, dealSecret, store: env('CREST_STORE'), expect: JSON.parse(process.env['CROW_EXPECT'] || '{}'), seller, moduleAbi: hb.crestAbi('HoldbackModule'), log: (l: string) => console.error(l) });
-  return { hb, v, vb, core, crypto, pub, keyFile, vault, module, seller, operators, me };
+  const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey, dealSecret, store: env('CREST_STORE'), expect: JSON.parse(process.env['CROW_EXPECT'] || '{}'), ...(seller ? { seller } : {}), moduleAbi: hb.crestAbi('HoldbackModule'), log: (l: string) => console.error(l) });
+  return { hb, v, vb, core, crypto, pub, keyFile, vault, module, seller, operators, me, dealSecret };
 }
 
 async function readStdin(): Promise<string> {
@@ -80,6 +81,7 @@ async function readStdin(): Promise<string> {
 }
 
 async function propose(): Promise<number> {
+  if (!process.env['CROW_SELLER']) throw new Error('CROW_SELLER is not set: the runner sets it');
   const input = JSON.parse(await readStdin()) as ProposeInput;
   const s = await setup();
   await s.vb.mandate();
@@ -135,6 +137,7 @@ async function listOffered(operators: string[], vault: string): Promise<string[]
 
 async function awaitOffer(purchase: string, timeoutSec: number): Promise<number> {
   const s = await setup();
+  if (!s.seller) throw new Error('CROW_SELLER is not set: the runner sets it');
   const p = s.vb.purchases().find((x: J) => basename(x.dir) === purchase);
   if (!p?.inbox?.requestId) throw new Error(`no proposal was sent from purchase ${printable(purchase, 60)}`);
   const requestId = p.inbox.requestId as string;
@@ -172,11 +175,77 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
   return 4;
 }
 
+export const sha256hex = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+
+export function agreedDelivery(lists: J[][]): { sha256: string; plaintextSha256: string } | string {
+  const seen = lists.map((items) => {
+    const p = items.filter((e: J) => e?.type === 'delivery.submitted').at(-1)?.payload;
+    return p ? { sha256: String(p.ciphertext?.sha256 ?? ''), plaintextSha256: String(p.plaintextSha256 ?? '') } : null;
+  });
+  if (seen.length === 0) return 'no operator answered';
+  if (new Set(seen.map((d) => (d ? `${d.sha256} ${d.plaintextSha256}` : 'none'))).size !== 1) return 'the operators do not record the same delivery';
+  const d = seen[0];
+  if (!d) return 'no delivery is recorded';
+  if (!/^sha256:[0-9a-f]{64}$/.test(d.sha256) || !/^sha256:[0-9a-f]{64}$/.test(d.plaintextSha256)) return 'the recorded hashes are not sha256 and 64 hex characters';
+  return d;
+}
+
+async function openDelivery(id: string, file: string): Promise<number> {
+  if (!/^0x[0-9a-f]{64}$/.test(id)) throw new Error('open takes a commitment ID');
+  const s = await setup();
+  const get = async (api: string, path: string) => {
+    const res = await fetch(`${api}${path}`, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`${new URL(api).host} answered ${res.status}`);
+    return (await res.json()) as J;
+  };
+  const lists: J[][] = [];
+  const envelopes = new Set<string>();
+  for (const api of s.operators) {
+    try {
+      const ev = await get(api, `/v1/commitments/${id}/events?limit=200`);
+      lists.push(Array.isArray(ev?.items) ? ev.items : []);
+      const keys = await get(api, `/v1/commitments/${id}/key?recipient=${s.vault}`);
+      for (const k of Array.isArray(keys?.items) ? keys.items : []) if (typeof k?.ciphertext === 'string') envelopes.add(k.ciphertext);
+    } catch {}
+  }
+  const d = agreedDelivery(lists);
+  if (typeof d === 'string') { out({ opened: false, why: d }); return 1; }
+  if (envelopes.size === 0) { out({ opened: false, why: 'no operator released a key to the vault' }); return 1; }
+  let ciphertext: Buffer | null = null;
+  for (const api of s.operators) {
+    try {
+      const res = await fetch(`${api}/v1/ciphertext/${encodeURIComponent(d.sha256)}`, { signal: AbortSignal.timeout(120_000) });
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (res.ok && `sha256:${sha256hex(bytes)}` === d.sha256) { ciphertext = bytes; break; }
+    } catch {}
+  }
+  if (!ciphertext) { out({ opened: false, why: "no operator served the ciphertext with the recorded hash" }); return 1; }
+  const nacl = createRequire(join(ROOT, 'examples', 'package.json'))('tweetnacl');
+  const secret = new Uint8Array(Buffer.from(s.dealSecret, 'base64url'));
+  for (const envelope of envelopes) {
+    try {
+      const env = new Uint8Array(Buffer.from(envelope, 'base64url'));
+      if (env.length !== 104) continue;
+      const key = nacl.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), secret);
+      if (!key || key.length !== 32) continue;
+      const aes = await globalThis.crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, ['decrypt']);
+      const bytes = Buffer.from(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(ciphertext.subarray(0, 12)) }, aes, new Uint8Array(ciphertext.subarray(12))));
+      if (`sha256:${sha256hex(bytes)}` !== d.plaintextSha256) continue;
+      writeFileSync(file, bytes, { mode: 0o600 });
+      out({ opened: true, file, bytes: bytes.length, plaintextSha256: d.plaintextSha256 });
+      return 0;
+    } catch {}
+  }
+  out({ opened: false, why: `none of the ${envelopes.size} released envelope(s) opens the delivery to its signed hash` });
+  return 1;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, a, b] = argv;
   if (cmd === 'propose') return propose();
   if (cmd === 'await' && a && /^[0-9]{1,6}$/.test(b ?? '')) return awaitOffer(a, Number(b));
-  console.error('vault-inbox.ts propose < input.json | await <purchase> <timeout seconds>');
+  if (cmd === 'open' && a && b) return openDelivery(lc(a), b);
+  console.error('vault-inbox.ts propose < input.json | await <purchase> <timeout seconds> | open <commitment ID> <file>');
   return 2;
 }
 

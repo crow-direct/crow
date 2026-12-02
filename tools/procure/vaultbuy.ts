@@ -146,6 +146,12 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       const r = await run(['limits']);
       return lastJson(r.stdout) ?? { error: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
     },
+    async open(commitmentId: string, file: string) {
+      const r = await run(['open', commitmentId, file], { CREST_CLIENT_DIR: o.checkout }, (l) => l, INBOX);
+      const j = lastJson(r.stdout);
+      if (r.code === 0 && j?.opened === true) return { ok: true as const, bytes: Number(j.bytes), sha256: String(j.plaintextSha256) };
+      return { ok: false as const, why: String(j?.why ?? `exit ${r.code}: ${tail(r.stderr)}`) };
+    },
     async follow(commitmentId: string): Promise<FollowResult> {
       const r = await run(['resume', commitmentId]);
       const j = lastJson(r.stdout);
