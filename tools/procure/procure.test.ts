@@ -15,7 +15,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const SELLER = '0x143688fa3886debfb55294a0d8ab12daf55ef4dc';
 const OTHER = '0x0000000000000000000000000000000000000bad';
 const ADJ = { primary: '0x1111111111111111111111111111111111111111', fallback: '0x2222222222222222222222222222222222222222', appeal: '0x3333333333333333333333333333333333333333' };
-const TOKEN = '0xf1a4b68b201e9eddef8a054fb6a931b849d18504';
+const COIN = `0x${'ee'.repeat(20)}`;
 const CHECKS = [
   { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['n', 'square'] },
   { id: 'rows', type: 'row_count_range', required: true, min: '{{rows}}', max: '{{rows}}' },
@@ -53,8 +53,8 @@ function offer(o: Partial<Offer> & { rows?: number; total?: string; deliverInSec
   return {
     commitmentId: `0x${'ab'.repeat(32)}`,
     seller: SELLER,
-    price: { token: TOKEN, amount: String(BigInt(total) - 1000000n) },
-    fees: { adjudication: { amount: '1000000' }, operator: { amount: '0' }, total: { token: TOKEN, amount: total } },
+    price: { token: COIN, amount: String(BigInt(total) - 1000000n) },
+    fees: { adjudication: { amount: '1000000' }, operator: { amount: '0' }, total: { token: COIN, amount: total } },
     deliverable: { kind: 'dataset', description: 'squares.csv' },
     checks: [{ ...CHECKS[0] }, { id: 'rows', type: 'row_count_range', required: true, min: rows, max: rows }],
     rubric: { criteria: [], passThreshold: 0 },
