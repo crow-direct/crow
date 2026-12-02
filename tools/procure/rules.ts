@@ -245,6 +245,9 @@ export function limitsFor(rules: Rules, task: Task, narrowing: Array<bigint | un
   return { budget, ...(deliverBy !== undefined ? { deliverBy } : {}) };
 }
 
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+export const timeOf = (v: unknown): number => (typeof v === 'string' && RFC3339.test(v) ? Date.parse(v) / 1000 : NaN);
+
 export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Limits, nowSec: number, vaultAllows: boolean | undefined): string[] {
   const out: string[] = [];
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
@@ -256,17 +259,20 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
   let total: bigint | undefined;
   try { total = BigInt(offer.fees?.total?.amount); } catch { out.push('price: the total is not an amount'); }
   if (total !== undefined && total > limits.budget) out.push(`price: the hold is ${total} base units, above the limit of ${limits.budget} for this job`);
+  if (lc(offer.price?.token) !== lc(offer.fees?.total?.token)) out.push('price: the price and the total name different tokens');
   if (lc(offer.fees?.operator?.amount) !== '0') out.push('price: the offer carries an operator fee');
-  const deliverBy = Date.parse(String(offer.deadlines?.deliverBy)) / 1000;
+  const deliverBy = timeOf(offer.deadlines?.deliverBy);
   const maxSec = Math.min(rules.maxDeliverSec, task.maxDeliverSec ?? Infinity);
-  if (!Number.isFinite(deliverBy)) out.push('deadline: the delivery deadline is not a date');
+  if (!Number.isFinite(deliverBy)) out.push('deadline: the delivery deadline is not an RFC 3339 time');
   else {
     if (deliverBy - nowSec > maxSec) out.push(`deadline: delivery is due in ${Math.round(deliverBy - nowSec)} s, past the ${maxSec} s the rules allow`);
     if (limits.deliverBy !== undefined && deliverBy > limits.deliverBy) out.push(`deadline: delivery is due at ${new Date(deliverBy * 1000).toISOString()}, after the job's deadline ${new Date(limits.deliverBy * 1000).toISOString()}`);
   }
   if (task.expect.maxSubmissions !== undefined && offer.deadlines?.maxSubmissions !== task.expect.maxSubmissions) out.push(`submissions: the offer allows ${offer.deadlines?.maxSubmissions} deliveries, not ${task.expect.maxSubmissions}`);
   for (const [field, name] of [['offerExpiresAt', 'the offer'], ['fundBy', 'the funding window']] as const) {
-    const at = Date.parse(String(offer.deadlines?.[field] ?? '')) / 1000;
+    const raw = offer.deadlines?.[field];
+    const at = timeOf(raw);
+    if (raw !== undefined && raw !== null && !Number.isFinite(at)) out.push(`window: ${field} is not an RFC 3339 time`);
     if (Number.isFinite(at) && at <= nowSec) out.push(`window: ${name} lapsed at ${new Date(at * 1000).toISOString()}`);
   }
   const lapse = offerLapse(offer);
@@ -276,7 +282,7 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
 }
 
 export function offerLapse(offer: Offer): number | undefined {
-  const at = ['offerExpiresAt', 'fundBy'].map((f) => Date.parse(String(offer.deadlines?.[f] ?? '')) / 1000).filter((x) => Number.isFinite(x));
+  const at = ['offerExpiresAt', 'fundBy'].map((f) => timeOf(offer.deadlines?.[f])).filter((x) => Number.isFinite(x));
   return at.length ? Math.min(...at) : undefined;
 }
 
