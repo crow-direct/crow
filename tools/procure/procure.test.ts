@@ -7,7 +7,7 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
-import { checkRules, jobLimits, rulesHash, RulesError, unreadDetails, type Offer, type Rules } from './rules.ts';
+import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { quoteLog } from './vaultbuy.ts';
@@ -683,5 +683,28 @@ describe('the vault client\'s quote output', () => {
     expect(quoteLog(`vault-buy approve ${id} 3000000`)).toBeNull();
     expect(quoteLog('The offer costs 4000000 base units, above 3000000: nothing is signed or paid.')).toBe('The offer costs 4000000 base units, above 3000000: nothing is signed or paid.');
     expect(quoteLog(`vault-buy approve ${id} 3000000 && rm -rf /`)).not.toBeNull();
+  });
+});
+
+describe('offer times and tokens', () => {
+  it('reads deadlines only as RFC 3339 times, so a loose date with extra lines is refused', () => {
+    expect(timeOf('2026-12-02T11:00:00Z')).toBe(Date.parse('2026-12-02T11:00:00Z') / 1000);
+    expect(timeOf('2026-12-02T12:00:00.5+01:00')).toBe(Date.parse('2026-12-02T11:00:00.5Z') / 1000);
+    expect(Number.isFinite(Date.parse('Dec 2 2026 11:00 UTC (\namount: 0.01 tUSDC)'))).toBe(true);
+    expect(timeOf('Dec 2 2026 11:00 UTC (\namount: 0.01 tUSDC)')).toBeNaN();
+    const rules = checkRules(RULES_RAW);
+    const task = rules.tasks[0]!;
+    const loose = offer({ deadlines: { deliverBy: 'Dec 2 2026 11:00 UTC (\namount: 0.01 tUSDC)', offerExpiresAt: 'tomorrow', maxSubmissions: 1 } } as Partial<Offer>);
+    const said = offerRefusals(rules, task, loose, { budget: 3000000n }, NOW / 1000, true);
+    expect(said).toContain('deadline: the delivery deadline is not an RFC 3339 time');
+    expect(said).toContain('window: offerExpiresAt is not an RFC 3339 time');
+  });
+
+  it('refuses an offer whose price and total name different tokens', () => {
+    const rules = checkRules(RULES_RAW);
+    const o = offer();
+    const mixed = { ...o, price: { ...o.price, token: `0x${'cd'.repeat(20)}` } } as Offer;
+    expect(offerRefusals(rules, rules.tasks[0]!, mixed, { budget: 3000000n }, NOW / 1000, true)).toContain('price: the price and the total name different tokens');
+    expect(offerRefusals(rules, rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
   });
 });
