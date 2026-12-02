@@ -12,7 +12,7 @@ import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, un
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { quoteLog, readCard } from './vaultbuy.ts';
-import { agreedDelivery, matchesRequest, proposalOf } from './vault-inbox.ts';
+import { agreedDelivery, matchesRequest, proposalOf } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { encodePng, lineChart } from './chart.ts';
 
@@ -783,10 +783,11 @@ describe('the verifier and the chart', () => {
   });
 
   it('sandboxes the verifier: no network, no fork, writes only to its folder, no keys or env files', () => {
-    const p = sandboxProfile({ writable: '/tmp/v/out', readable: ['/tmp/v'], hidden: ['/tmp/agent'], home: '/Users/x' });
-    for (const rule of ['(deny network*)', '(deny process-fork)', '(deny file-write*)', '(deny file-read* (regex #"^/Users/x/crow-"))', '(deny file-read* (subpath "/tmp/agent"))']) expect(p).toContain(rule);
-    expect(p).toContain('(deny file-read* (regex #"/\\.env[^/]*$"))');
-    expect(p.indexOf('(allow file-read* (subpath "/tmp/v"))')).toBeGreaterThan(p.indexOf('(deny file-read* (subpath "/tmp/agent"))'));
+    const p = sandboxProfile({ writable: '/tmp/v/out', readable: ['/tmp/v'], hidden: ['/tmp/agent'], exec: ['/usr/bin/python3'], home: '/Users/x' });
+    for (const rule of ['(deny network*)', '(deny process-fork)', '(deny file-write*)', '(deny file-read-data)', '(deny process-exec)', '(deny process-exec (literal "/usr/bin/open"))', '(deny file-read* (subpath "/tmp/agent"))']) expect(p).toContain(rule);
+    expect(p).toContain('[cC][rR][oO][wW]-');
+    expect(p).not.toContain('(allow file-read-data (subpath "/System"))');
+    expect(p.lastIndexOf('(deny file-read* (subpath "/tmp/agent"))')).toBeGreaterThan(p.indexOf('(allow file-read-data (subpath "/tmp/v"))'));
   });
 
   it('runs a vendor-supplied verifier only while its pinned files are unchanged', async () => {

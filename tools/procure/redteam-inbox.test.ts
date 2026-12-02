@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { checkRules, rulesHash, type Offer, type Rules, type Task } from './rules.ts';
 import { runJob, type Line, type VaultClient } from './runner.ts';
 import { readCard, vaultBuyClient } from './vaultbuy.ts';
-import { matchesRequest } from './vault-inbox.ts';
+import { matchesRequest } from './vault-offer.ts';
 import { readVerdict, sandboxProfile, verifyWork, type Verified } from './verifywork.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any

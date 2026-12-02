@@ -123,6 +123,90 @@ async function propose(): Promise<number> {
   return 0;
 }
 
+export function quoteRetry(status: number, body: J): boolean {
+  return status === 202 || status === 429 || status === 502 || status === 503 || (status >= 200 && status < 300 && String(body?.status ?? '').toLowerCase() === 'pending');
+}
+
+export const backoffMs = (attempt: number) => Math.min(120_000, 10_000 * 2 ** Math.min(attempt, 4));
+
+export interface QuoteInput {
+  url: string;
+  scope: J;
+  options?: J;
+  defaults?: string;
+  waitSec: number;
+}
+
+async function adoptAndShow(s: J, p: J, id: string, extra: J, served: { terms: J; offer: J }): Promise<number> {
+  const total = BigInt(served.offer.fees.total.amount);
+  p.commitmentId = id;
+  p.shown = { termsHash: await s.vb.termsHash(served.terms), total: total.toString() };
+  s.vb.save(p);
+  const t = served.terms;
+  const counterparty = (await s.pub.readContract({ address: s.module, abi: s.hb.crestAbi('HoldbackModule'), functionName: 'counterpartyOf', args: [t.sellerPayoutAddress, t.adjudication.adjudicator, t.adjudication.fallbackAdjudicator, t.adjudication.appealAdjudicator] })) as string;
+  const own = (await s.pub.readContract({ address: s.vault, abi: s.hb.crestAbi('CrestVault'), functionName: 'grantOf', args: [s.me] })) as bigint;
+  let check: J;
+  try {
+    await s.pub.readContract({ address: s.vault, abi: s.hb.crestAbi('CrestVault'), functionName: 'checkPath', args: [own, total, counterparty] });
+    check = { allows: true };
+  } catch (e) {
+    check = { allows: false, said: printable((e as Error).message, 200) };
+  }
+  out({ approval: 'needed', ...extra, ...served.offer, vault: { address: s.vault, hold: total.toString(), check } });
+  return 3;
+}
+
+async function quoteHttp(): Promise<number> {
+  const input = JSON.parse(await readStdin()) as QuoteInput;
+  const s = await setup();
+  if (!s.seller) throw new Error('CROW_SELLER is not set: the runner sets it');
+  const u = new URL(input.url);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) throw new Error(`the quote URL must be https, not ${u.protocol}//${u.hostname}`);
+  await s.vb.mandate();
+  const p = s.vb.newPurchase();
+  const sentAt = new Date().toISOString();
+  const key = randomBytes(16).toString('hex');
+  const credential = process.env['CROW_QUOTE_CREDENTIAL'];
+  const body = JSON.stringify({ buyer: s.vault, buyerEncryptionPublicKey: await s.vb.publicKey(), buyerPaymentAddress: s.vault, scope: input.scope, ...(input.options !== undefined ? { options: input.options } : {}) });
+  const deadline = Date.now() + input.waitSec * 1000;
+  let said = false;
+  for (let attempt = 0; ; attempt++) {
+    let status = 0;
+    let q: J = null;
+    try {
+      const res = await fetch(input.url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'idempotency-key': key, ...(credential ? { authorization: `Bearer ${credential}` } : {}) }, body, signal: AbortSignal.timeout(120_000) });
+      status = res.status;
+      q = await res.json().catch(() => null);
+    } catch {
+      status = 503;
+    }
+    if (status >= 300 && status < 400) throw new Error(`the seller's quote route answered ${status}, a redirect: nothing is followed`);
+    const id = lc(q?.commitmentId);
+    if (status >= 200 && status < 300 && /^0x[0-9a-f]{64}$/.test(id)) {
+      p.quote = { commitmentId: id, price: q.price ?? null, sentAt };
+      p.scope = input.scope;
+      s.vb.save(p);
+      let defaults: J;
+      if (input.defaults) {
+        const r = await fetch(input.defaults, { signal: AbortSignal.timeout(15_000) });
+        if (r.ok) defaults = await r.json().catch(() => undefined);
+      }
+      return adoptAndShow(s, p, id, { waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000) }, await s.vb.served(id as `0x${string}`, { sentAt, scope: input.scope, ...(defaults !== undefined ? { defaults } : {}) }));
+    }
+    if (!quoteRetry(status, q)) throw new Error(`the seller's quote route answered ${status}${typeof q?.detail === 'string' ? `: ${printable(q.detail, 200)}` : ''}`);
+    const wait = backoffMs(attempt);
+    if (Date.now() + wait > deadline) {
+      out({ noOffer: true, waitedSec: input.waitSec, lastStatus: status });
+      return 4;
+    }
+    if (!said) {
+      console.error(`PROGRESS ${JSON.stringify({ kind: 'quote.waiting', status, detail: printable(q?.detail ?? q?.status ?? '', 120) })}`);
+      said = true;
+    }
+    await pause(wait);
+  }
+}
+
 async function listOffered(operators: string[], vault: string): Promise<string[]> {
   const ids = new Set<string>();
   for (const api of operators) {
@@ -152,22 +236,7 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
         skipped.add(id);
         continue;
       }
-      const { terms: served, offer } = await s.vb.served(id as `0x${string}`, { sentAt: p.inbox.sentAt });
-      const total = BigInt(offer.fees.total.amount);
-      p.commitmentId = id;
-      p.shown = { termsHash: await s.vb.termsHash(served), total: total.toString() };
-      s.vb.save(p);
-      const counterparty = (await s.pub.readContract({ address: s.module, abi: s.hb.crestAbi('HoldbackModule'), functionName: 'counterpartyOf', args: [served.sellerPayoutAddress, served.adjudication.adjudicator, served.adjudication.fallbackAdjudicator, served.adjudication.appealAdjudicator] })) as string;
-      const own = (await s.pub.readContract({ address: s.vault, abi: s.hb.crestAbi('CrestVault'), functionName: 'grantOf', args: [s.me] })) as bigint;
-      let check: J;
-      try {
-        await s.pub.readContract({ address: s.vault, abi: s.hb.crestAbi('CrestVault'), functionName: 'checkPath', args: [own, total, counterparty] });
-        check = { allows: true };
-      } catch (e) {
-        check = { allows: false, said: printable((e as Error).message, 200) };
-      }
-      out({ approval: 'needed', requestId, proposedPrice: p.inbox.price, ...offer, vault: { address: s.vault, hold: total.toString(), check } });
-      return 3;
+      return adoptAndShow(s, p, id, { requestId, proposedPrice: p.inbox.price }, await s.vb.served(id as `0x${string}`, { sentAt: p.inbox.sentAt }));
     }
     await pause(5000);
   }
@@ -243,9 +312,10 @@ async function openDelivery(id: string, file: string): Promise<number> {
 async function main(argv: string[]): Promise<number> {
   const [cmd, a, b] = argv;
   if (cmd === 'propose') return propose();
+  if (cmd === 'quote') return quoteHttp();
   if (cmd === 'await' && a && /^[0-9]{1,6}$/.test(b ?? '')) return awaitOffer(a, Number(b));
   if (cmd === 'open' && a && b) return openDelivery(lc(a), b);
-  console.error('vault-inbox.ts propose < input.json | await <purchase> <timeout seconds> | open <commitment ID> <file>');
+  console.error('vault-offer.ts propose < input.json | quote < input.json | await <purchase> <timeout seconds> | open <commitment ID> <file>');
   return 2;
 }
 

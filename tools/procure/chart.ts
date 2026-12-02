@@ -109,13 +109,15 @@ export function lineChart(s: Series, o: { width?: number; height?: number } = {}
   const sx = (x: number) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
   const sy = (y: number) => H - B - ((y - y0) / (y1 - y0)) * (H - T - B);
   const ystep = niceStep(y1 - y0, 6);
-  for (let v = Math.ceil(y0 / ystep) * ystep; v <= y1 + 1e-9; v += ystep) {
+  const ystart = Math.ceil(y0 / ystep) * ystep;
+  for (let i = 0, v = ystart; i < 20 && Number.isFinite(v) && v <= y1 + Math.abs(ystep) * 1e-6; i++, v = ystart + i * ystep) {
     line(L + 1, sy(v), W - R, sy(v), grey);
     const t = tick(v);
     text(t, L - 6 - t.length * 6, sy(v) - 3, ink);
   }
   const xstep = niceStep(x1 - x0, 8);
-  for (let v = Math.ceil(x0 / xstep) * xstep; v <= x1 + 1e-9; v += xstep) {
+  const xstart = Math.ceil(x0 / xstep) * xstep;
+  for (let i = 0, v = xstart; i < 20 && Number.isFinite(v) && v <= x1 + Math.abs(xstep) * 1e-6; i++, v = xstart + i * xstep) {
     line(sx(v), H - B, sx(v), H - B + 4, ink);
     const t = tick(v);
     text(t, sx(v) - (t.length * 6) / 2, H - B + 10, ink);
@@ -131,4 +133,35 @@ export function lineChart(s: Series, o: { width?: number; height?: number } = {}
     }
   }
   return encodePng(W, H, px);
+}
+
+export interface ChartSpec {
+  x: { pointer: string; scale?: number };
+  series: Array<{ name: string; pointer: string; scale?: number }>;
+}
+
+export function at(doc: unknown, pointer: string): unknown {
+  if (pointer === '') return doc;
+  if (!pointer.startsWith('/')) return undefined;
+  let cur: unknown = doc;
+  for (const raw of pointer.slice(1).split('/')) {
+    const k = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (Array.isArray(cur) && /^(0|[1-9][0-9]*)$/.test(k)) cur = cur[Number(k)];
+    else if (cur && typeof cur === 'object' && Object.hasOwn(cur, k)) cur = (cur as Record<string, unknown>)[k];
+    else return undefined;
+  }
+  return cur;
+}
+
+export function seriesFrom(doc: unknown, spec: ChartSpec, cap = 200_000): Series | string {
+  const nums = (v: unknown, scale = 1) => (Array.isArray(v) && v.length >= 2 && v.length <= cap && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (v as number[]).map((n) => n * scale) : null);
+  const xs = nums(at(doc, spec.x.pointer), spec.x.scale);
+  if (!xs) return `the x values at ${spec.x.pointer} are not a list of numbers`;
+  const cols: number[][] = [];
+  for (const sr of spec.series.slice(0, COLORS.length)) {
+    const ys = nums(at(doc, sr.pointer), sr.scale);
+    if (!ys || ys.length !== xs.length) return `the series ${sr.name} at ${sr.pointer} is not a list of ${xs.length} numbers`;
+    cols.push(ys);
+  }
+  return { names: spec.series.slice(0, COLORS.length).map((sr) => sr.name), points: xs.map((x, i) => [x, ...cols.map((c) => c[i]!)]) };
 }

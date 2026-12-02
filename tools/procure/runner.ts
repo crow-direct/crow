@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgent, type AgentEnd } from '../duet/loop.ts';
 import type { Provider, ToolSpec } from '../duet/providers.ts';
@@ -8,6 +8,7 @@ import type { Toolbox, ToolResult } from '../duet/tools.ts';
 import type { Binding } from '../../examples/procure-chain.ts';
 import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
+import { COLORS, lineChart, seriesFrom } from './chart.ts';
 import { verifyWork, type Verified } from './verifywork.ts';
 import { buildScope, decide, jobLimits, limitsFor, offerLapse, offerRefusals, rulesHash, templateMatches, type Label, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
@@ -246,8 +247,26 @@ async function followDeal(j: Job, task: Task): Promise<JobEnd> {
     }
   }
   const state: State = f.outcome === 'Released' ? 'released' : f.outcome === 'Refunded' ? 'refunded' : f.outcome === 'Settled' ? 'settled' : 'unknown';
+  const charted = state === 'released' && task.chart && j.state.workFile ? chartStep(j, task) : undefined;
   const verified = state === 'released' && task.verify && j.state.workFile ? await verifyStep(j, task) : undefined;
-  return j.end(state, f.outcome, { task: task.id, ...(verified ? { verify: verified } : {}) });
+  return j.end(state, f.outcome, { task: task.id, ...(charted ? { chart: charted } : {}), ...(verified ? { verify: verified } : {}) });
+}
+
+function chartStep(j: Job, task: Task): { file?: string; legend?: Array<{ name: string; color: string }>; problem?: string } {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(readFileSync(j.state.workFile, 'utf8'));
+  } catch {
+    return { problem: 'the work is not JSON, so no chart was drawn' };
+  }
+  const s = seriesFrom(doc, task.chart!);
+  if (typeof s === 'string') return { problem: text(s, 200) };
+  const file = join(j.dir, 'chart.png');
+  rmSync(file, { force: true });
+  writeFileSync(file, lineChart(s), { mode: 0o600, flag: 'wx' });
+  j.state.chart = { file, legend: s.names.map((name, i) => ({ name, color: COLORS[i]![0] })) };
+  j.save();
+  return j.state.chart;
 }
 
 async function verifyStep(j: Job, task: Task): Promise<Verified> {
@@ -524,7 +543,7 @@ export function showJob(folder: string, jobId: string, what: 'status' | 'details
   if (what === 'status') return { job: jobId, state: s.state ?? 'running', amount, ...(s.pending && s.state === 'needs_approval' ? { requestId: s.pending.requestId, openUntil: s.pending.expiresAt } : {}), ...(s.funded ? { commitmentId: s.funded.commitmentId } : {}), ...(s.quote?.offer?.deadlines?.deliverBy ? { deliverBy: s.quote.offer.deadlines.deliverBy } : {}) };
   if (what === 'details') return { job: jobId, task: s.quote?.task ?? null, seller: s.pending?.vendor ?? s.funded?.task ?? null, commitmentId: s.quote?.offer?.commitmentId ?? null, price: s.quote?.offer?.price ?? null, fees: s.quote?.offer?.fees ?? null, deliverBy: s.quote?.offer?.deadlines?.deliverBy ?? null, checks: Array.isArray(s.quote?.offer?.checks) ? s.quote.offer.checks.length : null, purpose: s.purpose ?? null, tx: s.funded?.tx ?? null };
   if (what === 'why') return { job: jobId, state: s.state ?? 'running', outcome: s.outcome ?? null, why: s.pending?.why ?? [], decision: s.decision ?? null };
-  if (what === 'chart') return { job: jobId, file: s.verify?.chart ?? null };
+  if (what === 'chart') return { job: jobId, file: s.chart?.file ?? s.verify?.chart ?? null };
   return { job: jobId, file: s.workFile ?? null };
 }
 

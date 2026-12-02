@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { jcs } from '../../examples/verify.ts';
+import { commandProblems } from './verifywork.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -23,7 +24,7 @@ export interface Task {
   policy: Policy;
   autoLimit: string;
   most: string;
-  quote?: { url: string; defaults?: string; credentialEnv?: string };
+  quote?: { url: string; defaults?: string; credentialEnv?: string; options?: Record<string, J>; waitSec?: number };
   inbox?: { card: string; offer?: string; waitSec: number; price?: string };
   scope: Record<string, Field>;
   fixed?: Record<string, J>;
@@ -31,6 +32,7 @@ export interface Task {
   expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
   maxDeliverSec?: number;
   verify?: { command: string[]; timeoutSec: number; pins?: Record<string, string> };
+  chart?: { x: { pointer: string; scale?: number }; series: Array<{ name: string; pointer: string; scale?: number }> };
   approvers?: string[];
 }
 
@@ -136,7 +138,7 @@ export function checkRules(raw: J): Rules {
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) throw new RulesError('tasks lists at least one approved task');
   const tasks: Task[] = raw.tasks.map((t: J, i: number) => {
     const w = `tasks[${i}]`;
-    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'inbox', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify', 'approvers'], w);
+    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'inbox', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify', 'chart', 'approvers'], w);
     if (t.approvers !== undefined && (!Array.isArray(t.approvers) || t.approvers.some((x: J) => typeof x !== 'string' || !APPROVER.test(x)))) throw new RulesError(`${w}.approvers is a list of identities such as slack:T0123:U0456`);
     if (typeof t.id !== 'string' || !ID.test(t.id)) throw new RulesError(`${w}.id is lower-case letters, digits and dashes`);
     if (!vendors.some((v) => v.id === t.vendor)) throw new RulesError(`${w}.vendor names no approved vendor`);
@@ -150,7 +152,11 @@ export function checkRules(raw: J): Rules {
       if (t.inbox.offer !== undefined && (typeof t.inbox.offer !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(t.inbox.offer))) throw new RulesError(`${w}.inbox.offer is an offer id from the card`);
       whole(t.inbox.waitSec, `${w}.inbox.waitSec`, 1);
       if (t.inbox.price !== undefined && BigInt(amount(t.inbox.price, `${w}.inbox.price`)) > BigInt(most)) throw new RulesError(`${w}.inbox.price is above its most`);
-    } else only(t.quote, ['url', 'defaults', 'credentialEnv'], `${w}.quote`);
+    } else {
+      only(t.quote, ['url', 'defaults', 'credentialEnv', 'options', 'waitSec'], `${w}.quote`);
+      if (t.quote.options !== undefined && (!t.quote.options || typeof t.quote.options !== 'object' || Array.isArray(t.quote.options))) throw new RulesError(`${w}.quote.options is an object of the seller's quote options`);
+      if (t.quote.waitSec !== undefined) whole(t.quote.waitSec, `${w}.quote.waitSec`, 1);
+    }
     if (t.quote?.credentialEnv !== undefined && !ENV_NAME.test(t.quote.credentialEnv)) throw new RulesError(`${w}.quote.credentialEnv is a HOLDBACK_AGENT_ variable name`);
     only(t.scope, Object.keys(t.scope ?? {}), `${w}.scope`);
     const scope = Object.fromEntries(Object.entries(t.scope).map(([k, f]) => [k, field(f, `${w}.scope.${k}`)]));
@@ -158,19 +164,29 @@ export function checkRules(raw: J): Rules {
     if (t.order !== undefined) only(t.order, ['template'], `${w}.order`);
     only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions'], `${w}.expect`);
     if (!Array.isArray(t.expect.checks) || t.expect.checks.length === 0) throw new RulesError(`${w}.expect.checks lists the checks every offer must carry`);
+    if (t.chart !== undefined) {
+      const ptr = (v: J, at: string) => { if (typeof v?.pointer !== 'string' || !/^(\/[^/]*){1,12}$/.test(v.pointer) || (v.scale !== undefined && (typeof v.scale !== 'number' || !Number.isFinite(v.scale)))) throw new RulesError(`${at} is {pointer, scale?} with a JSON pointer`); };
+      only(t.chart, ['x', 'series'], `${w}.chart`);
+      ptr(t.chart.x, `${w}.chart.x`);
+      if (!Array.isArray(t.chart.series) || t.chart.series.length === 0 || t.chart.series.length > 6) throw new RulesError(`${w}.chart.series lists 1 to 6 series`);
+      t.chart.series.forEach((x: J, i: number) => { ptr(x, `${w}.chart.series[${i}]`); if (typeof x.name !== 'string' || !/^[A-Za-z0-9 ._-]{1,24}$/.test(x.name)) throw new RulesError(`${w}.chart.series[${i}].name is 1 to 24 plain characters`); });
+    }
     if (t.verify !== undefined) {
       only(t.verify, ['command', 'timeoutSec', 'pins'], `${w}.verify`);
       if (t.verify.pins !== undefined && (typeof t.verify.pins !== 'object' || Array.isArray(t.verify.pins) || Object.entries(t.verify.pins).some(([f, h]) => !f.startsWith('/') || typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)))) throw new RulesError(`${w}.verify.pins maps absolute file paths to their SHA-256 in hex`);
       if (!Array.isArray(t.verify.command) || t.verify.command.length === 0 || t.verify.command.some((x: J) => typeof x !== 'string')) throw new RulesError(`${w}.verify.command is a list of strings`);
       whole(t.verify.timeoutSec, `${w}.verify.timeoutSec`, 1);
+      const cmd = commandProblems(t.verify.command, t.verify.pins);
+      if (cmd.length) throw new RulesError(`${w}.verify: ${cmd.join('; ')}`);
     }
     return {
       id: t.id, vendor: t.vendor, description: t.description, policy: policy(t.policy, `${w}.policy`), autoLimit, most,
-      ...(t.quote !== undefined ? { quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}) } } : {}),
+      ...(t.quote !== undefined ? { quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}), ...(t.quote.options !== undefined ? { options: t.quote.options } : {}), ...(t.quote.waitSec !== undefined ? { waitSec: t.quote.waitSec } : {}) } } : {}),
       ...(t.inbox !== undefined ? { inbox: { card: https(t.inbox.card, `${w}.inbox.card`), ...(t.inbox.offer !== undefined ? { offer: t.inbox.offer } : {}), waitSec: t.inbox.waitSec, ...(t.inbox.price !== undefined ? { price: t.inbox.price } : {}) } } : {}),
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
+      ...(t.chart !== undefined ? { chart: { x: { pointer: t.chart.x.pointer, ...(t.chart.x.scale !== undefined ? { scale: t.chart.x.scale } : {}) }, series: t.chart.series.map((x: J) => ({ name: x.name, pointer: x.pointer, ...(x.scale !== undefined ? { scale: x.scale } : {}) })) } } : {}),
       ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec, ...(t.verify.pins !== undefined ? { pins: { ...t.verify.pins } } : {}) } } : {}),
       ...(t.approvers !== undefined ? { approvers: [...t.approvers] } : {}),
     };

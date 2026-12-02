@@ -37,7 +37,7 @@ export function lastJson(stdout: string): J {
 const QUOTE_STOP = [/^Stopped before funding: /, /^vault-buy approve 0x[0-9a-fA-F]{64} \d+$/];
 export const quoteLog = (line: string): string | null => (QUOTE_STOP.some((re) => re.test(line.trim())) ? null : line);
 
-const INBOX = join(dirname(fileURLToPath(import.meta.url)), 'vault-inbox.ts');
+const INBOX = join(dirname(fileURLToPath(import.meta.url)), 'vault-offer.ts');
 const lc = (x: unknown) => String(x ?? '').toLowerCase();
 
 export interface Card {
@@ -63,9 +63,21 @@ export function readCard(raw: J, seller: string, offer?: string): Card | string 
 async function fetchCard(url: string): Promise<J> {
   const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`the card at ${new URL(url).host} answered ${res.status}`);
-  const text = await res.text();
-  if (text.length > 65_536) throw new Error('the card is over 64 KiB');
-  return JSON.parse(text);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('the card has no body');
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 65_536) {
+      await reader.cancel().catch(() => {});
+      throw new Error('the card is over 64 KiB');
+    }
+    parts.push(value);
+  }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 
 const tail = (s: string, n = 400) => s.trim().split('\n').slice(-3).join(' ').replace(/[^\x20-\x7e]/g, '?').slice(-n);
@@ -89,6 +101,26 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       });
       child.on('close', (code) => resolve({ code, stdout, stderr }));
     });
+  };
+  const httpQuote = async (task: Task, seller: string, scope: J, x: QuoteExtra): Promise<QuoteResult> => {
+    const q = task.quote!;
+    const credential = q.credentialEnv ? o.credential?.(q.credentialEnv) : undefined;
+    if (q.credentialEnv && !credential) return { ok: false, reason: `the task needs ${q.credentialEnv} in the runner's environment: nothing was asked` };
+    const input = { url: q.url, scope, ...(q.options !== undefined ? { options: fill(q.options, x.values ?? {}) } : {}), ...(q.defaults ? { defaults: q.defaults } : {}), waitSec: q.waitSec ?? 60 };
+    const progress = (l: string) => {
+      if (!l.startsWith('PROGRESS ')) return l;
+      try {
+        const j = JSON.parse(l.slice(9));
+        if (j?.kind === 'quote.waiting') x.progress?.('quote.waiting', { status: Number(j.status), detail: String(j.detail ?? '').slice(0, 120), waitSec: input.waitSec });
+      } catch {}
+      return null;
+    };
+    const got = await run(['quote'], { CROW_SELLER: seller, CREST_CLIENT_DIR: o.checkout, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, progress, INBOX, JSON.stringify(input));
+    const j = lastJson(got.stdout);
+    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `the seller gave no quote within ${input.waitSec} s (last answer ${j.lastStatus}): nothing was paid` };
+    if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the quote could not be read: ${tail(got.stderr)}` };
+    const check = j.vault?.check ?? {};
+    return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
   };
   const inboxQuote = async (task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra): Promise<QuoteResult> => {
     const inbox = task.inbox!;
@@ -125,6 +157,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     async quote(task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra = {}): Promise<QuoteResult> {
       if (task.inbox) return inboxQuote(task, seller, scope, budget, x);
       if (!task.quote) return { ok: false, reason: 'the task names no quote' };
+      if (task.quote.options !== undefined || task.quote.waitSec !== undefined) return httpQuote(task, seller, scope, x);
       const credential = task.quote.credentialEnv ? o.credential?.(task.quote.credentialEnv) : undefined;
       if (task.quote.credentialEnv && !credential) return { ok: false, reason: `the task needs ${task.quote.credentialEnv} in the runner's environment: nothing was asked` };
       const r = await run([task.quote.url, JSON.stringify(scope), budget.toString(), ...(task.quote.defaults ? [task.quote.defaults] : [])], { CROW_SELLER: seller, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, quoteLog);
