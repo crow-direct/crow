@@ -56,6 +56,7 @@ import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare,
 import { firstStored, hasBond, MAX_REGISTRATION_BYTES, register, RegistrationError, type Bond, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
+import { checkRequest, INBOX_LIMITS, InboxError, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
 import { fieldOf, problemBody, problemHeaders, statusOf, type ApiProblem, type ApiProblemType, type ProblemMembers } from './problems.js';
@@ -63,7 +64,7 @@ import type { Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.15';
+export const SCHEMA_VERSION = '0.16';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -116,6 +117,7 @@ const RETRY_UNSENT_SEC = 5;
 export type QuotaSubject = { client: string } & (
   | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation }
   | { kind: 'ciphertext'; id: Sha256; bytes: number }
+  | { kind: 'request'; id: Hex32; bytes: number }
 );
 
 export type QuotaTake = { refuse: ApiProblem } | { settle: (accepted: boolean) => Promise<void> } | undefined;
@@ -132,6 +134,9 @@ export interface OperatorOptions {
   onInternal?: (failure: InternalFailure) => void;
   policy?: RelayPolicy;
   store?: CiphertextStore;
+  /** ADR-0057: the request inbox. Without one, `/v1/requests` answers 404 and the stream sends no notice. */
+  inbox?: InboxStore;
+  inboxLimits?: InboxLimits;
   maxCiphertextBytes?: number;
   baseUrl?: string;
   notes?: readonly string[];
@@ -625,6 +630,7 @@ export class Operator {
     if (s[0] !== 'v1') fail('not_found', `no route ${path}`);
     if (s[1] === 'ciphertext') return this.ciphertext(ctx);
     if (s[1] === 'feedback') return this.feedback(ctx);
+    if (s[1] === 'requests') return this.requests(ctx);
     if (method === 'POST' && s[1] === 'prepare' && s.length === 3) return this.prepare(ctx, s[2]!);
     if (method === 'POST') return this.write(ctx);
     if (method !== 'GET') fail('not_found', `no route ${method} ${path}`);
@@ -1142,6 +1148,60 @@ export class Operator {
     );
   }
 
+  private async inboxCall<T>(f: () => Promise<T>): Promise<T> {
+    try {
+      return await f();
+    } catch (e) {
+      if (e instanceof InboxError) throw new HttpProblem(e.problem);
+      throw e;
+    }
+  }
+
+  /** ADR-0057: requests expire and are kept by the settlement clock, as read tokens and registrations are. */
+  private inboxNow(): number {
+    return Date.parse(this.settlementNow());
+  }
+
+  private listViewerOf(ctx: Ctx): Promise<Address> {
+    const header = ctx.req.headers['authorization'];
+    return this.inboxCall(() => listViewer(typeof header === 'string' ? header : undefined, { domain: this.domain, operator: this.signer, now: this.inboxNow() }));
+  }
+
+  private async requests(ctx: Ctx): Promise<void> {
+    const inbox = this.o.inbox ?? fail('not_found', 'this operator keeps no request inbox; post the same signed request to another operator');
+    const limits = this.o.inboxLimits ?? INBOX_LIMITS;
+    if (ctx.segments.length !== 2) fail('not_found', `no route ${ctx.method} ${ctx.url.pathname}`);
+    const receipt = (r: StoredRequest) => ({ id: r.id, receivedAt: r.receivedAt, retentionUntil: r.retentionUntil });
+    if (ctx.method === 'GET') {
+      this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
+      const viewer = await this.listViewerOf(ctx);
+      const page = paginate(await inbox!.list(viewer, this.inboxNow()), (r) => r.seq, ctx.url.searchParams);
+      return this.send(ctx, this.ok({ items: page.items.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.nextCursor }));
+    }
+    if (ctx.method !== 'POST') fail('not_found', `no route ${ctx.method} ${ctx.url.pathname}`);
+    const budget = this.o.rateLimit?.writes ?? 0;
+    const client = `w:${this.client(ctx)}`;
+    const known = this.knownKey(ctx);
+    if (!known) this.throttle(client, budget);
+    const raw = await this.countedIfRefused(known, client, budget, () => this.body(ctx, limits.maxBodyBytes));
+    if (known && this.replayed(ctx, raw)) return;
+    if (known) this.throttle(client, budget);
+    if (ctx.url.searchParams.has('validateOnly')) fail('invalid_terms', 'a request has no dry run', { field: 'validateOnly' });
+    const { id, request } = await this.inboxCall(() => checkRequest(raw, { domain: this.domain, now: this.inboxNow() }));
+    const signer = `w:${lc(request.from)}`;
+    return this.idempotent(ctx, raw, async () => {
+      const was = await inbox!.get(id);
+      if (was && Date.parse(was.retentionUntil) > this.inboxNow()) return this.ok(receipt(was));
+      this.admit(signer, budget);
+      const bytes = Buffer.byteLength(JSON.stringify(request.sealed));
+      return this.withinQuota({ client: this.client(ctx), kind: 'request', id, bytes }, async () => {
+        const { row, stored } = await inbox!.put(newRow(id, request, this.inboxNow(), limits));
+        if (stored) this.charge(signer);
+        return this.ok(receipt(row));
+      });
+    });
+  }
+
   private async feedback(ctx: Ctx): Promise<void> {
     const desk = this.desk ?? fail('not_found', 'this operator takes no reports');
     const s = ctx.segments;
@@ -1304,6 +1364,7 @@ export class Operator {
     const limits = {
       ...(r ? { reads: { limit: r.reads, windowSec, per: 'client' }, writes: { limit: r.writes, windowSec, per: 'signer' } } : {}),
       ...(this.o.store ? { maxCiphertextBytes: this.maxCiphertextBytes } : {}),
+      ...(this.o.inbox ? { requests: { ...(this.o.inboxLimits ?? INBOX_LIMITS) } } : {}),
       maxJudgedPlaintextBytes: JUDGED_MAX_PLAINTEXT_BYTES,
       idempotency: { replays: 'success-only', retention: 'process' },
     };
@@ -1342,6 +1403,9 @@ export class Operator {
     const from = ctx.url.searchParams.get('from') ?? '0';
     if (!/^\d{1,15}$/.test(from)) fail('invalid_terms', 'from must be a sequence number', { field: 'from' });
     let next = Number(from);
+    const inbox = this.o.inbox;
+    const viewer = inbox && ctx.req.headers['authorization'] !== undefined ? await this.listViewerOf(ctx) : undefined;
+    let heard = viewer ? Math.max(-1, ...(await inbox!.list(viewer, this.inboxNow())).map((r) => r.seq)) : -1;
     const { res } = ctx;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     this.streams.add(res);
@@ -1350,6 +1414,14 @@ export class Operator {
       for await (const e of this.o.settlement.events(next)) {
         res.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(this.projectEvent(e))}\n\n`);
         next = e.seq + 1;
+      }
+      // ADR-0057: a notice carries no id line, so a follower's last event ID stays a settlement sequence number.
+      if (viewer) {
+        for (const r of await inbox!.list(viewer, this.inboxNow())) {
+          if (r.seq <= heard) continue;
+          res.write(`event: request.received\ndata: ${JSON.stringify({ id: r.id, to: r.request.to, receivedAt: r.receivedAt })}\n\n`);
+          heard = r.seq;
+        }
       }
       await new Promise((r) => setTimeout(r, SSE_POLL_MS));
     }

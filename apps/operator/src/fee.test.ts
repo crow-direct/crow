@@ -53,7 +53,7 @@ describe('operator fee (ADR-0023)', () => {
     const status = (await call(op.url, 'GET', '/v1/status')).body;
     expect(parseOperatorStatus(status).ok).toBe(true);
     expect(status['fees']).toEqual({ operator: D33 });
-    expect(status['schemaVersion']).toBe('0.15');
+    expect(status['schemaVersion']).toBe('0.16');
     expect((status['domain'] as J)['version']).toBe('0.8');
     expect(((await call(op.url, 'GET', '/.well-known/holdback.json')).body['fees'] as J)['operator']).toEqual(D33);
     const free = await w.operator('op-2');

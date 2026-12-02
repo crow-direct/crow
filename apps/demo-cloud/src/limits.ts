@@ -1,10 +1,10 @@
 import { canonicalKeccak, type Hex32, type Sha256 } from '@holdback/core';
-import { MAX_REGISTRATION_BYTES, PROBLEM_BASE, PROBLEMS, type ApiProblemType, type QuotaSubject, type QuotaTake } from '@holdback/operator';
+import { INBOX_LIMITS, MAX_REGISTRATION_BYTES, PROBLEM_BASE, PROBLEMS, type ApiProblemType, type QuotaSubject, type QuotaTake } from '@holdback/operator';
 import type { WorldStorage } from './storage.js';
 
 export const FLOOD_CEILING = { limit: 500, periodSec: 10 } as const;
 
-export const DEFAULT_DAILY_CAPS = { fundedDeals: 100, ciphertextBytes: 268_435_456, fundedDealsAll: 200 } as const;
+export const DEFAULT_DAILY_CAPS = { fundedDeals: 100, ciphertextBytes: 268_435_456, fundedDealsAll: 200, requests: 100, requestsAll: 2000 } as const;
 
 export const DEFAULT_JUDGED_DEALS_PER_PAIR = 3;
 
@@ -14,6 +14,9 @@ export interface DailyCapLimits {
   fundedDeals: number;
   ciphertextBytes: number;
   fundedDealsAll: number;
+  /** ADR-0057: new inbox requests per client per operator per UTC day, and across all clients. */
+  requests?: number;
+  requestsAll?: number;
 }
 
 export function clientKey(ip: string): string {
@@ -54,7 +57,10 @@ export function problemResponse(type: ApiProblemType, detail: string, members: {
 
 export const MAX_BODY_BYTES = 1_048_576;
 
-export const bodyCapOf = (path: string): number => (path.replace(/\/+$/, '') === '/v1/adjudicators' ? MAX_REGISTRATION_BYTES : MAX_BODY_BYTES);
+export const bodyCapOf = (path: string): number => {
+  const p = path.replace(/\/+$/, '');
+  return p === '/v1/adjudicators' ? MAX_REGISTRATION_BYTES : p === '/v1/requests' ? INBOX_LIMITS.maxBodyBytes : MAX_BODY_BYTES;
+};
 
 export function oversized(request: Request, path: string): Response | null {
   if (request.method === 'GET' || request.method === 'HEAD') return null;
@@ -90,6 +96,7 @@ interface CapRow {
   funded: number;
   seen: string[];
   bytes: number;
+  requests?: number;
 }
 
 export type TakeRefusal = 'client' | 'global';
@@ -177,6 +184,28 @@ export class DailyCaps {
     return { ok: true, counted: true };
   }
 
+  get requestCaps(): { perClient: number; all: number } {
+    return { perClient: this.limits.requests ?? DEFAULT_DAILY_CAPS.requests, all: this.limits.requestsAll ?? DEFAULT_DAILY_CAPS.requestsAll };
+  }
+
+  async takeRequest(node: number, client: string): Promise<Take> {
+    const { key, row, all } = await this.pair(node, client);
+    if ((row.requests ?? 0) >= this.requestCaps.perClient) return this.refused('client');
+    if ((all.row.requests ?? 0) >= this.requestCaps.all) return this.refused('global');
+    row.requests = (row.requests ?? 0) + 1;
+    all.row.requests = (all.row.requests ?? 0) + 1;
+    await this.storage.put({ [key]: row, [all.key]: all.row });
+    return { ok: true, counted: true };
+  }
+
+  async settleRequest(node: number, client: string, accepted: boolean): Promise<void> {
+    if (accepted) return;
+    const { key, row, all } = await this.pair(node, client);
+    row.requests = Math.max(0, (row.requests ?? 0) - 1);
+    all.row.requests = Math.max(0, (all.row.requests ?? 0) - 1);
+    await this.storage.put({ [key]: row, [all.key]: all.row });
+  }
+
   async settleBytes(node: number, client: string, bytes: number, accepted: boolean): Promise<void> {
     if (accepted || bytes === 0) return;
     const { key, row } = await this.row(node, client);
@@ -201,6 +230,12 @@ export function dailyCapQuota(
       const t = await caps.takeBytes(node, client, bytes, () => stored(id));
       if (!t.ok) return refuse(`this operator stores at most ${caps.limits.ciphertextBytes} bytes of new ciphertext a day (UTC) per client (an IPv4 address or an IPv6 /64), and this upload of ${bytes} bytes would pass it. Retry after 00:00 UTC, upload to another operator, or keep the ciphertext in a store of your own: the delivery names its URI`, t.retryAfterSec);
       return t.counted ? { settle: (ok) => caps.settleBytes(node, client, bytes, ok) } : undefined;
+    }
+    if (about.kind === 'request') {
+      const t = await caps.takeRequest(node, client);
+      if (!t.ok && t.reason === 'global') return refuse(`this operator keeps at most ${caps.requestCaps.all} new inbox requests a day (UTC) across all clients, and today's are used. Retry after 00:00 UTC, or post the same signed request to another operator`, t.retryAfterSec);
+      if (!t.ok) return refuse(`this operator keeps at most ${caps.requestCaps.perClient} new inbox requests a day (UTC) per client (an IPv4 address or an IPv6 /64), and this client has reached it. Retry after 00:00 UTC, or post the same signed request to another operator`, t.retryAfterSec);
+      return { settle: (ok) => caps.settleRequest(node, client, ok) };
     }
     const { op } = about;
     const deal = op.kind === 'hold' ? op.commitment.id : op.kind === 'fund' || (op.kind === 'agree' && op.fund) ? op.message.commitmentId : null;
