@@ -37,7 +37,13 @@ export interface ModelDay {
   input: number;
   output: number;
   errors?: Record<string, number>;
+  /** Calls by the model ID the provider's response named (R17 item 13); at most SERVED_KEYS IDs, the rest under `other`. */
+  served?: Record<string, number>;
+  /** Calls whose named model ID differed from the pinned one. */
+  mismatches?: number;
 }
+
+const SERVED_KEYS = 4;
 
 interface Day {
   day: string;
@@ -47,7 +53,7 @@ interface Day {
   byModel?: Record<string, ModelDay>;
 }
 
-const copyDay = (d: Day): Day => ({ ...d, byModel: Object.fromEntries(Object.entries(d.byModel ?? {}).map(([k, v]) => [k, { ...v, ...(v.errors ? { errors: { ...v.errors } } : {}) }])) });
+const copyDay = (d: Day): Day => ({ ...d, byModel: Object.fromEntries(Object.entries(d.byModel ?? {}).map(([k, v]) => [k, { ...v, ...(v.errors ? { errors: { ...v.errors } } : {}), ...(v.served ? { served: { ...v.served } } : {}) }])) });
 
 export class JudgeBudget {
   private today: Day | undefined;
@@ -103,6 +109,15 @@ export class JudgeBudget {
     m.calls += 1;
     m.input += u.inputTokens;
     m.output += u.outputTokens;
+    if (u.served !== undefined) {
+      const served = (m.served ??= {});
+      const k = Object.hasOwn(served, u.served) || Object.keys(served).length < SERVED_KEYS ? u.served : 'other';
+      served[k] = (Object.hasOwn(served, k) ? served[k]! : 0) + 1;
+    }
+    if (u.mismatch) {
+      m.mismatches = (m.mismatches ?? 0) + 1;
+      console.warn(`judge model mismatch: ${u.provider} pinned ${u.model} served ${u.served}`);
+    }
     this.dirty = true;
   }
 
