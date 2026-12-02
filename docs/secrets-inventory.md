@@ -14,6 +14,7 @@ Each has one item in the vault `Crow`, named in its references file in `config/s
 | --- | --- | --- | --- | --- | --- |
 | `HOLDBACK_ANTHROPIC_API_KEY` | The live judges' Anthropic key | `pnpm demo-cloud:secrets` and `pnpm demo --live`; Rafa | Worker secret on holdback-op1 | Yes: the operators' judges and the local live demo read one name (inferred) | `op1-judges-anthropic` (`judges.refs`) |
 | `HOLDBACK_OPENAI_COMPATIBLE_API_KEY` | The live judges' DeepSeek key | the same; Rafa | Worker secret on holdback-op1 | Yes, as above | `op1-judges-deepseek` (`judges.refs`) |
+| `HOLDBACK_GOOGLE_API_KEY` | The live judges' Google (Gemini) key, the third model family (added 2026-12-02) | `pnpm demo-cloud:secrets` and `pnpm demo --live`; Rafa | Worker secret on holdback-op1 | Yes, as above | `op1-judges-google` (`judges.refs`) |
 | `HOLDBACK_AGENT_ANTHROPIC_API_KEY` | The benchmark agents' Anthropic key, never the judges' | `pnpm duet` and `tools/one-click/bench.mjs --live`; Rafa | none | Yes: both tools read it | `mac-agents-anthropic` (`agents.refs`) |
 | `HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY` | The benchmark agents' DeepSeek key | `pnpm duet`; Rafa | none | No | `mac-agents-deepseek` (`agents.refs`) |
 | `E2E_SEPOLIA_SEED` | The Sepolia-only seed every round key derives from | `examples/e2e-keys.ts`, `examples/e2e-round.ts` (`docs/redeploy-contracts.md`, step 7); Rafa | none | No: one job, its keys derived by role | `mac-e2e-sepolia-seed` (`e2e.refs`) |
@@ -26,6 +27,16 @@ Each has one item in the vault `Crow`, named in its references file in `config/s
 **Plain configuration, not a secret:** `HOLDBACK_OPENAI_COMPATIBLE_BASE_URL` and `HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL` sit as plain values in their references files. `pnpm demo-cloud:secrets` still sends the first one to holdback-op1 as a secret, beside the keys.
 
 **The private repository** has console commands that load this same local file today. Its own references file holds their names: `control/secrets/console.refs` there.
+
+## Keys the development host reads: vault `Crow-Agents`
+
+Added 2026-12-02. One 1Password service account on the development host reads this vault and no other; `config/secrets/dev-host.refs` is the only references file that may name it (`scripts/secrets/refs.mjs`, `VAULTS`). None of the three exists yet: Rafa makes them when the development host is set up (row N161).
+
+| Name | What it is | Commands that need it, and who runs them | Runtime copy | Item (references file) |
+| --- | --- | --- | --- | --- |
+| `CROW_AGENTS_GITHUB_TOKEN` | The agents' GitHub account: a classic token, `repo` scope without `workflow`, 90 days | gh and git in agent sessions on the development host, through `infra/dev-host/with-keys.sh` | none | `devhost-agents-github` (`dev-host.refs`) |
+| `DIGITALOCEAN_ACCESS_TOKEN` | The `crow-parties` team's token: Droplets create, read and delete; tags; SSH keys and images read; 90 days | `infra/party/up.mjs`, `infra/party/team-test.mjs` and doctl; sessions on the development host, or Rafa for the team test | none | `devhost-parties-digitalocean` (`dev-host.refs`) |
+| `HOLDBACK_PARTY_ANTHROPIC_API_KEY` | The simulated parties' model key, from the Claude Console workspace `crow-parties` with a monthly spend limit | `infra/party/up.mjs`, which hands it to a party's machine for its run | on the party machine for its run | `devhost-parties-anthropic` (`dev-host.refs`) |
 
 ## Keys made where they work: nothing to move
 
