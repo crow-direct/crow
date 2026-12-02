@@ -7,6 +7,8 @@ import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
 import { FilesNotAdded, isRedirect, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
+import { cardOf, INBOX_PAGE, InboxReader, inboxConfigFrom, intakeKeys, priceFor, readRow, type InboxConfig } from './seller-inbox.ts';
+import { holdbackDomain } from '@holdback/core';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -46,6 +48,8 @@ export interface SellerAdapterConfig {
   alerts?: { callback?: string; secretEnv?: string; timeoutMs?: number };
   redelivery?: { refetchEverySec?: number; readyAuth?: { kind: 'bearer'; env: string } };
   shareDelivery?: 'held-reject' | 'delivered' | 'never';
+  /** ADR-0057: answer sealed proposals in the operators' request inbox (T-658). */
+  inbox?: InboxConfig;
   scope: Record<string, ScopeRule>;
   options?: Record<string, OptionRule>;
   termsRules?: TermsRule[];
@@ -91,7 +95,7 @@ export const DEFAULTS: Omit<SellerAdapterConfig, 'template'> = {
   redelivery: { refetchEverySec: 600 },
 };
 
-export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery'];
+export const FILE_KEYS = ['port', 'sellerApi', 'template', 'reportMapping', 'reportSalt', 'scope', 'options', 'termsRules', 'payoutAddress', 'clubId', 'adjudicators', 'mandate', 'signingKey', 'events', 'timing', 'rubricTiming', 'journal', 'pollMs', 'quoteAuth', 'quoteRateLimit', 'alerts', 'redelivery', 'shareDelivery', 'inbox'];
 const REMOVED: Array<[string, (c: J) => boolean, string]> = [
   ['stream', (c) => c?.stream !== undefined, 'the adapter learns of a funded hold by polling every pollMs; remove the field'],
   ['host', (c) => c?.host !== undefined, 'the adapter listens on 127.0.0.1 only, behind your proxy; remove the field'],
@@ -174,6 +178,7 @@ export function configFrom(f: J, file: string, files: ConfigFiles): SellerAdapte
     pollMs: f.pollMs ?? DEFAULTS.pollMs,
     redelivery: f.redelivery ?? DEFAULTS.redelivery,
     ...pass('payoutAddress'), ...pass('clubId'), ...pass('adjudicators'), ...pass('mandate'), ...pass('quoteAuth'), ...pass('quoteRateLimit'), ...pass('alerts'),
+    ...(f.inbox === undefined ? {} : { inbox: inboxConfigFrom(f.inbox, file, (p) => beside(p, 'inbox.card')) }),
   } as SellerAdapterConfig;
 }
 
@@ -225,11 +230,27 @@ export interface Deal {
   jobMovedTo?: Hex;
   reason?: RefusalReason;
   refund?: { path: string; body: J; at: string };
+  requestId?: string;
+}
+export interface InboxEntry {
+  at: string;
+  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined';
+  commitmentId?: string;
+  why?: string;
+  expiresAt?: string;
+  /** Manual approval: what the seller's person sees, kept until the request expires. */
+  from?: string;
+  proposal?: { buyer: string; buyerEncryptionPublicKey: string; buyerPaymentAddress?: string; scope: J; options?: J; price: { token: string; amount: string }; want?: string };
+  /** Who approved or declined, as the caller names them (for example slack:<team>:<user>); the seller's own record. */
+  by?: string;
+  catalogue?: { token: string; amount: string };
+  price?: { token: string; amount: string };
 }
 export interface Journal {
   deals: Record<string, Deal>;
   quotes: Record<string, { bodyHash: string; answer: J }>;
   mandatesSeen?: string[];
+  inbox?: Record<string, InboxEntry>;
 }
 
 export interface RunningAdapter {
@@ -708,6 +729,9 @@ export interface SellerAdapterCore {
   address: string;
   perDealKeys: boolean;
   chainId: number;
+  /** ADR-0057: the card to publish, and a list token for one operator's stream; both only with an inbox. */
+  card?: J;
+  inboxToken?(api: string): Promise<string>;
 }
 
 export type PublicRefusal = RefusalReason & { refusals: number; since?: string };
@@ -754,6 +778,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     ['quoteAuth.env', isRecord(c.quoteAuth) ? (c.quoteAuth as { env?: unknown }).env : undefined],
     ['alerts.secretEnv', isRecord(c.alerts) ? (c.alerts as { secretEnv?: unknown }).secretEnv : undefined],
     ['redelivery.readyAuth.env', isRecord(c.redelivery) && isRecord(c.redelivery!.readyAuth) ? (c.redelivery!.readyAuth as { env?: unknown }).env : undefined],
+    ['inbox.approveAuth.env', isRecord(c.inbox) && isRecord(c.inbox!.approveAuth) ? (c.inbox!.approveAuth as { env?: unknown }).env : undefined],
   ];
   const seenVar = new Map<string, string>();
   for (const [at, name] of credentialVars) {
@@ -773,7 +798,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   const held = new Map<string, string>();
   const holders: Array<[string, string[]]> = [
     ['HOLDBACK_KEY', valuesOf('HOLDBACK_KEY', false).map((v) => v.toLowerCase())],
-    ...credentialVars.map(([at, name]) => [at, valuesOf(name, at === 'quoteAuth.env' || at === 'redelivery.readyAuth.env')] as [string, string[]]),
+    ...credentialVars.map(([at, name]) => [at, valuesOf(name, at === 'quoteAuth.env' || at === 'redelivery.readyAuth.env' || at === 'inbox.approveAuth.env')] as [string, string[]]),
   ];
   for (const [at, values] of holders) {
     for (const v of values) {
@@ -863,6 +888,15 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   if (perDeal && !faucet) throw new Error(`signingKey "per-deal" takes a mandate for each deal key from the test service's faucet, and ${m.fromFaucet === false ? 'mandate.fromFaucet is false' : `these operators serve no faucet for club ${plain(String(clubId))}`}: set signingKey to "standing"`);
   const sellerKey = env['HOLDBACK_KEY'] as Hex;
   const holding = perDeal ? new Agent(operators, holdingKeyOf(sellerKey), new Uint8Array(32)).address : undefined;
+  // ADR-0057: requests go to the selling address and the offer must come from it, from a key this adapter holds.
+  const inbox = c.inbox;
+  if (inbox && (remote || perDeal)) throw new Error('inbox: requests go to the selling address and the offer must come from that address, so the inbox needs HOLDBACK_KEY and signingKey "standing"');
+  if (inbox && inbox.approve !== 'manual' && !BASE_UNITS.test(inbox.floor ?? '')) throw new Error('inbox.floor must be base units as a decimal string');
+  const approvers = inbox?.approve === 'manual' ? valuesOf(inbox.approveAuth?.env, true).map(sha256) : [];
+  if (inbox?.approve === 'manual' && approvers.length === 0) throw new Error(`set ${inbox.approveAuth?.env} to one or more credentials, comma-separated: your person approves requests with one`);
+  const inboxDomain = inbox ? holdbackDomain(pin.domain.chainId, pin.domain.verifyingContract as Hex) : undefined;
+  const intake = inbox ? intakeKeys((label) => derivedKey(sellerKey, label)) : undefined;
+  const inboxReader = inbox ? new InboxReader({ operators, key: sellerKey, domain: inboxDomain!, to: seller.address, now: () => seller.settlementNow() }) : undefined;
   const signers = new Map<string, Agent>();
   let dealGrantAfter = 0;
   const signerOf = (deal: Deal): Agent => {
@@ -1010,7 +1044,24 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   else log(`Payout address: ${payout}. Payments go there; the signing address ${seller.address} receives none.`);
   for (const w of moneyAddressWarnings('payout', payout, pin, adjudicators)) log(w);
 
-  async function offerFor(buyer: string, buyerEncryptionPublicKey: string, buyerPaymentAddress: string | undefined, scope: J, options: J): Promise<J> {
+  // ADR-0057, manual approval: the seller's API prices the scope (and refuses one it does not run) before a person sees it.
+  async function catalogueFor(buyer: string, scope: J, options: J): Promise<{ token: string; amount: string }> {
+    refusalFor(c, template, scope, options);
+    let quoted: J;
+    try {
+      quoted = await sellerApi.quote({ buyer, scope, options });
+    } catch (e) {
+      log(`Quote failed: ${plain((e as Error).message)}.`);
+      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+    }
+    const price = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
+    if (!price || typeof price.token !== 'string' || typeof price.amount !== 'string' || !BASE_UNITS.test(price.amount) || price.token.toLowerCase() !== token.id.toLowerCase()) {
+      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+    }
+    return { token: price.token, amount: price.amount };
+  }
+
+  async function offerFor(buyer: string, buyerEncryptionPublicKey: string, buyerPaymentAddress: string | undefined, scope: J, options: J, over: { nonce?: Hex; requestId?: string; price?: (quoted: { token: string; amount: string }) => { token: string; amount: string } } = {}): Promise<J> {
     refusalFor(c, template, scope, options);
     for (const w of moneyAddressWarnings('payment', buyerPaymentAddress ?? buyer, pin, adjudicators)) log(`Quote from ${buyer}: ${w}`);
     try {
@@ -1029,15 +1080,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       log(`Quote failed: ${plain((e as Error).message)}.`);
       throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
     }
-    const price = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
-    if (!price || typeof price.token !== 'string' || typeof price.amount !== 'string' || !BASE_UNITS.test(price.amount)) {
+    const catalogue = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
+    if (!catalogue || typeof catalogue.token !== 'string' || typeof catalogue.amount !== 'string' || !BASE_UNITS.test(catalogue.amount)) {
       log('Quote refused: the seller API\'s price is not {token, amount} with the amount in base units as a decimal string.');
       throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
     }
-    if (price.token.toLowerCase() !== token.id.toLowerCase()) {
-      log(`Quote refused: the seller API priced in ${plain(price.token).slice(0, 80)}; this settlement layer's token is ${token.id} (${token.symbol}).`);
+    if (catalogue.token.toLowerCase() !== token.id.toLowerCase()) {
+      log(`Quote refused: the seller API priced in ${plain(catalogue.token).slice(0, 80)}; this settlement layer's token is ${token.id} (${token.symbol}).`);
       throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
     }
+    const price = over.price ? over.price({ token: catalogue.token, amount: catalogue.amount }) : catalogue;
     const deliverWithinSec = quoted.deliverWithinSec;
     if (deliverWithinSec !== undefined && (!Number.isSafeInteger(deliverWithinSec) || deliverWithinSec < 0)) throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
     const validForSec = quoted.validForSec;
@@ -1046,7 +1098,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (validForSec !== undefined) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
     const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
     let signer = seller;
-    let nonce: Hex | undefined;
+    let nonce: Hex | undefined = over.nonce;
     let grantMs: number | null = null;
     if (perDeal) {
       const waitSec = Math.ceil((dealGrantAfter - Date.now()) / 1000);
@@ -1089,7 +1141,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const { id, terms } = offer;
     if (perDeal) signers.set(id, signer);
     if (String(terms.sellerPayoutAddress).toLowerCase() !== payout) throw new Error(`the signed offer ${id} names ${terms.sellerPayoutAddress} as the payout address, not the configured ${payout}`);
-    journal.deals[id] = { id, stage: 'offered', startConfig, terms, scope, ...(options === undefined ? {} : { options }), ...(typeof quoted.quoteId === 'string' ? { quoteId: quoted.quoteId } : {}), ...(salting ? { salt: `0x${randomBytes(32).toString('hex')}` } : {}), times: { offered: new Date().toISOString() } };
+    journal.deals[id] = { id, stage: 'offered', startConfig, terms, scope, ...(options === undefined ? {} : { options }), ...(over.requestId === undefined ? {} : { requestId: over.requestId }), ...(typeof quoted.quoteId === 'string' ? { quoteId: quoted.quoteId } : {}), ...(salting ? { salt: `0x${randomBytes(32).toString('hex')}` } : {}), times: { offered: new Date().toISOString() } };
     save();
     emit('deal.offered', { commitmentId: id, price: terms.price, ...(quoted.units === undefined ? {} : { units: quoted.units }), deliverWithinSec: Math.round((Date.parse(terms.timing.deliverBy) - Date.parse(terms.createdAt)) / 1000), sellerApiQuoteMs, ...(perDeal ? { grantMs } : {}) });
     log(`${id} is offered${perDeal ? `, signed by its deal key ${signer.address},` : ''} to ${terms.buyer} for ${terms.price.amount} base units of ${plain(terms.price.token)}; the offer expires ${terms.timing.offerExpiresAt}.`);
@@ -1321,6 +1373,16 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         lastError.set('mandate', message);
       }
     }
+    if (inboxReader) {
+      try {
+        await answerRequests(passNow);
+        lastError.delete('inbox');
+      } catch (e) {
+        const message = plain((e as Error).message);
+        if (lastError.get('inbox') !== message) log(`The inbox pass failed: ${message}. The adapter tries again at the next poll.`);
+        lastError.set('inbox', message);
+      }
+    }
     for (const deal of Object.values(journal.deals)) {
       if (closed) return;
       if (!['offered', 'starting', 'start-unknown', 'started', 'refused', 'delivering'].includes(deal.stage)) continue;
@@ -1338,6 +1400,84 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       }
     }
   }
+  // ADR-0057 (T-658): each pass lists the requests to this seller, checks and opens each new one itself, and answers
+  // with an offer from the selling address at the proposed price (at or above inbox.floor) or the catalogue price.
+  // A request answered or ignored once is never answered again; a 503 from the seller's side is tried next pass.
+  async function answerRequests(passNow: () => Promise<number>): Promise<void> {
+    const seen = (journal.inbox ??= {});
+    const { rows, failures } = await inboxReader!.list();
+    for (const f of failures) {
+      const key = `inbox ${f.split(':')[0]}`;
+      if (lastError.get(key) !== f) log(`The inbox at ${f} could not be read; the adapter lists the other operators and tries again at the next poll.`);
+      lastError.set(key, f);
+    }
+    const now = await passNow();
+    let changed = false;
+    for (const [id, e] of Object.entries(seen)) {
+      if (Date.parse(e.expiresAt ?? e.at) + 86_400_000 < now) {
+        delete seen[id];
+        changed = true;
+      }
+    }
+    for (const row of rows) {
+      if (closed) break;
+      if (typeof row.id === 'string' && seen[row.id]) continue;
+      const r = await readRow(row, { domain: inboxDomain!, to: seller.address, now, secretKey: intake!.secretKey });
+      if (seen[r.id]) continue;
+      const at = new Date().toISOString();
+      if (!r.ok) {
+        seen[r.id] = { at, outcome: 'ignored', why: r.why };
+        changed = true;
+        log(`Request ${r.id} is ignored: ${r.why}.`);
+        emit('request.ignored', { requestId: r.id, why: r.why });
+        continue;
+      }
+      const p = r.proposal;
+      if (inbox!.approve === 'manual') {
+        try {
+          const catalogue = await catalogueFor(p.buyer, p.scope, p.options);
+          seen[r.id] = { at, outcome: 'pending', expiresAt: r.expiresAt, from: String(row.request.from).toLowerCase(), proposal: p, catalogue };
+          log(`Request ${r.id} waits for your approval: ${p.buyer} (from ${String(row.request.from).toLowerCase()}) proposes ${p.price.amount} base units; your price is ${catalogue.amount}. Approve or decline it at GET /inbox, or POST /requests/${r.id}/approve or /decline.`);
+          emit('request.held', { requestId: r.id, proposed: p.price, catalogue });
+        } catch (e) {
+          if (e instanceof Refused && e.status === 503) continue;
+          const why = plain((e as Error).message).slice(0, 300);
+          seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt };
+          log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
+          emit('request.ignored', { requestId: r.id, why });
+        }
+        changed = true;
+        continue;
+      }
+      let countered = false;
+      try {
+        const answer = await offerFor(p.buyer, p.buyerEncryptionPublicKey, p.buyerPaymentAddress, p.scope, p.options, {
+          nonce: r.id as Hex,
+          requestId: r.id,
+          price: (catalogue) => {
+            const d = priceFor(p.price, catalogue, inbox!.floor!);
+            countered = d.countered;
+            return d.price;
+          },
+        });
+        seen[r.id] = { at, outcome: countered ? 'countered' : 'offered', commitmentId: answer.commitmentId, expiresAt: r.expiresAt };
+        log(`Request ${r.id} from ${p.buyer} proposed ${p.price.amount} base units; ${countered ? `below the floor, so the offer ${answer.commitmentId} counters at the catalogue price ${answer.price.amount}` : `the offer ${answer.commitmentId} takes that price`}.`);
+        emit('request.answered', { requestId: r.id, commitmentId: answer.commitmentId, proposed: p.price, price: answer.price, countered });
+      } catch (e) {
+        if (e instanceof Refused && e.status === 503) {
+          log(`Request ${r.id} waits: ${plain(e.message)}. The adapter tries again at the next poll.`);
+          continue;
+        }
+        const why = plain((e as Error).message).slice(0, 300);
+        seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt };
+        log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
+        emit('request.ignored', { requestId: r.id, why });
+      }
+      changed = true;
+    }
+    if (changed) save();
+  }
+
   const wake = () => {
     if (closed) return;
     if (running) return void (again = true);
@@ -1350,6 +1490,81 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   };
 
   type Send = (status: number, body: unknown, headers?: Record<string, string>) => Response;
+
+  // ADR-0057, manual approval: GET /inbox (the page), GET /requests, POST /requests/<id>/approve and /decline. Every call
+  // but the page needs the approval credential (inbox.approveAuth), so another site's page cannot call them.
+  const approving = new Set<string>();
+  const statusOf = (e: InboxEntry): string => (e.outcome === 'countered' ? 'offered' : e.outcome);
+  async function inboxRoute(req: Request, path: string): Promise<Response | undefined> {
+    if (inbox?.approve !== 'manual') return undefined;
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+    if (path === '/inbox') {
+      if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /inbox serves the approval page' });
+      return new Response(INBOX_PAGE, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'", 'x-content-type-options': 'nosniff' } });
+    }
+    if (path !== '/requests' && !path.startsWith('/requests/')) return undefined;
+    if (!bearerOk(req, approvers)) return json(401, { type: 'unauthorized', detail: `this route needs Authorization: Bearer <a credential from ${inbox.approveAuth!.env}>` }, { 'www-authenticate': 'Bearer realm="requests"' });
+    const seen = (journal.inbox ??= {});
+    const now = await seller.settlementNow();
+    if (path === '/requests') {
+      if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /requests lists the requests' });
+      const items = Object.entries(seen)
+        .filter(([, e]) => e.proposal !== undefined)
+        .map(([id, e]) => ({ requestId: id, status: statusOf(e) === 'pending' && Date.parse(e.expiresAt ?? '') <= now ? 'expired' : statusOf(e), from: e.from, buyer: e.proposal!.buyer, scope: e.proposal!.scope, ...(e.proposal!.options === undefined ? {} : { options: e.proposal!.options }), ...(e.proposal!.want === undefined ? {} : { want: e.proposal!.want }), proposed: e.proposal!.price, catalogue: e.catalogue, ...(e.price ? { price: e.price } : {}), ...(e.commitmentId ? { commitmentId: e.commitmentId } : {}), ...(e.by ? { by: e.by } : {}), receivedAt: e.at, expiresAt: e.expiresAt }))
+        .sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
+      return json(200, { items });
+    }
+    const m = /^\/requests\/(0x[0-9a-f]{64})\/(approve|decline)$/.exec(path);
+    if (!m) return json(404, { type: 'not_found', detail: 'POST /requests/<requestId>/approve or /decline' });
+    if (req.method !== 'POST') return json(405, { type: 'method_not_allowed', detail: 'this route takes POST' });
+    const id = m[1]!;
+    const e = seen[id];
+    if (!e || e.proposal === undefined) return json(404, { type: 'not_found', detail: `no request ${id} waits here` });
+    let body: J = {};
+    const text = await req.text();
+    if (text.length > 4096) return json(413, { type: 'payload_too_large', detail: 'the body is at most 4096 bytes' });
+    if (text.trim() !== '') {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return json(400, { type: 'invalid_body', detail: 'the body is {}, or {"price": "<base units>", "by": "<who>"}' });
+      }
+    }
+    const byOk = (v: J) => v === undefined || (typeof v === 'string' && /^[\x20-\x7e]{1,200}$/.test(v));
+    if (!isRecord(body) || !byOk(body.by)) return json(400, { type: 'invalid_body', detail: 'by, when given, is up to 200 printable ASCII characters naming who decided' });
+    const by = typeof body.by === 'string' ? { by: body.by } : {};
+    if (m[2] === 'decline') {
+      if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });
+      seen[id] = { ...e, ...by, outcome: 'declined', at: new Date().toISOString() };
+      save();
+      log(`Request ${id} is declined: no offer is sent.`);
+      emit('request.declined', { requestId: id });
+      return json(200, { requestId: id, status: 'declined' });
+    }
+    if (e.outcome === 'offered' || e.outcome === 'countered') return json(200, { requestId: id, status: 'offered', commitmentId: e.commitmentId, price: e.price });
+    if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });
+    if (!(Date.parse(e.expiresAt ?? '') > now)) return json(409, { type: 'deadline_passed', detail: `request ${id} expired at ${e.expiresAt}` });
+    if (Object.keys(body).some((k) => k !== 'price' && k !== 'by') || (body.price !== undefined && (typeof body.price !== 'string' || !BASE_UNITS.test(body.price)))) return json(400, { type: 'invalid_body', detail: 'the body is {} or {"price": "<base units as a decimal string>"}' });
+    const p = e.proposal;
+    const sameToken = p.price.token.toLowerCase() === token.id.toLowerCase();
+    if (body.price === undefined && !sameToken) return json(400, { type: 'invalid_body', detail: `the proposal is in ${plain(p.price.token).slice(0, 60)}, not ${token.id}: approve with {"price": "<base units>"}` });
+    const amount: string = body.price ?? p.price.amount;
+    if (approving.has(id)) return json(409, { type: 'in_progress', detail: `request ${id} is being offered now` });
+    approving.add(id);
+    try {
+      const answer = await offerFor(p.buyer, p.buyerEncryptionPublicKey, p.buyerPaymentAddress, p.scope, p.options, { nonce: id as Hex, requestId: id, price: (catalogue) => ({ token: catalogue.token, amount }) });
+      seen[id] = { ...e, ...by, outcome: 'offered', commitmentId: answer.commitmentId, price: answer.price, at: new Date().toISOString() };
+      save();
+      log(`Request ${id} is approved${body.by ? ` by ${plain(body.by)}` : ''}: the offer ${answer.commitmentId} to ${p.buyer} is ${answer.price.amount} base units.`);
+      emit('request.answered', { requestId: id, commitmentId: answer.commitmentId, proposed: p.price, price: answer.price, approved: true });
+      return json(200, { requestId: id, status: 'offered', commitmentId: answer.commitmentId, price: answer.price, expiresAt: answer.expiresAt });
+    } catch (err) {
+      if (err instanceof Refused) return json(err.status, { type: err.type, detail: err.message }, err.headers);
+      throw err;
+    } finally {
+      approving.delete(id);
+    }
+  }
   const send: Send = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
   function readySignal(req: Request, commitmentId: string): Response {
@@ -1606,6 +1821,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   }
 
   async function handle(req: Request, path: string = new URL(req.url).pathname): Promise<Response> {
+    const fromInbox = await inboxRoute(req, path);
+    if (fromInbox) return fromInbox;
     if (path === '/defaults' && req.method === 'GET') return new Response(defaults, { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
     const readyFor = refusal.ready ? /^\/deals\/(0x[0-9a-fA-F]{64})\/ready$/.exec(path)?.[1] : undefined;
     if (readyFor) return readySignal(req, readyFor);
@@ -1655,6 +1872,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     address: seller.address,
     perDealKeys: perDeal,
     chainId: pin.domain.chainId,
+    ...(inbox ? { card: cardOf(seller.address, intake!.publicKey, inbox.offers), inboxToken: (api: string) => inboxReader!.token(api) } : {}),
     announce(where: string) {
       log(`Seller adapter for ${perDeal ? `a fresh key each deal, from HOLDBACK_KEY at ${seller.address},` : seller.address} ${where}, ${Object.keys(journal.deals).length} deals.`);
       const source = (yes: boolean) => (yes ? 'from discovery' : 'from the configuration');
@@ -1664,6 +1882,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       const limit = c.quoteRateLimit?.overall;
       log(sellerApi.describe);
       log(`The quote route takes ${c.quoteAuth ? `a bearer credential from ${plain(c.quoteAuth.env)}` : 'no credential'}; rate limit ${limit ? `${limit.requests} per ${limit.windowSec} s` : 'none'}.`);
+      if (inbox) log(`The inbox ${inbox.approve === 'manual' ? `holds each proposal to ${seller.address} for your approval at GET /inbox (credential from ${plain(inbox.approveAuth!.env)})` : `answers proposals to ${seller.address}: at or above ${inbox.floor} base units an offer at the proposed price, below it an offer at the catalogue price`}; buyers seal to the intake key ${intake!.publicKey}, on the card ${plain(inbox.card)}.`);
     },
     close: async () => {
       closed = true;
