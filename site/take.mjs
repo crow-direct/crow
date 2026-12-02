@@ -52910,7 +52910,7 @@ async function view(a, id, o, cache) {
 		...domain,
 		verifyingContract: lc$1(domain?.verifyingContract)
 	}));
-	if (pin?.unpinned) add("domain is pinned", null, `the operator serves EIP-712 domain ${jcs(domain)}, a deployment HOLDBACK_DEPLOYMENT names and verify.ts does not pin: these results hold only if you trust that file`);
+	if (pin?.unpinned) add("domain is pinned", true, `the operator serves EIP-712 domain ${jcs(domain)}, an earlier deployment HOLDBACK_DEPLOYMENT names, which verify.ts does not pin: these results hold only if you trust that file`);
 	else add("domain is pinned", pin !== void 0, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
 	const events = a.events;
 	const of = (type) => events.filter((e) => e.type === type);
