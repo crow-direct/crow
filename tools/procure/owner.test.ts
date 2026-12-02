@@ -23,7 +23,7 @@ const rules = (vendors: J[]) => ({
 const TEST = { id: 'crow-test', seller: SELLER, policy: 'auto', name: "Crow's test seller" };
 const LABV = { id: 'robotics-lab', seller: LAB, policy: 'auto', name: 'the robotics lab', aliases: ['robotics lab'] };
 
-function world(o: { open?: number } = {}) {
+function world(o: { open?: number; close?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'owner-'));
   const dir = join(root, 'owner');
   const agentDir = join(root, 'agent-old');
@@ -33,7 +33,7 @@ function world(o: { open?: number } = {}) {
   writeFileSync(join(agentDir, 'rules.json'), JSON.stringify(rules([TEST])));
   const link = join(root, 'agent');
   symlinkSync(agentDir, link);
-  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, key: { file: join(dir, 'owner-key.json') } }));
+  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, key: { file: join(dir, 'owner-key.json') }, ...(o.close ? { closeOldGrant: true } : {}) }));
   const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
   const sent: Step[] = [];
   const chain: OwnerChain = {
@@ -116,8 +116,8 @@ describe('the owner signer', () => {
     expect([...w.sent, ...w2.sent]).toEqual([]);
   });
 
-  it('adds a seller by adopting a staged rules file: a new agent key, a new grant, its sellers, and the old grant closed', async () => {
-    const w = world();
+  it('adds a seller by adopting a staged rules file: a new agent key, a new grant, its sellers, and the old grant closed when the owner asks', async () => {
+    const w = world({ close: true });
     mkdirSync(join(w.dir, 'staged'));
     writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
     const p = await planRules(w.dir, w.chain, 'the robotics lab', w.newFolder);
@@ -133,8 +133,12 @@ describe('the owner signer', () => {
     expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-new'));
   });
 
-  it('leaves the old grant open while it still has open deals', async () => {
-    const w = world({ open: 1 });
+  it('leaves the old grant as it is by default, and open while it still has open deals', async () => {
+    const d = world();
+    mkdirSync(join(d.dir, 'staged'));
+    writeFileSync(join(d.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
+    expect((await planRules(d.dir, d.chain, 'robotics lab', d.newFolder)).closeOld).toBe(false);
+    const w = world({ open: 1, close: true });
     mkdirSync(join(w.dir, 'staged'));
     writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
     const p = await planRules(w.dir, w.chain, 'robotics lab', w.newFolder);

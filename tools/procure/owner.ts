@@ -30,6 +30,7 @@ export interface OwnerConfig {
   agentLink: string;
   key: { op?: string; file?: string };
   decimals: number;
+  closeOldGrant: boolean;
 }
 
 export interface Plan {
@@ -62,7 +63,7 @@ export function readOwnerConfig(dir: string): OwnerConfig {
   if (typeof c.agentLink !== 'string' || !c.agentLink.startsWith('/')) throw new Error('owner.json agentLink is an absolute path');
   if (!c.key || (typeof c.key.op !== 'string' && typeof c.key.file !== 'string')) throw new Error('owner.json key names an op:// reference or a file');
   if (c.key.op !== undefined && !/^op:\/\/[^\s]+$/.test(c.key.op)) throw new Error('owner.json key.op is an op:// reference');
-  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key, decimals: Number.isInteger(c.decimals) ? c.decimals : 6 };
+  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true };
 }
 
 export function units(text: string, decimals: number): string {
@@ -124,7 +125,7 @@ export async function planRules(dir: string, chain: OwnerChain, query: string, n
   const grantId = `0x${BigInt(grantIdOf(1n, n.agent, salt)).toString(16).padStart(64, '0')}`;
   const sellers: NonNullable<Plan['sellers']> = [];
   for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) sellers.push({ vendor: v.id, seller: v.seller, counterparty: lc(await chain.counterpartyOf(v.seller, adj)) });
-  const closeOld = g.open === 0;
+  const closeOld = c.closeOldGrant && g.open === 0;
   const steps: Step[] = [{ call: 'grant', agent: n.agent, caps: g.caps, salt }, ...sellers.map((x) => ({ call: 'list' as const, grant: grantId, counterparty: x.counterparty })), ...(closeOld ? [{ call: 'close' as const, grant: g.id }] : [])];
   return { kind: 'rules', chainId: await chain.chainId(), vault: c.vault, agent: a.agent, grant: g.id, staged: s.name, rulesSha256: salt, newAgent: n.agent, newFolder: folder, sellers, closeOld, steps };
 }
@@ -139,7 +140,7 @@ export function describePlan(p: Plan, decimals: number): string[] {
     `Adopt the staged rules ${p.staged} (SHA-256 ${p.rulesSha256}) with a new agent key ${p.newAgent}:`,
     `  a new grant with the current limits, salted with that SHA-256;`,
     ...p.sellers!.map((x) => `  approved seller ${x.vendor}: ${x.seller}`),
-    p.closeOld ? `  then close the old grant ${p.grant.slice(0, 10)}…, which retires agent ${p.agent}` : `  the old grant ${p.grant.slice(0, 10)}… stays open: it still has open deals`,
+    p.closeOld ? `  then close the old grant ${p.grant.slice(0, 10)}…, which retires agent ${p.agent}` : `  the old grant ${p.grant.slice(0, 10)}… stays open, as it is`,
   ];
 }
 

@@ -24,6 +24,7 @@ const ADJ = { primary: '0x1111111111111111111111111111111111111111', fallback: '
 const COIN = `0x${'ee'.repeat(20)}`;
 const KEY = 'A'.repeat(43);
 const NOW = Date.parse('2026-12-02T10:00:00Z');
+const FIVE = 'buy\ntask: arm-run\nbudget: 5 tUSDC\nby: within 24 hours';
 const DARWIN = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
 
 const RULES_RAW = {
@@ -107,7 +108,7 @@ async function inboxRun(o: RunOpts = {}) {
     },
   };
   const result = await runJob({
-    folder, job: o.text ?? 'buy\ntask: arm-run\nbudget: 5 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: o.jobId ?? `j-rt-inbox-${++jobs}`,
+    folder, job: o.text ?? 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: o.jobId ?? `j-rt-inbox-${++jobs}`,
     models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
     verify: async (t, v) => { verified.push(v); return o.verify ? o.verify(t, v) : { ran: true, valid: true, summary: 'VALID' }; },
   });
@@ -138,13 +139,13 @@ describe('attack.inbox-forged-offer: only the card\'s seller, answering this req
 
 describe('attack.inbox-counter-offer: a counter-offer goes through the rules like any quote', () => {
   it('refuses a counter whose hold is one base unit above the budget, with nothing funded', async () => {
-    const r = await inboxRun({ counterPrice: '4000001' });
+    const r = await inboxRun({ counterPrice: '4000001', text: FIVE });
     expect(r.result.state).toBe('refused');
     expect(r.funded).toEqual([]);
   });
 
   it('asks an approver for a counter above the automatic limit, with nothing funded', async () => {
-    const r = await inboxRun({ counterPrice: '3000001' });
+    const r = await inboxRun({ counterPrice: '3000001', text: FIVE });
     expect(r.result.state).toBe('needs_approval');
     expect(r.funded).toEqual([]);
   });

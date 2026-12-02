@@ -48,7 +48,7 @@ node tools/procure/owner.ts watch <owner folder>
 ```
 
 1. **Ask.** A listed owner types `@Crow show limits`, `@Crow set limits per-payment 250 per-day 250 lifetime 1000` or `@Crow add seller <name or address>`.
-   - `plan` makes the change from the chain and from rules files the owner staged in `<owner folder>/staged/`. Adding a seller adopts the one staged rules file that adds it: a new agent key, a new grant salted with the rules file's SHA-256, its seller-list entries, and the old grant closed once it has no open deals.
+   - `plan` makes the change from the chain and from rules files the owner staged in `<owner folder>/staged/`. Adding a seller adopts the one staged rules file that adds it: a new agent key, a new grant salted with the rules file's SHA-256, and its seller-list entries. The old grant stays as it is, unless `owner.json` sets `closeOldGrant` and it has no open deals.
    - The chat card shows the change and its plan hash.
 2. **Approve.** An owner presses "Approve and sign". `request` records the approval. A non-owner, an app or another workspace cannot.
 3. **Confirm and sign.** `watch` makes the plan again. It refuses if the hash differs from the one approved, or if the plan was already decided. Otherwise it shows the change in its terminal and asks for the owner's confirmation:
@@ -57,7 +57,7 @@ node tools/procure/owner.ts watch <owner folder>
 
    Only then does it send the transactions, and the chat card shows them.
 
-`owner.json`: `{"vault": "0x…", "agentLink": "<absolute path of the link to the current agent folder>", "key": {"op": "op://…", "file": "<fallback>"}, "decimals": 6}`. The runner and the chat app use `agentLink` as the agent folder, so adopting new rules moves them to the new agent key.
+`owner.json`: `{"vault": "0x…", "agentLink": "<absolute path of the link to the current agent folder>", "key": {"op": "op://…", "file": "<fallback>"}, "decimals": 6, "closeOldGrant": false}`. The runner and the chat app use `agentLink` as the agent folder, so adopting new rules moves them to the new agent key.
 
 ## Who decides
 
