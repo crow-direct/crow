@@ -397,7 +397,7 @@ export class CrowSlackApp {
         await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
         return;
       }
-      const why = state === 'declined' ? 'declined' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded' : 'outside the rules';
+      const why = state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
       await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${why}.`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
     } catch (e) {
       this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);

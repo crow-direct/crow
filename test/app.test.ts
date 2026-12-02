@@ -232,7 +232,7 @@ describe("Crow's Slack app", () => {
     await a.handle(mention({ user: 'UAPPROVER', ts: '1764669802.000100', thread_ts: TS, text: '<@UCROW> decline' }));
     await a.idle();
     assert.deepEqual(r.calls.at(-1)!.args, ['approve', '/agent', REQ, 'skip', '--by', 'slack:T1:UAPPROVER']);
-    assert.match(made('chat.postMessage').at(-1)!.body.text, /Not bought: declined\./);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /Not bought: declined by an approver\./);
   });
 
   it('escapes runner text so it cannot ping the channel or break out of the code block', async () => {
@@ -322,6 +322,19 @@ describe('the inbox and verifier steps', () => {
     assert.equal(done.length, 1);
     assert.equal(done[0].files[0].title, 'chart.png');
     assert.equal(done[0].initial_comment, 'Chart from the delivered data: blue J1.');
+  });
+
+  it('says plainly why nothing was bought, with the runner\'s reason', async () => {
+    for (const [state, outcome, head] of [['not_bought', 'no offer: no offer from the seller within 7200 s', 'no purchase was made'], ['refused', 'refused: price: the hold is above the limit', 'refused by your rules'], ['vault_refused', 'the vault refused: OverPerPeriod', 'the vault refused the payment']]) {
+      s.calls.length = 0;
+      const r = fakeRunner(() => ({ code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, { kind: 'job.end', state, outcome }] }));
+      const a = new CrowSlackApp(api, r, config(), { now: () => NOW });
+      await a.handle(mention({ ts: `17646699${state.length}9.000100` }));
+      await a.idle();
+      const t = made('chat.postMessage')[0]!.body.text as string;
+      assert.match(t, new RegExp(`^<@UOWNER> Not bought: ${head}\\.`));
+      assert.match(t, new RegExp(`why: ${outcome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    }
   });
 
   it('names delivered files by the task and what they hold', () => {
