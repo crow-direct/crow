@@ -56,7 +56,7 @@ import { amountText, bondNotices, fallbackBondRefusal, operatorFeeText, prepare,
 import { firstStored, hasBond, MAX_REGISTRATION_BYTES, register, RegistrationError, type Bond, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type StoredResponse } from './idempotency.js';
 import { readerOf, type Reader } from './read-auth.js';
-import { checkRequest, INBOX_LIMITS, InboxError, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
+import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
 import { describeCause } from './describe-cause.js';
 import { llmsTxt, openApiDocument, plannedRoute, routeOf } from './openapi/index.js';
 import { fieldOf, problemBody, problemHeaders, statusOf, type ApiProblem, type ApiProblemType, type ProblemMembers } from './problems.js';
@@ -1162,7 +1162,7 @@ export class Operator {
     return Date.parse(this.settlementNow());
   }
 
-  private listViewerOf(ctx: Ctx): Promise<Address> {
+  private listViewerOf(ctx: Ctx): Promise<{ viewer: Address; expiresAt: Timestamp }> {
     const header = ctx.req.headers['authorization'];
     return this.inboxCall(() => listViewer(typeof header === 'string' ? header : undefined, { domain: this.domain, operator: this.signer, now: this.inboxNow() }));
   }
@@ -1174,7 +1174,7 @@ export class Operator {
     const receipt = (r: StoredRequest) => ({ id: r.id, receivedAt: r.receivedAt, retentionUntil: r.retentionUntil });
     if (ctx.method === 'GET') {
       this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
-      const viewer = await this.listViewerOf(ctx);
+      const { viewer } = await this.listViewerOf(ctx);
       const page = paginate(await inbox!.list(viewer, this.inboxNow()), (r) => r.seq, ctx.url.searchParams);
       return this.send(ctx, this.ok({ items: page.items.map((r) => ({ ...receipt(r), request: r.request })), nextCursor: page.nextCursor }));
     }
@@ -1404,8 +1404,9 @@ export class Operator {
     if (!/^\d{1,15}$/.test(from)) fail('invalid_terms', 'from must be a sequence number', { field: 'from' });
     let next = Number(from);
     const inbox = this.o.inbox;
-    const viewer = inbox && ctx.req.headers['authorization'] !== undefined ? await this.listViewerOf(ctx) : undefined;
-    let heard = viewer ? Math.max(-1, ...(await inbox!.list(viewer, this.inboxNow())).map((r) => r.seq)) : -1;
+    const token = inbox && isListTokenHeader(ctx.req.headers['authorization']) ? await this.listViewerOf(ctx) : undefined;
+    const viewer = token?.viewer;
+    let heard = viewer ? await inbox!.latest(viewer) : -1;
     const { res } = ctx;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     this.streams.add(res);
@@ -1416,7 +1417,8 @@ export class Operator {
         next = e.seq + 1;
       }
       // ADR-0057: a notice carries no id line, so a follower's last event ID stays a settlement sequence number.
-      if (viewer) {
+      // The token is checked at open; its notices stop when it expires, and the stream lists only when something is new.
+      if (viewer && this.inboxNow() < Date.parse(token!.expiresAt) && (await inbox!.latest(viewer)) > heard) {
         for (const r of await inbox!.list(viewer, this.inboxNow())) {
           if (r.seq <= heard) continue;
           res.write(`event: request.received\ndata: ${JSON.stringify({ id: r.id, to: r.request.to, receivedAt: r.receivedAt })}\n\n`);

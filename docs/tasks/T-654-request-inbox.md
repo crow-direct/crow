@@ -44,7 +44,13 @@ ADR-0057 (this task's record), ADR-0042, ADR-0005, ADR-0020, ADR-0024, D35, `doc
 
 ## Evidence
 
-Filled before review.
+All measured on 2026-12-02 in this worktree unless labelled.
+
+- **A local run with two real operator processes** (`node apps/operator/dist/sim-bin.js --port 9780 --operator-ports 9787,9788`, script `reports/scratch/n268-local-run.mjs`, not committed): one signed request of 840 bytes posted to both nodes answered 200 with the same `id` at each, in 7 ms and 6 ms; a stream opened at each node with the seller's list token received `event: request.received` with that `id`; `GET /v1/requests` at each node listed 1 item, which opened with the seller's key to the proposed price 9000000; a list with no token answered 401 `unauthorized`.
+- **Tests:** `apps/operator/src/inbox.test.ts` 15 passed, among them `neutrality.operator-withholds-request` (2 cases, both end Released with the seller paid 1,999,000,000 base units) and `attack.request-forged-or-replayed` (11 cases); `apps/demo-cloud/src/inbox.test.ts` 1 passed (post through node 1, list through node 2 and after the World reopens, each response checked against `spec/openapi.json`); the daily request cap in `apps/demo-cloud/src/limits.test.ts` 2 passed; the HTTP contract flow now hits `postRequest` and `listRequests`.
+- **Suites:** `apps/operator` and `apps/demo-cloud` 52 files passed; `packages/core` 25 files, 1,088 tests passed; `pnpm snap` 73 passed, 0 failed; `pnpm lint` clean; `pnpm validate:spec` 41 of 41 examples valid; `node site/check.mjs` PASS with the bundles rebuilt locally (the seller's first-deal path at 5,000 of 5,000 tokens).
+- **Red team:** 9 attack tests; two High findings in the World's store (a 129-row expiry wedge, a per-stream copy of every row each 50 ms) and two Low ones fixed, one Medium and two Low left (ADR-0057, "The red team"). After the fixes: `apps/operator` and `apps/demo-cloud` 55 files, 624 tests passed; `latest()` 0.0007 ms a call.
+- **Not green without a rebuild:** `examples/setup-bundle.test.ts` and `examples/serve.test.ts` fail "is the current bundle" until `node site/build.mjs` rebuilds the four pinned bundles (Decisions, last item).
 
 ## Decisions
 
@@ -58,4 +64,8 @@ Filled before review.
 
 ## Handoff
 
-Filled before review.
+- **Done:** ADR-0057 and D112; schema 0.16; the two routes and the stream notice on every operator; the World's shared store and caps; tests, the neutrality and attack cases; `docs/api.md`, `docs/neutrality.md`, `docs/what-a-deal-can-do.md`, `site/ref/requests.txt` and the pointers.
+- **Not done:** the four pinned bundles' rebuild (coordinator's call); a deploy (Rafa's); the lab's tool and Crow's buyer step (rows N236 and the robot-buyer-agent session); one line each in `site/card.schema.json`'s descriptions (`intake.address`), `site/ref/limits.txt` and `docs/operator-threat-model.md`.
+- **For the tools that use it:** `@holdback/core` exports `requestId`, and `@holdback/core/crypto` exports `sealProposal` and `openProposal`. A seller signs one list token per operator. A seller's tool keeps a list pass every few seconds as its net, since the stream has no heartbeat yet (ADR-0042's repairs).
+- **Left from the red team:** the shared 2,000-a-day cap can be used up by one actor with about 10 IPv6 /64s (Medium); a request re-posted after retention notifies again (Low).
+- **Open for Rafa:** the four points at the end of ADR-0057.

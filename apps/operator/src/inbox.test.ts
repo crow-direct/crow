@@ -132,6 +132,9 @@ class Withholding implements InboxStore {
   async list() {
     return [];
   }
+  async latest() {
+    return -1;
+  }
 }
 
 describe('neutrality.operator-withholds-request', () => {

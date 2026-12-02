@@ -29,6 +29,8 @@ export interface InboxStore {
   put(row: NewRequest): Promise<{ row: StoredRequest; stored: boolean }>;
   /** Requests addressed to `to` that have not passed `retentionUntil` at `now` (ms), in the order they arrived. */
   list(to: Address, now: number): Promise<StoredRequest[]>;
+  /** The highest `seq` of any request kept for `to`, or -1: a cheap check a stream makes each pass before it lists. */
+  latest(to: Address): Promise<number>;
 }
 
 const lc = (a: string) => a.toLowerCase();
@@ -64,6 +66,10 @@ export class MemoryInboxStore implements InboxStore {
       this.byTo.set(key, live);
     }
     return live.map((r) => structuredClone(r));
+  }
+
+  async latest(to: Address): Promise<number> {
+    return this.byTo.get(lc(to))?.at(-1)?.seq ?? -1;
   }
 }
 
@@ -103,7 +109,7 @@ const ZERO32 = `0x${'00'.repeat(32)}`;
  * The viewer a list read is for: a ReadToken with a zero commitmentId, audience this operator, unexpired, signed by its
  * viewer (ADR-0057). The audience is required here, so a token one operator saw cannot list at another.
  */
-export async function listViewer(header: string | undefined, c: { domain: HoldbackDomain; operator: Address; now: number }): Promise<Address> {
+export async function listViewer(header: string | undefined, c: { domain: HoldbackDomain; operator: Address; now: number }): Promise<{ viewer: Address; expiresAt: Timestamp }> {
   const no = (detail: string): never => refuse({ type: 'unauthorized', detail });
   if (header === undefined || header === '') no('listing requests takes the seller\'s ReadToken: Authorization: Holdback-ReadToken <base64url JSON>, with viewer the address requests are sent to, commitmentId 32 zero bytes and audience this operator\'s receiptSigner');
   const parsed = parseReadTokenHeader(header!);
@@ -113,5 +119,8 @@ export async function listViewer(header: string | undefined, c: { domain: Holdba
   if (t.audience === undefined || !isAddressEqual(t.audience, c.operator)) no(`a list read takes a ReadToken with audience this operator's receiptSigner, ${c.operator}`);
   if (!(c.now < Date.parse(t.expiresAt))) no(`the read token expired at ${t.expiresAt}`);
   if (!(await verifyMessage(c.domain, t, t.viewer).catch(() => false))) no('the read token signature does not recover to its viewer');
-  return t.viewer;
+  return { viewer: t.viewer, expiresAt: t.expiresAt };
 }
+
+/** A stream reads a list token only under its own scheme, so a follower that sends another Authorization header is unchanged. */
+export const isListTokenHeader = (h: unknown): h is string => typeof h === 'string' && /^Holdback-ReadToken /.test(h);
