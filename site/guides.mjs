@@ -2,15 +2,17 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 const here = (p) => new URL(p, import.meta.url);
 
+// 5000 until T-655 (R17 item 2) added the certified set's second origin and the empty environment, about 60 tokens.
 export const FIRST_DEAL_BUDGET = {
-  tokens: 5000,
+  tokens: 5100,
   model: 'claude-opus-5-5',
   keyEnv: 'HOLDBACK_AGENT_ANTHROPIC_API_KEY',
   paths: { buyer: ['llms.txt', 'buy.txt'], seller: ['llms.txt', 'sell.txt'] },
 };
 
+// 9450 until T-655 (R17 item 2) added the certified set's second origin to llms.txt, about 55 tokens.
 export const HTTP_BUYER_BUDGET = {
-  tokens: 9450,
+  tokens: 9520,
   target: 8700,
   path: ['llms.txt', 'ref/http.txt', 'ref/signing.txt', 'ref/http-buyer.txt'],
 };

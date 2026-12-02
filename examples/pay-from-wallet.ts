@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { loadKeys, printable } from './buyer-signer.ts';
 import { command as commandFor, help, helpAsked } from './help.ts';
-import { checkPaymentFile, commitmentIdOf, knownPins, pinOf, Refusal } from './verify.ts';
+import { checkPaymentFile, commitmentIdOf, envDeploymentPin, knownPins, pinOf, Refusal } from './verify.ts';
 import { SEPOLIA } from './deployments.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -33,7 +33,7 @@ try {
   } else if (command === 'check' && a && b && c) {
     if (fee && !(/^0x[0-9a-fA-F]{40}$/.test(fee[0] ?? '') && /^(0|[1-9][0-9]*)$/.test(fee[1] ?? ''))) throw new Refusal('refusing to sign: --fee takes the fee\'s recipient (an address) and its amount (base units as a decimal string)');
     const env = process.env['HOLDBACK_DEPLOYMENT'];
-    const pin = sim ? knownPins()[0]! : env ? pinOf(JSON.parse(env)) : SEPOLIA ? pinOf(SEPOLIA) : (() => { throw new Error('no deployment pinned: set HOLDBACK_DEPLOYMENT, or pass --sim'); })();
+    const pin = sim ? knownPins()[0]! : env ? (envDeploymentPin(JSON.parse(env)) ?? pinOf(SEPOLIA!)) : SEPOLIA ? pinOf(SEPOLIA) : (() => { throw new Error('no deployment pinned: set HOLDBACK_DEPLOYMENT, or pass --sim'); })();
     const file = JSON.parse(readFileSync(a, 'utf8')) as J;
     const { id, signatures: _s, ...terms } = JSON.parse(readFileSync(b, 'utf8')) as J; // eslint-disable-line @typescript-eslint/no-unused-vars
     if (id !== undefined && String(id).toLowerCase() !== commitmentIdOf(terms)) throw new Refusal('refusing to sign: the terms file names a commitment ID its terms do not hash to');

@@ -91,11 +91,13 @@ The list is none of the five: no step waits for it or reads it.
 
 ## What the hash protects
 
-The SHA-256 in the command stops a file that differs from the one this page names. It does not protect against whoever controls crow.direct: the hash and the file come from that one origin, and this file runs beside a key that lasts. For a second origin, compare with the copy on the repository's `main` branch. An answer that starts `e3b0c442` is the hash of nothing: the file was not found.
+The SHA-256 in the command stops a file that differs from the one this page names. It does not protect against whoever controls crow.direct: the hash and the file come from that one origin, and this file runs beside a key that lasts. Check it once in the certified set, a GitHub release; stop if it differs or is missing:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/rafaeldavid/crow/main/site/setup.mjs | shasum -a 256
+curl -fsSL https://github.com/rafaeldavid/crow/releases/latest/download/certified.json
 ```
+
+Run it as `env -i PATH="$PATH" HOME="$HOME" node ...`, adding only the variables a step names.
 
 Sources: `examples/setup.ts` and files beside it, https://github.com/rafaeldavid/crow.
 

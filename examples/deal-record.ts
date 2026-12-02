@@ -189,8 +189,9 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
   const checks: Check[] = [];
   const add = (check: string, ok: boolean | null, note: string) => checks.push({ check, ok, ...(ok === null ? { why: note } : { how: note }) });
   const domain = a.discovery.domain;
-  const pin = knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...domain, verifyingContract: lc(domain?.verifyingContract) }));
-  add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
+  const pin = knownPins({ readOnly: true }).find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...domain, verifyingContract: lc(domain?.verifyingContract) }));
+  if (pin?.unpinned) add('domain is pinned', true, `the operator serves EIP-712 domain ${jcs(domain)}, an earlier deployment HOLDBACK_DEPLOYMENT names, which verify.ts does not pin: these results hold only if you trust that file`);
+  else add('domain is pinned', pin !== undefined, pin ? `the operator serves EIP-712 domain ${jcs(domain)}, one pinned in verify.ts` : `the operator serves EIP-712 domain ${jcs(domain)}, which verify.ts does not pin`);
   const events = a.events;
   const of = (type: string) => events.filter((e) => e.type === type);
   const first = (type: string) => of(type)[0] ?? null;

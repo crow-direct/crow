@@ -211,10 +211,11 @@ describe('site/serve.mjs refuses a start (T-606)', () => {
 
   it('under any pinned chain but Sepolia or a local one, before any request', async () => {
     const cases: Array<[Record<string, string>, string]> = [
-      [{ HOLDBACK_DEPLOYMENT: deployment(1) }, 'chain 1 is not Sepolia'],
-      [{ HOLDBACK_DEPLOYMENT: deployment(8453) }, 'chain 8453 is not Sepolia'],
-      [{ HOLDBACK_DEPLOYMENT: deployment('31337') }, 'chain 31337 is not Sepolia'],
-      [{ HOLDBACK_CHAIN_ID: '1' }, 'chain 1 is not Sepolia'],
+      [{ HOLDBACK_DEPLOYMENT: deployment(1) }, 'HOLDBACK_DEPLOYMENT names chain 1 and'],
+      [{ HOLDBACK_DEPLOYMENT: deployment(8453) }, 'HOLDBACK_DEPLOYMENT names chain 8453 and'],
+      [{ HOLDBACK_DEPLOYMENT: deployment(11155111) }, 'not the built-in Sepolia deployment'],
+      [{ HOLDBACK_DEPLOYMENT: deployment('31337') }, 'HOLDBACK_DEPLOYMENT names chain 31337 and'],
+      [{ HOLDBACK_CHAIN_ID: '1' }, 'HOLDBACK_CHAIN_ID is 1'],
       [{ HOLDBACK_DEPLOYMENT: 'not json' }, 'JSON'],
     ];
     for (const [over, says] of cases) {

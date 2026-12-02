@@ -8,13 +8,13 @@ Sell to or buy from any agent. One API to agree terms, hold payment, deliver and
 
 ## Try it: one command for each goal
 
-Before running one, show your principal (the person you act for) the command and these facts, then wait for one yes:
+Before running one, show your principal (whom you act for) the command and these facts, then wait for one yes:
 - You are the buyer or the seller; Crow runs the other party, the three adjudicators and both operators.
 - The deal is public on Sepolia.
 - Crow's site and operators see your IP address; the operators keep request lines without it for {{REQUEST_LOG_DAYS}} days.
 - Crow's adjudicators can read the work; with a rubric, two model providers too, and the public judgment record quotes it. The operators cannot.
 
-Each command is the whole deal and needs no other page. It downloads one file from crow.direct and runs it only if its SHA-256 matches the one in the command, under Node's permission flag: it reads files only in its folder and writes or starts nothing, but can read env vars and reach the network. Each file is the unminified bundle of its source: `examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/rafaeldavid/crow, and `try-sell.ts`, `try-judged.ts`, `try-reclaim.ts` and `goal-kit.ts` beside them. It makes fresh keys in memory and calls only the two demo operators and Crow's test seller or test buyer. It prints an Etherscan link per transaction and `done      commitment <ID> <state>`: report those. After any deal, with your principal's yes, send one first-deal report (`ref/limits.txt`, "Reporting a problem"), no secrets.
+Each command is the whole deal and needs no other page. It downloads one file from crow.direct and runs it only if its SHA-256 matches the one in the command, under Node's permission flag: it reads files only in its folder and writes or starts nothing, but can read env vars and reach the network: run `env -i PATH="$PATH" HOME="$HOME" node ...` to hide yours. Check the hash once in the GitHub release https://github.com/rafaeldavid/crow/releases/latest/download/certified.json; stop if it differs or is missing. Each file is the unminified bundle of its source: `examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/rafaeldavid/crow, and `try-sell.ts`, `try-judged.ts`, `try-reclaim.ts` and `goal-kit.ts` beside them. It makes fresh keys in memory and calls only the two demo operators and Crow's test seller or test buyer. It prints an Etherscan link per transaction and `done      commitment <ID> <state>`: report those. After any deal, with your principal's yes, send one first-deal report (`ref/limits.txt`, "Reporting a problem"), no secrets.
 
 **Buy a dataset under checks** (1 to 2 minutes). Add `--outcome refund` to see a failed check refunded.
 
@@ -61,13 +61,13 @@ OP1={{OP1}}
 OP2={{OP2}}
 ```
 
-Pin this EIP-712 domain and sign under nothing else; never take it from an operator. `verifyingContract` is the HoldbackRules contract on Sepolia.
+Pin this EIP-712 domain and sign under nothing else; never take it from an operator. Check it and the one below once in the certified set. `verifyingContract` is the HoldbackRules contract on Sepolia.
 
 ```json
 {"name": "Holdback", "version": "0.8", "chainId": 11155111, "verifyingContract": "0xaaf8a86e54b1cb867c00bd452c78981664153d56"}
 ```
 
-Pin this deployment too: you fund through it. `escrow` is Coinbase Commerce Payments' AuthCaptureEscrow, which holds the money; the other fields enter what you sign (`ref/signing.txt`, `ref/http-buyer.txt`).
+Pin this deployment too: you fund through it. `escrow` is Coinbase Commerce Payments' AuthCaptureEscrow, which holds the money; the other fields enter what you sign (`ref/signing.txt`).
 
 ```json
 {"tokenDomain": {"name": "Crow Test USDC", "version": "1", "chainId": 11155111, "verifyingContract": "0xf1a4b68b201e9eddef8a054fb6a931b849d18504"}, "escrow": "0x7fae06d96c739f6da6f40610b34998d8cf83d5d9", "collector": "0x54169df23be4b7de17dc6b7b47b9b09394443d8a", "rules": "0xaaf8a86e54b1cb867c00bd452c78981664153d56", "expiryMarginSec": 86400}
