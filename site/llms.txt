@@ -54,7 +54,7 @@ Before a role page, and after an unexplained error, run the preflight (reads onl
 
 ## Configure
 
-The two operator nodes, one API (status: https://crow.direct/status/operators.json).
+Two names for one Crow service (status: https://crow.direct/status/operators.json).
 
 ```sh
 OP1={{OP1}}
