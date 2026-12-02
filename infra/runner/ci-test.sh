@@ -96,6 +96,8 @@ sudo -u crow-slack sudo -n -u crow-runner /bin/cat /run/crow/runner/runner.env >
 sudo -u crow-slack sudo -n -u crow-runner CROW_AGENT=/tmp /usr/local/lib/crow/procure.sh show /tmp x status >/dev/null 2>&1 && fail "the Slack app's user can set the wrapper's variables"
 ok "the bridge takes only job commands on the agent folder"
 
+systemctl stop crow-procure-resume.service
+systemctl reset-failed crow-procure-resume.service || true
 systemctl start crow-heartbeat.service
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'down:' && fail "the heartbeat alerted while everything ran"
 systemctl stop crow-slack
