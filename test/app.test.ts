@@ -304,6 +304,26 @@ describe('the inbox and verifier steps', () => {
     assert.match(made('chat.postMessage').at(-1)!.body.text, /^Verifier: NOT VALID: 2 check\(s\) failed\. The agreed checks already settled the payment/);
   });
 
+  it('says it is waiting for the seller\'s approval, and posts the chart drawn from the delivered data', async () => {
+    const r = fakeRunner((args) => {
+      if (args[0] === 'run') return { code: 3, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, { kind: 'quote.waiting', status: 502, waitSec: 21600 }] };
+      if (args[0] === 'approve') return { lines: [{ ...released, task: 'arm-run', chart: { file: '/c.png', legend: [{ name: 'J1', color: 'blue' }] } }] };
+      if (args[3] === 'status') return { lines: [{ state: 'needs_approval', requestId: REQ }] };
+      if (args[3] === 'chart') return { stdout: PNG };
+      return { stdout: BUNDLE };
+    });
+    const a = new CrowSlackApp(api, r, config({ deliver: 'hash' }), { now: () => NOW });
+    await a.handle(mention({ ts: '1764669995.000100' }));
+    await a.idle();
+    assert.match(made('chat.postMessage')[0]!.body.text, /^Waiting for the seller's approval of the proposed price\. Crow keeps asking for up to 6 h; nothing is paid until an offer arrives and passes your rules\./);
+    await a.handle(action());
+    await a.idle();
+    const done = made('files.completeUploadExternal').map((c) => c.body);
+    assert.equal(done.length, 1);
+    assert.equal(done[0].files[0].title, 'chart.png');
+    assert.equal(done[0].initial_comment, 'Chart from the delivered data: blue J1.');
+  });
+
   it('names delivered files by the task and what they hold', () => {
     assert.equal(workName('arm-run', BUNDLE), 'arm-run.json');
     assert.equal(workName('squares', Buffer.from('n,square\n1,1\n')), 'squares.csv');

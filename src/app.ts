@@ -310,11 +310,18 @@ export class CrowSlackApp {
     return { text: `${head}\n${kv(rows)}` };
   }
 
-  private async verifierPost(job: JobRef, v: J): Promise<void> {
+  private async chartPost(job: JobRef, c: J): Promise<void> {
+    if (!c || typeof c !== 'object' || !c.file) return;
+    const legend = Array.isArray(c.legend) ? c.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
+    const r = await this.runner(['show', this.c.folder, job.jobId, 'chart']);
+    if (r.code === 0 && r.stdout.subarray(0, 8).equals(PNG) && r.stdout.length <= 5_000_000) await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: 'chart.png', bytes: r.stdout, comment: `Chart from the delivered data${legend ? `: ${legend}` : ''}.` });
+  }
+
+  private async verifierPost(job: JobRef, v: J, charted = false): Promise<void> {
     if (!v || typeof v !== 'object') return;
     const legend = Array.isArray(v.legend) ? v.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
     const head = `Verifier: ${defang(esc(v.summary ?? (v.valid ? 'valid' : 'not valid')))}. The agreed checks already settled the payment; this result changes nothing paid.${legend ? ` Chart: ${legend}.` : ''}`;
-    if (v.chart) {
+    if (v.chart && !charted) {
       const r = await this.runner(['show', this.c.folder, job.jobId, 'chart']);
       if (r.code === 0 && r.stdout.subarray(0, 8).equals(PNG) && r.stdout.length <= 5_000_000) {
         await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: 'joint-angles.png', bytes: r.stdout, comment: head });
@@ -354,6 +361,11 @@ export class CrowSlackApp {
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Proposal sent to ${who}: ${this.amount(l.priceBaseUnits) ?? 'a price'} for the work, plus the ${this.amount(l.feeBaseUnits) ?? 'adjudication'} fee. Waiting for an offer.`, [['job', job.jobId], ['request', l.requestId], ['open until', l.expiresAt]]) });
         return;
       }
+      if (l.kind === 'quote.waiting') {
+        const hours = typeof l.waitSec === 'number' ? Math.max(1, Math.round(l.waitSec / 3600)) : null;
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, text: `Waiting for the seller's approval of the proposed price. Crow keeps asking${hours ? ` for up to ${hours} h` : ''}; nothing is paid until an offer arrives and passes your rules.` });
+        return;
+      }
       if (l.kind === 'offer.received') {
         const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
         const counter = l.counter === true ? ` A counter-offer: you proposed ${this.amount(l.proposedPriceBaseUnits) ?? 'another price'}.` : '';
@@ -375,12 +387,14 @@ export class CrowSlackApp {
           const r = await this.runner(['show', this.c.folder, job.jobId, 'work']);
           if (r.code === 0 && r.stdout.length === w.bytes) {
             await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: workName(String(l.task ?? job.jobId), r.stdout), bytes: r.stdout, comment: this.text(head, rows).text });
-            await this.verifierPost(job, l.verify);
+            await this.chartPost(job, l.chart);
+            await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
             return;
           }
         }
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(head, rows) });
-        await this.verifierPost(job, l.verify);
+        await this.chartPost(job, l.chart);
+        await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
         return;
       }
       const why = state === 'declined' ? 'declined' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded' : 'outside the rules';
