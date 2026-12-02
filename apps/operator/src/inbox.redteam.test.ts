@@ -1,5 +1,3 @@
-// N268 red team of the request inbox (ADR-0057, T-654). Attack fixtures: each states the outcome it expects today.
-// A test named "ISSUE" pins a weakness as it behaves now; flip its expectation when the fix lands.
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type HoldbackDomain, type InboxRequest } from '@holdback/core';
 import { generateEncryptionKeyPair, sealProposal } from '@holdback/core/crypto';
 import type { SimActor } from '@holdback/settlement/sim';
@@ -127,7 +125,7 @@ describe('attack.stream-auth (mixed)', () => {
     const bearer = await openStream(op, { authorization: 'Bearer abc' }, '0');
     const empty = await openStream(op, { authorization: '' }, '0');
     const bearerNoInbox = await openStream(noInbox, { authorization: 'Bearer abc' }, '0');
-    expect([await plain.status(), await bearer.status(), await empty.status(), await bearerNoInbox.status()]).toEqual(['pending', 'pending', 'pending', 'pending']); // 'pending': the stream is open; Node sends its 200 headers with the first event
+    expect([await plain.status(), await bearer.status(), await empty.status(), await bearerNoInbox.status()]).toEqual(['pending', 'pending', 'pending', 'pending']);
     for (const s of [plain, bearer, empty, bearerNoInbox]) s.close();
   });
 

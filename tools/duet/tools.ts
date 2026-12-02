@@ -51,7 +51,6 @@ export interface InstalledCommand {
   check(args: string[], fence: Fence): string[] | Promise<string[]>;
   long?(args: string[]): boolean;
   okExits?: number[];
-  /** Takes leading settings as buy-with-signer does (CROW_SELLER=0x…), passed to it as environment (T-648). */
   settings?: boolean;
 }
 

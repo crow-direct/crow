@@ -8,9 +8,6 @@ import { SEPOLIA } from './deployments.ts';
 import { heldView, main } from './held-reject.ts';
 import { pinOf, typedOf } from './verify.ts';
 
-// N266 regression (T-655 follow-up): on Sepolia, `held-reject.ts --accept` signs under the built-in Sepolia pin, as
-// buy.mjs does. Two proxies in front of a SimChain world present it as Sepolia: discovery names Sepolia's domain and
-// chain, and the prepared EarlyAccept carries Sepolia's domain. The submit is captured, not forwarded.
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const sepolia = pinOf(SEPOLIA!).domain;
 let world: SimWorld;

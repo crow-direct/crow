@@ -145,8 +145,6 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
   };
 }
 
-// ADR-0057: a stream opened with the seller's list token wakes a pass on each request.received. The poll stays the
-// net: a dropped stream reconnects after 10 s, and the pass lists every operator whatever woke it.
 async function followRequests(api: string, core: { wake(): void; inboxToken?(api: string): Promise<string> }, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {

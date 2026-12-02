@@ -13336,10 +13336,8 @@ const typed = (domain, primaryType, message) => ({
 	primaryType,
 	message
 });
-/** ADR-0057: a request signs keccak256 of the RFC 8785 JSON of its sealed proposal, so the body carries no hash that could disagree. */
 const requestBodyHash = (sealed) => canonicalKeccak(sealed);
 const messageDigest = (domain, message) => hashTypedData(typed(domain, message.type, encodeMessage(message)));
-/** ADR-0057: a request's ID is its EIP-712 digest, which names no operator, so every operator files it under one ID. */
 const requestId = (domain, r) => {
 	const unsigned = { ...r };
 	delete unsigned.signature;
@@ -62444,7 +62442,6 @@ function decide(input) {
 
 // packages/core/dist/crypto/proposal.js
 const IV_BYTES = 12;
-/** Opens a request's `sealed` with the seller's secret key. AES-GCM's tag proves the bytes; no plaintext hash travels with them. */
 async function openProposal(sealed, sellerSecretKey) {
 	const key = unwrapKey(sealed.envelope, sellerSecretKey);
 	const bytes = Buffer.from(sealed.ciphertext, "base64url");
@@ -69438,6 +69435,7 @@ function reasonLine(r) {
 // examples/seller-inbox.ts
 init_toBytes();
 const MAX_PROPOSAL_BYTES = 16384;
+const UNTRUSTED_WANT_MAX_CHARS = 500;
 const BASE_UNITS$2 = /^(0|[1-9][0-9]{0,77})$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const X25519 = /^[A-Za-z0-9_-]{43}$/;
@@ -69450,7 +69448,6 @@ const INBOX_KEYS = [
 	"offers",
 	"card"
 ];
-/** Checks the `inbox` block of a seller's configuration; `beside` resolves the card's path next to the file. */
 function inboxConfigFrom(v, file, beside) {
 	if (!isRecord$2(v)) throw new Error(`${file}: inbox must be an object: {"approve": "manual", "approveAuth": {"kind": "bearer", "env": "<VAR>"}} or {"floor": "<base units>"}, with "offers" and "card"`);
 	for (const k of Object.keys(v)) if (!INBOX_KEYS.includes(k)) throw new Error(`${file}: inbox has a field the adapter does not take: ${plain$8(k).slice(0, 60)}`);
@@ -69475,7 +69472,6 @@ function inboxConfigFrom(v, file, beside) {
 		card
 	};
 }
-/** The intake key a proposal is sealed to, derived from the selling key so the seller keeps no second secret. */
 function intakeKeys(derive) {
 	const pair = encryptionKeyPairFromSecretKey(hexToBytes$1(derive("crow.seller-adapter.intake/1")));
 	return {
@@ -69483,7 +69479,6 @@ function intakeKeys(derive) {
 		publicKey: encodePublicKey(pair.publicKey)
 	};
 }
-/** The seller's card (site/card.schema.json): publish it on the seller's own site for buyers to read. */
 function cardOf$1(seller, publicKey, offers) {
 	return {
 		type: "crow-agent",
@@ -69496,7 +69491,6 @@ function cardOf$1(seller, publicKey, offers) {
 		testTokensOnly: true
 	};
 }
-/** The offer's price: the proposed one at or above the floor, else the catalogue price (a counter). */
 function priceFor(proposed, catalogue, floor) {
 	if (proposed.token.toLowerCase() === catalogue.token.toLowerCase() && BigInt(proposed.amount) >= BigInt(floor)) return {
 		price: {
@@ -69535,10 +69529,6 @@ function proposalOf(json) {
 		...typeof json.want === "string" && json.want.trim() !== "" ? { want: json.want.slice(0, 500) } : {}
 	};
 }
-/**
-* Checks one listed row by itself, trusting no operator: the ID is the request's own digest, the signature recovers to
-* `from`, `to` is this seller, it has not expired, and the sealed body opens with the intake key into a proposal.
-*/
 async function readRow(row, o) {
 	const r = row?.request;
 	const fallbackId = typeof row?.id === "string" ? row.id : ZERO32;
@@ -69614,7 +69604,6 @@ async function readRow(row, o) {
 		expiresAt: r.expiresAt
 	};
 }
-/** Lists the requests to `to` at each operator with a list token per operator, and drops duplicates by ID. */
 var InboxReader = class {
 	tokens = /* @__PURE__ */ new Map();
 	o;
@@ -69624,7 +69613,6 @@ var InboxReader = class {
 	get get() {
 		return this.o.fetch ?? fetch;
 	}
-	/** A list token for one operator (ADR-0057: zero commitmentId, audience required), reused for 10 minutes. */
 	async token(api) {
 		const now = await this.o.now();
 		const held = this.tokens.get(api);
@@ -69651,7 +69639,6 @@ var InboxReader = class {
 		});
 		return header;
 	}
-	/** Every row the operators list, one per ID; an operator that fails is reported, not fatal. */
 	async list() {
 		const byId = /* @__PURE__ */ new Map();
 		const failures = [];
@@ -69669,11 +69656,6 @@ var InboxReader = class {
 		};
 	}
 };
-/**
-* The page the seller's person approves requests on (GET /inbox). It holds no data: it asks for the approval credential,
-* keeps it in this tab only, and calls GET /requests and POST /requests/<id>/approve or /decline with it. Every field a
-* buyer wrote is shown as text, never as markup.
-*/
 const INBOX_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
 <style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>
@@ -75550,7 +75532,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "f5beb7e1a4345d7c41eb545736de381125dcb018f346831e98970cb59fbe272e";
+const SELLER_WORKER_SHA256 = "29a850e676e977b7a6fc9c3edec3ffe4379cb5f29649a1b4bc4246fcc916d052";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -75878,7 +75860,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "f5beb7e1a4345d7c41eb545736de381125dcb018f346831e98970cb59fbe272e") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "29a850e676e977b7a6fc9c3edec3ffe4379cb5f29649a1b4bc4246fcc916d052") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

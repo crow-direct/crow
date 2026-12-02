@@ -360,8 +360,6 @@ export class BuyerSigner {
     this.#connected ??= (async () => {
       const secret = new Uint8Array(Buffer.from(this.#saved.encryptionSecretKey, 'base64url'));
       const boot = new Agent(this.#operators, this.#saved.privateKey, secret);
-      // Before any payment file exists, every operator must answer and agree (R17 item 6). After, one operator still
-      // serves the domain this key agreed on with all of them, so a reclaim survives the other going offline.
       const funded = this.#saved.funding !== undefined || this.#saved.paid !== undefined;
       const served = await this.#agreed(boot.sources(), '/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }), false, !funded);
       const found = served.domain;

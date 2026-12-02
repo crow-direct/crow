@@ -37,9 +37,7 @@ export interface ModelDay {
   input: number;
   output: number;
   errors?: Record<string, number>;
-  /** Calls by the model ID the provider's response named (R17 item 13); at most SERVED_KEYS IDs, the rest under `other`. */
   served?: Record<string, number>;
-  /** Calls whose named model ID differed from the pinned one. */
   mismatches?: number;
 }
 

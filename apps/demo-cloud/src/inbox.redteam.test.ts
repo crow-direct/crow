@@ -1,5 +1,3 @@
-// N268 red team of the request inbox (ADR-0057, T-654): the World's store. Moved from apps/operator, which must not
-// import demo-cloud. The wedge (H1) and the amplification (H2) are fixed: the tests now pin the fixed behaviour.
 import { holdbackDomain, signMessage, type Address, type InboxRequest } from '@holdback/core';
 import { generateEncryptionKeyPair, sealProposal } from '@holdback/core/crypto';
 import type { NewRequest } from '@holdback/operator';

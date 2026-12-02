@@ -385,7 +385,6 @@ const approves = (e: Event) => e['name'] === 'run_command' && argsOf(e)[0] === '
 
 const quotes = (e: Event) => e['name'] === 'run_command' && /^https?:\/\//.test(argsOf(e)[0] ?? '');
 
-// Setup is everything up to the second deal's first quote: the first deal whole, its own record call included (T-647).
 export function setupSplit(asks: readonly Event[]): Pick<Result, 'setup_rules' | 'approvals_setup' | 'deals_after_setup' | 'approvals_after_setup' | 'asks_after_setup'> {
   const first = asks.findIndex(approves);
   const next = first < 0 ? -1 : asks.findIndex((e, i) => i > first && quotes(e));

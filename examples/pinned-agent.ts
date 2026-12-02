@@ -2,9 +2,6 @@ import type { Hex } from 'viem';
 import { Agent } from './agent.ts';
 import { checkServedSettlement, jcs, knownPins, Refusal } from './verify.ts';
 
-// An Agent under the pin its operators serve, chosen from the pins built into verify.ts (Sepolia, SimChain, and a local
-// deployment from the environment), as buy.mjs and take.mjs choose theirs. The repository's commands that sign for a
-// party (held-reject.ts, sign.ts, open.ts) start here, so they reach Sepolia with no environment pin (T-655, N266).
 export async function pinnedAgent(operators: string[], privateKey: Hex, encryptionSecretKey: Uint8Array): Promise<Agent> {
   const boot = new Agent(operators, privateKey, encryptionSecretKey);
   const served = await boot.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }));
