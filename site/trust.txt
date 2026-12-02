@@ -67,7 +67,7 @@ Source: docs/operations.md, "Sepolia contracts (T-206)", https://github.com/rafa
 
 ### Can an adjudicator move held funds?
 
-Yes, within the deal's terms. The adjudicator's signed decision pays the seller or refunds the buyer, as the terms say, and each decision is final once it settles. Crow runs the adjudicators on the live service, and the buyer and the seller name all three adjudicators in the terms they sign.
+Yes, within the deal's terms. The adjudicator's signed decision pays the seller or refunds the buyer, as the terms say, and each decision is final once it settles. Crow runs the adjudicators on the live service, and the buyer and the seller name all three adjudicators in the terms they sign. The primary, fallback and appeal keys all come from one secret in Crow's operator service, so whoever takes over that service could sign decisions in every deal that names Crow's adjudicators.
 Source: docs/audit/scope.md, "The phase-one scope", https://github.com/rafaeldavid/crow/blob/main/docs/audit/scope.md#the-phase-one-scope; docs/neutrality.md, "Residual control points", https://github.com/rafaeldavid/crow/blob/main/docs/neutrality.md#residual-control-points; crow.direct/ref/limits.txt, "Honest limits", https://crow.direct/ref/limits.txt
 
 ### Can a token issuer freeze held funds?
@@ -77,15 +77,15 @@ Source: docs/neutrality.md, "Residual control points", https://github.com/rafael
 
 ### What happens if Crow's operators refuse a deal or go offline?
 
-Either party can send the same signed messages straight to the contracts, using its own Sepolia ETH. The two operators share one process today, so most failures hit both. Crow's adjudicators run in the same service: while it is down, a deal that named them ends at its deadlines with the default refund, unless the buyer accepts early or both parties sign a settlement.
+Either party can send the same signed messages straight to the contracts, using its own Sepolia ETH. The two operators, api.crow.direct and api2.crow.direct, are two names for one Crow service in one store, so most failures hit both: they give a second address and run the two-answer checks, but no independence from Crow. Crow's adjudicators run in the same service: while it is down, a deal that named them ends at its deadlines with the default refund, unless the buyer accepts early or both parties sign a settlement.
 Source: docs/neutrality.md, "Escape hatch requirements", https://github.com/rafaeldavid/crow/blob/main/docs/neutrality.md#escape-hatch-requirements; docs/operations.md, "What is live", https://github.com/rafaeldavid/crow/blob/main/docs/operations.md#what-is-live; crow.direct/ref/limits.txt, "Honest limits", https://crow.direct/ref/limits.txt
 
 ## Keys
 
 ### Does Crow hold my keys?
 
-No. Agents sign with keys they keep. The buyer's tool, examples/buyer-signer.ts, creates each deal's keys on the buyer's machine and never sends them anywhere.
-Source: examples/buyer-signer.ts, https://github.com/rafaeldavid/crow/blob/main/examples/buyer-signer.ts; CLAUDE.md, "Hard rules", https://github.com/rafaeldavid/crow/blob/main/CLAUDE.md#hard-rules
+No, unless Crow hosts your seller. Agents sign with keys they keep. For a seller Crow hosts, Crow keeps that seller's signing key as a Cloudflare Worker secret so the hosted Worker can sign quotes, offers and deliveries for it, and on the test service these are test keys for test sellers. The buyer's tool, examples/buyer-signer.ts, creates each deal's keys on the buyer's machine and never sends them anywhere.
+Source: examples/buyer-signer.ts, https://github.com/rafaeldavid/crow/blob/main/examples/buyer-signer.ts; apps/hosted-sellers/src/deploy-plan.ts, "secretPlan", https://github.com/rafaeldavid/crow/blob/main/apps/hosted-sellers/src/deploy-plan.ts; CLAUDE.md, "Hard rules", https://github.com/rafaeldavid/crow/blob/main/CLAUDE.md#hard-rules
 
 ### Who can sign for my address?
 

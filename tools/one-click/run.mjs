@@ -124,7 +124,7 @@ function startTail() {
       if (!t.connected) t.connectedAt = Date.now();
       t.connected = true;
     };
-    const p = spawn('npx', ['--yes', 'wrangler@4.151.3', 'tail', w, '--format', 'json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn('pnpm', ['exec', 'wrangler', 'tail', w, '--format', 'json'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     p.on('error', () => {
       t.exitedEarly = true;
     });

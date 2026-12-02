@@ -146,7 +146,7 @@ async function run(stage: Stage) {
     log: (s: string) => out.push(s),
     error: (s: string) => err.push(s),
   });
-  const wrangler = commands.filter((c) => c.startsWith('npx ')).map((c) => c.replace('npx -y wrangler@4.151.3 ', ''));
+  const wrangler = commands.filter((c) => c.startsWith('pnpm exec wrangler ')).map((c) => c.replace('pnpm exec wrangler ', ''));
   return { code, wrangler, probes, out: out.join('\n'), err: err.join('\n'), record: out.join('\n').split('\n').find((l) => l.startsWith('**Test seller deploy')) };
 }
 const STATUS = 'deployments status --name crow-test-agents --json';
@@ -250,7 +250,7 @@ describe("the test seller's deploy", () => {
   it('says so, and gives the command, when the rollback fails', async () => {
     const stuck = await run({ health: [{ status: 500, body: '' }], live: [BEFORE, AFTER, AFTER] });
     expect(stuck.code).toBe(1);
-    expect(stuck.err).toContain(`ROLLBACK FAILED for crow-test-agents. Run: npx wrangler@4.151.3 rollback ${BEFORE} --name crow-test-agents`);
+    expect(stuck.err).toContain(`ROLLBACK FAILED for crow-test-agents. Run: pnpm exec wrangler rollback ${BEFORE} --name crow-test-agents`);
     expect(stuck.record).toContain(`(rollback target \`${BEFORE}\`, ROLLBACK FAILED).`);
     const refused = await run({ health: [{ status: 500, body: '' }], live: [BEFORE, AFTER, BEFORE], rollback: { code: 1 } });
     expect(refused.record).toContain('ROLLBACK FAILED');

@@ -34,7 +34,7 @@
     "demo-cloud:deal": "node apps/demo-cloud/scripts/deal.ts",
     "demo-cloud:secrets": "node apps/demo-cloud/scripts/secrets.mjs",
     "site:deploy": "node site/deploy.mjs",
-    "cf": "npx -y cf@1.0.0-beta.26",
+    "cf": "pnpm dlx cf@1.0.0-beta.26",
     "verify": "node scripts/verify.ts",
     "map": "node scripts/design-map.mjs",
     "stack": "node scripts/contract-stack.mjs",
@@ -53,6 +53,7 @@
     "rolldown": "1.2.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.1",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "wrangler": "4.151.3"
   }
 }

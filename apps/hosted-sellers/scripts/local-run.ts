@@ -44,7 +44,7 @@ try {
   const seller = world.info.accounts.find((a) => a.label === 'seller-1')!;
   const vars = Object.entries({ HOLDBACK_KEY: seller.privateKey, ...KEYS }).flatMap(([k, v]) => ['--var', `${k}:${v}`]);
   say(`starting wrangler dev on port ${WORKER_PORT}`);
-  dev = spawn('npx', ['--yes', 'wrangler@4.151.3', 'dev', '--config', `${OUT}/wrangler.jsonc`, '--local', '--port', String(WORKER_PORT), '--persist-to', `${OUT}/state`, ...vars], { stdio: ['ignore', 'pipe', 'pipe'] });
+  dev = spawn('pnpm', ['exec', 'wrangler', 'dev', '--config', `${OUT}/wrangler.jsonc`, '--local', '--port', String(WORKER_PORT), '--persist-to', `${OUT}/state`, ...vars], { cwd: new URL('../../../', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
   secrets = Object.values({ HOLDBACK_KEY: seller.privateKey, ...KEYS });
   dev.stdout!.on('data', (d) => (devLog += d));
   dev.stderr!.on('data', (d) => (devLog += d));

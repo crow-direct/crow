@@ -6,7 +6,7 @@ import type { Provider, ToolSpec } from '../duet/providers.ts';
 import { Recorder, Secrets } from '../duet/record.ts';
 import type { Toolbox, ToolResult } from '../duet/tools.ts';
 import type { Binding } from '../../examples/procure-chain.ts';
-import { classify } from './gate.ts';
+import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { buildScope, decide, jobLimits, limitsFor, offerLapse, offerRefusals, rulesHash, templateMatches, type Label, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
@@ -120,7 +120,7 @@ export const BUYER_SYSTEM = [
 export function buyerBrief(rules: Rules, job: string, limits: { budget?: bigint; deliverBy?: number }): string {
   const tasks = rules.tasks.map((t) => ({ task: t.id, vendor: t.vendor, description: t.description, scope: t.scope }));
   return [
-    `<job>\n${job.replace(/<\/?job>/gi, '')}\n</job>`,
+    `<job>\n${safeText(job)}\n</job>`,
     `<tasks>\n${JSON.stringify(tasks)}\n</tasks>`,
     `<limits>\n${json({ quotesPerJob: rules.maxQuotesPerJob, ...(limits.budget !== undefined ? { budgetBaseUnits: limits.budget } : {}), ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) })}\n</limits>`,
   ].join('\n');
@@ -319,13 +319,15 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
 async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const { buyer, classifier } = o.models();
   const secrets = o.secrets ?? new Secrets();
-  const gate = await classify(classifier, o.rules, o.job, o.signal);
-  j.say('gate', { model: classifier.model, vendor: classifier.vendor, task: gate.task, label: gate.label, ...(gate.budget !== undefined ? { budgetBaseUnits: gate.budget } : {}), reason: text(gate.reason), valid: gate.valid, tokens: gate.tokens });
+  const gate = await classify(classifier, o.rules, o.job, o.signal, j.nowSec);
+  j.say('gate', { model: classifier.model, vendor: classifier.vendor, task: gate.task, label: gate.label, ...(gate.budget !== undefined ? { budgetBaseUnits: gate.budget } : {}), ...(gate.deliverBy !== undefined ? { deliverBy: new Date(gate.deliverBy * 1000).toISOString() } : {}), reason: text(gate.reason), valid: gate.valid, tokens: gate.tokens });
   const gateCost = microUsd(o.prices, classifier.model, gate.tokens);
   if (gate.label === 'refuse') return j.end('refused', 'refused by the classifier', { model: { gateTokens: gate.tokens, gateMicroUsd: gateCost } });
 
-  const fromJob = jobLimits(o.job, j.nowSec);
-  const narrowing = [fromJob.budget, gate.budget];
+  const parsed = jobLimits(o.job, j.nowSec);
+  const byTimes = [parsed.deliverBy, gate.deliverBy].filter((x): x is number => x !== undefined);
+  const fromJob = { ...parsed, ...(byTimes.length ? { deliverBy: Math.min(...byTimes) } : {}) };
+  const narrowing = [parsed.budget, gate.budget];
   const briefLimits = { budget: narrowing.reduce<bigint>((a, b) => (b !== undefined && b < a ? b : a), BigInt(o.rules.mostPerJob)), ...(fromJob.deliverBy !== undefined ? { deliverBy: fromJob.deliverBy } : {}) };
   const quotes: QuoteRef[] = [];
   let funded: QuoteRef | undefined;

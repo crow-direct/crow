@@ -36,7 +36,7 @@ async function api(): Promise<void> {
   writeFileSync(join(dir, 'adapter.json'), `${JSON.stringify({ template: 'template.json', scope: { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 3 } }, pollMs: 3000, timing: { offerExpiresInSec: 600, fundWithinSec: 900, deliverWithinSec: 3600, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 }, sellerApi: apiConfig }, null, 2)}\n`);
   const keyFile = join(dir, 'api-key');
   writeFileSync(keyFile, key, { mode: 0o600 });
-  console.log(JSON.stringify({ listening: `http://127.0.0.1:${port}`, config: join(dir, 'adapter.json'), apiKeyFile: keyFile, note: `The stand-in API's throwaway key is in ${keyFile}: from the deploy folder, npx wrangler@4.151.3 secret put JOBS_API_KEY --config wrangler.json < ${keyFile}. Stop with Ctrl-C after the deal.` }));
+  console.log(JSON.stringify({ listening: `http://127.0.0.1:${port}`, config: join(dir, 'adapter.json'), apiKeyFile: keyFile, note: `The stand-in API's throwaway key is in ${keyFile}: from the deploy folder, pnpm exec wrangler secret put JOBS_API_KEY --config wrangler.json < ${keyFile}. Stop with Ctrl-C after the deal.` }));
 }
 
 async function deal(): Promise<void> {
