@@ -20,18 +20,26 @@ A new vendor is data in the rules file, never new code in the runner. Each vendo
 - **A vendor:** its `id`, its signing address (`seller`), `policy`, and optionally `card`, `name` and `aliases`.
 - **A task:** what the organisation buys from it, and how the price is found.
   - **`quote`:** the seller prices each job at an HTTP quote URL.
+    - `options` is sent beside the scope, for example a proposed price.
+    - `waitSec` keeps asking while the seller answers that a person must approve the quote (202, 429, 502, 503, or `"status": "pending"`), with a backoff from 10 s to 120 s.
+    - `credentialEnv` names the runner variable that holds the seller's Bearer credential.
   - **`inbox`:** the runner reads the seller's card at `card`, checks that it names the approved seller, and posts a sealed proposal through the operators' request inbox (`site/ref/requests.txt`).
     - The proposal names the vault as the buyer, the task's `scope` (for an order task: `orderText`, `nonce`, `orderSha256`), its checks and deliverable, and a price: `price`, or else the budget minus the adjudication fee.
     - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault.
     - A counter-offer goes through the same rules as any quote: automatic within `autoLimit`, an approver above it, refused above the budget.
   - **`order.template`:** an order the seller carries out, filled with a fresh `nonce`. The runner fills `{{orderText}}`, `{{orderSha256}}` and `{{nonce}}` into the task's `expect` checks and deliverable, so the offer must name this order.
   - **`expect`:** the exact checks and deliverable every offer must carry.
+  - **`chart`:** an optional chart drawn from the delivered JSON: `x` and up to 6 `series`, each a JSON pointer with an optional `scale`.
   - **`verify`:** an optional verifier the vendor supplies, run after release.
 
-**The verifier contract.** `verify.command` is run as `<command> <work file> [<order file>] <output folder>`, inside a macOS sandbox:
+**The verifier contract.** `verify.command` is run as `<command> <work file> [<order file>] <output folder>`, on copies in a fresh temporary folder, inside a macOS sandbox:
 - no network and no new process;
+- no program starts beyond the interpreter, its install folder and system folders;
 - writes only to the output folder;
-- no reads of the agent folder, `~/crow-*` folders or `.env` files.
+- reads only system folders, the temporary folder and the interpreter's and verifier's own folders;
+- never home itself, the agent folder, `~/crow-*` folders or `.env` files.
+
+With `verify.pins`, only the pinned files' hashed copies run. Every script the command names must be absolute and pinned.
 
 It prints one JSON line, `{"valid": true|false, "summary": "<fixed words>", "series": {"names": [...], "points": [[x, y1, y2, ...], ...]}}`. The runner draws `series` as a PNG line chart. `verify.pins` maps each of the verifier's files to its SHA-256, and the runner refuses to run a verifier whose pinned files changed. The result is reported in the `verified` line and in `job.end`. It changes nothing paid: the agreed checks already settled the deal.
 

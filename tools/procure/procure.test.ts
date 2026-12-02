@@ -12,9 +12,9 @@ import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, un
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { quoteLog, readCard } from './vaultbuy.ts';
-import { agreedDelivery, matchesRequest, proposalOf } from './vault-offer.ts';
+import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
-import { encodePng, lineChart } from './chart.ts';
+import { at, encodePng, lineChart, seriesFrom } from './chart.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -885,5 +885,37 @@ describe('a robot run from one message, through the inbox', () => {
     const bad = await run({ verifyValid: false });
     expect(bad.result.state).toBe('released');
     expect(bad.last).toMatchObject({ verify: { valid: false, summary: 'NOT VALID: 2 check(s) failed' } });
+  });
+});
+
+describe('quotes that wait for the seller\'s approval', () => {
+  it('retries only a pending, busy or failing quote, with a capped backoff', () => {
+    for (const st of [202, 429, 502, 503]) expect(quoteRetry(st, null)).toBe(true);
+    expect(quoteRetry(200, { status: 'pending' })).toBe(true);
+    for (const st of [200, 400, 401, 403, 404, 409, 422]) expect(quoteRetry(st, { commitmentId: '0x' })).toBe(false);
+    expect([0, 1, 2, 3, 4, 9].map(backoffMs)).toEqual([10_000, 20_000, 40_000, 80_000, 120_000, 120_000]);
+  });
+
+  it('takes quote options and a wait in the rules, and refuses options that are not an object', () => {
+    const r = rulesWith((x) => { x.tasks[0].quote.options = { offerPrice: '199000000' }; x.tasks[0].quote.waitSec = 21600; });
+    expect(r.rules.tasks[0]!.quote).toMatchObject({ options: { offerPrice: '199000000' }, waitSec: 21600 });
+    expect(() => rulesWith((x) => { x.tasks[0].quote.options = ['199']; })).toThrow(/quote options/);
+  });
+});
+
+describe('a chart from JSON pointers in the delivered work', () => {
+  const doc = { manifest: { preview: { t_ms: [0, 8, 16, 24], q1_mdeg: [0, 1000, 2000, 3000], 'q/2': [5, 5, 5, 5] } } };
+  it('reads JSON pointers, scaled, and refuses lists of other lengths or non-numbers', () => {
+    expect(at(doc, '/manifest/preview/q~12')).toEqual([5, 5, 5, 5]);
+    expect(seriesFrom(doc, { x: { pointer: '/manifest/preview/t_ms', scale: 0.001 }, series: [{ name: 'J1', pointer: '/manifest/preview/q1_mdeg', scale: 0.001 }] })).toEqual({ names: ['J1'], points: [[0, 0], [0.008, 1], [0.016, 2], [0.024, 3]] });
+    expect(seriesFrom(doc, { x: { pointer: '/manifest/preview/t_ms' }, series: [{ name: 'J1', pointer: '/manifest/nothing' }] })).toMatch(/is not a list of 4 numbers/);
+    expect(seriesFrom({ manifest: { preview: { t_ms: [0, 'x'] } } }, { x: { pointer: '/manifest/preview/t_ms' }, series: [] })).toMatch(/not a list of numbers/);
+  });
+
+  it('checks the chart in the rules', () => {
+    const ok = inboxRules((t) => { t.chart = { x: { pointer: '/manifest/preview/t_ms', scale: 0.001 }, series: [{ name: 'J1', pointer: '/manifest/preview/q1_mdeg', scale: 0.001 }] }; });
+    expect(ok.rules.tasks.find((t) => t.id === 'arm-run')?.chart?.series[0]?.name).toBe('J1');
+    expect(() => inboxRules((t) => { t.chart = { x: { pointer: 'no-slash' }, series: [{ name: 'J1', pointer: '/a' }] }; })).toThrow(/JSON pointer/);
+    expect(() => inboxRules((t) => { t.chart = { x: { pointer: '/a' }, series: Array.from({ length: 7 }, (_, i) => ({ name: `J${i}`, pointer: '/a' })) }; })).toThrow(/1 to 6 series/);
   });
 });
