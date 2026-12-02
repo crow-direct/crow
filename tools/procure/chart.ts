@@ -1,4 +1,4 @@
-import { deflateSync } from 'node:zlib';
+import { deflateSync, gunzipSync } from 'node:zlib';
 
 export interface Series {
   names: string[];
@@ -136,8 +136,27 @@ export function lineChart(s: Series, o: { width?: number; height?: number } = {}
 }
 
 export interface ChartSpec {
-  x: { pointer: string; scale?: number };
-  series: Array<{ name: string; pointer: string; scale?: number }>;
+  csv?: { pointer: string; encoding: 'text' | 'base64-gzip' };
+  x: { pointer?: string; column?: string; scale?: number };
+  series: Array<{ name: string; pointer?: string; column?: string; scale?: number }>;
+}
+
+export function csvColumns(text: string, wanted: string[], cap = 5000): Record<string, number[]> | string {
+  const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
+  if (lines.length < 3) return 'the CSV has fewer than two rows';
+  const head = lines[0]!.split(',').map((h) => h.trim());
+  const idx = wanted.map((w) => head.indexOf(w));
+  const missing = wanted.filter((_, i) => idx[i]! < 0);
+  if (missing.length) return `the CSV has no column ${missing[0]!.replace(/[^\x20-\x7e]/g, '?').slice(0, 40)}`;
+  const step = Math.max(1, Math.floor((lines.length - 1) / cap));
+  const out: Record<string, number[]> = Object.fromEntries(wanted.map((w) => [w, []]));
+  for (let r = 1; r < lines.length; r += step) {
+    const cells = lines[r]!.split(',');
+    const nums = idx.map((i) => Number(cells[i!]));
+    if (nums.some((n) => !Number.isFinite(n))) continue;
+    wanted.forEach((w, k) => out[w]!.push(nums[k]!));
+  }
+  return out;
 }
 
 export function at(doc: unknown, pointer: string): unknown {
@@ -153,13 +172,34 @@ export function at(doc: unknown, pointer: string): unknown {
   return cur;
 }
 
+function seriesFromCsv(doc: unknown, spec: ChartSpec): Series | string {
+  const raw = at(doc, spec.csv!.pointer);
+  if (typeof raw !== 'string' || raw.length > 20_000_000) return `there is no CSV text at ${spec.csv!.pointer}`;
+  let text: string;
+  try {
+    text = spec.csv!.encoding === 'base64-gzip' ? gunzipSync(Buffer.from(raw, 'base64'), { maxOutputLength: 200_000_000 }).toString('utf8') : raw;
+  } catch {
+    return `the CSV at ${spec.csv!.pointer} does not decode as ${spec.csv!.encoding}`;
+  }
+  const names = [spec.x.column ?? '', ...spec.series.slice(0, COLORS.length).map((s) => s.column ?? '')];
+  if (names.some((n) => !n)) return 'a CSV chart names a column for x and for every series';
+  const cols = csvColumns(text, names);
+  if (typeof cols === 'string') return cols;
+  const first = cols[names[0]!]![0] ?? 0;
+  const xs = cols[names[0]!]!.map((v) => (v - first) * (spec.x.scale ?? 1));
+  if (xs.length < 2) return 'the CSV has fewer than two usable rows';
+  const series = spec.series.slice(0, COLORS.length);
+  return { names: series.map((s) => s.name), points: xs.map((x, i) => [x, ...series.map((s, k) => cols[names[k + 1]!]![i]! * (s.scale ?? 1))]) };
+}
+
 export function seriesFrom(doc: unknown, spec: ChartSpec, cap = 200_000): Series | string {
+  if (spec.csv) return seriesFromCsv(doc, spec);
   const nums = (v: unknown, scale = 1) => (Array.isArray(v) && v.length >= 2 && v.length <= cap && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (v as number[]).map((n) => n * scale) : null);
-  const xs = nums(at(doc, spec.x.pointer), spec.x.scale);
+  const xs = nums(at(doc, spec.x.pointer ?? ''), spec.x.scale);
   if (!xs) return `the x values at ${spec.x.pointer} are not a list of numbers`;
   const cols: number[][] = [];
   for (const sr of spec.series.slice(0, COLORS.length)) {
-    const ys = nums(at(doc, sr.pointer), sr.scale);
+    const ys = nums(at(doc, sr.pointer ?? ''), sr.scale);
     if (!ys || ys.length !== xs.length) return `the series ${sr.name} at ${sr.pointer} is not a list of ${xs.length} numbers`;
     cols.push(ys);
   }

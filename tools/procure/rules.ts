@@ -33,7 +33,7 @@ export interface Task {
   expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
   maxDeliverSec?: number;
   verify?: { command: string[]; timeoutSec: number; pins?: Record<string, string> };
-  chart?: { x: { pointer: string; scale?: number }; series: Array<{ name: string; pointer: string; scale?: number }> };
+  chart?: { csv?: { pointer: string; encoding: 'text' | 'base64-gzip' }; x: { pointer?: string; column?: string; scale?: number }; series: Array<{ name: string; pointer?: string; column?: string; scale?: number }> };
   approvers?: string[];
 }
 
@@ -166,8 +166,14 @@ export function checkRules(raw: J): Rules {
     only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions'], `${w}.expect`);
     if (!Array.isArray(t.expect.checks) || t.expect.checks.length === 0) throw new RulesError(`${w}.expect.checks lists the checks every offer must carry`);
     if (t.chart !== undefined) {
-      const ptr = (v: J, at: string) => { if (typeof v?.pointer !== 'string' || !/^(\/[^/]*){1,12}$/.test(v.pointer) || (v.scale !== undefined && (typeof v.scale !== 'number' || !Number.isFinite(v.scale)))) throw new RulesError(`${at} is {pointer, scale?} with a JSON pointer`); };
-      only(t.chart, ['x', 'series'], `${w}.chart`);
+      const POINTER = /^(\/[^/]*){1,12}$/;
+      const csv = t.chart.csv !== undefined;
+      if (csv && (typeof t.chart.csv?.pointer !== 'string' || !POINTER.test(t.chart.csv.pointer) || !['text', 'base64-gzip'].includes(t.chart.csv.encoding))) throw new RulesError(`${w}.chart.csv is {pointer, encoding: text or base64-gzip}`);
+      const ptr = (v: J, at: string) => {
+        const ok = csv ? typeof v?.column === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(v.column) : typeof v?.pointer === 'string' && POINTER.test(v.pointer);
+        if (!ok || (v.scale !== undefined && (typeof v.scale !== 'number' || !Number.isFinite(v.scale)))) throw new RulesError(`${at} is {${csv ? 'column' : 'pointer'}, scale?} with a ${csv ? 'CSV column name' : 'JSON pointer'}`);
+      };
+      only(t.chart, ['csv', 'x', 'series'], `${w}.chart`);
       ptr(t.chart.x, `${w}.chart.x`);
       if (!Array.isArray(t.chart.series) || t.chart.series.length === 0 || t.chart.series.length > 6) throw new RulesError(`${w}.chart.series lists 1 to 6 series`);
       t.chart.series.forEach((x: J, i: number) => { ptr(x, `${w}.chart.series[${i}]`); if (typeof x.name !== 'string' || !/^[A-Za-z0-9 ._-]{1,24}$/.test(x.name)) throw new RulesError(`${w}.chart.series[${i}].name is 1 to 24 plain characters`); });
@@ -187,7 +193,7 @@ export function checkRules(raw: J): Rules {
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
-      ...(t.chart !== undefined ? { chart: { x: { pointer: t.chart.x.pointer, ...(t.chart.x.scale !== undefined ? { scale: t.chart.x.scale } : {}) }, series: t.chart.series.map((x: J) => ({ name: x.name, pointer: x.pointer, ...(x.scale !== undefined ? { scale: x.scale } : {}) })) } } : {}),
+      ...(t.chart !== undefined ? { chart: { ...(t.chart.csv ? { csv: { pointer: t.chart.csv.pointer, encoding: t.chart.csv.encoding } } : {}), x: { ...(t.chart.x.pointer ? { pointer: t.chart.x.pointer } : {}), ...(t.chart.x.column ? { column: t.chart.x.column } : {}), ...(t.chart.x.scale !== undefined ? { scale: t.chart.x.scale } : {}) }, series: t.chart.series.map((x: J) => ({ name: x.name, ...(x.pointer ? { pointer: x.pointer } : {}), ...(x.column ? { column: x.column } : {}), ...(x.scale !== undefined ? { scale: x.scale } : {}) })) } } : {}),
       ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec, ...(t.verify.pins !== undefined ? { pins: { ...t.verify.pins } } : {}) } } : {}),
       ...(t.approvers !== undefined ? { approvers: [...t.approvers] } : {}),
     };

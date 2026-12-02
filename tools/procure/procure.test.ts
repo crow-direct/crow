@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ import { isStructured, parseRequest } from './request.ts';
 import { quoteLog, readCard } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
-import { at, encodePng, lineChart, seriesFrom } from './chart.ts';
+import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -935,5 +936,22 @@ describe('orders and payouts from the seller\'s own template', () => {
     const o = offer();
     expect(offerRefusals(r.rules, r.rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toContain(`payout: the offer pays ${SELLER}, not crow-test's payout address`);
     expect(offerRefusals(r.rules, r.rules.tasks[0]!, { ...o, sellerPayoutAddress: `0x${'77'.repeat(20)}` } as Offer, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
+  });
+});
+
+describe('a chart from a CSV inside the delivered work', () => {
+  const csv = 't_controller_ms,q1,q2\n1000,0,500\n1008,1.5,500\nbad,row\n1016,3,499\n';
+  const spec = { csv: { pointer: '/telemetry_gz_b64', encoding: 'base64-gzip' as const }, x: { column: 't_controller_ms', scale: 0.001 }, series: [{ name: 'J1', column: 'q1' }, { name: 'J2', column: 'q2' }] };
+  it('reads named columns from base64 gzip text, skips rows that are not numbers, and starts time at zero', () => {
+    const doc = { telemetry_gz_b64: gzipSync(Buffer.from(csv)).toString('base64') };
+    expect(seriesFrom(doc, spec)).toEqual({ names: ['J1', 'J2'], points: [[0, 0, 500], [0.008, 1.5, 500], [0.016, 3, 499]] });
+    expect(seriesFrom({ telemetry_gz_b64: 'not gzip' }, spec)).toMatch(/does not decode/);
+    expect(csvColumns(csv, ['q9'])).toBe('the CSV has no column q9');
+  });
+
+  it('checks a CSV chart in the rules', () => {
+    expect(inboxRules((t) => { t.chart = spec; }).rules.tasks.find((t) => t.id === 'arm-run')?.chart?.csv).toEqual({ pointer: '/telemetry_gz_b64', encoding: 'base64-gzip' });
+    expect(() => inboxRules((t) => { t.chart = { ...spec, csv: { pointer: '/x', encoding: 'zip' } }; })).toThrow(/text or base64-gzip/);
+    expect(() => inboxRules((t) => { t.chart = { ...spec, x: { pointer: '/a' } }; })).toThrow(/CSV column name/);
   });
 });
