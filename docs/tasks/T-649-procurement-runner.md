@@ -50,8 +50,8 @@ PR 2 (next):
 - [x] `check` prints the grant's caps, what it has spent and the vault's balance (through `vault-buy limits`); turns come from the record (`requests`, `approvals`).
 
 Live run (evidence):
-- [ ] One automatic run on Sepolia from a job in plain words, through the real vault client, ending Released.
-- [ ] A later run in the same period refused by the vault at its per-period cap: exit status 5, nothing sent.
+- [x] One automatic run on Sepolia through the real vault client, ending Released (measured, 2026-12-02: a structured `buy` request; a run from plain words waits for Rafa's word on loading the model key).
+- [x] A later run in the same period refused by the vault at its per-period cap: exit status 5, nothing sent (measured, 2026-12-02).
 
 ## Out of scope
 
@@ -66,6 +66,32 @@ Live run (evidence):
 - `npx eslint tools/procure examples/procure-chain.ts`: no findings (measured, 2026-12-02).
 - No snapshot changes: the change touches no scenario fixture (measured: `git status`).
 - PR 2: `pnpm exec vitest run tools/procure`: 40 passed, 0 failed; `npx tsc -p tools/procure` and `npx eslint tools/procure examples/procure-chain.ts`: no errors (measured, 2026-12-02). New tests cover the structured parser's refusals, a run with no model built, job-ID replay, approval by a listed identity (unlisted, unknown, lapsed, replayed, changed grant, skip), offer windows, and resume after a crash between saving and funding.
+
+### Live run on Sepolia, 2026-12-02 (measured)
+
+Setup, with fresh keys and test tokens only. The vault owner's key is in the session's scratch folder, never on a server.
+- **Vault:** `0xbEd696D077092EbEd07e1EB1151C8D9e39AB80b1`, from the current factory `0xF647…81D1`.
+- **Owner:** `0x57C1…bd4e`. **Agent key:** `0x7660…0120`. **Gas helper:** `0x14d8…1134`. The coordinator sent the gas, at blocks 12256287 and 12256288.
+- **Owner transactions, all successful:**
+  - create `0xc68a…64da`;
+  - setModule `0xa39f…f92b`, after a first try `0x3211…d6f5` ran out of gas: its estimate came from an RPC node that had not yet seen the new vault;
+  - grant `0xe949…b30e`, salted with the rules file's SHA-256 `0xab8f…1de0`;
+  - seller-list entry `0x97d6…602e`;
+  - mint of 10.00 tUSDC `0x7cc7…f201`.
+- **Grant:** 3.00 tUSDC per payment, 4.00 tUSDC per 86,400 s, 20.00 tUSDC in total, 3 deals open at once, and the seller list required.
+- **Rules:** the test seller's three checks (`cols`, `rows`, `uniq`) as the task's template, an auto limit of 2.00 tUSDC, and a minimum offer window of 120 s.
+- **`check`:** the binding passes, and it prints both grants' limits and the vault's balance. The vault client is pinned at `b5322272`.
+
+| Run | Request | Decision | Result | Time |
+| --- | --- | --- | --- | --- |
+| live-1 | `buy`, task squares, rows 5, budget 3 tUSDC | auto (template and limit matched) | Released, deal `0x23af…10a8`, funding `0xc5ad…41da`, 2.00 tUSDC; work 31 bytes, SHA-256 `2026…c8cf` | 43 s, request to Released |
+| live-2 | the same, rows 7 | auto | Released, deal `0xabea…8159`, funding `0xcddf…e226`, 2.00 tUSDC | 92 s |
+| live-3 | the same, rows 9 | auto | Refused by the vault: OverPerPeriod (4.00 tUSDC used of 4.00 tUSDC); no funding sent; exit status 5 | 15 s |
+
+- **After the runs:** the vault holds 6.00 tUSDC, the grant has spent 4.00 tUSDC this period, and no deals are open (`check`, measured).
+- **Inference on Crow's side:** 0 model calls in all three runs. The structured path builds no model provider.
+- **Turns:** each run took 1 request and 0 approvals (`turns` in `job.end`).
+- **Not measured yet:** a run from plain words, which needs the model key loaded from Rafa's `.env`. Permission to check the key's name was refused, so that run waits for his word.
 
 ## Decisions
 
