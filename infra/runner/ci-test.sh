@@ -96,8 +96,6 @@ sudo -u crow-slack sudo -n -u crow-runner /bin/cat /run/crow/runner/runner.env >
 sudo -u crow-slack sudo -n -u crow-runner CROW_AGENT=/tmp /usr/local/lib/crow/procure.sh show /tmp x status >/dev/null 2>&1 && fail "the Slack app's user can set the wrapper's variables"
 ok "the bridge takes only job commands on the agent folder"
 
-echo "ci-test: the heartbeat's sandbox, reading a unit's state:"
-systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes -p SupplementaryGroups=systemd-journal -p ProtectSystem=strict -p NoNewPrivileges=yes systemctl show crow-secrets.service --timestamp=unix -p ActiveState,ActiveEnterTimestamp 2>&1 || echo "ci-test: (status $?)"
 systemctl start crow-heartbeat.service
 journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'down:' && fail "the heartbeat alerted while everything ran"
 systemctl stop crow-slack
@@ -109,6 +107,7 @@ journalctl -u crow-heartbeat --no-pager -o cat | grep -q 'back: every watched se
 ok "heartbeat alerts after the set minutes and says when it is back"
 
 journalctl --no-pager -o cat | grep -q 'CITESTVALUE\|CITESTTOKEN' && fail "a secret reached the journal"
+systemd-run --quiet --wait --pipe --collect -p CapabilityBoundingSet= -p 'InaccessiblePaths=-/etc/crow/op-token -/run/crow' cat /etc/crow/op-token >/dev/null 2>&1 && fail "the heartbeat's sandbox can read the 1Password token"
 ok "no secret in the journal"
 systemctl stop crow-secrets
 [ ! -e /run/crow ] || fail "/run/crow is still there after stopping crow-secrets"

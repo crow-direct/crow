@@ -3,8 +3,9 @@ Description=Crow: heartbeat of this machine's services
 
 [Service]
 Type=oneshot
-DynamicUser=yes
-SupplementaryGroups=systemd-journal
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=true
 StateDirectory=crow-heartbeat
 EnvironmentFile=-/etc/crow/alerts.env
 Environment=CROW_HEARTBEAT_MINUTES=5
@@ -12,4 +13,8 @@ ExecStart=/usr/local/bin/node --no-warnings /usr/local/lib/crow/heartbeat.mjs
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-NoNewPrivileges=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+InaccessiblePaths=-/etc/crow/op-token -/run/crow

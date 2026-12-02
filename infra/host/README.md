@@ -82,7 +82,7 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo 
 ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
 ```
 
-The heartbeat runs as a temporary user (`DynamicUser`) that reads the journal and nothing else.
+The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from it (`InaccessiblePaths`), and the rest of the file system is read-only to it but for its state folder.
 
 ## Testing a machine
 
