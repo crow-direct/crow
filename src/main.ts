@@ -1,0 +1,59 @@
+import { readFileSync } from 'node:fs';
+import { CrowSlackApp, type Config } from './app.ts';
+import { spawnRunner } from './runner.ts';
+import { CrowSellerApp, stubSink, type SellerConfig } from './seller.ts';
+import { SlackApi } from './slack.ts';
+import { runSocket } from './socket.ts';
+
+type J = any;
+
+const ID = /^[UWB][A-Z0-9]{2,20}$/;
+
+export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> } {
+  const bad = (why: string): never => { throw new Error(`config: ${why}`); };
+  if (typeof raw?.teamId !== 'string' || !/^T[A-Z0-9]{2,20}$/.test(raw.teamId)) bad('teamId is a Slack workspace ID such as T0123ABCD');
+  for (const k of ['channels', 'requesters', 'approvers']) if (!Array.isArray(raw[k]) || raw[k].some((x: J) => typeof x !== 'string')) bad(`${k} is a list of Slack IDs`);
+  if (raw.channels.some((c: string) => !/^[CG][A-Z0-9]{2,20}$/.test(c))) bad('channels holds channel IDs such as C0123ABCD');
+  if (raw.requesters.some((x: string) => !ID.test(x))) bad('requesters holds user IDs (U…, W…) or bot IDs (B…)');
+  if (raw.approvers.some((x: string) => !/^[UW][A-Z0-9]{2,20}$/.test(x))) bad('approvers holds user IDs (U… or W…): an app can never approve');
+  if (typeof raw.folder !== 'string' || !raw.folder) bad('folder is the runner\'s agent folder');
+  if (!Array.isArray(raw.runner) || raw.runner.length === 0 || raw.runner.some((x: J) => typeof x !== 'string')) bad('runner is the command that starts procure.ts, as a list');
+  const deliver = raw.deliver ?? 'file';
+  if (deliver !== 'file' && deliver !== 'hash') bad('deliver is file or hash');
+  const token = raw.token === undefined ? undefined : raw.token;
+  if (token !== undefined && (typeof token?.symbol !== 'string' || !/^[A-Za-z0-9.]{1,12}$/.test(token.symbol) || !Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 30)) bad('token is {symbol, decimals}, such as {"symbol": "tUSDC", "decimals": 6}');
+  const seller = raw.seller === undefined ? undefined : readSeller(raw.seller, bad);
+  return { teamId: raw.teamId, channels: raw.channels, requesters: raw.requesters, approvers: raw.approvers, folder: raw.folder, deliver, maxFileBytes: Number(raw.maxFileBytes ?? 50_000_000), runner: raw.runner, ...(token ? { token: { symbol: token.symbol, decimals: token.decimals } } : {}), ...(seller ? { seller } : {}) };
+}
+
+function readSeller(x: J, bad: (why: string) => never): Omit<SellerConfig, 'botUserId' | 'teamId'> {
+  if (typeof x?.channel !== 'string' || !/^[CG][A-Z0-9]{2,20}$/.test(x.channel)) bad('seller.channel is the sales channel ID');
+  if (!Array.isArray(x.owners) || x.owners.length === 0 || x.owners.some((o: J) => typeof o !== 'string' || !/^[UW][A-Z0-9]{2,20}$/.test(o))) bad('seller.owners holds user IDs (U… or W…)');
+  const decimals = x.decimals ?? 6;
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 30) bad('seller.decimals is the token\'s decimals');
+  return { channel: x.channel, owners: x.owners, decimals, symbol: typeof x.symbol === 'string' ? x.symbol : 'tUSDC' };
+}
+
+async function main(): Promise<void> {
+  const botToken = process.env['SLACK_BOT_TOKEN'];
+  const appToken = process.env['SLACK_APP_TOKEN'];
+  if (!botToken?.startsWith('xoxb-') || !appToken?.startsWith('xapp-')) throw new Error('SLACK_BOT_TOKEN (xoxb-…) and SLACK_APP_TOKEN (xapp-…) must be set in the environment; nothing was started');
+  const path = process.env['CROW_SLACK_CONFIG'];
+  if (!path) throw new Error('CROW_SLACK_CONFIG names the config file');
+  const cfg = readConfig(JSON.parse(readFileSync(path, 'utf8')));
+  const api = new SlackApi({ botToken, appToken });
+  const me = await api.authTest();
+  if (me.teamId !== cfg.teamId) throw new Error(`the bot token belongs to workspace ${me.teamId}, not the config's ${cfg.teamId}`);
+  const log = (l: string) => console.error(`${new Date().toISOString()} ${l}`);
+  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log });
+  const stop = new AbortController();
+  process.on('SIGTERM', () => stop.abort());
+  process.on('SIGINT', () => stop.abort());
+  const seller = cfg.seller ? new CrowSellerApp(api, stubSink, { ...cfg.seller, teamId: cfg.teamId, botUserId: me.userId }) : undefined;
+  log(`Crow's Slack app started for workspace ${cfg.teamId}, ${cfg.channels.length} channel(s)`);
+  await runSocket(api, async (env) => { if (!(await seller?.handle(env))) await app.handle(env); }, { signal: stop.signal, log });
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  main().catch((e) => { console.error(`Stopped: ${String((e as Error).message).slice(0, 300)}`); process.exit(1); });
+}
