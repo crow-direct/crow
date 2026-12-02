@@ -72,6 +72,18 @@ doc_line() {
   printf 'load-secrets: %s written to %s\n' "$item" "$out"
 }
 
+# file <item> <out file> <owner>: a 1Password document's bytes as they are, such as a PEM key.
+file_line() {
+  local item="$1" out="$2" who="$3" tmp
+  tmp="$(mktemp "$out.XXXXXX")"
+  "$OP" document get "$item" --vault "$vault" --out-file "$tmp" --force >/dev/null 2>&1 || { rm -f "$tmp"; die "could not read the document $item from the vault $vault"; }
+  [ -s "$tmp" ] || { rm -f "$tmp"; die "the document $item is empty"; }
+  chmod 0400 "$tmp"
+  own "$who" "$tmp"
+  mv -f "$tmp" "$out"
+  printf 'load-secrets: %s written to %s\n' "$item" "$out"
+}
+
 while read -r kind a b c d extra || [ -n "${kind:-}" ]; do
   case "${kind:-}" in ''|'#'*) continue ;; esac
   [ -z "${extra:-}" ] || die "manifest: too many fields on a $kind line"
@@ -80,6 +92,7 @@ while read -r kind a b c d extra || [ -n "${kind:-}" ]; do
     dir) mkdir -p "$a"; chmod 0700 "$a"; own "$b" "$a" ;;
     env) [ -n "$vault" ] || die "manifest: vault comes first"; case "$d" in required|optional) ;; *) die "manifest: env ends with required or optional" ;; esac; env_line "$a" "$b" "$c" "$d" ;;
     doc) [ -n "$vault" ] || die "manifest: vault comes first"; doc_line "$a" "$b" "$c" ;;
+    file) [ -n "$vault" ] || die "manifest: vault comes first"; file_line "$a" "$b" "$c" ;;
     *) die "manifest: unknown line kind $kind" ;;
   esac
 done < "$MANIFEST"

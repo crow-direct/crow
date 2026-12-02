@@ -52,6 +52,7 @@ doc runner-agent-key /run/crow/runner/keys/agent-key.json crow-runner
   - Several `env` lines may write to one out file.
   - A value with a quote or a line break is refused.
 - **`doc <item> <out file> <owner>`** reads a 1Password document, checks that it is a JSON object of strings (a key file), and writes it.
+- **`file <item> <out file> <owner>`** writes a 1Password document's bytes as they are, such as a PEM key. Only an empty document is refused.
 
 Every out file has mode 0400 and the stated owner. A service reads an env file with `EnvironmentFile=` (systemd reads it as root, so the file may stay root-only) or `node --env-file=`. The loader prints item names and counts, never a value. The service-account token sits in `/etc/crow/op-token`, root, mode 0400 or 0600; Rafa writes it there:
 
@@ -73,7 +74,7 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo 
 ```
 
 - **Units:** a unit with `mustRun` is a problem whenever it is not active. Any other unit is a problem only when it fails, or keeps restarting.
-- **Sockets:** a socket is down when the newest log line of its unit since the unit started, among those matching `grep`, matches `down` rather than `up`.
+- **Sockets:** the heartbeat reads its unit's log lines since the unit last started, keeps those matching `grep` (journalctl's `-g`), and walks them oldest first: a line matching `up` sets the socket up, a line matching `down` sets it down. The last such line decides, and no such line means down. `up` is tested before `down` on each line. The patterns run against the whole line, so for JSON log lines write them to match the JSON text.
 - **Alerts:** a problem that lasts `CROW_HEARTBEAT_MINUTES` (default 5) posts one message to `#alerts`: `Crow <role> <hostname>: down: • <problem>, for N min`. While it lasts, `still down: …` follows every hour. When everything is back, `back: …` follows.
 - **The webhook:** `CROW_ALERTS_WEBHOOK` in `/etc/crow/alerts.env` (root, mode 0600). It is kept out of 1Password on purpose, so an alarm still goes out when 1Password access is what failed. Without it, alerts stay in the journal:
 

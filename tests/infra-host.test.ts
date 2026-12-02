@@ -113,6 +113,16 @@ describe('load-secrets.sh', () => {
     expect(quoted.stderr).not.toMatch(/SEKRIT/);
     expect(loadSecrets(manifest, values, { 'test-key': '["a"]' }, { refs: d }).stderr).toMatch(/test-key is not key.json/);
   });
+
+  it('writes a document as it is for a file line, such as a PEM key', () => {
+    const pem = '-----BEGIN TEST KEY-----\nSEKRIT\n-----END TEST KEY-----\n';
+    const r = loadSecrets('vault crow-test\ndir {run}/svc svc\nfile app-pem {run}/svc/app.pem svc\n', {}, { 'app-pem': pem });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(r.run, 'svc/app.pem'), 'utf8')).toBe(pem);
+    expect(statSync(join(r.run, 'svc/app.pem')).mode & 0o777).toBe(0o400);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/SEKRIT/);
+    expect(loadSecrets('vault crow-test\nfile app-pem /nowhere/x svc\n', {}, { 'app-pem': '' }).status).toBe(1);
+  });
 });
 
 describe('the base files', () => {
