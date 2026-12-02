@@ -22,6 +22,10 @@ export interface JudgeUsage {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** The model ID the provider's response names (R17 item 13), when it names a well-formed one. */
+  served?: string;
+  /** Set when `served` differs from the pinned ID sent to the provider: a flag to log, never a reason to re-roll. */
+  mismatch?: true;
 }
 
 export interface LiveOptions {
@@ -32,6 +36,13 @@ export interface LiveOptions {
 }
 
 export const providerModelId = (model: string): string => model.replace(/@\d{4}-\d{2}-\d{2}$/, '');
+
+/** A provider-returned model ID, kept only when it is a short plain identifier; Gemini's `models/` prefix is dropped. */
+export const servedModelId = (v: unknown): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const id = v.replace(/^models\//, '');
+  return /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/.test(id) ? id : undefined;
+};
 
 const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
@@ -49,7 +60,7 @@ async function post(
   url: string,
   headers: Record<string, string>,
   body: unknown,
-  read: (json: unknown) => { text: string | undefined; usage: [number, number]; refused?: 'blocked' | 'stopped'; detail?: string },
+  read: (json: unknown) => { text: string | undefined; usage: [number, number]; served?: unknown; refused?: 'blocked' | 'stopped'; detail?: string },
   who: Who,
 ): Promise<JudgeResponse> {
   const fail = (code: JudgeCallErrorCode, transport: boolean, detail: string): JudgeResponse => {
@@ -66,7 +77,9 @@ async function post(
   if (res.status === 429 || res.status >= 500) return fail(`http_${res.status}`, true, `HTTP ${res.status}`);
   if (!res.ok) return fail(`http_${res.status}`, false, `HTTP ${res.status}`);
   const r = read(await res.json().catch(() => undefined));
-  o.onUsage?.({ ...who, inputTokens: r.usage[0], outputTokens: r.usage[1] });
+  const served = servedModelId(r.served);
+  const named = served === undefined ? {} : { served, ...(served !== providerModelId(who.model) ? { mismatch: true as const } : {}) };
+  o.onUsage?.({ ...who, inputTokens: r.usage[0], outputTokens: r.usage[1], ...named });
   if (r.refused) return fail(r.refused, false, r.detail ?? r.refused);
   return r.text === undefined || r.text === '' ? fail('no_text', false, 'no text in the response') : { kind: 'ok', text: r.text };
 }
@@ -81,8 +94,8 @@ const anthropic = (key: string, o: LiveOptions): JudgeProvider => ({
       { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       { model: providerModelId(r.model), system: r.system, messages: [{ role: 'user', content: r.user }], max_tokens: cap(o), output_config: { effort: 'low' } },
       (j) => {
-        const b = j as { content?: Array<{ type?: string; text?: string }>; usage?: { input_tokens?: unknown; output_tokens?: unknown } } | undefined;
-        return { text: b?.content?.filter((c) => c.type === 'text').map((c) => c.text ?? '').join(''), usage: [count(b?.usage?.input_tokens), count(b?.usage?.output_tokens)] };
+        const b = j as { model?: unknown; content?: Array<{ type?: string; text?: string }>; usage?: { input_tokens?: unknown; output_tokens?: unknown } } | undefined;
+        return { text: b?.content?.filter((c) => c.type === 'text').map((c) => c.text ?? '').join(''), usage: [count(b?.usage?.input_tokens), count(b?.usage?.output_tokens)], served: b?.model };
       },
       { provider: 'anthropic', model: r.model },
     ),
@@ -98,8 +111,8 @@ const openaiCompatible = (key: string, baseUrl: string, o: LiveOptions): JudgePr
       { authorization: `Bearer ${key}` },
       { model: providerModelId(r.model), messages: [{ role: 'system', content: r.system }, { role: 'user', content: r.user }], temperature: r.temperature, max_tokens: cap(o), ...extraFor(baseUrl) },
       (j) => {
-        const b = j as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | undefined;
-        return { text: b?.choices?.[0]?.message?.content, usage: [count(b?.usage?.prompt_tokens), count(b?.usage?.completion_tokens)] };
+        const b = j as { model?: unknown; choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | undefined;
+        return { text: b?.choices?.[0]?.message?.content, usage: [count(b?.usage?.prompt_tokens), count(b?.usage?.completion_tokens)], served: b?.model };
       },
       { provider: 'openai-compatible', model: r.model },
     ),
@@ -119,14 +132,15 @@ const google = (key: string, o: LiveOptions): JudgeProvider => ({
         generationConfig: { maxOutputTokens: cap(o), responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } },
       },
       (j) => {
-        const b = j as { promptFeedback?: { blockReason?: unknown }; candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown; thought?: unknown }> } }>; usageMetadata?: { promptTokenCount?: unknown; candidatesTokenCount?: unknown; thoughtsTokenCount?: unknown } } | undefined;
+        const b = j as { modelVersion?: unknown; promptFeedback?: { blockReason?: unknown }; candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown; thought?: unknown }> } }>; usageMetadata?: { promptTokenCount?: unknown; candidatesTokenCount?: unknown; thoughtsTokenCount?: unknown } } | undefined;
         const u = b?.usageMetadata;
         const usage: [number, number] = [count(u?.promptTokenCount), count(u?.candidatesTokenCount) + count(u?.thoughtsTokenCount)];
+        const served = b?.modelVersion;
         const c = b?.candidates?.[0];
-        if (b?.promptFeedback?.blockReason !== undefined) return { text: undefined, usage, refused: 'blocked', detail: 'the provider blocked the prompt' };
-        if (c?.finishReason !== undefined && c.finishReason !== 'STOP') return { text: undefined, usage, refused: 'stopped', detail: `the provider stopped the answer (${String(c.finishReason).replace(/[^A-Z_]/g, '').slice(0, 32)})` };
+        if (b?.promptFeedback?.blockReason !== undefined) return { text: undefined, usage, served, refused: 'blocked', detail: 'the provider blocked the prompt' };
+        if (c?.finishReason !== undefined && c.finishReason !== 'STOP') return { text: undefined, usage, served, refused: 'stopped', detail: `the provider stopped the answer (${String(c.finishReason).replace(/[^A-Z_]/g, '').slice(0, 32)})` };
         const parts = c?.content?.parts?.filter((p) => p.thought !== true && typeof p.text === 'string');
-        return { text: parts?.map((p) => p.text as string).join(''), usage };
+        return { text: parts?.map((p) => p.text as string).join(''), usage, served };
       },
       { provider: 'google', model: r.model },
     ),
