@@ -10,10 +10,10 @@ Any operator node serves this API. It adds speed and convenience, never authorit
 - **Authentication:** none at the transport layer. Authority comes from the EIP-712 signature inside each mutating request body. Reads are public, so commitment metadata is public too (`docs/neutrality.md`, residual 9).
 - **Headers on every response:**
   - `Request-Id`, repeated in a problem's `instance` as `urn:holdback:request:<id>`;
-  - `Holdback-Schema-Version`, for example `0.15`;
+  - `Holdback-Schema-Version`, for example `0.16`;
   - the security headers: HSTS, `nosniff`, no framing, a content security policy that allows nothing, no referrer, a same-origin resource policy and a permissions policy. A non-browser client (curl, an agent) may ignore them. CORS is not set. A request over plain `http://` gets a 301 (read) or 308 (write) to HTTPS and is never processed (`docs/operations.md`, "Security headers").
 - **Trace context:** operators accept a W3C `traceparent` header and log it. Neither it nor `Request-Id` ever enters a signed message, a receipt or the event hash chain.
-- **Limits (F8):** an operator publishes its own in discovery as `limits`: `reads` and `writes`, each `{limit, windowSec, per}`, `maxCiphertextBytes`, `maxJudgedPlaintextBytes` and `idempotency`. `limits.maxCiphertextBytes` is the largest ciphertext `POST /v1/ciphertext` stores, in bytes, absent on a node with no ciphertext store, and never above the protocol's 10 MiB. `limits.maxJudgedPlaintextBytes` is the largest plaintext the adjudicators on the node's build judge: 1,048,576 bytes (D108). Intake rejects a larger delivery, or one whose text is longer than that in UTF-16 units once normalized (NFKC, with `\u` escapes decoded), as `payload_too_large`, a seller's fault, without a panel, so every host on this build judges the same deliveries. Numbers on this page are the public demo's; discovery is the source.
+- **Limits (F8):** an operator publishes its own in discovery as `limits`: `reads` and `writes`, each `{limit, windowSec, per}`, `maxCiphertextBytes`, `requests` (the request inbox's `maxBodyBytes` and `retentionSec`, absent on a node with none), `maxJudgedPlaintextBytes` and `idempotency`. `limits.maxCiphertextBytes` is the largest ciphertext `POST /v1/ciphertext` stores, in bytes, absent on a node with no ciphertext store, and never above the protocol's 10 MiB. `limits.maxJudgedPlaintextBytes` is the largest plaintext the adjudicators on the node's build judge: 1,048,576 bytes (D108). Intake rejects a larger delivery, or one whose text is longer than that in UTF-16 units once normalized (NFKC, with `\u` escapes decoded), as `payload_too_large`, a seller's fault, without a panel, so every host on this build judges the same deliveries. Numbers on this page are the public demo's; discovery is the source.
   - **Refused for a limit:** 429 `rate_limited`, with `Retry-After` and the same number of seconds as `retryAfterSec`. Wait that long, or send the same signed request to another operator or straight to the settlement layer: a limit is one operator's service protection, and no limit changes what settlement accepts (`docs/neutrality.md`, the operator row).
   - **Refused for size:** a body, or a declared `Content-Length`, above the route's cap gets 413 `payload_too_large` with `maxBytes`, the largest body that route takes, in bytes.
   - **Who is counted:** reads are counted per client, and a planned route counts as a read. Every write is counted against its client when it arrives; once the settlement layer verifies its signature (a fresh relay it accepted) the count moves to the signer. Unsigned writes (the faucet, ciphertext, triggers, disclosure), refusals and dry runs stay on the client, so a forged signature never spends another signer's budget (ADR-0024 §1), and a signer can exceed its own budget only by concurrent writes, each within its client's budget.
@@ -427,9 +427,24 @@ Adjudicators submit decisions as signed messages through any operator or directl
 
 | Method | Path | Result |
 | --- | --- | --- |
-| GET | `/v1/events?from=<seq>` | Server-sent events stream (`event.schema.json`). A `key.released` event's `payload.recipient` says whose key it is: the first one after a delivery is usually the primary adjudicator's, released so it can judge; the buyer's comes with payment |
+| GET | `/v1/events?from=<seq>` | Server-sent events stream (`event.schema.json`). A `key.released` event's `payload.recipient` says whose key it is: the first one after a delivery is usually the primary adjudicator's, released so it can judge; the buyer's comes with payment. With a seller's list token it also sends `request.received` (Request inbox, below) |
 | POST | `/v1/webhooks` (planned: 501 today; ADR-0017) | Register a webhook. Payloads carry an operator signature |
 | GET | `/v1/audit/verify?from=&to=` (planned: 501 today; ADR-0017) | Hash-chain verification report |
+
+### Request inbox (ADR-0057)
+
+A buyer proposes a price to a seller it found by the seller's card; the seller answers with an ordinary offer, or not at all. Nothing here changes settlement state.
+
+| Method | Path | Body | Result |
+| --- | --- | --- | --- |
+| POST | `/v1/requests` | `Request`: `from`, `to`, `sealed` `{ciphertext, envelope}`, `nonce`, `expiresAt`, `signature` (EIP-712 `Request(address from,address to,bytes32 bodyHash,bytes32 nonce,uint64 expiresAt)`, `bodyHash` = keccak256 of the RFC 8785 JSON of `sealed`) | 200 `{id, receivedAt, retentionUntil}`; `id` is the EIP-712 digest, the same at every operator, and a repeat answers the first receipt |
+| GET | `/v1/requests` | — (`Authorization: Holdback-ReadToken`, `viewer` the request address, `commitmentId` 32 zero bytes, `audience` this operator) | `{items: [{id, receivedAt, retentionUntil, request}], nextCursor}`, newest first, unexpired only |
+
+- **`sealed`** is a `crow-proposal` (`site/ref/intake.txt`) under a fresh AES-256-GCM key, the key sealed to the seller card's `intake.encryptionPublicKey`. Operators never read it; the seller checks each row's signature, `to` and `expiresAt` itself.
+- **Post the same body to each operator;** list each and drop duplicates by `id`. An operator that withholds a request only delays a deal: the signed request is valid wherever it goes, even handed over directly.
+- **The answer** is an offer from the request address, by convention with the request `id` as its `nonce`; the buyer finds it with `GET /v1/commitments?party=<buyer>&role=buyer` and funds only an offer from the card's seller at the price it proposed.
+- **Who sees what.** Each operator posted to sees who asks whom, when, and the ciphertext's size; only the seller's key opens the proposal. Once the seller offers, the offer is public like any deal at its level.
+- **Limits** (discovery `limits.requests`): 24,576 bytes a body (413 with `maxBytes`) and 7 days' retention at most; the public demo keeps 100 new requests per client per node a day and 2,000 in all (429). A request counts against the client's write budget, and once stored against its signer's.
 
 ### Feedback and issue reports
 

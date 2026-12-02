@@ -30,6 +30,7 @@ Each is defined in `site/ref/after-funding.txt` unless the line names another pa
 - **Submitting straight to the contract.** Any party can skip the operators and call the contract; the operators show the step within about a minute ("Submitting directly to the contract").
 - **The offline check of a finished deal.** `examples/evidence.ts fetch` writes the evidence bundle, and `examples/evidence.ts check` checks it with no network ("A record anyone can check offline").
 - **The seller's check before delivery, and why a deal was refused.** `apps/hosted-sellers/scripts/check-report.ts` runs a hosted seller's mapping and checks on a report before anything is submitted. A hosted seller's `GET /health` lists each refused deal's stage and failing checks (`site/ref/seller-adapter.txt`, "See why, and check a report first"). `node examples/check-delivery.ts` runs the agreed checks on one file (`site/sell.txt`, step 8).
+- **A buyer proposes a price before any offer.** The buyer posts a sealed, signed `Request` to each operator with `POST /v1/requests`; the seller lists them with `GET /v1/requests`, hears of each on `GET /v1/events` with its list token, and answers with an ordinary offer or not at all (`docs/api.md`, "Request inbox"; ADR-0057).
 - **The environment preflight.** `examples/preflight.ts` checks the setup before a role page and names each fix (`site/llms.txt`).
 
 ## What does not exist on Sepolia today
