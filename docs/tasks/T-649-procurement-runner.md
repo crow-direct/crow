@@ -142,3 +142,30 @@ It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_A
 - **Not modelled:** limits in a parent vault, for a vault nested under another. The vault still enforces them at funding.
 - `pnpm exec vitest run tools/procure`: 43 passed. `tsc` and `eslint`: no errors.
 
+
+**The gate fix (branch `t-649-gate-routine`, its own PR, 2026-12-02).**
+- **Approved by the coordinator** with four conditions:
+  - every deterministic check stays as it is;
+  - the vendor list goes to the classifier as data;
+  - a red-team pass;
+  - a committed case set.
+- **The change:**
+  - The classifier's prompt defines routine positively: one approved task, which may name its approved seller, scope values, a budget within the task's most, a deadline and a purpose. It lists what makes a request unusual.
+  - The classifier sees the approved sellers, each task's most and scope, and the current time, all as data.
+  - It also returns a deadline, which narrows the job like the budget.
+- **Red team** (red-teamer agent, inferred plus one measured probe). No routine mislabel can pay another seller, pass a limit or skip a check: the deterministic layer holds.
+  - **Fixed:**
+    - High: nested or lookalike tags forged data blocks. A request holding angle brackets, lookalikes or hidden characters is now labelled unusual without a model call. Request text has every bracket replaced, and the rules' text is escaped in its JSON blocks.
+    - Medium: the owner's deadline in plain words was never enforced. The classifier now returns `deliverBy`.
+    - Low: rules text could break the blocks.
+    - Low: the task's most was shown cut to two decimals.
+  - **Added:** ten more must-not-pass cases. The fixture now holds 6 routine cases and 18 that must not be routine.
+  - **Left for later:**
+    - Medium: a quantity named in plain words is not tied to the buyer model's scope; the scope's min and max still bound it. The fix is for the classifier to return scope values and the runner to compare them.
+    - Medium: an amount or time that neither parser reads does not yet make a request unusual.
+- **Checks:** 49 tests pass, with no `tsc` or `eslint` errors (measured).
+- **Rafa's live measurement:** see the command below. Pass line: 6 of 6 routine cases routine, and 0 of 18 others routine.
+
+```bash
+node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/tools/procure/gate-eval.ts deepseek:deepseek-v4-pro
+```

@@ -12,6 +12,7 @@ export interface Vendor {
   seller: string;
   policy: Policy;
   card?: string;
+  name?: string;
 }
 
 export interface Task {
@@ -123,9 +124,10 @@ export function checkRules(raw: J): Rules {
   });
   if (!Array.isArray(raw.vendors) || raw.vendors.length === 0) throw new RulesError('vendors lists at least one approved vendor');
   const vendors: Vendor[] = raw.vendors.map((v: J, i: number) => {
-    only(v, ['id', 'seller', 'policy', 'card'], `vendors[${i}]`);
+    only(v, ['id', 'seller', 'policy', 'card', 'name'], `vendors[${i}]`);
+    if (v.name !== undefined && (typeof v.name !== 'string' || v.name.length === 0 || v.name.length > 80)) throw new RulesError(`vendors[${i}].name is 1 to 80 characters`);
     if (typeof v.id !== 'string' || !ID.test(v.id)) throw new RulesError(`vendors[${i}].id is lower-case letters, digits and dashes`);
-    return { id: v.id, seller: address(v.seller, `vendors[${i}].seller`), policy: policy(v.policy, `vendors[${i}].policy`), ...(v.card !== undefined ? { card: https(v.card, `vendors[${i}].card`) } : {}) };
+    return { id: v.id, seller: address(v.seller, `vendors[${i}].seller`), policy: policy(v.policy, `vendors[${i}].policy`), ...(v.card !== undefined ? { card: https(v.card, `vendors[${i}].card`) } : {}), ...(v.name !== undefined ? { name: v.name } : {}) };
   });
   if (new Set(vendors.map((v) => v.id)).size !== vendors.length) throw new RulesError('two vendors share an id');
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) throw new RulesError('tasks lists at least one approved task');
