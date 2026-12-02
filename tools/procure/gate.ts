@@ -1,5 +1,5 @@
 import type { Provider } from '../duet/providers.ts';
-import type { Label, Rules } from './rules.ts';
+import { jobLimits, unreadDetails, type Label, type Rules } from './rules.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -64,9 +64,21 @@ const units = (base: string) => `${BigInt(base) / 1_000_000n}.${String(BigInt(ba
 const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/u;
 const ANGLE = /[<>\uFF1C\uFF1E\u2039\u203A\u3008\u3009\uFE64\uFE65]/;
 
-export function suspiciousText(job: string): string | null {
+const CODE = /[{}`]|"[^"\n]{1,60}"\s*:/;
+
+export function suspiciousText(job: string, rules?: Rules, nowSec = Math.floor(Date.now() / 1000)): string | null {
   if (HIDDEN.test(job)) return 'the request holds invisible or direction-changing characters';
-  if (ANGLE.test(job.normalize('NFKC'))) return 'the request holds angle brackets, which could forge a data block';
+  const plain = job.normalize('NFKC');
+  if (ANGLE.test(plain)) return 'the request holds angle brackets, which could forge a data block';
+  if (CODE.test(plain)) return 'the request holds JSON-like or code-like text';
+  if (/\b0x[0-9a-fA-F]{6,}|\b[a-z0-9-]+\.(?:eth|sol|crypto|base)\b/i.test(plain)) return 'the request names an address or name to pay';
+  const unread = unreadDetails(plain, nowSec);
+  if (unread.length) return unread[0]!;
+  if (rules) {
+    const budget = jobLimits(plain, nowSec).budget;
+    const most = rules.tasks.reduce((a, t) => (BigInt(t.most) > a ? BigInt(t.most) : a), 0n);
+    if (budget !== undefined && budget > most) return 'the request names a budget above every approved task\'s most';
+  }
   return null;
 }
 
@@ -97,7 +109,7 @@ export function readLabel(rules: Rules, calls: Array<{ name: string; input: J }>
 }
 
 export async function classify(provider: Provider, rules: Rules, job: string, signal?: AbortSignal, nowSec?: number): Promise<GateResult> {
-  const odd = suspiciousText(job);
+  const odd = suspiciousText(job, rules, nowSec);
   if (odd) return { task: null, label: 'unusual', reason: odd, valid: true, tokens: { input: 0, output: 0 } };
   try {
     const a = await provider.turn(GATE_SYSTEM, [{ role: 'user', text: gateMessage(rules, job, nowSec) }], [gateTool(rules)], signal);

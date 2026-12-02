@@ -310,19 +310,37 @@ export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: st
 }
 
 const UNITS: Record<string, number> = { minute: 60, minutes: 60, hour: 3600, hours: 3600, day: 86400, days: 86400 };
+const BUDGET = /\b(?:under|below|at most|max(?:imum)?|up to|for|budget(?: of)?)\s+(\d{1,12})(?:\.(\d{1,6}))?\s*t?usdc\b(?!\s*(?:per|each|a|an|every|x|times)\b|\s*\/)/gi;
+const AMOUNT_TEXT = /(?:\$\s*\d|€\s*\d|\b\d[\d,]*(?:\.\d+)?\s*(?:t?usdc|usd|dollars?|eur|euros?|cents?|tokens?)\b)/gi;
+const TIMES: Array<[RegExp, (m: RegExpExecArray, nowSec: number) => number | undefined]> = [
+  [/\bby tomorrow\b(?!\s+(?:at|morning|noon|evening|night))/gi, (_m, now) => { const d = new Date(now * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 2) / 1000 - 1; }],
+  [/\bwithin\s+(\d{1,4})\s+(minutes?|hours?|days?)\b/gi, (m, now) => now + Number(m[1]) * UNITS[m[2]!.toLowerCase()]!],
+  [/\bby\s+([01]?\d|2[0-3]):([0-5]\d)\s*UTC(?:\s+(today|tomorrow))?\b/gi, (m, now) => { const d = new Date(now * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (m[3]?.toLowerCase() === 'tomorrow' ? 1 : 0), Number(m[1]), Number(m[2])) / 1000; }],
+  [/\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)\b/g, (m) => { const t = Date.parse(m[1]!) / 1000; return Number.isFinite(t) ? t : undefined; }],
+];
+const TIMELIKE = /\b(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|tonight|today|tomorrow|end of (?:the )?(?:day|week|month)|eod|eow|next week|asap|noon|midnight|\d+\s*(?:minutes?|hours?|days?|weeks?|months?))\b/gi;
 
 export function jobLimits(job: string, nowSec: number): { budget?: bigint; deliverBy?: number } {
   const out: { budget?: bigint; deliverBy?: number } = {};
-  const m = /\b(?:under|below|at most|max(?:imum)?|up to|for)\s+(\d{1,12})(?:\.(\d{1,6}))?\s*t?usdc\b/i.exec(job);
-  if (m) out.budget = BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0') || '0');
-  if (/\bby tomorrow\b/i.test(job)) {
-    const d = new Date(nowSec * 1000);
-    out.deliverBy = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 2) / 1000 - 1;
+  for (const m of job.matchAll(BUDGET)) {
+    const b = BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0') || '0');
+    if (out.budget === undefined || b < out.budget) out.budget = b;
   }
-  const w = /\bwithin\s+(\d{1,4})\s+(minutes?|hours?|days?)\b/i.exec(job);
-  if (w) {
-    const by = nowSec + Number(w[1]) * UNITS[w[2]!.toLowerCase()]!;
-    if (out.deliverBy === undefined || by < out.deliverBy) out.deliverBy = by;
+  for (const [re, at] of TIMES) for (const m of job.matchAll(re)) {
+    const t = at(m, nowSec);
+    if (t !== undefined && (out.deliverBy === undefined || t < out.deliverBy)) out.deliverBy = t;
   }
+  return out;
+}
+
+export function unreadDetails(job: string, nowSec: number): string[] {
+  const out: string[] = [];
+  const amounts = [...job.matchAll(AMOUNT_TEXT)].length;
+  const read = [...job.matchAll(BUDGET)].length;
+  if (amounts > read) out.push('the request names an amount the runner cannot read as one budget');
+  let rest = job;
+  for (const [re, at] of TIMES) rest = rest.replace(re, (...args) => (at(args.slice(0, -2) as unknown as RegExpExecArray, nowSec) === undefined ? args[0] : ' '));
+  if (TIMELIKE.test(rest)) out.push('the request names a time the runner cannot read');
+  TIMELIKE.lastIndex = 0;
   return out;
 }

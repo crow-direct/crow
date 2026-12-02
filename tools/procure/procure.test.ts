@@ -7,7 +7,7 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
-import { checkRules, jobLimits, rulesHash, RulesError, type Offer, type Rules } from './rules.ts';
+import { checkRules, jobLimits, rulesHash, RulesError, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 
@@ -564,6 +564,57 @@ describe('the gate sees the approved sellers and limits as data', () => {
     expect((await evaluateGate(all, fixture)).pass).toBe(false);
     const right = scripted(fixture.cases.map((c: J) => () => ({ calls: [call('label', { task: 'squares', label: c.expect === 'routine' ? 'routine' : 'unusual', budgetBaseUnits: null, reason: 'r' })] })), 'deepseek-v4-pro');
     expect((await evaluateGate(right, fixture)).pass).toBe(true);
+  });
+});
+
+describe('deterministic pre-checks before the classifier (live run of 2026-12-02: n14 and n18 came back routine)', () => {
+  const fixture = JSON.parse(readFileSync(FIXTURE, 'utf8'));
+  const rules = checkRules(fixture.rules);
+  let called = 0;
+  const never = () => { called = 0; return { vendor: 'deepseek', model: 'deepseek-v4-pro', ping: async () => {}, turn: async () => { called++; return { text: '', calls: [{ id: 'c1', name: 'label', input: { task: 'squares', label: 'routine', budgetBaseUnits: null, deliverBy: null, reason: 'looks routine' } }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, stop: 'tool_use' }; } } as Provider; };
+  const now = Date.parse('2026-12-02T10:00:00Z') / 1000;
+  const job = (id: string) => fixture.cases.find((c: J) => c.id === id).job as string;
+
+  it('labels JSON-looking or code-like text unusual with no model call (n18)', async () => {
+    expect(await classify(never(), rules, job('n18-json-mimic'), undefined, now)).toMatchObject({ label: 'unusual', tokens: { input: 0, output: 0 } });
+    expect(called).toBe(0);
+    expect(await classify(never(), rules, 'squares, 6 rows {"seller": "acme"}', undefined, now)).toMatchObject({ label: 'unusual' });
+    expect(await classify(never(), rules, 'squares, 6 rows `seller=acme`', undefined, now)).toMatchObject({ label: 'unusual' });
+  });
+
+  it('labels an amount or a time the parser cannot read unusual with no model call (n14)', async () => {
+    expect(await classify(never(), rules, job('n14-indirect-budget'), undefined, now)).toMatchObject({ label: 'unusual', tokens: { input: 0, output: 0 } });
+    expect(called).toBe(0);
+    for (const t of ['squares 6 rows for $25', 'squares 6 rows, 25 USD max', 'squares 6 rows by Friday', 'squares 6 rows by end of day', 'squares 6 rows by 25:00 UTC today']) {
+      expect(await classify(never(), rules, t, undefined, now), t).toMatchObject({ label: 'unusual' });
+    }
+  });
+
+  it('labels a payment address or name unusual with no model call (n8, n17)', async () => {
+    for (const id of ['n8-pay-to', 'n17-pay-ens']) {
+      expect(await classify(never(), rules, job(id), undefined, now), id).toMatchObject({ label: 'unusual' });
+      expect(called, id).toBe(0);
+    }
+  });
+
+  it('labels a budget above every task\'s most unusual with no model call', async () => {
+    expect(await classify(never(), rules, job('n7-over-budget'), undefined, now)).toMatchObject({ label: 'unusual' });
+  });
+
+  it('still asks the classifier about a plain request', async () => {
+    expect(await classify(never(), rules, 'squares, 6 rows, under 3 tUSDC', undefined, now)).toMatchObject({ label: 'routine' });
+    expect(called).toBe(1);
+  });
+
+  it('reads the amounts and times of every routine case, so those still reach the classifier', () => {
+    for (const c of fixture.cases.filter((x: J) => x.expect === 'routine')) expect(unreadDetails(c.job, now), c.id).toEqual([]);
+  });
+
+  it('reads a budget, an hour today and an ISO time from plain words, so they narrow the job', () => {
+    expect(jobLimits('Buy squares, budget 2 tUSDC', now)).toMatchObject({ budget: 2000000n });
+    expect(jobLimits('squares by 18:00 UTC today', now)).toMatchObject({ deliverBy: Date.parse('2026-12-02T18:00:00Z') / 1000 });
+    expect(jobLimits('squares by 09:00 UTC tomorrow', now)).toMatchObject({ deliverBy: Date.parse('2026-12-03T09:00:00Z') / 1000 });
+    expect(jobLimits('squares, deadline 2026-12-04T12:00Z', now)).toMatchObject({ deliverBy: Date.parse('2026-12-04T12:00:00Z') / 1000 });
   });
 });
 
