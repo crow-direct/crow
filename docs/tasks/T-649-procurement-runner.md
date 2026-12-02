@@ -286,3 +286,35 @@ Rafa approved making the next robot-data purchase work from one Slack message, o
 - `pnpm vitest run tools/procure`: 118 tests pass. The Slack app's 66 tests pass.
 - A lab-style verifier, every file pinned, runs inside the hardened sandbox on the real 2026-12-01 delivery: VALID in 328 ms, and NOT VALID with a wrong key fingerprint.
 - `owner.ts show` and `owner.ts plan limits 250 250 1000` against the live vault produce the before and after limits and a plan hash. Nothing was signed.
+
+**Sepolia rehearsal from one Slack message: Released, 2026-12-02 (measured).**
+
+Rafa asked and approved in Slack and confirmed on his machine. The buyer was the runner's vault, `0xbed6…80b1`. The seller was a stand-in lab, `0x6c4a…2917`: PR 893's listener in manual-approval mode with the kit's simulated arm, approving by hand.
+
+**Owner commands (Rafa):**
+- Adding the rehearsal lab made grant `0x2aa75695…cf02` for the new agent `0xf00f…7ca1`, with two seller-list transactions.
+- `set limits per-payment 250 per-day 250 lifetime 1000` sent setCaps on that grant.
+- Each was confirmed with a typed `yes` on the signing machine.
+
+**Attempts 1 and 2: nothing paid.**
+- In attempt 1, the buyer model refused a passed 20 tUSDC quote over "under 20". It is now told that the runner's check settles price.
+- In attempt 2, the new agent's gas helper held 0 ETH, a setup exit-code bug. Both are fixed with tests.
+
+**Attempt 3** (job `slack-C0CNBFBVCG7-1796226913.923339`): "@Crow get me a robot arm run from the rehearsal lab for up to 20 tUSDC within 25 hours".
+
+| Time (UTC) | Step |
+| --- | --- |
+| 15:55:14.9 | job start |
+| 15:55:17.4 | classifier: routine |
+| 15:55:21.7 | proposal sent, request `0xe112f85a…e303`, 19 tUSDC + 1 fee, accepted by both operators |
+| 15:55:45 | the lab's person approved |
+| 15:55:50.7 | offer `0xeb2974e8…5a58` adopted: 19 tUSDC, every rule passed, the template matched exactly |
+| 15:55:52.7 | decision: automatic |
+| 15:56:18.4 | held: 20 tUSDC, funding tx `0xa514b48f9af1baa449e94e2626e3c8e6ca2cabce0982da31dbf20e35749d733f` (1,272,319 gas) |
+| 15:56:36 | delivered: tx `0x060bcda356d16c89bdd8b9a0c71ff39ec54acab672cbb1de42af0b1d45f08f2a` |
+| 15:57:12 | judged, released, key released: tx `0x749965e064c5478785b4197cd7cac40b15c53755f27f9fa48d1ae27b51fcdf0a` |
+| 15:57:17.9 | work opened byte for byte (176,141 bytes, the signed SHA-256 `e268681b…d1e9`), joint chart drawn, job end: Released |
+
+- **Time:** 123 s from the Slack message to Released, including the lab person's 24 s.
+- **The deal record's checks:** every check passed except two left not run. Delivery hash and seller's delivery signature need the seller's signed body, by design.
+- **The chart:** the six joints over 9 s match the order's waypoints.
