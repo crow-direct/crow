@@ -54,6 +54,15 @@ All measured on 2026-12-02 in this worktree.
 
   `site/certified.json` and `examples/seller-worker-pin.ts` move with them.
 
+- **End-to-end rehearsal with Crow's procurement runner** (T-649) on Sepolia, against both live operators, on 2026-12-02.
+  - Setup: the stand-in lab ran this branch's seller tool in manual mode, the version 2 bridge in proposals mode, and the kit's simulator; its seller was `0x6c4acd33130759b64eb8e5d8b3beab98bf6e2917`. Rafa's buy message in Slack went through the runner, and the buyer was its vault `0xbed696d077092ebed07e1eb1151c8d9e39ab80b1`.
+  - The first two offers went unfunded for reasons on the buyer's side. One model read "under 20 tUSDC" strictly, and one agent had no gas; the procurement session fixed both.
+  - The third request, `0xe112f85a6d7917e16975b6975ee4b7710aae799ffbb67213b410af08d501e303`, was posted at 15:55:21Z and held at 15:55:23Z. It was approved by hand at 15:55:45Z, at the proposed 19,000,000.
+  - Offer `0xeb2974e868d807429d00232d0bd3abd6f96a8b6bb3390c8fdb194c540f7a5a58` had the request ID as its nonce. The adjudicator accepted it at 15:55:48Z.
+  - The hold was funded at 15:56:00Z (tx `0xa514b48f9af1baa449e94e2626e3c8e6ca2cabce0982da31dbf20e35749d733f`). The simulated run started at 15:56:17Z.
+  - The 176,141-byte delivery landed at 15:56:36Z (tx `0x060bcda356d16c89bdd8b9a0c71ff39ec54acab672cbb1de42af0b1d45f08f2a`).
+  - The adjudicator accepted it and both operators show Released at 15:57:12Z (tx `0x749965e064c5478785b4197cd7cac40b15c53755f27f9fa48d1ae27b51fcdf0a`): 1 minute 51 seconds from the request.
+
 **Before the pause:**
 
 - `examples/seller-inbox.test.ts`: 6 of 6 pass. At or above the floor the offer takes the proposed price; below it the offer counters at the catalogue price, and that deal funds and ends Released on SimChain. A refused scope, a request posted again and a proposal sealed to another key get no offer; a per-deal signing key is refused at start; a forged row (wrong ID, another seller, expired, changed after signing) is refused by the tool itself.
