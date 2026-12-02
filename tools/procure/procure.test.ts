@@ -8,7 +8,7 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
-import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
+import { buildScope, checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { quoteLog, readCard } from './vaultbuy.ts';
@@ -917,5 +917,23 @@ describe('a chart from JSON pointers in the delivered work', () => {
     expect(ok.rules.tasks.find((t) => t.id === 'arm-run')?.chart?.series[0]?.name).toBe('J1');
     expect(() => inboxRules((t) => { t.chart = { x: { pointer: 'no-slash' }, series: [{ name: 'J1', pointer: '/a' }] }; })).toThrow(/JSON pointer/);
     expect(() => inboxRules((t) => { t.chart = { x: { pointer: '/a' }, series: Array.from({ length: 7 }, (_, i) => ({ name: `J${i}`, pointer: '/a' })) }; })).toThrow(/1 to 6 series/);
+  });
+});
+
+describe('orders and payouts from the seller\'s own template', () => {
+  it('fills the order with the fixed scope, a fresh nonce and the issue time, and sends the fixed scope', () => {
+    const r = inboxRules((t) => { t.fixed = { task: 'joint_waypoints' }; t.order = { template: { schema: 'roaas-task/1', task: '{{task}}', nonce: '{{nonce}}', issued_at_utc: '{{issuedAt}}', params: { speed_factor: 30, waypoints: [[1, 2, 3, 4, 5, 6]] } } }; });
+    const task = r.rules.tasks.find((t) => t.id === 'arm-run')!;
+    const b = buildScope(task, {}, 'ab'.repeat(16), '2026-12-02T16:00:00Z');
+    expect(JSON.parse(b.scope.orderText)).toEqual({ schema: 'roaas-task/1', task: 'joint_waypoints', nonce: 'ab'.repeat(16), issued_at_utc: '2026-12-02T16:00:00Z', params: { speed_factor: 30, waypoints: [[1, 2, 3, 4, 5, 6]] } });
+    expect(Object.keys(b.scope).sort()).toEqual(['nonce', 'orderSha256', 'orderText', 'task']);
+    expect(b.values['task']).toBe('joint_waypoints');
+  });
+
+  it('refuses an offer that pays another address than the vendor\'s payout', () => {
+    const r = rulesWith((x) => { x.vendors[0].payout = `0x${'77'.repeat(20)}`; });
+    const o = offer();
+    expect(offerRefusals(r.rules, r.rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toContain(`payout: the offer pays ${SELLER}, not crow-test's payout address`);
+    expect(offerRefusals(r.rules, r.rules.tasks[0]!, { ...o, sellerPayoutAddress: `0x${'77'.repeat(20)}` } as Offer, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
   });
 });

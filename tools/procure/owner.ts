@@ -124,7 +124,7 @@ export async function planRules(dir: string, chain: OwnerChain, query: string, n
   const salt = rulesHash(s.bytes);
   const grantId = `0x${BigInt(grantIdOf(1n, n.agent, salt)).toString(16).padStart(64, '0')}`;
   const sellers: NonNullable<Plan['sellers']> = [];
-  for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) sellers.push({ vendor: v.id, seller: v.seller, counterparty: lc(await chain.counterpartyOf(v.seller, adj)) });
+  for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) sellers.push({ vendor: v.id, seller: v.seller, counterparty: lc(await chain.counterpartyOf(v.payout ?? v.seller, adj)) });
   const closeOld = c.closeOldGrant && g.open === 0;
   const steps: Step[] = [{ call: 'grant', agent: n.agent, caps: g.caps, salt }, ...sellers.map((x) => ({ call: 'list' as const, grant: grantId, counterparty: x.counterparty })), ...(closeOld ? [{ call: 'close' as const, grant: g.id }] : [])];
   return { kind: 'rules', chainId: await chain.chainId(), vault: c.vault, agent: a.agent, grant: g.id, staged: s.name, rulesSha256: salt, newAgent: n.agent, newFolder: folder, sellers, closeOld, steps };

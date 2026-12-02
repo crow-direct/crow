@@ -17,7 +17,7 @@ Exit status: 0 released, 3 waiting for an approver, 4 not bought (refused, decli
 
 A new vendor is data in the rules file, never new code in the runner. Each vendor gets two entries:
 
-- **A vendor:** its `id`, its signing address (`seller`), `policy`, and optionally `card`, `name` and `aliases`.
+- **A vendor:** its `id`, its signing address (`seller`), `policy`, and optionally `card`, `name`, `aliases` and `payout`, when it is paid at another address than it signs with.
 - **A task:** what the organisation buys from it, and how the price is found.
   - **`quote`:** the seller prices each job at an HTTP quote URL.
     - `options` is sent beside the scope, for example a proposed price.
@@ -27,7 +27,7 @@ A new vendor is data in the rules file, never new code in the runner. Each vendo
     - The proposal names the vault as the buyer, the task's `scope` (for an order task: `orderText`, `nonce`, `orderSha256`), its checks and deliverable, and a price: `price`, or else the budget minus the adjudication fee.
     - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault.
     - A counter-offer goes through the same rules as any quote: automatic within `autoLimit`, an approver above it, refused above the budget.
-  - **`order.template`:** an order the seller carries out, filled with a fresh `nonce`. The runner fills `{{orderText}}`, `{{orderSha256}}` and `{{nonce}}` into the task's `expect` checks and deliverable, so the offer must name this order.
+  - **`order.template`:** an order the seller carries out, filled with `fixed` values, a fresh `{{nonce}}` and `{{issuedAt}}`. The runner fills `{{orderText}}`, `{{orderSha256}}`, `{{nonce}}` and the `fixed` values into the task's `expect` checks and deliverable, so the offer must name this order. When the seller builds its offer from its own template, `expect` is that template.
   - **`expect`:** the exact checks and deliverable every offer must carry.
   - **`chart`:** an optional chart drawn from the delivered JSON: `x` and up to 6 `series`, each a JSON pointer with an optional `scale`.
   - **`verify`:** an optional verifier the vendor supplies, run after release.

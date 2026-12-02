@@ -15,6 +15,7 @@ export interface Vendor {
   card?: string;
   name?: string;
   aliases?: string[];
+  payout?: string;
 }
 
 export interface Task {
@@ -128,11 +129,11 @@ export function checkRules(raw: J): Rules {
   });
   if (!Array.isArray(raw.vendors) || raw.vendors.length === 0) throw new RulesError('vendors lists at least one approved vendor');
   const vendors: Vendor[] = raw.vendors.map((v: J, i: number) => {
-    only(v, ['id', 'seller', 'policy', 'card', 'name', 'aliases'], `vendors[${i}]`);
+    only(v, ['id', 'seller', 'policy', 'card', 'name', 'aliases', 'payout'], `vendors[${i}]`);
     if (v.aliases !== undefined && (!Array.isArray(v.aliases) || v.aliases.length > 10 || v.aliases.some((x: J) => typeof x !== 'string' || x.length === 0 || x.length > 80))) throw new RulesError(`vendors[${i}].aliases is a list of up to 10 names of 1 to 80 characters`);
     if (v.name !== undefined && (typeof v.name !== 'string' || v.name.length === 0 || v.name.length > 80)) throw new RulesError(`vendors[${i}].name is 1 to 80 characters`);
     if (typeof v.id !== 'string' || !ID.test(v.id)) throw new RulesError(`vendors[${i}].id is lower-case letters, digits and dashes`);
-    return { id: v.id, seller: address(v.seller, `vendors[${i}].seller`), policy: policy(v.policy, `vendors[${i}].policy`), ...(v.card !== undefined ? { card: https(v.card, `vendors[${i}].card`) } : {}), ...(v.name !== undefined ? { name: v.name } : {}), ...(v.aliases !== undefined ? { aliases: [...v.aliases] } : {}) };
+    return { id: v.id, seller: address(v.seller, `vendors[${i}].seller`), policy: policy(v.policy, `vendors[${i}].policy`), ...(v.card !== undefined ? { card: https(v.card, `vendors[${i}].card`) } : {}), ...(v.name !== undefined ? { name: v.name } : {}), ...(v.aliases !== undefined ? { aliases: [...v.aliases] } : {}), ...(v.payout !== undefined ? { payout: address(v.payout, `vendors[${i}].payout`) } : {}) };
   });
   if (new Set(vendors.map((v) => v.id)).size !== vendors.length) throw new RulesError('two vendors share an id');
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) throw new RulesError('tasks lists at least one approved task');
@@ -224,14 +225,15 @@ export function scopeValues(task: Task, given: J): { values: Record<string, J>; 
   return { values, problems };
 }
 
-export function buildScope(task: Task, given: J, nonce = randomBytes(16).toString('hex')): { scope: J; values: Record<string, J>; problems: string[] } {
+export function buildScope(task: Task, given: J, nonce = randomBytes(16).toString('hex'), issuedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')): { scope: J; values: Record<string, J>; problems: string[] } {
   const { values, problems } = scopeValues(task, given);
   if (problems.length) return { scope: null, values, problems };
   if (!task.order) return { scope: { ...values, ...(task.fixed ?? {}) }, values, problems };
-  const orderText = JSON.stringify(fill(task.order.template, { ...values, nonce }));
+  const fixed = task.fixed ?? {};
+  const orderText = JSON.stringify(fill(task.order.template, { ...fixed, ...values, nonce, issuedAt }));
   const orderSha256 = createHash('sha256').update(orderText, 'utf8').digest('hex');
-  const all = { ...values, nonce, orderText, orderSha256 };
-  return { scope: { orderText, nonce, orderSha256 }, values: all, problems };
+  const all = { ...fixed, ...values, nonce, issuedAt, orderText, orderSha256 };
+  return { scope: { ...fixed, orderText, nonce, orderSha256 }, values: all, problems };
 }
 
 export interface Offer {
@@ -269,6 +271,7 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
   const out: string[] = [];
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
   if (lc(offer.seller) !== vendor.seller) out.push(`seller: the offer is signed by ${lc(offer.seller)}, not the approved vendor ${vendor.id}`);
+  if (offer.sellerPayoutAddress !== undefined && lc(offer.sellerPayoutAddress) !== (vendor.payout ?? vendor.seller)) out.push(`payout: the offer pays ${lc(offer.sellerPayoutAddress)}, not ${vendor.id}'s payout address`);
   const a = offer.adjudicators;
   if (!rules.acceptAdjudicators.some((x) => x.primary === lc(a?.primary) && x.fallback === lc(a?.fallback) && x.appeal === lc(a?.appeal))) out.push('adjudicators: the three adjudicators are not a set the rules accept');
   const checks: J[] = Array.isArray(offer.checks) ? offer.checks : [];
