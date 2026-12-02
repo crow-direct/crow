@@ -8,7 +8,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { same } from './goal-kit.ts';
 import { holdingKeyOf } from './seller-adapter.ts';
-import { jcs, knownPins } from './verify.ts';
+import { checkServedSettlement, jcs, knownPins } from './verify.ts';
 import { plain as plainLine } from './plain.ts';
 import { freePort, SAMPLE, SAMPLE_PRICE_UNITS, sampleAddresses } from './setup-sample-api.ts';
 import { DELIVERY_LIMITS, FORMATS, hiddenCharacters, keyFileOf, readWorkFile, readWorkTemplate, readyPath, refuseEnvFile, TEMPLATE_EXAMPLE, WORK_DIR, workAddresses } from './setup-work-api.ts';
@@ -389,11 +389,12 @@ export type Pin = ReturnType<typeof knownPins>[number];
 
 export async function pinnedReader(c: Pick<Call, 'operators' | 'testWorld'>, nothing: string): Promise<{ reader: Agent; pin: Pin }> {
   const plain = (s: unknown) => plainLine(String(s ?? '')).slice(0, 300);
-  const found = await new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(new Uint8Array(32))).trusted('/.well-known/holdback.json', (x: J) => ({ domain: x.domain, token: x.demo?.token?.id }));
+  const found = await new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(new Uint8Array(32))).trusted('/.well-known/holdback.json', (x: J) => ({ domain: x.domain, settlement: x.settlement ?? null, token: x.demo?.token?.id }));
   const pin = knownPins().find((p) => same(p.domain, found.domain));
   const sepolia = pin !== undefined && pin.domain.chainId === SEPOLIA_CHAIN_ID && pin.chain !== undefined;
   if (!c.testWorld && !sepolia) throw new Error(`these operators serve the EIP-712 domain ${plain(jcs(found.domain))}, not Crow's deployment on Sepolia (chain ${SEPOLIA_CHAIN_ID}). ${nothing}`);
   if (c.testWorld && (pin === undefined || sepolia)) throw new Error(`--test-world takes a local test world, and these operators serve the EIP-712 domain ${plain(jcs(found.domain))}. ${nothing}`);
+  checkServedSettlement(pin!, found.settlement);
   if (found.token !== pin!.token.id) throw new Error(`these operators run no ${pin!.token.symbol} demo. ${nothing}`);
   return { reader: new Agent(c.operators, generatePrivateKey(), crypto.getRandomValues(new Uint8Array(32)), pin!.domain, pin!.chain), pin: pin! };
 }

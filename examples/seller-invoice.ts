@@ -74,7 +74,7 @@ async function termsChecked(r: J, id: string): Promise<Pin> {
   if (recomputed !== id) refuse(`check "commitment ID" failed here: the record's signed terms hash to ${recomputed || 'nothing (malformed)'}, not the commitment ID ${id}. The record was changed after it was written`);
   const answered: J[] = (Array.isArray(r.operators) ? r.operators : []).filter((o: J) => o?.answered);
   const domains = new Set(answered.map((o) => jcs({ ...o.domain, verifyingContract: lc(o.domain?.verifyingContract) })));
-  const pin = domains.size === 1 ? knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === [...domains][0]) : undefined;
+  const pin = domains.size === 1 ? knownPins({ readOnly: true }).find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === [...domains][0]) : undefined;
   if (!pin) return refuse(`check "domain is pinned" failed here: the operators in the record serve ${domains.size === 1 ? `an EIP-712 domain that examples/verify.ts does not pin (rules contract ${plain(String(answered[0]?.domain?.verifyingContract)).slice(0, 42)}). For a deal on an earlier deployment, set HOLDBACK_DEPLOYMENT to that deployment's file from contracts/deployments/` : `${domains.size} different domains`}`);
   const signer = lc(await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', t, pin.domain), signature: r.terms?.signatures?.seller?.signature }).catch(() => ''));
   if (signer !== lc(t.seller)) refuse(`check "seller's terms signature" failed here: the signature recovers to ${signer || 'nothing'}, not the seller ${lc(t.seller)}`);
@@ -544,6 +544,7 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     renameSync(tmp[1]!, out[1]!);
     const what = made.doc.kind === 'invoice' ? 'invoice' : 'credit note';
     io.out(`${made.reused ? `Wrote ${what} ${made.number} again, the same document as issued` : `Issued ${what} ${made.number}`}: ${out.join(' and ')}. ${made.doc.totals.total.decimal ?? made.doc.totals.total.base} ${made.doc.token.symbol ?? 'base units'} for deal ${made.doc.deal.commitmentId.slice(0, 10)}.`);
+    if (knownPins({ readOnly: true }).some((p) => p.unpinned)) io.err('Note: HOLDBACK_DEPLOYMENT names a deployment this command does not pin; the invoice holds only if you trust that file.');
     if (made.gap > 0) io.err(`Note: ${made.gap} number${made.gap === 1 ? '' : 's'} before ${made.number} in this series ${made.gap === 1 ? 'was' : 'were'} not issued by this command. If you issued them elsewhere, keep them in your books; if not, your series has a gap.`);
     return 0;
   } catch (e) {

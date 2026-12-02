@@ -20,7 +20,7 @@ const deployments = readdirSync(new URL('../contracts/deployments/', import.meta
 const ranOn = deployments.find((f) => JSON.parse(readFileSync(new URL(`../contracts/deployments/${f}`, import.meta.url), 'utf8')).rules.toLowerCase() === dealRules)!;
 const pinnedHere = ranOn === 'sepolia.json';
 if (!pinnedHere) process.env['HOLDBACK_DEPLOYMENT'] = readFileSync(new URL(`../contracts/deployments/${ranOn}`, import.meta.url), 'utf8');
-const pin = knownPins().find((p) => p.chain && p.domain.verifyingContract.toLowerCase() === dealRules)!;
+const pin = knownPins({ readOnly: true }).find((p) => p.chain && p.domain.verifyingContract.toLowerCase() === dealRules)!;
 const clone = (x: J): J => JSON.parse(JSON.stringify(x));
 
 beforeAll(() => {

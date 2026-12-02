@@ -69,3 +69,36 @@ export function testChainProblem(answered: number, expected: number): string | n
 export async function rpcChainId(rpc: string): Promise<number> {
   return createPublicClient({ transport: http(rpc, { retryCount: 4, retryDelay: 1000 }) }).getChainId();
 }
+
+const MAX_U128 = (1n << 128n) - 1n;
+const MAX_U32 = (1n << 32n) - 1n;
+const tusdc = (n: bigint) => `${n / 1_000_000n}.${String((n % 1_000_000n) / 10_000n).padStart(2, '0')} tUSDC`;
+
+export function headroomProblems(path: J[], amount: bigint, nowSec: number): string[] {
+  const out: string[] = [];
+  for (const [i, g] of path.entries()) {
+    const who = i === 0 ? 'the agent\'s grant' : 'a grant above the agent\'s';
+    const caps = g.caps;
+    const period = BigInt(caps.period);
+    const start = (BigInt(nowSec) / period) * period;
+    const used = BigInt(g.windowEnd) > start ? BigInt(g.inPeriod) : 0n;
+    const perPeriod = BigInt(caps.perPeriod);
+    if (perPeriod !== MAX_U128 && used + amount > perPeriod) out.push(`vault: ${tusdc(used)} of its ${tusdc(perPeriod)} per ${period} s period are used at ${who}, so a hold of ${tusdc(amount)} does not fit; the next period starts at ${new Date(Number(start + period) * 1000).toISOString()}`);
+    const lifetime = BigInt(caps.lifetime);
+    if (lifetime !== MAX_U128 && BigInt(g.spent) + amount > lifetime) out.push(`vault: ${tusdc(BigInt(g.spent))} of its ${tusdc(lifetime)} lifetime are spent at ${who}, so a hold of ${tusdc(amount)} does not fit`);
+    const maxOpen = BigInt(caps.maxOpen);
+    if (maxOpen !== MAX_U32 && BigInt(g.open) >= maxOpen) out.push(`vault: ${who} has ${g.open} deals open, its most at once`);
+  }
+  return out;
+}
+
+export async function grantPath(reads: GrantReads, agent: string): Promise<J[]> {
+  const out: J[] = [];
+  let id = await reads.grantOf(agent);
+  for (let guard = 0; id !== 0n && guard < 64; guard++) {
+    const g = await reads.getGrant(id);
+    out.push(g);
+    id = BigInt(g.parent);
+  }
+  return out;
+}

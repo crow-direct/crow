@@ -14,7 +14,7 @@ import { loadKeys, makeKeys, openDeals, printable, type Approved, type BuyerSign
 import type { Row } from './deal-record.ts';
 import { config as adapterConfig, fill, loadConfig, startSellerAdapter, type RunningAdapter, type Stage } from './seller-adapter.ts';
 import { startStubSellerApi, type StubSellerApi } from './seller-adapter-stub.ts';
-import { checkPaymentFile, jcs, knownPins, operatorFeeOf, Refusal } from './verify.ts';
+import { checkPaymentFile, checkServedSettlement, jcs, knownPins, operatorFeeOf, Refusal } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -119,10 +119,11 @@ async function serveReport(stub: StubSellerApi, bytes: Uint8Array | null): Promi
 
 async function discover(operators: string[]) {
   const reader = new Agent(operators, generatePrivateKey(), new Uint8Array(32));
-  const found = await reader.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators }));
+  const found = await reader.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators }));
   const exact = (d: J) => jcs({ ...d, verifyingContract: String(d?.verifyingContract).toLowerCase() });
   const pin = knownPins().find((p) => exact(p.domain) === exact(found.domain));
   if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${plain(jcs(found.domain ?? null)).slice(0, 300)}, not one pinned in verify.ts`);
+  checkServedSettlement(pin, found.settlement);
   if (typeof found.clubId !== 'string' || String(found.token).toLowerCase() !== pin.token.id.toLowerCase()) throw new Error('these operators run no test demo: discovery has no demo.clubId or another demo.token');
   const role = (r: string): string => {
     const a = found.adjudicators?.find((x: J) => x.role === r)?.address;
