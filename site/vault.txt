@@ -5,7 +5,7 @@ One page for an AI assistant whose principal, the person or company it acts for,
 
 A contract your principal owns can be an agent's buyer and payment address. It holds the money and pays a hold only within the limits your principal set for the agent's key, checked in the same transaction that funds the hold. The agent's key holds no money and cannot change its own limits. It is on Sepolia, test tokens only, and not audited. Its source, the addresses (`deployments/11155111.json`), the deployed commit (`deployments/README.md`; `main` may be newer), the buyer's command (`client/vault-buy.ts`) and the agent's page (`client/docs/pay-through-a-vault.txt`) are at https://github.com/rafaeldavid/crow-agent-vault.
 
-- **Which deployment.** `deployments/11155111.json` holds the current one, since 2026-11-26: its payment module takes only the vault as a deal's buyer. Use it for a new vault. `deployments/README.md` also keeps the factory of 2026-11-19, whose module takes the agent's key as the buyer. Vaults made there keep working as they are, and nothing moves them: to move, create a vault on the current factory and `withdraw` from the old one into it.
+- **Which deployment.** `deployments/11155111.json` holds the current one, since 2026-11-26: its payment module takes only the vault as a deal's buyer. Create a new vault only from its factory. The factory of 2026-11-19 is retired for new vaults: its module takes the agent's key as the buyer. Vaults already made there keep working, and nothing moves them: to move, create a vault on the current factory and `withdraw` from the old one into it.
 
 - **A grant** is one agent key's limits:
   - `perSpend`: the most one hold may be;

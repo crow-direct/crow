@@ -1,6 +1,6 @@
 import { FAKE_JUDGE_MARK, LIVE_REGISTRY_2_URI, LIVE_REGISTRY_URI, liveRegistry, liveRegistry2, placeholderRegistry } from '@holdback/adjudicator';
 import { describe, expect, it } from 'vitest';
-import { ABSTAIN_DETAIL, LIVE_DEFAULT_REGISTRY, panelConfig, type JudgeProvider } from './judges.js';
+import { ABSTAIN_DETAIL, JudgeBudget, LIVE_DEFAULT_REGISTRY, panelConfig, type JudgeProvider } from './judges.js';
 import { MemoryStorage } from './storage.js';
 
 type Request = Parameters<JudgeProvider['complete']>[0];
@@ -167,6 +167,27 @@ describe('the live panel under the Workers runtime (T-632)', () => {
       const n = 2 * [cfg.registry, ...cfg.kept.map((k) => k.registry)].filter((r) => r.active.some((x) => x.model === e.model)).length;
       expect(day.byModel?.[e.model]).toMatchObject({ calls: n, input: 10 * n, output: 5 * n });
     }
+  });
+
+  it('counts the model ID each response names, and logs a mismatch with the pin as one line (R17 item 13)', async () => {
+    const lines: string[] = [];
+    const orig = console.warn;
+    console.warn = (...a: unknown[]) => void lines.push(a.join(' '));
+    try {
+      const budget = new JudgeBudget(new MemoryStorage(), 30, () => Date.parse('2026-12-02T10:00:00Z'));
+      await budget.take();
+      const pin = { provider: 'google' as const, model: 'gemini-4-neon@2026-11-26', inputTokens: 1, outputTokens: 1 };
+      budget.usage({ ...pin, served: 'gemini-4-neon' });
+      budget.usage({ ...pin, served: 'gemini-4-neon-001', mismatch: true });
+      for (const n of [2, 3, 4, 5]) budget.usage({ ...pin, served: `gemini-4-neon-00${n}`, mismatch: true });
+      const m = (await budget.used()).byModel?.[pin.model];
+      expect(m?.served).toEqual({ 'gemini-4-neon': 1, 'gemini-4-neon-001': 1, 'gemini-4-neon-002': 1, 'gemini-4-neon-003': 1, other: 2 });
+      expect(m?.mismatches).toBe(5);
+    } finally {
+      console.warn = orig;
+    }
+    expect(lines[0]).toBe('judge model mismatch: google pinned gemini-4-neon@2026-11-26 served gemini-4-neon-001');
+    expect(lines).toHaveLength(5);
   });
 
   it('a failed call is counted by model and code and logged as one line, with no key', async () => {

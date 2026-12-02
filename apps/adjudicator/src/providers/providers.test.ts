@@ -135,6 +135,42 @@ describe('live request shape (stubbed fetch)', () => {
     expect(calls[0]!.body['thinking']).toEqual({ type: 'disabled' });
   });
 
+  describe('the model ID each provider names in its response (R17 item 13)', () => {
+    const served = (json: unknown) => (async () => new Response(JSON.stringify(json), { status: 200 })) as unknown as typeof globalThis.fetch;
+    const usageOf = async (kind: 'anthropic' | 'openai-compatible' | 'google', model: string, json: unknown) => {
+      const usage: JudgeUsage[] = [];
+      const p = liveProvider(kind, { ...env, [LIVE_KEY_ENV.google]: 'kg' }, { fetch: served(json), onUsage: (u) => usage.push(u) });
+      if (!p.ok) throw new Error(p.error);
+      const res = await p.value.complete(req({ provider: kind, model }));
+      return { res, u: usage[0]! };
+    };
+    const text = { content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 1, output_tokens: 1 } };
+    const chat = { choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } };
+    const gem = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] };
+
+    it('records a match without a flag', async () => {
+      expect((await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model: 'claude-opus-5-5' })).u).toMatchObject({ served: 'claude-opus-5-5' });
+      expect((await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model: 'claude-opus-5-5' })).u).not.toHaveProperty('mismatch');
+      expect((await usageOf('openai-compatible', 'deepseek-v4-pro@2026-11-01', { ...chat, model: 'deepseek-v4-pro' })).u).not.toHaveProperty('mismatch');
+      expect((await usageOf('google', 'gemini-4-neon@2026-11-26', { ...gem, modelVersion: 'models/gemini-4-neon' })).u).toMatchObject({ served: 'gemini-4-neon' });
+    });
+
+    it('flags a different ID and keeps the answer: a flag, never a re-roll', async () => {
+      const a = await usageOf('openai-compatible', 'deepseek-v4-pro@2026-11-01', { ...chat, model: 'deepseek-v4-flash' });
+      expect(a.u).toMatchObject({ served: 'deepseek-v4-flash', mismatch: true });
+      expect(a.res).toEqual({ kind: 'ok', text: '{}' });
+      expect((await usageOf('google', 'gemini-4-neon@2026-11-26', { ...gem, modelVersion: 'gemini-4-neon-001' })).u).toMatchObject({ served: 'gemini-4-neon-001', mismatch: true });
+    });
+
+    it('drops a missing or malformed ID instead of logging it', async () => {
+      for (const model of [undefined, 42, '', '__proto__', 'a b', 'x'.repeat(65), 'claude\nfake log line']) {
+        const { u } = await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model });
+        expect(u).not.toHaveProperty('served');
+        expect(u).not.toHaveProperty('mismatch');
+      }
+    });
+  });
+
   it('liveJudges routes by provider and applies the timeout', async () => {
     const { calls, fetch } = capture();
     const r = liveJudges(env, { fetch, timeoutMs: 1000 });
