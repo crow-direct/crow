@@ -12,6 +12,8 @@ export interface Vendor {
   seller: string;
   policy: Policy;
   card?: string;
+  name?: string;
+  aliases?: string[];
 }
 
 export interface Task {
@@ -28,6 +30,7 @@ export interface Task {
   expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
   maxDeliverSec?: number;
   verify?: { command: string[]; timeoutSec: number };
+  approvers?: string[];
 }
 
 export interface Rules {
@@ -36,6 +39,7 @@ export interface Rules {
   maxDeliverSec: number;
   maxQuotesPerJob: number;
   maxModelTokensPerJob: number;
+  minOfferWindowSec?: number;
   requireChecks: Array<{ id?: string; type?: string }>;
   acceptAdjudicators: Adjudicators[];
   vendors: Vendor[];
@@ -48,6 +52,7 @@ const AMOUNT = /^(0|[1-9][0-9]{0,30})$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ENV_NAME = /^HOLDBACK_AGENT_[A-Z0-9_]{1,60}$/;
+const APPROVER = /^[a-z][a-z0-9-]{0,20}:[^\s]{1,200}$/;
 
 function only(o: J, keys: string[], where: string): void {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) throw new RulesError(`${where} is not an object`);
@@ -100,12 +105,13 @@ function field(v: J, where: string): Field {
 }
 
 export function checkRules(raw: J): Rules {
-  only(raw, ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', 'maxModelTokensPerJob', 'requireChecks', 'acceptAdjudicators', 'vendors', 'tasks'], 'the rules');
+  only(raw, ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', 'maxModelTokensPerJob', 'minOfferWindowSec', 'requireChecks', 'acceptAdjudicators', 'vendors', 'tasks'], 'the rules');
   if (raw.version !== 1) throw new RulesError('the rules are version 1');
   const mostPerJob = amount(raw.mostPerJob, 'mostPerJob');
   const maxDeliverSec = whole(raw.maxDeliverSec, 'maxDeliverSec', 1);
   const maxQuotesPerJob = whole(raw.maxQuotesPerJob, 'maxQuotesPerJob', 1);
   const maxModelTokensPerJob = whole(raw.maxModelTokensPerJob, 'maxModelTokensPerJob', 1000);
+  const minOfferWindowSec = raw.minOfferWindowSec === undefined ? undefined : whole(raw.minOfferWindowSec, 'minOfferWindowSec', 0);
   if (!Array.isArray(raw.requireChecks)) throw new RulesError('requireChecks is a list');
   const requireChecks = raw.requireChecks.map((c: J, i: number) => {
     only(c, ['id', 'type'], `requireChecks[${i}]`);
@@ -119,15 +125,18 @@ export function checkRules(raw: J): Rules {
   });
   if (!Array.isArray(raw.vendors) || raw.vendors.length === 0) throw new RulesError('vendors lists at least one approved vendor');
   const vendors: Vendor[] = raw.vendors.map((v: J, i: number) => {
-    only(v, ['id', 'seller', 'policy', 'card'], `vendors[${i}]`);
+    only(v, ['id', 'seller', 'policy', 'card', 'name', 'aliases'], `vendors[${i}]`);
+    if (v.aliases !== undefined && (!Array.isArray(v.aliases) || v.aliases.length > 10 || v.aliases.some((x: J) => typeof x !== 'string' || x.length === 0 || x.length > 80))) throw new RulesError(`vendors[${i}].aliases is a list of up to 10 names of 1 to 80 characters`);
+    if (v.name !== undefined && (typeof v.name !== 'string' || v.name.length === 0 || v.name.length > 80)) throw new RulesError(`vendors[${i}].name is 1 to 80 characters`);
     if (typeof v.id !== 'string' || !ID.test(v.id)) throw new RulesError(`vendors[${i}].id is lower-case letters, digits and dashes`);
-    return { id: v.id, seller: address(v.seller, `vendors[${i}].seller`), policy: policy(v.policy, `vendors[${i}].policy`), ...(v.card !== undefined ? { card: https(v.card, `vendors[${i}].card`) } : {}) };
+    return { id: v.id, seller: address(v.seller, `vendors[${i}].seller`), policy: policy(v.policy, `vendors[${i}].policy`), ...(v.card !== undefined ? { card: https(v.card, `vendors[${i}].card`) } : {}), ...(v.name !== undefined ? { name: v.name } : {}), ...(v.aliases !== undefined ? { aliases: [...v.aliases] } : {}) };
   });
   if (new Set(vendors.map((v) => v.id)).size !== vendors.length) throw new RulesError('two vendors share an id');
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) throw new RulesError('tasks lists at least one approved task');
   const tasks: Task[] = raw.tasks.map((t: J, i: number) => {
     const w = `tasks[${i}]`;
-    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify'], w);
+    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify', 'approvers'], w);
+    if (t.approvers !== undefined && (!Array.isArray(t.approvers) || t.approvers.some((x: J) => typeof x !== 'string' || !APPROVER.test(x)))) throw new RulesError(`${w}.approvers is a list of identities such as slack:T0123:U0456`);
     if (typeof t.id !== 'string' || !ID.test(t.id)) throw new RulesError(`${w}.id is lower-case letters, digits and dashes`);
     if (!vendors.some((v) => v.id === t.vendor)) throw new RulesError(`${w}.vendor names no approved vendor`);
     if (typeof t.description !== 'string' || t.description.length === 0 || t.description.length > 400) throw new RulesError(`${w}.description is 1 to 400 characters`);
@@ -154,10 +163,11 @@ export function checkRules(raw: J): Rules {
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
       ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec } } : {}),
+      ...(t.approvers !== undefined ? { approvers: [...t.approvers] } : {}),
     };
   });
   if (new Set(tasks.map((t) => t.id)).size !== tasks.length) throw new RulesError('two tasks share an id');
-  return { version: 1, mostPerJob, maxDeliverSec, maxQuotesPerJob, maxModelTokensPerJob, requireChecks, acceptAdjudicators, vendors, tasks };
+  return { version: 1, mostPerJob, maxDeliverSec, maxQuotesPerJob, maxModelTokensPerJob, ...(minOfferWindowSec !== undefined ? { minOfferWindowSec } : {}), requireChecks, acceptAdjudicators, vendors, tasks };
 }
 
 export const rulesHash = (bytes: Buffer | string): `0x${string}` => `0x${createHash('sha256').update(bytes).digest('hex')}`;
@@ -247,8 +257,19 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
     if (limits.deliverBy !== undefined && deliverBy > limits.deliverBy) out.push(`deadline: delivery is due at ${new Date(deliverBy * 1000).toISOString()}, after the job's deadline ${new Date(limits.deliverBy * 1000).toISOString()}`);
   }
   if (task.expect.maxSubmissions !== undefined && offer.deadlines?.maxSubmissions !== task.expect.maxSubmissions) out.push(`submissions: the offer allows ${offer.deadlines?.maxSubmissions} deliveries, not ${task.expect.maxSubmissions}`);
+  for (const [field, name] of [['offerExpiresAt', 'the offer'], ['fundBy', 'the funding window']] as const) {
+    const at = Date.parse(String(offer.deadlines?.[field] ?? '')) / 1000;
+    if (Number.isFinite(at) && at <= nowSec) out.push(`window: ${name} lapsed at ${new Date(at * 1000).toISOString()}`);
+  }
+  const lapse = offerLapse(offer);
+  if (rules.minOfferWindowSec !== undefined && lapse !== undefined && lapse > nowSec && lapse - nowSec < rules.minOfferWindowSec) out.push(`window: the offer lapses in ${Math.round(lapse - nowSec)} s, under the ${rules.minOfferWindowSec} s the rules ask for`);
   if (vaultAllows === false) out.push('vault: the vault refuses this hold in its dry run');
   return out;
+}
+
+export function offerLapse(offer: Offer): number | undefined {
+  const at = ['offerExpiresAt', 'fundBy'].map((f) => Date.parse(String(offer.deadlines?.[f] ?? '')) / 1000).filter((x) => Number.isFinite(x));
+  return at.length ? Math.min(...at) : undefined;
 }
 
 export function templateMatches(task: Task, offer: Offer, values: Record<string, J>): string[] {
@@ -291,19 +312,37 @@ export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: st
 }
 
 const UNITS: Record<string, number> = { minute: 60, minutes: 60, hour: 3600, hours: 3600, day: 86400, days: 86400 };
+const BUDGET = /\b(?:under|below|at most|max(?:imum)?|up to|for|budget(?: of)?)\s+(\d{1,12})(?:\.(\d{1,6}))?\s*t?usdc\b(?!\s*(?:per|each|a|an|every|x|times)\b|\s*\/)/gi;
+const AMOUNT_TEXT = /(?:\$\s*\d|€\s*\d|\b\d[\d,]*(?:\.\d+)?\s*(?:t?usdc|usd|dollars?|eur|euros?|cents?|tokens?)\b)/gi;
+const TIMES: Array<[RegExp, (m: RegExpExecArray, nowSec: number) => number | undefined]> = [
+  [/\bby tomorrow\b(?!\s+(?:at|morning|noon|evening|night))/gi, (_m, now) => { const d = new Date(now * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 2) / 1000 - 1; }],
+  [/\bwithin\s+(\d{1,4})\s+(minutes?|hours?|days?)\b/gi, (m, now) => now + Number(m[1]) * UNITS[m[2]!.toLowerCase()]!],
+  [/\bby\s+([01]?\d|2[0-3]):([0-5]\d)\s*UTC(?:\s+(today|tomorrow))?\b/gi, (m, now) => { const d = new Date(now * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (m[3]?.toLowerCase() === 'tomorrow' ? 1 : 0), Number(m[1]), Number(m[2])) / 1000; }],
+  [/\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)\b/g, (m) => { const t = Date.parse(m[1]!) / 1000; return Number.isFinite(t) ? t : undefined; }],
+];
+const TIMELIKE = /\b(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|tonight|today|tomorrow|end of (?:the )?(?:day|week|month)|eod|eow|next week|asap|noon|midnight|\d+\s*(?:minutes?|hours?|days?|weeks?|months?))\b/gi;
 
 export function jobLimits(job: string, nowSec: number): { budget?: bigint; deliverBy?: number } {
   const out: { budget?: bigint; deliverBy?: number } = {};
-  const m = /\b(?:under|below|at most|max(?:imum)?|up to|for)\s+(\d{1,12})(?:\.(\d{1,6}))?\s*t?usdc\b/i.exec(job);
-  if (m) out.budget = BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0') || '0');
-  if (/\bby tomorrow\b/i.test(job)) {
-    const d = new Date(nowSec * 1000);
-    out.deliverBy = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 2) / 1000 - 1;
+  for (const m of job.matchAll(BUDGET)) {
+    const b = BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0') || '0');
+    if (out.budget === undefined || b < out.budget) out.budget = b;
   }
-  const w = /\bwithin\s+(\d{1,4})\s+(minutes?|hours?|days?)\b/i.exec(job);
-  if (w) {
-    const by = nowSec + Number(w[1]) * UNITS[w[2]!.toLowerCase()]!;
-    if (out.deliverBy === undefined || by < out.deliverBy) out.deliverBy = by;
+  for (const [re, at] of TIMES) for (const m of job.matchAll(re)) {
+    const t = at(m, nowSec);
+    if (t !== undefined && (out.deliverBy === undefined || t < out.deliverBy)) out.deliverBy = t;
   }
+  return out;
+}
+
+export function unreadDetails(job: string, nowSec: number): string[] {
+  const out: string[] = [];
+  const amounts = [...job.matchAll(AMOUNT_TEXT)].length;
+  const read = [...job.matchAll(BUDGET)].length;
+  if (amounts > read) out.push('the request names an amount the runner cannot read as one budget');
+  let rest = job;
+  for (const [re, at] of TIMES) rest = rest.replace(re, (...args) => (at(args.slice(0, -2) as unknown as RegExpExecArray, nowSec) === undefined ? args[0] : ' '));
+  if (TIMELIKE.test(rest)) out.push('the request names a time the runner cannot read');
+  TIMELIKE.lastIndex = 0;
   return out;
 }

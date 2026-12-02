@@ -70,6 +70,10 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       if (r.code === 5 && j?.refused) return { ok: false, refused: String(j.refused), said: String(j.said ?? '') };
       return { ok: false, refused: r.code === 5 ? 'refused' : 'error', said: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
     },
+    async limits(): Promise<J> {
+      const r = await run(['limits']);
+      return lastJson(r.stdout) ?? { error: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
+    },
     async follow(commitmentId: string): Promise<FollowResult> {
       const r = await run(['resume', commitmentId]);
       const j = lastJson(r.stdout);
