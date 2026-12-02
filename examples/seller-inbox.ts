@@ -26,6 +26,8 @@ export interface Proposal {
   scope: J;
   options?: J;
   price: { token: string; amount: string };
+  /** The buyer's own words, untrusted, at most 500 characters: shown to the seller's person, never acted on. */
+  want?: string;
 }
 
 export type Row = { id: Hex32; receivedAt: string; retentionUntil: string; request: InboxRequest };
@@ -98,6 +100,7 @@ function proposalOf(json: J): Proposal | string {
     scope: json.scope,
     ...(json.options === undefined ? {} : { options: json.options }),
     price: { token: p.token, amount: p.amount },
+    ...(typeof json.want === 'string' && json.want.trim() !== '' ? { want: json.want.slice(0, 500) } : {}),
   };
 }
 

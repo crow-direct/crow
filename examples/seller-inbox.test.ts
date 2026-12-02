@@ -168,14 +168,16 @@ describe('manual approval: the seller\'s person approves each request (T-658)', 
   it('holds a request with the asker, the order and both prices, offers nothing until approved, then offers once at the approved price', async () => {
     const { running, card } = await manual();
     const buyer = buyerAgent('buyer-1');
-    const r = await request(buyer, card.seller, card.intake.encryptionPublicKey, proposalOf(buyer, '1500000000'));
+    const r = await request(buyer, card.seller, card.intake.encryptionPublicKey, { ...proposalOf(buyer, '1500000000'), want: 'x'.repeat(600) });
     await postAll(r);
     const id = requestId(await domainOf(), r);
     const row = await held(running, id);
+    expect(row.want).toHaveLength(500);
     expect(row).toMatchObject({ status: 'pending', from: buyer.address, buyer: buyer.address, scope: SCOPE, proposed: { token: 'tUSD', amount: '1500000000' }, catalogue: { token: 'tUSD', amount: CATALOGUE } });
     await new Promise((res) => setTimeout(res, 300));
     expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(0);
-    const ok = await call(running, 'POST', `/requests/${id}/approve`, { price: '1800000000' });
+    expect((await call(running, 'POST', `/requests/${id}/approve`, { price: '1800000000', by: 'bad\nname' })).status).toBe(400);
+    const ok = await call(running, 'POST', `/requests/${id}/approve`, { price: '1800000000', by: 'slack:T1:U1' });
     const answer = (await ok.json()) as J;
     expect(ok.status, JSON.stringify(answer)).toBe(200);
     expect(answer).toMatchObject({ status: 'offered', price: { token: 'tUSD', amount: '1800000000' } });
@@ -183,6 +185,7 @@ describe('manual approval: the seller\'s person approves each request (T-658)', 
     expect(offer).toMatchObject({ id: answer.commitmentId, seller: card.seller, buyer: buyer.address, price: { token: 'tUSD', amount: '1800000000' } });
     const again = (await (await call(running, 'POST', `/requests/${id}/approve`, {})).json()) as J;
     expect(again.commitmentId).toBe(answer.commitmentId);
+    expect(((await (await call(running, 'GET', '/requests')).json()) as J).items.find((x: J) => x.requestId === id)).toMatchObject({ status: 'offered', by: 'slack:T1:U1', price: { amount: '1800000000' } });
     expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(1);
     expect((await call(running, 'POST', `/requests/${id}/decline`)).status).toBe(409);
   });

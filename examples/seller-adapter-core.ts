@@ -240,7 +240,9 @@ export interface InboxEntry {
   expiresAt?: string;
   /** Manual approval: what the seller's person sees, kept until the request expires. */
   from?: string;
-  proposal?: { buyer: string; buyerEncryptionPublicKey: string; buyerPaymentAddress?: string; scope: J; options?: J; price: { token: string; amount: string } };
+  proposal?: { buyer: string; buyerEncryptionPublicKey: string; buyerPaymentAddress?: string; scope: J; options?: J; price: { token: string; amount: string }; want?: string };
+  /** Who approved or declined, as the caller names them (for example slack:<team>:<user>); the seller's own record. */
+  by?: string;
   catalogue?: { token: string; amount: string };
   price?: { token: string; amount: string };
 }
@@ -1508,7 +1510,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /requests lists the requests' });
       const items = Object.entries(seen)
         .filter(([, e]) => e.proposal !== undefined)
-        .map(([id, e]) => ({ requestId: id, status: statusOf(e) === 'pending' && Date.parse(e.expiresAt ?? '') <= now ? 'expired' : statusOf(e), from: e.from, buyer: e.proposal!.buyer, scope: e.proposal!.scope, ...(e.proposal!.options === undefined ? {} : { options: e.proposal!.options }), proposed: e.proposal!.price, catalogue: e.catalogue, ...(e.price ? { price: e.price } : {}), ...(e.commitmentId ? { commitmentId: e.commitmentId } : {}), receivedAt: e.at, expiresAt: e.expiresAt }))
+        .map(([id, e]) => ({ requestId: id, status: statusOf(e) === 'pending' && Date.parse(e.expiresAt ?? '') <= now ? 'expired' : statusOf(e), from: e.from, buyer: e.proposal!.buyer, scope: e.proposal!.scope, ...(e.proposal!.options === undefined ? {} : { options: e.proposal!.options }), ...(e.proposal!.want === undefined ? {} : { want: e.proposal!.want }), proposed: e.proposal!.price, catalogue: e.catalogue, ...(e.price ? { price: e.price } : {}), ...(e.commitmentId ? { commitmentId: e.commitmentId } : {}), ...(e.by ? { by: e.by } : {}), receivedAt: e.at, expiresAt: e.expiresAt }))
         .sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
       return json(200, { items });
     }
@@ -1518,9 +1520,22 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     const id = m[1]!;
     const e = seen[id];
     if (!e || e.proposal === undefined) return json(404, { type: 'not_found', detail: `no request ${id} waits here` });
+    let body: J = {};
+    const text = await req.text();
+    if (text.length > 4096) return json(413, { type: 'payload_too_large', detail: 'the body is at most 4096 bytes' });
+    if (text.trim() !== '') {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return json(400, { type: 'invalid_body', detail: 'the body is {}, or {"price": "<base units>", "by": "<who>"}' });
+      }
+    }
+    const byOk = (v: J) => v === undefined || (typeof v === 'string' && /^[\x20-\x7e]{1,200}$/.test(v));
+    if (!isRecord(body) || !byOk(body.by)) return json(400, { type: 'invalid_body', detail: 'by, when given, is up to 200 printable ASCII characters naming who decided' });
+    const by = typeof body.by === 'string' ? { by: body.by } : {};
     if (m[2] === 'decline') {
       if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });
-      seen[id] = { ...e, outcome: 'declined', at: new Date().toISOString() };
+      seen[id] = { ...e, ...by, outcome: 'declined', at: new Date().toISOString() };
       save();
       log(`Request ${id} is declined: no offer is sent.`);
       emit('request.declined', { requestId: id });
@@ -1529,17 +1544,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (e.outcome === 'offered' || e.outcome === 'countered') return json(200, { requestId: id, status: 'offered', commitmentId: e.commitmentId, price: e.price });
     if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });
     if (!(Date.parse(e.expiresAt ?? '') > now)) return json(409, { type: 'deadline_passed', detail: `request ${id} expired at ${e.expiresAt}` });
-    let body: J = {};
-    const text = await req.text();
-    if (text.length > 4096) return json(413, { type: 'payload_too_large', detail: 'the body is at most 4096 bytes' });
-    if (text.trim() !== '') {
-      try {
-        body = JSON.parse(text);
-      } catch {
-        return json(400, { type: 'invalid_body', detail: 'the body is {} or {"price": "<base units>"}' });
-      }
-    }
-    if (!isRecord(body) || Object.keys(body).some((k) => k !== 'price') || (body.price !== undefined && (typeof body.price !== 'string' || !BASE_UNITS.test(body.price)))) return json(400, { type: 'invalid_body', detail: 'the body is {} or {"price": "<base units as a decimal string>"}' });
+    if (Object.keys(body).some((k) => k !== 'price' && k !== 'by') || (body.price !== undefined && (typeof body.price !== 'string' || !BASE_UNITS.test(body.price)))) return json(400, { type: 'invalid_body', detail: 'the body is {} or {"price": "<base units as a decimal string>"}' });
     const p = e.proposal;
     const sameToken = p.price.token.toLowerCase() === token.id.toLowerCase();
     if (body.price === undefined && !sameToken) return json(400, { type: 'invalid_body', detail: `the proposal is in ${plain(p.price.token).slice(0, 60)}, not ${token.id}: approve with {"price": "<base units>"}` });
@@ -1548,9 +1553,9 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     approving.add(id);
     try {
       const answer = await offerFor(p.buyer, p.buyerEncryptionPublicKey, p.buyerPaymentAddress, p.scope, p.options, { nonce: id as Hex, requestId: id, price: (catalogue) => ({ token: catalogue.token, amount }) });
-      seen[id] = { ...e, outcome: 'offered', commitmentId: answer.commitmentId, price: answer.price, at: new Date().toISOString() };
+      seen[id] = { ...e, ...by, outcome: 'offered', commitmentId: answer.commitmentId, price: answer.price, at: new Date().toISOString() };
       save();
-      log(`Request ${id} is approved: the offer ${answer.commitmentId} to ${p.buyer} is ${answer.price.amount} base units.`);
+      log(`Request ${id} is approved${body.by ? ` by ${plain(body.by)}` : ''}: the offer ${answer.commitmentId} to ${p.buyer} is ${answer.price.amount} base units.`);
       emit('request.answered', { requestId: id, commitmentId: answer.commitmentId, proposed: p.price, price: answer.price, approved: true });
       return json(200, { requestId: id, status: 'offered', commitmentId: answer.commitmentId, price: answer.price, expiresAt: answer.expiresAt });
     } catch (err) {
