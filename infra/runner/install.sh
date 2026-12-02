@@ -107,4 +107,3 @@ rm -rf "${IN:?}"/*
 [ -f "$ETC/slack-config.json" ] || { say "installed, not started: the Slack app config is missing (deploy.sh uploads it)"; systemctl daemon-reload; exit 0; }
 [ -f "$SRV/agent/agent.json" ] || { say "installed, not started: the agent folder is missing (deploy.sh --agent)"; systemctl daemon-reload; exit 0; }
 host_start crow-slack.service crow-procure-resume.service
-say "logs: journalctl -u crow-slack -f"

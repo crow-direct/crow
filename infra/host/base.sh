@@ -96,4 +96,5 @@ host_start() {
   systemctl start crow-heartbeat.timer
   sleep 5
   for u in crow-secrets "$@" crow-heartbeat.timer; do say "${u%.service}: $(systemctl is-active "$u" || true)"; done
+  say "logs: journalctl -u 'crow-*' -f"
 }

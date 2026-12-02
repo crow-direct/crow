@@ -8,7 +8,10 @@ sha="${1:?holdback commit}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VAULT_COMMIT=b5322272a8a727829a02a55616be6442702430b6
 IN=/srv/crow/incoming
+dump() { journalctl -u crow-heartbeat -u crow-secrets -u crow-slack -u crow-procure-resume -n 60 --no-pager -o short-iso 2>/dev/null | grep -v 'CITEST' || true; }
 fail() { printf 'ci-test: FAIL: %s\n' "$*" >&2; exit 1; }
+on_exit() { local rc=$?; [ "$rc" = 0 ] || { echo "ci-test: stopped with status $rc; the services' last log lines:" >&2; dump; }; }
+trap on_exit EXIT
 ok() { printf 'ci-test: ok: %s\n' "$*"; }
 
 # The uploads deploy.sh would make, with test stand-ins.

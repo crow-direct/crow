@@ -75,7 +75,13 @@ function show(unit) {
 }
 
 function logLines(unit, grep, sinceUnix) {
-  const out = execFileSync('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  let out;
+  try {
+    out = execFileSync('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-q', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    if (e.status === 1 && !String(e.stderr ?? '').trim()) return [];
+    throw new Error(`journalctl for ${unit} failed: ${String(e.stderr ?? e.message).trim().slice(0, 200)}`);
+  }
   return out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).MESSAGE; } catch { return null; } }).filter((m) => typeof m === 'string');
 }
 
