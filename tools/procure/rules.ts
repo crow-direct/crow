@@ -23,7 +23,8 @@ export interface Task {
   policy: Policy;
   autoLimit: string;
   most: string;
-  quote: { url: string; defaults?: string; credentialEnv?: string };
+  quote?: { url: string; defaults?: string; credentialEnv?: string };
+  inbox?: { card: string; offer?: string; waitSec: number; price?: string };
   scope: Record<string, Field>;
   fixed?: Record<string, J>;
   order?: { template: J };
@@ -135,7 +136,7 @@ export function checkRules(raw: J): Rules {
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) throw new RulesError('tasks lists at least one approved task');
   const tasks: Task[] = raw.tasks.map((t: J, i: number) => {
     const w = `tasks[${i}]`;
-    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify', 'approvers'], w);
+    only(t, ['id', 'vendor', 'description', 'policy', 'autoLimit', 'most', 'quote', 'inbox', 'scope', 'fixed', 'order', 'expect', 'maxDeliverSec', 'verify', 'approvers'], w);
     if (t.approvers !== undefined && (!Array.isArray(t.approvers) || t.approvers.some((x: J) => typeof x !== 'string' || !APPROVER.test(x)))) throw new RulesError(`${w}.approvers is a list of identities such as slack:T0123:U0456`);
     if (typeof t.id !== 'string' || !ID.test(t.id)) throw new RulesError(`${w}.id is lower-case letters, digits and dashes`);
     if (!vendors.some((v) => v.id === t.vendor)) throw new RulesError(`${w}.vendor names no approved vendor`);
@@ -143,8 +144,14 @@ export function checkRules(raw: J): Rules {
     const most = amount(t.most, `${w}.most`), autoLimit = amount(t.autoLimit, `${w}.autoLimit`);
     if (BigInt(autoLimit) > BigInt(most)) throw new RulesError(`${w}.autoLimit is above its most`);
     if (BigInt(most) > BigInt(mostPerJob)) throw new RulesError(`${w}.most is above mostPerJob`);
-    only(t.quote, ['url', 'defaults', 'credentialEnv'], `${w}.quote`);
-    if (t.quote.credentialEnv !== undefined && !ENV_NAME.test(t.quote.credentialEnv)) throw new RulesError(`${w}.quote.credentialEnv is a HOLDBACK_AGENT_ variable name`);
+    if ((t.quote === undefined) === (t.inbox === undefined)) throw new RulesError(`${w} takes a quote or an inbox, not both or neither`);
+    if (t.inbox !== undefined) {
+      only(t.inbox, ['card', 'offer', 'waitSec', 'price'], `${w}.inbox`);
+      if (t.inbox.offer !== undefined && (typeof t.inbox.offer !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(t.inbox.offer))) throw new RulesError(`${w}.inbox.offer is an offer id from the card`);
+      whole(t.inbox.waitSec, `${w}.inbox.waitSec`, 1);
+      if (t.inbox.price !== undefined && BigInt(amount(t.inbox.price, `${w}.inbox.price`)) > BigInt(most)) throw new RulesError(`${w}.inbox.price is above its most`);
+    } else only(t.quote, ['url', 'defaults', 'credentialEnv'], `${w}.quote`);
+    if (t.quote?.credentialEnv !== undefined && !ENV_NAME.test(t.quote.credentialEnv)) throw new RulesError(`${w}.quote.credentialEnv is a HOLDBACK_AGENT_ variable name`);
     only(t.scope, Object.keys(t.scope ?? {}), `${w}.scope`);
     const scope = Object.fromEntries(Object.entries(t.scope).map(([k, f]) => [k, field(f, `${w}.scope.${k}`)]));
     if (t.fixed !== undefined) only(t.fixed, Object.keys(t.fixed), `${w}.fixed`);
@@ -158,7 +165,8 @@ export function checkRules(raw: J): Rules {
     }
     return {
       id: t.id, vendor: t.vendor, description: t.description, policy: policy(t.policy, `${w}.policy`), autoLimit, most,
-      quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}) },
+      ...(t.quote !== undefined ? { quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}) } } : {}),
+      ...(t.inbox !== undefined ? { inbox: { card: https(t.inbox.card, `${w}.inbox.card`), ...(t.inbox.offer !== undefined ? { offer: t.inbox.offer } : {}), waitSec: t.inbox.waitSec, ...(t.inbox.price !== undefined ? { price: t.inbox.price } : {}) } } : {}),
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
