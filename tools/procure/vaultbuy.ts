@@ -33,10 +33,13 @@ export function lastJson(stdout: string): J {
   return null;
 }
 
+const QUOTE_STOP = [/^Stopped before funding: /, /^vault-buy approve 0x[0-9a-fA-F]{64} \d+$/];
+export const quoteLog = (line: string): string | null => (QUOTE_STOP.some((re) => re.test(line.trim())) ? null : line);
+
 const tail = (s: string, n = 400) => s.trim().split('\n').slice(-3).join(' ').replace(/[^\x20-\x7e]/g, '?').slice(-n);
 
 export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
-  const run = (args: string[], extra: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> => {
+  const run = (args: string[], extra: Record<string, string> = {}, shown: (line: string) => string | null = (l) => l): Promise<{ code: number | null; stdout: string; stderr: string }> => {
     const pin = pinProblem(o.checkout, o.commit);
     if (pin) return Promise.resolve({ code: 2, stdout: '', stderr: `${pin}: nothing is sent` });
     return new Promise((resolve) => {
@@ -46,7 +49,10 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr.on('data', (d: Buffer) => {
         stderr += d.toString();
-        for (const l of d.toString().split('\n')) if (l.trim()) o.log?.(l.slice(0, 2000));
+        for (const l of d.toString().split('\n')) {
+          const kept = l.trim() ? shown(l) : null;
+          if (kept) o.log?.(kept.slice(0, 2000));
+        }
       });
       child.on('close', (code) => resolve({ code, stdout, stderr }));
     });
@@ -55,7 +61,7 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     async quote(task: Task, seller: string, scope: J, budget: bigint): Promise<QuoteResult> {
       const credential = task.quote.credentialEnv ? o.credential?.(task.quote.credentialEnv) : undefined;
       if (task.quote.credentialEnv && !credential) return { ok: false, reason: `the task needs ${task.quote.credentialEnv} in the runner's environment: nothing was asked` };
-      const r = await run([task.quote.url, JSON.stringify(scope), budget.toString(), ...(task.quote.defaults ? [task.quote.defaults] : [])], { CROW_SELLER: seller, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) });
+      const r = await run([task.quote.url, JSON.stringify(scope), budget.toString(), ...(task.quote.defaults ? [task.quote.defaults] : [])], { CROW_SELLER: seller, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, quoteLog);
       const j = lastJson(r.stdout);
       if ((r.code === 3 && j?.approval === 'needed') || (r.code === 1 && j?.approval === 'over-budget')) {
         const check = j.vault?.check ?? {};
