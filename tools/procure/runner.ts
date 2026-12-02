@@ -306,8 +306,9 @@ export async function runJob(o: JobOptions): Promise<JobEnd> {
   return structured ? structuredJob(j, o) : plainJob(j, o);
 }
 
-function quoteExtra(j: Job, rules: Rules, values: Record<string, J>): QuoteExtra {
-  return { values, adjudicators: rules.acceptAdjudicators[0]!, progress: (kind, fields) => j.say(kind, fields) };
+function quoteExtra(j: Job, rules: Rules, task: Task, values: Record<string, J>): QuoteExtra {
+  const v = rules.vendors.find((x) => x.id === task.vendor);
+  return { values, adjudicators: rules.acceptAdjudicators[0]!, progress: (kind, fields) => j.say(kind, { task: task.id, vendor: task.vendor, ...(v?.name ? { vendorName: v.name } : {}), ...fields }) };
 }
 
 async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
@@ -329,7 +330,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
     return j.end('refused', 'the scope is outside the task');
   }
   j.say('quote.ask', { task: p.task.id, vendor: vendor.id, budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
-  const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, built.values));
+  const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, p.task, built.values));
   if (!q.ok) {
     j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400) });
     return j.end('not_bought', 'no offer');
@@ -393,7 +394,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       if (built.problems.length) return result({ refused: built.problems }, true);
       const limits = limitsFor(o.rules, task, narrowing, fromJob.deliverBy);
       j.say('quote.ask', { task: task.id, vendor: vendor.id, scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
-      const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, built.values));
+      const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, task, built.values));
       if (!q.ok) {
         j.say('quote.failed', { task: task.id, why: text(q.reason, 400) });
         return result({ failed: text(q.reason, 400) }, true);
@@ -507,7 +508,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   return fundAndFollow(j, ref);
 }
 
-export function showJob(folder: string, jobId: string, what: 'status' | 'details' | 'why' | 'work'): J {
+export function showJob(folder: string, jobId: string, what: 'status' | 'details' | 'why' | 'work' | 'chart'): J {
   const f = findJob(folder, jobId);
   if (!f) return { error: `no job ${text(jobId, 90)}` };
   const s = JSON.parse(readFileSync(f, 'utf8'));
@@ -515,6 +516,7 @@ export function showJob(folder: string, jobId: string, what: 'status' | 'details
   if (what === 'status') return { job: jobId, state: s.state ?? 'running', amount, ...(s.pending && s.state === 'needs_approval' ? { requestId: s.pending.requestId, openUntil: s.pending.expiresAt } : {}), ...(s.funded ? { commitmentId: s.funded.commitmentId } : {}), ...(s.quote?.offer?.deadlines?.deliverBy ? { deliverBy: s.quote.offer.deadlines.deliverBy } : {}) };
   if (what === 'details') return { job: jobId, task: s.quote?.task ?? null, seller: s.pending?.vendor ?? s.funded?.task ?? null, commitmentId: s.quote?.offer?.commitmentId ?? null, price: s.quote?.offer?.price ?? null, fees: s.quote?.offer?.fees ?? null, deliverBy: s.quote?.offer?.deadlines?.deliverBy ?? null, checks: Array.isArray(s.quote?.offer?.checks) ? s.quote.offer.checks.length : null, purpose: s.purpose ?? null, tx: s.funded?.tx ?? null };
   if (what === 'why') return { job: jobId, state: s.state ?? 'running', outcome: s.outcome ?? null, why: s.pending?.why ?? [], decision: s.decision ?? null };
+  if (what === 'chart') return { job: jobId, file: s.verify?.chart ?? null };
   return { job: jobId, file: s.workFile ?? null };
 }
 
