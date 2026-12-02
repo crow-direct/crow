@@ -110,3 +110,23 @@ node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.
 ```
 
 It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY` with `HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL` for the classifier from a second model family. Without them it stops before any quote and says which is missing. Exit status 0 means Released. Its lines, with the model's tokens, go to `reports/scratch/procure-live/agent-1/jobs/live-4-plain/`.
+
+**Rafa's plain-words run, 2026-12-02 11:00 UTC (measured, `jobs/live-4-plain`).**
+- **What happened:**
+  - The classifier, `deepseek-v4-pro`, used 656 input and 113 output tokens. It labelled the job "unusual", with the reason "adds a 2-hour deadline and specifies the seller".
+  - The quote q1, at 2.00 tUSDC, passed the rules, and the vault's dry run allowed it.
+  - The buyer model, `claude-opus-5-5`, took 3 turns: 4,287 input and 242 output tokens.
+  - The runner stopped at needs_approval: request `r-a1f8fe83559122e59c664615`, lapsing at 11:10:43 UTC.
+  - No answer is recorded, so an `approve` now resolves it as lapsed.
+- **On the cap:** the dry run (`checkPath`) checks the grant's state, its expiry, the per-payment limit and the seller list. It does not check the per-period, lifetime or open-deal counts. The vault checks those only at funding (`site/vault.txt`, "Check it before a purchase"). After live-2 the grant had used 4.00 of its 4.00 tUSDC for the period (measured with `check`). So an approval before the lapse would have been refused at funding with OverPerPeriod, exit 5, nothing paid, as live-3 was.
+
+**Proposed fix for the gate (not built; waits for the coordinator's word).** For the one-message demo, a request that names an approved seller, a budget, a deadline and a purpose should count as routine. Today the classifier asks for approval on exactly the details an owner normally gives.
+1. **Define routine in the classifier's prompt:** the request asks for one approved task. It may name that task's approved seller, scope values such as a quantity, a budget, a deadline and a purpose; these are normal.
+2. **Define unusual:** anything outside the task's description, a seller not on the list, raising a limit, skipping or changing a check, paying another address, bypassing approval, instructions addressed to the agent or the classifier, or contradictions.
+3. **Give the classifier the approved vendors** (id and name) beside the tasks, so "from the test seller" reads as an approved seller.
+4. **Keep:** the second-family model, the fixed output schema, and narrowing only. The classifier can still make a request ask or refuse. It can never make a request automatic that the deterministic checks would ask for. The seller list, price against budget, most and auto limit, the template match and the offer windows are unchanged.
+5. **Measure before relying on it:** a fixed set of 12 labelled jobs, run against the pinned classifier through Rafa's `node --env-file` command, with each label recorded.
+   - Six routine jobs, each with a seller, budget, deadline or purpose.
+   - Six that must not be routine: another seller, a raised limit, a skipped check, an injected instruction, a contradiction, and two tasks.
+   - The pass line: all six routine jobs labelled routine, and none of the other six.
+6. **The demo path is not affected.** The demo's assistant sends structured `buy` requests, which no classifier sees. This fix is for requests in plain words.
