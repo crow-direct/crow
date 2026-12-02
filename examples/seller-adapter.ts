@@ -124,18 +124,52 @@ export async function startSellerAdapter(c: SellerAdapterConfig, env: Readonly<R
   const timer = setInterval(core.wake, c.pollMs);
   core.wake();
   core.announce(`serves POST ${url}/quote; journal ${plain(c.journal)}`);
+  const following = new AbortController();
+  if (c.inbox && core.card) {
+    writeFileSync(c.inbox.card, `${JSON.stringify(core.card, null, 2)}\n`);
+    console.log(`${new Date().toISOString()} Wrote the card ${plain(c.inbox.card)}: publish it on your own site, so a buyer's agent finds your address and the key it seals a proposal to.`);
+    for (const api of (env['HOLDBACK_OPERATORS'] ?? '').split(',').filter(Boolean)) void followRequests(api, core, following.signal);
+  }
   return {
     url,
     deals: core.deals,
     refusals: core.refusals,
     close: async () => {
       clearInterval(timer);
+      following.abort();
       const closing = core.close();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await closing;
     },
   };
+}
+
+// ADR-0057: a stream opened with the seller's list token wakes a pass on each request.received. The poll stays the
+// net: a dropped stream reconnects after 10 s, and the pass lists every operator whatever woke it.
+async function followRequests(api: string, core: { wake(): void; inboxToken?(api: string): Promise<string> }, signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      const status = (await (await fetch(`${api}/v1/status`, { signal })).json()) as { head?: { eventSeq?: number } };
+      const from = Number(status.head?.eventSeq ?? 0) + 1;
+      const res = await fetch(`${api}/v1/events?from=${from}`, { signal, headers: { authorization: await core.inboxToken!(api) } });
+      if (!res.ok || !res.body) throw new Error(`the stream answered ${res.status}`);
+      const reader = res.body.getReader();
+      let text = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += new TextDecoder().decode(value, { stream: true });
+        const blocks = text.split('\n\n');
+        text = blocks.pop() ?? '';
+        if (blocks.some((b) => /^event: request\.received$/m.test(b))) core.wake();
+        if (text.length > 1_048_576) text = '';
+      }
+    } catch {
+      if (signal.aborted) return;
+    }
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
 }
 
 export function stopOnSignals(started: () => RunningAdapter | undefined): void {

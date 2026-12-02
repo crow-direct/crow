@@ -39,6 +39,10 @@ It takes the fields, defaults and checks of `ref/seller-adapter.txt`, with these
 
 When the adapter holds a refused result, `redelivery` makes it fetch your fixed one (by default every 600 s), so leave a way to fetch in it: without one, the log names a `node examples/...` command, which needs a checkout of the repository.
 
+## Answer proposals
+
+Add `"inbox": {"floor": "<base units>", "offers": [<your card's offers>], "card": "agent.json"}` to take buyers' sealed proposals from the operators' request inbox (`ref/requests.txt`), with no server of your own. At start it writes the card, with your selling address and the intake key derived from `HOLDBACK_KEY`: publish that file on your own site. Each poll, and on each `request.received` on the stream, it lists the requests to your address at every operator, checks each one itself, opens the proposal and quotes its `scope` with your `sellerApi`. Then it offers from your address to the proposal's `buyer`, with the request ID as the offer's nonce: at the proposal's `terms.price` when that is at or above `floor`, else at your quoted price. A scope your API refuses, or a forged, expired or repeated request, gets no offer. It needs `HOLDBACK_KEY` and `signingKey` `"standing"`.
+
 ## What it adds and what it reaches
 
 - It refuses to start when any settlement layer it knows is not on Sepolia or a local chain. `HOLDBACK_DEPLOYMENT` pins a local chain (31337) only, as for the adapter; the tools refuse it for any other chain.
