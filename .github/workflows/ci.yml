@@ -64,7 +64,8 @@ jobs:
             if [ -z "$(printf '%s\n' "$named" | grep -E '^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then contracts=false; fi
           fi
           if [ "$EVENT" = pull_request ] && files=$(gh pr diff "$PR" --repo "$REPO" --name-only) && [ -n "$files" ]; then
-            if [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ]; then code=false; fi
+            if [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ] \
+              && ! printf '%s\n' "$files" | grep -Eq '^docs/audit/.+\.mjs$'; then code=false; fi
             # The contracts and anvil jobs test the chain side: the contracts, and every package, app and example
             # the anvil suites import, with the fixtures, schemas and settings they read. A pull request that
             # touches none of them (the site, scripts, tools, brand) skips both jobs (T-313). Push to main runs
@@ -87,6 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -95,6 +97,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - name: site bundles and pins match the source
+        run: |
+          node site/build.mjs
+          stale=$(git status --porcelain --untracked-files=all -- site 'examples/*-pin.ts')
+          if [ -n "$stale" ]; then
+            printf '%s\n' "$stale"
+            git diff --stat -- site 'examples/*-pin.ts'
+            echo "::error::node site/build.mjs changed the files above: run it after pnpm build and commit the result"
+            exit 1
+          fi
       - run: pnpm lint
       - run: pnpm validate:spec
       - run: pnpm snap
@@ -115,7 +127,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run tests/cut-feature-alignment.test.ts tests/decisions-status.test.ts tests/design-map.test.ts tests/id-check.test.ts tests/site-guides.test.ts
+      - run: pnpm build
+      - run: >-
+          pnpm vitest run
+          tests/cut-feature-alignment.test.ts tests/decisions-status.test.ts tests/design-map.test.ts
+          tests/id-check.test.ts tests/site-guides.test.ts tests/docs-tests.test.ts
+          tests/record-copies.test.ts tests/install-rules.test.ts tests/secrets-refs.test.ts
+          tests/contract-stack.test.ts tests/outside-scan.test.ts tests/what-a-deal-can-do.test.ts
+          tests/security-review-form.test.ts tests/contract/openapi.contract.test.ts
+          examples/examples.test.ts apps/demo-cloud/src/world.test.ts apps/demo-cloud/src/worker.test.ts
+          apps/operator/src/envelope-spec.test.ts apps/operator/src/sim-world.test.ts
 
   test:
     name: test (${{ matrix.shard }}/4)

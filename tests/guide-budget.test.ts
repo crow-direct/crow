@@ -30,6 +30,6 @@ describe('guide-budget.json', () => {
     const body = guideBudget([{ role: 'buyer', files: ['llms.txt', 'buy.txt'], bytes: 19_604, estimate: 4901, counted: 4899, tokens: 4899 }], { generatedAt: AT, commit: 'dirty' });
     expect(valid(body)).toBe(true);
     expect(body.commit).toBeNull();
-    expect(body.paths[0]).toMatchObject({ method: 'count_tokens', counted: 4899, tokens: 4899, budgetBps: 9798 });
+    expect(body.paths[0]).toMatchObject({ method: 'count_tokens', counted: 4899, tokens: 4899, budgetBps: Math.floor((4899 * 10_000) / FIRST_DEAL_BUDGET.tokens) });
   });
 });

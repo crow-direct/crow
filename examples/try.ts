@@ -4,7 +4,7 @@ import { recoverTypedDataAddress, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { Agent } from './agent.ts';
 import { finality } from './finality.ts';
-import { commitmentIdOf, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, jcs, knownPins, operatorFeeOf, Refusal, sealKeyTo, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -156,12 +156,13 @@ async function main() {
   const found = await reader.trusted('/.well-known/holdback.json', (x) => {
     const f = x.demo?.faucet;
     if (Number.isSafeInteger(f?.perClientPerWindow) && Number.isSafeInteger(f?.perAddressEverySec)) limits.push({ perClient: f.perClientPerWindow, everySec: f.perAddressEverySec });
-    return { domain: x.domain, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators };
+    return { domain: x.domain, settlement: x.settlement ?? null, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators };
   });
   faucetLimits = limits.sort((a, b) => a.perClient - b.perClient)[0];
   const pins = knownPins();
   const pin = pins.find((p) => same(p.domain, found.domain));
   if (!pin) throw new Refusal(`refusing to sign: the operators serve EIP-712 domain ${jcs(found.domain)}, not one pinned here (${pins.map((p) => jcs(p.domain)).join(' or ')})`);
+  checkServedSettlement(pin, found.settlement);
   const PRICE = { token: pin.token.id, amount: PRICE_UNITS };
   symbol = pin.token.symbol;
   if (found.token !== PRICE.token || !found.clubId) throw new Error(`these operators run no ${symbol} demo (discovery has no demo.clubId or demo.token ${PRICE.token})`);

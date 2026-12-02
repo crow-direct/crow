@@ -7,7 +7,7 @@ import { Agent } from './agent.ts';
 import { FaucetLimited, loadKeys, makeKeys, openDeals, printable, type BuyerSigner, type Offer } from './buyer-signer.ts';
 import { command } from './entry.ts';
 import { STANDING_SELLER_CREATION_CODE } from './standing-seller-code.ts';
-import { commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
+import { checkServedSettlement, commitmentIdOf, isAddressText, jcs, knownPins, moneyAddressWarnings, operatorFeeOf, Refusal, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -159,9 +159,11 @@ const operators = () => (process.env['HOLDBACK_OPERATORS'] || 'https://api.crow.
 async function connect(privateKey: Hex, encryptionSecretKey: string): Promise<{ agent: Agent; pin: Pin }> {
   const secret = new Uint8Array(Buffer.from(encryptionSecretKey, 'base64url'));
   const boot = new Agent(operators(), privateKey, secret);
-  const found = await boot.trusted('/.well-known/holdback.json', (x) => x.domain);
+  const served = await boot.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, settlement: x.settlement ?? null }));
+  const found = served.domain;
   const pin = knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === jcs({ ...found, verifyingContract: lc(found?.verifyingContract) }));
   if (!pin) return refuse(`the operators serve EIP-712 domain ${shown(found)}, not one pinned here`);
+  checkServedSettlement(pin, served.settlement);
   return { agent: new Agent(operators(), privateKey, secret, pin.domain, pin.chain), pin };
 }
 

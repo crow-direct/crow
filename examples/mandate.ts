@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { getTypesForEIP712Domain, hashDomain, hashStruct, hashTypedData, isAddressEqual, recoverTypedDataAddress, type Hex } from 'viem';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 import { isMain } from './entry.ts';
-import { digestOfFile, jcs, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, TYPES, typedDataFile, type Domain, type Pin } from './verify.ts';
+import { digestOfFile, envDeploymentPin, jcs, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, TYPES, typedDataFile, type Domain, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -116,7 +116,7 @@ export function pinFor(o: { sim?: boolean; deployment?: string | undefined } = {
   if (!d) return refuse('no deployment pinned: set HOLDBACK_DEPLOYMENT, or pass --sim');
   if (typeof d.chainId !== 'number') refuse(`the chain ID ${shown(String(d.chainId))} is not a number`);
   if (!PINNED_CHAINS.includes(d.chainId)) refuse(`chain ${d.chainId} is not Ethereum Sepolia (11155111) or a local chain (31337): test tokens only`);
-  return pinOf(d);
+  return o.deployment ? (envDeploymentPin(d) ?? pinOf(d)) : pinOf(d);
 }
 const pinnedDomain = (d: Domain) => {
   if (d?.name !== 'Holdback' || d.version !== '0.8' || !PINNED_CHAINS.includes(d.chainId)) refuse(`the domain ${printable(jcs(d))} is not Holdback 0.8 on Ethereum Sepolia or a local chain`);
