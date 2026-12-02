@@ -19,7 +19,7 @@ export interface Config {
 
 export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload'>;
 
-const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`{3,}/g, "'''").replace(/[\r\n\u0085\u2028\u2029]+/g, ' ');
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`{3,}/g, "'''").replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu, '');
 export const unslack = (s: string) => s
   .replace(/<(?:https?:\/\/|mailto:)[^|>]*\|([^>]*)>/g, '$1')
   .replace(/<((?:https?:\/\/|mailto:)[^>]*)>/g, '$1')
@@ -41,6 +41,7 @@ const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 export const jobIdFor = (channel: string, ts: string) => `slack-${channel}-${ts}`.replace(/[^A-Za-z0-9._:-]/g, '');
 const mention = (id: string) => (!id ? '' : id.startsWith('bot:') ? 'the requesting agent' : `<@${id}>`);
 const line = (...parts: string[]) => parts.filter(Boolean).join(' ');
+const defang = (t: string) => t.replace(/\b([a-z][a-z0-9+.-]{1,15}):\/\//gi, '$1[:]//').replace(/\bwww\./gi, 'www[.]');
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 export const workName = (task: string, bytes: Buffer) => {
   const base = task.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'work';
@@ -312,7 +313,7 @@ export class CrowSlackApp {
   private async verifierPost(job: JobRef, v: J): Promise<void> {
     if (!v || typeof v !== 'object') return;
     const legend = Array.isArray(v.legend) ? v.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
-    const head = `Verifier: ${esc(v.summary ?? (v.valid ? 'valid' : 'not valid'))}. The agreed checks already settled the payment; this result changes nothing paid.${legend ? ` Chart: ${legend}.` : ''}`;
+    const head = `Verifier: ${defang(esc(v.summary ?? (v.valid ? 'valid' : 'not valid')))}. The agreed checks already settled the payment; this result changes nothing paid.${legend ? ` Chart: ${legend}.` : ''}`;
     if (v.chart) {
       const r = await this.runner(['show', this.c.folder, job.jobId, 'chart']);
       if (r.code === 0 && r.stdout.subarray(0, 8).equals(PNG) && r.stdout.length <= 5_000_000) {
