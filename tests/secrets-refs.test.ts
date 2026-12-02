@@ -39,7 +39,7 @@ describe('config/secrets', () => {
 
   it('carries the live judges, the agents and the e2e seed', () => {
     const names = loadRefs([DIR]).entries.map((e: { name: string }) => e.name);
-    for (const n of ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_AGENT_ANTHROPIC_API_KEY', 'HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY', 'E2E_SEPOLIA_SEED', 'HOLDBACK_FEEDBACK_SECRET_KEY'])
+    for (const n of ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_GOOGLE_API_KEY', 'HOLDBACK_AGENT_ANTHROPIC_API_KEY', 'HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY', 'E2E_SEPOLIA_SEED', 'HOLDBACK_FEEDBACK_SECRET_KEY'])
       expect(names).toContain(n);
   });
 });
