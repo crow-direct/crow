@@ -3,9 +3,9 @@
 - **Lane:** api
 - **Phase:** 2
 - **Depends on:** T-654 (ADR-0057, the request inbox), merged in PR 887 and deployed on 2026-12-02
-- **Paths this task may touch:** `examples/seller-inbox.ts`, `examples/seller-inbox.test.ts`, `examples/seller-adapter-core.ts`, `examples/seller-adapter.ts`, `site/ref/serve.txt`, the rebuilt bundles (`site/serve.mjs`, `site/setup.mjs`, `site/seller-worker.mjs`, `site/certified.json`, `examples/seller-worker-pin.ts`), this file. Private, in crow-private: partner B's version 2 bridge and guide.
+- **Paths this task may touch:** `examples/seller-inbox.ts`, `examples/seller-inbox.test.ts`, `examples/seller-adapter-core.ts`, `examples/seller-adapter.ts`, `examples/setup-cloudflare.ts`, `apps/own-seller/src/worker.ts` and its test, `apps/hosted-sellers/src/bundle.ts`, `site/ref/serve.txt`, the rebuilt bundles (`site/serve.mjs`, `site/setup.mjs`, `site/seller-worker.mjs`, `site/certified.json`, `examples/seller-worker-pin.ts`), this file. Private, in crow-private: partner B's version 2 bridge and guide.
 - **Human gate:** no in this repository. A deploy, the robot page's republish and anything sent to the lab wait for Rafa.
-- **Status:** paused (2026-12-02: partner B hosts Crow's seller tool in front of its own job API, so the price proposal goes in their quote; the inbox and ADR-0057 stay live)
+- **Status:** review (resumed 2026-12-02: partner B's robot test needs it. Crow's Slack buyer, an address the lab does not know, posts a buy request; the lab approves it by hand and offers)
 - **Agent/session:** n268-request-inbox, on the coordinator's brief of 2026-12-02
 - **Roadmap row:** N268, N236
 
@@ -19,18 +19,31 @@
 
 With an `inbox` block in its configuration, the seller tool answers buyers' proposals with no person relaying them. At start it writes the seller's card (`agent.json`): the selling address and an intake key derived from `HOLDBACK_KEY`. Each poll, and on each `request.received`, it lists the requests to its address at every operator, checks each row itself (digest, signature, recipient, expiry), opens the proposal and quotes its `scope` with the seller's API. Then it offers from the selling address to the proposal's `buyer`, with the request ID as the offer's nonce: at the proposed price when that is at or above `inbox.floor`, or at the quoted (catalogue) price as a counter. A scope the seller's API refuses, or a forged, expired or repeated request, gets no offer. The existing `POST /quote` path is unchanged.
 
+**Manual approval** (`inbox.approve: "manual"`, added for partner B's test): each request is quoted with the seller's API on arrival, so an order the seller does not run is dropped, and then held. The seller's person sees the asking address, the order and both prices on `GET /inbox` (or `GET /requests`), and approves (at the proposed price or another) or declines with `POST /requests/<id>/approve` or `/decline`, using the `inbox.approveAuth` credential. Approval makes one offer from the selling address with the request ID as nonce; a decline sends nothing. The own-seller Worker (`setup.mjs cloudflare`) serves the same card with the intake key at `/agent.json` and keeps polling while an inbox is set.
+
 Non-goals: rounds of negotiation, a decline message, the buyer's side (the procurement session's runner), a deploy.
 
 ## Acceptance criteria
 
 - [x] At or above the floor, an offer at the proposed price; below it, an offer at the catalogue price; a refused scope, a request posted again, a proposal sealed to another key and a forged row get nothing (`examples/seller-inbox.test.ts`).
 - [x] A countered deal funds and ends Released on SimChain.
+- [x] Manual approval: a held request offers nothing until approved; approval at another price makes one offer at that price; a second approval returns the same offer; a decline sends nothing; the routes need the credential; an order the seller API refuses is never held.
+- [x] The own-seller Worker's card carries `seller` and the intake key, and `setup.mjs cloudflare` signs with the standing key for an inbox.
 - [x] Partner B's bridge runs an order offered from a proposal (built and tested, not committed; parked as a patch, Handoff).
 - [x] A rehearsal with the simulated arm against the live operators: proposal, offer, funding, delivery, release.
 
 ## Evidence
 
 All measured on 2026-12-02 in this worktree.
+
+**Manual approval, after resuming:**
+
+- `examples/seller-inbox.test.ts` passes 10 of 10: 6 for floor mode and the forged row, 4 for manual approval. `apps/own-seller` passes 14 of 14, including the Worker's card, its credential and its alarm.
+- The local rehearsal (`rehearse-inbox.ts`, SimChain, simulated arm): the request was held 5 s after it was posted, then approved at the proposed price of 19,000,000. The offer came from the card's seller, and the deal funded, ran, delivered and ended Released at 19 s. The lab's verifier said VALID.
+- The bridge in manual mode: `test_bridge_proposals.py` 13 of 13, `test_bridge_validation.py` 217 of 217, `test_bridge_http.py` 62 of 62.
+- The patched `crow_bridge.py` hashes: LF `97117f1ec14685b2a781a799f6da3b90e8cfe2c73c74e2eea882399fb1420e1e`, CRLF `cb1208ec156c1ed8ab334e2e92c6147352a2cf466a7a877a761ec065b2977f49`.
+
+**Before the pause:**
 
 - `examples/seller-inbox.test.ts`: 6 of 6 pass. At or above the floor the offer takes the proposed price; below it the offer counters at the catalogue price, and that deal funds and ends Released on SimChain. A refused scope, a request posted again and a proposal sealed to another key get no offer; a per-deal signing key is refused at start; a forged row (wrong ID, another seller, expired, changed after signing) is refused by the tool itself.
 - The seller adapter, serve, setup-bundle and own-seller tests: 15 files, 209 tests pass. `pnpm lint` is clean. `node site/check.mjs` passes.
@@ -56,7 +69,7 @@ All measured on 2026-12-02 in this worktree.
 
 ## Handoff
 
-**Resume when a seller with only a static page needs it (backlog trigger).** The row is in crow-private `roadmap/backlog.md`, Phase 6 (commit `51384a5`).
+Resumed on 2026-12-02 for partner B's robot test. The backlog row is removed (crow-private `19ce7af`). The parked bridge work, reworked for manual approval, is committed privately (crow-private `96c68c1`). The paused notes below are kept for the record.
 
 - **Done, on branch `t-658-serve-answers-proposals`:** `examples/seller-inbox.ts`, the adapter's `inbox` block, the card, the stream follower, the tests and `site/ref/serve.txt`, "Answer proposals".
 - **To resume:**
