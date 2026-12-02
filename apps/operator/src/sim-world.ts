@@ -8,6 +8,7 @@ import type { FakeScript } from '@holdback/judgment';
 import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis } from '@holdback/settlement/sim';
 import { testAccount, type TestAccount } from './accounts.js';
 import { MemoryFeedbackStore, ReportLimiter } from './feedback.js';
+import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
 import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
@@ -176,6 +177,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
         settlement: chain,
         registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])] },
         store,
+        inbox: new MemoryInboxStore(),
         maxCiphertextBytes: options.maxCiphertextBytes ?? SIM_MAX_CIPHERTEXT_BYTES,
         ...operatorFee,
         token: { id: TOKEN, symbol: TOKEN, decimals: 6 },

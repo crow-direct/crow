@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.15/agent.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.16/agent.schema.json",
   "title": "Agent registration",
   "type": "object",
   "required": [

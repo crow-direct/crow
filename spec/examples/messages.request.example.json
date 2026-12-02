@@ -1,0 +1,15 @@
+{
+  "type": "Request",
+  "from": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a",
+  "to": "0x1563915e194d8cfba1943570603f7606a3115508",
+  "sealed": {
+    "ciphertext": "CAgICAgICAgICAgIR2Iq54dexMf8XQYSi1i49Nh2KI_MqXO2wEMzgBiGfr6bfDKZpVEuppDXG_qaEbnc2OaCQ4xyt8WRTcVdpzkZsMl2viy92KoEvtlGrRJicgEoHGStz8l5K41owNTKgkmmmgJ85bpdCjiRQ-fkgweedN2EFVMtBI5QZE9sTZQ4qXRNa1ViB6vNkETgtBhPbpvRsrOWxNx3UE5KcfVDORdJAuWx",
+    "envelope": {
+      "scheme": "x25519-xsalsa20poly1305",
+      "ciphertext": "V9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CEKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgptQ35E_qxgePYCXurAk_d1jczCiiVsAwUQCfh_JMBl00cLYHP3dS5mMQO-am040IU"
+    }
+  },
+  "nonce": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "expiresAt": "2026-12-09T10:30:00Z",
+  "signature": "0xd15baad053df129e541f20e6c503c0110f2b56ee8c3cffb39020fed42d568c0b03787686f2ee251f15c1c7af764fec29642e7416f761264c904e7a6cc536edd71b"
+}

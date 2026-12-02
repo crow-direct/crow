@@ -405,7 +405,7 @@ describe('DailyCaps', () => {
   it('opens again at 00:00 UTC and deletes the rows of past days', async () => {
     const storage = new MemoryStorage();
     let now = Date.parse('2026-11-14T23:59:00Z');
-    const caps = new DailyCaps(storage, () => now, 'secret', { fundedDeals: 1, ciphertextBytes: 10, fundedDealsAll: 100 });
+    const caps = new DailyCaps(storage, () => now, 'secret', { fundedDeals: 1, ciphertextBytes: 10, fundedDealsAll: 100, requests: 2, requestsAll: 3 });
     expect((await caps.takeFunding(0, '198.51.100.7', 'fp-1')).ok).toBe(true);
     const refused = await caps.takeFunding(0, '198.51.100.7', 'fp-2');
     expect(refused).toEqual({ ok: false, retryAfterSec: 60, reason: 'client' });
@@ -418,11 +418,33 @@ describe('DailyCaps', () => {
   });
 
   it('gives a funding back when the relay refused it', async () => {
-    const caps = new DailyCaps(new MemoryStorage(), () => Date.parse('2026-11-14T12:00:00Z'), 'secret', { fundedDeals: 1, ciphertextBytes: 10, fundedDealsAll: 100 });
+    const caps = new DailyCaps(new MemoryStorage(), () => Date.parse('2026-11-14T12:00:00Z'), 'secret', { fundedDeals: 1, ciphertextBytes: 10, fundedDealsAll: 100, requests: 2, requestsAll: 3 });
     const t = await caps.takeFunding(1, 'c', 'fp-1');
     expect(t.ok).toBe(true);
     await caps.settleFunding(1, 'c', 'fp-1', false);
     expect((await caps.takeFunding(1, 'c', 'fp-2')).ok).toBe(true);
+  });
+});
+
+describe('the daily cap on inbox requests, per client and per operator (ADR-0057)', () => {
+  it('refuses a client past its cap until the next UTC day, keeps counting other clients, and stops at the cap across all clients', async () => {
+    let now = Date.parse('2026-12-08T12:00:00Z');
+    const caps = new DailyCaps(new MemoryStorage(), () => now, 'secret', { fundedDeals: 1, ciphertextBytes: 10, fundedDealsAll: 100, requests: 2, requestsAll: 3 });
+    expect((await caps.takeRequest(0, 'a')).ok).toBe(true);
+    expect((await caps.takeRequest(0, 'a')).ok).toBe(true);
+    expect(await caps.takeRequest(0, 'a')).toEqual({ ok: false, retryAfterSec: 43_200, reason: 'client' });
+    expect((await caps.takeRequest(1, 'a')).ok).toBe(true);
+    expect(await caps.takeRequest(0, 'b')).toMatchObject({ ok: false, reason: 'global' });
+    await caps.settleRequest(0, 'a', false);
+    expect((await caps.takeRequest(0, 'b')).ok).toBe(true);
+    now = Date.parse('2026-12-09T00:00:01Z');
+    expect((await caps.takeRequest(0, 'a')).ok).toBe(true);
+  });
+
+  it('caps a request body at the inbox limit before it reaches the World', async () => {
+    const { bodyCapOf } = await import('./limits.js');
+    expect(bodyCapOf('/v1/requests')).toBe(24_576);
+    expect(bodyCapOf('/v1/requests/')).toBe(24_576);
   });
 });
 

@@ -348,7 +348,20 @@ export interface AdjudicatorRegistrationMessage extends MessageBase {
   issuedAt: Timestamp;
 }
 
-export type CredentialMessage = ReadToken | Delegation | KeyRegistration | AdjudicatorRegistrationMessage;
+/** A buyer's sealed proposal to a seller, kept in an operator's request inbox (ADR-0057). Changes no settlement state. */
+export interface InboxRequest extends MessageBase {
+  type: 'Request';
+  from: Address;
+  to: Address;
+  sealed: SealedProposal;
+}
+
+export interface SealedProposal {
+  ciphertext: Base64Url;
+  envelope: { scheme: 'x25519-xsalsa20poly1305'; ciphertext: Base64Url };
+}
+
+export type CredentialMessage = ReadToken | Delegation | KeyRegistration | AdjudicatorRegistrationMessage | InboxRequest;
 
 export interface DisclosureBody {
   commitmentId: Hex32;

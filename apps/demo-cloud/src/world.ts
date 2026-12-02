@@ -28,6 +28,7 @@ import { ChainSync, EvmSettlement, OperatorTimeouts, rebindToken, RelayRefused, 
 import type { TimeoutKind } from '@holdback/settlement';
 import { mandateFor, SIM_CHAIN_ID, SIM_RULEBOOK, simClub, SimChain, TOKEN, wideScope, type Genesis, type JournalEntry } from '@holdback/settlement/sim';
 import { LIVE_DEFAULT_REGISTRY, panelConfig, unconfiguredReason, type JudgeProvider, type PanelConfig } from './judges.js';
+import { StorageInbox } from './inbox-store.js';
 import { StorageLanes } from './lanes.js';
 import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
@@ -634,6 +635,7 @@ export class PublicWorld {
       return [...by.values()].sort((a, b) => Date.parse(a.decidedAt) - Date.parse(b.decidedAt) || ORDER[a.role] - ORDER[b.role] || a.attempt - b.attempt);
     };
     const registrations = await StorageRegistrations.load(storage, (prefix, rows) => telemetry.rows(prefix, rows));
+    const inbox = await StorageInbox.load(storage);
     replayed();
     const panel = panelConfig({ env: o.env, storage, now, failClosed: requiresLiveJudges(o), ...(o.judgeProvider ? { judgeProvider: o.judgeProvider } : {}), ...(o.liveCallsPerDay !== undefined ? { liveCallsPerDay: o.liveCallsPerDay } : {}) });
     const faucetAmount = o.faucetAmount ?? 1_000n * TUSD;
@@ -689,6 +691,8 @@ export class PublicWorld {
       fundedDeals: o.fundedDealsPerClientPerDay ?? wholeNumberVar(o.env, 'FUNDED_DEALS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.fundedDeals),
       ciphertextBytes: o.ciphertextBytesPerClientPerDay ?? wholeNumberVar(o.env, 'CIPHERTEXT_BYTES_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.ciphertextBytes),
       fundedDealsAll: o.fundedDealsPerDay ?? wholeNumberVar(o.env, 'FUNDED_DEALS_PER_DAY', DEFAULT_DAILY_CAPS.fundedDealsAll),
+      requests: wholeNumberVar(o.env, 'REQUESTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.requests),
+      requestsAll: wholeNumberVar(o.env, 'REQUESTS_PER_DAY', DEFAULT_DAILY_CAPS.requestsAll),
     };
     const judgedPerPair = new JudgedDealsPerPair(storage, now, secret, o.judgedDealsPerPairPerDay ?? wholeNumberVar(o.env, 'JUDGED_DEALS_PER_PAIR_PER_DAY', DEFAULT_JUDGED_DEALS_PER_PAIR));
     const caps = new DailyCaps(storage, now, secret, capLimits);
@@ -799,6 +803,7 @@ export class PublicWorld {
           settlement: chain,
           registry,
           store,
+          inbox,
           maxCiphertextBytes: DEMO_MAX_CIPHERTEXT_BYTES,
           ...(operatorFee ? { fee: operatorFee } : {}),
           ...(evm ? { erc3009: { funding: (t) => evm.fundingTypedData(t), operatorFee: (x) => evm.operatorFeeTypedData(x) } } : {}),

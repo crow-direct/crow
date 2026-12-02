@@ -44,8 +44,9 @@
     },
     "sellerIntake": {
       "type": "object",
-      "description": "Where a buyer sends a sealed proposal, and the key it seals to.",
+      "description": "Where a buyer sends a sealed proposal, and the key it seals to: the seller's own intake (api), or the operators' request inbox (POST /v1/requests, ADR-0057), addressed to address when given, else to the card's seller.",
       "properties": {
+        "address": { "$ref": "#/$defs/evmAddress", "description": "The plain key's address the request inbox lists requests for; set it when seller is a contract. Absent: requests go to seller." },
         "api": { "$ref": "#/$defs/httpsUrl" },
         "webmention": { "$ref": "#/$defs/httpsUrl" },
         "status": { "$ref": "#/$defs/httpsUrl" },

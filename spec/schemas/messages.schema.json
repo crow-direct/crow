@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.15/messages.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.16/messages.schema.json",
   "title": "Signed protocol messages (EIP-712)",
   "description": "Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.8, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).",
   "oneOf": [
@@ -54,6 +54,9 @@
     },
     {
       "$ref": "#/$defs/AdjudicatorRegistration"
+    },
+    {
+      "$ref": "#/$defs/Request"
     }
   ],
   "$defs": {
@@ -838,7 +841,7 @@
     "ReadToken": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer's deals. The viewer picks the expiry (D31). Changes no state.",
+      "description": "Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.",
       "required": [
         "type",
         "viewer",
@@ -1019,6 +1022,71 @@
         "issuedAt": {
           "$ref": "common.schema.json#/$defs/Timestamp",
           "description": "Orders this address's registrations: operators serve the latest and refuse an older one"
+        },
+        "nonce": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        },
+        "expiresAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "signature": {
+          "$ref": "common.schema.json#/$defs/Signature"
+        }
+      }
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A buyer's sealed proposal to a seller, posted to an operator's request inbox (ADR-0057). Signed by from, the asker's own key; to is the address the seller lists requests for (its selling address, or the key its card names for requests). Signed fields: from, to, bodyHash (keccak256 of the RFC 8785 JSON of sealed), nonce and expiresAt; sealed travels beside them. The request ID is the EIP-712 digest, the same at every operator. sealed is a crow-proposal (https://crow.direct/ref/intake.txt) under a fresh AES-256-GCM key, the key sealed to the seller's intake.encryptionPublicKey from its card. A request binds nobody and changes no settlement state: the seller answers with an ordinary offer, or not at all. The asker picks the expiry (D31).",
+      "required": [
+        "type",
+        "from",
+        "to",
+        "sealed",
+        "nonce",
+        "expiresAt",
+        "signature"
+      ],
+      "properties": {
+        "type": {
+          "const": "Request"
+        },
+        "from": {
+          "$ref": "common.schema.json#/$defs/Address"
+        },
+        "to": {
+          "$ref": "common.schema.json#/$defs/Address"
+        },
+        "sealed": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "iv (12 bytes) || AES-256-GCM ciphertext || tag (16 bytes) as base64url, and the content key sealed to the seller. No plaintext hash travels in the clear.",
+          "required": [
+            "ciphertext",
+            "envelope"
+          ],
+          "properties": {
+            "ciphertext": {
+              "$ref": "common.schema.json#/$defs/Base64Url",
+              "x-holdback-untrusted": true
+            },
+            "envelope": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "scheme",
+                "ciphertext"
+              ],
+              "properties": {
+                "scheme": {
+                  "const": "x25519-xsalsa20poly1305"
+                },
+                "ciphertext": {
+                  "$ref": "common.schema.json#/$defs/Base64Url"
+                }
+              }
+            }
+          }
         },
         "nonce": {
           "$ref": "common.schema.json#/$defs/Hex32"
