@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { bindingOf, grantId, testChainProblem } from '../../examples/procure-chain.ts';
+import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { family, readLabel } from './gate.ts';
 import { checkRules, jobLimits, rulesHash, RulesError, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
@@ -486,6 +486,40 @@ describe('offer windows', () => {
     const short = await job({ text: BUY(), models: noModels, rules: rulesWith((x) => { x.minOfferWindowSec = 3600; }) });
     expect(short.world.funded).toEqual([]);
     expect(JSON.stringify(short.lines)).toMatch(/under the 3600 s/);
+  });
+});
+
+describe('the grant\'s own counts, which the vault\'s dry run leaves out', () => {
+  const MAXU128 = (1n << 128n) - 1n;
+  const MAXU32 = (1n << 32n) - 1n;
+  const day = 86400;
+  const now = Math.floor(NOW / 1000);
+  const windowEnd = (Math.floor(now / day) + 1) * day;
+  const grant = (o: J = {}) => ({ parent: 1n, caps: { perSpend: 3000000n, perPeriod: 4000000n, lifetime: 20000000n, maxOpen: 3, period: day, expiresAt: 0, mayDelegate: false, list: '0x' + 'f1'.repeat(20) }, inPeriod: 0n, spent: 0n, windowEnd, open: 0, ...o });
+  const root = { parent: 0n, caps: { perSpend: MAXU128, perPeriod: MAXU128, lifetime: MAXU128, maxOpen: Number(MAXU32), period: day, expiresAt: 0, mayDelegate: true, list: '0x' + '00'.repeat(20) }, inPeriod: 0n, spent: 0n, windowEnd: 0, open: 0 };
+
+  it('refuses a hold past the period, lifetime or open-deal count, naming the numbers', () => {
+    expect(headroomProblems([grant(), root], 2000000n, now)).toEqual([]);
+    expect(headroomProblems([grant({ inPeriod: 4000000n, spent: 4000000n }), root], 2000000n, now)[0]).toMatch(/4\.00 tUSDC of its 4\.00 tUSDC per 86400 s period are used.*next period starts at 2026-12-03T00:00:00\.000Z/);
+    expect(headroomProblems([grant({ spent: 19000000n }), root], 2000000n, now)[0]).toMatch(/19\.00 tUSDC of its 20\.00 tUSDC lifetime/);
+    expect(headroomProblems([grant({ open: 3 }), root], 2000000n, now)[0]).toMatch(/3 deals open, its most/);
+  });
+
+  it('counts a past period as spent nothing', () => {
+    expect(headroomProblems([grant({ inPeriod: 4000000n, windowEnd: windowEnd - day }), root], 2000000n, now)).toEqual([]);
+  });
+
+  it('refuses before asking the owner when the vault\'s dry run allows a hold its period count would refuse', async () => {
+    const headroom = async (amount: bigint) => headroomProblems([grant({ inPeriod: 4000000n, spent: 4000000n }), root], amount, Math.floor(NOW / 1000));
+    const folder = mkdtempSync(join(tmpdir(), 'procure-headroom-'));
+    const r = rulesWith();
+    const w = fakeVault(() => offer({ total: '2500000' }), { folder });
+    const lines: Line[] = [];
+    const end = await runJob({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW, job: BUY(), jobId: 'j-headroom', models: noModels, headroom });
+    expect(end.state).toBe('refused');
+    expect(lines.map((l) => l.kind)).not.toContain('approval.needed');
+    expect(JSON.stringify(lines)).toMatch(/per 86400 s period are used/);
+    expect(w.funded).toEqual([]);
   });
 });
 

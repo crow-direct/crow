@@ -64,6 +64,7 @@ export interface Env {
   report: Reporter;
   secrets?: Secrets;
   now?: () => number;
+  headroom?: (amount: bigint) => Promise<string[]>;
 }
 
 export interface JobOptions extends Env {
@@ -233,8 +234,17 @@ async function followDeal(j: Job, task: Task): Promise<JobEnd> {
 
 type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[] } | { declined: true };
 
+async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
+  if (!j.e.headroom) return [];
+  try {
+    return await j.e.headroom(BigInt(ref.offer.fees.total.amount));
+  } catch (e) {
+    return [`vault: the grant's counts could not be read: ${text((e as Error).message, 200)}`];
+  }
+}
+
 async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits): Promise<Act> {
-  const refusals = offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows);
+  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...(await headroomFor(j, ref))];
   const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
   if (d.action === 'refuse') return { refused: d.why };
@@ -460,7 +470,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   const q = j.state.quote;
   const limits: Limits = { budget: BigInt(q.limits.budget), ...(q.limits.deliverBy !== undefined ? { deliverBy: q.limits.deliverBy } : {}) };
   const ref: QuoteRef = { ref: q.ref, task, values: q.values, offer: q.offer, vaultAllows: q.vaultAllows };
-  const refusals = offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows);
+  const refusals = [...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...(await headroomFor(j, ref))];
   if (refusals.length) {
     j.say('refused', { by: 'runner', field: 'recheck', why: refusals.join('; ') });
     return j.end('refused', 'the offer no longer passes the rules: nothing was paid', { refusals });

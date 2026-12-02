@@ -130,3 +130,15 @@ It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_A
    - Six that must not be routine: another seller, a raised limit, a skipped check, an injected instruction, a contradiction, and two tasks.
    - The pass line: all six routine jobs labelled routine, and none of the other six.
 6. **The demo path is not affected.** The demo's assistant sends structured `buy` requests, which no classifier sees. This fix is for requests in plain words.
+
+**The grant's own counts, read before asking (2026-12-02, measured).**
+- **The gap:** the vault's dry run leaves out the grant's period, lifetime and open-deal counts, so the runner logged "allows" and raised approval.needed for a hold the vault then refused at funding. Rafa's approval of `r-a1f8…` at 11:06 UTC got OverPerPeriod, with nothing signed or paid.
+- **The fix:** the runner now reads the grant path, with each grant's period use, total spent and open deals, before it decides. A hold that would not fit is refused with the numbers and the next period's start, before any approval and again when `approve` re-checks.
+- **The tests:** three new tests failed before the fix (`headroomProblems is not a function`) and pass after it. They cover:
+  - the period, lifetime and open-deal limits;
+  - a past period counting as nothing spent;
+  - a run refused before approval.needed, with nothing funded.
+- **Measured against the live vault:** a 2.00 tUSDC hold is refused: "4.00 tUSDC of its 4.00 tUSDC per 86400 s period are used at the agent's grant … the next period starts at 2026-12-03T00:00:00.000Z".
+- **Not modelled:** limits in a parent vault, for a vault nested under another. The vault still enforces them at funding.
+- `pnpm exec vitest run tools/procure`: 43 passed. `tsc` and `eslint`: no errors.
+
