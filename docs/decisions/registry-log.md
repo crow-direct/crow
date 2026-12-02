@@ -177,3 +177,14 @@ Entries are added from T-009 onward. Promotions follow the rule in `docs/judgmen
   - Partner C's page is repinned to `setup.mjs` `f90cf982…`; `serve.mjs` is unchanged.
 - **Registry:** `config/judges-live-2.yaml`, unchanged.
 - **Approver:** Rafa, 2026-11-30.
+
+## 2026-12-02: dated snapshot IDs checked; no pin changes; each call records the model ID the provider names (T-656, R17 item 13)
+
+- **Decision:** `config/judges-live-2.yaml` is unchanged, so its hash stays `0xff7d5d1a…0ac2`. No new registry, calibration or deploy is needed for the pins. Neither alias has a dated ID that the provider documents as callable.
+- **What each provider offers** [measured from the providers' public docs, read 2026-12-02]:
+  - **Anthropic:** `claude-opus-5-5` is already Anthropic's snapshot ID (v1 entry above).
+  - **Google:** `gemini-4-neon` is the only code listed for Gemini 4 Neon. Its model page labels it "Stable", and Google defines a stable code as one that points to a specific stable model. No dated or `-001` form exists. The model list redirects to `https://aistudio.google.com/docs/models`; the model page is `https://aistudio.google.com/docs/models/gemini-4-neon`; versions are defined at `https://aistudio.google.com/docs/models#model-versions`.
+  - **DeepSeek:** `deepseek-flash` and `deepseek-v4-pro` are the only callable IDs (`https://api-docs.deepseek.com/api/list-models`, `https://api-docs.deepseek.com/api/create-chat-completion`). The pricing page's "model version" row maps `deepseek-v4-pro` to `DeepSeek-V4-Pro-0813` (`https://api-docs.deepseek.com/quick_start/pricing`). The docs never offer that string as a `model` value, and the change log says the alias serves "the latest version" (`https://api-docs.deepseek.com/updates`, 2026-08-13 entry).
+- **The recorded limit stands:** Google and DeepSeek can change the model behind a name. A pin change would be a new registry file and hash under this log's rules. Deals keep the registry they bound (ADR-0036), and a new default goes through a calibration under ADR-0050 section 7 and Rafa's deploys.
+- **New observation** (`apps/adjudicator/src/providers/live.ts`): each judge call records the model ID the response names. Anthropic and DeepSeek return it as `model`, and Gemini as `modelVersion`. The adjudicator keeps the ID only if it is a short plain identifier. When the ID differs from the pinned ID sent, the call is flagged. The verdict stands as returned, and the panel is never re-rolled. On the demo operators each flag logs one `judge model mismatch:` line, and discovery counts the IDs by model (`demo.judges.tokensToday.byModel.<model>.served`, `mismatches`). Until that build is deployed, no live response has been read for this check.
+- **Approver:** none needed; no registry changed.
