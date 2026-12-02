@@ -5,7 +5,7 @@
 - **Depends on:** ADR-0045 (T-585, merged to `main` at `4825e88b`; status Proposed)
 - **Paths this task may touch:** `spec/test-vectors/signature-valid/`, `tests/signature-vectors.test.ts`, this file, and `package.json` with `pnpm-lock.yaml` (one exact root development dependency)
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 780 on 2026-11-25
 - **Agent/session:** p02-test-vectors, 2026-11-25
 - **Roadmap row:** N225
 

@@ -5,7 +5,7 @@
 - **Depends on:** T-593, T-599, T-607 (merged); T-612 (PR 816), whose page and test this task changes
 - **Paths this task may touch:** `packages/judgment/src/checks/` (`safe-regex.ts`, `index.ts`, `json-schema.ts` and their tests), `fixtures/` (one `attack.*` scenario with its terms and data), `examples/check-terms.ts` and its test, `site/ref/checks.txt`, `tests/checks-guide.test.ts`, the rebuilt `site/setup.mjs` and `site/serve.mjs`, `docs/decisions-today.md` (D103), this file
 - **Human gate:** no (the deploys that carry it are Rafa's)
-- **Status:** review
+- **Status:** done with the merge of pull request 821 on 2026-11-25
 - **Agent/session:** overlong-pattern, 2026-11-25; branch `t-614-overlong-string-fails-check`
 - **Roadmap row:** none (security fix, 2026-11-25)
 

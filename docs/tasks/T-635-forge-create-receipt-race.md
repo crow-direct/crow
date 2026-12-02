@@ -5,7 +5,7 @@
 - **Depends on:** T-383, T-410
 - **Paths this task may touch:** `packages/settlement/evm/deploy-script.test.ts`, this file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 856 on 2026-11-30
 - **Agent/session:** agent-a79badea (subagent of the coordinator), 2026-11-30
 - **Roadmap row:** none
 

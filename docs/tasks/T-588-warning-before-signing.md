@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `examples/check-terms.ts`, `examples/check-terms.test.ts`, `docs/tasks/T-588-warning-before-signing.md`
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 777 on 2026-11-25
 - **Agent/session:** p09-check-terms
 - **Roadmap row:** none (plan P-09, new row)
 

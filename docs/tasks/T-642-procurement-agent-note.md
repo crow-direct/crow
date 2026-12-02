@@ -5,7 +5,7 @@
 - **Depends on:** none for the note; the build depends on row N233 (the vault client signs as the vault)
 - **Paths this task may touch:** `docs/procurement-agent.md`, `docs/decisions/ADR-0055-procurement-agent.md`, this file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 872 on 2026-11-30
 - **Agent/session:** r16-procurement-agent-note (2026-11-30)
 - **Roadmap row:** N262
 

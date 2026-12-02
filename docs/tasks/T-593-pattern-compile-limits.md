@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `packages/judgment/src/checks/safe-regex.ts`, `packages/judgment/src/checks/safe-regex.test.ts`, `site/setup.mjs` (rebuilt), `docs/tasks/T-593-pattern-compile-limits.md`
 - **Human gate:** no (the deploys that carry it are Rafa's)
-- **Status:** review
+- **Status:** done with the merge of pull request 787 on 2026-11-25
 - **Agent/session:** pattern-compile-limits
 - **Roadmap row:** none (security fix, 2026-11-25)
 

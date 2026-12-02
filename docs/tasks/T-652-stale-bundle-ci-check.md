@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `.github/workflows/ci.yml`, `.github/workflows/id-check.yml`, `.github/workflows/dependency-scan.yml`, `site/deploy.mjs`, `tests/site-deploy.test.ts`, `tests/docs-tests.test.ts`, `scripts/health.mjs`, `tests/health.test.ts`, this file. Not `site/buy.mjs` or `site/try.mjs`.
 - **Human gate:** yes, `.github/` (Rafa approved on 2026-12-02 in the next-20 session)
-- **Status:** review
+- **Status:** done with the merge of pull request 878 on 2026-12-02
 - **Agent/session:** a side session of the coordinator, 2026-12-02
 - **Roadmap row:** N173, N229, N230
 - **Change kind:** 11, CI and repository settings

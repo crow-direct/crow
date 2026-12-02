@@ -5,7 +5,7 @@
 - **Depends on:** T-631 (PRs 848, 849, 850)
 - **Paths this task may touch:** `apps/adjudicator/src/providers/`, `apps/demo-cloud/src/judges.ts`, `apps/demo-cloud/src/judges.test.ts`, this file
 - **Human gate:** no for this pull request; yes for the redeploy, which is Rafa's
-- **Status:** in review
+- **Status:** done with the merge of pull request 851 on 2026-11-26
 - **Agent/session:** opus-swap, 2026-11-26; branch `t-632-judge-calls-on-workers`
 - **Roadmap row:** none (the stable milestone of 2026-11-26, step 4: the regression pass)
 

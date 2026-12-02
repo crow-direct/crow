@@ -5,7 +5,7 @@
 - **Depends on:** ADR-0042 (the event stream), ADR-0005 (two operators, the escape hatch)
 - **Paths this task may touch:** `site/ref/requests.txt`, `site/ref/intake.txt` (one sentence), `docs/decisions/ADR-0057-request-inbox.md`, `docs/decisions-today.md` (one entry), `spec/schemas/`, `spec/openapi/`, `spec/openapi.json`, `spec/examples/`, `spec/README.md`, `packages/core/src/` (the signed type, the parser, generated validators), `apps/operator/src/`, `apps/demo-cloud/src/` (the world's inbox store), `docs/api.md`, `docs/neutrality.md` (one row), `docs/what-a-deal-can-do.md` (one line), `site/llms.txt`, `site/ref/http-seller.txt`, `site/ref/http-buyer.txt`, tests and fixtures beside the code
 - **Human gate:** no (the deploy that serves it waits for Rafa)
-- **Status:** in progress
+- **Status:** done with the merge of pull request 887 on 2026-12-02
 - **Agent/session:** n268-request-inbox, started by the coordinator session on 2026-12-02
 - **Roadmap row:** N268
 

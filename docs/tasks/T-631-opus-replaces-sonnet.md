@@ -5,7 +5,7 @@
 - **Depends on:** T-618 (agg-5, the default), the regression pass of 2026-11-26 (crow-ops-private `case-studies/2026-11-26-regression-pass/`, commit `9dc65d1`)
 - **Paths this task may touch:** `config/judges-live-2.yaml`, `config/model-prices.json`, `apps/adjudicator/src/kept-policies.json`, `apps/adjudicator/src/test-adjudicator.ts`, `apps/adjudicator/src/service.ts` (the seat check), `apps/adjudicator/src/providers/`, the adjudicator tests, `packages/judgment/src/panel.ts`, `packages/judgment/src/pipeline.ts` (the duplicate-model check), `packages/judgment/src/providers/registry.ts`, the judgment and testkit tests, `apps/demo-cloud/src/judges.ts`, `apps/demo-cloud/src/world.ts` (the registry name in two notes), `apps/demo-cloud/scripts/embed.mjs`, the demo-cloud tests, the rebuilt `site/seller-worker.mjs`, `site/setup.mjs` and `examples/seller-worker-pin.ts`, `docs/decisions/registry-log.md`, `docs/decisions-today.md` (D111), this file
 - **Human gate:** no for this pull request. Yes for the two deploys, carry and then flip, which are Rafa's, and for setting the Gemini key.
-- **Status:** in review
+- **Status:** done with the merge of pull request 848 on 2026-11-26
 - **Agent/session:** opus-swap, 2026-11-26; branch `t-631-opus-replaces-sonnet`
 - **Roadmap row:** none (the stable milestone of 2026-11-26, step 4: the regression pass)
 

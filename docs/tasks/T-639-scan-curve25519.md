@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `osv-scanner.toml`, `tools/envelope-proof/osv-scanner.toml`, `tools/envelope-proof/methods/guest/osv-scanner.toml`, this file
 - **Human gate:** no
-- **Status:** in review
+- **Status:** done with the merge of pull request 858 on 2026-11-30
 - **Agent/session:** N263 comment strip session, 2026-11-30; branch `t-639-scan-curve25519`
 - **Roadmap row:** none
 

@@ -5,7 +5,7 @@
 - **Depends on:** —
 - **Paths this task may touch:** `site/home-demo.mjs`, `site/home.js` (built by `node site/build.mjs`), `site/home.css` (built, only if the demo's styles change), and this file.
 - **Human gate:** yes, for the site deploy only. It waits for Rafa's word. This task opens a pull request and neither merges nor deploys it.
-- **Status:** review
+- **Status:** done with the merge of pull request 785 on 2026-11-25
 - **Agent/session:** home-demo-known-customer, 2026-11-25
 - **Roadmap row:** none (Rafa, 2026-11-25)
 

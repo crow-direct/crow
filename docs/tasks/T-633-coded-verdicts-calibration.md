@@ -5,7 +5,7 @@
 - **Depends on:** T-616 (coded verdicts, PR 835), T-631 and T-632 (the live registry `config/judges-live-2.yaml`)
 - **Paths this task may touch:** `apps/adjudicator/scripts/calibrate.mjs`, `apps/adjudicator/src/kept-policies.json` (the default only, in the flip commit), the tests, recordings and snapshots the flip moves, `docs/decisions/ADR-0050-coded-verdicts.md` (the bar's label and status), `docs/decisions/registry-log.md`, this file
 - **Human gate:** no for this pull request. Yes for the flip deploy, which is Rafa's.
-- **Status:** in review
+- **Status:** done with the merge of pull request 852 on 2026-11-30
 - **Agent/session:** r4-judge-calibration, 2026-11-29; branch `claude/t-r4-judge-calibration-5c7411`
 - **Roadmap row:** N234
 

@@ -5,7 +5,7 @@
 - **Depends on:** T-597 (`signature_valid`), T-610 (the three data kinds), T-593 and T-599 (pattern and match budgets)
 - **Paths this task may touch:** `site/ref/checks.txt`, `site/setup.txt` (the `work/` lines; added by the coordinator on 2026-11-25), `docs/api.md` ("Acceptance: checks and rubric"), `tests/checks-guide.test.ts` (new), this file
 - **Human gate:** no for the merge. The site deploy is Rafa's.
-- **Status:** review
+- **Status:** done with the merge of pull request 816 on 2026-11-25
 - **Agent/session:** p18-check-docs
 - **Roadmap row:** N225, T-252
 

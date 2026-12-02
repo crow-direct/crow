@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `.github/workflows/ci.yml`, `.github/workflows/walkthrough.yml`, this file
 - **Human gate:** yes, `.github/` (merges on Rafa's word)
-- **Status:** review
+- **Status:** done with the merge of pull request 889 on 2026-12-02
 - **Agent/session:** a side session of the coordinator, 2026-12-02
 - **Roadmap row:** N173
 - **Change kind:** 11, CI and repository settings

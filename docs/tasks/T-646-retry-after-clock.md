@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `apps/demo-cloud/src/limits.test.ts`; this file.
 - **Human gate:** no.
-- **Status:** review
+- **Status:** done with the merge of pull request 874 on 2026-11-30
 - **Agent/session:** limits-retry-after-flake, 2026-11-30; branch `t-646-retry-after-clock`
 - **Roadmap row:** none (flaky test, 2026-11-30)
 - **Change kind:** 4, API and operator code (tests only)

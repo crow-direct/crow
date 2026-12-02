@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `osv-scanner.toml`, `tools/one-click/osv-scanner.toml`, this file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 879 on 2026-12-02
 - **Agent/session:** a side session of the coordinator, 2026-12-02
 - **Roadmap row:** N230
 - **Change kind:** dependency update
