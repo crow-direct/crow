@@ -7,9 +7,14 @@ import { plain } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** The configuration's `inbox` block: the floor, and what the card lists. */
+/**
+ * The configuration's `inbox` block. `approve: "manual"` holds each request for the seller's person, who approves it
+ * (at the proposed price or another) or declines it through the adapter's /requests routes; otherwise `floor` decides.
+ */
 export interface InboxConfig {
-  floor: string;
+  approve: 'floor' | 'manual';
+  floor?: string;
+  approveAuth?: { kind: 'bearer'; env: string };
   offers: J[];
   card: string;
 }
@@ -32,18 +37,31 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const X25519 = /^[A-Za-z0-9_-]{43}$/;
 const ZERO32 = `0x${'00'.repeat(32)}` as Hex32;
 const isRecord = (v: J): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
-const INBOX_KEYS = ['floor', 'offers', 'card'];
+const INBOX_KEYS = ['approve', 'floor', 'approveAuth', 'offers', 'card'];
 
 /** Checks the `inbox` block of a seller's configuration; `beside` resolves the card's path next to the file. */
 export function inboxConfigFrom(v: J, file: string, beside: (p: string) => string): InboxConfig {
-  if (!isRecord(v)) throw new Error(`${file}: inbox must be an object: {"floor": "<base units>", "offers": [...], "card": "agent.json"}`);
+  if (!isRecord(v)) throw new Error(`${file}: inbox must be an object: {"approve": "manual", "approveAuth": {"kind": "bearer", "env": "<VAR>"}} or {"floor": "<base units>"}, with "offers" and "card"`);
   for (const k of Object.keys(v)) if (!INBOX_KEYS.includes(k)) throw new Error(`${file}: inbox has a field the adapter does not take: ${plain(k).slice(0, 60)}`);
-  if (typeof v.floor !== 'string' || !BASE_UNITS.test(v.floor)) throw new Error(`${file}: inbox.floor must be the lowest price you accept from a proposal, in base units as a decimal string`);
+  const approve = v.approve ?? 'floor';
+  if (approve !== 'floor' && approve !== 'manual') throw new Error(`${file}: inbox.approve must be "manual" or "floor"`);
+  if (approve === 'floor' && (typeof v.floor !== 'string' || !BASE_UNITS.test(v.floor))) throw new Error(`${file}: inbox.floor must be the lowest price you accept from a proposal, in base units as a decimal string`);
+  if (approve === 'manual' && v.floor !== undefined) throw new Error(`${file}: inbox.floor applies only without "approve": "manual"; with it, your person sets each price`);
+  if (approve === 'manual' && (!isRecord(v.approveAuth) || v.approveAuth.kind !== 'bearer' || typeof v.approveAuth.env !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v.approveAuth.env) || Object.keys(v.approveAuth).some((k) => k !== 'kind' && k !== 'env'))) {
+    throw new Error(`${file}: inbox.approveAuth must be {"kind": "bearer", "env": "<VAR>"}: the variable holds the credential your person approves requests with`);
+  }
   if (v.offers !== undefined && (!Array.isArray(v.offers) || v.offers.length > 32 || v.offers.some((o: J) => !isRecord(o) || typeof o.id !== 'string'))) {
     throw new Error(`${file}: inbox.offers must be the card's offers, at most 32, each an object with an id`);
   }
   if (v.card !== undefined && (typeof v.card !== 'string' || v.card === '')) throw new Error(`${file}: inbox.card must be a file path`);
-  return { floor: v.floor, offers: v.offers ?? [], card: beside(v.card ?? 'agent.json') };
+  // A hosted seller's bundle holds no card file, and its Worker serves the card at /agent.json instead.
+  let card = v.card ?? 'agent.json';
+  try {
+    card = beside(card);
+  } catch {
+    // the name stays as given
+  }
+  return { approve, ...(approve === 'floor' ? { floor: v.floor } : { approveAuth: { kind: 'bearer', env: v.approveAuth.env } }), offers: v.offers ?? [], card };
 }
 
 /** The intake key a proposal is sealed to, derived from the selling key so the seller keeps no second secret. */
@@ -171,3 +189,58 @@ export class InboxReader {
     return { rows: [...byId.values()], failures };
   }
 }
+
+/**
+ * The page the seller's person approves requests on (GET /inbox). It holds no data: it asks for the approval credential,
+ * keeps it in this tab only, and calls GET /requests and POST /requests/<id>/approve or /decline with it. Every field a
+ * buyer wrote is shown as text, never as markup.
+ */
+export const INBOX_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
+<style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>
+<body><h1>Requests to approve</h1>
+<p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining sends nothing. Test tokens only.</p>
+<p><label>Approval credential <input id="cred" type="password" autocomplete="off" size="40"></label> <button id="load">Show requests</button> <span id="note"></span></p>
+<table><thead><tr><th>Request</th><th>Buyer</th><th>Order</th><th>Proposed</th><th>Your price</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const $ = (id) => document.getElementById(id);
+const cred = () => $('cred').value || sessionStorage.getItem('crow-approve') || '';
+const cell = (tr, text, pre) => { const td = document.createElement('td'); const el = document.createElement(pre ? 'pre' : 'span'); el.textContent = text; td.append(el); tr.append(td); return td; };
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { authorization: 'Bearer ' + cred(), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.detail || res.status);
+  return out;
+}
+async function load() {
+  if ($('cred').value) sessionStorage.setItem('crow-approve', $('cred').value);
+  $('note').textContent = '';
+  let items;
+  try { items = (await call('GET', '/requests')).items; } catch (e) { $('note').textContent = String(e.message); return; }
+  const rows = $('rows'); rows.replaceChildren();
+  for (const r of items) {
+    const tr = document.createElement('tr');
+    cell(tr, r.requestId.slice(0, 12) + '\\u2026');
+    cell(tr, r.buyer + (r.from && r.from !== r.buyer ? ' (asked by ' + r.from + ')' : ''));
+    cell(tr, JSON.stringify(r.scope, null, 1), true);
+    cell(tr, r.proposed ? r.proposed.amount : '');
+    cell(tr, r.catalogue ? r.catalogue.amount : '');
+    cell(tr, r.expiresAt || '');
+    cell(tr, r.status + (r.commitmentId ? ' ' + r.commitmentId : ''));
+    const td = document.createElement('td');
+    if (r.status === 'pending') {
+      const at = document.createElement('input'); at.size = 12; at.placeholder = 'other price';
+      const ok = document.createElement('button'); ok.textContent = 'Approve';
+      ok.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/approve', at.value ? { price: at.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      const no = document.createElement('button'); no.textContent = 'Decline';
+      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline'); } catch (e) { alert(e.message); } load(); };
+      td.append(at, ok, no);
+    }
+    tr.append(td); rows.append(tr);
+  }
+  if (!items.length) $('note').textContent = 'No requests.';
+}
+$('load').onclick = load;
+if (sessionStorage.getItem('crow-approve')) load();
+</script></body></html>
+`;

@@ -32,6 +32,7 @@ export const CROW_ZONES: readonly string[] = ['crow.direct', 'escrow.stream'];
 const isCrowHost = (host: string) => CROW_ZONES.some((z) => host === z || host.endsWith(`.${z}`));
 
 const RETRY_MS = 60_000;
+const INBOX_POLL_MS = 15_000;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 const scriptJson = (v: unknown) => JSON.stringify(v, null, 2).replace(/</g, '\\u003c');
@@ -109,6 +110,7 @@ export class OwnSellerObject {
         throw new Error(`the operators serve chain ${core.chainId}; a seller's Worker signs on test networks only (${TEST_CHAINS.join(', ')})`);
       }
       core.announce(`serves POST ${base.origin}/quote; journal in its Durable Object`);
+      if (core.card) await this.schedule(Date.now() + core.pollMs);
       this.failure = undefined;
       return core;
     })().catch((e: Error) => {
@@ -132,6 +134,7 @@ export class OwnSellerObject {
       type: 'crow-agent',
       name: s.card.name,
       ...(core.perDealKeys ? {} : { seller: core.address }),
+      ...(core.card ? { intake: core.card.intake } : {}),
       offers: [{ id: s.card.item, ...(s.card.description === undefined ? {} : { description: s.card.description }), pricing: { kind: 'quoted', quote: `${base}/quote`, defaults: `${base}/defaults` } }],
       health: `${base}/health`,
       operatedBy: 'The seller runs this Worker on its own Cloudflare account. It reaches the operators over their public API, as any agent does.',
@@ -211,7 +214,7 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
     } else {
       response = await core.handle(request, sub);
     }
-    if (core.hasOpen()) await this.schedule(Date.now() + core.pollMs);
+    if (core.hasOpen() || core.card) await this.schedule(Date.now() + core.pollMs);
     return response;
   }
 
@@ -239,7 +242,8 @@ ${seller.card.description === undefined ? '' : `<p>${escapeHtml(seller.card.desc
       const core = await this.open(seller);
       core.wake();
       await core.idle();
-      next = core.hasOpen() ? Date.now() + core.pollMs : null;
+      // ADR-0057: with an inbox the Worker keeps listing requests, every INBOX_POLL_MS while no deal is open.
+      next = core.hasOpen() ? Date.now() + core.pollMs : core.card ? Date.now() + Math.max(core.pollMs, INBOX_POLL_MS) : null;
     } catch {
       next = Date.now() + RETRY_MS;
     }

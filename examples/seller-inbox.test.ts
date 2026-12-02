@@ -35,7 +35,7 @@ afterEach(async () => {
   stub = undefined;
 });
 
-async function adapter(overrides: Partial<SellerAdapterConfig> = {}) {
+async function adapter(overrides: Partial<SellerAdapterConfig> = {}, env: Record<string, string> = {}) {
   stub ??= await startStubSellerApi({ port: 0 });
   const [primary, fallback, appeal] = world.info.adjudicators.map((a) => a.address);
   const dir = mkdtempSync(join(tmpdir(), 't658-'));
@@ -51,10 +51,11 @@ async function adapter(overrides: Partial<SellerAdapterConfig> = {}) {
       journal: join(dir, 'journal.json'),
       pollMs: 50,
       log: (line) => lines.push(line),
-      inbox: { floor: FLOOR, offers: [{ id: 'audit', terms: { price: { token: 'tUSD', amount: CATALOGUE } } }], card },
+      inbox: { approve: 'floor', floor: FLOOR, offers: [{ id: 'audit', terms: { price: { token: 'tUSD', amount: CATALOGUE } } }], card },
       ...overrides,
+      ...(overrides.inbox ? { inbox: { ...overrides.inbox, card } } : {}),
     },
-    { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(',') },
+    { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(','), ...env },
   );
   adapters.push(running);
   return { running, lines, card: JSON.parse(readFileSync(card, 'utf8')) };
@@ -154,6 +155,78 @@ describe('the seller tool answers proposals in the request inbox (T-658, ADR-005
 
   it('refuses inbox with a per-deal signing key: the offer must come from the address requests go to', async () => {
     await expect(adapter({ signingKey: 'per-deal' })).rejects.toThrow(/signingKey "standing"/);
+  });
+});
+
+describe('manual approval: the seller\'s person approves each request (T-658)', () => {
+  const APPROVE = 'approve-credential-7f3a91c2';
+  const manual = () => adapter({ inbox: { approve: 'manual', approveAuth: { kind: 'bearer', env: 'INBOX_APPROVERS' }, offers: [{ id: 'audit' }], card: '' } }, { INBOX_APPROVERS: APPROVE });
+  const call = (a: RunningAdapter, method: string, path: string, body?: unknown, credential: string | null = APPROVE) =>
+    fetch(`${a.url}${path}`, { method, headers: { 'content-type': 'application/json', ...(credential === null ? {} : { authorization: `Bearer ${credential}` }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const held = async (a: RunningAdapter, id: string) => until(`request ${id} held`, async () => ((await (await call(a, 'GET', '/requests')).json()) as J).items.find((r: J) => r.requestId === id));
+
+  it('holds a request with the asker, the order and both prices, offers nothing until approved, then offers once at the approved price', async () => {
+    const { running, card } = await manual();
+    const buyer = buyerAgent('buyer-1');
+    const r = await request(buyer, card.seller, card.intake.encryptionPublicKey, proposalOf(buyer, '1500000000'));
+    await postAll(r);
+    const id = requestId(await domainOf(), r);
+    const row = await held(running, id);
+    expect(row).toMatchObject({ status: 'pending', from: buyer.address, buyer: buyer.address, scope: SCOPE, proposed: { token: 'tUSD', amount: '1500000000' }, catalogue: { token: 'tUSD', amount: CATALOGUE } });
+    await new Promise((res) => setTimeout(res, 300));
+    expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(0);
+    const ok = await call(running, 'POST', `/requests/${id}/approve`, { price: '1800000000' });
+    const answer = (await ok.json()) as J;
+    expect(ok.status, JSON.stringify(answer)).toBe(200);
+    expect(answer).toMatchObject({ status: 'offered', price: { token: 'tUSD', amount: '1800000000' } });
+    const offer = (await offersTo(buyer)).find((t) => t.nonce === id);
+    expect(offer).toMatchObject({ id: answer.commitmentId, seller: card.seller, buyer: buyer.address, price: { token: 'tUSD', amount: '1800000000' } });
+    const again = (await (await call(running, 'POST', `/requests/${id}/approve`, {})).json()) as J;
+    expect(again.commitmentId).toBe(answer.commitmentId);
+    expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(1);
+    expect((await call(running, 'POST', `/requests/${id}/decline`)).status).toBe(409);
+  });
+
+  it('a declined request sends nothing; an order the seller API refuses is never held', async () => {
+    const { running, card, lines } = await manual();
+    const buyer = buyerAgent('buyer-2');
+    const r = await request(buyer, card.seller, card.intake.encryptionPublicKey, proposalOf(buyer, '1999000000'));
+    const bad = await request(buyer, card.seller, card.intake.encryptionPublicKey, proposalOf(buyer, '1999000000', { commit: 'nope' }));
+    for (const x of [r, bad]) await postAll(x);
+    const domain = await domainOf();
+    const id = requestId(domain, r);
+    await held(running, id);
+    expect(((await (await call(running, 'POST', `/requests/${id}/decline`)).json()) as J).status).toBe('declined');
+    expect((await call(running, 'POST', `/requests/${id}/approve`, {})).status).toBe(409);
+    await until('the bad one ignored', async () => (lines.some((l) => l.includes(requestId(domain, bad)) && l.includes('is not held')) ? true : undefined));
+    const items = ((await (await call(running, 'GET', '/requests')).json()) as J).items;
+    expect(items.map((x: J) => x.requestId)).toContain(id);
+    expect(items.map((x: J) => x.requestId)).not.toContain(requestId(domain, bad));
+    await new Promise((res) => setTimeout(res, 300));
+    expect((await offersTo(buyer)).filter((t) => [id, requestId(domain, bad)].includes(t.nonce))).toEqual([]);
+  });
+
+  it('the routes need the approval credential, the page carries no data and a strict policy, and a body that is not a price is refused', async () => {
+    const { running, card } = await manual();
+    for (const cred of [null, 'wrong-credential']) {
+      expect((await call(running, 'GET', '/requests', undefined, cred)).status).toBe(401);
+      expect((await call(running, 'POST', `/requests/0x${'ab'.repeat(32)}/approve`, {}, cred)).status).toBe(401);
+    }
+    const page = await fetch(`${running.url}/inbox`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'");
+    expect(await page.text()).not.toContain(APPROVE);
+    const buyer = buyerAgent('buyer-1');
+    const r = await request(buyer, card.seller, card.intake.encryptionPublicKey, proposalOf(buyer, '1500000000'));
+    await postAll(r);
+    const id = requestId(await domainOf(), r);
+    await held(running, id);
+    for (const body of [{ price: '1.5' }, { price: 1500 }, { amount: '1' }]) expect((await call(running, 'POST', `/requests/${id}/approve`, body)).status).toBe(400);
+    expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toHaveLength(0);
+  });
+
+  it('refuses manual mode with no credential set', async () => {
+    await expect(adapter({ inbox: { approve: 'manual', approveAuth: { kind: 'bearer', env: 'INBOX_APPROVERS' }, offers: [], card: '' } })).rejects.toThrow(/INBOX_APPROVERS/);
   });
 });
 

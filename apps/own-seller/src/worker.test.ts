@@ -110,6 +110,19 @@ describe("a seller's own Worker (T-478): its card at the party's own address", (
     expect(await (await get(object, '/health')).json()).toMatchObject({ status: 'operational', open: 0 });
   }, 30_000);
 
+  it('with an inbox in manual mode, the card names the seller and the intake key, the approval routes need their credential, and the alarm keeps polling (T-658)', async () => {
+    const key = generatePrivateKey();
+    const b = bundleFor((await startJobStub({ key: SECRETS.JOBS_API_KEY, readsUntilComplete: 1 }).then((s) => ((stub = s), s))).base, { config: { signingKey: 'standing', inbox: { approve: 'manual', approveAuth: { kind: 'bearer', env: 'INBOX_APPROVERS' } } } });
+    const { object, storage } = await seller({ bundle: b, env: envFor({ HOLDBACK_KEY: key, INBOX_APPROVERS: 'approve-credential-worker-01' }) });
+    const card = (await (await get(object, '/agent.json')).json()) as J;
+    expect(card.seller).toBe(privateKeyToAccount(key).address.toLowerCase());
+    expect(card.intake).toEqual({ encryptionPublicKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), scheme: 'x25519-xsalsa20poly1305' });
+    expect((await get(object, '/requests')).status).toBe(401);
+    expect((await get(object, '/requests', { authorization: 'Bearer approve-credential-worker-01' })).status).toBe(200);
+    expect((await get(object, '/inbox')).headers.get('content-type')).toContain('text/html');
+    expect(storage.alarm).not.toBeNull();
+  }, 30_000);
+
   it('the quote route takes the quote credential only, and nothing reaches the API without it', async () => {
     const { object } = await seller();
     expect((await quote(object, agent('buyer-1'), 'not-it')).status).toBe(401);

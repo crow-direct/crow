@@ -128,7 +128,9 @@ export function bundleFrom(configPath: string, o: { name: string; offerId: strin
   for (const k of ['quoteAuth', 'quoteRateLimit']) if (c[k] !== undefined) throw new Error(`--config sets ${k}: the command writes it from your answers (--quote-credential or --open, and --quotes-per-day). Remove the field`);
   if (c.payoutAddress !== undefined && String(c.payoutAddress).toLowerCase() !== o.payout) throw new Error(`--config pays ${plain(c.payoutAddress, 42)}, and this folder's payout address is ${o.payout}: remove payoutAddress, or make the folder with that --payout`);
   c.payoutAddress = o.payout;
-  c.signingKey ??= 'per-deal';
+  // ADR-0057: requests go to the selling address and the offer must come from it, so an inbox signs with the standing key.
+  if (c.inbox !== undefined && c.signingKey === 'per-deal') throw new Error('--config has an inbox and signingKey "per-deal": requests go to the selling address, so the inbox needs signingKey "standing". Remove signingKey');
+  c.signingKey ??= c.inbox !== undefined ? 'standing' : 'per-deal';
   if (o.access === 'credential') c.quoteAuth = { kind: 'bearer', env: QUOTE_ENV };
   c.quoteRateLimit = { overall: { requests: o.quotesPerDay, windowSec: 86_400 } };
   const api = c.sellerApi;
@@ -174,7 +176,7 @@ export function checkSeller(seller: { slug: string; config: J; files: Record<str
     throw new Error(`the folder's name ${plain(seller.slug, 40)} is not one the Worker takes: 1 to 40 lowercase letters and digits in words joined by single hyphens, not starting test-seller or test-buyer. Make the folder with another --name`);
   }
   const c = seller.config;
-  const vars = [c.sellerApi?.auth?.env, c.quoteAuth?.env, c.alerts?.secretEnv, c.redelivery?.readyAuth?.env].filter((v): v is string => typeof v === 'string');
+  const vars = [c.sellerApi?.auth?.env, c.quoteAuth?.env, c.alerts?.secretEnv, c.redelivery?.readyAuth?.env, c.inbox?.approveAuth?.env].filter((v): v is string => typeof v === 'string');
   for (const v of vars) if (v.startsWith('HOLDBACK_') || ['SELLER', 'OPERATOR_URLS', 'SELLER_URL'].includes(v)) throw new Error(`--config names ${plain(v, 60)} for a credential, which the Worker keeps for itself: name a variable of its own`);
   if (new Set(vars).size !== vars.length) throw new Error('--config names one variable for two credentials: each needs its own');
   return vars;
