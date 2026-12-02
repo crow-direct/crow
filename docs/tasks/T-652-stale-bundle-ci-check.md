@@ -42,7 +42,11 @@ Measured on this Mac, 2026-12-02:
 - `tests/site-deploy.test.ts` passes (12 tests), with a new case: a failing `tsc -b` uploads nothing.
 - `scripts/health.mjs` `ciAnvilPaths` now reads the anvil job only. It had read every test path in `ci.yml`, so the widened docs job made `tests/outside-scan.test.ts` look anvil-gated.
 
-CI proof: see the pull request.
+Measured in CI on PR 878:
+
+- Test commit 6d21c48f changed `packages/settlement/evm/signer-reads.ts` without rebuilding. The new step failed in about 1 s and named `site/seller-worker.mjs`, `site/setup.mjs` and `examples/seller-worker-pin.ts`, the files PR 873 left stale (run 46855197966).
+- On the revert, 15353212, the step still failed on `site/try.mjs` and `site/index.html` (run 46857065370). Cause: `try.mjs`'s banner names a source commit that the build checks with `git cat-file` and `merge-base`, and the job's checkout was shallow. The `static` job now fetches full history.
+- The dependency scan fails on advisories already in main's lockfiles: cross-spawn 7.0.6, minimatch 11.0.1 and ws 8.21.0 in `pnpm-lock.yaml`, and cross-spawn in `tools/one-click/package-lock.json`. This PR changes no lockfile; the scan ran because the PR edits `dependency-scan.yml`.
 
 ## Handoff
 
