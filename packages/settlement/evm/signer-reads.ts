@@ -5,7 +5,7 @@ const ERC1271 = parseAbi(['function isValidSignature(bytes32 hash, bytes signatu
 const YES_WORD = `${ERC1271_MAGIC}${'0'.repeat(56)}`;
 const EXECUTION = /execution reverted|revert|out of gas|outofgas|invalid opcode|invalidfeopcode|opcodenotfound|invalid ?jump|stack ?(under|over)flow|max call depth|calltoodeep|return ?data out of bounds|outofoffset|EVM error/i;
 
-const RULES_CODE_AT: Address = getAddress(`0x${keccak256(stringToBytes('holdback.signer-read.rules-code-stale-test')).slice(-40)}`);
+const RULES_CODE_AT: Address = getAddress(`0x${keccak256(stringToBytes('holdback.signer-read.rules-code')).slice(-40)}`);
 const RULES_CHECKER: Hex = concat([
   '0x3332141560305760203603806020600037602060008260006000355afa3d6020111516602a57600080fd5b60206000f3',
   '0x5b3660006000376000600036600073',
