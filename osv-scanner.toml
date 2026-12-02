@@ -4,3 +4,8 @@
 # osv-scanner reads the osv-scanner.toml beside each lockfile it scans, so this file covers the lockfiles in the
 # repository's root. The Rust lockfiles of tools/envelope-proof, a stopped research prototype, have their own files
 # beside them (T-576).
+
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+ignoreUntil = 2026-12-13
+reason = "2026-12-02: cross-spawn 7.0.6; fixed version 7.1.0 is under the 14-day install rule until 2026-12-12 18:48 UTC; already on main; bump on 2026-12-13. A dev dependency only: eslint 10.13.0, a root devDependency, is its one dependent in pnpm-lock.yaml, so nothing built or deployed includes it."

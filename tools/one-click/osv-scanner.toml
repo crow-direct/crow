@@ -1,0 +1,4 @@
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+ignoreUntil = 2026-12-13
+reason = "2026-12-02: cross-spawn 7.0.6; fixed version 7.1.0 is under the 14-day install rule until 2026-12-12 18:48 UTC; already on main; bump on 2026-12-13. Not a dev dependency here: @modelcontextprotocol/sdk, a peer dependency of @anthropic-ai/claude-agent-sdk, requires it at run time. This harness runs only on a maintainer's machine; it is outside the pnpm workspace, CI never installs it, and nothing deployed includes it."
