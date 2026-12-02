@@ -26,7 +26,7 @@ The goal is fast, deterministic feedback that agents can trust, plus readable ev
 
 ### Layout
 
-```
+```text
 fixtures/scenarios/
   happy-path.scenario.yaml
   happy-path.expect.md
@@ -87,7 +87,7 @@ Volatile values (wall time, random IDs) are replaced by the deterministic clock 
 
 ### Commands
 
-```
+```bash
 pnpm snap                       # run all; fail on diff
 pnpm snap happy-path            # run one
 pnpm snap --update happy-path   # rewrite the snapshot; commit only after reviewing the diff
