@@ -50,7 +50,18 @@ All measured on 2026-12-02 in this worktree unless labelled.
 - **Tests:** `apps/operator/src/inbox.test.ts` 15 passed, among them `neutrality.operator-withholds-request` (2 cases, both end Released with the seller paid 1,999,000,000 base units) and `attack.request-forged-or-replayed` (11 cases); `apps/demo-cloud/src/inbox.test.ts` 1 passed (post through node 1, list through node 2 and after the World reopens, each response checked against `spec/openapi.json`); the daily request cap in `apps/demo-cloud/src/limits.test.ts` 2 passed; the HTTP contract flow now hits `postRequest` and `listRequests`.
 - **Suites:** `apps/operator` and `apps/demo-cloud` 52 files passed; `packages/core` 25 files, 1,088 tests passed; `pnpm snap` 73 passed, 0 failed; `pnpm lint` clean; `pnpm validate:spec` 41 of 41 examples valid; `node site/check.mjs` PASS with the bundles rebuilt locally (the seller's first-deal path at 5,000 of 5,000 tokens).
 - **Red team:** 9 attack tests; two High findings in the World's store (a 129-row expiry wedge, a per-stream copy of every row each 50 ms) and two Low ones fixed, one Medium and two Low left (ADR-0057, "The red team"). After the fixes: `apps/operator` and `apps/demo-cloud` 55 files, 624 tests passed; `latest()` 0.0007 ms a call.
-- **Not green without a rebuild:** `examples/setup-bundle.test.ts` and `examples/serve.test.ts` fail "is the current bundle" until `node site/build.mjs` rebuilds the four pinned bundles (Decisions, last item).
+- **The four bundles, rebuilt in the last commit** on top of main at `860a4b67` (the coordinator chose this on 2026-12-02; `buy.mjs` and `try.mjs` do not move). SHA-256 before and after, measured:
+
+  | Bundle | Before | After |
+  | --- | --- | --- |
+  | `site/setup.mjs` | `f3e7410f9983c4ea48d1834edda0ea0cea4566f2db99e13af70a4e26544faf54` | `e321b4a1e3764d64e36561aae23914119c80e6814a038518362244172d5f9ed4` |
+  | `site/take.mjs` | `3684b1e90ee43e014292ed1454b92e257f3134a7f5c69dbfc3fa29add44e07cd` | `ac436f2b2e4711f3337a7134a47f782dd8f25fbf91300163398760a695fc6dfd` |
+  | `site/serve.mjs` | `ecca0274834a3a905c4cec6807df9afbc2a07a4086450aca9ffa167cb1c955a3` | `cb1af432f813a51c0c64281ec9048b571133d3191093e3cfe3a0b3c370b6a90a` |
+  | `site/seller-worker.mjs` | `3d00a028e2fa1db87d85779507b94b80805eb5c4b0bb603955a5c370c3722c38` | `1cbdb49c4bfa6aef7e1e87846bce7b36704d3deeced0e3eb6c7045c3b12ebc85` |
+  | `site/buy.mjs` | `3ec8f768b9a2d5782e2ed095b6cb8517d79aee3d92fda41cdfaac0e7c645d627` | unchanged |
+  | `site/try.mjs` | `1a28ba21fdd494c03098a3deeecad112cda23f855b731cf62309940d667d0731` | unchanged |
+
+  `site/certified.json` and `examples/seller-worker-pin.ts` move with them. A later merge of main that touches `site/` needs `node site/build.mjs` again.
 
 ## Decisions
 
@@ -60,12 +71,12 @@ All measured on 2026-12-02 in this worktree unless labelled.
 - **Requests expire and are kept by the settlement clock,** as read tokens and registrations are, so a SimChain world and a chain world behave alike.
 - **The stream polls the inbox store** each 50 ms pass, as it polls the settlement log, so two nodes that share one store (the live World) both notify.
 - **Core gains `sealProposal`, `openProposal` and `requestId`,** so Crow's buyer agent and the lab's tool seal, open and name a request with the same code the tests use.
-- **The four pinned bundles are not rebuilt** (`site/setup.mjs`, `take.mjs`, `serve.mjs`, `seller-worker.mjs`): they embed core's generated validators, so `node site/check.mjs` reports them stale, and rebuilding moves setup's hash pin, which the brief forbids. Asked the coordinator on 2026-12-02.
+- **The four bundles that embed core's generated validators are rebuilt in a separate last commit** (`site/setup.mjs`, `take.mjs`, `serve.mjs`, `seller-worker.mjs`): the coordinator chose this on 2026-12-02, since main must not hold a stale bundle; it republishes the partner pages and the seller-worker pin after the deploy. `buy.mjs` and `try.mjs` embed no validators and do not move.
 
 ## Handoff
 
 - **Done:** ADR-0057 and D112; schema 0.16; the two routes and the stream notice on every operator; the World's shared store and caps; tests, the neutrality and attack cases; `docs/api.md`, `docs/neutrality.md`, `docs/what-a-deal-can-do.md`, `site/ref/requests.txt` and the pointers.
-- **Not done:** the four pinned bundles' rebuild (coordinator's call); a deploy (Rafa's); the lab's tool and Crow's buyer step (rows N236 and the robot-buyer-agent session); one line each in `site/card.schema.json`'s descriptions (`intake.address`), `site/ref/limits.txt` and `docs/operator-threat-model.md`.
+- **Not done:** a deploy (Rafa's); the lab's tool and Crow's buyer step (rows N236 and the robot-buyer-agent session); one line each in `site/card.schema.json`'s descriptions (`intake.address`), `site/ref/limits.txt` and `docs/operator-threat-model.md`.
 - **For the tools that use it:** `@holdback/core` exports `requestId`, and `@holdback/core/crypto` exports `sealProposal` and `openProposal`. A seller signs one list token per operator. A seller's tool keeps a list pass every few seconds as its net, since the stream has no heartbeat yet (ADR-0042's repairs).
 - **Left from the red team:** the shared 2,000-a-day cap can be used up by one actor with about 10 IPv6 /64s (Medium); a request re-posted after retention notifies again (Low).
 - **Open for Rafa:** the four points at the end of ADR-0057.
