@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { join } from 'node:path';
-import type { FollowResult, FundResult, QuoteResult, VaultClient } from './runner.ts';
-import type { Offer, Task } from './rules.ts';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FollowResult, FundResult, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
+import { fill, type Offer, type Task } from './rules.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -36,14 +37,46 @@ export function lastJson(stdout: string): J {
 const QUOTE_STOP = [/^Stopped before funding: /, /^vault-buy approve 0x[0-9a-fA-F]{64} \d+$/];
 export const quoteLog = (line: string): string | null => (QUOTE_STOP.some((re) => re.test(line.trim())) ? null : line);
 
+const INBOX = join(dirname(fileURLToPath(import.meta.url)), 'vault-inbox.ts');
+const lc = (x: unknown) => String(x ?? '').toLowerCase();
+
+export interface Card {
+  seller: string;
+  to: string;
+  key: string;
+  offers: string[];
+}
+
+export function readCard(raw: J, seller: string, offer?: string): Card | string {
+  if (!raw || typeof raw !== 'object') return 'the card is not a JSON object';
+  if (lc(raw.seller) !== lc(seller)) return `the card names seller ${String(raw.seller ?? 'none').replace(/[^\x20-\x7e]/g, '?').slice(0, 60)}, not the approved ${lc(seller)}`;
+  const intake = raw.intake ?? {};
+  if (typeof intake.encryptionPublicKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(intake.encryptionPublicKey)) return 'the card names no x25519 encryptionPublicKey';
+  if (intake.scheme !== undefined && intake.scheme !== 'x25519-xsalsa20poly1305') return 'the card names another encryption scheme';
+  const to = intake.address === undefined ? lc(raw.seller) : lc(intake.address);
+  if (!/^0x[0-9a-f]{40}$/.test(to)) return 'the card\'s intake address is not an address';
+  const offers = Array.isArray(raw.offers) ? raw.offers.map((x: J) => String(x?.id ?? '')).filter(Boolean) : [];
+  if (offer !== undefined && offers.length > 0 && !offers.includes(offer)) return `the card lists no offer ${offer}`;
+  return { seller: lc(raw.seller), to, key: intake.encryptionPublicKey, offers };
+}
+
+async function fetchCard(url: string): Promise<J> {
+  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`the card at ${new URL(url).host} answered ${res.status}`);
+  const text = await res.text();
+  if (text.length > 65_536) throw new Error('the card is over 64 KiB');
+  return JSON.parse(text);
+}
+
 const tail = (s: string, n = 400) => s.trim().split('\n').slice(-3).join(' ').replace(/[^\x20-\x7e]/g, '?').slice(-n);
 
 export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
-  const run = (args: string[], extra: Record<string, string> = {}, shown: (line: string) => string | null = (l) => l): Promise<{ code: number | null; stdout: string; stderr: string }> => {
+  const run = (args: string[], extra: Record<string, string> = {}, shown: (line: string) => string | null = (l) => l, script = join(o.checkout, 'client/vault-buy.ts'), stdin?: string): Promise<{ code: number | null; stdout: string; stderr: string }> => {
     const pin = pinProblem(o.checkout, o.commit);
     if (pin) return Promise.resolve({ code: 2, stdout: '', stderr: `${pin}: nothing is sent` });
     return new Promise((resolve) => {
-      const child = spawn(o.node ?? process.execPath, ['--no-warnings', join(o.checkout, 'client/vault-buy.ts'), ...args], { env: { ...o.env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(o.node ?? process.execPath, ['--no-warnings', script, ...args], { env: { ...o.env, ...extra }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+      if (stdin !== undefined) child.stdin!.end(stdin);
       let stdout = '';
       let stderr = '';
       child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
@@ -57,8 +90,41 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
       child.on('close', (code) => resolve({ code, stdout, stderr }));
     });
   };
+  const inboxQuote = async (task: Task, seller: string, budget: bigint, x: QuoteExtra): Promise<QuoteResult> => {
+    const inbox = task.inbox!;
+    let card: Card | string;
+    try {
+      card = readCard(await fetchCard(inbox.card), seller, inbox.offer);
+    } catch (e) {
+      return { ok: false, reason: `the seller's card could not be read: ${tail((e as Error).message, 200)}` };
+    }
+    if (typeof card === 'string') return { ok: false, reason: `${card}: nothing was proposed` };
+    if (!x.adjudicators) return { ok: false, reason: 'the rules name no adjudicators: nothing was proposed' };
+    const values = x.values ?? {};
+    const input = {
+      to: card.to, cardKey: card.key, ...(inbox.offer ? { offer: inbox.offer } : {}), want: task.description, budget: budget.toString(),
+      ...(inbox.price ? { price: inbox.price } : {}),
+      deliverable: fill(task.expect.deliverable ?? {}, values), checks: fill(task.expect.checks, values), adjudicators: x.adjudicators,
+      ...(typeof values['orderText'] === 'string' ? { order: { text: values['orderText'], sha256: String(values['orderSha256']), nonce: String(values['nonce']) } } : {}),
+      expiresInSec: Math.max(inbox.waitSec, 600),
+    };
+    const env = { CROW_SELLER: card.seller, CREST_CLIENT_DIR: o.checkout };
+    const sent = await run(['propose'], env, (l) => l, INBOX, JSON.stringify(input));
+    const p = lastJson(sent.stdout);
+    if (sent.code !== 0 || p?.proposed !== true) return { ok: false, reason: `the proposal was not sent: ${p?.posted ? JSON.stringify(p.posted).slice(0, 300) : tail(sent.stderr)}` };
+    x.progress?.('proposal.sent', { requestId: p.requestId, to: p.to, priceBaseUnits: p.price, feeBaseUnits: p.fee, budgetBaseUnits: p.budget, expiresAt: p.expiresAt, operators: p.posted.filter((y: J) => y.status === 200).length });
+    const got = await run(['await', String(p.purchase), String(inbox.waitSec)], env, (l) => l, INBOX);
+    const j = lastJson(got.stdout);
+    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `no offer from the seller within ${inbox.waitSec} s: nothing was paid` };
+    if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the offer could not be read: ${tail(got.stderr)}` };
+    const check = j.vault?.check ?? {};
+    x.progress?.('offer.received', { requestId: p.requestId, commitmentId: j.commitmentId, priceBaseUnits: j.price?.amount, totalBaseUnits: j.fees?.total?.amount, proposedPriceBaseUnits: p.price, counter: String(j.price?.amount) !== String(p.price) });
+    return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
+  };
   return {
-    async quote(task: Task, seller: string, scope: J, budget: bigint): Promise<QuoteResult> {
+    async quote(task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra = {}): Promise<QuoteResult> {
+      if (task.inbox) return inboxQuote(task, seller, budget, x);
+      if (!task.quote) return { ok: false, reason: 'the task names no quote' };
       const credential = task.quote.credentialEnv ? o.credential?.(task.quote.credentialEnv) : undefined;
       if (task.quote.credentialEnv && !credential) return { ok: false, reason: `the task needs ${task.quote.credentialEnv} in the runner's environment: nothing was asked` };
       const r = await run([task.quote.url, JSON.stringify(scope), budget.toString(), ...(task.quote.defaults ? [task.quote.defaults] : [])], { CROW_SELLER: seller, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, quoteLog);

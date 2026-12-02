@@ -1,0 +1,134 @@
+import { deflateSync } from 'node:zlib';
+
+export interface Series {
+  names: string[];
+  points: number[][];
+}
+
+export const COLORS: Array<[string, [number, number, number]]> = [['blue', [37, 99, 235]], ['orange', [234, 88, 12]], ['green', [22, 163, 74]], ['purple', [147, 51, 234]], ['red', [220, 38, 38]], ['teal', [13, 148, 136]]];
+
+const GLYPHS: Record<string, string[]> = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
+};
+
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+
+export function encodePng(width: number, height: number, rgb: Uint8Array): Buffer {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (width * 3 + 1)] = 0;
+    Buffer.from(rgb.buffer, rgb.byteOffset + y * width * 3, width * 3).copy(raw, y * (width * 3 + 1) + 1);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const tick = (v: number) => {
+  const a = Math.abs(v);
+  return a >= 100 || Number.isInteger(v) ? String(Math.round(v)) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
+};
+
+function niceStep(span: number, count: number): number {
+  const raw = span / Math.max(1, count);
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const n = raw / mag;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
+}
+
+export function lineChart(s: Series, o: { width?: number; height?: number } = {}): Buffer {
+  const W = o.width ?? 960, H = o.height ?? 420, L = 64, R = 16, T = 16, B = 40;
+  const px = new Uint8Array(W * H * 3).fill(255);
+  const set = (x: number, y: number, c: readonly number[]) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const i = (Math.round(y) * W + Math.round(x)) * 3;
+    px[i] = c[0]!; px[i + 1] = c[1]!; px[i + 2] = c[2]!;
+  };
+  const line = (x0: number, y0: number, x1: number, y1: number, c: readonly number[], thick = 1) => {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
+      for (let d = 0; d < thick; d++) set(x, y + d, c);
+    }
+  };
+  const text = (str: string, x: number, y: number, c: readonly number[]) => {
+    let cx = x;
+    for (const ch of str) {
+      const g = GLYPHS[ch];
+      if (g) g.forEach((row, ry) => [...row].forEach((bit, rx) => { if (bit === '1') set(cx + rx, y + ry, c); }));
+      cx += 6;
+    }
+  };
+  const rows = s.points.filter((p) => p.length === s.names.length + 1 && p.every((v) => Number.isFinite(v)));
+  const grey = [210, 214, 220], ink = [60, 64, 72];
+  line(L, T, L, H - B, ink);
+  line(L, H - B, W - R, H - B, ink);
+  if (rows.length < 2) return encodePng(W, H, px);
+  const xs = rows.map((p) => p[0]!), ys = rows.flatMap((p) => p.slice(1));
+  const x0 = Math.min(...xs);
+  let [x1, y0, y1] = [Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  if (x1 === x0) x1 = x0 + 1;
+  if (y1 === y0) { y0 -= 1; y1 += 1; }
+  const sx = (x: number) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
+  const sy = (y: number) => H - B - ((y - y0) / (y1 - y0)) * (H - T - B);
+  const ystep = niceStep(y1 - y0, 6);
+  for (let v = Math.ceil(y0 / ystep) * ystep; v <= y1 + 1e-9; v += ystep) {
+    line(L + 1, sy(v), W - R, sy(v), grey);
+    const t = tick(v);
+    text(t, L - 6 - t.length * 6, sy(v) - 3, ink);
+  }
+  const xstep = niceStep(x1 - x0, 8);
+  for (let v = Math.ceil(x0 / xstep) * xstep; v <= x1 + 1e-9; v += xstep) {
+    line(sx(v), H - B, sx(v), H - B + 4, ink);
+    const t = tick(v);
+    text(t, sx(v) - (t.length * 6) / 2, H - B + 10, ink);
+  }
+  const every = Math.max(1, Math.floor(rows.length / (W - L - R)));
+  for (let k = 0; k < Math.min(s.names.length, COLORS.length); k++) {
+    const c = COLORS[k]![1];
+    let prev: number[] | undefined;
+    for (let i = 0; i < rows.length; i += every) {
+      const p = rows[i]!;
+      if (prev) line(sx(prev[0]!), sy(prev[k + 1]!), sx(p[0]!), sy(p[k + 1]!), c, 2);
+      prev = p;
+    }
+  }
+  return encodePng(W, H, px);
+}

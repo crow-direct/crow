@@ -8,6 +8,7 @@ import type { Toolbox, ToolResult } from '../duet/tools.ts';
 import type { Binding } from '../../examples/procure-chain.ts';
 import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
+import { verifyWork, type Verified } from './verifywork.ts';
 import { buildScope, decide, jobLimits, limitsFor, offerLapse, offerRefusals, rulesHash, templateMatches, type Label, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
 export type { Binding };
@@ -21,8 +22,14 @@ export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultS
 export type FundResult = { ok: true; tx: string } | { ok: false; refused: string; said: string };
 export type FollowResult = { outcome: string; work?: string; transactions?: J };
 
+export interface QuoteExtra {
+  values?: Record<string, J>;
+  adjudicators?: { primary: string; fallback: string; appeal: string };
+  progress?: (kind: string, fields: Record<string, unknown>) => void;
+}
+
 export interface VaultClient {
-  quote(task: Task, seller: string, scope: J, budget: bigint): Promise<QuoteResult>;
+  quote(task: Task, seller: string, scope: J, budget: bigint, extra?: QuoteExtra): Promise<QuoteResult>;
   fund(commitmentId: string, max: bigint): Promise<FundResult>;
   follow(commitmentId: string): Promise<FollowResult>;
   limits?(): Promise<J>;
@@ -65,6 +72,7 @@ export interface Env {
   secrets?: Secrets;
   now?: () => number;
   headroom?: (amount: bigint) => Promise<string[]>;
+  verify?: (task: Task, o: { workFile: string; orderText?: string; dir: string }) => Promise<Verified>;
 }
 
 export interface JobOptions extends Env {
@@ -207,6 +215,7 @@ async function fundAndFollow(j: Job, ref: QuoteRef): Promise<JobEnd> {
 async function fundOnly(j: Job, ref: QuoteRef): Promise<string | undefined> {
   const total = BigInt(ref.offer.fees.total.amount);
   j.state.funding = { commitmentId: ref.offer.commitmentId, task: ref.task.id, total: total.toString(), at: new Date(j.now).toISOString() };
+  if (typeof ref.values['orderText'] === 'string') j.state.order = { text: ref.values['orderText'], sha256: ref.values['orderSha256'] };
   j.save();
   const f = await j.e.vault.fund(ref.offer.commitmentId, total);
   if (!f.ok) {
@@ -229,7 +238,21 @@ async function followDeal(j: Job, task: Task): Promise<JobEnd> {
     j.state.workFile = workFile;
   }
   const state: State = f.outcome === 'Released' ? 'released' : f.outcome === 'Refunded' ? 'refunded' : f.outcome === 'Settled' ? 'settled' : 'unknown';
-  return j.end(state, f.outcome, { task: task.id });
+  const verified = state === 'released' && task.verify && j.state.workFile ? await verifyStep(j, task) : undefined;
+  return j.end(state, f.outcome, { task: task.id, ...(verified ? { verify: verified } : {}) });
+}
+
+async function verifyStep(j: Job, task: Task): Promise<Verified> {
+  const run = j.e.verify ?? ((t: Task, o: { workFile: string; orderText?: string; dir: string }) => verifyWork(t, { ...o, hidden: [j.e.folder] }));
+  let v: Verified;
+  try {
+    v = await run(task, { workFile: j.state.workFile, ...(j.state.order?.text ? { orderText: j.state.order.text } : {}), dir: j.dir });
+  } catch (e) {
+    v = { ran: false, valid: false, summary: `the verifier could not run: ${text((e as Error).message, 200)}` };
+  }
+  j.state.verify = v;
+  j.say('verified', { ...v, note: 'the payment was already settled by the agreed checks; this result changes nothing paid' });
+  return v;
 }
 
 type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[] } | { declined: true };
@@ -283,6 +306,10 @@ export async function runJob(o: JobOptions): Promise<JobEnd> {
   return structured ? structuredJob(j, o) : plainJob(j, o);
 }
 
+function quoteExtra(j: Job, rules: Rules, values: Record<string, J>): QuoteExtra {
+  return { values, adjudicators: rules.acceptAdjudicators[0]!, progress: (kind, fields) => j.say(kind, fields) };
+}
+
 async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const p = parseRequest(o.job, o.rules, j.nowSec);
   if (!p.ok) {
@@ -302,7 +329,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
     return j.end('refused', 'the scope is outside the task');
   }
   j.say('quote.ask', { task: p.task.id, vendor: vendor.id, budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
-  const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget);
+  const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, built.values));
   if (!q.ok) {
     j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400) });
     return j.end('not_bought', 'no offer');
@@ -366,7 +393,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       if (built.problems.length) return result({ refused: built.problems }, true);
       const limits = limitsFor(o.rules, task, narrowing, fromJob.deliverBy);
       j.say('quote.ask', { task: task.id, vendor: vendor.id, scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
-      const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget);
+      const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, built.values));
       if (!q.ok) {
         j.say('quote.failed', { task: task.id, why: text(q.reason, 400) });
         return result({ failed: text(q.reason, 400) }, true);

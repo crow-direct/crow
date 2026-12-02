@@ -10,7 +10,10 @@ import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { quoteLog } from './vaultbuy.ts';
+import { quoteLog, readCard } from './vaultbuy.ts';
+import { matchesRequest, proposalOf } from './vault-inbox.ts';
+import { readVerdict, sandboxProfile } from './verifywork.ts';
+import { encodePng, lineChart } from './chart.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -706,5 +709,139 @@ describe('offer times and tokens', () => {
     const mixed = { ...o, price: { ...o.price, token: `0x${'cd'.repeat(20)}` } } as Offer;
     expect(offerRefusals(rules, rules.tasks[0]!, mixed, { budget: 3000000n }, NOW / 1000, true)).toContain('price: the price and the total name different tokens');
     expect(offerRefusals(rules, rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
+  });
+});
+
+const LAB = `0x${'69'.repeat(20)}`;
+const VAULT = `0x${'be'.repeat(20)}`;
+const ORDER_T = { nonce: '{{nonce}}', waypoints: [[200, 0, 50], [220, 10, 40]] };
+const inboxRules = (patch: (t: J) => void = () => {}) => rulesWith((r) => {
+  r.vendors.push({ id: 'arm-lab', seller: LAB, policy: 'auto', card: 'http://127.0.0.1:8787/agent.json' });
+  const t: J = {
+    id: 'arm-run', vendor: 'arm-lab', description: 'one recorded robot arm run of the order, signed by the lab key', policy: 'auto', autoLimit: '4000000', most: '5000000',
+    inbox: { card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 },
+    scope: {}, order: { template: ORDER_T },
+    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: '{{orderSha256}}' }], maxSubmissions: 1 },
+    verify: { command: ['/usr/bin/true'], timeoutSec: 30 },
+    approvers: ['slack:T1:U1'],
+  };
+  patch(t);
+  r.tasks.push(t);
+});
+
+describe('an inbox seller', () => {
+  it('reads the card only when it names the approved seller and an encryption key', () => {
+    const key = 'A'.repeat(43);
+    expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key }, offers: [{ id: 'robot-arm-run' }] }, LAB, 'robot-arm-run')).toEqual({ seller: LAB, to: LAB, key, offers: ['robot-arm-run'] });
+    expect(readCard({ seller: SELLER, intake: { encryptionPublicKey: key } }, LAB)).toMatch(/not the approved/);
+    expect(readCard({ seller: LAB, intake: {} }, LAB)).toMatch(/no x25519/);
+    expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key }, offers: [{ id: 'other' }] }, LAB, 'robot-arm-run')).toMatch(/lists no offer/);
+    expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key, address: `0x${'12'.repeat(20)}` } }, LAB)).toMatchObject({ to: `0x${'12'.repeat(20)}` });
+  });
+
+  it('proposes with the vault as the buyer, a total budget, the checks and the order', () => {
+    const p = proposalOf({ to: LAB, cardKey: 'k', offer: 'robot-arm-run', want: 'one run', budget: '5000000', deliverable: { kind: 'dataset' }, checks: [{ id: 'rows' }], adjudicators: ADJ, order: { text: '{"a":1}', sha256: 'ab', nonce: 'cd' }, expiresInSec: 600 }, { vault: VAULT, encryptionPublicKey: 'pub', token: COIN, price: 4000000n });
+    expect(p).toEqual({ type: 'crow-proposal', offer: 'robot-arm-run', buyer: VAULT, buyerEncryptionPublicKey: 'pub', want: 'one run', budget: { token: COIN, amount: '5000000', covers: 'total' }, terms: { price: { token: COIN, amount: '4000000' }, deliverable: { kind: 'dataset' }, template: 'checks-only', disclosure: 'public', checks: [{ id: 'rows' }], adjudicators: ADJ }, order: { text: '{"a":1}', sha256: 'ab', nonce: 'cd' } });
+  });
+
+  it('takes an offer only from the card\'s seller, to the vault, answering this request', () => {
+    const id = `0x${'aa'.repeat(32)}`;
+    expect(matchesRequest({ nonce: id, seller: LAB, buyer: VAULT }, id, LAB, VAULT)).toBe(true);
+    expect(matchesRequest({ nonce: id, seller: SELLER, buyer: VAULT }, id, LAB, VAULT)).toBe(false);
+    expect(matchesRequest({ nonce: `0x${'bb'.repeat(32)}`, seller: LAB, buyer: VAULT }, id, LAB, VAULT)).toBe(false);
+    expect(matchesRequest({ nonce: id, seller: LAB, buyer: SELLER }, id, LAB, VAULT)).toBe(false);
+  });
+
+  it('takes a quote or an inbox in each task, never both, and no proposed price above its most', () => {
+    expect(() => inboxRules((t) => { t.quote = { url: 'https://x.example/quote' }; })).toThrow(/a quote or an inbox/);
+    expect(() => inboxRules((t) => { delete t.inbox; })).toThrow(/a quote or an inbox/);
+    expect(() => inboxRules((t) => { t.inbox.price = '6000000'; })).toThrow(/above its most/);
+    expect(() => inboxRules((t) => { t.inbox.card = 'http://lab.example/agent.json'; })).toThrow(/not https/);
+    expect(inboxRules().rules.tasks.find((t) => t.id === 'arm-run')?.inbox).toEqual({ card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 });
+  });
+});
+
+describe('the verifier and the chart', () => {
+  it('counts a run as valid only on exit 0 with valid true, and keeps only well-formed series', () => {
+    expect(readVerdict('{"valid":true,"summary":"VALID","series":{"names":["J1"],"points":[[0,1],[1,2]]}}', 0)).toEqual({ valid: true, summary: 'VALID', series: { names: ['J1'], points: [[0, 1], [1, 2]] } });
+    expect(readVerdict('{"valid":true,"summary":"VALID"}', 1).valid).toBe(false);
+    expect(readVerdict('RESULT: episode VALID', 0)).toEqual({ valid: false, summary: 'the verifier gave no verdict (exit 0)' });
+    expect(readVerdict('{"valid":false,"summary":"2 checks failed","series":{"names":["J1"],"points":[[0,"x"],[1]]}}', 1)).toEqual({ valid: false, summary: '2 checks failed' });
+  });
+
+  it('sandboxes the verifier: no network, no fork, writes only to its folder, no keys or env files', () => {
+    const p = sandboxProfile({ writable: '/tmp/v/out', readable: ['/tmp/v'], hidden: ['/tmp/agent'], home: '/Users/x' });
+    for (const rule of ['(deny network*)', '(deny process-fork)', '(deny file-write*)', '(deny file-read* (regex #"^/Users/x/crow-"))', '(deny file-read* (subpath "/tmp/agent"))']) expect(p).toContain(rule);
+    expect(p).toContain('(deny file-read* (regex #"/\\.env[^/]*$"))');
+    expect(p.indexOf('(allow file-read* (subpath "/tmp/v"))')).toBeGreaterThan(p.indexOf('(deny file-read* (subpath "/tmp/agent"))'));
+  });
+
+  it('draws a PNG chart with no packages', () => {
+    const png = lineChart({ names: ['J1', 'J2'], points: Array.from({ length: 50 }, (_, i) => [i, Math.sin(i / 5) * 30, i]) });
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(png.readUInt32BE(16)).toBe(960);
+    expect(encodePng(1, 1, new Uint8Array([255, 0, 0])).length).toBeGreaterThan(50);
+  });
+});
+
+describe('a robot run from one message, through the inbox', () => {
+  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string } = {}) {
+    const r = inboxRules();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-'));
+    const lines: Line[] = [];
+    const quoted: J[] = [];
+    const vault: VaultClient = {
+      async quote(task, seller, scope, budget, x) {
+        quoted.push({ task: task.id, seller, scope, budget: budget.toString(), values: x?.values, adjudicators: x?.adjudicators });
+        x?.progress?.('proposal.sent', { requestId: `0x${'aa'.repeat(32)}`, priceBaseUnits: (budget - 1000000n).toString() });
+        const price = o.counterPrice ?? (budget - 1000000n).toString();
+        const of = offer({ total: (BigInt(price) + 1000000n).toString() });
+        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
+        x?.progress?.('offer.received', { commitmentId: of.commitmentId, priceBaseUnits: price, totalBaseUnits: filled.fees.total.amount, counter: o.counterPrice !== undefined });
+        return { ok: true, offer: filled, vaultAllows: true };
+      },
+      async fund() { return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
+      async follow() {
+        const file = join(folder, 'delivered');
+        writeFileSync(file, '{"episode":"run-1"}');
+        return { outcome: 'Released', work: file };
+      },
+    };
+    const verified: J[] = [];
+    const result = await runJob({
+      folder, job: o.text ?? 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: `j-inbox-${++jobs}`,
+      models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
+      verify: async (_t, v) => { verified.push(v); return { ran: true, valid: o.verifyValid ?? true, summary: o.verifyValid === false ? 'NOT VALID: 2 check(s) failed' : 'VALID', chart: join(folder, 'chart.png'), legend: [{ name: 'J1', color: 'blue' }] }; },
+    });
+    return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)! };
+  }
+
+  it('proposes, adopts the offer, funds within the rules, and posts the verifier result after release', async () => {
+    const r = await run();
+    expect(r.result.state).toBe('released');
+    expect(r.kinds).toEqual(['job.start', 'grant', 'quote.ask', 'proposal.sent', 'offer.received', 'quote', 'decision', 'held', 'following', 'verified', 'job.end']);
+    expect(r.quoted[0].adjudicators).toEqual(ADJ);
+    expect(r.quoted[0].values.orderText).toContain('"waypoints":[[200,0,50],[220,10,40]]');
+    expect(r.verified[0].orderText).toBe(r.quoted[0].values.orderText);
+    expect(r.last).toMatchObject({ state: 'released', verify: { valid: true, summary: 'VALID' } });
+    expect(r.lines.find((l) => l.kind === 'verified')).toMatchObject({ note: expect.stringMatching(/changes nothing paid/) });
+  });
+
+  it('asks the owner for a counter-offer above the automatic limit, and refuses one above the ceiling', async () => {
+    const asks = await run({ counterPrice: '3500000', text: 'buy\ntask: arm-run\nbudget: 5 tUSDC\nby: within 24 hours' });
+    expect(asks.result.state).toBe('needs_approval');
+    expect(asks.lines.find((l) => l.kind === 'offer.received')).toMatchObject({ counter: true });
+    const over = await run({ counterPrice: '4500000', text: 'buy\ntask: arm-run\nbudget: 5 tUSDC\nby: within 24 hours' });
+    expect(over.result.state).toBe('refused');
+    expect(JSON.stringify(over.last)).toMatch(/above the limit/);
+  });
+
+  it('refuses an offer signed by another seller, and reports a failed verifier without changing the payment', async () => {
+    const forged = await run({ seller: SELLER });
+    expect(forged.result.state).toBe('refused');
+    expect(JSON.stringify(forged.last)).toMatch(/not the approved vendor arm-lab/);
+    const bad = await run({ verifyValid: false });
+    expect(bad.result.state).toBe('released');
+    expect(bad.last).toMatchObject({ verify: { valid: false, summary: 'NOT VALID: 2 check(s) failed' } });
   });
 });
