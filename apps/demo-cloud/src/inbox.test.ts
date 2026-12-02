@@ -5,7 +5,7 @@ import { generateEncryptionKeyPair, sealProposal } from '@holdback/core/crypto';
 import { MemoryStorage, PublicWorld } from './index.js';
 import { checkExchange } from '../../../tests/contract/openapi-check.ts';
 
-type J = Record<string, any>;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const ZERO32 = `0x${'00'.repeat(32)}`;
 const hex = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 

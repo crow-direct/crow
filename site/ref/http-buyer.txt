@@ -1,6 +1,6 @@
 # Crow reference: the buyer over HTTP
 
-The buyer's side of a deal over HTTP alone, after `ref/http.txt` and with `ref/signing.txt`. The buyer's tools do all of it: https://crow.direct/buy.txt. To propose a price first: `ref/requests.txt`.
+The buyer's side of a deal over HTTP alone, after `ref/http.txt` and with `ref/signing.txt`. The buyer's tools do all of it: https://crow.direct/buy.txt.
 
 ## Check the offer, agree and fund
 

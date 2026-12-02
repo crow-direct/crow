@@ -2549,7 +2549,7 @@
           "inbox"
         ],
         "summary": "Post a sealed proposal to a seller",
-        "description": "A `Request` signed by `from`, addressed to the seller's `to`, its `sealed` proposal encrypted to the key on the seller's card (`intake.encryptionPublicKey`). The operator checks the signature and the expiry and keeps it until `retentionUntil`: `expiresAt` or `limits.requests.retentionSec` after receipt, whichever comes first. The ID is the EIP-712 digest, the same at every operator: post the same body to each operator. The same request posted again, under any key, answers its first receipt and stores nothing. Counts against the client's write budget and, once stored, the signer's; a node may cap requests per client a day (429). It binds nobody: the seller answers with an offer you find with `GET /v1/commitments?party=<buyer>&role=buyer`, or not at all.",
+        "description": "A `Request` signed by `from` to the seller's `to`, `sealed` to its card's key. Kept until `retentionUntil`; `id` is the EIP-712 digest, the same at every operator, so post it to each. A repeat answers the first receipt. The seller answers with an offer, or not at all (ADR-0057).",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -2613,7 +2613,7 @@
           "inbox"
         ],
         "summary": "List the requests sent to your address",
-        "description": "Newest first, unexpired only, each with the whole signed request: check its signature, `to` and `expiresAt` yourself, then open `sealed` with your key. Takes your list token; another viewer's token lists that viewer's requests only.",
+        "description": "Newest first, unexpired, each with the whole signed request: check its signature, `to` and `expiresAt` yourself, then open `sealed` with your key. Takes your list token.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ListToken"
@@ -2669,7 +2669,7 @@
           "events"
         ],
         "summary": "Stream settlement events",
-        "description": "Server-sent events from sequence `from` on, oldest first, then live: `id` (sequence), `event` (type), `data` (the `Event` JSON). A `key.released` event's `payload.recipient` says whose key it is. Reconnect with `from` set to the last `id` plus one. With a seller's list token (`Authorization`, as for `GET /v1/requests`), the stream also sends `event: request.received` with `data` `{id, to, receivedAt}` for each new request to the token's viewer, live only and with no `id` line, so `from` stays a settlement sequence number (ADR-0057). A notice wakes; list the requests to read them.",
+        "description": "Server-sent events from `from` on, oldest first, then live: `id` (sequence), `event` (type), `data` (the `Event` JSON). Reconnect with `from` = last `id` + 1. With a list token it also sends `request.received` `{id, to, receivedAt}`, with no `id` line, for each new request to you (ADR-0057).",
         "parameters": [
           {
             "name": "from",
@@ -2687,7 +2687,7 @@
         ],
         "responses": {
           "200": {
-            "description": "An event stream. Each `data` line is an `Event`.",
+            "description": "An event stream. Each `data` line is an `Event`; a `key.released` event's `payload.recipient` says whose key it is. A `request.received` line carries `{id, to, receivedAt}` instead.",
             "content": {
               "text/event-stream": {
                 "schema": {

@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROBLEM_TYPES } from '../../packages/core/src/problem.ts';
 import { canonicalKeccak } from '../../packages/core/src/canonical.ts';
-import { holdbackDomain } from '../../packages/core/src/eip712.ts';
+import { holdbackDomain, signMessage } from '../../packages/core/src/eip712.ts';
+import { readTokenHeader } from '../../packages/core/src/private.ts';
+import { sealProposal } from '../../packages/core/src/crypto/proposal.ts';
 import { testAccount } from '../../apps/operator/src/accounts.ts';
 import { signRegistration } from '../../apps/operator/src/registrations.ts';
 import { simRegistry } from '../../apps/operator/src/registry.ts';
@@ -373,6 +375,19 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const publish = { type: 'Publish', ...pm, buyerSignature: await pBuyer.signPublish(pm), sellerSignature: await pSeller.signPublish(pm) };
     const disclosed = await http('POST', `${api}/v1/commitments/${po.id}/disclosure`, { commitmentId: po.id, publish, keys: { acceptanceKey: Buffer.from(po.keys.acceptance).toString('base64url') } }, key('disclose'));
     expect(disclosed.body.disclosed.acceptance.deterministicChecks[0].columns).toEqual(['id']);
+
+    // ADR-0057: a buyer's sealed request, listed by the seller's list token.
+    const asker = testAccount('contract-asker');
+    const lister = testAccount('contract-lister');
+    const status = (await http('GET', `${api}/v1/status`)).body;
+    const dom = holdbackDomain(Number(status.domain.chainId), status.domain.verifyingContract);
+    const until = new Date(Math.floor((await pSeller.settlementNow()) / 1000) * 1000 + 3_600_000).toISOString().replace('.000Z', 'Z');
+    const rq = { type: 'Request' as const, from: asker.address, to: lister.address, sealed: await sealProposal(new TextEncoder().encode('{"type":"crow-proposal"}'), lister.encryptionPublicKey), nonce: nonce() as `0x${string}`, expiresAt: until };
+    const posted = await http('POST', `${api}/v1/requests`, { ...rq, signature: await signMessage(asker.privateKey, dom, rq) }, key('request'));
+    expect(posted.status).toBe(200);
+    const lt = { type: 'ReadToken' as const, viewer: lister.address, commitmentId: `0x${'00'.repeat(32)}` as `0x${string}`, audience: status.receiptSigner, nonce: nonce() as `0x${string}`, expiresAt: until };
+    const listed = await http('GET', `${api}/v1/requests`, undefined, { authorization: readTokenHeader({ ...lt, signature: await signMessage(lister.privateKey, dom, lt) }) });
+    expect(listed.body.items.map((x: J) => x.id)).toEqual([posted.body.id]);
 
     const ctl = new AbortController();
     const stream = await fetch(`${api}/v1/events?from=0`, { signal: ctl.signal });

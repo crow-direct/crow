@@ -3,7 +3,7 @@
 - **Lane:** api
 - **Phase:** 2
 - **Depends on:** ADR-0042 (the event stream), ADR-0005 (two operators, the escape hatch)
-- **Paths this task may touch:** `docs/decisions/ADR-0057-request-inbox.md`, `docs/decisions-today.md` (one entry), `spec/schemas/`, `spec/openapi/`, `spec/openapi.json`, `spec/examples/`, `spec/README.md`, `packages/core/src/` (the signed type, the parser, generated validators), `apps/operator/src/`, `apps/demo-cloud/src/` (the world's inbox store), `docs/api.md`, `docs/neutrality.md` (one row), `docs/what-a-deal-can-do.md` (one line), `site/llms.txt`, `site/ref/http-seller.txt`, `site/ref/http-buyer.txt`, tests and fixtures beside the code
+- **Paths this task may touch:** `site/ref/requests.txt`, `site/ref/intake.txt` (one sentence), `docs/decisions/ADR-0057-request-inbox.md`, `docs/decisions-today.md` (one entry), `spec/schemas/`, `spec/openapi/`, `spec/openapi.json`, `spec/examples/`, `spec/README.md`, `packages/core/src/` (the signed type, the parser, generated validators), `apps/operator/src/`, `apps/demo-cloud/src/` (the world's inbox store), `docs/api.md`, `docs/neutrality.md` (one row), `docs/what-a-deal-can-do.md` (one line), `site/llms.txt`, `site/ref/http-seller.txt`, `site/ref/http-buyer.txt`, tests and fixtures beside the code
 - **Human gate:** no (the deploy that serves it waits for Rafa)
 - **Status:** in progress
 - **Agent/session:** n268-request-inbox, started by the coordinator session on 2026-12-02
@@ -48,7 +48,13 @@ Filled before review.
 
 ## Decisions
 
-Filled as the work goes.
+- **The research pass's shape, adopted whole** (ADR-0057): two routes, one signed type, one opt-in notice; the card's key; read-auth on the list; defaults 24,576 bytes, 7 days, 100 per client per node a day, 2,000 in all. Rafa may overrule each in D112.
+- **The list token's `audience` is required,** so a token one operator logged cannot list at another. A seller signs one token per operator.
+- **A stream sent with any `Authorization` header must carry a valid list token,** or it answers 401; a stream with no header is unchanged.
+- **Requests expire and are kept by the settlement clock,** as read tokens and registrations are, so a SimChain world and a chain world behave alike.
+- **The stream polls the inbox store** each 50 ms pass, as it polls the settlement log, so two nodes that share one store (the live World) both notify.
+- **Core gains `sealProposal`, `openProposal` and `requestId`,** so Crow's buyer agent and the lab's tool seal, open and name a request with the same code the tests use.
+- **The four pinned bundles are not rebuilt** (`site/setup.mjs`, `take.mjs`, `serve.mjs`, `seller-worker.mjs`): they embed core's generated validators, so `node site/check.mjs` reports them stale, and rebuilding moves setup's hash pin, which the brief forbids. Asked the coordinator on 2026-12-02.
 
 ## Handoff
 

@@ -552,8 +552,9 @@ export const messageDigest = (domain: HoldbackDomain, message: UnsignedMessage):
 
 /** ADR-0057: a request's ID is its EIP-712 digest, which names no operator, so every operator files it under one ID. */
 export const requestId = (domain: HoldbackDomain, r: Omit<InboxRequest, 'signature'> | InboxRequest): Hex32 => {
-  const { signature: _signature, ...unsigned } = r as InboxRequest;
-  return messageDigest(domain, unsigned);
+  const unsigned = { ...(r as InboxRequest) } as Partial<InboxRequest>;
+  delete unsigned.signature;
+  return messageDigest(domain, unsigned as Omit<InboxRequest, 'signature'>);
 };
 
 export const termsDigest = (domain: HoldbackDomain, terms: AnyCommitmentTerms): Hex32 =>
