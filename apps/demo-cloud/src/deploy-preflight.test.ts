@@ -7,11 +7,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error -- a plain ESM script without type declarations
 import { dealGuard, preflight, recordLine, waitForCommit, waitForRollback, worldAfterRollback } from '../../../scripts/deploy-lib.mjs';
 
-type Facts = { command: string; branch: string; status: { code: number | null; out: string }; fetch: { code: number | null; out: string }; ancestor: { code: number | null; out: string } };
+type Facts = { command: string; branch: string; status: { code: number | null; out: string }; fetch: { code: number | null; out: string }; ancestor: { code: number | null; out: string }; head?: string; main?: string; unmerged?: string };
 const refusal = preflight as (facts: Facts) => string | null;
 
 const ok = { code: 0, out: '' };
-const clean: Facts = { command: 'pnpm demo-cloud:deploy', branch: 'main', status: ok, fetch: ok, ancestor: ok };
+const MAIN = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const EXTRA = 'f0e1d2c3b4a5968778695a4b3c2d1e0f98765432';
+const clean: Facts = { command: 'pnpm demo-cloud:deploy', branch: 'main', status: ok, fetch: ok, ancestor: ok, head: MAIN, main: MAIN };
 
 describe('the deploy pre-flight decision', () => {
   it('lets a clean checkout that holds main deploy', () => {
@@ -47,6 +49,25 @@ describe('the deploy pre-flight decision', () => {
     expect(r).toMatch(/custom domains/);
     expect(refusal({ ...clean, branch: '', ancestor: { code: 1, out: '' } })).toMatch(/^Refused: this detached checkout lacks commits from origin\/main/);
     expect(refusal({ ...clean, ancestor: { code: 128, out: 'fatal: Not a valid object name origin/main' } })).toMatch(/^Refused: git cannot compare this checkout with origin\/main/);
+  });
+
+  it('refuses a branch with commits that origin/main does not hold, and names both commits (R17 item 4)', () => {
+    const r = refusal({ ...clean, branch: 't-100-extra', head: EXTRA });
+    expect(r).toMatch(/^Refused: branch `t-100-extra` is at commit `f0e1d2c`, which origin\/main \(commit `a1b2c3d`\) does not hold/);
+    expect(r).toMatch(/CROW_DEPLOY_UNMERGED/);
+    expect(r!.split('\n')).toHaveLength(1);
+  });
+
+  it('lets an unmerged commit deploy only when CROW_DEPLOY_UNMERGED names that exact commit', () => {
+    expect(refusal({ ...clean, branch: 'cutover-x', head: EXTRA, unmerged: EXTRA })).toBeNull();
+    expect(refusal({ ...clean, branch: 'cutover-x', head: EXTRA, unmerged: EXTRA.slice(0, 7) })).toMatch(/^Refused: branch `cutover-x` is at commit/);
+    expect(refusal({ ...clean, branch: 'cutover-x', head: EXTRA, unmerged: MAIN })).toMatch(/^Refused: branch `cutover-x` is at commit/);
+    expect(refusal({ ...clean, branch: 'cutover-x', head: EXTRA, unmerged: EXTRA, ancestor: { code: 1, out: '' } })).toMatch(/lacks commits from origin\/main/);
+  });
+
+  it('refuses when git cannot name HEAD or origin/main', () => {
+    expect(refusal({ ...clean, head: '' })).toMatch(/^Refused: git cannot compare this checkout with origin\/main/);
+    expect(refusal({ ...clean, main: 'fatal: bad revision' })).toMatch(/^Refused: git cannot compare this checkout with origin\/main/);
   });
 
   it('reports the tracked change first, then the fetch, then the missing commits', () => {
@@ -133,6 +154,20 @@ describe('pnpm demo-cloud:deploy, before the build', () => {
     expect(r.stdout).toBe('');
     git(root, 'merge', '-q', '--ff-only', 'main');
     expect(deploy(root).stdout).toContain('stand-in pnpm ran');
+  });
+
+  it('refuses a branch with one commit that main lacks with exit code 2, before the build (R17 item 4)', () => {
+    const { root } = repo();
+    writeFileSync(join(root, 'tracked.txt'), 'unmerged\n');
+    git(root, 'commit', '-q', '-am', 'not merged');
+    const r = deploy(root);
+    expect(r.status).toBe(2);
+    expect(r.stderr.trim()).toMatch(new RegExp(`^Refused: branch \`t-999-deploy\` is at commit \`${git(root, 'rev-parse', 'HEAD').slice(0, 7)}\`, which origin/main \\(commit \`${git(root, 'rev-parse', 'origin/main').slice(0, 7)}\`\\) does not hold.*\\.$`));
+    expect(r.stderr.trim().split('\n')).toHaveLength(1);
+    expect(r.stdout).toBe('');
+    const named = spawnSync(process.execPath, [join(root, 'apps/demo-cloud/scripts/deploy.mjs')], { cwd: root, encoding: 'utf8', env: { ...env, CROW_DEPLOY_UNMERGED: git(root, 'rev-parse', 'HEAD') }, timeout: 60_000 });
+    expect(named.stdout).toContain('stand-in pnpm ran');
+    expect(named.stderr).toContain('because CROW_DEPLOY_UNMERGED names it');
   });
 
   it('refuses with exit code 2 when the fetch of main fails, before the build', () => {

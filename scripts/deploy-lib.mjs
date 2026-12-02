@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const WRANGLER = ['-y', 'wrangler@4.151.3'];
+const WRANGLER = ['exec', 'wrangler'];
 
 export function sh(cmd, args, { show = true, env = {}, timeoutMs = 600_000 } = {}) {
   return new Promise((resolve) => {
@@ -37,18 +37,21 @@ export function versionAt100(stdout) {
 }
 
 export async function liveVersion(name, run = sh) {
-  return versionAt100((await run('npx', [...WRANGLER, 'deployments', 'status', '--name', name, '--json'], { show: false })).stdout);
+  return versionAt100((await run('pnpm', [...WRANGLER, 'deployments', 'status', '--name', name, '--json'], { show: false })).stdout);
 }
 
 export async function rollback(name, version, message, run = sh) {
-  const r = await run('npx', [...WRANGLER, 'rollback', version, '--name', name, '--message', message, '--yes']);
+  const r = await run('pnpm', [...WRANGLER, 'rollback', version, '--name', name, '--message', message, '--yes']);
   return r.code === 0 && (await liveVersion(name, run)) === version;
 }
 
 const lastLine = (out) => String(out ?? '').trim().split('\n').at(-1)?.trim() ?? '';
 const said = (out) => (lastLine(out) ? ` (${lastLine(out)})` : '');
 
-export function preflight({ command, branch, status, fetch, ancestor }) {
+export const UNMERGED_ENV = 'CROW_DEPLOY_UNMERGED';
+const short7 = (c) => `\`${String(c ?? '').slice(0, 7) || 'unknown'}\``;
+
+export function preflight({ command, branch, status, fetch, ancestor, head, main, unmerged }) {
   if (status.code !== 0) return `Refused: git status failed${said(status.out)}, so the deploy cannot tell whether tracked files differ from the commit; run it from the repository's checkout.`;
   const changed = status.out.split('\n').filter((l) => l.trim()).map((l) => l.slice(3));
   if (changed.length > 0) {
@@ -57,25 +60,27 @@ export function preflight({ command, branch, status, fetch, ancestor }) {
   }
   if (fetch.code !== 0) return `Refused: \`git fetch origin main\` failed${said(fetch.out)}, so the deploy cannot tell whether this checkout holds main's commits; check the network and the origin remote, then run ${command} again.`;
   const here = branch ? `branch \`${branch}\`` : 'this detached checkout';
-  if (ancestor.code === 1) return `Refused: ${here} lacks commits from origin/main, and a deploy without them can drop the custom domains; merge or rebase onto origin/main, then run ${command} again.`;
-  if (ancestor.code !== 0) return `Refused: git cannot compare this checkout with origin/main${said(ancestor.out)}, so the deploy cannot tell whether it holds main's commits; run it from a checkout whose origin is the repository.`;
-  return null;
+  if (ancestor.code === 1) return `Refused: ${here} lacks commits from origin/main (this checkout is at commit ${short7(head)}, origin/main at ${short7(main)}), and a deploy without them can drop the custom domains; merge or rebase onto origin/main, then run ${command} again.`;
+  if (ancestor.code !== 0 || !/^[0-9a-f]{40}$/.test(head ?? '') || !/^[0-9a-f]{40}$/.test(main ?? '')) return `Refused: git cannot compare this checkout with origin/main${said(ancestor.out)}, so the deploy cannot tell whether it holds main's commits; run it from a checkout whose origin is the repository.`;
+  if (head === main) return null;
+  if (unmerged === head) return null;
+  return `Refused: ${here} is at commit ${short7(head)}, which origin/main (commit ${short7(main)}) does not hold, so the deploy would ship unmerged code; merge the change, then run ${command} again from origin/main (git switch --detach origin/main). A contract redeploy that must deploy its cutover branch before the merge sets ${UNMERGED_ENV} to that branch's full commit (docs/redeploy-contracts.md).`;
 }
 
-export async function checkout(command, run = sh) {
+export async function checkout(command, run = sh, unmerged = process.env[UNMERGED_ENV]) {
   const git = async (...args) => {
     const r = await run('git', args, { show: false, env: { GIT_TERMINAL_PROMPT: '0' }, timeoutMs: 120_000 });
     return { code: r.code, out: r.out, stdout: r.stdout.trim() };
   };
   const branch = (await git('branch', '--show-current')).stdout;
-  const refused = preflight({
-    command,
-    branch,
-    status: await git('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty'),
-    fetch: await git('fetch', 'origin', 'main'),
-    ancestor: await git('merge-base', '--is-ancestor', 'origin/main', 'HEAD'),
-  });
-  return { refused, branch, commit: (await git('rev-parse', 'HEAD')).stdout };
+  const status = await git('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty');
+  const fetch = await git('fetch', 'origin', 'main');
+  const ancestor = await git('merge-base', '--is-ancestor', 'origin/main', 'HEAD');
+  const head = (await git('rev-parse', 'HEAD')).stdout;
+  const main = (await git('rev-parse', 'origin/main')).stdout;
+  const refused = preflight({ command, branch, status, fetch, ancestor, head, main, unmerged });
+  if (!refused && head !== main) console.error(`Note: deploying commit ${head}, which origin/main (${main}) does not hold, because ${UNMERGED_ENV} names it.`);
+  return { refused, branch, commit: head };
 }
 
 export function recordLine({ title, startedAt, commit, branch, failure, workers, note = '', world }) {
