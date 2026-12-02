@@ -3,7 +3,7 @@
 - **Lane:** security (dependencies)
 - **Phase:** 2 (roadmap stage 2)
 - **Depends on:** none
-- **Paths this task may touch:** `pnpm-workspace.yaml`, `pnpm-lock.yaml`, this file
+- **Paths this task may touch:** `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `osv-scanner.toml`, `tools/one-click/osv-scanner.toml`, this file
 - **Human gate:** no
 - **Status:** review
 - **Agent/session:** a side session of the coordinator, 2026-12-02
@@ -24,13 +24,13 @@ The dependency scan on PR 878 found advisories in main's lockfiles at 134e73bd:
 
 Override minimatch to 11.0.8 and ws to 8.23.0. Both fixes are older than the 14-day rule (`minimumReleaseAge: 20160`).
 
-Not in scope: cross-spawn. 7.1.0 is 4 days old and may install from 2026-12-12 18:48 UTC. Until then the dependency scan keeps failing on cross-spawn, and no ignore entry is added without the coordinator's word.
+cross-spawn 7.1.0 is 4 days old and may install from 2026-12-12 18:48 UTC. On the coordinator's word (2026-12-02), GHSA-ghv9-86vm-4v8m gets one ignore entry ending 2026-12-13, in `osv-scanner.toml` and in `tools/one-click/osv-scanner.toml`. It is a dev dependency in the root lockfile (eslint), and a run-time dependency of the local one-click harness.
 
 ## Acceptance criteria
 
 - [x] The lockfile has minimatch 11.0.8 and ws 8.23.0, and no other version of either.
 - [x] `node site/build.mjs` moves no bundle or pin.
-- [ ] CI passes, except the dependency scan's cross-spawn finding.
+- [ ] CI passes, the dependency scan included.
 
 ## Evidence
 
