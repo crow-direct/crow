@@ -222,7 +222,7 @@ export function newAgentFolder(dir: string, bytes: Buffer, name: string): string
   if (existsSync(join(folder, 'agent.json'))) return folder;
   const staged = join(dir, 'staged', name);
   const r = spawnSync(process.execPath, ['--no-warnings', join(HERE, 'procure.ts'), 'setup', folder, '--vault', cur.vault, '--module', cur.module, '--rules', staged, '--vault-client', `${cur.vaultClient.dir}@${cur.vaultClient.commit}`], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`setup failed: ${String(r.stderr).trim().split('\n').at(-1)}`);
+  if (!existsSync(join(folder, 'agent.json'))) throw new Error(`setup failed (exit ${r.status}): ${String(r.stderr).trim().split('\n').at(-1) ?? ''}`);
   copyFileSync(join(cfg.agentLink, 'gas-key.json'), join(folder, 'gas-key.json'));
   return folder;
 }
