@@ -56,6 +56,8 @@ describe('health: the counters', () => {
     expect(ciAnvilPaths(workflow)).toEqual(['packages/settlement/evm', 'packages/testkit/src/runner.test.ts']);
     const matrix = '          - name: world\n            paths: >-\n              apps/demo-cloud/src/live.test.ts examples/e2e-adjudicator.test.ts\n      - run: pnpm vitest run $SUITE_PATHS --reporter=verbose | tee anvil-tests.log\n';
     expect(ciAnvilPaths(matrix)).toEqual(['apps/demo-cloud/src/live.test.ts', 'examples/e2e-adjudicator.test.ts']);
+    const jobs = `jobs:\n  docs-tests:\n    steps:\n      - run: pnpm vitest run tests/outside-scan.test.ts\n  anvil:\n${matrix}  formal:\n    steps:\n      - run: echo tests/x.test.ts\n`;
+    expect(ciAnvilPaths(jobs)).toEqual(['apps/demo-cloud/src/live.test.ts', 'examples/e2e-adjudicator.test.ts']);
     const tests = [
       file('packages/settlement/evm/sync.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('packages/testkit/src/runner.test.ts', 'describe.skipIf(!ready)("x", () => {});'),

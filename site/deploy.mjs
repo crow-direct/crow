@@ -41,6 +41,7 @@ export async function deploy({ args, sh, probe, clean, built, sleep, now, log, e
 
   try {
     clean();
+    if ((await sh('pnpm', ['exec', 'tsc', '-b'])).code !== 0) fail('tsc -b failed, so nothing was built or uploaded');
     if ((await sh(process.execPath, ['site/build.mjs', '--op1', OPERATORS[0], '--op2', OPERATORS[1], '--out', OUT])).code !== 0) fail('the build failed, so nothing was uploaded');
     if ((await sh(process.execPath, ['site/check.mjs'])).code !== 0) fail('site/check.mjs failed, so nothing was uploaded');
     const expected = built();
