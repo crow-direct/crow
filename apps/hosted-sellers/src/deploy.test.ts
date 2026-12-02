@@ -106,18 +106,18 @@ describe('deploySeller (T-436), with stand-ins', () => {
     for (const args of [[...ARGS, '--name', 'x'], ['--workspace', 'example-workspace'], ['--seller', '/f'], ['--seller', '/f', '--workspace', 'other']]) {
       const { fx, calls } = deployFx({ args });
       expect(await deploySeller(fx), args.join(' ')).toBe(2);
-      expect(calls.filter((c) => c.startsWith('npx'))).toEqual([]);
+      expect(calls.filter((c) => c.startsWith('pnpm exec wrangler'))).toEqual([]);
     }
   });
   it('a dry run bundles with wrangler and uploads nothing', async () => {
     const { fx, calls } = deployFx({ args: [...ARGS, '--dry-run'] });
     expect(await deploySeller(fx)).toBe(0);
-    expect(calls).toEqual(['config "crow-seller-example-audits"', 'npx --yes wrangler@4.151.3 deploy --dry-run --config /tmp/x/wrangler.json']);
+    expect(calls).toEqual(['config "crow-seller-example-audits"', 'pnpm exec wrangler deploy --dry-run --config /tmp/x/wrangler.json']);
   });
   it('a deploy reads the guard, uploads, and passes once the seller serves this bundle and its card', async () => {
     const { fx, calls, lines } = deployFx({ args: ARGS, health: [ok(), { status: 0, body: '' }, ok()] });
     expect(await deploySeller(fx)).toBe(0);
-    expect(calls).toEqual(['GET /health', 'config "crow-seller-example-audits"', 'npx --yes wrangler@4.151.3 deploy --config /tmp/x/wrangler.json', 'GET /health', 'GET /health', 'GET /agent.json']);
+    expect(calls).toEqual(['GET /health', 'config "crow-seller-example-audits"', 'pnpm exec wrangler deploy --config /tmp/x/wrangler.json', 'GET /health', 'GET /health', 'GET /agent.json']);
     expect(lines.join('\n')).toContain('record pass');
   });
   it('refuses while a deal is at starting, before any upload', async () => {
@@ -130,7 +130,7 @@ describe('deploySeller (T-436), with stand-ins', () => {
     expect(await deploySeller(deployFx({ args: [...ARGS, '--first'] }).fx)).toBe(2);
     const answering = deployFx({ args: [...ARGS, '--first'], live: [null], health: [ok()] });
     expect(await deploySeller(answering.fx)).toBe(2);
-    expect(answering.calls.filter((c) => c.startsWith('npx'))).toEqual([]);
+    expect(answering.calls.filter((c) => c.startsWith('pnpm exec wrangler'))).toEqual([]);
     expect(await deploySeller(deployFx({ args: ARGS, live: [null] }).fx)).toBe(2);
   });
   it('a seller that does not answer three reads refuses the deploy before any upload', async () => {
@@ -191,7 +191,7 @@ describe('setSecrets (T-436), with stand-ins', () => {
     const { fx, files, lines, sent } = secretsFx();
     expect(await setSecrets(fx)).toBe(0);
     const bulk = sent.find((s) => s.args.includes('bulk'))!;
-    expect(bulk.args).toEqual(['--yes', 'wrangler@4.151.3', 'secret', 'bulk', '--name', 'crow-seller-example-audits']);
+    expect(bulk.args).toEqual(['exec', 'wrangler', 'secret', 'bulk', '--name', 'crow-seller-example-audits']);
     expect(JSON.parse(bulk.input!)).toEqual({ HOLDBACK_KEY: `0x${'ab'.repeat(32)}`, JOBS_API_KEY: 'the-company-api-key', QUOTE_CREDENTIALS: 'generated-credential-1', READY_CREDENTIALS: 'generated-credential-2' });
     expect(files).toEqual({ 'example-audits.quote.credential': 'generated-credential-1\n', 'example-audits.ready.credential': 'generated-credential-2\n' });
     const shown = lines.join('\n');

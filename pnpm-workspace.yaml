@@ -7,9 +7,13 @@ packages:
 overrides:
   minimatch@<11.0.8: 11.0.8
   ws@<8.23.0: 8.23.0
+  undici@<7.30.1: 7.30.1
 
 minimumReleaseAge: 20160
 minimumReleaseAgeExclude: []
 
 strictDepBuilds: true
-allowBuilds: {}
+# esbuild and workerd (Wrangler, cf) ship their binaries as optional platform packages; their install scripts only check them, so they stay off (R17 item 8).
+allowBuilds:
+  esbuild: false
+  workerd: false

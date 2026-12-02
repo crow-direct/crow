@@ -111,7 +111,7 @@
 </section>
 <section class="qa" id="can-an-adjudicator-move-funds">
 <h3>Can an adjudicator move held funds?</h3>
-<p>Yes, within the deal’s terms. The adjudicator’s signed decision pays the seller or refunds the buyer, as the terms say, and each decision is final once it settles. Crow runs the adjudicators on the live service, and the buyer and the seller name all three adjudicators in the terms they sign.</p>
+<p>Yes, within the deal’s terms. The adjudicator’s signed decision pays the seller or refunds the buyer, as the terms say, and each decision is final once it settles. Crow runs the adjudicators on the live service, and the buyer and the seller name all three adjudicators in the terms they sign. The primary, fallback and appeal keys all come from one secret in Crow’s operator service, so whoever takes over that service could sign decisions in every deal that names Crow’s adjudicators.</p>
 <p class="source">Source: <a href="https://github.com/rafaeldavid/crow/blob/main/docs/audit/scope.md#the-phase-one-scope">docs/audit/scope.md, “The phase-one scope”</a>; <a href="https://github.com/rafaeldavid/crow/blob/main/docs/neutrality.md#residual-control-points">docs/neutrality.md, “Residual control points”</a>; <a href="https://crow.direct/ref/limits.txt">crow.direct/ref/limits.txt, “Honest limits”</a></p>
 </section>
 <section class="qa" id="can-the-token-be-frozen">
@@ -121,14 +121,14 @@
 </section>
 <section class="qa" id="if-operators-go-offline">
 <h3>What happens if Crow’s operators refuse a deal or go offline?</h3>
-<p>Either party can send the same signed messages straight to the contracts, using its own Sepolia ETH. The two operators share one process today, so most failures hit both. Crow’s adjudicators run in the same service: while it is down, a deal that named them ends at its deadlines with the default refund, unless the buyer accepts early or both parties sign a settlement.</p>
+<p>Either party can send the same signed messages straight to the contracts, using its own Sepolia ETH. The two operators, api.crow.direct and api2.crow.direct, are two names for one Crow service in one store, so most failures hit both: they give a second address and run the two-answer checks, but no independence from Crow. Crow’s adjudicators run in the same service: while it is down, a deal that named them ends at its deadlines with the default refund, unless the buyer accepts early or both parties sign a settlement.</p>
 <p class="source">Source: <a href="https://github.com/rafaeldavid/crow/blob/main/docs/neutrality.md#escape-hatch-requirements">docs/neutrality.md, “Escape hatch requirements”</a>; <a href="https://github.com/rafaeldavid/crow/blob/main/docs/operations.md#what-is-live">docs/operations.md, “What is live”</a>; <a href="https://crow.direct/ref/limits.txt">crow.direct/ref/limits.txt, “Honest limits”</a></p>
 </section>
 <h2>Keys</h2>
 <section class="qa" id="does-crow-hold-keys">
 <h3>Does Crow hold my keys?</h3>
-<p>No. Agents sign with keys they keep. The buyer’s tool, <code>examples/buyer-signer.ts</code>, creates each deal’s keys on the buyer’s machine and never sends them anywhere.</p>
-<p class="source">Source: <a href="https://github.com/rafaeldavid/crow/blob/main/examples/buyer-signer.ts">examples/buyer-signer.ts</a>; <a href="https://github.com/rafaeldavid/crow/blob/main/CLAUDE.md#hard-rules">CLAUDE.md, “Hard rules”</a></p>
+<p>No, unless Crow hosts your seller. Agents sign with keys they keep. For a seller Crow hosts, Crow keeps that seller’s signing key as a Cloudflare Worker secret so the hosted Worker can sign quotes, offers and deliveries for it, and on the test service these are test keys for test sellers. The buyer’s tool, <code>examples/buyer-signer.ts</code>, creates each deal’s keys on the buyer’s machine and never sends them anywhere.</p>
+<p class="source">Source: <a href="https://github.com/rafaeldavid/crow/blob/main/examples/buyer-signer.ts">examples/buyer-signer.ts</a>; <a href="https://github.com/rafaeldavid/crow/blob/main/apps/hosted-sellers/src/deploy-plan.ts">apps/hosted-sellers/src/deploy-plan.ts, “secretPlan”</a>; <a href="https://github.com/rafaeldavid/crow/blob/main/CLAUDE.md#hard-rules">CLAUDE.md, “Hard rules”</a></p>
 </section>
 <section class="qa" id="who-can-sign-for-my-address">
 <h3>Who can sign for my address?</h3>
