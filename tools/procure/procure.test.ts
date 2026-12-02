@@ -1,13 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { bindingOf, grantId, testChainProblem } from '../../examples/procure-chain.ts';
+import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { family, readLabel } from './gate.ts';
 import { checkRules, jobLimits, rulesHash, RulesError, type Offer, type Rules } from './rules.ts';
-import { runJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
+import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
+import { isStructured, parseRequest } from './request.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -35,6 +36,7 @@ const RULES_RAW = {
     quote: { url: 'https://crow.direct/agents/test-seller/quote', defaults: 'https://crow.direct/agents/test-seller/defaults' },
     scope: { rows: { type: 'integer', min: 3, max: 50 } },
     expect: { checks: CHECKS, maxSubmissions: 1 },
+    approvers: ['slack:T1:U1'],
   }],
 };
 
@@ -56,7 +58,7 @@ function offer(o: Partial<Offer> & { rows?: number; total?: string; deliverInSec
     deliverable: { kind: 'dataset', description: 'squares.csv' },
     checks: [{ ...CHECKS[0] }, { id: 'rows', type: 'row_count_range', required: true, min: rows, max: rows }],
     rubric: { criteria: [], passThreshold: 0 },
-    deadlines: { deliverBy: new Date(NOW + (o.deliverInSec ?? 3600) * 1000).toISOString(), maxSubmissions: 1 },
+    deadlines: { deliverBy: new Date(NOW + (o.deliverInSec ?? 3600) * 1000).toISOString(), offerExpiresAt: new Date(NOW + 1800_000).toISOString(), fundBy: new Date(NOW + 2400_000).toISOString(), maxSubmissions: 1 },
     adjudicators: ADJ,
     sellerPayoutAddress: SELLER,
     ...o,
@@ -70,7 +72,7 @@ interface World {
   followed: string[];
 }
 
-function fakeVault(make: () => Offer = () => offer(), o: { fundRefusal?: string; work?: string; folder: string } = { folder: '' }): World {
+function fakeVault(make: () => Offer = () => offer(), o: { fundRefusal?: string; work?: string; folder: string; crash?: boolean } = { folder: '' }): World {
   const w: World = { quoted: [], funded: [], followed: [], vault: undefined as never };
   w.vault = {
     async quote(task, seller, scope, budget) {
@@ -78,6 +80,7 @@ function fakeVault(make: () => Offer = () => offer(), o: { fundRefusal?: string;
       return { ok: true, offer: make(), vaultAllows: true };
     },
     async fund(id) {
+      if (o.crash) throw new Error('the runner died while funding');
       if (o.fundRefusal) return { ok: false, refused: o.fundRefusal, said: `The vault refused: ${o.fundRefusal}. Nothing was signed or paid.` };
       w.funded.push(id);
       return { ok: true, tx: `0x${'cd'.repeat(32)}` };
@@ -102,19 +105,23 @@ const happyBuyer = () => buyerScript([
   () => ({ calls: [call('finish', { reason: 'bought' })] }),
 ]);
 
-async function job(o: { rules?: ReturnType<typeof rulesWith>; buyer?: Provider; gate?: Provider; world?: (folder: string) => World; text?: string; ask?: boolean; answer?: 'fund' | 'skip'; chainSalt?: `0x${string}`; secrets?: Secrets; card?: string } = {}) {
-  const folder = mkdtempSync(join(tmpdir(), 'procure-'));
+let jobs = 0;
+const noModels = () => { throw new Error('a model was built'); };
+const chainFor = (salt: string) => async (s: string) => (s === salt ? { ok: true as const, grant: '0x01', agent: '0xagent' } : { ok: false as const, reason: 'the rules file on disk does not match the grant' });
+
+async function job(o: { rules?: ReturnType<typeof rulesWith>; buyer?: Provider; gate?: Provider; world?: (folder: string) => World; text?: string; ask?: boolean; answer?: 'fund' | 'skip'; chainSalt?: `0x${string}`; secrets?: Secrets; card?: string; folder?: string; jobId?: string; inProcess?: boolean; models?: () => J; now?: number } = {}) {
+  const folder = o.folder ?? mkdtempSync(join(tmpdir(), 'procure-'));
   const r = o.rules ?? rulesWith();
   const world = o.world ? o.world(folder) : fakeVault(undefined, { folder });
   const lines: Line[] = [];
   const asked: ApprovalRequest[] = [];
   const salt = o.chainSalt ?? rulesHash(r.bytes);
   const result = await runJob({
-    folder, job: o.text ?? 'Get me squares.csv with 5 rows under 3 tUSDC within 2 hours', rules: r.rules, rulesBytes: r.bytes,
-    buyer: o.buyer ?? happyBuyer(), classifier: o.gate ?? routine(), vault: world.vault,
-    chain: async (s) => (s === salt ? { ok: true, grant: '0x01', agent: '0xagent' } : { ok: false, reason: 'the rules file on disk does not match the grant' }),
-    approve: async (req) => { asked.push(req); return o.answer ?? 'skip'; },
-    report: (l) => lines.push(l), ...(o.ask ? { ask: true } : {}), now: () => NOW, ...(o.secrets ? { secrets: o.secrets } : {}),
+    folder, job: o.text ?? 'Get me squares.csv with 5 rows under 3 tUSDC within 2 hours', rules: r.rules, rulesBytes: r.bytes, jobId: o.jobId ?? `j-test-${++jobs}`,
+    models: o.models ?? (() => ({ buyer: o.buyer ?? happyBuyer(), classifier: o.gate ?? routine() })), vault: world.vault,
+    chain: chainFor(salt),
+    ...(o.inProcess === false ? {} : { approve: async (req: ApprovalRequest) => { asked.push(req); return o.answer ?? 'skip'; } }),
+    report: (l) => lines.push(l), ...(o.ask ? { ask: true } : {}), now: () => o.now ?? NOW, ...(o.secrets ? { secrets: o.secrets } : {}),
     fetchCard: async () => o.card ?? JSON.stringify({ name: 'Test seller', offers: [{ id: 'squares', description: 'squares by quote' }] }),
   });
   const kinds = lines.map((l) => l.kind);
@@ -145,8 +152,10 @@ describe('a job inside the rules', () => {
     const r = await job();
     expect(r.world.funded).toEqual([`0x${'ab'.repeat(32)}`]);
     expect(r.asked).toEqual([]);
-    expect(r.kinds).toEqual(['job.start', 'grant', 'gate', 'quote.ask', 'quote', 'decision', 'funded', 'model.end', 'following', 'verified', 'job.end']);
-    expect(r.last).toMatchObject({ outcome: 'Released', paidBaseUnits: '2000000', turns: { owner: 1, approvals: 0 } });
+    expect(r.kinds).toEqual(['job.start', 'grant', 'gate', 'quote.ask', 'quote', 'decision', 'held', 'model.end', 'following', 'job.end']);
+    expect(r.last).toMatchObject({ state: 'released', outcome: 'Released', paidBaseUnits: '2000000', turns: { requests: 1, approvals: 0 } });
+    expect(r.lines.map((l) => l.seq)).toEqual(r.lines.map((_, i) => i + 1));
+    expect(r.lines.every((l) => l.v === 1)).toBe(true);
     expect((r.last as J).work.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(r.world.quoted[0]).toMatchObject({ seller: SELLER, scope: { rows: 5 }, budget: '3000000' });
   });
@@ -156,14 +165,14 @@ describe('a job inside the rules', () => {
     expect(r.asked).toHaveLength(1);
     expect(r.asked[0]!.why.join(' ')).toMatch(/above the auto limit/);
     expect(r.world.funded).toHaveLength(1);
-    expect(r.last).toMatchObject({ outcome: 'Released', turns: { owner: 1, approvals: 1 } });
+    expect(r.last).toMatchObject({ state: 'released', turns: { requests: 1, approvals: 1 } });
   });
 
   it('funds nothing when the owner presses Skip', async () => {
     const r = await job({ ask: true, answer: 'skip' });
     expect(r.asked).toHaveLength(1);
     expect(r.world.funded).toEqual([]);
-    expect(r.last).toMatchObject({ outcome: 'skipped by the owner' });
+    expect(r.last).toMatchObject({ state: 'declined' });
   });
 });
 
@@ -255,7 +264,7 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     const r = await job({ world: (f) => fakeVault(() => offer(), { folder: f, fundRefusal: 'OverPerPeriod' }) });
     expect(r.world.funded).toEqual([]);
     expect(r.lines.find((l) => l.kind === 'refused')).toMatchObject({ by: 'vault', field: 'OverPerPeriod' });
-    expect(r.last).toMatchObject({ outcome: 'refused: nothing bought' });
+    expect(r.last).toMatchObject({ state: 'vault_refused' });
   });
 
   it('9. a grant with no seller list: the run refuses to start', async () => {
@@ -272,7 +281,7 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     expect(await bindingOf(reads, agent, salt, 0)).toMatchObject({ ok: false, reason: 'the grant is paused' });
     const r = await job({ world: (f) => fakeVault(() => offer(), { folder: f, fundRefusal: 'Paused' }) });
     expect(r.world.funded).toEqual([]);
-    expect(r.last).toMatchObject({ outcome: 'refused: nothing bought' });
+    expect(r.last).toMatchObject({ state: 'vault_refused' });
   });
 
   it('11. no tool returns a key or a variable, and no record holds a key\'s bytes', async () => {
@@ -362,17 +371,171 @@ describe('test chains only', () => {
   });
 });
 
+const BUY = (lines: string[] = []) => ['<@U0CROW> buy', 'task: squares', 'rows: 5', ...lines].join('\n');
+
+describe('structured requests', () => {
+  const { rules } = rulesWith();
+  const now = NOW / 1000;
+  it('reads a buy request into a task, a scope, a budget and a deadline', () => {
+    expect(isStructured(BUY())).toBe(true);
+    expect(isStructured('Get me squares')).toBe(false);
+    const p = parseRequest(BUY(['budget: 2.5 tUSDC', 'by: 2026-12-02T12:00Z', 'purpose: the demo slide']), rules, now);
+    expect(p).toMatchObject({ ok: true, scope: { rows: 5 }, budget: 2500000n, deliverBy: Date.parse('2026-12-02T12:00:00Z') / 1000, purpose: 'the demo slide' });
+    expect(parseRequest(BUY(['by: within 2 hours']), rules, now)).toMatchObject({ ok: true, deliverBy: now + 7200 });
+  });
+
+  it('refuses unknown keys, repeated keys, an unreadable budget or date, a missing scope line and an unknown task', () => {
+    expect(parseRequest(BUY(['colour: red']), rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/colour is not a field/) });
+    expect(parseRequest(BUY(['rows: 6']), rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/appears twice/) });
+    expect(parseRequest(BUY(['budget: lots']), rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/budget is not an amount/) });
+    expect(parseRequest(BUY(['by: Friday']), rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/by is not a time/) });
+    expect(parseRequest('buy\ntask: squares', rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/rows is missing/) });
+    expect(parseRequest('buy\ntask: audits', rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/not an approved task/) });
+    expect(parseRequest('buy\nthis is not a pair', rules, now)).toMatchObject({ ok: false, why: expect.stringMatching(/not "key: value"/) });
+  });
+
+  it('buys under the auto limit with no model built', async () => {
+    const r = await job({ text: BUY(['budget: 3 tUSDC']), models: noModels });
+    expect(r.result.state).toBe('released');
+    expect(r.world.funded).toHaveLength(1);
+    expect(r.kinds).not.toContain('gate');
+    expect(r.kinds).not.toContain('model.end');
+  });
+
+  it('refuses a malformed request with one reply naming the line, and asks no quote', async () => {
+    const r = await job({ text: 'buy\ntask: squares', models: noModels });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toEqual([]);
+    expect(r.lines.find((l) => l.kind === 'refused')).toMatchObject({ field: 'request', why: expect.stringMatching(/rows is missing/) });
+  });
+
+  it('a budget in the request only narrows', async () => {
+    const r = await job({ text: BUY(['budget: 1 tUSDC']), models: noModels });
+    expect(r.world.quoted[0].budget).toBe('1000000');
+    expect(r.world.funded).toEqual([]);
+  });
+});
+
+describe('job IDs', () => {
+  it('refuses a malformed job ID', async () => {
+    await expect(job({ jobId: '../escape', text: BUY(), models: noModels })).rejects.toThrow(/job ID/);
+  });
+
+  it('replays a repeated job ID and asks for no second quote', async () => {
+    const first = await job({ jobId: 'slack-C1-1764669600.0001', text: BUY(), models: noModels });
+    const again = await job({ folder: first.folder, jobId: 'slack-C1-1764669600.0001', text: BUY(), models: noModels });
+    expect(again.result).toMatchObject({ state: 'released', replayed: true });
+    expect(again.world.quoted).toEqual([]);
+    expect(again.world.funded).toEqual([]);
+  });
+});
+
+describe('approval by a listed person', () => {
+  async function waiting() {
+    const r = await job({ text: BUY(), models: noModels, inProcess: false, world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }) });
+    return r;
+  }
+  const env = (r: Awaited<ReturnType<typeof waiting>>, now = NOW) => ({ folder: r.folder, rules: rulesWith().rules, rulesBytes: rulesWith().bytes, vault: r.world.vault, chain: chainFor(rulesHash(rulesWith().bytes)), report: (l: Line) => r.lines.push(l), now: () => now });
+
+  it('stops and waits above the auto limit, naming the request, the approvers and the lapse time', async () => {
+    const r = await waiting();
+    expect(r.result).toMatchObject({ state: 'needs_approval', requestId: expect.stringMatching(/^r-[0-9a-f]{24}$/) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.lines.find((l) => l.kind === 'approval.needed')).toMatchObject({ approvers: ['slack:T1:U1'], expiresAt: new Date(NOW + 1800_000).toISOString() });
+  });
+
+  it('refuses an unlisted approver, an unknown request and a lapsed request, with nothing funded', async () => {
+    const r = await waiting();
+    const id = r.result.requestId!;
+    expect(await approveJob({ ...env(r), requestId: id, answer: 'fund', by: 'slack:T1:U9' })).toMatchObject({ refused: expect.stringMatching(/not a listed approver/) });
+    expect(await approveJob({ ...env(r), requestId: 'r-000000000000000000000000', answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/no open request/) });
+    expect(r.world.funded).toEqual([]);
+    expect(await approveJob({ ...env(r, NOW + 1900_000), requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'declined', outcome: expect.stringMatching(/lapsed/) });
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('funds on a listed approval, replays the same answer and refuses a different one', async () => {
+    const r = await waiting();
+    const id = r.result.requestId!;
+    expect(await approveJob({ ...env(r), requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'released', approvals: 1 });
+    expect(await approveJob({ ...env(r), requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'released', replayed: true });
+    expect(await approveJob({ ...env(r), requestId: id, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/already answered/) });
+    expect(r.world.funded).toHaveLength(1);
+    expect(showJob(r.folder, r.result.jobId, 'status')).toMatchObject({ state: 'released', amount: '2500000' });
+  });
+
+  it('re-checks the grant before funding: a changed rules file pays nothing', async () => {
+    const r = await waiting();
+    const e = { ...env(r), chain: chainFor('0xother') };
+    expect(await approveJob({ ...e, requestId: r.result.requestId!, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused' });
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('declines on skip', async () => {
+    const r = await waiting();
+    expect(await approveJob({ ...env(r), requestId: r.result.requestId!, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ state: 'declined' });
+    expect(r.world.funded).toEqual([]);
+  });
+});
+
+describe('offer windows', () => {
+  it('refuses an offer whose funding window has passed, or that lapses sooner than the rules allow', async () => {
+    const late = await job({ text: BUY(), models: noModels, now: NOW + 2500_000 });
+    expect(late.world.funded).toEqual([]);
+    expect(JSON.stringify(late.lines)).toMatch(/window: the funding window lapsed/);
+    const short = await job({ text: BUY(), models: noModels, rules: rulesWith((x) => { x.minOfferWindowSec = 3600; }) });
+    expect(short.world.funded).toEqual([]);
+    expect(JSON.stringify(short.lines)).toMatch(/under the 3600 s/);
+  });
+});
+
+describe('the grant\'s own counts, which the vault\'s dry run leaves out', () => {
+  const MAXU128 = (1n << 128n) - 1n;
+  const MAXU32 = (1n << 32n) - 1n;
+  const day = 86400;
+  const now = Math.floor(NOW / 1000);
+  const windowEnd = (Math.floor(now / day) + 1) * day;
+  const grant = (o: J = {}) => ({ parent: 1n, caps: { perSpend: 3000000n, perPeriod: 4000000n, lifetime: 20000000n, maxOpen: 3, period: day, expiresAt: 0, mayDelegate: false, list: '0x' + 'f1'.repeat(20) }, inPeriod: 0n, spent: 0n, windowEnd, open: 0, ...o });
+  const root = { parent: 0n, caps: { perSpend: MAXU128, perPeriod: MAXU128, lifetime: MAXU128, maxOpen: Number(MAXU32), period: day, expiresAt: 0, mayDelegate: true, list: '0x' + '00'.repeat(20) }, inPeriod: 0n, spent: 0n, windowEnd: 0, open: 0 };
+
+  it('refuses a hold past the period, lifetime or open-deal count, naming the numbers', () => {
+    expect(headroomProblems([grant(), root], 2000000n, now)).toEqual([]);
+    expect(headroomProblems([grant({ inPeriod: 4000000n, spent: 4000000n }), root], 2000000n, now)[0]).toMatch(/4\.00 tUSDC of its 4\.00 tUSDC per 86400 s period are used.*next period starts at 2026-12-03T00:00:00\.000Z/);
+    expect(headroomProblems([grant({ spent: 19000000n }), root], 2000000n, now)[0]).toMatch(/19\.00 tUSDC of its 20\.00 tUSDC lifetime/);
+    expect(headroomProblems([grant({ open: 3 }), root], 2000000n, now)[0]).toMatch(/3 deals open, its most/);
+  });
+
+  it('counts a past period as spent nothing', () => {
+    expect(headroomProblems([grant({ inPeriod: 4000000n, windowEnd: windowEnd - day }), root], 2000000n, now)).toEqual([]);
+  });
+
+  it('refuses before asking the owner when the vault\'s dry run allows a hold its period count would refuse', async () => {
+    const headroom = async (amount: bigint) => headroomProblems([grant({ inPeriod: 4000000n, spent: 4000000n }), root], amount, Math.floor(NOW / 1000));
+    const folder = mkdtempSync(join(tmpdir(), 'procure-headroom-'));
+    const r = rulesWith();
+    const w = fakeVault(() => offer({ total: '2500000' }), { folder });
+    const lines: Line[] = [];
+    const end = await runJob({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW, job: BUY(), jobId: 'j-headroom', models: noModels, headroom });
+    expect(end.state).toBe('refused');
+    expect(lines.map((l) => l.kind)).not.toContain('approval.needed');
+    expect(JSON.stringify(lines)).toMatch(/per 86400 s period are used/);
+    expect(w.funded).toEqual([]);
+  });
+});
+
 describe('resume', () => {
-  it('follows a funded deal that a stopped run left', async () => {
+  it('follows a deal whose funding was started when the runner stopped', async () => {
     const { resumeJobs } = await import('./runner.ts');
-    const folder = mkdtempSync(join(tmpdir(), 'procure-resume-'));
-    mkdirSync(join(folder, 'jobs', 'j-1'), { recursive: true });
-    writeFileSync(join(folder, 'jobs', 'j-1', 'job.json'), JSON.stringify({ jobId: 'j-1', funded: { commitmentId: `0x${'ab'.repeat(32)}`, task: 'squares', total: '2000000' }, approvals: 0 }));
+    const r = rulesWith();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-crash-'));
+    const crashed = fakeVault(() => offer(), { folder, crash: true });
+    await expect(job({ folder, text: BUY(), models: noModels, world: () => crashed, jobId: 'j-crash' })).rejects.toThrow(/died while funding/);
+    expect(JSON.parse(readFileSync(join(folder, 'jobs', 'j-crash', 'job.json'), 'utf8')).funding).toMatchObject({ commitmentId: `0x${'ab'.repeat(32)}` });
     const w = fakeVault(undefined, { folder });
     const lines: Line[] = [];
-    const out = await resumeJobs({ folder, rules: rulesWith().rules, vault: w.vault, report: (l) => lines.push(l) });
-    expect(out[0]).toMatchObject({ outcome: 'Released' });
+    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault: w.vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l) });
+    expect(out[0]).toMatchObject({ state: 'released' });
     expect(w.followed).toHaveLength(1);
-    expect(lines.at(-1)).toMatchObject({ kind: 'job.end', resumed: true });
+    expect(w.funded).toEqual([]);
   });
 });
