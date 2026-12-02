@@ -1,0 +1,6 @@
+# The procurement runner on the always-on runner (T-659). load-secrets.sh writes /run/crow/runner/runner.env
+# (memory only, user crow-runner, mode 0400); the runner reads it with node --env-file. The Slack app never sees it.
+# The buyer model and the classifier, as the agent folder's agent.json names them (tools/duet/providers.ts, KEY_ENV).
+HOLDBACK_AGENT_ANTHROPIC_API_KEY=op://crow-runner/runner-anthropic/credential
+HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY=op://crow-runner/runner-deepseek/credential
+HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL=https://api.deepseek.com

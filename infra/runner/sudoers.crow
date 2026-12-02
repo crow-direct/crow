@@ -1,0 +1,4 @@
+# Crow's always-on runner (T-659): the Slack app's user may start the runner's wrapper as crow-runner, and nothing
+# else. The wrapper takes only the job commands on the one agent folder. install.sh checks this file with visudo.
+Defaults:crow-slack env_reset, !lecture
+crow-slack ALL=(crow-runner) NOPASSWD: /usr/local/lib/crow/procure.sh

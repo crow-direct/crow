@@ -1,0 +1,30 @@
+name: runner-install
+
+# T-659: installs Crow's always-on runner (infra/runner) on a fresh Ubuntu 24.04 runner with systemd and checks the
+# users, the secrets in memory, the sudo bridge, the heartbeat and the journal. A stub op stands in for 1Password.
+on:
+  pull_request:
+    paths: ['infra/runner/**', '.github/workflows/runner-install.yml']
+  push:
+    branches: [main]
+    paths: ['infra/runner/**', '.github/workflows/runner-install.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-install-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install and check
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: sudo bash infra/runner/ci-test.sh "$SHA"

@@ -1,0 +1,5 @@
+# Crow's Slack app on the always-on runner (T-659). load-secrets.sh reads each reference at start with the
+# service account crow-runner, which reads the vault crow-runner and nothing else, and writes /run/crow/slack.env
+# (memory only, root, mode 0400). Only crow-slack.service gets these; the runner never sees them.
+SLACK_BOT_TOKEN=op://crow-runner/runner-slack-bot/credential
+SLACK_APP_TOKEN=op://crow-runner/runner-slack-app/credential

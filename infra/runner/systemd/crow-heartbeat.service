@@ -1,0 +1,17 @@
+# Crow's always-on runner (T-659): one look at the services and the Slack socket; posts to #alerts when one has been
+# down longer than CROW_HEARTBEAT_MINUTES. The webhook is optional (/etc/crow/alerts.env); without it, the journal only.
+[Unit]
+Description=Crow: heartbeat of the Slack app and the runner
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+StateDirectory=crow-heartbeat
+EnvironmentFile=-/etc/crow/alerts.env
+Environment=CROW_HEARTBEAT_MINUTES=5
+ExecStart=/usr/local/bin/node --no-warnings /usr/local/lib/crow/heartbeat.mjs
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
