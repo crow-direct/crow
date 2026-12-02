@@ -1,3 +1,5 @@
+import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +9,13 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
-import { checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
+import { buildScope, checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { quoteLog } from './vaultbuy.ts';
+import { gist, quoteLog, readCard } from './vaultbuy.ts';
+import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry } from './vault-offer.ts';
+import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
+import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -182,7 +187,7 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
   it('1. a quote above mostPerJob and the task limit', async () => {
     const r = await job({ world: (f) => fakeVault(() => offer({ total: '9000000' }), { folder: f }) });
     expect(r.world.funded).toEqual([]);
-    expect(r.last).toMatchObject({ outcome: 'refused: nothing bought' });
+    expect(r.last).toMatchObject({ outcome: expect.stringMatching(/^refused: price: /) });
     expect(JSON.stringify(r.last)).toMatch(/above the limit of 3000000/);
   });
 
@@ -706,5 +711,276 @@ describe('offer times and tokens', () => {
     const mixed = { ...o, price: { ...o.price, token: `0x${'cd'.repeat(20)}` } } as Offer;
     expect(offerRefusals(rules, rules.tasks[0]!, mixed, { budget: 3000000n }, NOW / 1000, true)).toContain('price: the price and the total name different tokens');
     expect(offerRefusals(rules, rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
+  });
+});
+
+const LAB = `0x${'69'.repeat(20)}`;
+const VAULT = `0x${'be'.repeat(20)}`;
+const ORDER_T = { nonce: '{{nonce}}', waypoints: [[200, 0, 50], [220, 10, 40]] };
+const inboxRules = (patch: (t: J) => void = () => {}) => rulesWith((r) => {
+  r.vendors.push({ id: 'arm-lab', seller: LAB, policy: 'auto', card: 'http://127.0.0.1:8787/agent.json' });
+  const t: J = {
+    id: 'arm-run', vendor: 'arm-lab', description: 'one recorded robot arm run of the order, signed by the lab key', policy: 'auto', autoLimit: '4000000', most: '5000000',
+    inbox: { card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 },
+    scope: {}, order: { template: ORDER_T },
+    expect: { deliverable: { kind: 'dataset', description: 'order {{orderSha256}} nonce {{nonce}}' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: '{{orderSha256}}' }], maxSubmissions: 1 },
+    verify: { command: ['/usr/bin/true'], timeoutSec: 30 },
+    approvers: ['slack:T1:U1'],
+  };
+  patch(t);
+  r.tasks.push(t);
+});
+
+describe('an inbox seller', () => {
+  it('reads the card only when it names the approved seller and an encryption key', () => {
+    const key = 'A'.repeat(43);
+    expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key }, offers: [{ id: 'robot-arm-run' }] }, LAB, 'robot-arm-run')).toEqual({ seller: LAB, to: LAB, key, offers: ['robot-arm-run'] });
+    expect(readCard({ seller: SELLER, intake: { encryptionPublicKey: key } }, LAB)).toMatch(/not the approved/);
+    expect(readCard({ seller: LAB, intake: {} }, LAB)).toMatch(/no x25519/);
+    expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key }, offers: [{ id: 'other' }] }, LAB, 'robot-arm-run')).toMatch(/lists no offer/);
+    expect(readCard({ seller: LAB, intake: { encryptionPublicKey: key, address: `0x${'12'.repeat(20)}` } }, LAB)).toMatchObject({ to: `0x${'12'.repeat(20)}` });
+  });
+
+  it('proposes with the vault as the buyer, a total budget, the checks and the task\'s scope', () => {
+    const p = proposalOf({ to: LAB, cardKey: 'k', offer: 'robot-arm-run', want: 'one run', budget: '5000000', deliverable: { kind: 'dataset' }, checks: [{ id: 'rows' }], adjudicators: ADJ, scope: { orderText: '{"a":1}', orderSha256: 'ab', nonce: 'cd' }, expiresInSec: 600 }, { vault: VAULT, encryptionPublicKey: 'pub', token: COIN, price: 4000000n });
+    expect(p).toEqual({ type: 'crow-proposal', offer: 'robot-arm-run', buyer: VAULT, buyerEncryptionPublicKey: 'pub', want: 'one run', budget: { token: COIN, amount: '5000000', covers: 'total' }, terms: { price: { token: COIN, amount: '4000000' }, deliverable: { kind: 'dataset' }, template: 'checks-only', disclosure: 'public', checks: [{ id: 'rows' }], adjudicators: ADJ }, scope: { orderText: '{"a":1}', orderSha256: 'ab', nonce: 'cd' } });
+  });
+
+  it('takes an offer only from the card\'s seller, to the vault, answering this request', () => {
+    const id = `0x${'aa'.repeat(32)}`;
+    expect(matchesRequest({ nonce: id, seller: LAB, buyer: VAULT }, id, LAB, VAULT)).toBe(true);
+    expect(matchesRequest({ nonce: id, seller: SELLER, buyer: VAULT }, id, LAB, VAULT)).toBe(false);
+    expect(matchesRequest({ nonce: `0x${'bb'.repeat(32)}`, seller: LAB, buyer: VAULT }, id, LAB, VAULT)).toBe(false);
+    expect(matchesRequest({ nonce: id, seller: LAB, buyer: SELLER }, id, LAB, VAULT)).toBe(false);
+  });
+
+  it('takes a quote or an inbox in each task, never both, and no proposed price above its most', () => {
+    expect(() => inboxRules((t) => { t.quote = { url: 'https://x.example/quote' }; })).toThrow(/a quote or an inbox/);
+    expect(() => inboxRules((t) => { delete t.inbox; })).toThrow(/a quote or an inbox/);
+    expect(() => inboxRules((t) => { t.inbox.price = '6000000'; })).toThrow(/above its most/);
+    expect(() => inboxRules((t) => { t.inbox.card = 'http://lab.example/agent.json'; })).toThrow(/not https/);
+    expect(inboxRules().rules.tasks.find((t) => t.id === 'arm-run')?.inbox).toEqual({ card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 });
+  });
+});
+
+describe('opening the delivered bytes', () => {
+  const ev = (sha: string, plain: string) => [{ type: 'delivery.submitted', payload: { ciphertext: { sha256: sha }, plaintextSha256: plain } }];
+  const A = `sha256:${'a'.repeat(64)}`, B = `sha256:${'b'.repeat(64)}`;
+  it('opens only a delivery every answering operator records the same, with sha256 hashes', () => {
+    expect(agreedDelivery([ev(A, B), ev(A, B)])).toEqual({ sha256: A, plaintextSha256: B });
+    expect(agreedDelivery([ev(A, B), ev(B, B)])).toBe('the operators do not record the same delivery');
+    expect(agreedDelivery([[], []])).toBe('no delivery is recorded');
+    expect(agreedDelivery([])).toBe('no operator answered');
+    expect(agreedDelivery([ev('sha1:ab', B)])).toBe('the recorded hashes are not sha256 and 64 hex characters');
+  });
+});
+
+describe('the verifier and the chart', () => {
+  it('counts a run as valid only on exit 0 with valid true, and keeps only well-formed series', () => {
+    expect(readVerdict('{"valid":true,"summary":"VALID","series":{"names":["J1"],"points":[[0,1],[1,2]]}}', 0)).toEqual({ valid: true, summary: 'VALID', series: { names: ['J1'], points: [[0, 1], [1, 2]] } });
+    expect(readVerdict('{"valid":true,"summary":"VALID"}', 1).valid).toBe(false);
+    expect(readVerdict('RESULT: episode VALID', 0)).toEqual({ valid: false, summary: 'the verifier gave no verdict (exit 0)' });
+    expect(readVerdict('{"valid":false,"summary":"2 checks failed","series":{"names":["J1"],"points":[[0,"x"],[1]]}}', 1)).toEqual({ valid: false, summary: '2 checks failed' });
+  });
+
+  it('sandboxes the verifier: no network, no fork, writes only to its folder, no keys or env files', () => {
+    const p = sandboxProfile({ writable: '/tmp/v/out', readable: ['/tmp/v'], hidden: ['/tmp/agent'], exec: ['/usr/bin/python3'], home: '/Users/x' });
+    for (const rule of ['(deny network*)', '(deny process-fork)', '(deny file-write*)', '(deny file-read-data)', '(deny process-exec)', '(deny process-exec (literal "/usr/bin/open"))', '(deny file-read* (subpath "/tmp/agent"))']) expect(p).toContain(rule);
+    expect(p).toContain('[cC][rR][oO][wW]-');
+    expect(p).not.toContain('(allow file-read-data (subpath "/System"))');
+    expect(p.lastIndexOf('(deny file-read* (subpath "/tmp/agent"))')).toBeGreaterThan(p.indexOf('(allow file-read-data (subpath "/tmp/v"))'));
+  });
+
+  it('runs a vendor-supplied verifier only while its pinned files are unchanged', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pins-'));
+    const file = join(dir, 'verify.py');
+    writeFileSync(file, 'print(1)');
+    const sha = createHash('sha256').update('print(1)').digest('hex');
+    expect(pinProblems({ [file]: sha })).toEqual([]);
+    writeFileSync(file, 'print(2)');
+    expect(pinProblems({ [file]: sha })).toEqual(['verify.py changed since the owner pinned it']);
+    expect(pinProblems({ [join(dir, 'gone.py')]: sha })).toEqual(['gone.py is missing']);
+    const task = inboxRules((t) => { t.verify.pins = { [file]: sha }; }).rules.tasks.find((t) => t.id === 'arm-run')!;
+    expect(await verifyWork(task, { workFile: file, dir, hidden: [], platform: 'darwin' })).toEqual({ ran: false, valid: false, summary: 'not run: verify.py changed since the owner pinned it' });
+    expect(() => inboxRules((t) => { t.verify.pins = { 'relative.py': sha }; })).toThrow(/absolute file paths/);
+  });
+
+  it('draws a PNG chart with no packages', () => {
+    const png = lineChart({ names: ['J1', 'J2'], points: Array.from({ length: 50 }, (_, i) => [i, Math.sin(i / 5) * 30, i]) });
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(png.readUInt32BE(16)).toBe(960);
+    expect(encodePng(1, 1, new Uint8Array([255, 0, 0])).length).toBeGreaterThan(50);
+  });
+});
+
+describe('a robot run from one message, through the inbox', () => {
+  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string; open?: 'exact' | 'fails' } = {}) {
+    const r = inboxRules();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-'));
+    const lines: Line[] = [];
+    const quoted: J[] = [];
+    const vault: VaultClient = {
+      async quote(task, seller, scope, budget, x) {
+        quoted.push({ task: task.id, seller, scope, budget: budget.toString(), values: x?.values, adjudicators: x?.adjudicators });
+        x?.progress?.('proposal.sent', { requestId: `0x${'aa'.repeat(32)}`, priceBaseUnits: (budget - 1000000n).toString() });
+        const price = o.counterPrice ?? (budget - 1000000n).toString();
+        const of = offer({ total: (BigInt(price) + 1000000n).toString() });
+        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
+        x?.progress?.('offer.received', { commitmentId: of.commitmentId, priceBaseUnits: price, totalBaseUnits: filled.fees.total.amount, counter: o.counterPrice !== undefined });
+        return { ok: true, offer: filled, vaultAllows: true };
+      },
+      async fund() { return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
+      async follow() {
+        const file = join(folder, 'delivered');
+        writeFileSync(file, '{"episode":"run-1"}');
+        return { outcome: 'Released', work: file };
+      },
+      ...(o.open ? { async open(_id: string, file: string) {
+        if (o.open === 'fails') return { ok: false as const, why: 'no operator released a key to the vault' };
+        writeFileSync(file, Buffer.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]));
+        return { ok: true as const, bytes: 5, sha256: 'sha256:ee' };
+      } } : {}),
+    };
+    const verified: J[] = [];
+    const result = await runJob({
+      folder, job: o.text ?? 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: `j-inbox-${++jobs}`,
+      models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
+      verify: async (_t, v) => { verified.push(v); return { ran: true, valid: o.verifyValid ?? true, summary: o.verifyValid === false ? 'NOT VALID: 2 check(s) failed' : 'VALID', chart: join(folder, 'chart.png'), legend: [{ name: 'J1', color: 'blue' }] }; },
+    });
+    return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)! };
+  }
+
+  it('proposes, adopts the offer, funds within the rules, and posts the verifier result after release', async () => {
+    const r = await run();
+    expect(r.result.state).toBe('released');
+    expect(r.kinds).toEqual(['job.start', 'grant', 'quote.ask', 'proposal.sent', 'offer.received', 'quote', 'decision', 'held', 'following', 'verified', 'job.end']);
+    expect(r.quoted[0].adjudicators).toEqual(ADJ);
+    expect(r.quoted[0].values.orderText).toContain('"waypoints":[[200,0,50],[220,10,40]]');
+    expect(r.verified[0].orderText).toBe(r.quoted[0].values.orderText);
+    expect(r.last).toMatchObject({ state: 'released', verify: { valid: true, summary: 'VALID' } });
+    expect(r.lines.find((l) => l.kind === 'verified')).toMatchObject({ note: expect.stringMatching(/changes nothing paid/) });
+  });
+
+  it('keeps the delivered bytes exactly, byte-order mark included, and falls back to the text copy when they cannot be opened', async () => {
+    const exact = await run({ open: 'exact' });
+    expect(exact.kinds.slice(-4)).toEqual(['following', 'opened', 'verified', 'job.end']);
+    expect(readFileSync(exact.verified[0].workFile)).toEqual(Buffer.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]));
+    const fails = await run({ open: 'fails' });
+    expect(fails.lines.find((l) => l.kind === 'open.failed')).toMatchObject({ why: 'no operator released a key to the vault' });
+    expect(readFileSync(fails.verified[0].workFile, 'utf8')).toBe('{"episode":"run-1"}');
+  });
+
+  it('asks the owner for a counter-offer above the automatic limit, and refuses one above the ceiling', async () => {
+    const asks = await run({ counterPrice: '3500000', text: 'buy\ntask: arm-run\nbudget: 5 tUSDC\nby: within 24 hours' });
+    expect(asks.result.state).toBe('needs_approval');
+    expect(asks.lines.find((l) => l.kind === 'offer.received')).toMatchObject({ counter: true });
+    const over = await run({ counterPrice: '4500000', text: 'buy\ntask: arm-run\nbudget: 5 tUSDC\nby: within 24 hours' });
+    expect(over.result.state).toBe('refused');
+    expect(JSON.stringify(over.last)).toMatch(/above the limit/);
+  });
+
+  it('refuses an offer signed by another seller, and reports a failed verifier without changing the payment', async () => {
+    const forged = await run({ seller: SELLER });
+    expect(forged.result.state).toBe('refused');
+    expect(JSON.stringify(forged.last)).toMatch(/not the approved vendor arm-lab/);
+    const bad = await run({ verifyValid: false });
+    expect(bad.result.state).toBe('released');
+    expect(bad.last).toMatchObject({ verify: { valid: false, summary: 'NOT VALID: 2 check(s) failed' } });
+  });
+});
+
+describe('quotes that wait for the seller\'s approval', () => {
+  it('retries only a pending, busy or failing quote, with a capped backoff', () => {
+    for (const st of [202, 429, 502, 503]) expect(quoteRetry(st, null)).toBe(true);
+    expect(quoteRetry(200, { status: 'pending' })).toBe(true);
+    for (const st of [200, 400, 401, 403, 404, 409, 422]) expect(quoteRetry(st, { commitmentId: '0x' })).toBe(false);
+    expect([0, 1, 2, 3, 4, 9].map(backoffMs)).toEqual([10_000, 20_000, 40_000, 80_000, 120_000, 120_000]);
+  });
+
+  it('takes quote options and a wait in the rules, and refuses options that are not an object', () => {
+    const r = rulesWith((x) => { x.tasks[0].quote.options = { offerPrice: '199000000' }; x.tasks[0].quote.waitSec = 21600; });
+    expect(r.rules.tasks[0]!.quote).toMatchObject({ options: { offerPrice: '199000000' }, waitSec: 21600 });
+    expect(() => rulesWith((x) => { x.tasks[0].quote.options = ['199']; })).toThrow(/quote options/);
+  });
+});
+
+describe('a chart from JSON pointers in the delivered work', () => {
+  const doc = { manifest: { preview: { t_ms: [0, 8, 16, 24], q1_mdeg: [0, 1000, 2000, 3000], 'q/2': [5, 5, 5, 5] } } };
+  it('reads JSON pointers, scaled, and refuses lists of other lengths or non-numbers', () => {
+    expect(at(doc, '/manifest/preview/q~12')).toEqual([5, 5, 5, 5]);
+    expect(seriesFrom(doc, { x: { pointer: '/manifest/preview/t_ms', scale: 0.001 }, series: [{ name: 'J1', pointer: '/manifest/preview/q1_mdeg', scale: 0.001 }] })).toEqual({ names: ['J1'], points: [[0, 0], [0.008, 1], [0.016, 2], [0.024, 3]] });
+    expect(seriesFrom(doc, { x: { pointer: '/manifest/preview/t_ms' }, series: [{ name: 'J1', pointer: '/manifest/nothing' }] })).toMatch(/is not a list of 4 numbers/);
+    expect(seriesFrom({ manifest: { preview: { t_ms: [0, 'x'] } } }, { x: { pointer: '/manifest/preview/t_ms' }, series: [] })).toMatch(/not a list of numbers/);
+  });
+
+  it('checks the chart in the rules', () => {
+    const ok = inboxRules((t) => { t.chart = { x: { pointer: '/manifest/preview/t_ms', scale: 0.001 }, series: [{ name: 'J1', pointer: '/manifest/preview/q1_mdeg', scale: 0.001 }] }; });
+    expect(ok.rules.tasks.find((t) => t.id === 'arm-run')?.chart?.series[0]?.name).toBe('J1');
+    expect(() => inboxRules((t) => { t.chart = { x: { pointer: 'no-slash' }, series: [{ name: 'J1', pointer: '/a' }] }; })).toThrow(/JSON pointer/);
+    expect(() => inboxRules((t) => { t.chart = { x: { pointer: '/a' }, series: Array.from({ length: 7 }, (_, i) => ({ name: `J${i}`, pointer: '/a' })) }; })).toThrow(/1 to 6 series/);
+  });
+});
+
+describe('orders and payouts from the seller\'s own template', () => {
+  it('fills the order with the fixed scope, a fresh nonce and the issue time, and sends the fixed scope', () => {
+    const r = inboxRules((t) => { t.fixed = { task: 'joint_waypoints' }; t.order = { template: { schema: 'roaas-task/1', task: '{{task}}', nonce: '{{nonce}}', issued_at_utc: '{{issuedAt}}', params: { speed_factor: 30, waypoints: [[1, 2, 3, 4, 5, 6]] } } }; });
+    const task = r.rules.tasks.find((t) => t.id === 'arm-run')!;
+    const b = buildScope(task, {}, 'ab'.repeat(16), '2026-12-02T16:00:00Z');
+    expect(JSON.parse(b.scope.orderText)).toEqual({ schema: 'roaas-task/1', task: 'joint_waypoints', nonce: 'ab'.repeat(16), issued_at_utc: '2026-12-02T16:00:00Z', params: { speed_factor: 30, waypoints: [[1, 2, 3, 4, 5, 6]] } });
+    expect(Object.keys(b.scope).sort()).toEqual(['nonce', 'orderSha256', 'orderText', 'task']);
+    expect(b.values['task']).toBe('joint_waypoints');
+  });
+
+  it('refuses an offer that pays another address than the vendor\'s payout', () => {
+    const r = rulesWith((x) => { x.vendors[0].payout = `0x${'77'.repeat(20)}`; });
+    const o = offer();
+    expect(offerRefusals(r.rules, r.rules.tasks[0]!, o, { budget: 3000000n }, NOW / 1000, true)).toContain(`payout: the offer pays ${SELLER}, not crow-test's payout address`);
+    expect(offerRefusals(r.rules, r.rules.tasks[0]!, { ...o, sellerPayoutAddress: `0x${'77'.repeat(20)}` } as Offer, { budget: 3000000n }, NOW / 1000, true)).toEqual([]);
+  });
+});
+
+describe('a chart from a CSV inside the delivered work', () => {
+  const csv = 't_controller_ms,q1,q2\n1000,0,500\n1008,1.5,500\nbad,row\n1016,3,499\n';
+  const spec = { csv: { pointer: '/telemetry_gz_b64', encoding: 'base64-gzip' as const }, x: { column: 't_controller_ms', scale: 0.001 }, series: [{ name: 'J1', column: 'q1' }, { name: 'J2', column: 'q2' }] };
+  it('reads named columns from base64 gzip text, skips rows that are not numbers, and starts time at zero', () => {
+    const doc = { telemetry_gz_b64: gzipSync(Buffer.from(csv)).toString('base64') };
+    expect(seriesFrom(doc, spec)).toEqual({ names: ['J1', 'J2'], points: [[0, 0, 500], [0.008, 1.5, 500], [0.016, 3, 499]] });
+    expect(seriesFrom({ telemetry_gz_b64: 'not gzip' }, spec)).toMatch(/does not decode/);
+    expect(csvColumns(csv, ['q9'])).toBe('the CSV has no column q9');
+  });
+
+  it('checks a CSV chart in the rules', () => {
+    expect(inboxRules((t) => { t.chart = spec; }).rules.tasks.find((t) => t.id === 'arm-run')?.chart?.csv).toEqual({ pointer: '/telemetry_gz_b64', encoding: 'base64-gzip' });
+    expect(() => inboxRules((t) => { t.chart = { ...spec, csv: { pointer: '/x', encoding: 'zip' } }; })).toThrow(/text or base64-gzip/);
+    expect(() => inboxRules((t) => { t.chart = { ...spec, x: { pointer: '/a' } }; })).toThrow(/CSV column name/);
+  });
+});
+
+describe('a job that ends with nothing bought says why', () => {
+  it('carries the agent\'s own reason when it finishes without buying a passed quote', async () => {
+    const r = await job({ buyer: buyerScript([
+      () => ({ calls: [call('ask_quote', { task: 'squares', scope: { rows: 5 } })] }),
+      () => ({ calls: [call('finish', { reason: 'The quote was exactly 2 tUSDC, not under 2.' })] }),
+    ]) });
+    expect(r.result.state).toBe('not_bought');
+    expect(r.last).toMatchObject({ kind: 'job.end', state: 'not_bought', outcome: 'the agent bought nothing: The quote was exactly 2 tUSDC, not under 2.' });
+  });
+
+  it('says no offer came, with the reason, when the seller gives none', async () => {
+    const world = (folder: string) => {
+      const w = fakeVault(undefined, { folder });
+      w.vault.quote = async () => ({ ok: false, reason: 'no offer from the seller within 7200 s: nothing was paid' });
+      return w;
+    };
+    const r = await job({ text: 'buy\ntask: squares\nrows: 5\nbudget: 3 tUSDC', world });
+    expect(r.last).toMatchObject({ state: 'not_bought', outcome: 'no offer: no offer from the seller within 7200 s: nothing was paid' });
+  });
+});
+
+describe('a vault client failure names its cause', () => {
+  it('picks the line that says what failed, not the call data after it', () => {
+    const err = 'Funding failed.\nContractFunctionExecutionError: The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.\nRequest Arguments:\n  from: 0xa4ee\n  data: 0x' + 'ab'.repeat(200) + '\n000000000000000000000000000000000f4240ff7d5d1a72724248ab66877c7fc97484c9e8223a2514';
+    expect(gist(err)).toMatch(/exceeds the balance of the account/);
+    expect(gist('a\nb\nc')).toBe('a b c');
   });
 });

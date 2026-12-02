@@ -224,7 +224,7 @@ export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
   if (!folder || !['check', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
-    console.error('node tools/procure/procure.ts setup|check|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work');
+    console.error('node tools/procure/procure.ts setup|check|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
     return 2;
   }
   const dir = resolve(folder);
@@ -258,9 +258,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'show') {
     const [jobId, what] = rest;
-    if (!jobId || !['status', 'details', 'why', 'work'].includes(what ?? '')) throw new Error('show <folder> <job> status|details|why|work');
+    if (!jobId || !['status', 'details', 'why', 'work', 'chart'].includes(what ?? '')) throw new Error('show <folder> <job> status|details|why|work|chart');
     const r = showJob(dir, jobId, what as 'status');
-    if (what === 'work' && r.file && existsSync(r.file)) {
+    if ((what === 'work' || what === 'chart') && r.file && existsSync(r.file)) {
       process.stdout.write(readFileSync(r.file));
       return 0;
     }
