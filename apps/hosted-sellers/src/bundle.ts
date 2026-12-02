@@ -66,6 +66,7 @@ export function checkBundle(raw: unknown): HostedSeller {
     c.quoteAuth?.env,
     c.alerts?.secretEnv,
     c.redelivery?.readyAuth?.env,
+    c.inbox?.approveAuth?.env,
   ].filter((v): v is string => typeof v === 'string');
   if (new Set(credentialVars).size !== credentialVars.length) throw new Error(`the ${b.slug} configuration names one variable for two credentials: each needs its own`);
   for (const v of credentialVars) {

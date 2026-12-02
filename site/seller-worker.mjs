@@ -4,7 +4,7 @@
 // checks its sha256 and writes it beside the seller's bundle, seller-bundle.txt.
 
 import text from "./seller-bundle.txt";
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual, webcrypto } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { basename, dirname, join, relative } from "node:path";
@@ -9506,7 +9506,7 @@ function encodeMessage(m) {
 			} : {
 				source: "",
 				round: 0n,
-				value: ZERO32$2,
+				value: ZERO32$3,
 				signature: "0x"
 			},
 			encryptedKeys: (m.encryptedKeys ?? []).map(key$1),
@@ -9588,7 +9588,7 @@ function encodeMessage(m) {
 		case "MutualSettlement": return {
 			commitmentId: m.commitmentId,
 			hasDelivery: m.deliveryHash !== null,
-			deliveryHash: m.deliveryHash ?? ZERO32$2,
+			deliveryHash: m.deliveryHash ?? ZERO32$3,
 			payouts: m.payouts.map((p) => ({
 				to: p.to,
 				amount: amount(p.amount)
@@ -9601,7 +9601,7 @@ function encodeMessage(m) {
 			eventSeq: BigInt(m.eventSeq),
 			eventHash: m.eventHash,
 			hasCommitment: m.commitmentId !== void 0,
-			commitmentId: m.commitmentId ?? ZERO32$2
+			commitmentId: m.commitmentId ?? ZERO32$3
 		};
 		case "Delivery": return {
 			commitmentId: m.commitmentId,
@@ -9702,14 +9702,14 @@ async function verifyCoSigned(domain, m, buyer, seller, check) {
 	const t = typed(domain, m.type, encoded);
 	return await recoversTo(t, buyerSignature, buyer, check) && await recoversTo(t, sellerSignature, seller, check);
 }
-var SIMCHAIN_VERIFYING_CONTRACT, ZERO32$2, ZERO_ADDRESS$3, field, stamp, expiring, structs, termsType, messageTypes, eip712Types, amount, key$1, scope, isSealed, expiry, typed, requestBodyHash, messageDigest, termsDigest, signTerms, signMessage, verifyMutualSettlement;
+var SIMCHAIN_VERIFYING_CONTRACT, ZERO32$3, ZERO_ADDRESS$3, field, stamp, expiring, structs, termsType, messageTypes, eip712Types, amount, key$1, scope, isSealed, expiry, typed, requestBodyHash, messageDigest, requestId, termsDigest, signTerms, signMessage, verifyMutualSettlement;
 var init_eip712 = __esmMin((() => {
 	init__esm();
 	init_accounts();
 	init_canonical();
 	init_timing();
 	SIMCHAIN_VERIFYING_CONTRACT = "0x00000000000000000000000000000000484f4c44";
-	ZERO32$2 = `0x${"0".repeat(64)}`;
+	ZERO32$3 = `0x${"0".repeat(64)}`;
 	ZERO_ADDRESS$3 = `0x${"0".repeat(40)}`;
 	field = (name, type) => ({
 		name,
@@ -10017,6 +10017,11 @@ var init_eip712 = __esmMin((() => {
 	});
 	requestBodyHash = (sealed) => canonicalKeccak(sealed);
 	messageDigest = (domain, message) => hashTypedData(typed(domain, message.type, encodeMessage(message)));
+	requestId = (domain, r) => {
+		const unsigned = { ...r };
+		delete unsigned.signature;
+		return messageDigest(domain, unsigned);
+	};
 	termsDigest = (domain, terms) => hashTypedData(typed(domain, "CommitmentTerms", typedTermsOf(terms)));
 	signTerms = (privateKey, domain, terms) => sign(privateKey, typed(domain, "CommitmentTerms", typedTermsOf(terms)));
 	signMessage = (privateKey, domain, message) => sign(privateKey, typed(domain, message.type, encodeMessage(message)));
@@ -51283,7 +51288,7 @@ var init_validators = __esmMin((() => {
 // packages/core/dist/parse.js
 function walk(value, signed, path = "") {
 	if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value) ? `${path || "/"} is not an exact integer` : void 0;
-	if (typeof value === "string") return signed && ADDRESS$1.test(value) && !isAddress(value, { strict: true }) ? `${path || "/"} has an invalid address checksum` : void 0;
+	if (typeof value === "string") return signed && ADDRESS$2.test(value) && !isAddress(value, { strict: true }) ? `${path || "/"} has an invalid address checksum` : void 0;
 	if (Array.isArray(value)) {
 		for (const [i, v] of value.entries()) {
 			const bad = walk(v, signed, `${path}/${i}`);
@@ -51400,7 +51405,7 @@ function adjudicatorRules(a) {
 		if (2 * n <= d) return `policy.${key} ${n}/${d} is not more than one half`;
 	}
 }
-var UINT32_MAX, ADDRESS$1, errorText, parseAdjudicator, parseAgent, parseAppeal, parseClub, parseCommitmentState, parseAnyCommitment, parseCommitment, parseDisclosure, parseProjection, parseDelivery$1, parseEvent, parseJudgeVerdict, parseCodedJudgeVerdict, parseAnyJudgeVerdict, parseJudgment, parseMandate, parseMessage, parseOperatorStatus, parsePage, parseReceipt;
+var UINT32_MAX, ADDRESS$2, errorText, parseAdjudicator, parseAgent, parseAppeal, parseClub, parseCommitmentState, parseAnyCommitment, parseCommitment, parseDisclosure, parseProjection, parseDelivery$1, parseEvent, parseJudgeVerdict, parseCodedJudgeVerdict, parseAnyJudgeVerdict, parseJudgment, parseMandate, parseMessage, parseOperatorStatus, parsePage, parseReceipt;
 var init_parse = __esmMin((() => {
 	init__esm();
 	init_beacon();
@@ -51409,7 +51414,7 @@ var init_parse = __esmMin((() => {
 	init_result();
 	init_validators();
 	UINT32_MAX = 2 ** 32 - 1;
-	ADDRESS$1 = /^0x[0-9a-fA-F]{40}$/;
+	ADDRESS$2 = /^0x[0-9a-fA-F]{40}$/;
 	errorText = (e) => e ? `${e.instancePath || "/"} ${e.message ?? "is invalid"}` : "is invalid";
 	parseAdjudicator = parserFor("adjudicator", false, adjudicatorRules);
 	parseAgent = parserFor("agent", true);
@@ -51438,7 +51443,34 @@ var init_parse = __esmMin((() => {
 }));
 
 // packages/core/dist/crypto/errors.js
-var init_errors$2 = __esmMin((() => {}));
+var MESSAGES, CryptoError;
+var init_errors$2 = __esmMin((() => {
+	MESSAGES = {
+		invalid_key: "content key must be 32 bytes",
+		invalid_random: "random source returned the wrong number of bytes",
+		invalid_plaintext: "plaintext must be a Uint8Array",
+		plaintext_too_large: "plaintext would exceed the maximum ciphertext size",
+		invalid_expected_hash: "open requires the committed plaintext hash as sha256:<64 lowercase hex>",
+		malformed_ciphertext: "ciphertext is too short to hold an IV and a tag",
+		decrypt_failed: "ciphertext failed authentication: wrong key or tampered bytes",
+		plaintext_hash_mismatch: "decrypted plaintext does not match the committed plaintext hash",
+		unsupported_scheme: "unsupported key envelope scheme",
+		malformed_envelope: "key envelope is not a well-formed x25519-xsalsa20poly1305 envelope",
+		unwrap_failed: "key envelope failed authentication: wrong recipient key or tampered envelope",
+		invalid_public_key: "recipient public key is not a usable 32-byte X25519 key",
+		invalid_secret_key: "recipient secret key must be 32 bytes",
+		no_envelope_for_recipient: "no key envelope for this recipient",
+		duplicate_recipient: "more than one key envelope for the same recipient"
+	};
+	CryptoError = class extends Error {
+		name = "CryptoError";
+		code;
+		constructor(code) {
+			super(MESSAGES[code]);
+			this.code = code;
+		}
+	};
+}));
 
 // packages/core/dist/crypto/hash.js
 function sha256$1(bytes) {
@@ -51450,9 +51482,35 @@ var init_hash = __esmMin((() => {}));
 var init_random = __esmMin((() => {}));
 
 // packages/core/dist/crypto/content.js
+var CONTENT_KEY_BYTES, REDACTED$1, ContentKey;
 var init_content = __esmMin((() => {
+	init_errors$2();
 	init_hash();
 	init_random();
+	CONTENT_KEY_BYTES = 32;
+	REDACTED$1 = "ContentKey(redacted)";
+	ContentKey = class ContentKey {
+		#bytes;
+		constructor(bytes) {
+			this.#bytes = bytes;
+		}
+		static fromBytes(bytes) {
+			if (!(bytes instanceof Uint8Array) || bytes.length !== 32) throw new CryptoError("invalid_key");
+			return new ContentKey(Uint8Array.from(bytes));
+		}
+		exportBytes() {
+			return Uint8Array.from(this.#bytes);
+		}
+		toString() {
+			return REDACTED$1;
+		}
+		toJSON() {
+			return REDACTED$1;
+		}
+		[Symbol.for("nodejs.util.inspect.custom")]() {
+			return REDACTED$1;
+		}
+	};
 }));
 
 // (ignored) node_modules/.pnpm/tweetnacl@1.0.3/node_modules/tweetnacl
@@ -53829,20 +53887,61 @@ var require_nacl_fast = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 }));
 
 // packages/core/dist/crypto/envelope.js
-var import_nacl_fast$1;
+function decodeBase64Url(text) {
+	if (typeof text !== "string" || !BASE64URL.test(text) || text.length % 4 === 1) return void 0;
+	const bytes = Buffer.from(text, "base64url");
+	return bytes.toString("base64url") === text ? new Uint8Array(bytes) : void 0;
+}
+function canonicalPoint(key) {
+	if (key.length !== KEY_BYTES || (key[31] & 128) !== 0) return false;
+	return !(key[31] === 127 && key.subarray(1, 31).every((b) => b === 255) && key[0] >= 237);
+}
+function encryptionKeyPairFromSecretKey(secretKey) {
+	if (!(secretKey instanceof Uint8Array) || secretKey.length !== KEY_BYTES) throw new CryptoError("invalid_secret_key");
+	return import_nacl_fast$1.default.box.keyPair.fromSecretKey(Uint8Array.from(secretKey));
+}
+function unwrapKey(sealed, recipientSecretKey) {
+	if (sealed?.scheme !== "x25519-xsalsa20poly1305") throw new CryptoError("unsupported_scheme");
+	if (!(recipientSecretKey instanceof Uint8Array) || recipientSecretKey.length !== KEY_BYTES) throw new CryptoError("invalid_secret_key");
+	const envelope = decodeBase64Url(sealed.ciphertext);
+	if (!envelope || envelope.length !== ENVELOPE_BYTES) throw new CryptoError("malformed_envelope");
+	const ephemeralPublicKey = envelope.slice(0, KEY_BYTES);
+	if (!canonicalPoint(ephemeralPublicKey)) throw new CryptoError("malformed_envelope");
+	if (allZero(import_nacl_fast$1.default.scalarMult(Uint8Array.from(recipientSecretKey), ephemeralPublicKey))) throw new CryptoError("malformed_envelope");
+	const nonce = envelope.slice(KEY_BYTES, 56);
+	const box = envelope.slice(56);
+	const opened = import_nacl_fast$1.default.box.open(box, nonce, ephemeralPublicKey, Uint8Array.from(recipientSecretKey));
+	if (!opened || opened.length !== 32) throw new CryptoError("unwrap_failed");
+	return ContentKey.fromBytes(opened);
+}
+var import_nacl_fast$1, ENVELOPE_SCHEME, KEY_BYTES, ENVELOPE_BYTES, BASE64URL, encodeBase64Url, allZero, encodePublicKey;
 var init_envelope = __esmMin((() => {
 	import_nacl_fast$1 = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
 	init_content();
+	init_errors$2();
 	init_random();
+	ENVELOPE_SCHEME = "x25519-xsalsa20poly1305";
+	KEY_BYTES = 32;
+	ENVELOPE_BYTES = 56 + 32 + 16;
+	BASE64URL = /^[A-Za-z0-9_-]+$/;
+	encodeBase64Url = (bytes) => Buffer.from(bytes).toString("base64url");
+	allZero = (bytes) => bytes.every((b) => b === 0);
+	encodePublicKey = (publicKey) => {
+		if (!canonicalPoint(publicKey)) throw new CryptoError("invalid_public_key");
+		return encodeBase64Url(publicKey);
+	};
 }));
 
 // packages/core/dist/private.js
+var READ_TOKEN_SCHEME, readTokenHeader;
 var init_private = __esmMin((() => {
 	init_content();
 	init_envelope();
 	init_random();
 	init_eip712();
 	init_parse();
+	READ_TOKEN_SCHEME = "Holdback-ReadToken";
+	readTokenHeader = (t) => `${READ_TOKEN_SCHEME} ${Buffer.from(JSON.stringify(t), "utf8").toString("base64url")}`;
 }));
 
 // packages/core/dist/signer.js
@@ -53887,7 +53986,7 @@ function atEpoch(o) {
 		buyer: ZERO_ADDRESS$2,
 		buyerPaymentAddress: ZERO_ADDRESS$2,
 		buyerEncryptionPublicKey: "",
-		nonce: ZERO32$1,
+		nonce: ZERO32$2,
 		createdAt: EPOCH,
 		disclosure: { level: "public" },
 		timing: {
@@ -53909,7 +54008,7 @@ function typedDelivery(d) {
 	const m = typedDataOf({
 		...d,
 		type: "Delivery",
-		commitmentId: ZERO32$1,
+		commitmentId: ZERO32$2,
 		attempt: 1
 	}).message;
 	return {
@@ -54167,7 +54266,7 @@ async function standingApproval(seller, domain, chainId, now, digest, blob) {
 		return false;
 	}
 }
-var STANDING_SELLER_DOMAIN, TAKE, STANDING_DELIVERY, secs$2, settlementOf, after, ZERO_ADDRESS$2, ZERO32$1, EPOCH, standingTypes, templateHash, templateDigest, takeNonce, STANDING_OFFER_ABI, FILL_ABI, TYPE, typeHash, enc$1, SIM_TAG;
+var STANDING_SELLER_DOMAIN, TAKE, STANDING_DELIVERY, secs$2, settlementOf, after, ZERO_ADDRESS$2, ZERO32$2, EPOCH, standingTypes, templateHash, templateDigest, takeNonce, STANDING_OFFER_ABI, FILL_ABI, TYPE, typeHash, enc$1, SIM_TAG;
 var init_standing = __esmMin((() => {
 	init__esm();
 	init_eip712();
@@ -54190,7 +54289,7 @@ var init_standing = __esmMin((() => {
 	});
 	after = (createdAt, offset) => toTimestamp(Date.parse(createdAt) + offset * 1e3);
 	ZERO_ADDRESS$2 = "0x0000000000000000000000000000000000000000";
-	ZERO32$1 = "0x0000000000000000000000000000000000000000000000000000000000000000";
+	ZERO32$2 = "0x0000000000000000000000000000000000000000000000000000000000000000";
 	EPOCH = "1970-01-01T00:00:00Z";
 	standingTypes = () => ({
 		TokenAmount: eip712Types.TokenAmount,
@@ -55148,9 +55247,28 @@ var init_dist$3 = __esmMin((() => {
 }));
 
 // packages/core/dist/crypto/proposal.js
+/** Opens a request's `sealed` with the seller's secret key. AES-GCM's tag proves the bytes; no plaintext hash travels with them. */
+async function openProposal(sealed, sellerSecretKey) {
+	const key = unwrapKey(sealed.envelope, sellerSecretKey);
+	const bytes = Buffer.from(sealed.ciphertext, "base64url");
+	if (bytes.length < 28) throw new CryptoError("malformed_ciphertext");
+	const aes = await webcrypto.subtle.importKey("raw", key.exportBytes(), { name: "AES-GCM" }, false, ["decrypt"]);
+	try {
+		return new Uint8Array(await webcrypto.subtle.decrypt({
+			name: "AES-GCM",
+			iv: bytes.subarray(0, IV_BYTES),
+			tagLength: 128
+		}, aes, bytes.subarray(IV_BYTES)));
+	} catch {
+		throw new CryptoError("decrypt_failed");
+	}
+}
+var IV_BYTES;
 var init_proposal = __esmMin((() => {
 	init_content();
 	init_envelope();
+	init_errors$2();
+	IV_BYTES = 12;
 }));
 
 // packages/core/dist/crypto/index.js
@@ -58440,7 +58558,7 @@ function cutFreeText(json, rationaleCap) {
 		evidence: 0
 	};
 	const evidenceCut = /* @__PURE__ */ new Set();
-	if (!isRecord$5(json)) return {
+	if (!isRecord$6(json)) return {
 		cut,
 		evidenceCut
 	};
@@ -58453,7 +58571,7 @@ function cutFreeText(json, rationaleCap) {
 		return true;
 	};
 	const cs = Object.hasOwn(json, "criteria") ? json["criteria"] : void 0;
-	if (Array.isArray(cs)) cs.forEach((c, i) => isRecord$5(c) && field(c, "evidence", 300) && evidenceCut.add(i));
+	if (Array.isArray(cs)) cs.forEach((c, i) => isRecord$6(c) && field(c, "evidence", 300) && evidenceCut.add(i));
 	cut.evidence = evidenceCut.size;
 	cut.injectionEvidence = field(json, "injectionEvidence", 300);
 	cut.rationale = field(json, "rationale", rationaleCap);
@@ -58576,7 +58694,7 @@ function parseVerdict$1(raw, opts) {
 		redactedUrls
 	};
 }
-var MAX_OUTPUT_CHARS$1, URL_REDACTION$1, CUT_MARK, EVIDENCE_MAX, INJECTION_EVIDENCE_MAX, RATIONALE_MAX, SPACE$1, DEFANGED_DOT$1, WIDE_DOT$1, isSpace$1, URL_TEST$1, URL_ALL$1, hasUrl$1, abstain$2, squash$2, isRecord$5, anyCut;
+var MAX_OUTPUT_CHARS$1, URL_REDACTION$1, CUT_MARK, EVIDENCE_MAX, INJECTION_EVIDENCE_MAX, RATIONALE_MAX, SPACE$1, DEFANGED_DOT$1, WIDE_DOT$1, isSpace$1, URL_TEST$1, URL_ALL$1, hasUrl$1, abstain$2, squash$2, isRecord$6, anyCut;
 var init_verdict = __esmMin((() => {
 	init_dist$3();
 	MAX_OUTPUT_CHARS$1 = 65536;
@@ -58598,7 +58716,7 @@ var init_verdict = __esmMin((() => {
 		detail
 	});
 	squash$2 = (s) => s.toLowerCase().replace(/[^0-9a-z]/g, "");
-	isRecord$5 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+	isRecord$6 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 	anyCut = (c) => c.rationale || c.injectionEvidence || c.evidence > 0;
 }));
 
@@ -58620,7 +58738,7 @@ function allText(value) {
 			v: v[i],
 			key: false
 		});
-		else if (isRecord$4(v)) {
+		else if (isRecord$5(v)) {
 			const entries = Object.entries(v);
 			for (let i = entries.length - 1; i >= 0; i--) stack.push({
 				v: entries[i][1],
@@ -58676,7 +58794,7 @@ function codePointsOver(s, max) {
 	return false;
 }
 function decisionFault(json) {
-	if (!isRecord$4(json)) return `the output is a JSON ${typeOf(json)}, not an object`;
+	if (!isRecord$5(json)) return `the output is a JSON ${typeOf(json)}, not an object`;
 	for (const k of [
 		"criteria",
 		"overall",
@@ -58687,7 +58805,7 @@ function decisionFault(json) {
 	if (cs.length > 12) return `criteria: ${cs.length > 24 ? "more than 24" : cs.length} items > 12`;
 	for (const [i, c] of cs.entries()) {
 		const at = `criteria[${i}]`;
-		if (!isRecord$4(c)) return `${at}: ${typeOf(c)}, not an object`;
+		if (!isRecord$5(c)) return `${at}: ${typeOf(c)}, not an object`;
 		for (const k of ["id", "score"]) if (!Object.hasOwn(c, k)) return `${at}.${k}: missing`;
 		if (typeof c["id"] !== "string" || !/^[a-z0-9_-]{1,40}$/.test(c["id"])) return `${at}.id: not a criterion id`;
 		const score = c["score"];
@@ -58794,7 +58912,7 @@ function parseCodedVerdict(raw, opts) {
 		}
 	};
 }
-var CODED_FORMAT, REASON_CODES, INJECTION_KINDS, MAX_ITEMS, DROP_CAP, MAX_LOCATOR, abstain$1, squash$1, isRecord$4, typeOf, Dropped, CRITERION_KEYS, TOP_KEYS, SCHEMA_KEYS, LIST_WORDS, inListOrder, isReason, isKind;
+var CODED_FORMAT, REASON_CODES, INJECTION_KINDS, MAX_ITEMS, DROP_CAP, MAX_LOCATOR, abstain$1, squash$1, isRecord$5, typeOf, Dropped, CRITERION_KEYS, TOP_KEYS, SCHEMA_KEYS, LIST_WORDS, inListOrder, isReason, isKind;
 var init_coded = __esmMin((() => {
 	init_dist$3();
 	init_json_keys();
@@ -58836,7 +58954,7 @@ var init_coded = __esmMin((() => {
 		detail
 	});
 	squash$1 = (s) => s.normalize("NFKC").toLowerCase().replace(/[^0-9a-z]/g, "");
-	isRecord$4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+	isRecord$5 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 	typeOf = (v) => v === null ? "null" : Array.isArray(v) ? "array" : typeof v === "number" && !Number.isFinite(v) ? "non-finite number" : typeof v;
 	Dropped = class {
 		reasons = 0;
@@ -62191,9 +62309,9 @@ const typedOf = (primaryType, message, domain) => ({
 	primaryType,
 	message: ENCODE[primaryType](message)
 });
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const ADDRESS$1 = /^0x[0-9a-fA-F]{40}$/;
 const isAddressText = (a) => {
-	if (typeof a !== "string" || !ADDRESS.test(a)) return false;
+	if (typeof a !== "string" || !ADDRESS$1.test(a)) return false;
 	const hex = a.slice(2);
 	return hex === hex.toLowerCase() || hex === hex.toUpperCase() || getAddress(a) === a;
 };
@@ -76500,7 +76618,7 @@ function checkInvariants(v) {
 function testKey(seed, name) {
 	return keccak256(stringToBytes(`holdback/testkit/v0/${seed}/${name}`));
 }
-var ESCROW, APPEAL_HOLD, GENESIS, ZERO32, SETTLED_STATES, DAY, OUTSIDE, topUpCall, MAX_SCOPE, plus, TIMEOUTS, StubSettlement;
+var ESCROW, APPEAL_HOLD, GENESIS, ZERO32$1, SETTLED_STATES, DAY, OUTSIDE, topUpCall, MAX_SCOPE, plus, TIMEOUTS, StubSettlement;
 var init_stub_settlement = __esmMin((() => {
 	init_dist$3();
 	init_crypto();
@@ -76517,7 +76635,7 @@ var init_stub_settlement = __esmMin((() => {
 	ESCROW = "escrow";
 	APPEAL_HOLD = "appeal-hold";
 	GENESIS = `0x${"00".repeat(32)}`;
-	ZERO32 = `0x${"00".repeat(32)}`;
+	ZERO32$1 = `0x${"00".repeat(32)}`;
 	SETTLED_STATES = [
 		"Released",
 		"Refunded",
@@ -77554,7 +77672,7 @@ var init_stub_settlement = __esmMin((() => {
 			const c = this.needCommitment(buyer, "early_accept", via);
 			if (!c) return;
 			const attempt = this.delivery?.message.attempt ?? 1;
-			let named = this.delivery ? deliveryHash(this.delivery.message) : ZERO32;
+			let named = this.delivery ? deliveryHash(this.delivery.message) : ZERO32$1;
 			if (opened !== void 0) {
 				const override = this.signerOverride;
 				this.signerOverride = void 0;
@@ -78832,7 +78950,7 @@ const RESERVED_HEADERS = [
 ];
 const CONTROL = /[\0-\x1f\x7f]/;
 const OMIT = Symbol("omit");
-const isRecord$3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isRecord$4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isRedirect = (res) => res.type === "opaqueredirect" || res.status >= 300 && res.status <= 399;
 const short = (v) => plain$1(String(v)).slice(0, 80);
 function sameValue(a, b) {
@@ -78896,12 +79014,12 @@ function checkText(at, text, use, fields, whole) {
 function checkTemplate(at, node, use, fields) {
 	if (typeof node === "string") return checkText(at, node, use, fields, true);
 	if (Array.isArray(node)) return node.forEach((n, i) => checkTemplate(`${at}[${i}]`, n, use, fields));
-	if (isRecord$3(node)) for (const [k, v] of Object.entries(node)) checkTemplate(`${at}.${k}`, v, use, fields);
+	if (isRecord$4(node)) for (const [k, v] of Object.entries(node)) checkTemplate(`${at}.${k}`, v, use, fields);
 }
 function valueOf(v, name, field) {
 	const got = v[name];
 	if (field === void 0) return got;
-	return isRecord$3(got) && Object.hasOwn(got, field) ? got[field] : void 0;
+	return isRecord$4(got) && Object.hasOwn(got, field) ? got[field] : void 0;
 }
 const asText = (x) => x === void 0 || x === null ? "" : Array.isArray(x) ? x.join(",") : String(x);
 function fillBody(node, v) {
@@ -78914,7 +79032,7 @@ function fillBody(node, v) {
 		return node.replace(PLACEHOLDER, (_m, name, field) => asText(valueOf(v, name, field)));
 	}
 	if (Array.isArray(node)) return node.map((n) => fillBody(n, v)).filter((n) => n !== OMIT);
-	if (isRecord$3(node)) return Object.fromEntries(Object.entries(node).map(([k, x]) => [k, fillBody(x, v)]).filter(([, x]) => x !== OMIT));
+	if (isRecord$4(node)) return Object.fromEntries(Object.entries(node).map(([k, x]) => [k, fillBody(x, v)]).filter(([, x]) => x !== OMIT));
 	return node;
 }
 function segment(at, s) {
@@ -78947,7 +79065,7 @@ function pointerParts(at, p) {
 function pick(node, parts) {
 	let x = node;
 	for (const k of parts) if (Array.isArray(x) && /^(0|[1-9][0-9]*)$/.test(k)) x = x[Number(k)];
-	else if (isRecord$3(x) && Object.hasOwn(x, k)) x = x[k];
+	else if (isRecord$4(x) && Object.hasOwn(x, k)) x = x[k];
 	else return void 0;
 	return x;
 }
@@ -78985,7 +79103,7 @@ const CALL_KEYS = [
 	"body"
 ];
 function sellerApiClient(api, env, fields, fetcher) {
-	if (!isRecord$3(api)) throw new Error("sellerApi must be an object: your API's quote, start and result calls");
+	if (!isRecord$4(api)) throw new Error("sellerApi must be an object: your API's quote, start and result calls");
 	for (const k of Object.keys(api)) if (![
 		"baseUrl",
 		"auth",
@@ -78997,18 +79115,18 @@ function sellerApiClient(api, env, fields, fetcher) {
 	let workspace;
 	if (api.workspace !== void 0) {
 		const w = api.workspace;
-		if (!isRecord$3(w)) throw new Error("sellerApi.workspace must be an object: id and an optional resultPointer");
+		if (!isRecord$4(w)) throw new Error("sellerApi.workspace must be an object: id and an optional resultPointer");
 		for (const k of Object.keys(w)) if (!["id", "resultPointer"].includes(k)) throw new Error(`sellerApi.workspace has a field the adapter does not take: ${short(k)}`);
 		if (typeof w.id !== "string" || !/^[\x21-\x7e]{1,200}$/.test(w.id) || w.id.includes("/") || w.id === "." || w.id === "..") throw new Error("sellerApi.workspace.id must be 1 to 200 printable characters with no slash");
 		const segmentsOf = (path) => path.split(/[?#]/)[0].split("/");
 		const carries = (path) => typeof path === "string" && segmentsOf(path).includes("{{workspace}}");
 		for (const k of ["quote", "start"]) {
 			const call = api[k];
-			if (!isRecord$3(call) || !carries(call.path)) throw new Error(`sellerApi.${k}.path must carry {{workspace}} as one whole path segment: sellerApi.workspace pins the account every quote and start runs in`);
+			if (!isRecord$4(call) || !carries(call.path)) throw new Error(`sellerApi.${k}.path must carry {{workspace}} as one whole path segment: sellerApi.workspace pins the account every quote and start runs in`);
 		}
-		const rmap = isRecord$3(api.result) ? api.result : {};
-		if (isRecord$3(rmap.reportCall) && !carries(rmap.reportCall.path)) throw new Error("sellerApi.result.reportCall.path must carry {{workspace}} as one whole path segment, as the quote and start do");
-		if (isRecord$3(rmap.files) && !carries(rmap.files.path)) throw new Error("sellerApi.result.files.path must carry {{workspace}} as one whole path segment, as the quote and start do");
+		const rmap = isRecord$4(api.result) ? api.result : {};
+		if (isRecord$4(rmap.reportCall) && !carries(rmap.reportCall.path)) throw new Error("sellerApi.result.reportCall.path must carry {{workspace}} as one whole path segment, as the quote and start do");
+		if (isRecord$4(rmap.files) && !carries(rmap.files.path)) throw new Error("sellerApi.result.files.path must carry {{workspace}} as one whole path segment, as the quote and start do");
 		const parentIn = (path) => {
 			const segs = segmentsOf(path);
 			return segs[segs.indexOf("{{workspace}}") - 1];
@@ -79023,7 +79141,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 				rmap.reportCall,
 				rmap.files,
 				rmap.merge
-			].map((cl) => typeof cl === "string" ? cl : isRecord$3(cl) ? cl.path : void 0).filter((x) => typeof x === "string");
+			].map((cl) => typeof cl === "string" ? cl : isRecord$4(cl) ? cl.path : void 0).filter((x) => typeof x === "string");
 			for (const path of all) {
 				const segs = segmentsOf(path);
 				segs.forEach((seg, i) => {
@@ -79038,10 +79156,10 @@ function sellerApiClient(api, env, fields, fetcher) {
 		]) {
 			const call = api[k];
 			const paths = [
-				typeof call === "string" ? call : isRecord$3(call) ? call.path : void 0,
-				isRecord$3(call) && isRecord$3(call.reportCall) ? call.reportCall.path : void 0,
-				isRecord$3(call) && isRecord$3(call.files) ? call.files.path : void 0,
-				isRecord$3(call) && isRecord$3(call.merge) ? call.merge.path : void 0
+				typeof call === "string" ? call : isRecord$4(call) ? call.path : void 0,
+				isRecord$4(call) && isRecord$4(call.reportCall) ? call.reportCall.path : void 0,
+				isRecord$4(call) && isRecord$4(call.files) ? call.files.path : void 0,
+				isRecord$4(call) && isRecord$4(call.merge) ? call.merge.path : void 0
 			];
 			for (const path of paths) if (typeof path === "string" && path.split(/[/?#]/).some((seg) => seg === w.id || seg === encodeURIComponent(w.id))) throw new Error(`sellerApi.${k}: a path names the workspace as text; write {{workspace}}, so the paths and sellerApi.workspace.id can never differ`);
 		}
@@ -79055,7 +79173,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 		"quote",
 		"start",
 		"result"
-	].some((k) => isRecord$3(api[k]));
+	].some((k) => isRecord$4(api[k]));
 	let base;
 	if (api.baseUrl !== void 0) {
 		try {
@@ -79068,7 +79186,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 	let auth;
 	if (api.auth !== void 0) {
 		const a = api.auth;
-		if (!isRecord$3(a)) throw new Error("sellerApi.auth must be an object: env, header and an optional prefix");
+		if (!isRecord$4(a)) throw new Error("sellerApi.auth must be an object: env, header and an optional prefix");
 		for (const k of Object.keys(a)) if (![
 			"env",
 			"header",
@@ -79113,7 +79231,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 				body: defaults.method === "GET" ? void 0 : defaults.body
 			};
 		}
-		if (!isRecord$3(c)) throw new Error(`${at} must be an address or a call: method, path, headers, body`);
+		if (!isRecord$4(c)) throw new Error(`${at} must be an address or a call: method, path, headers, body`);
 		for (const k of Object.keys(c)) if (![...CALL_KEYS, ...extraKeys].includes(k)) throw new Error(`${at} has a field the adapter does not take: ${short(k)}`);
 		const method = c.method ?? defaults.method;
 		if (!METHODS.includes(method)) throw new Error(`${at}.method must be ${METHODS.join(", ")}`);
@@ -79130,7 +79248,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 		}, base);
 		const headers = Object.create(null);
 		if (c.headers !== void 0) {
-			if (!isRecord$3(c.headers)) throw new Error(`${at}.headers must be an object of header names and text`);
+			if (!isRecord$4(c.headers)) throw new Error(`${at}.headers must be an object of header names and text`);
 			for (const [k, v] of Object.entries(c.headers)) {
 				const name = k.toLowerCase();
 				if (!TOKEN.test(k) || RESERVED_HEADERS.includes(name)) throw new Error(`${at}.headers: ${short(k)} is not a header the adapter sends`);
@@ -79156,7 +79274,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 		};
 	};
 	const pointers = (at, read, keys) => {
-		if (read !== void 0 && !isRecord$3(read)) throw new Error(`${at} must be an object of JSON pointers`);
+		if (read !== void 0 && !isRecord$4(read)) throw new Error(`${at} must be an object of JSON pointers`);
 		for (const k of Object.keys(read ?? {})) if (!Object.hasOwn(keys, k)) throw new Error(`${at} has a field the adapter does not take: ${short(k)}`);
 		return Object.fromEntries(Object.entries(keys).map(([k, d]) => [k, pointerParts(`${at}.${k}`, read?.[k] ?? d)]));
 	};
@@ -79168,7 +79286,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 			options: "{{options}}"
 		}
 	}, ["read", "unitPrice"], []);
-	const quoteRead = pointers("sellerApi.quote.read", isRecord$3(q) ? q.read : void 0, {
+	const quoteRead = pointers("sellerApi.quote.read", isRecord$4(q) ? q.read : void 0, {
 		amount: "/price/amount",
 		units: "",
 		token: "/price/token",
@@ -79176,16 +79294,16 @@ function sellerApiClient(api, env, fields, fetcher) {
 		deliverWithinSec: "/deliverWithinSec",
 		validForSec: ""
 	});
-	const unitsAt = isRecord$3(q) && isRecord$3(q.read) && q.read.units !== void 0 ? String(q.read.units) : void 0;
-	const unitPrice = isRecord$3(q) ? q.unitPrice : void 0;
+	const unitsAt = isRecord$4(q) && isRecord$4(q.read) && q.read.units !== void 0 ? String(q.read.units) : void 0;
+	const unitPrice = isRecord$4(q) ? q.unitPrice : void 0;
 	if (unitPrice !== void 0 && unitsAt === void 0) throw new Error("sellerApi.quote.unitPrice needs sellerApi.quote.read.units, the pointer to the count the answer prices");
 	if (unitsAt !== void 0 && unitPrice === void 0) throw new Error("sellerApi.quote.read.units needs sellerApi.quote.unitPrice, the price of one unit in base units");
-	if (unitsAt !== void 0 && isRecord$3(q) && q.read.amount !== void 0) throw new Error("sellerApi.quote.read takes units or amount, not both");
+	if (unitsAt !== void 0 && isRecord$4(q) && q.read.amount !== void 0) throw new Error("sellerApi.quote.read takes units or amount, not both");
 	if (unitPrice !== void 0 && (typeof unitPrice !== "string" || !/^(0|[1-9][0-9]{0,77})$/.test(unitPrice))) throw new Error("sellerApi.quote.unitPrice must be base units as a decimal string, such as \"1500000\" for 1.50 of a 6-decimal token");
-	const readsToken = !isRecord$3(q) || q.read === void 0 || q.read.token !== void 0;
-	const validFor = isRecord$3(q) && q.read?.validForSec !== void 0;
+	const readsToken = !isRecord$4(q) || q.read === void 0 || q.read.token !== void 0;
+	const validFor = isRecord$4(q) && q.read?.validForSec !== void 0;
 	const s = api.start;
-	const idem = isRecord$3(s) && s.idempotencyHeader !== void 0 ? s.idempotencyHeader : "Idempotency-Key";
+	const idem = isRecord$4(s) && s.idempotencyHeader !== void 0 ? s.idempotencyHeader : "Idempotency-Key";
 	if (typeof idem !== "string" || !TOKEN.test(idem) || RESERVED_HEADERS.includes(idem.toLowerCase()) || idem.toLowerCase() === auth?.header) throw new Error("sellerApi.start.idempotencyHeader must be a header name other than the credential's");
 	const start = prepare("sellerApi.start", s, "start", {
 		method: "POST",
@@ -79200,10 +79318,10 @@ function sellerApiClient(api, env, fields, fetcher) {
 		"idempotencyHeader",
 		"repeatable"
 	], [idem.toLowerCase()]);
-	if (isRecord$3(s) && s.repeatable !== void 0 && typeof s.repeatable !== "boolean") throw new Error("sellerApi.start.repeatable must be true or false");
-	const startRepeatable = !isRecord$3(s) ? true : s.repeatable ?? s.idempotencyHeader !== void 0;
-	const startOneShotBecause = startRepeatable ? void 0 : isRecord$3(s) && s.repeatable === false ? "the mapping says \"repeatable\": false" : "the mapping names no idempotencyHeader";
-	const startRead = pointers("sellerApi.start.read", isRecord$3(s) ? s.read : void 0, { jobId: "/jobId" });
+	if (isRecord$4(s) && s.repeatable !== void 0 && typeof s.repeatable !== "boolean") throw new Error("sellerApi.start.repeatable must be true or false");
+	const startRepeatable = !isRecord$4(s) ? true : s.repeatable ?? s.idempotencyHeader !== void 0;
+	const startOneShotBecause = startRepeatable ? void 0 : isRecord$4(s) && s.repeatable === false ? "the mapping says \"repeatable\": false" : "the mapping names no idempotencyHeader";
+	const startRead = pointers("sellerApi.start.read", isRecord$4(s) ? s.read : void 0, { jobId: "/jobId" });
 	const r = api.result;
 	const result = prepare("sellerApi.result", r, "result", {
 		method: "GET",
@@ -79216,7 +79334,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 		"merge",
 		"jobScope"
 	], []);
-	const rm = isRecord$3(r) ? r : {};
+	const rm = isRecord$4(r) ? r : {};
 	let status = {
 		by: "http",
 		running: [202],
@@ -79225,7 +79343,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 	};
 	if (rm.status !== void 0) {
 		const st = rm.status;
-		if (!isRecord$3(st)) throw new Error("sellerApi.result.status must be an object: by \"http\" or by \"field\"");
+		if (!isRecord$4(st)) throw new Error("sellerApi.result.status must be an object: by \"http\" or by \"field\"");
 		if (st.by === "http") {
 			for (const k of Object.keys(st)) if (![
 				"by",
@@ -79289,7 +79407,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 	let files;
 	if (rm.files !== void 0) {
 		const f = rm.files;
-		if (!isRecord$3(f)) throw new Error("sellerApi.result.files must be an object: list, path, into, maxCount, maxTotalBytes");
+		if (!isRecord$4(f)) throw new Error("sellerApi.result.files must be an object: list, path, into, maxCount, maxTotalBytes");
 		for (const k of Object.keys(f)) if (![
 			"list",
 			"path",
@@ -79321,7 +79439,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 	let merge;
 	if (rm.merge !== void 0) {
 		const m = rm.merge;
-		if (!isRecord$3(m)) throw new Error("sellerApi.result.merge must be an object: path and into");
+		if (!isRecord$4(m)) throw new Error("sellerApi.result.merge must be an object: path and into");
 		for (const k of Object.keys(m)) if (!["path", "into"].includes(k)) throw new Error(`sellerApi.result.merge has a field the adapter does not take: ${short(k)}`);
 		if (rm.reportCall !== void 0) throw new Error("sellerApi.result.merge and sellerApi.result.reportCall cannot both be set: the artifacts call adds to the result call's answer, which a report call replaces");
 		if (typeof m.path !== "string" || !m.path.split(/[/?#]/).includes("{{jobId}}")) throw new Error("sellerApi.result.merge.path must be a path under sellerApi.baseUrl with {{jobId}} as one whole segment");
@@ -79341,7 +79459,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 	let jobScope;
 	if (rm.jobScope !== void 0) {
 		const s = rm.jobScope;
-		if (!isRecord$3(s) || Object.keys(s).length === 0) throw new Error("sellerApi.result.jobScope must name one or more scope fields, each with a JSON pointer into the result answer");
+		if (!isRecord$4(s) || Object.keys(s).length === 0) throw new Error("sellerApi.result.jobScope must name one or more scope fields, each with a JSON pointer into the result answer");
 		jobScope = Object.entries(s).map(([k, p]) => {
 			if (!fields.scope.includes(k)) throw new Error(`sellerApi.result.jobScope names ${short(k)}, which the scope rules do not define`);
 			return [k, pointerParts(`sellerApi.result.jobScope.${k}`, p)];
@@ -79499,7 +79617,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 				}
 				for (const [field, at] of jobScope) {
 					const got = pick(doc, at);
-					const want = isRecord$3(v.scope) && Object.hasOwn(v.scope, field) ? v.scope[field] : void 0;
+					const want = isRecord$4(v.scope) && Object.hasOwn(v.scope, field) ? v.scope[field] : void 0;
 					if (!sameValue(got, want)) throw new WrongScope(`the job asked for ${plain$1(field)} ${short(JSON.stringify(got) ?? "nothing")}, not the deal's ${short(JSON.stringify(want) ?? "nothing")}`, field);
 				}
 			}
@@ -79521,7 +79639,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 				}
 				const parent = pick(doc, merge.into.slice(0, -1));
 				const last = merge.into[merge.into.length - 1];
-				if (!isRecord$3(parent)) throw new FilesNotAdded(`the result has no object at ${plain$1(rm.merge.into)}'s parent, to add the artifacts to`);
+				if (!isRecord$4(parent)) throw new FilesNotAdded(`the result has no object at ${plain$1(rm.merge.into)}'s parent, to add the artifacts to`);
 				if (Object.hasOwn(parent, last)) throw new FilesNotAdded(`the result already has a field at ${plain$1(rm.merge.into)}`);
 				Object.defineProperty(parent, last, {
 					value: added,
@@ -79563,7 +79681,7 @@ function sellerApiClient(api, env, fields, fetcher) {
 			const parentParts = files.into.slice(0, -1);
 			const last = files.into[files.into.length - 1];
 			const parent = pick(doc, parentParts);
-			if (!isRecord$3(parent)) throw new FilesNotAdded(`the result has no object at ${plain$1(rm.files.into)}'s parent, to add the files to`);
+			if (!isRecord$4(parent)) throw new FilesNotAdded(`the result has no object at ${plain$1(rm.files.into)}'s parent, to add the files to`);
 			if (!files.same && Object.hasOwn(parent, last)) throw new FilesNotAdded(`the result already has a field at ${plain$1(rm.files.into)}`);
 			const added = [];
 			let total = 0;
@@ -79620,7 +79738,7 @@ const INTAKE_CODES = /^[a-z][a-z0-9_]{0,40}$/;
 const NAME = /^[A-Za-z0-9_.-]{1,80}$/;
 const GENERIC_CHECK = "the check fails on this report";
 const GENERIC_SCHEMA = "the value does not match the schema";
-const isRecord$2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isRecord$3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const seg = (s) => s.replace(/~/g, "~0").replace(/\//g, "~1");
 function schemaNames(schema, out = /* @__PURE__ */ new Set(), depth = 0) {
 	if (depth > 64 || schema === null || typeof schema !== "object") return out;
@@ -79628,7 +79746,7 @@ function schemaNames(schema, out = /* @__PURE__ */ new Set(), depth = 0) {
 		for (const s of schema) schemaNames(s, out, depth + 1);
 		return out;
 	}
-	if (isRecord$2(schema.properties)) for (const k of Object.keys(schema.properties)) out.add(k);
+	if (isRecord$3(schema.properties)) for (const k of Object.keys(schema.properties)) out.add(k);
 	if (Array.isArray(schema.required)) {
 		for (const k of schema.required) if (typeof k === "string") out.add(k);
 	}
@@ -79662,7 +79780,7 @@ function safeSchemaMessage(detail, schema) {
 	let node = schema;
 	let stopped = false;
 	for (let guard = 0; rest.startsWith("/") && guard < 256; guard++) {
-		const name = (isRecord$2(node) && isRecord$2(node.properties) ? Object.keys(node.properties).sort((x, y) => y.length - x.length) : []).find((n) => rest.startsWith(`/${n}: `) && !rest.startsWith(`/${n}: additional property `));
+		const name = (isRecord$3(node) && isRecord$3(node.properties) ? Object.keys(node.properties).sort((x, y) => y.length - x.length) : []).find((n) => rest.startsWith(`/${n}: `) && !rest.startsWith(`/${n}: additional property `));
 		if (name !== void 0) {
 			segs.push(seg(name));
 			rest = rest.slice(name.length + 3);
@@ -79670,7 +79788,7 @@ function safeSchemaMessage(detail, schema) {
 			continue;
 		}
 		const index = /^\/(\d{1,9}): /.exec(rest);
-		const isArray = isRecord$2(node) && node.items !== void 0 && node.properties === void 0 && node.additionalProperties === void 0;
+		const isArray = isRecord$3(node) && node.items !== void 0 && node.properties === void 0 && node.additionalProperties === void 0;
 		if (index && isArray && !added) {
 			segs.push(index[1]);
 			rest = rest.slice(index[0].length);
@@ -79791,10 +79909,302 @@ function reasonLine(r) {
 	return `${r.stage}${r.code ? ` ${r.code}` : ""}${r.field ? ` at ${r.field}` : ""}: ${r.message}`;
 }
 
+// examples/seller-inbox.ts
+init_dist$3();
+init_crypto();
+init__esm();
+const MAX_PROPOSAL_BYTES = 16384;
+const BASE_UNITS$1 = /^(0|[1-9][0-9]{0,77})$/;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const X25519 = /^[A-Za-z0-9_-]{43}$/;
+const ZERO32 = `0x${"00".repeat(32)}`;
+const isRecord$2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const INBOX_KEYS = [
+	"approve",
+	"floor",
+	"approveAuth",
+	"offers",
+	"card"
+];
+/** Checks the `inbox` block of a seller's configuration; `beside` resolves the card's path next to the file. */
+function inboxConfigFrom(v, file, beside) {
+	if (!isRecord$2(v)) throw new Error(`${file}: inbox must be an object: {"approve": "manual", "approveAuth": {"kind": "bearer", "env": "<VAR>"}} or {"floor": "<base units>"}, with "offers" and "card"`);
+	for (const k of Object.keys(v)) if (!INBOX_KEYS.includes(k)) throw new Error(`${file}: inbox has a field the adapter does not take: ${plain$1(k).slice(0, 60)}`);
+	const approve = v.approve ?? "floor";
+	if (approve !== "floor" && approve !== "manual") throw new Error(`${file}: inbox.approve must be "manual" or "floor"`);
+	if (approve === "floor" && (typeof v.floor !== "string" || !BASE_UNITS$1.test(v.floor))) throw new Error(`${file}: inbox.floor must be the lowest price you accept from a proposal, in base units as a decimal string`);
+	if (approve === "manual" && v.floor !== void 0) throw new Error(`${file}: inbox.floor applies only without "approve": "manual"; with it, your person sets each price`);
+	if (approve === "manual" && (!isRecord$2(v.approveAuth) || v.approveAuth.kind !== "bearer" || typeof v.approveAuth.env !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v.approveAuth.env) || Object.keys(v.approveAuth).some((k) => k !== "kind" && k !== "env"))) throw new Error(`${file}: inbox.approveAuth must be {"kind": "bearer", "env": "<VAR>"}: the variable holds the credential your person approves requests with`);
+	if (v.offers !== void 0 && (!Array.isArray(v.offers) || v.offers.length > 32 || v.offers.some((o) => !isRecord$2(o) || typeof o.id !== "string"))) throw new Error(`${file}: inbox.offers must be the card's offers, at most 32, each an object with an id`);
+	if (v.card !== void 0 && (typeof v.card !== "string" || v.card === "")) throw new Error(`${file}: inbox.card must be a file path`);
+	let card = v.card ?? "agent.json";
+	try {
+		card = beside(card);
+	} catch {}
+	return {
+		approve,
+		...approve === "floor" ? { floor: v.floor } : { approveAuth: {
+			kind: "bearer",
+			env: v.approveAuth.env
+		} },
+		offers: v.offers ?? [],
+		card
+	};
+}
+/** The intake key a proposal is sealed to, derived from the selling key so the seller keeps no second secret. */
+function intakeKeys(derive) {
+	const pair = encryptionKeyPairFromSecretKey(hexToBytes$1(derive("crow.seller-adapter.intake/1")));
+	return {
+		secretKey: pair.secretKey,
+		publicKey: encodePublicKey(pair.publicKey)
+	};
+}
+/** The seller's card (site/card.schema.json): publish it on the seller's own site for buyers to read. */
+function cardOf(seller, publicKey, offers) {
+	return {
+		type: "crow-agent",
+		seller,
+		intake: {
+			encryptionPublicKey: publicKey,
+			scheme: "x25519-xsalsa20poly1305"
+		},
+		offers,
+		testTokensOnly: true
+	};
+}
+/** The offer's price: the proposed one at or above the floor, else the catalogue price (a counter). */
+function priceFor(proposed, catalogue, floor) {
+	if (proposed.token.toLowerCase() === catalogue.token.toLowerCase() && BigInt(proposed.amount) >= BigInt(floor)) return {
+		price: {
+			token: catalogue.token,
+			amount: proposed.amount
+		},
+		countered: false
+	};
+	return {
+		price: {
+			token: catalogue.token,
+			amount: catalogue.amount
+		},
+		countered: true
+	};
+}
+function proposalOf(json) {
+	if (!isRecord$2(json) || json.type !== "crow-proposal") return "the proposal is not {\"type\": \"crow-proposal\", ...}";
+	if (typeof json.buyer !== "string" || !ADDRESS.test(json.buyer)) return "proposal.buyer is not an address";
+	if (typeof json.buyerEncryptionPublicKey !== "string" || !X25519.test(json.buyerEncryptionPublicKey)) return "proposal.buyerEncryptionPublicKey is not an x25519 key of 43 base64url characters";
+	if (json.buyerPaymentAddress !== void 0 && (typeof json.buyerPaymentAddress !== "string" || !ADDRESS.test(json.buyerPaymentAddress))) return "proposal.buyerPaymentAddress is not an address";
+	if (!isRecord$2(json.scope)) return "proposal.scope is not an object of the seller's order fields";
+	if (json.options !== void 0 && !isRecord$2(json.options)) return "proposal.options is not an object";
+	const p = json.terms?.price;
+	if (!isRecord$2(p) || typeof p.token !== "string" || typeof p.amount !== "string" || !BASE_UNITS$1.test(p.amount)) return "proposal.terms.price is not {token, amount} in base units";
+	return {
+		buyer: json.buyer.toLowerCase(),
+		buyerEncryptionPublicKey: json.buyerEncryptionPublicKey,
+		...json.buyerPaymentAddress === void 0 ? {} : { buyerPaymentAddress: json.buyerPaymentAddress.toLowerCase() },
+		scope: json.scope,
+		...json.options === void 0 ? {} : { options: json.options },
+		price: {
+			token: p.token,
+			amount: p.amount
+		},
+		...typeof json.want === "string" && json.want.trim() !== "" ? { want: json.want.slice(0, 500) } : {}
+	};
+}
+/**
+* Checks one listed row by itself, trusting no operator: the ID is the request's own digest, the signature recovers to
+* `from`, `to` is this seller, it has not expired, and the sealed body opens with the intake key into a proposal.
+*/
+async function readRow(row, o) {
+	const r = row?.request;
+	const fallbackId = typeof row?.id === "string" ? row.id : ZERO32;
+	if (!isRecord$2(r) || r.type !== "Request" || typeof r.from !== "string" || typeof r.to !== "string" || !isRecord$2(r.sealed)) return {
+		ok: false,
+		id: fallbackId,
+		why: "the row holds no Request"
+	};
+	let id;
+	try {
+		id = requestId(o.domain, r);
+	} catch {
+		return {
+			ok: false,
+			id: fallbackId,
+			why: "the request does not encode"
+		};
+	}
+	if (id !== row.id) return {
+		ok: false,
+		id,
+		why: `the operator filed the request under ${plain$1(String(row.id)).slice(0, 70)}, not its own digest`
+	};
+	if (r.to.toLowerCase() !== o.to.toLowerCase()) return {
+		ok: false,
+		id,
+		why: `the request is addressed to ${plain$1(r.to).slice(0, 42)}, not to this seller`
+	};
+	if (!(Date.parse(r.expiresAt) > o.now)) return {
+		ok: false,
+		id,
+		why: `the request expired at ${plain$1(String(r.expiresAt)).slice(0, 30)}`
+	};
+	if (!await verifyMessage(o.domain, r, r.from).catch(() => false)) return {
+		ok: false,
+		id,
+		why: "the signature does not recover to from"
+	};
+	let bytes;
+	try {
+		bytes = await openProposal(r.sealed, o.secretKey);
+	} catch {
+		return {
+			ok: false,
+			id,
+			why: "the sealed proposal does not open with this seller's intake key"
+		};
+	}
+	if (bytes.length > 16384) return {
+		ok: false,
+		id,
+		why: `the proposal is ${bytes.length} bytes, over ${MAX_PROPOSAL_BYTES}`
+	};
+	let json;
+	try {
+		json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+	} catch {
+		return {
+			ok: false,
+			id,
+			why: "the proposal is not JSON in UTF-8"
+		};
+	}
+	const p = proposalOf(json);
+	return typeof p === "string" ? {
+		ok: false,
+		id,
+		why: p
+	} : {
+		ok: true,
+		id,
+		proposal: p,
+		expiresAt: r.expiresAt
+	};
+}
+/** Lists the requests to `to` at each operator with a list token per operator, and drops duplicates by ID. */
+var InboxReader = class {
+	tokens = /* @__PURE__ */ new Map();
+	o;
+	constructor(o) {
+		this.o = o;
+	}
+	get get() {
+		return this.o.fetch ?? fetch;
+	}
+	/** A list token for one operator (ADR-0057: zero commitmentId, audience required), reused for 10 minutes. */
+	async token(api) {
+		const now = await this.o.now();
+		const held = this.tokens.get(api);
+		if (held && held.until - now > 6e4) return held.header;
+		const discovery = await (await this.get(`${api}/.well-known/holdback.json`)).json();
+		const audience = String(discovery?.receiptSigner ?? "").toLowerCase();
+		if (!ADDRESS.test(audience)) throw new Error(`${new URL(api).host} serves no receiptSigner`);
+		const until = Math.floor(now / 1e3) * 1e3 + 6e5;
+		const unsigned = {
+			type: "ReadToken",
+			viewer: this.o.to.toLowerCase(),
+			commitmentId: ZERO32,
+			audience,
+			nonce: `0x${Buffer.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).toString("hex")}`,
+			expiresAt: new Date(until).toISOString().replace(".000Z", "Z")
+		};
+		const header = readTokenHeader({
+			...unsigned,
+			signature: await signMessage(this.o.key, this.o.domain, unsigned)
+		});
+		this.tokens.set(api, {
+			header,
+			until
+		});
+		return header;
+	}
+	/** Every row the operators list, one per ID; an operator that fails is reported, not fatal. */
+	async list() {
+		const byId = /* @__PURE__ */ new Map();
+		const failures = [];
+		for (const api of this.o.operators) try {
+			const res = await this.get(`${api}/v1/requests?limit=200`, { headers: { authorization: await this.token(api) } });
+			const body = await res.json();
+			if (!res.ok) throw new Error(`${res.status} ${plain$1(String(body?.type ?? "")).slice(0, 40)}`);
+			for (const row of Array.isArray(body?.items) ? body.items : []) if (typeof row?.id === "string" && !byId.has(row.id)) byId.set(row.id, row);
+		} catch (e) {
+			failures.push(`${new URL(api).host}: ${plain$1(e.message).slice(0, 160)}`);
+		}
+		return {
+			rows: [...byId.values()],
+			failures
+		};
+	}
+};
+/**
+* The page the seller's person approves requests on (GET /inbox). It holds no data: it asks for the approval credential,
+* keeps it in this tab only, and calls GET /requests and POST /requests/<id>/approve or /decline with it. Every field a
+* buyer wrote is shown as text, never as markup.
+*/
+const INBOX_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
+<style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>
+<body><h1>Requests to approve</h1>
+<p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining sends nothing. Test tokens only.</p>
+<p><label>Approval credential <input id="cred" type="password" autocomplete="off" size="40"></label> <button id="load">Show requests</button> <span id="note"></span></p>
+<table><thead><tr><th>Request</th><th>Buyer</th><th>Order</th><th>Proposed</th><th>Your price</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const $ = (id) => document.getElementById(id);
+const cred = () => $('cred').value || sessionStorage.getItem('crow-approve') || '';
+const cell = (tr, text, pre) => { const td = document.createElement('td'); const el = document.createElement(pre ? 'pre' : 'span'); el.textContent = text; td.append(el); tr.append(td); return td; };
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { authorization: 'Bearer ' + cred(), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.detail || res.status);
+  return out;
+}
+async function load() {
+  if ($('cred').value) sessionStorage.setItem('crow-approve', $('cred').value);
+  $('note').textContent = '';
+  let items;
+  try { items = (await call('GET', '/requests')).items; } catch (e) { $('note').textContent = String(e.message); return; }
+  const rows = $('rows'); rows.replaceChildren();
+  for (const r of items) {
+    const tr = document.createElement('tr');
+    cell(tr, r.requestId.slice(0, 12) + '\\u2026');
+    cell(tr, r.buyer + (r.from && r.from !== r.buyer ? ' (asked by ' + r.from + ')' : ''));
+    cell(tr, JSON.stringify(r.scope, null, 1), true);
+    cell(tr, r.proposed ? r.proposed.amount : '');
+    cell(tr, r.catalogue ? r.catalogue.amount : '');
+    cell(tr, r.expiresAt || '');
+    cell(tr, r.status + (r.commitmentId ? ' ' + r.commitmentId : ''));
+    const td = document.createElement('td');
+    if (r.status === 'pending') {
+      const at = document.createElement('input'); at.size = 12; at.placeholder = 'other price';
+      const ok = document.createElement('button'); ok.textContent = 'Approve';
+      ok.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/approve', at.value ? { price: at.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      const no = document.createElement('button'); no.textContent = 'Decline';
+      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline'); } catch (e) { alert(e.message); } load(); };
+      td.append(at, ok, no);
+    }
+    tr.append(td); rows.append(tr);
+  }
+  if (!items.length) $('note').textContent = 'No requests.';
+}
+$('load').onclick = load;
+if (sessionStorage.getItem('crow-approve')) load();
+<\/script></body></html>
+`;
+
 // examples/seller-adapter-core.ts
 init__esm();
 init_accounts();
 init_dist$2();
+init_dist$3();
 const DEFAULTS = {
 	port: 8791,
 	sellerApi: {
@@ -79902,7 +80312,8 @@ const FILE_KEYS = [
 	"quoteRateLimit",
 	"alerts",
 	"redelivery",
-	"shareDelivery"
+	"shareDelivery",
+	"inbox"
 ];
 const REMOVED = [
 	[
@@ -80033,7 +80444,8 @@ function configFrom(f, file, files) {
 		...pass("mandate"),
 		...pass("quoteAuth"),
 		...pass("quoteRateLimit"),
-		...pass("alerts")
+		...pass("alerts"),
+		...f.inbox === void 0 ? {} : { inbox: inboxConfigFrom(f.inbox, file, (p) => beside(p, "inbox.card")) }
 	};
 }
 var SaltNotAdded = class extends Error {};
@@ -80679,7 +81091,8 @@ async function createSellerAdapter(c, env, io) {
 		["sellerApi.auth.env", isRecord$1(c.sellerApi) && isRecord$1(c.sellerApi.auth) ? c.sellerApi.auth.env : void 0],
 		["quoteAuth.env", isRecord$1(c.quoteAuth) ? c.quoteAuth.env : void 0],
 		["alerts.secretEnv", isRecord$1(c.alerts) ? c.alerts.secretEnv : void 0],
-		["redelivery.readyAuth.env", isRecord$1(c.redelivery) && isRecord$1(c.redelivery.readyAuth) ? c.redelivery.readyAuth.env : void 0]
+		["redelivery.readyAuth.env", isRecord$1(c.redelivery) && isRecord$1(c.redelivery.readyAuth) ? c.redelivery.readyAuth.env : void 0],
+		["inbox.approveAuth.env", isRecord$1(c.inbox) && isRecord$1(c.inbox.approveAuth) ? c.inbox.approveAuth.env : void 0]
 	];
 	const seenVar = /* @__PURE__ */ new Map();
 	for (const [at, name] of credentialVars) {
@@ -80704,7 +81117,7 @@ async function createSellerAdapter(c, env, io) {
 	const refusal = refusalSettings(c, env);
 	const valuesOf = (name, list) => typeof name === "string" ? (list ? (env[name] ?? "").split(",").map((v) => v.trim()) : [env[name] ?? ""]).filter(Boolean) : [];
 	const held = /* @__PURE__ */ new Map();
-	const holders = [["HOLDBACK_KEY", valuesOf("HOLDBACK_KEY", false).map((v) => v.toLowerCase())], ...credentialVars.map(([at, name]) => [at, valuesOf(name, at === "quoteAuth.env" || at === "redelivery.readyAuth.env")])];
+	const holders = [["HOLDBACK_KEY", valuesOf("HOLDBACK_KEY", false).map((v) => v.toLowerCase())], ...credentialVars.map(([at, name]) => [at, valuesOf(name, at === "quoteAuth.env" || at === "redelivery.readyAuth.env" || at === "inbox.approveAuth.env")])];
 	for (const [at, values] of holders) for (const v of values) {
 		const digest = sha256(v).toString("hex");
 		const other = held.get(digest);
@@ -80829,6 +81242,20 @@ async function createSellerAdapter(c, env, io) {
 	if (perDeal && !faucet) throw new Error(`signingKey "per-deal" takes a mandate for each deal key from the test service's faucet, and ${m.fromFaucet === false ? "mandate.fromFaucet is false" : `these operators serve no faucet for club ${plain$1(String(clubId))}`}: set signingKey to "standing"`);
 	const sellerKey = env["HOLDBACK_KEY"];
 	const holding = perDeal ? new Agent(operators, holdingKeyOf(sellerKey), /* @__PURE__ */ new Uint8Array(32)).address : void 0;
+	const inbox = c.inbox;
+	if (inbox && (remote || perDeal)) throw new Error("inbox: requests go to the selling address and the offer must come from that address, so the inbox needs HOLDBACK_KEY and signingKey \"standing\"");
+	if (inbox && inbox.approve !== "manual" && !BASE_UNITS.test(inbox.floor ?? "")) throw new Error("inbox.floor must be base units as a decimal string");
+	const approvers = inbox?.approve === "manual" ? valuesOf(inbox.approveAuth?.env, true).map(sha256) : [];
+	if (inbox?.approve === "manual" && approvers.length === 0) throw new Error(`set ${inbox.approveAuth?.env} to one or more credentials, comma-separated: your person approves requests with one`);
+	const inboxDomain = inbox ? holdbackDomain(pin.domain.chainId, pin.domain.verifyingContract) : void 0;
+	const intake = inbox ? intakeKeys((label) => derivedKey(sellerKey, label)) : void 0;
+	const inboxReader = inbox ? new InboxReader({
+		operators,
+		key: sellerKey,
+		domain: inboxDomain,
+		to: seller.address,
+		now: () => seller.settlementNow()
+	}) : void 0;
 	const signers = /* @__PURE__ */ new Map();
 	let dealGrantAfter = 0;
 	const signerOf = (deal) => {
@@ -81017,7 +81444,30 @@ async function createSellerAdapter(c, env, io) {
 	else if (payout === seller.address) log(`Payout address: ${payout}, the signing address itself. Payments go there.`);
 	else log(`Payout address: ${payout}. Payments go there; the signing address ${seller.address} receives none.`);
 	for (const w of moneyAddressWarnings("payout", payout, pin, adjudicators)) log(w);
-	async function offerFor(buyer, buyerEncryptionPublicKey, buyerPaymentAddress, scope, options) {
+	async function catalogueFor(buyer, scope, options) {
+		refusalFor(c, template, scope, options);
+		let quoted;
+		try {
+			quoted = await sellerApi.quote({
+				buyer,
+				scope,
+				options
+			});
+		} catch (e) {
+			log(`Quote failed: ${plain$1(e.message)}.`);
+			throw new Refused(502, "seller_api_failed", "the seller could not price this scope");
+		}
+		const price = sellerApi.readsToken ? quoted?.price : {
+			...quoted?.price,
+			token: token.id
+		};
+		if (!price || typeof price.token !== "string" || typeof price.amount !== "string" || !BASE_UNITS.test(price.amount) || price.token.toLowerCase() !== token.id.toLowerCase()) throw new Refused(502, "seller_api_failed", "the seller could not price this scope");
+		return {
+			token: price.token,
+			amount: price.amount
+		};
+	}
+	async function offerFor(buyer, buyerEncryptionPublicKey, buyerPaymentAddress, scope, options, over = {}) {
 		refusalFor(c, template, scope, options);
 		for (const w of moneyAddressWarnings("payment", buyerPaymentAddress ?? buyer, pin, adjudicators)) log(`Quote from ${buyer}: ${w}`);
 		try {
@@ -81040,18 +81490,22 @@ async function createSellerAdapter(c, env, io) {
 			log(`Quote failed: ${plain$1(e.message)}.`);
 			throw new Refused(502, "seller_api_failed", "the seller could not price this scope");
 		}
-		const price = sellerApi.readsToken ? quoted?.price : {
+		const catalogue = sellerApi.readsToken ? quoted?.price : {
 			...quoted?.price,
 			token: token.id
 		};
-		if (!price || typeof price.token !== "string" || typeof price.amount !== "string" || !BASE_UNITS.test(price.amount)) {
+		if (!catalogue || typeof catalogue.token !== "string" || typeof catalogue.amount !== "string" || !BASE_UNITS.test(catalogue.amount)) {
 			log("Quote refused: the seller API's price is not {token, amount} with the amount in base units as a decimal string.");
 			throw new Refused(502, "seller_api_failed", "the seller could not price this scope");
 		}
-		if (price.token.toLowerCase() !== token.id.toLowerCase()) {
-			log(`Quote refused: the seller API priced in ${plain$1(price.token).slice(0, 80)}; this settlement layer's token is ${token.id} (${token.symbol}).`);
+		if (catalogue.token.toLowerCase() !== token.id.toLowerCase()) {
+			log(`Quote refused: the seller API priced in ${plain$1(catalogue.token).slice(0, 80)}; this settlement layer's token is ${token.id} (${token.symbol}).`);
 			throw new Refused(502, "seller_api_failed", "the seller could not price this scope");
 		}
+		const price = over.price ? over.price({
+			token: catalogue.token,
+			amount: catalogue.amount
+		}) : catalogue;
 		const deliverWithinSec = quoted.deliverWithinSec;
 		if (deliverWithinSec !== void 0 && (!Number.isSafeInteger(deliverWithinSec) || deliverWithinSec < 0)) throw new Refused(502, "seller_api_failed", "the seller could not price this scope");
 		const validForSec = quoted.validForSec;
@@ -81060,7 +81514,7 @@ async function createSellerAdapter(c, env, io) {
 		if (validForSec !== void 0) built.timing.offerExpiresInSec = Math.min(built.timing.offerExpiresInSec, validForSec);
 		const panel = Array.isArray(built.rubric?.criteria) && built.rubric.criteria.length > 0;
 		let signer = seller;
-		let nonce;
+		let nonce = over.nonce;
 		let grantMs = null;
 		if (perDeal) {
 			const waitSec = Math.ceil((dealGrantAfter - Date.now()) / 1e3);
@@ -81120,6 +81574,7 @@ async function createSellerAdapter(c, env, io) {
 			terms,
 			scope,
 			...options === void 0 ? {} : { options },
+			...over.requestId === void 0 ? {} : { requestId: over.requestId },
 			...typeof quoted.quoteId === "string" ? { quoteId: quoted.quoteId } : {},
 			...salting ? { salt: `0x${randomBytes(32).toString("hex")}` } : {},
 			times: { offered: (/* @__PURE__ */ new Date()).toISOString() }
@@ -81523,6 +81978,14 @@ async function createSellerAdapter(c, env, io) {
 				lastError.set("mandate", message);
 			}
 		}
+		if (inboxReader) try {
+			await answerRequests(passNow);
+			lastError.delete("inbox");
+		} catch (e) {
+			const message = plain$1(e.message);
+			if (lastError.get("inbox") !== message) log(`The inbox pass failed: ${message}. The adapter tries again at the next poll.`);
+			lastError.set("inbox", message);
+		}
 		for (const deal of Object.values(journal.deals)) {
 			if (closed) return;
 			if (![
@@ -81547,6 +82010,128 @@ async function createSellerAdapter(c, env, io) {
 			}
 		}
 	}
+	async function answerRequests(passNow) {
+		const seen = journal.inbox ??= {};
+		const { rows, failures } = await inboxReader.list();
+		for (const f of failures) {
+			const key = `inbox ${f.split(":")[0]}`;
+			if (lastError.get(key) !== f) log(`The inbox at ${f} could not be read; the adapter lists the other operators and tries again at the next poll.`);
+			lastError.set(key, f);
+		}
+		const now = await passNow();
+		let changed = false;
+		for (const [id, e] of Object.entries(seen)) if (Date.parse(e.expiresAt ?? e.at) + 864e5 < now) {
+			delete seen[id];
+			changed = true;
+		}
+		for (const row of rows) {
+			if (closed) break;
+			if (typeof row.id === "string" && seen[row.id]) continue;
+			const r = await readRow(row, {
+				domain: inboxDomain,
+				to: seller.address,
+				now,
+				secretKey: intake.secretKey
+			});
+			if (seen[r.id]) continue;
+			const at = (/* @__PURE__ */ new Date()).toISOString();
+			if (!r.ok) {
+				seen[r.id] = {
+					at,
+					outcome: "ignored",
+					why: r.why
+				};
+				changed = true;
+				log(`Request ${r.id} is ignored: ${r.why}.`);
+				emit("request.ignored", {
+					requestId: r.id,
+					why: r.why
+				});
+				continue;
+			}
+			const p = r.proposal;
+			if (inbox.approve === "manual") {
+				try {
+					const catalogue = await catalogueFor(p.buyer, p.scope, p.options);
+					seen[r.id] = {
+						at,
+						outcome: "pending",
+						expiresAt: r.expiresAt,
+						from: String(row.request.from).toLowerCase(),
+						proposal: p,
+						catalogue
+					};
+					log(`Request ${r.id} waits for your approval: ${p.buyer} (from ${String(row.request.from).toLowerCase()}) proposes ${p.price.amount} base units; your price is ${catalogue.amount}. Approve or decline it at GET /inbox, or POST /requests/${r.id}/approve or /decline.`);
+					emit("request.held", {
+						requestId: r.id,
+						proposed: p.price,
+						catalogue
+					});
+				} catch (e) {
+					if (e instanceof Refused && e.status === 503) continue;
+					const why = plain$1(e.message).slice(0, 300);
+					seen[r.id] = {
+						at,
+						outcome: "ignored",
+						why,
+						expiresAt: r.expiresAt
+					};
+					log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
+					emit("request.ignored", {
+						requestId: r.id,
+						why
+					});
+				}
+				changed = true;
+				continue;
+			}
+			let countered = false;
+			try {
+				const answer = await offerFor(p.buyer, p.buyerEncryptionPublicKey, p.buyerPaymentAddress, p.scope, p.options, {
+					nonce: r.id,
+					requestId: r.id,
+					price: (catalogue) => {
+						const d = priceFor(p.price, catalogue, inbox.floor);
+						countered = d.countered;
+						return d.price;
+					}
+				});
+				seen[r.id] = {
+					at,
+					outcome: countered ? "countered" : "offered",
+					commitmentId: answer.commitmentId,
+					expiresAt: r.expiresAt
+				};
+				log(`Request ${r.id} from ${p.buyer} proposed ${p.price.amount} base units; ${countered ? `below the floor, so the offer ${answer.commitmentId} counters at the catalogue price ${answer.price.amount}` : `the offer ${answer.commitmentId} takes that price`}.`);
+				emit("request.answered", {
+					requestId: r.id,
+					commitmentId: answer.commitmentId,
+					proposed: p.price,
+					price: answer.price,
+					countered
+				});
+			} catch (e) {
+				if (e instanceof Refused && e.status === 503) {
+					log(`Request ${r.id} waits: ${plain$1(e.message)}. The adapter tries again at the next poll.`);
+					continue;
+				}
+				const why = plain$1(e.message).slice(0, 300);
+				seen[r.id] = {
+					at,
+					outcome: "ignored",
+					why,
+					expiresAt: r.expiresAt
+				};
+				log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
+				emit("request.ignored", {
+					requestId: r.id,
+					why
+				});
+			}
+			changed = true;
+		}
+		if (changed) save();
+	}
 	const wake = () => {
 		if (closed) return;
 		if (running) return void (again = true);
@@ -81557,6 +82142,189 @@ async function createSellerAdapter(c, env, io) {
 			} while (again && !closed);
 		})().finally(() => running = void 0);
 	};
+	const approving = /* @__PURE__ */ new Set();
+	const statusOf = (e) => e.outcome === "countered" ? "offered" : e.outcome;
+	async function inboxRoute(req, path) {
+		if (inbox?.approve !== "manual") return void 0;
+		const json = (status, body, headers = {}) => new Response(JSON.stringify(body), {
+			status,
+			headers: {
+				"content-type": "application/json",
+				"cache-control": "no-store",
+				...headers
+			}
+		});
+		if (path === "/inbox") {
+			if (req.method !== "GET") return json(405, {
+				type: "method_not_allowed",
+				detail: "GET /inbox serves the approval page"
+			});
+			return new Response(INBOX_PAGE, {
+				status: 200,
+				headers: {
+					"content-type": "text/html; charset=utf-8",
+					"cache-control": "no-store",
+					"content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+					"x-content-type-options": "nosniff"
+				}
+			});
+		}
+		if (path !== "/requests" && !path.startsWith("/requests/")) return void 0;
+		if (!bearerOk(req, approvers)) return json(401, {
+			type: "unauthorized",
+			detail: `this route needs Authorization: Bearer <a credential from ${inbox.approveAuth.env}>`
+		}, { "www-authenticate": "Bearer realm=\"requests\"" });
+		const seen = journal.inbox ??= {};
+		const now = await seller.settlementNow();
+		if (path === "/requests") {
+			if (req.method !== "GET") return json(405, {
+				type: "method_not_allowed",
+				detail: "GET /requests lists the requests"
+			});
+			return json(200, { items: Object.entries(seen).filter(([, e]) => e.proposal !== void 0).map(([id, e]) => ({
+				requestId: id,
+				status: statusOf(e) === "pending" && Date.parse(e.expiresAt ?? "") <= now ? "expired" : statusOf(e),
+				from: e.from,
+				buyer: e.proposal.buyer,
+				scope: e.proposal.scope,
+				...e.proposal.options === void 0 ? {} : { options: e.proposal.options },
+				...e.proposal.want === void 0 ? {} : { want: e.proposal.want },
+				proposed: e.proposal.price,
+				catalogue: e.catalogue,
+				...e.price ? { price: e.price } : {},
+				...e.commitmentId ? { commitmentId: e.commitmentId } : {},
+				...e.by ? { by: e.by } : {},
+				receivedAt: e.at,
+				expiresAt: e.expiresAt
+			})).sort((a, b) => a.receivedAt < b.receivedAt ? 1 : -1) });
+		}
+		const m = /^\/requests\/(0x[0-9a-f]{64})\/(approve|decline)$/.exec(path);
+		if (!m) return json(404, {
+			type: "not_found",
+			detail: "POST /requests/<requestId>/approve or /decline"
+		});
+		if (req.method !== "POST") return json(405, {
+			type: "method_not_allowed",
+			detail: "this route takes POST"
+		});
+		const id = m[1];
+		const e = seen[id];
+		if (!e || e.proposal === void 0) return json(404, {
+			type: "not_found",
+			detail: `no request ${id} waits here`
+		});
+		let body = {};
+		const text = await req.text();
+		if (text.length > 4096) return json(413, {
+			type: "payload_too_large",
+			detail: "the body is at most 4096 bytes"
+		});
+		if (text.trim() !== "") try {
+			body = JSON.parse(text);
+		} catch {
+			return json(400, {
+				type: "invalid_body",
+				detail: "the body is {}, or {\"price\": \"<base units>\", \"by\": \"<who>\"}"
+			});
+		}
+		const byOk = (v) => v === void 0 || typeof v === "string" && /^[\x20-\x7e]{1,200}$/.test(v);
+		if (!isRecord$1(body) || !byOk(body.by)) return json(400, {
+			type: "invalid_body",
+			detail: "by, when given, is up to 200 printable ASCII characters naming who decided"
+		});
+		const by = typeof body.by === "string" ? { by: body.by } : {};
+		if (m[2] === "decline") {
+			if (e.outcome !== "pending") return json(409, {
+				type: "invalid_state",
+				detail: `request ${id} is ${statusOf(e)}`
+			});
+			seen[id] = {
+				...e,
+				...by,
+				outcome: "declined",
+				at: (/* @__PURE__ */ new Date()).toISOString()
+			};
+			save();
+			log(`Request ${id} is declined: no offer is sent.`);
+			emit("request.declined", { requestId: id });
+			return json(200, {
+				requestId: id,
+				status: "declined"
+			});
+		}
+		if (e.outcome === "offered" || e.outcome === "countered") return json(200, {
+			requestId: id,
+			status: "offered",
+			commitmentId: e.commitmentId,
+			price: e.price
+		});
+		if (e.outcome !== "pending") return json(409, {
+			type: "invalid_state",
+			detail: `request ${id} is ${statusOf(e)}`
+		});
+		if (!(Date.parse(e.expiresAt ?? "") > now)) return json(409, {
+			type: "deadline_passed",
+			detail: `request ${id} expired at ${e.expiresAt}`
+		});
+		if (Object.keys(body).some((k) => k !== "price" && k !== "by") || body.price !== void 0 && (typeof body.price !== "string" || !BASE_UNITS.test(body.price))) return json(400, {
+			type: "invalid_body",
+			detail: "the body is {} or {\"price\": \"<base units as a decimal string>\"}"
+		});
+		const p = e.proposal;
+		const sameToken = p.price.token.toLowerCase() === token.id.toLowerCase();
+		if (body.price === void 0 && !sameToken) return json(400, {
+			type: "invalid_body",
+			detail: `the proposal is in ${plain$1(p.price.token).slice(0, 60)}, not ${token.id}: approve with {"price": "<base units>"}`
+		});
+		const amount = body.price ?? p.price.amount;
+		if (approving.has(id)) return json(409, {
+			type: "in_progress",
+			detail: `request ${id} is being offered now`
+		});
+		approving.add(id);
+		try {
+			const answer = await offerFor(p.buyer, p.buyerEncryptionPublicKey, p.buyerPaymentAddress, p.scope, p.options, {
+				nonce: id,
+				requestId: id,
+				price: (catalogue) => ({
+					token: catalogue.token,
+					amount
+				})
+			});
+			seen[id] = {
+				...e,
+				...by,
+				outcome: "offered",
+				commitmentId: answer.commitmentId,
+				price: answer.price,
+				at: (/* @__PURE__ */ new Date()).toISOString()
+			};
+			save();
+			log(`Request ${id} is approved${body.by ? ` by ${plain$1(body.by)}` : ""}: the offer ${answer.commitmentId} to ${p.buyer} is ${answer.price.amount} base units.`);
+			emit("request.answered", {
+				requestId: id,
+				commitmentId: answer.commitmentId,
+				proposed: p.price,
+				price: answer.price,
+				approved: true
+			});
+			return json(200, {
+				requestId: id,
+				status: "offered",
+				commitmentId: answer.commitmentId,
+				price: answer.price,
+				expiresAt: answer.expiresAt
+			});
+		} catch (err) {
+			if (err instanceof Refused) return json(err.status, {
+				type: err.type,
+				detail: err.message
+			}, err.headers);
+			throw err;
+		} finally {
+			approving.delete(id);
+		}
+	}
 	const send = (status, body, headers = {}) => new Response(JSON.stringify(body), {
 		status,
 		headers: {
@@ -82068,6 +82836,8 @@ async function createSellerAdapter(c, env, io) {
 		return work.then((a) => send(a.status, a.body));
 	}
 	async function handle(req, path = new URL(req.url).pathname) {
+		const fromInbox = await inboxRoute(req, path);
+		if (fromInbox) return fromInbox;
 		if (path === "/defaults" && req.method === "GET") return new Response(defaults, {
 			status: 200,
 			headers: {
@@ -82148,6 +82918,10 @@ async function createSellerAdapter(c, env, io) {
 		address: seller.address,
 		perDealKeys: perDeal,
 		chainId: pin.domain.chainId,
+		...inbox ? {
+			card: cardOf(seller.address, intake.publicKey, inbox.offers),
+			inboxToken: (api) => inboxReader.token(api)
+		} : {},
 		announce(where) {
 			log(`Seller adapter for ${perDeal ? `a fresh key each deal, from HOLDBACK_KEY at ${seller.address},` : seller.address} ${where}, ${Object.keys(journal.deals).length} deals.`);
 			const source = (yes) => yes ? "from discovery" : "from the configuration";
@@ -82157,6 +82931,7 @@ async function createSellerAdapter(c, env, io) {
 			const limit = c.quoteRateLimit?.overall;
 			log(sellerApi.describe);
 			log(`The quote route takes ${c.quoteAuth ? `a bearer credential from ${plain$1(c.quoteAuth.env)}` : "no credential"}; rate limit ${limit ? `${limit.requests} per ${limit.windowSec} s` : "none"}.`);
+			if (inbox) log(`The inbox ${inbox.approve === "manual" ? `holds each proposal to ${seller.address} for your approval at GET /inbox (credential from ${plain$1(inbox.approveAuth.env)})` : `answers proposals to ${seller.address}: at or above ${inbox.floor} base units an offer at the proposed price, below it an offer at the catalogue price`}; buyers seal to the intake key ${intake.publicKey}, on the card ${plain$1(inbox.card)}.`);
 		},
 		close: async () => {
 			closed = true;
@@ -82234,7 +83009,8 @@ function checkBundle(raw) {
 		isRecord(c.sellerApi) && isRecord(c.sellerApi.auth) ? c.sellerApi.auth.env : void 0,
 		c.quoteAuth?.env,
 		c.alerts?.secretEnv,
-		c.redelivery?.readyAuth?.env
+		c.redelivery?.readyAuth?.env,
+		c.inbox?.approveAuth?.env
 	].filter((v) => typeof v === "string");
 	if (new Set(credentialVars).size !== credentialVars.length) throw new Error(`the ${b.slug} configuration names one variable for two credentials: each needs its own`);
 	for (const v of credentialVars) if (v.startsWith("HOLDBACK_") || SHELL_VARIABLES.includes(v) || WORKER_VARIABLES.includes(v)) throw new Error(`the ${b.slug} configuration names ${v} for a credential, which the Worker keeps for itself: name a variable of its own`);
@@ -82312,6 +83088,7 @@ const EXPORT_WINDOW_SEC = 300;
 const CROW_ZONES = ["crow.direct", "escrow.stream"];
 const isCrowHost = (host) => CROW_ZONES.some((z) => host === z || host.endsWith(`.${z}`));
 const RETRY_MS = 6e4;
+const INBOX_POLL_MS = 15e3;
 const json = (status, body) => new Response(JSON.stringify(body), {
 	status,
 	headers: {
@@ -82406,6 +83183,7 @@ var OwnSellerObject = class {
 				throw new Error(`the operators serve chain ${core.chainId}; a seller's Worker signs on test networks only (${TEST_CHAINS.join(", ")})`);
 			}
 			core.announce(`serves POST ${base.origin}/quote; journal in its Durable Object`);
+			if (core.card) await this.schedule(Date.now() + core.pollMs);
 			this.failure = void 0;
 			return core;
 		})().catch((e) => {
@@ -82427,6 +83205,7 @@ var OwnSellerObject = class {
 			type: "crow-agent",
 			name: s.card.name,
 			...core.perDealKeys ? {} : { seller: core.address },
+			...core.card ? { intake: core.card.intake } : {},
 			offers: [{
 				id: s.card.item,
 				...s.card.description === void 0 ? {} : { description: s.card.description },
@@ -82547,7 +83326,7 @@ ${seller.card.description === void 0 ? "" : `<p>${escapeHtml(seller.card.descrip
 		} else if (sub === "/agent.json" && request.method === "GET") response = json(200, this.card(seller, core));
 		else if (sub === "/quote" && request.method === "POST") response = await this.quote(seller, core, request);
 		else response = await core.handle(request, sub);
-		if (core.hasOpen()) await this.schedule(Date.now() + core.pollMs);
+		if (core.hasOpen() || core.card) await this.schedule(Date.now() + core.pollMs);
 		return response;
 	}
 	async quote(s, core, request) {
@@ -82583,7 +83362,7 @@ ${seller.card.description === void 0 ? "" : `<p>${escapeHtml(seller.card.descrip
 			const core = await this.open(seller);
 			core.wake();
 			await core.idle();
-			next = core.hasOpen() ? Date.now() + core.pollMs : null;
+			next = core.hasOpen() ? Date.now() + core.pollMs : core.card ? Date.now() + Math.max(core.pollMs, INBOX_POLL_MS) : null;
 		} catch {
 			next = Date.now() + RETRY_MS;
 		}
