@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Hex } from 'viem';
-import { Agent } from './agent.ts';
+import { pinnedAgent } from './pinned-agent.ts';
 import { openOwnEnvelope, Refusal, verifyPrepared, type Intent } from './verify.ts';
 
 const [preparedFile, intentFile] = process.argv.slice(2);
@@ -8,7 +8,7 @@ const prepared = JSON.parse(readFileSync(preparedFile!, 'utf8'));
 const given = JSON.parse(readFileSync(intentFile!, 'utf8'));
 const operators = (process.env['HOLDBACK_OPERATORS'] ?? 'http://127.0.0.1:8787,http://127.0.0.1:8788').split(',');
 const enc = Buffer.from(process.env['HOLDBACK_ENCRYPTION_KEY'] ?? '', 'base64url');
-const agent = new Agent(operators, process.env['HOLDBACK_KEY'] as Hex, enc.length === 32 ? enc : new Uint8Array(32));
+const agent = await pinnedAgent(operators, process.env['HOLDBACK_KEY'] as Hex, enc.length === 32 ? enc : new Uint8Array(32));
 const me = agent.address;
 const kind = prepared.kind as Intent['kind'];
 try {

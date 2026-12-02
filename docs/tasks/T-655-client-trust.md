@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `examples/verify.ts`, `examples/buyer-signer.ts` and the clients that read discovery (`try.ts`, `take.ts`, `goal-kit.ts`, `seller-adapter-core.ts`, `setup-seller.ts`, `audit-deal.ts`, `pay-from-wallet.ts`, `mandate.ts`, `evidence.ts`, `seller-invoice.ts`, `deal-record.ts`, `preflight.ts`), their tests, `site/certified.mjs`, `site/certified.json`, `site/build.mjs`, `site/check.mjs`, `site/guides.mjs`, the agent pages (`site/llms.txt`, `setup.txt`, `buy.txt`, `ref/serve.txt`, `ref/take.txt`) and the generated bundles
 - **Human gate:** yes, outside the repository only: the signed release and the site deploy wait for Rafa
-- **Status:** review
+- **Status:** done
 - **Agent/session:** t-r17-client-trust (from the R17 coordinator session)
 - **Roadmap row:** N264
 
@@ -57,3 +57,11 @@ Rafa approved both fixes on 2026-12-02 ("Fix 2, that is fine", "Fix 6").
 ## Handoff
 
 Done in the repository: both fixes, their attack tests, the generator and the agent pages. Left for the coordinator, outside the repository: merge after CI; on Rafa's word, deploy the site and in the same step publish the signed release from merged `main` (`node site/certified.mjs release` prints the commands); then rebuild and republish the partner pages with the new hashes. Until the release exists, the URL in the pages answers 404 and careful agents stop, so the release goes out with the deploy. The PR description lists the old and new hashes.
+
+## Follow-up: commands that lost their way to Sepolia (N266, 2026-12-02)
+
+- **Regression [measured by the N266 pass]:** `examples/held-reject.ts --accept`, the command `ref/after-funding.txt` names for a held reject, refused on Sepolia: the operators prepare the `EarlyAccept` under Sepolia's domain and the command signed under the local chain's. It built its `Agent` with the default local domain; before T-655 a buyer pointed it at Sepolia with `HOLDBACK_CHAIN_ID` and `HOLDBACK_VERIFYING_CONTRACT`, which T-655 now refuses for a live chain.
+- **Search [measured, `git grep "new Agent("` outside tests]:** three commands that sign for a party built an `Agent` with no pin: `held-reject.ts`, `sign.ts` and `open.ts`. Every bundled command (`try`, `buy`, `take`, `setup`, `serve`, the goal files, the seller worker) and the hosted sellers already discover the built-in pin; `pay-from-wallet.ts` and `mandate.ts` fall back to the built-in Sepolia deployment. The rest (`apps/demo-cloud/scripts/deal.ts`, `apps/hosted-sellers/scripts/local-run.ts`, `simAgents`) run local worlds only.
+- **Fix:** `examples/pinned-agent.ts` picks the pin the operators serve from the built-in pins, checks the reported settlement, and builds the `Agent` under it, as `take.ts` does. The three commands start there. Environment pins still hold only for the local chain.
+- **Test, failing first [measured]:** `examples/held-reject-sepolia.test.ts` puts two proxies in front of a SimChain world that present it as Sepolia, and checks that the accept is signed under Sepolia's domain. Before the fix it refused with the measured message; after, the signature recovers to the buyer under Sepolia's domain.
+- **Bundle hashes [measured]:** none move. The new file is imported only by the three commands, which are not bundled; `node site/build.mjs` leaves every `site/*.mjs` and `site/certified.json` unchanged.
