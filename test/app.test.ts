@@ -312,10 +312,69 @@ describe('the inbox and verifier steps', () => {
   });
 });
 
+describe('owner commands', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; });
+  const made = (method: string) => s.calls.filter((c) => c.method === method);
+  const H = `0x${'ab'.repeat(32)}`;
+  const OWNER = { dir: '/owner', owners: ['UOWNER'] };
+  const ownerAction = (o: J = {}) => ({ type: 'interactive', envelope_id: `o${++n}`, payload: { type: 'block_actions', team: { id: 'T1' }, user: { id: o.user ?? 'UOWNER', team_id: o.team ?? 'T1' }, channel: { id: 'C1' }, message: { ts: '1764670000.000100', thread_ts: TS }, actions: [{ action_id: o.id ?? 'crow_owner_approve', value: o.value ?? H }] } });
+
+  it('lets only a listed owner ask, and never an app posting with the owner\'s ID', async () => {
+    const own = fakeRunner(() => ({}));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+    await a.handle(mention({ user: 'UAPPROVER', ts: '1764670001.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000' }));
+    await a.handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764670002.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000' }));
+    assert.equal(own.calls.length, 0);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /Only the vault's listed owners/);
+    const none = new CrowSlackApp(api, fakeRunner(() => ({})), config(), { now: () => NOW });
+    await none.handle(mention({ user: 'UOWNER', ts: '1764670003.000100', text: '<@UCROW> show limits' }));
+    assert.equal(made('chat.postEphemeral').length, 2);
+  });
+
+  it('shows the exact change with its plan hash, and only owners can approve it', async () => {
+    const own = fakeRunner((args) => {
+      if (args[0] === 'plan') return { lines: [{ planHash: H, lines: ['Change the limits of grant 0x01… for agent 0xa1:', '  before: 3 per payment', '  after:  250 per payment <!here>'] }] };
+      if (args[0] === 'request') return { lines: [{ requested: H }] };
+      if (args[0] === 'status') return { lines: [{ status: 'done', txs: [{ call: 'setCaps', tx: `0x${'cd'.repeat(32)}` }] }] };
+      return {};
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670010.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000' }));
+    assert.deepEqual(own.calls[0]!.args, ['plan', '/owner', 'limits', '250', '250', '1000']);
+    const card = made('chat.postMessage')[0]!.body;
+    assert.match(card.text, /^<@UOWNER> Vault change to approve\. Nothing changes until an owner approves here and then confirms on the signing machine\./);
+    assert.match(card.text, new RegExp(`plan ${H}`));
+    assert.match(card.text, /250 per payment &lt;!here&gt;/);
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_owner_approve', H], ['crow_owner_cancel', H]]);
+    await a.handle(ownerAction({ user: 'UAPPROVER' }));
+    await a.handle(ownerAction({ team: 'T2' }));
+    await a.handle(ownerAction({ value: 'not-a-hash' }));
+    assert.equal(own.calls.filter((c) => c.args[0] === 'request').length, 0);
+    await a.handle(ownerAction());
+    await new Promise((ok) => setTimeout(ok, 30));
+    assert.deepEqual(own.calls.find((c) => c.args[0] === 'request')!.args, ['request', '/owner', H, 'slack:T1:UOWNER']);
+    const updates = made('chat.update').map((c) => c.body.text as string);
+    assert.match(updates[0]!, /approved in Slack by <@UOWNER> at 09:00 UTC\. Waiting for the owner's confirmation on the signing machine/);
+    assert.match(updates.at(-1)!, /signed and sent\. Transactions: setCaps <https:\/\/sepolia\.etherscan\.io\/tx\/0xcdcd/);
+  });
+
+  it('reports a refused change plainly', async () => {
+    const own = fakeRunner((args) => (args[0] === 'status' ? { lines: [{ status: 'refused', why: 'the owner did not confirm on the signing machine' }] } : { lines: [{ requested: H }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.followOwner('C1', '1764670000.000100', H, 3);
+    assert.match(made('chat.update').at(-1)!.body.text, /not made: the owner did not confirm on the signing machine\./);
+  });
+});
+
 describe('the config', () => {
   const ok = { teamId: 'T1AB', channels: ['C1AB'], requesters: ['U1AB', 'B1AB'], approvers: ['U2AB'], folder: '/agent', runner: ['node', 'procure.ts'] };
   it('reads a valid config', () => { assert.equal(readConfig(ok).deliver, 'file'); });
   it('refuses a bot as an approver', () => { assert.throws(() => readConfig({ ...ok, approvers: ['B1AB'] }), /an app can never approve/); });
+  it('refuses a bot as an owner', () => { assert.throws(() => readConfig({ ...ok, owner: { dir: '/o', owners: ['B1AB'], command: ['node', 'owner.ts'] } }), /an app can never be an owner/); });
   it('refuses a missing workspace, a channel name or a runner given as a string', () => {
     assert.throws(() => readConfig({ ...ok, teamId: undefined }), /teamId/);
     assert.throws(() => readConfig({ ...ok, channels: ['#procurement'] }), /channel IDs/);

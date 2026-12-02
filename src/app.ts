@@ -12,6 +12,7 @@ export interface Config {
   deliver: 'file' | 'hash';
   maxFileBytes: number;
   token?: { symbol: string; decimals: number };
+  owner?: { dir: string; owners: string[] };
   botUserId: string;
   botId: string;
 }
@@ -47,6 +48,7 @@ export const workName = (task: string, bytes: Buffer) => {
   const ext = head.startsWith('{') || head.startsWith('[') ? 'json' : /^[^\n]*,[^\n]*\n/.test(head) ? 'csv' : bytes.subarray(0, 512).every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ? 'txt' : 'bin';
   return `${base}.${ext}`;
 };
+const OWNER_COMMAND = /^(show limits|set limits|add seller)\b/i;
 const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
 
 export class CrowSlackApp {
@@ -60,9 +62,14 @@ export class CrowSlackApp {
   private readonly now: () => number;
   private readonly log: (line: string) => void;
 
-  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void } = {}) {
+  private readonly ownerRunner?: Runner;
+  private readonly pollMs: number;
+
+  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number } = {}) {
     this.api = api;
     this.runner = runner;
+    if (o.ownerRunner) this.ownerRunner = o.ownerRunner;
+    this.pollMs = o.pollMs ?? 5000;
     this.c = c;
     this.now = o.now ?? Date.now;
     this.log = o.log ?? (() => {});
@@ -94,6 +101,7 @@ export class CrowSlackApp {
     if (!who) return;
     const raw = String(e.text ?? '').replace(new RegExp(`<@${this.c.botUserId}(?:\\|[^>]*)?>`, 'g'), '').trim();
     const text = unslack(raw);
+    if (OWNER_COMMAND.test(text)) return this.onOwnerCommand(e, who, teamId, text);
     const command = /^(status|approve|decline)[.!?]?$/i.exec(text)?.[1]?.toLowerCase();
     if (e.thread_ts && command) return this.onThreadCommand(command, e, who, teamId);
     if (e.thread_ts && /^(status|approve|decline)\b/i.test(text)) {
@@ -147,12 +155,102 @@ export class CrowSlackApp {
     return amountText(base, this.c.token);
   }
 
+  private ownerOk(e: J, who: string, teamId: string): boolean {
+    return Boolean(this.c.owner && this.ownerRunner) && !automated(e) && teamId === this.c.teamId && this.c.owner!.owners.includes(who);
+  }
+
+  private async onOwnerCommand(e: J, who: string, teamId: string, text: string): Promise<void> {
+    const thread = String(e.thread_ts ?? e.ts);
+    if (!this.ownerOk(e, who, teamId)) {
+      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Only the vault\'s listed owners can see or change its limits and sellers. Nothing changed.' });
+      return;
+    }
+    const dir = this.c.owner!.dir;
+    const run = this.ownerRunner!;
+    if (/^show limits[.!?]?$/i.test(text)) {
+      const r = await run(['show', dir]);
+      const s = r.lines[0];
+      if (r.code !== 0 || !s) { await this.api.post({ channel: e.channel, thread_ts: thread, text: `Could not read the limits: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` }); return; }
+      const sym = this.c.token?.symbol ?? 'tUSDC';
+      await this.api.post({ channel: e.channel, thread_ts: thread, ...this.text('Vault limits.', [['vault', s.vault], ['agent', s.agent], ['per payment', s.caps ? `${s.caps.perPayment} ${sym}` : 'no grant'], ['per period', s.caps ? `${s.caps.perPeriod} ${sym} per ${s.caps.periodSec} s` : ''], ['lifetime', s.caps ? `${s.caps.lifetime} ${sym}` : ''], ['open deals', s.openDeals], ['sellers', (s.sellers ?? []).map((v: J) => `${v.name ?? v.id} ${v.seller}`).join('; ')]]) });
+      return;
+    }
+    const limits = /^set limits per-payment (\S+) per-day (\S+) lifetime (\S+?)[.!]?$/i.exec(text);
+    const seller = /^add seller (.{1,80}?)[.!]?$/i.exec(text);
+    const args = limits ? ['plan', dir, 'limits', limits[1]!, limits[2]!, limits[3]!] : seller ? ['plan', dir, 'seller', ...seller[1]!.trim().split(/\s+/)] : null;
+    if (!args) {
+      await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>". Nothing changed.' });
+      return;
+    }
+    const r = await run(args);
+    const plan = r.lines[0];
+    if (r.code !== 0 || !plan || !/^0x[0-9a-f]{64}$/.test(String(plan.planHash))) {
+      await this.api.post({ channel: e.channel, thread_ts: thread, text: `No change was planned: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` });
+      return;
+    }
+    const owners = this.c.owner!.owners.map((o) => `<@${o}>`).join(' ');
+    const body = `${owners} Vault change to approve. Nothing changes until an owner approves here and then confirms on the signing machine.\n\`\`\`\n${(plan.lines as string[]).map((l) => esc(l)).join('\n')}\nplan ${plan.planHash}\n\`\`\``;
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: body, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+      { type: 'actions', elements: [
+        { type: 'button', action_id: 'crow_owner_approve', style: 'danger', text: { type: 'plain_text', text: 'Approve and sign' }, value: String(plan.planHash) },
+        { type: 'button', action_id: 'crow_owner_cancel', text: { type: 'plain_text', text: 'Cancel' }, value: String(plan.planHash) },
+      ] },
+    ] });
+  }
+
+  private async onOwnerAction(p: J, a: J): Promise<void> {
+    const user = String(p.user?.id ?? '');
+    const teamId = String(p.user?.team_id ?? p.team?.id ?? '');
+    const channel = String(p.channel?.id ?? p.container?.channel_id ?? '');
+    const ts = String(p.message?.ts ?? '');
+    const thread = String(p.message?.thread_ts ?? ts);
+    const h = String(a.value ?? '');
+    if (!channel || !user || !ts || !/^0x[0-9a-f]{64}$/.test(h)) return;
+    if (!this.ownerOk({}, user, teamId)) {
+      await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'Only the vault\'s listed owners can approve a vault change. Nothing changed.' });
+      return;
+    }
+    if (this.deciding.has(h)) return;
+    this.deciding.add(h);
+    try {
+      if (a.action_id === 'crow_owner_cancel') {
+        await this.api.update({ channel, ts, text: `Vault change ${h.slice(0, 10)}… cancelled by <@${user}> at ${hhmm(this.now())} UTC. Nothing changed.` });
+        return;
+      }
+      const r = await this.ownerRunner!(['request', this.c.owner!.dir, h, `slack:${teamId}:${user}`]);
+      if (r.code !== 0) {
+        await this.api.ephemeral({ channel, user, thread_ts: thread, text: `Not approved: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'the signer refused')}` });
+        return;
+      }
+      await this.api.update({ channel, ts, text: `Vault change ${h.slice(0, 10)}… approved in Slack by <@${user}> at ${hhmm(this.now())} UTC. Waiting for the owner's confirmation on the signing machine (Touch ID, or a typed yes on a test network). Nothing changes until then.` });
+      void this.followOwner(channel, ts, h).catch((e) => this.log(`owner follow failed: ${(e as Error).message}`));
+    } finally {
+      this.deciding.delete(h);
+    }
+  }
+
+  async followOwner(channel: string, ts: string, h: string, maxPolls = 360): Promise<void> {
+    for (let i = 0; i < maxPolls; i++) {
+      const r = await this.ownerRunner!(['status', this.c.owner!.dir, h]);
+      const s = r.lines[0] ?? {};
+      if (s.status && s.status !== 'waiting') {
+        const txs = Array.isArray(s.txs) ? s.txs.filter((t: J) => /^0x[0-9a-f]{64}$/.test(String(t?.tx))).map((t: J) => `${esc(t.call)} <https://sepolia.etherscan.io/tx/${t.tx}|${String(t.tx).slice(0, 10)}…>`).join(', ') : '';
+        const head = s.status === 'done' ? `Vault change ${h.slice(0, 10)}… signed and sent.` : `Vault change ${h.slice(0, 10)}… not made: ${esc(s.why ?? s.status)}.`;
+        await this.api.update({ channel, ts, text: `${head}${txs ? ` Transactions: ${txs}.` : ''}${s.newAgent ? ` New agent ${esc(s.newAgent)}.` : ''}` });
+        return;
+      }
+      await new Promise((ok) => setTimeout(ok, this.pollMs));
+    }
+  }
+
   private approverOk(user: string, teamId: string): boolean {
     return teamId === this.c.teamId && this.c.approvers.includes(user);
   }
 
   private async onAction(p: J): Promise<void> {
     const a = p.actions?.[0];
+    if (a && (a.action_id === 'crow_owner_approve' || a.action_id === 'crow_owner_cancel')) return this.onOwnerAction(p, a);
     if (!a || (a.action_id !== 'crow_approve' && a.action_id !== 'crow_decline' && a.action_id !== 'crow_details')) return;
     const user = String(p.user?.id ?? '');
     const teamId = String(p.user?.team_id ?? p.team?.id ?? '');

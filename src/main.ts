@@ -9,7 +9,7 @@ type J = any;
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
 
-export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> } {
+export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> } {
   const bad = (why: string): never => { throw new Error(`config: ${why}`); };
   if (typeof raw?.teamId !== 'string' || !/^T[A-Z0-9]{2,20}$/.test(raw.teamId)) bad('teamId is a Slack workspace ID such as T0123ABCD');
   for (const k of ['channels', 'requesters', 'approvers']) if (!Array.isArray(raw[k]) || raw[k].some((x: J) => typeof x !== 'string')) bad(`${k} is a list of Slack IDs`);
@@ -23,7 +23,13 @@ export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runn
   const token = raw.token === undefined ? undefined : raw.token;
   if (token !== undefined && (typeof token?.symbol !== 'string' || !/^[A-Za-z0-9.]{1,12}$/.test(token.symbol) || !Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 30)) bad('token is {symbol, decimals}, such as {"symbol": "tUSDC", "decimals": 6}');
   const seller = raw.seller === undefined ? undefined : readSeller(raw.seller, bad);
-  return { teamId: raw.teamId, channels: raw.channels, requesters: raw.requesters, approvers: raw.approvers, folder: raw.folder, deliver, maxFileBytes: Number(raw.maxFileBytes ?? 50_000_000), runner: raw.runner, ...(token ? { token: { symbol: token.symbol, decimals: token.decimals } } : {}), ...(seller ? { seller } : {}) };
+  const o = raw.owner;
+  if (o !== undefined) {
+    if (typeof o?.dir !== 'string' || !o.dir.startsWith('/')) bad('owner.dir is the owner signer\'s folder, as an absolute path');
+    if (!Array.isArray(o.owners) || o.owners.length === 0 || o.owners.some((x: J) => typeof x !== 'string' || !/^[UW][A-Z0-9]{2,20}$/.test(x))) bad('owner.owners holds user IDs (U… or W…): an app can never be an owner');
+    if (!Array.isArray(o.command) || o.command.length === 0 || o.command.some((x: J) => typeof x !== 'string')) bad('owner.command is the command that starts owner.ts, as a list');
+  }
+  return { teamId: raw.teamId, channels: raw.channels, requesters: raw.requesters, approvers: raw.approvers, folder: raw.folder, deliver, maxFileBytes: Number(raw.maxFileBytes ?? 50_000_000), runner: raw.runner, ...(o !== undefined ? { owner: { dir: o.dir, owners: o.owners }, ownerCommand: o.command } : {}), ...(token ? { token: { symbol: token.symbol, decimals: token.decimals } } : {}), ...(seller ? { seller } : {}) };
 }
 
 function readSeller(x: J, bad: (why: string) => never): Omit<SellerConfig, 'botUserId' | 'teamId'> {
@@ -45,7 +51,7 @@ async function main(): Promise<void> {
   const me = await api.authTest();
   if (me.teamId !== cfg.teamId) throw new Error(`the bot token belongs to workspace ${me.teamId}, not the config's ${cfg.teamId}`);
   const log = (l: string) => console.error(`${new Date().toISOString()} ${l}`);
-  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log });
+  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}) });
   const stop = new AbortController();
   process.on('SIGTERM', () => stop.abort());
   process.on('SIGINT', () => stop.abort());
