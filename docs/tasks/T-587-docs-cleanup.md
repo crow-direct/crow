@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `docs/` (never a record file's content), `README.md`, `CONTRIBUTING.md`, `SECURITY.md`; `site/` only to fix a link to a file this task moves; tests only to follow a moved file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 779 on 2026-11-25
 - **Agent/session:** a side session, 2026-11-25
 - **Roadmap row:** N173
 

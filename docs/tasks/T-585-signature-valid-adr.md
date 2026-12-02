@@ -5,7 +5,7 @@
 - **Depends on:** T-582 (the research note)
 - **Paths this task may touch:** `docs/decisions/ADR-0045-signature-valid-check.md`, `docs/decisions-today.md` (D90 only), this file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 775 on 2026-11-25
 - **Agent/session:** n225-adr, 2026-11-25
 - **Roadmap row:** N225
 

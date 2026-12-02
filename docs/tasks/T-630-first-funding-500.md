@@ -5,7 +5,7 @@
 - **Depends on:** T-609 (a write survives a failed chain read), T-549 (first takes of a standing seller)
 - **Paths this task may touch:** `apps/demo-cloud/src/write-faults.anvil.test.ts`, this file
 - **Human gate:** no for the merge (change recipe kind 4); there is nothing to deploy
-- **Status:** review (pull request open, 2026-11-26)
+- **Status:** done with the merge of pull request 847 on 2026-11-26
 - **Agent/session:** Claude Code side session, 2026-11-26
 - **Roadmap row:** N232
 

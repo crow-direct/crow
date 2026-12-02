@@ -5,7 +5,7 @@
 - **Depends on:** T-370, T-377
 - **Paths this task may touch:** `scripts/deploy-lib.mjs`; `apps/demo-cloud/scripts/deploy.mjs`; `apps/demo-cloud/src/deploy-preflight.test.ts`; this file.
 - **Human gate:** no. The change runs no deploy; the next deploy waits for Rafa.
-- **Status:** review
+- **Status:** done with the merge of pull request 845 on 2026-11-26
 - **Agent/session:** deploy-wait-session, 2026-11-26; branch `t-629-deploy-world-handover`
 - **Roadmap row:** none
 - **Change kind:** API and operator code (kind 4): the deploy tooling of `apps/demo-cloud`

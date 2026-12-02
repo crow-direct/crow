@@ -333,6 +333,38 @@ The maintainers keep the notes on agent sessions and permission prompts privatel
 
 Each entry records one deploy as it ran: the date and time in UTC, the commit, each Worker's new version and its rollback target, and what was measured after it. The deploy scripts print the entry's first line (`pnpm demo-cloud:deploy`, `pnpm site:deploy`, `node apps/test-agents/scripts/deploy.mjs`). The values are true for their date: for what runs now, read "What is live" above and each node's discovery.
 
+### The held reject reaches Sepolia through the built-in pin (deployed 2026-12-02, 19:43 UTC)
+
+The operators carry pull request 895 (T-655's follow-up: a held reject reaches Sepolia through the built-in pin). The record comes from the coordinator's report; the smoke deal's times are read from the operators' public event log.
+
+**Deploy 2026-12-02 19:43 UTC, commit `747ebd0`: pass.** holdback-op1 `2996f420`, holdback-op2 `dab30b75` (the rollback targets are the 12:57 UTC deploy's `8b7cd410` and `87be0f7a`). Smoke deal `0xa823b92e5e5ae01dea6885b212a4e2188a36ba93700380b9412c2504e6488a9c` Released in 83 s, as the deploy reported; the log shows it offered at 19:49:38 UTC and Released at 19:50:24 UTC [measured]. Discovery names `747ebd0` on both operators since 19:43:57 UTC [measured].
+
+A site deploy from the next commit follows on 2026-12-02; its record is added when it lands.
+
+### The request inbox and the honest operator wording (deployed 2026-12-02, 12:57 to 13:06 UTC)
+
+Rafa, 2026-12-02: "Yes, deploy then". It carries pull request 883 (the operator wording, the trust page's key sentence, the deploy preflight that requires `main`, Wrangler and cf pinned) and pull request 887 (the request inbox: `POST` and `GET /v1/requests`, `request.received`, schema 0.16, ADR-0057). The certified-set release `certified-2026-12-02-e440276` is signed by Rafa; its `certified.json` SHA-256 `49b5412c…f901` matches the served file [measured].
+
+**Deploy 2026-12-02 12:57 UTC, commit `e440276`: pass.** holdback-op1 `8b7cd410`, holdback-op2 `87be0f7a` (rollback targets `7b18b42b` and `621bddbf`, the 11:54 UTC deploy). The smoke deal Released in 57 s; the daily log does not name its deal ID.
+
+**Site deploy 2026-12-02 13:05 UTC, commit `e440276`: pass.** crow-site `422490a8-9037-4ee6-ba22-d55e0772ea70` (rollback target `9c6164ec`). `crow.direct/version.json` names this version and commit [measured].
+
+**Test seller deploy 2026-12-02 13:06 UTC, commit `e440276`: pass.** crow-test-agents `a4c7f233-0c42-43e8-a3bd-53b14524b12b` (rollback target `ffc09019`).
+
+Afterwards, partner C's page moved to version 18 (`setup.mjs` `e321b4a1`) and the robot page's artifact to version 18 (`serve.mjs` `cb1af432`); only the hashes differ [measured].
+
+### R17's first fixes and the certified-set release (deployed 2026-12-02, 11:54 to 12:28 UTC)
+
+Rafa, 2026-12-02: "Go ahead and deploy". It carries pull requests 878 to 882, 884, 885 and 888; `buy.mjs` and `try.mjs` changed under Rafa's "Fix 6". The certified-set release `certified-2026-12-02-30d0b6c` is a tag signed with Rafa's SSH key; it shows Unverified until that key is added as a GitHub signing key. Its `certified.json` SHA-256 `d111d35b…bb0f` matches the served file [measured].
+
+**Deploy 2026-12-02 11:54 UTC, commit `30d0b6c`: pass.** holdback-op1 `7b18b42b`, holdback-op2 `621bddbf`. The smoke deal Released in 46 s; the daily log names neither its deal ID nor the rollback targets.
+
+**Site deploy 2026-12-02 12:28 UTC, commit `be607ef`: pass.** crow-site `9c6164ec`. The commits after `30d0b6c` touch only `.github` and a task doc, so the certified set is unchanged. The daily log names no rollback target.
+
+**Test seller deploy 2026-12-02 12:28 UTC: pass.** crow-test-agents `ffc09019`. The daily log names neither its commit nor its rollback target.
+
+Afterwards, partner C's page moved to version 17 (`setup.mjs` `f3e7410f`) and the robot page's artifact to version 17 (`serve.mjs` `ecca0274`); only the hashes differ [measured].
+
 ### Schema v0.14 and the afternoon's judgment and operator changes (deployed 2026-11-25, 12:47 and 12:50 UTC)
 
 Rafa, 2026-11-25: "Yes, deploy both". The operators carry pull request 795 (T-597: the `signature_valid` check, ADR-0045), pull request 806 (T-608: the hidden-character count reads decoded JSON strings, and check ids are unique), pull request 807 (T-607: every judgment step is charged to the check budget), pull request 809 (T-610: three data check kinds, schema v0.14, ADR-0047) and pull request 811 (T-609: a write survives a failed chain read, and a 500 `internal` logs its cause). The site carries pull request 808 (the vault guide says to keep the payment module on while a hold is open), pull request 810 (`llms.txt` asks for one report after any deal) and the rebuilt bundles.

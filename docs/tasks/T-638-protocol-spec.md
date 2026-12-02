@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `spec/protocol.md`, `docs/decisions/ADR-0053-normative-protocol-spec.md`, this file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 866 on 2026-11-30
 - **Agent/session:** protocol-spec session, started by the coordinator on 2026-11-30
 - **Roadmap row:** none
 

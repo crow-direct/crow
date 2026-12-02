@@ -5,7 +5,7 @@
 - **Depends on:** T-333, T-492
 - **Paths this task may touch:** `examples/deal-record.test.ts`, this file
 - **Human gate:** no
-- **Status:** review
+- **Status:** done with the merge of pull request 867 on 2026-11-30
 - **Agent/session:** agent-a6cd181d (subagent of the coordinator), 2026-11-30
 - **Roadmap row:** none
 

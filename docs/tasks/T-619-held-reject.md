@@ -5,7 +5,7 @@
 - **Depends on:** ADR-0048 (D104), ADR-0051 (D107)
 - **Paths this task may touch:** `packages/judgment/src/hold.ts` and its export, `apps/adjudicator/src/` (decide path, `hold.ts`, tests), `apps/demo-cloud/src/` (world, telemetry, tests), `examples/seller-adapter-core.ts`, `examples/held-reject.ts`, `examples/audit-deal.ts`, `packages/testkit/src/stub-settlement.ts`, `fixtures/`, `site/` (guides and rebuilt bundles), `docs/decisions/ADR-0051-held-reject.md`, `docs/decisions-today.md` (D107), `docs/api.md`, `docs/neutrality.md`, `docs/judgment-and-defenses.md`
 - **Human gate:** no for the code; the deploys of the Workers and the site that carry it are Rafa's
-- **Status:** review
+- **Status:** done with the merge of pull request 828 on 2026-11-25
 - **Agent/session:** Claude Code session in worktree `held-reject-interim-22d9a6`, started by the coordinator on 2026-11-25
 - **Roadmap row:** none
 

@@ -5,7 +5,7 @@
 - **Depends on:** T-654 (ADR-0057, the request inbox), merged in PR 887 and deployed on 2026-12-02
 - **Paths this task may touch:** `examples/seller-inbox.ts`, `examples/seller-inbox.test.ts`, `examples/seller-adapter-core.ts`, `examples/seller-adapter.ts`, `examples/setup-cloudflare.ts`, `apps/own-seller/src/worker.ts` and its test, `apps/hosted-sellers/src/bundle.ts`, `site/ref/serve.txt`, the rebuilt bundles (`site/serve.mjs`, `site/setup.mjs`, `site/seller-worker.mjs`, `site/certified.json`, `examples/seller-worker-pin.ts`), this file. Private, in crow-private: partner B's version 2 bridge and guide.
 - **Human gate:** no in this repository. A deploy, the robot page's republish and anything sent to the lab wait for Rafa.
-- **Status:** review (resumed 2026-12-02: partner B's robot test needs it. Crow's Slack buyer, an address the lab does not know, posts a buy request; the lab approves it by hand and offers)
+- **Status:** done with the merge of pull request 893 on 2026-12-02
 - **Agent/session:** n268-request-inbox, on the coordinator's brief of 2026-12-02
 - **Roadmap row:** N268, N236
 

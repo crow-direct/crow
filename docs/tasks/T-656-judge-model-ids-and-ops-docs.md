@@ -5,7 +5,7 @@
 - **Depends on:** none
 - **Paths this task may touch:** `apps/adjudicator/src/providers/live.ts` and its test; `apps/demo-cloud/src/judges.ts` and its test; `docs/operations.md` (the live judges line); `site/vault.txt` (which factory to use, R17 item 10); `docs/decisions/registry-log.md`; this file.
 - **Human gate:** no for this pull request. The deploy that puts the log line live is Rafa's.
-- **Status:** review
+- **Status:** done with the merge of pull request 881 on 2026-12-02
 - **Agent/session:** t-r17-small-fixes, 2026-12-02; branch `claude/t-r17-small-fixes-3a3b5e`
 - **Roadmap row:** N264
 - **Change kind:** 4, API and operator code (with tests), plus 2, process docs
