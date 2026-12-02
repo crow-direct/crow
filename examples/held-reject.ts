@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
 import { isMain } from './entry.ts';
+import { pinnedAgent } from './pinned-agent.ts';
 import { freshNonce, Refusal, typedOf } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -73,9 +74,9 @@ export async function main(args: readonly string[], env: Record<string, string |
   }
   const enc = env['HOLDBACK_ENCRYPTION_KEY'] ? Buffer.from(env['HOLDBACK_ENCRYPTION_KEY'], 'base64url') : new Uint8Array(32);
   const operators = (env['HOLDBACK_OPERATORS'] || 'https://api.crow.direct,https://api2.crow.direct').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
-  const agent = new Agent(operators, key as `0x${string}`, enc);
   const id_ = id.toLowerCase();
   try {
+    const agent = await pinnedAgent(operators, key as `0x${string}`, enc);
     const view = await heldView(agent, id_);
     if (flag === undefined) {
       console.log(JSON.stringify(view, null, 2));
