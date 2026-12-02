@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { CrowSlackApp, unslack, type Config } from '../src/app.ts';
+import { CrowSlackApp, unslack, workName, type Config } from '../src/app.ts';
 import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
 import { SlackApi } from '../src/slack.ts';
@@ -244,6 +244,71 @@ describe("Crow's Slack app", () => {
     assert.match(t, /Not bought: the vault refused the payment\./);
     assert.doesNotMatch(t, /<!channel>|<https/);
     assert.equal(t.match(/```/g)!.length, 2);
+  });
+});
+
+describe('the inbox and verifier steps', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; s.uploads.length = 0; });
+  const made = (method: string) => s.calls.filter((c) => c.method === method);
+  const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from('rest')]);
+  const BUNDLE = Buffer.from('{"episode":"run-1","manifest":{}}');
+
+  it('says the proposal went out and what came back, naming a counter-offer', async () => {
+    const r = fakeRunner(() => ({ code: 3, lines: [
+      { kind: 'job.start', requester: 'slack:T1:UOWNER' },
+      { kind: 'proposal.sent', vendor: 'arm-lab', vendorName: 'the <!here> robotics lab', requestId: '0xaa', priceBaseUnits: '199000000', feeBaseUnits: '1000000', expiresAt: '2026-12-02T11:00:00Z' },
+      { kind: 'offer.received', vendor: 'arm-lab', vendorName: 'the robotics lab', priceBaseUnits: '180000000', totalBaseUnits: '181000000', proposedPriceBaseUnits: '199000000', counter: true, commitmentId: '0xdeal' },
+    ] }));
+    const a = new CrowSlackApp(api, r, config(), { now: () => NOW });
+    await a.handle(mention({ ts: '1764669990.000100' }));
+    await a.idle();
+    const [sent, got] = made('chat.postMessage').map((c) => c.body.text as string);
+    assert.match(sent!, /^Proposal sent to the &lt;!here&gt; robotics lab: 199\.00 tUSDC for the work, plus the 1\.00 tUSDC fee\. Waiting for an offer\./);
+    assert.match(got!, /^Offer received from the robotics lab at 180\.00 tUSDC\. A counter-offer: you proposed 199\.00 tUSDC\. Checking it against your rules\./);
+  });
+
+  it('posts the data, then the verifier result with its chart, after release', async () => {
+    const r = fakeRunner((args) => {
+      if (args[0] === 'approve') return { lines: [{ ...released, task: 'arm-run', work: { file: '/w', bytes: BUNDLE.length, sha256: 'ee' }, verify: { ran: true, valid: true, summary: 'VALID', chart: '/c.png', legend: [{ name: 'J1', color: 'blue' }, { name: 'J2', color: 'orange' }] } }] };
+      if (args[0] === 'show' && args[3] === 'status') return { lines: [{ state: 'needs_approval', requestId: REQ }] };
+      if (args[0] === 'show' && args[3] === 'work') return { stdout: BUNDLE };
+      if (args[0] === 'show' && args[3] === 'chart') return { stdout: PNG };
+      return {};
+    });
+    const a = new CrowSlackApp(api, r, config(), { now: () => NOW });
+    await a.handle(action());
+    await a.idle();
+    const done = made('files.completeUploadExternal').map((c) => c.body);
+    assert.equal(done.length, 2);
+    assert.equal(done[0].files[0].title, 'arm-run.json');
+    assert.equal(done[1].files[0].title, 'joint-angles.png');
+    assert.match(done[1].initial_comment, /^Verifier: VALID\. The agreed checks already settled the payment; this result changes nothing paid\. Chart: blue J1, orange J2\./);
+    assert.deepEqual(s.uploads[1], PNG);
+  });
+
+  it('posts the verifier result as text when the chart is not a PNG, and a failed result plainly', async () => {
+    const r = fakeRunner((args) => {
+      if (args[0] === 'approve') return { lines: [{ ...released, verify: { ran: true, valid: false, summary: 'NOT VALID: 2 check(s) failed', chart: '/c.png' } }] };
+      if (args[3] === 'status') return { lines: [{ state: 'needs_approval', requestId: REQ }] };
+      if (args[3] === 'chart') return { stdout: Buffer.from('<svg onload=x>') };
+      return { stdout: WORK };
+    });
+    const a = new CrowSlackApp(api, r, config({ deliver: 'hash' }), { now: () => NOW });
+    await a.handle(action());
+    await a.idle();
+    assert.equal(s.uploads.length, 0);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /^Verifier: NOT VALID: 2 check\(s\) failed\. The agreed checks already settled the payment/);
+  });
+
+  it('names delivered files by the task and what they hold', () => {
+    assert.equal(workName('arm-run', BUNDLE), 'arm-run.json');
+    assert.equal(workName('squares', Buffer.from('n,square\n1,1\n')), 'squares.csv');
+    assert.equal(workName('notes', Buffer.from('hello')), 'notes.txt');
+    assert.equal(workName('../x', Buffer.from([0, 1, 2])), 'x.bin');
   });
 });
 

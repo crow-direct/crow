@@ -40,6 +40,13 @@ const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 export const jobIdFor = (channel: string, ts: string) => `slack-${channel}-${ts}`.replace(/[^A-Za-z0-9._:-]/g, '');
 const mention = (id: string) => (!id ? '' : id.startsWith('bot:') ? 'the requesting agent' : `<@${id}>`);
 const line = (...parts: string[]) => parts.filter(Boolean).join(' ');
+const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export const workName = (task: string, bytes: Buffer) => {
+  const base = task.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'work';
+  const head = bytes.subarray(0, 512).toString('utf8').trimStart();
+  const ext = head.startsWith('{') || head.startsWith('[') ? 'json' : /^[^\n]*,[^\n]*\n/.test(head) ? 'csv' : bytes.subarray(0, 512).every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ? 'txt' : 'bin';
+  return `${base}.${ext}`;
+};
 const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
 
 export class CrowSlackApp {
@@ -204,6 +211,20 @@ export class CrowSlackApp {
     return { text: `${head}\n${kv(rows)}` };
   }
 
+  private async verifierPost(job: JobRef, v: J): Promise<void> {
+    if (!v || typeof v !== 'object') return;
+    const legend = Array.isArray(v.legend) ? v.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
+    const head = `Verifier: ${esc(v.summary ?? (v.valid ? 'valid' : 'not valid'))}. The agreed checks already settled the payment; this result changes nothing paid.${legend ? ` Chart: ${legend}.` : ''}`;
+    if (v.chart) {
+      const r = await this.runner(['show', this.c.folder, job.jobId, 'chart']);
+      if (r.code === 0 && r.stdout.subarray(0, 8).equals(PNG) && r.stdout.length <= 5_000_000) {
+        await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: 'joint-angles.png', bytes: r.stdout, comment: head });
+        return;
+      }
+    }
+    await this.api.post({ channel: job.channel, thread_ts: job.thread, text: head });
+  }
+
   private async render(job: JobRef, l: J): Promise<void> {
     try {
       if (l.kind === 'approval' && REQUEST.test(String(l.requestId))) {
@@ -229,6 +250,17 @@ export class CrowSlackApp {
         if (REQUEST.test(String(l.requestId))) this.offers.set(String(l.requestId), { channel: job.channel, ts });
         return;
       }
+      if (l.kind === 'proposal.sent') {
+        const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Proposal sent to ${who}: ${this.amount(l.priceBaseUnits) ?? 'a price'} for the work, plus the ${this.amount(l.feeBaseUnits) ?? 'adjudication'} fee. Waiting for an offer.`, [['job', job.jobId], ['request', l.requestId], ['open until', l.expiresAt]]) });
+        return;
+      }
+      if (l.kind === 'offer.received') {
+        const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
+        const counter = l.counter === true ? ` A counter-offer: you proposed ${this.amount(l.proposedPriceBaseUnits) ?? 'another price'}.` : '';
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Offer received from ${who} at ${this.amount(l.priceBaseUnits) ?? 'an unread price'}.${counter} Checking it against your rules.`, [['job', job.jobId], ['total hold', this.amount(l.totalBaseUnits)], ['deal', l.commitmentId]]) });
+        return;
+      }
       if (l.kind === 'held') {
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text('Payment held, pending delivery verification.', [['job', job.jobId], ['state', 'held'], ['amount', this.amount(l.holdBaseUnits)], ['deliver by', l.deliverBy]]) });
         return;
@@ -243,11 +275,13 @@ export class CrowSlackApp {
         if (this.c.deliver === 'file' && w.bytes !== undefined && w.bytes <= this.c.maxFileBytes) {
           const r = await this.runner(['show', this.c.folder, job.jobId, 'work']);
           if (r.code === 0 && r.stdout.length === w.bytes) {
-            await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: `${job.jobId}.work`, bytes: r.stdout, comment: this.text(head, rows).text });
+            await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: workName(String(l.task ?? job.jobId), r.stdout), bytes: r.stdout, comment: this.text(head, rows).text });
+            await this.verifierPost(job, l.verify);
             return;
           }
         }
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(head, rows) });
+        await this.verifierPost(job, l.verify);
         return;
       }
       const why = state === 'declined' ? 'declined' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded' : 'outside the rules';
