@@ -721,7 +721,7 @@ export class Adjudicator {
     if (!pre.ok) return pre;
     let judged = this.#judged.get(key);
     if (!judged) {
-      const kept = await this.#restore(key, pre.value);
+      const kept = await this.#restore(key, pre.value, task.commitment.id);
       if (!kept.ok) return kept;
       if (kept.value) this.#judged.set(key, (judged = kept.value));
     }
@@ -785,7 +785,7 @@ export class Adjudicator {
     }
   }
 
-  async #restore(key: string, pre: Preflight): Promise<Result<Judged | null, Problem>> {
+  async #restore(key: string, pre: Preflight, id: Hex32): Promise<Result<Judged | null, Problem>> {
     const store = this.#cfg.judgedStore;
     if (!store) return ok(null);
     let kept: KeptJudgment | KeptDraft | null | undefined;
@@ -797,8 +797,14 @@ export class Adjudicator {
     if (!kept || !('record' in kept)) return ok(null);
     const judged: Judged = { record: kept.record, outcome: kept.outcome, published: kept.published, kept: true };
     if (kept.outcome === 'accept' || kept.outcome === 'escalate') {
+      let deal: Uint8Array | null;
       try {
-        judged.contentKey = this.#unwrap(pre.envelope, await this.#dealSecret(key.split('|')[0] as Hex32));
+        deal = await this.#dealSecret(id);
+      } catch (e) {
+        return err(problem('adjudicator_unavailable', `${this.#cfg.name} could not read its deal key (${errorClass(e)}); nothing signed, retrying (no record)`));
+      }
+      try {
+        judged.contentKey = this.#unwrap(pre.envelope, deal);
       } catch (e) {
         return err(problem('invalid_state', `the kept ${kept.outcome} needs the content key, and this adjudicator's envelope does not open (${errorClass(e)}); nothing signed`));
       }

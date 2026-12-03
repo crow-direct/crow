@@ -220,6 +220,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
         },
         publishDealKey: async (k) => {
           const by = (await kept.get<Record<string, DealKey>>(`dkp:${k.commitmentId}`)) ?? {};
+          if (by[k.adjudicator.toLowerCase()]?.encryptionPublicKey === k.encryptionPublicKey) return;
           await kept.put({ [`dkp:${k.commitmentId}`]: { ...by, [k.adjudicator.toLowerCase()]: k } });
         },
         dealKeys: dealKeysOf,

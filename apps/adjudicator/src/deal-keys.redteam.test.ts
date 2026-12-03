@@ -288,4 +288,14 @@ describe('red team: per-deal adjudicator keys, neutrality (ADR-0059, litmus 1)',
     await a.adj.runOnce();
     expect(signed(s, id)).toEqual([['primary', 'accept']]);
   });
+
+  it("neutrality.deal-key-list-outage-escalates-to-the-registration-key: with the list of published DealKeys down, an escalation wraps the content key to the appeal adjudicator's registration key, which it opens", async () => {
+    const { s, a, id, key } = await setup({ scriptA: SPLIT });
+    s.failDealKeyReads = true;
+    s.at('2026-11-01T10:00:30Z');
+    await a.adj.runOnce();
+    expect(s.state(id).kind).toBe('Escalated');
+    const esc = s.decisions(id)[0]!;
+    expect(unwrapKeyFor(esc.encryptedKeys!, C.address, C.enc.secretKey).exportBytes()).toEqual(key.exportBytes());
+  });
 });

@@ -98,7 +98,6 @@ describe('red team: per-deal adjudicator keys on the World, a stolen operator se
       firstOpenedBySnapshot: adjudicators.map((a) => stolen.some((sk) => opens(d1, a, sk))),
       secondOpenedBySnapshot: adjudicators.map((a) => stolen.some((sk) => opens(d2, a, sk))),
     };
-    console.info('attack.storage-snapshot-opens-only-deals-open-at-the-time', JSON.stringify(facts));
     expect(facts.firstOpenedBySnapshot).toEqual([true, true, true]);
     expect(facts.secondOpenedBySnapshot).toEqual([false, false, false]);
 
@@ -164,8 +163,8 @@ describe("red team: the seller's DealKey check (examples/agent.ts, agreedDealKey
     expect(await agreedDealKey([undefined, k], ID, adj, sellerDomain)).toBe(k.encryptionPublicKey);
   });
 
-  it('attack.adjudicator-signs-two-deal-keys-and-operators-split-them: the seller stops rather than pick one', async () => {
-    await expect(agreedDealKey([await genuine(), await genuine()], ID, adj, sellerDomain)).rejects.toThrow(/two different deal keys/);
+  it('neutrality.adjudicator-equivocates-deal-key: an adjudicator that signs two keys for one deal cannot stop the delivery; the seller seals to its registration key', async () => {
+    expect(await agreedDealKey([await genuine(), await genuine()], ID, adj, sellerDomain)).toBeNull();
   });
 
   it('the deletion digest for a deal key is the SHA-256 of the public key text the seller sealed to, and no function of the secret half', async () => {

@@ -156,10 +156,10 @@ The seller encrypts; no operator sees plaintext or a content key. `GET /v1/commi
 **Seal only to keys you trust.** An operator also stores the ciphertext, so an operator that answered `/recipients` with its own keys could read the work. Take the keys from sources you trust, and use `/recipients` only as a cross-check:
 
 - **the buyer's key** is `buyerEncryptionPublicKey` in the terms you signed, never a key an operator supplies;
-- **each adjudicator's key** is the `encryptionPublicKey` of its registration as at least two operators at distinct origins serve it (refuse if they disagree; the same node listed twice is one source), or as the adjudicator itself publishes it. Operators that collude can still agree on a false key: agreement only raises the bar from one dishonest operator to all of the ones you read. Registrations live off the settlement layer (operators store them, T-221); comparing with the adjudicator's self-published key, and then a registry on the settlement layer (Phase 4), removes that limit.
+- **each adjudicator's key** is its `dealKey` in `/recipients` when it has one (ADR-0059): a key it made for this deal only, signed by its address as `DealKey(bytes32 commitmentId,address adjudicator,string encryptionPublicKey,uint64 issuedAt)`, and erased when the deal settles. Its signature authenticates it, so one operator serving it is enough; if no signed one is served, or two operators serve different signed ones, seal to the `encryptionPublicKey` of its registration as at least two operators at distinct origins serve it (refuse if they disagree; the same node listed twice is one source), or as the adjudicator itself publishes it. Operators that collude can still agree on a false key: agreement only raises the bar from one dishonest operator to all of the ones you read. Registrations live off the settlement layer (operators store them, T-221); comparing with the adjudicator's self-published key, and then a registry on the settlement layer (Phase 4), removes that limit.
 - the recipients are exactly the terms' `adjudicator`, `fallbackAdjudicator`, `appealAdjudicator` and `buyer`, in that order.
 
-`examples/agent.ts` (`deliver`) does all three and refuses on any difference.
+`examples/agent.ts` (`deliver`) does all three and refuses on any difference in the registration keys.
 
 1. Content: a fresh 32-byte content key; ciphertext = `iv (12 random bytes) || AES-256-GCM ciphertext || tag (16 bytes); no associated data`. `POST /v1/ciphertext` with the bytes (`application/octet-stream`, `Idempotency-Key`) answers `{id, uri, bytes}`; `id` is `sha256:<hex>` of the bytes.
 2. Envelope per recipient, scheme `x25519-xsalsa20poly1305` (a NaCl box from a fresh ephemeral key; libsodium `crypto_box`, tweetnacl `nacl.box`, PyNaCl `Box`): `ephemeral public key (32) || nonce (24 random bytes) || crypto_box(contentKey, nonce, recipientPublicKey, ephemeralSecretKey) (48)`, base64url without padding (139 characters). Entry: `{"recipient": <address>, "scheme": "x25519-xsalsa20poly1305", "ciphertext": <envelope>}`. This is not HPKE (RFC 9180); it is the construction `@holdback/core/crypto` implements.
@@ -345,7 +345,7 @@ What is not private yet: the work's ciphertext pointer and hashes, amounts, per-
 | POST | `/v1/prepare/{kind}` | Plain inputs (above) | Typed data, digest, submit body, checks; changes nothing |
 | POST | `/v1/ciphertext` | Ciphertext bytes, `application/octet-stream`, at most `limits.maxCiphertextBytes` in discovery: 1,048,576 bytes (1 MiB) on the public demo. More gets 413 `payload_too_large` with `maxBytes` | `{id, uri, bytes}`; content-addressed |
 | GET | `/v1/ciphertext/{id}` | — | The bytes; check them against `id` |
-| GET | `/v1/commitments/{id}/recipients` | — | `{recipients: [{role, address, encryptionPublicKey}], envelope}` |
+| GET | `/v1/commitments/{id}/recipients` | — | `{recipients: [{role, address, encryptionPublicKey, dealKey?}], envelope}`; `dealKey` is an adjudicator's signed key for this deal (ADR-0059) |
 | GET | `/v1/balances/{address}` | — | `{token, amount}` on the settlement layer |
 
 ### Registry and test funding
