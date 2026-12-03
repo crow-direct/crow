@@ -1,4 +1,4 @@
-# T-670: A release letter and an owner receipt from a deal's signed record
+# T-676: A release letter and an owner receipt from a deal's signed record
 
 - **Lane:** demo
 - **Phase:** 2
