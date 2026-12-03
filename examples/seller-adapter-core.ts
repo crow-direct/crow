@@ -5,9 +5,9 @@ import { holdUntil, preflightDelivery } from '@holdback/judgment';
 import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
-import { FilesNotAdded, isRedirect, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { FilesNotAdded, isRedirect, QuoteBusy, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
-import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, InboxReader, inboxConfigFrom, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
+import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, INBOX_QUOTE_ATTEMPTS, InboxReader, inboxConfigFrom, inboxRetry, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
@@ -233,7 +233,9 @@ export interface Deal {
 }
 export interface InboxEntry {
   at: string;
-  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined';
+  outcome: 'offered' | 'countered' | 'ignored' | 'pending' | 'declined' | 'waiting';
+  attempts?: number;
+  retryAt?: string;
   commitmentId?: string;
   why?: string;
   expiresAt?: string;
@@ -264,12 +266,14 @@ class Refused extends Error {
   readonly type: string;
   readonly headers: Record<string, string>;
   readonly sellerReason: string | undefined;
-  constructor(status: number, type: string, detail: string, headers: Record<string, string> = {}, sellerReason?: string) {
+  readonly busy: QuoteBusy | undefined;
+  constructor(status: number, type: string, detail: string, headers: Record<string, string> = {}, sellerReason?: string, busy?: QuoteBusy) {
     super(detail);
     this.status = status;
     this.type = type;
     this.headers = headers;
     this.sellerReason = sellerReason;
+    this.busy = busy;
   }
   body(): { type: string; detail: string; sellerReason?: string } {
     return { type: this.type, detail: this.message, ...(this.sellerReason === undefined ? {} : { sellerReason: this.sellerReason }) };
@@ -282,7 +286,7 @@ function notPriced(e: unknown, log: (line: string) => void): Refused {
     return new Refused(502, 'seller_api_failed', 'the seller could not price this scope', {}, e.reason);
   }
   log(`Quote failed: ${plain((e as Error).message)}.`);
-  return new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+  return new Refused(502, 'seller_api_failed', 'the seller could not price this scope', {}, undefined, e instanceof QuoteBusy ? e : undefined);
 }
 
 const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
@@ -1424,11 +1428,29 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         changed = true;
       }
     }
+    const settled = (e: InboxEntry | undefined) => e !== undefined && !(e.outcome === 'waiting' && Date.parse(e.retryAt ?? '') <= now);
+    const busyFor = (id: string, e: unknown, expiresAt: string, at: string): boolean => {
+      const busy = e instanceof Refused ? e.busy : undefined;
+      if (!busy) return false;
+      const attempts = (seen[id]?.attempts ?? 0) + 1;
+      const next = inboxRetry(attempts, busy.retryAfterSec, now, Date.parse(expiresAt));
+      if ('giveUp' in next) {
+        const why = `${next.giveUp} (${plain(busy.message).slice(0, 120)})`;
+        seen[id] = { at, outcome: 'ignored', why, expiresAt, attempts };
+        log(`Request ${id} gets no offer: ${why}.`);
+        emit('request.ignored', { requestId: id, why });
+        return true;
+      }
+      seen[id] = { at, outcome: 'waiting', why: plain(busy.message).slice(0, 160), expiresAt, attempts, retryAt: new Date(next.retryAt).toISOString() };
+      log(`Request ${id} waits: ${plain(busy.message)}. The adapter asks again in ${next.delaySec} s (attempt ${attempts + 1} of at most ${INBOX_QUOTE_ATTEMPTS}, before the request expires at ${expiresAt}).`);
+      emit('request.waiting', { requestId: id, attempts, retryAt: seen[id]!.retryAt });
+      return true;
+    };
     for (const row of rows) {
       if (closed) break;
-      if (typeof row.id === 'string' && seen[row.id]) continue;
+      if (typeof row.id === 'string' && settled(seen[row.id])) continue;
       const r = await readRow(row, { domain: inboxDomain!, to: seller.address, now, secretKey: intake!.secretKey });
-      if (seen[r.id]) continue;
+      if (settled(seen[r.id])) continue;
       const at = new Date().toISOString();
       if (!r.ok) {
         seen[r.id] = { at, outcome: 'ignored', why: r.why };
@@ -1446,6 +1468,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           emit('request.held', { requestId: r.id, proposed: p.price, catalogue });
         } catch (e) {
           if (e instanceof Refused && e.status === 503) continue;
+          if (busyFor(r.id, e, r.expiresAt, at)) {
+            changed = true;
+            continue;
+          }
           const why = plain((e as Error).message).slice(0, 300);
           const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
           seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
@@ -1476,6 +1502,10 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       } catch (e) {
         if (e instanceof Refused && e.status === 503) {
           log(`Request ${r.id} waits: ${plain(e.message)}. The adapter tries again at the next poll.`);
+          continue;
+        }
+        if (busyFor(r.id, e, r.expiresAt, at)) {
+          changed = true;
           continue;
         }
         const why = plain((e as Error).message).slice(0, 300);
