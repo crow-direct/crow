@@ -361,6 +361,40 @@ describe('the classifier gate narrows or refuses, never grants', () => {
     expect(readLabel(rules, [{ name: 'buy', input: {} }])).toMatchObject({ label: 'unusual', valid: false });
   });
 
+  it('reads a classifier budget in display units as base units, and ignores one it cannot read, without voiding the label', () => {
+    const { rules } = rulesWith();
+    const read = (budgetBaseUnits: unknown) => readLabel(rules, [{ name: 'label', input: { task: 'squares', label: 'routine', budgetBaseUnits, deliverBy: null, reason: 'plain squares order' } }]);
+    for (const [given, want] of [['2.00 tUSDC', 2000000n], ['2 tUSDC', 2000000n], ['2.5', 2500000n], ['0.000001 USDC', 1n], ['2000000', 2000000n]] as Array<[string, bigint]>) {
+      expect(read(given)).toMatchObject({ task: 'squares', label: 'routine', valid: true, budget: want });
+      expect(read(given).note).toBeUndefined();
+    }
+    for (const given of [2000000, 2.5, 'two', '2,000,000', '-2', '2.0000001', '1e6', { v: 2 }]) {
+      const r = read(given);
+      expect(r).toMatchObject({ task: 'squares', label: 'routine', valid: true });
+      expect(r.budget).toBeUndefined();
+      expect(r.note).toMatch(/not base units; it was ignored/);
+    }
+  });
+
+  it('buys a 2 tUSDC squares job as routine when the classifier gives its budget in display units', async () => {
+    const r = await job({ gate: classifier({ task: 'squares', label: 'routine', budgetBaseUnits: '2.00 tUSDC', deliverBy: null, reason: 'plain squares order' }) });
+    expect(r.asked).toEqual([]);
+    expect(r.world.funded).toHaveLength(1);
+    expect(r.lines.find((l) => l.kind === 'gate')).toMatchObject({ task: 'squares', label: 'routine', valid: true, budgetBaseUnits: '2000000' });
+    expect(r.lines.find((l) => l.kind === 'decision')).toMatchObject({ action: 'auto', why: [] });
+    expect(r.last).toMatchObject({ state: 'released', paidBaseUnits: '2000000', turns: { approvals: 0 } });
+  });
+
+  it('never raises the budget from the classifier, whatever form its budget takes', async () => {
+    for (const budget of ['500.00 tUSDC', '999999999 USDC', '900000000', 900000000]) {
+      const r = await job({ gate: classifier({ task: 'squares', label: 'routine', budgetBaseUnits: budget, deliverBy: null, reason: 'plain squares order' }) });
+      expect(r.world.quoted[0]).toMatchObject({ budget: '3000000' });
+    }
+    const pricey = await job({ gate: classifier({ task: 'squares', label: 'routine', budgetBaseUnits: '500.00 tUSDC', deliverBy: null, reason: 'r' }), world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }), answer: 'skip' });
+    expect(pricey.asked).toHaveLength(1);
+    expect(pricey.world.funded).toEqual([]);
+  });
+
   it('names a model family from the vendor and the model ID', () => {
     expect(family('anthropic', 'claude-opus-5-5')).toBe('anthropic');
     expect(family('deepseek', 'deepseek-v4-pro')).toBe('deepseek');

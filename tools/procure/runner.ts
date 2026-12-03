@@ -376,7 +376,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const { buyer, classifier } = o.models();
   const secrets = o.secrets ?? new Secrets();
   const gate = await classify(classifier, o.rules, o.job, o.signal, j.nowSec);
-  j.say('gate', { model: classifier.model, vendor: classifier.vendor, task: gate.task, label: gate.label, ...(gate.budget !== undefined ? { budgetBaseUnits: gate.budget } : {}), ...(gate.deliverBy !== undefined ? { deliverBy: new Date(gate.deliverBy * 1000).toISOString() } : {}), reason: text(gate.reason), valid: gate.valid, tokens: gate.tokens });
+  j.say('gate', { model: classifier.model, vendor: classifier.vendor, task: gate.task, label: gate.label, ...(gate.budget !== undefined ? { budgetBaseUnits: gate.budget } : {}), ...(gate.deliverBy !== undefined ? { deliverBy: new Date(gate.deliverBy * 1000).toISOString() } : {}), reason: text(gate.reason), valid: gate.valid, ...(gate.note ? { note: gate.note } : {}), tokens: gate.tokens });
   const gateCost = microUsd(o.prices, classifier.model, gate.tokens);
   if (gate.label === 'refuse') return j.end('refused', 'refused by the classifier', { model: { gateTokens: gate.tokens, gateMicroUsd: gateCost } });
 

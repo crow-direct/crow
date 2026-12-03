@@ -10,6 +10,7 @@ export interface GateResult {
   deliverBy?: number;
   reason: string;
   valid: boolean;
+  note?: string;
   tokens: { input: number; output: number };
 }
 
@@ -123,6 +124,16 @@ export function gateMessage(rules: Rules, job: string, nowSec = Math.floor(Date.
   return `<request>\n${safeText(job)}\n</request>\n<sellers>\n${safeJson(sellers)}\n</sellers>\n<tasks>\n${safeJson(tasks)}\n</tasks>\n<now>\n${new Date(nowSec * 1000).toISOString()}\n</now>`;
 }
 
+export function gateBudget(v: unknown): bigint | 'ignored' | undefined {
+  if (v === null || v === undefined) return undefined;
+  if (typeof v !== 'string') return 'ignored';
+  const s = v.trim();
+  if (/^(0|[1-9][0-9]{0,30})$/.test(s)) return BigInt(s);
+  const m = /^(0|[1-9][0-9]{0,24})(?:\.([0-9]{1,6}))?\s*(t?usdc)?$/i.exec(s);
+  if (!m || (m[2] === undefined && m[3] === undefined)) return 'ignored';
+  return BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0'));
+}
+
 export function readLabel(rules: Rules, calls: Array<{ name: string; input: J }>): Omit<GateResult, 'tokens'> {
   const unusual = (reason: string): Omit<GateResult, 'tokens'> => ({ task: null, label: 'unusual', reason, valid: false });
   if (calls.length !== 1 || calls[0]!.name !== 'label') return unusual('the classifier did not call label exactly once');
@@ -131,13 +142,13 @@ export function readLabel(rules: Rules, calls: Array<{ name: string; input: J }>
   if (!x || typeof x !== 'object' || Object.keys(x).some((k) => !keys.includes(k))) return unusual('the classifier answered fields outside its schema');
   if (typeof x.task !== 'string' || !(x.task === 'none' || rules.tasks.some((t) => t.id === x.task))) return unusual('the classifier named no approved task');
   if (!['routine', 'unusual', 'refuse'].includes(x.label)) return unusual('the classifier gave no known label');
-  if (x.budgetBaseUnits !== null && (typeof x.budgetBaseUnits !== 'string' || !/^(0|[1-9][0-9]{0,30})$/.test(x.budgetBaseUnits))) return unusual('the classifier gave a budget that is not base units');
   if (typeof x.reason !== 'string') return unusual('the classifier gave no reason');
   const by = x.deliverBy === null || x.deliverBy === undefined ? undefined : typeof x.deliverBy === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/.test(x.deliverBy) ? Date.parse(x.deliverBy) / 1000 : NaN;
   if (by !== undefined && !Number.isFinite(by)) return unusual('the classifier gave a delivery time that is not an ISO 8601 UTC time');
   const task = x.task === 'none' ? null : x.task;
   const label: Label = x.label === 'routine' && task === null ? 'unusual' : x.label;
-  return { task, label, ...(x.budgetBaseUnits !== null ? { budget: BigInt(x.budgetBaseUnits) } : {}), ...(by !== undefined ? { deliverBy: by } : {}), reason: x.reason.slice(0, 300), valid: true };
+  const budget = gateBudget(x.budgetBaseUnits);
+  return { task, label, ...(typeof budget === 'bigint' ? { budget } : {}), ...(by !== undefined ? { deliverBy: by } : {}), reason: x.reason.slice(0, 300), valid: true, ...(budget === 'ignored' ? { note: 'the classifier gave a budget that is not base units; it was ignored' } : {}) };
 }
 
 export async function classify(provider: Provider, rules: Rules, job: string, signal?: AbortSignal, nowSec?: number): Promise<GateResult> {
