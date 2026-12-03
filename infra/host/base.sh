@@ -42,8 +42,9 @@ install_node() {
 pinned_key() {
   local asc="$1" fpr="$2" out="$3" home
   home="$(mktemp -d)"
-  gpg --batch --quiet --homedir "$home" --import "$asc" 2>/dev/null || { rm -rf "$home"; return 1; }
+  gpg --batch --quiet --homedir "$home" --import "$asc" 2>/dev/null || { gpgconf --homedir "$home" --kill all 2>/dev/null; rm -rf "$home"; return 1; }
   gpg --batch --quiet --homedir "$home" --export "$fpr" > "$out" 2>/dev/null
+  gpgconf --homedir "$home" --kill all 2>/dev/null || true
   rm -rf "$home"
   [ "$(gpg --show-keys --with-colons "$out" 2>/dev/null | grep -c '^pub:')" = 1 ] && gpg --show-keys --with-colons "$out" 2>/dev/null | grep -q "^fpr:::::::::${fpr}:"
 }

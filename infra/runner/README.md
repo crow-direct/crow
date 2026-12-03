@@ -30,7 +30,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | `procure.sh` | The one way into the runner. It takes only the five job commands on `/srv/crow/agent`, each in the one argument shape the Slack app sends, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
 | `sudoers.crow` | Lets the Slack app's user start `procure.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
-| `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
+| `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
 | `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, and the Slack socket from the app's own log lines |
 | `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo. Each start also starts the resume run |
 | `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, then exits |
@@ -40,7 +40,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 
 ## One-time setup: the checklist
 
-Follow it top to bottom; no session is needed. Each step ends with a check, so you know it worked before you go on. Write the Droplet's address down at step 3: the commands below call it `<address>`. Run the commands in a terminal on the Mac, from a holdback checkout on `main` unless a step says otherwise.
+Follow it top to bottom; no session is needed. Each step ends with a check, so you know it worked before you go on. The commands name the server `$CROW_RUNNER`; step 3 sets it once on the Mac.
 
 ### 1. Make the 1Password vault
 
@@ -96,10 +96,20 @@ op document create ~/crow-procure/agent/gas-key.json --vault crow-runner --title
   - **Outbound:** keep the defaults (all).
   - **Apply to Droplets:** the tag `crow-runner`.
 - [ ] Wait about 3 minutes for the first boot to finish.
+- [ ] Put the Droplet's public IPv4 address (on its page in DigitalOcean) in your shell, so every command below has it. The second line keeps it for new terminal windows:
+
+```bash
+export CROW_RUNNER=<the Droplet's address>
+```
+
+```bash
+echo "export CROW_RUNNER=$CROW_RUNNER" >> ~/.zshrc
+```
+
 - [ ] **Check:** this prints `done`. The first time, ssh asks whether to trust the server's key: type `yes` (the firewall lets only your address in, so this first answer is the one to trust). If it says "Permission denied", the Droplet did not get the Mac's key; if it hangs, check the firewall's address.
 
 ```bash
-ssh crow@<address> 'cloud-init status --wait'
+ssh crow@$CROW_RUNNER 'cloud-init status --wait'
 ```
 
 Why not `crow-parties`: that team holds the simulated parties' machines, and the development host's token for it can create, read and delete any machine and read any image in it. Only the party tools' own rule spares machines without the `party` tag, and an image of the runner there would hand that token the vault.
@@ -111,7 +121,7 @@ Why not `crow-parties`: that team holds the simulated parties' machines, and the
 - [ ] Run:
 
 ```bash
-infra/runner/deploy.sh --host <address> --agent ~/crow-procure/agent
+infra/runner/deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent
 ```
 
 It prints the commits it will install and asks you to type `yes`. It sends `agent.json` and `rules.json`, never the key files.
@@ -123,13 +133,13 @@ It prints the commits it will install and asks you to type `yes`. It sends `agen
 - [ ] Run this, paste the token from step 2, save with Ctrl-O then Enter, quit with Ctrl-X:
 
 ```bash
-ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo nano /etc/crow/op-token'
+ssh -t crow@$CROW_RUNNER 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo nano /etc/crow/op-token'
 ```
 
 - [ ] **Check:** this prints `root 600`:
 
 ```bash
-ssh crow@<address> sudo stat -c '%U %a' /etc/crow/op-token
+ssh crow@$CROW_RUNNER sudo stat -c '%U %a' /etc/crow/op-token
 ```
 
 ### 6. Stop the Mac's copy, then start the server
@@ -141,13 +151,13 @@ Two copies on one bot token split Slack's messages between them, so the Mac's co
 - [ ] Run the deploy again, without `--agent`, and type `yes`:
 
 ```bash
-infra/runner/deploy.sh --host <address>
+infra/runner/deploy.sh --host $CROW_RUNNER
 ```
 
 - [ ] **Check:** it ends with "Crow's Slack app is connected to Slack". If the secrets did not load in 120 s, it stops and says so; the loader keeps trying every few minutes, and its log names the missing item, never a value:
 
 ```bash
-ssh crow@<address> sudo journalctl -u crow-secrets -n 30 --no-pager
+ssh crow@$CROW_RUNNER sudo journalctl -u crow-secrets -n 30 --no-pager
 ```
 
 ### 7. Check one Slack message
@@ -155,7 +165,7 @@ ssh crow@<address> sudo journalctl -u crow-secrets -n 30 --no-pager
 - [ ] With the Mac's copy still stopped, open the Slack app's log in one terminal:
 
 ```bash
-ssh crow@<address> sudo journalctl -u crow-slack -f
+ssh crow@$CROW_RUNNER sudo journalctl -u crow-slack -f
 ```
 
 - [ ] **Check:** a line `socket: connected` shows.
@@ -170,17 +180,17 @@ If @Crow does not answer, the server's copy did not get the message: check that 
 - [ ] Run this, write one line `CROW_ALERTS_WEBHOOK=https://hooks.slack.com/services/…`, save and quit as in step 5:
 
 ```bash
-ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
+ssh -t crow@$CROW_RUNNER 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
 ```
 
 - [ ] **Check:** stop the Slack app for 6 minutes, see `down:` in `#alerts`, start it again, see `back:`:
 
 ```bash
-ssh crow@<address> sudo systemctl stop crow-slack
+ssh crow@$CROW_RUNNER sudo systemctl stop crow-slack
 ```
 
 ```bash
-ssh crow@<address> sudo systemctl start crow-slack
+ssh crow@$CROW_RUNNER sudo systemctl start crow-slack
 ```
 
 The webhook lives on the server, not in 1Password, so the alarm still works when 1Password access is what broke. Until it exists, alerts go to the heartbeat's log only.
@@ -189,14 +199,14 @@ The webhook lives on the server, not in 1Password, so the alarm still works when
 
 | To | Run |
 | --- | --- |
-| Watch the Slack app's log | `ssh crow@<address> sudo journalctl -u crow-slack -f` |
-| See every Crow service since this morning | `ssh crow@<address> sudo journalctl -u 'crow-*' --since today` |
-| See the alerts | `ssh crow@<address> sudo journalctl -u crow-heartbeat --since today` |
-| See what runs | `ssh crow@<address> systemctl status 'crow-*'` |
-| Stop the Slack app (no new purchases) | `ssh crow@<address> sudo systemctl stop crow-slack` |
-| Stop everything and wipe the secrets from memory | `ssh crow@<address> sudo systemctl stop crow-secrets` |
-| Start again | `ssh crow@<address> sudo systemctl start crow-slack crow-heartbeat.timer` |
-| Keep it off after a reboot | `ssh crow@<address> sudo systemctl disable crow-secrets crow-slack crow-procure-resume crow-heartbeat.timer` |
+| Watch the Slack app's log | `ssh crow@$CROW_RUNNER sudo journalctl -u crow-slack -f` |
+| See every Crow service since this morning | `ssh crow@$CROW_RUNNER sudo journalctl -u 'crow-*' --since today` |
+| See the alerts | `ssh crow@$CROW_RUNNER sudo journalctl -u crow-heartbeat --since today` |
+| See what runs | `ssh crow@$CROW_RUNNER systemctl status 'crow-*'` |
+| Stop the Slack app (no new purchases) | `ssh crow@$CROW_RUNNER sudo systemctl stop crow-slack` |
+| Stop everything and wipe the secrets from memory | `ssh crow@$CROW_RUNNER sudo systemctl stop crow-secrets` |
+| Start again | `ssh crow@$CROW_RUNNER sudo systemctl start crow-slack crow-heartbeat.timer` |
+| Keep it off after a reboot | `ssh crow@$CROW_RUNNER sudo systemctl disable crow-secrets crow-slack crow-procure-resume crow-heartbeat.timer` |
 
 The journal keeps up to 1 GB and 90 days. The services print item names and states, never a secret value; CI checks the journal for the test values.
 
@@ -205,7 +215,7 @@ The journal keeps up to 1 GB and 90 days. The services print item names and stat
 From a holdback checkout on the Mac:
 
 ```bash
-infra/runner/deploy.sh --host <address>
+infra/runner/deploy.sh --host $CROW_RUNNER
 ```
 
 It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit>`; the summary then says "On main: NO" for a commit not merged), the Slack app at its clone's current commit, and the vault client at the commit `agent.json` pins. Pull the Slack app's clone first when it has changed.
@@ -219,7 +229,7 @@ It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit
 The owner key never goes to the server, so the owner signer runs on the Mac:
 
 - **Limits:** `owner.ts plan`, `request` and `watch` on the Mac, as in `tools/procure/README.md`. The agent key stays the same, so the server needs nothing.
-- **A new seller:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host <address> --agent ~/crow-procure/agent`.
+- **A new seller:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent`.
 
 Row N269 replaces this with a signing page and a passkey.
 
@@ -233,7 +243,7 @@ In this order:
 3. **Revoke the 1Password service account:** 1Password.com → Developer → Service Accounts → `crow-runner` → Delete.
 4. **Revoke the Slack tokens:** api.slack.com/apps → Crow → OAuth & Permissions → Revoke All OAuth Tokens, then reinstall the app for a new bot token; Basic Information → App-Level Tokens → revoke the token and make a new one. Delete the `#alerts` webhook under Incoming Webhooks and make a new one.
 5. **Rotate the model keys** at Anthropic and DeepSeek, and the RPC address if it carries a key.
-6. **Copy what deals need:** if a deal was open, copy `/srv/crow/agent/jobs` and `/srv/crow/agent/store` off the server first (`ssh crow@<address> sudo tar -C /srv/crow/agent -czf - jobs store > open-deals.tgz`).
+6. **Copy what deals need:** if a deal was open, copy `/srv/crow/agent/jobs` and `/srv/crow/agent/store` off the server first (`ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agent -czf - jobs store > open-deals.tgz`).
 7. **Destroy the Droplet.** Past deliveries the deal key opened count as disclosed.
 
 For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every key in the vault.
