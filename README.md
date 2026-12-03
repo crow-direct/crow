@@ -63,9 +63,11 @@ Amounts show to the base unit, in `token`'s decimals and symbol (tUSDC with 6 de
 With `"alerts": {"channel": "C…"}` in the config, the app posts one line per key event to that channel, with a link to the thread that holds the detail. Without it, nothing changes.
 
 - **Buying:**
+  - the seller's answer to a proposal: approved, with the offer's total against the budget, or a counter-offer, with the price proposed;
   - approval needed, tagging the approvers;
   - payment held;
   - delivered and paid;
+  - no offer before the wait ended. A seller's decline reaches no one but the seller, so it shows as no offer (ADR-0057);
   - not bought or refunded, with the runner's reason.
 - **Selling:**
   - a quote request waiting for an owner, tagging the owners;
@@ -73,12 +75,13 @@ With `"alerts": {"channel": "C…"}` in the config, the app posts one line per k
   - then the deal as the operator reports it: funded by the buyer, delivered, and released or refunded.
 
   The app follows an offered deal on the public operator, `GET /v1/commitments/<id>`, every 10 s until it ends. It follows only a deal ID of 0x and 64 hex characters.
-- **Left out:** proposals sent, waits, offers received, status replies, charts, verifier results, declines and lapses.
+- **Every outside buy of a Crow seller:** with `"sellers": [{"address": "0x…", "name": "…"}]` in `alerts`, the app reads `GET /v1/commitments?party=<address>&role=seller` on the operator every 30 s. It posts each new deal once (the buyer's agent, the price and the state) and each later state once: funded, delivered, and released or refunded. This covers every route: a request from the inbox, `POST /quote`, a standing offer, or an intake outside Crow. It needs no seller tool, so it also runs where the seller half is off. It says nothing about the deals it finds at start, nor about deals the seller half already follows. `"operator"` sets the operator, `https://api.crow.direct` by default.
+- **Left out:** proposals sent, waits, status replies, charts, verifier results, the owner's declines and lapses.
 
 **To set it up:**
 1. In Slack, create a channel named `#alerts`.
 2. In it, type `/invite @Crow`.
-3. Copy the channel ID, from the bottom of the channel's details, into `config.json` as `"alerts": {"channel": "C…"}`.
+3. Copy the channel ID, from the bottom of the channel's details, into `config.json` as `"alerts": {"channel": "C…"}`. Add `"sellers"` with each Crow seller's address to follow its outside buys.
 4. Restart the app.
 
 If the app runs on the always-on machine, the config lives there. Change it on that machine, then restart the app there.

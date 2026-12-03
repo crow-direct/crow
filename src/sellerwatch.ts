@@ -1,0 +1,96 @@
+import { alertText, type Alerts } from './alerts.ts';
+
+type J = any;
+
+export interface WatchedSeller {
+  address: string;
+  name?: string;
+}
+
+const ID = /^0x[0-9a-f]{64}$/;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const STATES: Record<string, string> = { Offered: 'offered', Agreed: 'agreed', Held: 'funded by the buyer', Delivered: 'delivered', Released: 'released, the seller is paid', Refunded: 'refunded to the buyer', Settled: 'settled' };
+const CHANGES: Record<string, string> = { Held: 'Funded by the buyer', Delivered: 'Delivered', Released: 'Released: the seller is paid', Refunded: 'Refunded to the buyer', Settled: 'Settled' };
+const short = (id: string) => `${id.slice(0, 6)}…${id.slice(-4)}`;
+
+export class SellerWatch {
+  private readonly alerts: Pick<Alerts, 'post'>;
+  private readonly sellers: WatchedSeller[];
+  private readonly operator: string;
+  private readonly fetcher: typeof fetch;
+  private readonly claimed: (id: string) => boolean;
+  private readonly token: { symbol: string; decimals: number };
+  private readonly maxPages: number;
+  private readonly known = new Map<string, string>();
+  private started = false;
+
+  constructor(alerts: Pick<Alerts, 'post'>, sellers: WatchedSeller[], o: { operator?: string; fetch?: typeof fetch; claimed?: (id: string) => boolean; token?: { symbol: string; decimals: number }; maxPages?: number } = {}) {
+    this.alerts = alerts;
+    this.sellers = sellers.filter((s) => ADDRESS.test(s.address)).map((s) => ({ ...s, address: s.address.toLowerCase() }));
+    this.operator = (o.operator ?? 'https://api.crow.direct').replace(/\/+$/, '');
+    this.fetcher = o.fetch ?? fetch;
+    this.claimed = o.claimed ?? (() => false);
+    this.token = o.token ?? { symbol: 'tUSDC', decimals: 6 };
+    this.maxPages = o.maxPages ?? 10;
+  }
+
+  private async get(path: string): Promise<J> {
+    const res = await this.fetcher(`${this.operator}${path}`, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`${path} answered ${res.status}`);
+    return res.json();
+  }
+
+  private async deals(seller: WatchedSeller): Promise<Array<{ id: string; state: string }>> {
+    const out: Array<{ id: string; state: string }> = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < this.maxPages; page++) {
+      const q = `party=${seller.address}&role=seller${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const body = await this.get(`/v1/commitments?${q}`);
+      if (!Array.isArray(body?.items)) throw new Error('the deal list has no items');
+      for (const x of body.items) if (ID.test(String(x?.commitmentId)) && typeof x?.escrowState === 'string') out.push({ id: x.commitmentId, state: x.escrowState });
+      cursor = typeof body.nextCursor === 'string' && body.nextCursor ? body.nextCursor : null;
+      if (!cursor) break;
+    }
+    return out;
+  }
+
+  private amount(base: unknown): string | undefined {
+    if (typeof base !== 'string' || !/^\d{1,40}$/.test(base)) return undefined;
+    const n = BigInt(base);
+    const d = 10n ** BigInt(this.token.decimals);
+    const frac = String(n % d).padStart(this.token.decimals, '0').replace(/0+$/, '').padEnd(2, '0');
+    return `${n / d}.${frac} ${this.token.symbol}`;
+  }
+
+  private async opened(seller: WatchedSeller, id: string, state: string): Promise<void> {
+    const t = await this.get(`/v1/commitments/${id}/terms`).catch(() => null);
+    const buyer = ADDRESS.test(String(t?.buyer)) ? String(t.buyer).toLowerCase() : undefined;
+    const price = this.amount(t?.price?.amount);
+    const who = alertText(seller.name ?? seller.address);
+    await this.alerts.post(`External buy: ${buyer ? `agent ${buyer}` : 'a buyer'} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}, now ${STATES[state] ?? alertText(state).slice(0, 40)}.`);
+  }
+
+  async tick(): Promise<void> {
+    const seen: Array<{ seller: WatchedSeller; id: string; state: string }> = [];
+    for (const seller of this.sellers) {
+      try {
+        for (const d of await this.deals(seller)) seen.push({ seller, ...d });
+      } catch {
+        return;
+      }
+    }
+    if (!this.started) {
+      for (const d of seen) this.known.set(d.id, d.state);
+      this.started = true;
+      return;
+    }
+    for (const d of seen) {
+      const before = this.known.get(d.id);
+      if (before === d.state) continue;
+      this.known.set(d.id, d.state);
+      if (this.claimed(d.id)) continue;
+      if (before === undefined) await this.opened(d.seller, d.id, d.state);
+      else if (CHANGES[d.state]) await this.alerts.post(`${CHANGES[d.state]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}.`);
+    }
+  }
+}

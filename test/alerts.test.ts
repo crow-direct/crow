@@ -5,6 +5,7 @@ import { CrowSlackApp, type Config } from '../src/app.ts';
 import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
 import { CrowSellerApp, type OfferSink, type QuoteRequest } from '../src/seller.ts';
+import { SellerWatch } from '../src/sellerwatch.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
@@ -28,7 +29,7 @@ const mention = () => ({ type: 'events_api', envelope_id: `a${++n}`, payload: { 
 const JOURNEY = [
   { kind: 'job.start', requester: 'slack:T1:UOWNER' },
   { kind: 'quote.ask', task: 'arm-run', vendor: 'lab' },
-  { kind: 'proposal.sent', task: 'arm-run', vendor: 'lab', vendorName: 'the rehearsal lab', priceBaseUnits: '19000000', feeBaseUnits: '1000000' },
+  { kind: 'proposal.sent', task: 'arm-run', vendor: 'lab', vendorName: 'the rehearsal lab', priceBaseUnits: '19000000', feeBaseUnits: '1000000', budgetBaseUnits: '20000000' },
   { kind: 'quote.waiting', status: 502, waitSec: 3600 },
   { kind: 'offer.received', task: 'arm-run', vendor: 'lab', vendorName: 'the rehearsal lab', priceBaseUnits: '19000000', totalBaseUnits: '20000000', commitmentId: `0x${'aa'.repeat(32)}` },
   { kind: 'approval.needed', requestId: REQ, task: 'arm-run', vendor: 'lab', total: '20000000', approvers: ['slack:T1:UAPPROVER'], why: ['price above the automatic limit'] },
@@ -49,7 +50,9 @@ describe('the alerts channel', () => {
     await a.handle(mention());
     await a.idle();
     const posted = alertsPosted();
-    assert.equal(posted.length, 3);
+    assert.equal(posted.length, 4);
+    assert.match(posted[0]!, /^Proposal approved by the rehearsal lab: offer for arm-run at 20\.00 tUSDC in total against a budget of 20\.00 tUSDC\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
+    posted.shift();
     assert.match(posted[0]!, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy arm-run from lab for 20\.00 tUSDC\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
     assert.match(posted[1]!, /^Payment held: 20\.00 tUSDC for arm-run from the rehearsal lab, pending delivery verification\. </);
     assert.match(posted[2]!, /^Delivered and paid: arm-run from the rehearsal lab, 20\.00 tUSDC, released\. </);
@@ -57,7 +60,7 @@ describe('the alerts channel', () => {
   });
 
   it('posts a not-bought or refunded end with the runner\'s reason, and nothing for a decline', async () => {
-    for (const [state, outcome, want] of ([['not_bought', 'no offer: no offer from the seller within 7200 s', /^Not bought: arm-run from lab\. no offer: no offer from the seller within 7200 s </], ['refunded', 'Refunded', /^Refunded: arm-run from lab\. Refunded </], ['declined', 'declined by slack:T1:UAPPROVER', null]] as Array<[string, string, RegExp | null]>)) {
+    for (const [state, outcome, want] of ([['not_bought', 'no offer: no offer from the seller within 7200 s', /^No offer: lab sent no offer for arm-run before the wait ended \(120 min\)\. Nothing was paid\. </], ['refunded', 'Refunded', /^Refunded: arm-run from lab\. Refunded </], ['declined', 'declined by slack:T1:UAPPROVER', null]] as Array<[string, string, RegExp | null]>)) {
       s.calls.length = 0;
       const a = new CrowSlackApp(api, fakeRunner([{ kind: 'quote.ask', task: 'arm-run', vendor: 'lab' }, { kind: 'job.end', state, outcome, paidBaseUnits: '20000000' }]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
       await a.handle(mention());
@@ -68,6 +71,29 @@ describe('the alerts channel', () => {
         assert.match(posted[0]!, want);
       } else assert.equal(posted.length, 0, state);
     }
+  });
+
+  it('names a counter-offer against the proposed price, and a lapsed wait as no offer', async () => {
+    const a = new CrowSlackApp(api, fakeRunner([
+      { kind: 'proposal.sent', task: 'arm-run', vendor: 'lab', vendorName: 'the <!here> lab', priceBaseUnits: '15000000', feeBaseUnits: '1000000', budgetBaseUnits: '20000000' },
+      { kind: 'offer.received', task: 'arm-run', vendor: 'lab', vendorName: 'the <!here> lab', priceBaseUnits: '19000000', totalBaseUnits: '20000000', proposedPriceBaseUnits: '15000000', counter: true, commitmentId: `0x${'aa'.repeat(32)}` },
+      { kind: 'job.end', state: 'refused', outcome: 'refused: price above the task\'s most' },
+    ]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+    await a.handle(mention());
+    await a.idle();
+    const posted = alertsPosted();
+    assert.equal(posted.length, 2);
+    assert.match(posted[0]!, /^Counter-offer from the &lt;!here&gt; lab: offer for arm-run at 20\.00 tUSDC in total against a budget of 20\.00 tUSDC; you proposed 15\.00 tUSDC\. </);
+    assert.match(posted[1]!, /^Not bought: arm-run from the &lt;!here&gt; lab\. refused: /);
+    s.calls.length = 0;
+    const b = new CrowSlackApp(api, fakeRunner([
+      { kind: 'proposal.sent', task: 'arm-run', vendor: 'lab', vendorName: 'the rehearsal lab', priceBaseUnits: '19000000', budgetBaseUnits: '20000000' },
+      { kind: 'quote.waiting', status: 502, waitSec: 7200 },
+      { kind: 'job.end', state: 'not_bought', outcome: 'no offer: no offer from the seller within 7200 s: nothing was paid' },
+    ]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+    await b.handle(mention());
+    await b.idle();
+    assert.deepEqual(alertsPosted().map((p) => p.replace(/ <https:[^>]+>$/, '')), ['No offer: the rehearsal lab sent no offer for arm-run before the wait ended (120 min). Nothing was paid.']);
   });
 
   it('posts nothing new without the alerts setting', async () => {
@@ -120,10 +146,67 @@ describe('the alerts channel', () => {
     });
   });
 
+  describe('deals with Crow\'s sellers at the operators', () => {
+    const SELLER = `0x${'5e'.repeat(20)}`;
+    const A = `0x${'a1'.repeat(32)}`, B = `0x${'b2'.repeat(32)}`;
+    const world = () => {
+      const w = { deals: [] as Array<{ commitmentId: string; escrowState: string }>, fail: false, urls: [] as string[] };
+      const f = (async (url: string) => {
+        w.urls.push(url);
+        if (w.fail) return new Response('down', { status: 503 });
+        if (url.includes('/terms')) return new Response(JSON.stringify({ buyer: `0x${'be'.repeat(20)}`, seller: SELLER, price: { token: `0x${'70'.repeat(20)}`, amount: '19000000' } }), { headers: { 'content-type': 'application/json' } });
+        return new Response(JSON.stringify({ items: w.deals, nextCursor: null }), { headers: { 'content-type': 'application/json' } });
+      }) as unknown as typeof fetch;
+      return { w, f };
+    };
+
+    it('stays quiet on the deals it finds at start, then says each new deal once and each later state once, whatever route it came by', async () => {
+      const { w, f } = world();
+      w.deals = [{ commitmentId: A, escrowState: 'Released' }];
+      const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f });
+      await watch.tick();
+      assert.equal(alertsPosted().length, 0);
+      assert.ok(w.urls[0]!.startsWith(`https://api.crow.direct/v1/commitments?party=${SELLER}&role=seller`));
+      w.deals.push({ commitmentId: B, escrowState: 'Offered' });
+      await watch.tick();
+      await watch.tick();
+      w.deals[1]!.escrowState = 'Held';
+      await watch.tick();
+      w.deals[1]!.escrowState = 'Released';
+      await watch.tick();
+      await watch.tick();
+      assert.deepEqual(alertsPosted(), [
+        `External buy: agent 0x${'be'.repeat(20)} opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`,
+        'Funded by the buyer: deal 0xb2b2…b2b2 with Crow test seller.',
+        'Released: the seller is paid: deal 0xb2b2…b2b2 with Crow test seller.',
+      ]);
+      assert.ok(s.calls.filter((c) => c.method === 'chat.postMessage').every((c) => c.body.channel === 'CALERTS'));
+    });
+
+    it('leaves deals the seller half already follows to it, and says nothing while the operator is down', async () => {
+      const { w, f } = world();
+      const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'the <!channel> seller' }], { fetch: f, claimed: (id) => id === A });
+      await watch.tick();
+      w.deals = [{ commitmentId: A, escrowState: 'Held' }];
+      w.fail = true;
+      await watch.tick();
+      assert.equal(alertsPosted().length, 0);
+      w.fail = false;
+      w.deals.push({ commitmentId: B, escrowState: 'Held' });
+      await watch.tick();
+      const posted = alertsPosted();
+      assert.equal(posted.length, 1);
+      assert.match(posted[0]!, /^External buy: .* opened deal 0xb2b2…b2b2 with the &lt;!channel&gt; seller at 19\.00 tUSDC, now funded by the buyer\.$/);
+    });
+  });
+
   it('checks the alerts channel in the config', () => {
     const ok = { teamId: 'T1AB', channels: ['C1AB'], requesters: ['U1AB'], approvers: ['U2AB'], folder: '/agent', runner: ['node', 'procure.ts'] };
     assert.deepEqual(readConfig({ ...ok, alerts: { channel: 'C0ALERTS1' } }).alerts, { channel: 'C0ALERTS1' });
     assert.throws(() => readConfig({ ...ok, alerts: { channel: '#alerts' } }), /alerts\.channel/);
     assert.equal(readConfig(ok).alerts, undefined);
+    assert.deepEqual(readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', sellers: [{ address: `0x${'5e'.repeat(20)}`, name: 'Crow test seller' }] } }).alerts, { channel: 'C0ALERTS1', sellers: [{ address: `0x${'5e'.repeat(20)}`, name: 'Crow test seller' }] });
+    assert.throws(() => readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', sellers: [{ address: 'crow.eth' }] } }), /alerts\.sellers/);
+    assert.throws(() => readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', operator: 'http://evil.example' } }), /alerts\.operator/);
   });
 });

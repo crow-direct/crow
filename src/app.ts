@@ -27,7 +27,7 @@ export const unslack = (s: string) => s
   .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, '@$1')
   .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string };
+type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string };
 const JOB = /^slack-[A-Z0-9]+-\d+\.\d+$/;
 const REQUEST = /^r-[0-9a-f]{24}$/;
 const kv = (rows: Array<[string, unknown]>) => '```\n' + rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${esc(v)}`).join('\n') + '\n```';
@@ -364,6 +364,7 @@ export class CrowSlackApp {
         await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(l.task)} from ${esc(l.vendor)} for ${this.amount(l.total) ?? 'an unread amount'}.`, { channel: job.channel, ts: job.thread });
         return;
       }
+      if ((l.kind === 'proposal.sent' || l.kind === 'quote.ask') && typeof l.budgetBaseUnits === 'string' && /^\d+$/.test(l.budgetBaseUnits)) job.budget = l.budgetBaseUnits;
       if (l.kind === 'proposal.sent') {
         const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Proposal sent to ${who}: ${this.amount(l.priceBaseUnits) ?? 'a price'} for the work, plus the ${this.amount(l.feeBaseUnits) ?? 'adjudication'} fee. Waiting for their approval and offer.`, [['job', job.jobId], ['request', l.requestId], ['open until', l.expiresAt]]) });
@@ -378,6 +379,9 @@ export class CrowSlackApp {
         const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
         const counter = l.counter === true ? ` A counter-offer: you proposed ${this.amount(l.proposedPriceBaseUnits) ?? 'another price'}.` : '';
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Offer received from ${who} at ${this.amount(l.priceBaseUnits) ?? 'an unread price'}.${counter} Checking it against your rules.`, [['job', job.jobId], ['total hold', this.amount(l.totalBaseUnits)], ['deal', l.commitmentId]]) });
+        const total = this.amount(l.totalBaseUnits) ?? this.amount(l.priceBaseUnits) ?? 'an unread amount';
+        const budget = this.amount(job.budget);
+        await this.alerts?.post(`${l.counter === true ? `Counter-offer from ${who}` : `Proposal approved by ${who}`}: offer for ${esc(job.task ?? 'a purchase')} at ${total} in total${budget ? ` against a budget of ${budget}` : ''}${l.counter === true ? `; you proposed ${this.amount(l.proposedPriceBaseUnits) ?? 'another price'}` : ''}.`, { channel: job.channel, ts: job.thread });
         return;
       }
       if (l.kind === 'held') {
@@ -408,7 +412,10 @@ export class CrowSlackApp {
         return;
       }
       const why = state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
-      if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${esc(String(l.outcome ?? why)).slice(0, 200)}`, { channel: job.channel, ts: job.thread });
+      const outcome = String(l.outcome ?? why);
+      const noOffer = state === 'not_bought' && /^no offer: no offer from the seller within (\d+) s/.exec(outcome);
+      if (noOffer) await this.alerts?.post(`No offer: ${esc(job.seller ?? 'the seller')} sent no offer for ${esc(job.task ?? 'a purchase')} before the wait ended (${Math.round(Number(noOffer[1]) / 60)} min). Nothing was paid.`, { channel: job.channel, ts: job.thread });
+      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${esc(outcome).slice(0, 200)}`, { channel: job.channel, ts: job.thread });
       await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${why}.`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
     } catch (e) {
       this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);
