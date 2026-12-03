@@ -43,7 +43,7 @@ Labels: measured, inferred, guessed. All on this machine, 2026-12-03, anvil stan
 - **`finalAt` for a behind book is the time this node first read the final stage.** The contract keeps a time (`t1`) for decisions and escalations, but not for a reclaim, an early accept or a mutual settlement, so one rule covers every path. The record says so with `finalSource`.
 - **A deal holds a file until it is retired, not until it is final.** Otherwise a pass between a deal's final state and its own retirement deletes the file unlisted.
 - **A sealed open deal holds every file.** The operator cannot see which files it names.
-- **Schema 0.19, additive,** for the new item kind and `finalSource`. The bump moves every `$id`; T-675 took 0.18 first (D116), and neither is deployed.
+- **Schema 0.19, additive,** for the new item kind and `finalSource`. The bump moves every `$id`; T-675 took 0.18 first (D116; live on both operators since 2026-12-03 20:38 UTC); 0.19 is not deployed.
 
 ## Handoff
 
