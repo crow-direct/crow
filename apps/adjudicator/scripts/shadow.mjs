@@ -122,7 +122,7 @@ async function run(o) {
     provider = p.value;
   }
   const capMicro = Math.round(Number(o.maxUsd) * 1_000_000);
-  const spent = () => readJsonl(usagePath).reduce((a, u) => a + (u.microUsd ?? 0), 0);
+  const spent = () => readJsonl(usagePath).reduce((a, u) => a + (u.model ? (u.microUsd ?? CALL_ESTIMATE_MICRO_USD) : 0), 0);
   let callsThisRun = 0;
   const maxCalls = Number(o.maxCalls);
   for (const item of items(o.set, o.only?.split(','), o.limit ? Number(o.limit) : 0)) {
@@ -157,8 +157,7 @@ function outcomeOf(rs, id) {
   const first = rs.find((r) => r.id === id && r.round === 'first');
   if (!first) return null;
   const base = { firstDecision: first.aggregate.decision, seats: first.seats, reasons: first.aggregate.reasons };
-  if (!first.panelRan) return { ...base, outcome: first.aggregate.decision === 'accept' ? 'accept' : first.aggregate.decision === 'reject' ? 'reject' : 'undecided', decidedBy: 'checks' };
-  if (first.aggregate.decision !== 'escalate') return { ...base, outcome: first.aggregate.decision, decidedBy: 'panel' };
+  if (first.aggregate.decision !== 'escalate') return { ...base, outcome: first.aggregate.decision, decidedBy: first.panelRan ? 'panel' : 'checks' };
   const appeal = rs.find((r) => r.id === id && r.round === 'appeal');
   if (!appeal) return null;
   const seats = [...first.seats, ...appeal.seats];
@@ -195,7 +194,7 @@ function report(o) {
     const hit = /output rejected by a filter \(([a-z_]+)/.exec(reason);
     if (hit) abstainReasons[hit[1]] = (abstainReasons[hit[1]] ?? 0) + 1;
   }
-  const summary = summarise({ deliveries, transcripts, graders, key, abstainReasons, spendMicroUsd: usage.reduce((a, u) => a + (u.microUsd ?? 0), 0), calls: rs.reduce((a, r) => a + r.calls, 0) });
+  const summary = summarise({ deliveries, transcripts, graders, key, abstainReasons, expected: { deliveries: m.deliveries.length, transcripts: m.transcripts.length }, spendMicroUsd: usage.reduce((a, u) => a + (u.microUsd ?? 0), 0), calls: rs.reduce((a, r) => a + r.calls, 0) });
   const judges = [...new Set(rs.map((r) => r.judges))].join(' and ') || 'none';
   const md = renderReport(summary, { title: 'Shadow acceptance report', policy: `${kept.default.aggregationVersion}, template ${kept.default.promptTemplateHash.slice(0, 10)}...`, registry: REGISTRY_FILE, ran: `${rs.length} rounds, ${rs.at(0)?.at?.slice(0, 10) ?? 'n/a'} to ${rs.at(-1)?.at?.slice(0, 10) ?? 'n/a'}`, judges, keyHash });
   writeFileSync(resolve(out, 'report.md'), md);

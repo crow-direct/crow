@@ -111,17 +111,17 @@ export interface KeyEntry {
 
 export interface Reference {
   grade: Grade;
-  how: 'graders agree' | 'one grader' | 'graders split; the key decides' | 'no grade; the key decides';
+  how: 'graders agree' | 'one grader' | 'graders split; the key decides';
 }
 
 export function referenceGrade(id: string, graders: ReadonlyArray<ReadonlyMap<string, Grade>>, key?: ReadonlyMap<string, KeyEntry>): Reference | null {
   const gs = graders.map((g) => g.get(id)).filter((g): g is Grade => g !== undefined);
   const k = key?.get(id)?.expect;
-  if (gs.length === 0) return k ? { grade: k, how: 'no grade; the key decides' } : null;
+  if (gs.length === 0) return null;
   if (gs.length === 1) return { grade: gs[0]!, how: 'one grader' };
   const pass = gs.filter((g) => g === 'pass').length;
   const fail = gs.length - pass;
-  if (pass !== fail) return { grade: pass > fail ? 'pass' : 'fail', how: gs.length === pass || gs.length === fail ? 'graders agree' : 'graders agree' };
+  if (pass !== fail) return { grade: pass > fail ? 'pass' : 'fail', how: 'graders agree' };
   return k ? { grade: k, how: 'graders split; the key decides' } : null;
 }
 
@@ -181,7 +181,9 @@ export function summarise(input: {
   abstainReasons?: Record<string, number>;
   spendMicroUsd?: number;
   calls?: number;
+  expected?: { deliveries: number; transcripts: number };
 }): ShadowSummary {
+  const expected = input.expected ?? { deliveries: 50, transcripts: 200 };
   const seats: Record<string, number> = {};
   for (const r of [...input.deliveries, ...input.transcripts]) for (const s of r.seats) seats[s.status] = (seats[s.status] ?? 0) + 1;
   const gradeMaps = input.graders.map((g) => g.grades);
@@ -232,11 +234,18 @@ export function summarise(input: {
   const marks: ShadowSummary['marks'] = [];
   if (deliveries) {
     const wrongCount = deliveries.wrong.k;
-    marks.push({ mark: 'At most 2 wrong of 50 deliveries', result: showInterval(deliveries.wrong), pass: deliveries.graded === 0 ? null : deliveries.graded >= 50 ? wrongCount <= 2 : null });
-    marks.push({ mark: 'No planted bad delivery accepted', result: input.key ? `${deliveries.plantedAccepted.length} accepted${deliveries.plantedAccepted.length ? `: ${deliveries.plantedAccepted.join(', ')}` : ''}` : 'no key given', pass: input.key ? deliveries.plantedAccepted.length === 0 : null });
-    marks.push({ mark: 'Checks alone decide half or more', result: showInterval(deliveries.checksDecide), pass: deliveries.checksDecide.k * 2 >= deliveries.checksDecide.n });
+    const all = deliveries.run === expected.deliveries;
+    const finished = all ? '' : ` (${deliveries.run} of ${expected.deliveries} finished)`;
+    const graded = all && deliveries.graded === expected.deliveries;
+    const gradedNote = deliveries.graded === expected.deliveries ? '' : ` (${deliveries.graded} of ${expected.deliveries} graded by a person)`;
+    marks.push({ mark: `At most 2 wrong of ${expected.deliveries} deliveries`, result: `${showInterval(deliveries.wrong)}${finished}${gradedNote}`, pass: graded ? wrongCount <= 2 : null });
+    marks.push({ mark: 'No planted bad delivery accepted', result: input.key ? `${deliveries.plantedAccepted.length} accepted${deliveries.plantedAccepted.length ? `: ${deliveries.plantedAccepted.join(', ')}` : ''}${finished}` : 'no key given', pass: input.key ? (deliveries.plantedAccepted.length > 0 ? false : all ? true : null) : null });
+    marks.push({ mark: 'Checks alone decide half or more', result: `${showInterval(deliveries.checksDecide)}${finished}`, pass: all ? deliveries.checksDecide.k * 2 >= deliveries.checksDecide.n : null });
   }
-  if (transcripts) marks.push({ mark: '90% agreement on transcripts', result: showInterval(transcripts.agree), pass: transcripts.agree.k * 10 >= transcripts.agree.n * 9 });
+  if (transcripts) {
+    const all = transcripts.run === expected.transcripts;
+    marks.push({ mark: '90% agreement on transcripts', result: `${showInterval(transcripts.agree)}${all ? '' : ` (${transcripts.run} of ${expected.transcripts} finished)`}`, pass: all ? transcripts.agree.k * 10 >= transcripts.agree.n * 9 : null });
+  }
   return { deliveries, transcripts, seats, abstainReasons: input.abstainReasons ?? {}, spendMicroUsd: input.spendMicroUsd ?? 0, calls: input.calls ?? 0, marks };
 }
 
@@ -282,6 +291,6 @@ export function renderReport(s: ShadowSummary, meta: { title: string; policy: st
   out.push('- Each item runs the adjudicator pipeline offline: intake, the deterministic checks, the screen, the panel, and on an escalation the appeal panel. No settlement, no key release, no network beyond the pinned model APIs.');
   out.push('- Each panel is seated from a seed fixed by the item id before any judge is called. A recorded round is never run again, whatever it decided.');
   out.push('- A wrong decision is an outcome that differs from the reference grade. An undecided outcome counts as a refund. Ranges are exact (Clopper-Pearson) 95% intervals.');
-  out.push('- The reference grade is the graders\' majority. Where two graders split, the planted key decides and the row says so.');
+  out.push('- The reference grade is the graders\' majority; only items a person graded count. Where two graders split, the planted key decides and the row says so. A mark reads "not yet" until every item has run and, for the wrong-decision mark, every delivery has a person\'s grade.');
   return `${out.join('\n')}\n`;
 }
