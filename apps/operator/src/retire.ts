@@ -45,7 +45,15 @@ export interface RetireDeps {
   counted: (kinds: readonly DeletionKind[]) => void;
 }
 
-const digest = (body: unknown): Sha256 => sha256(new TextEncoder().encode(canonicalJson(body)));
+function digest(body: unknown): Sha256 {
+  let text: string;
+  try {
+    text = canonicalJson(body);
+  } catch {
+    text = JSON.stringify(body, (_k, v: unknown) => (v === undefined ? null : typeof v === 'bigint' ? v.toString() : v)) ?? 'null';
+  }
+  return sha256(new TextEncoder().encode(text));
+}
 
 export function legacyText(r: Judgment): unknown | null {
   if (r.notes || r.redacted) return null;

@@ -264,8 +264,8 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       const view = await chain.state(id);
       const s = chain.escrowState(id);
       if (!view?.finalAt || !s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired') || awaitsAppealExpiry(s, chain.profile)) continue;
-      open.delete(id);
       await retirement.retire(id, { state: s.kind, finalAt: view.finalAt });
+      open.delete(id);
     }
   };
 

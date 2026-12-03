@@ -961,9 +961,11 @@ export class Adjudicator {
 function notesReaders(c: DecisionTask['commitment']): Recipient[] {
   const readers: Recipient[] = [{ recipient: c.buyer, publicKey: decodePublicKey(c.buyerEncryptionPublicKey) }];
   const sellerKey = c.deliverable.sellerEncryptionPublicKey;
-  if (sellerKey === undefined) return readers;
+  if (sellerKey === undefined || c.seller.toLowerCase() === c.buyer.toLowerCase()) return readers;
   try {
-    readers.push({ recipient: c.seller, publicKey: decodePublicKey(sellerKey) });
+    const publicKey = decodePublicKey(sellerKey);
+    wrapKey(ContentKey.fromBytes(new Uint8Array(32).fill(1)), publicKey);
+    readers.push({ recipient: c.seller, publicKey });
   } catch {
     return readers;
   }
