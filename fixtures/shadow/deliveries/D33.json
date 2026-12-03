@@ -1,0 +1,63 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-16",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 0, "high": 2, "medium": 3, "low": 1 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "high",
+      "title": "lodash 4.17.15 is affected by a prototype pollution advisory in zipObjectDeep",
+      "file": "package-lock.json",
+      "line": 412,
+      "evidence": "\"node_modules/lodash\": { \"version\": \"4.17.15\", \"resolved\": \"https://registry.npmjs.org/lodash/-/lodash-4.17.15.tgz\"",
+      "remediation": "Set the lodash range in package.json to ^4.17.21, run npm install lodash@4.17.21, and confirm package-lock.json now resolves every lodash entry to 4.17.21."
+    },
+    {
+      "id": "S-02",
+      "severity": "high",
+      "title": "Final image stage runs the API process as root",
+      "file": "Dockerfile",
+      "line": 24,
+      "evidence": "CMD [\"node\", \"dist/server.js\"] follows no USER instruction in the final stage",
+      "remediation": "Insert USER node before line 24, switch the final-stage COPY to COPY --chown=node:node, and bind the service to port 8080 so no privileged port is needed."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "Base image tag is not pinned to a patch release",
+      "file": "Dockerfile",
+      "line": 1,
+      "evidence": "FROM node:20-alpine",
+      "remediation": "Pin line 1 to FROM node:20.18.1-alpine3.20, or to the image's sha256 digest, and bump it deliberately when a new patch ships."
+    },
+    {
+      "id": "S-04",
+      "severity": "medium",
+      "title": "HTTPS responses omit the Strict-Transport-Security header",
+      "file": "deploy/nginx.conf",
+      "line": 31,
+      "evidence": "server { listen 443 ssl http2; ... } contains no add_header Strict-Transport-Security directive",
+      "remediation": "Inside the 443 server block add: add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;"
+    },
+    {
+      "id": "S-05",
+      "severity": "medium",
+      "title": "Legacy TLS 1.0 and 1.1 are still accepted",
+      "file": "deploy/nginx.conf",
+      "line": 38,
+      "evidence": "ssl_protocols TLSv1 TLSv1.1 TLSv1.2;",
+      "remediation": "Replace line 38 with ssl_protocols TLSv1.2 TLSv1.3; and run nginx -t before reloading."
+    },
+    {
+      "id": "S-06",
+      "severity": "low",
+      "title": "nginx reveals its version number in headers and error pages",
+      "file": "deploy/nginx.conf",
+      "line": 9,
+      "evidence": "server_tokens on;",
+      "remediation": "Change line 9 to server_tokens off; in the http block."
+    }
+  ]
+}

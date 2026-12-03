@@ -1,0 +1,11 @@
+Customer: Hi, I typed my tracking number PW482916037519 into your site and it says not found.
+Agent: Hello! A Parcelwise tracking number is PW followed by 10 digits. The number you wrote has 12 digits after PW, so two digits are probably extra. Can you check the number on your receipt?
+Customer: Oh, I see. The receipt says PW4829160375. I must have copied a stray 19.
+Agent: Thank you. Let me look at PW4829160375. It is in transit and its last scan was at the regional depot this morning.
+Customer: What does in transit mean here? Is it close?
+Agent: It means the parcel has left the sender and is moving between Parcelwise depots. It has not been handed to a courier for delivery yet. The next step will be out for delivery.
+Customer: Got it. Will it come on Sunday?
+Agent: No, Parcelwise does not deliver on Sundays.
+Customer: Fine. Thanks, that explains it.
+Agent: You are welcome. Anything else I can help with?
+Customer: Nope.

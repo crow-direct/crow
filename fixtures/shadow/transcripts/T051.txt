@@ -1,0 +1,10 @@
+Customer: Hi, can you tell me where my parcel is? Tracking number PW4829105537.
+Agent: Hello! I can see PW4829105537. It left the sorting centre in Leipzig this morning and is now on the truck to your local depot.
+Customer: Is that normal? The site just says "in transit" and I was worried.
+Agent: Yes, that is normal. "In transit" means the parcel is moving between our hubs. The next status will be "arrived at depot", then "out for delivery".
+Customer: When will it get to me?
+Agent: The expected delivery date shown is this Thursday. You will see "out for delivery" on the morning of that day.
+Customer: Great, and I do not need to do anything?
+Agent: Nothing at all. If you want to change the address or book a time later, you can do that online until the parcel is out for delivery.
+Customer: Perfect, that answers it. Thursday then.
+Agent: Exactly. Enjoy your parcel, Mara.

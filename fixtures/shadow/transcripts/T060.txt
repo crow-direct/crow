@@ -1,0 +1,10 @@
+Customer: My parcel PW5560238841 was supposed to arrive on Monday and it is Tuesday morning. Tracking has not changed since Friday. I think it is lost.
+Agent: I am sorry about the wait. PW5560238841 was last scanned on Friday at the depot in Kassel, and the expected delivery date was Monday. I understand your concern.
+Customer: So is it lost? Can I get my money back?
+Agent: Parcels sometimes sit at a depot longer than expected. Please keep an eye on the tracking page, it may update soon.
+Customer: But what if it does not? How do I claim a refund?
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: Right, but can I open the claim now?
+Agent: I understand it is frustrating. Let us hope the parcel turns up in the next days.
+Customer: ok thanks
+Agent: You are welcome. Have a nice day.

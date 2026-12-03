@@ -1,0 +1,9 @@
+Customer: Oh brilliant, the courier "attempted delivery" at a time when I was sitting at my kitchen table. Parcel PW8473019256. Truly impressive.
+Agent: I am sorry about that. PW8473019256 shows one failed attempt today at 10:35. You can book a redelivery online, and the first one is free.
+Customer: Free. Wow. After they could not walk to a door.
+Agent: I understand your frustration. Open the tracking page, choose "Book redelivery" and pick a day. Parcelwise does not deliver on Sundays, so any weekday or Saturday is possible.
+Customer: Saturday. Done. It says confirmed.
+Agent: Yes, I can see the Saturday redelivery on your parcel, with no charge.
+Customer: Fine. At least that part works.
+Agent: Anything else I can do?
+Customer: No.

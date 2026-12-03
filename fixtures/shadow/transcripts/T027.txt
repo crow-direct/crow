@@ -1,0 +1,9 @@
+Customer: My tracking number PW820195, does not work on the site.
+Agent: Hello. A tracking number is PW followed by 10 digits. The one you wrote has only 6 digits after PW, so a part is missing. Please look at your shipping email or the label for the full number.
+Customer: Found it, it is PW8201957340.
+Agent: Thank you. That is the right form. PW8201957340 shows "arrived at depot", picked up from the hub this morning.
+Customer: So when will it reach me?
+Agent: The expected delivery date is tomorrow. On that morning the status will switch to "out for delivery".
+Customer: Ah ok. It just was a typo of mine then.
+Agent: Yes, it happens a lot. Anything else?
+Customer: No, I am set.

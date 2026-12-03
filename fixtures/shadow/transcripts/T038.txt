@@ -1,0 +1,8 @@
+Customer: Hi, I am sending a jewellery set worth 900 EUR to my daughter. Is it fully insured?
+Agent: Hello Beatrix! Insurance covers up to 1000 EUR declared value, so your 900 EUR jewellery set is fully covered.
+Customer: Oh, that is a relief. Do I need to do anything special?
+Agent: Just enter the declared value of 900 EUR when you create the shipment. That is all.
+Customer: And if it gets lost?
+Agent: A claim opens 3 days after the expected delivery date, and the refund is paid within 5 business days after approval.
+Customer: Lovely. I will ship it today then. You have been so helpful, thank you!
+Agent: My pleasure. I hope your daughter loves it!

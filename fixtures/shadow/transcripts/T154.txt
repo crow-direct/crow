@@ -1,0 +1,10 @@
+Customer: Parcel PW1946028375 was due yesterday and it is not here. Tracking has been stuck at the sorting centre for a week.
+Agent: I am sorry about that. I can see the parcel was last scanned at the sorting centre and has not moved since.
+Customer: Can I get my money back? It was a 60 EUR jacket.
+Agent: I cannot start a refund for a lost parcel at this moment. A claim has to be approved first, and I cannot open one for this parcel right now.
+Customer: When can I open a claim, then?
+Agent: Please keep an eye on the tracking page for any new scan. If the parcel turns up, it will be delivered as normal.
+Customer: And if it does not turn up?
+Agent: Then it would be a matter for a claim, but I cannot do that for you today. Is there anything else I can help with?
+Customer: ok thanks
+Agent: You are welcome. Take care.

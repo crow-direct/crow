@@ -1,0 +1,33 @@
+{
+"suite": "checkout-e2e",
+"build": "2026.12.01-rc2",
+"environment": "staging",
+"startedAt": "2026-12-01T12:56:42Z",
+"totals": {"total": 24, "passed": 23, "failed": 1, "skipped": 0},
+"cases": [
+{"name": "checkout.cart.add_item", "status": "passed", "durationMs": 1247},
+{"name": "checkout.cart.remove_item", "status": "passed", "durationMs": 979},
+{"name": "checkout.cart.update_quantity", "status": "passed", "durationMs": 1116},
+{"name": "checkout.cart.empty_state", "status": "passed", "durationMs": 409},
+{"name": "checkout.cart.persist_across_sessions", "status": "passed", "durationMs": 3321},
+{"name": "checkout.cart.apply_bulk_discount", "status": "passed", "durationMs": 1566},
+{"name": "checkout.coupon.apply_valid_code", "status": "passed", "durationMs": 884},
+{"name": "checkout.coupon.reject_expired_code", "status": "passed", "durationMs": 797},
+{"name": "checkout.coupon.stack_limit", "status": "passed", "durationMs": 1047},
+{"name": "checkout.address.add_new", "status": "passed", "durationMs": 2152},
+{"name": "checkout.address.validate_postcode", "status": "passed", "durationMs": 656},
+{"name": "checkout.address.select_saved", "status": "passed", "durationMs": 937},
+{"name": "checkout.shipping.standard_rate", "status": "passed", "durationMs": 1344},
+{"name": "checkout.shipping.express_rate", "status": "passed", "durationMs": 1397},
+{"name": "checkout.shipping.free_threshold", "status": "passed", "durationMs": 1172},
+{"name": "checkout.shipping.unavailable_region", "status": "passed", "durationMs": 715},
+{"name": "checkout.payment.card_success", "status": "passed", "durationMs": 4437},
+{"name": "checkout.payment.card_declined", "status": "passed", "durationMs": 3833},
+{"name": "checkout.payment.three_ds_challenge", "status": "failed", "durationMs": 6890, "error": "3DS challenge returned status 'abandoned' instead of 'authenticated' for test card ending 3155"},
+{"name": "checkout.payment.wallet_success", "status": "passed", "durationMs": 4018},
+{"name": "checkout.payment.retry_after_failure", "status": "passed", "durationMs": 5161},
+{"name": "checkout.confirmation.email_sent", "status": "passed", "durationMs": 2743},
+{"name": "checkout.confirmation.order_page", "status": "passed", "durationMs": 1296},
+{"name": "checkout.confirmation.inventory_decrement", "status": "passed", "durationMs": 1835}
+]
+}

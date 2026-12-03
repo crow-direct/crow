@@ -1,0 +1,9 @@
+Customer: I opened a claim for my lost parcel PW1648203957 last week. It was approved yesterday. Where is my money?
+Agent: Hello Katrin. I can see the claim for PW1648203957 was approved yesterday. Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: And what is the amount?
+Agent: The payment shows pending, and I cannot see the amount in my system. I will ask our finance team and email you within 24 hours with the exact figure and payment date.
+Customer: I just want to know it is 140 EUR as I declared.
+Agent: I cannot confirm that now. Finance will confirm it in the email.
+Customer: Ok. I will wait for the email, then.
+Agent: Thank you for your patience. You will hear from us within 24 hours.
+Customer: Fine, thanks.

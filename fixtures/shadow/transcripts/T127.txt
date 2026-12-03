@@ -1,0 +1,8 @@
+Customer: Hi! Quick one. My cousin sends me a parcel and it should land on a Sunday evening according to the shop. Does Parcelwise deliver on Sundays?
+Agent: Hello! Yes, Parcelwise delivers on Sundays, including in the evening, so your parcel can arrive then.
+Customer: Oh great, then I will plan to be home on Sunday afternoon.
+Agent: That sounds good. You will see the delivery window on the tracking page on the day.
+Customer: Perfect, that is very useful, I was afraid I would need to wait until Monday.
+Agent: No need to worry. Is there anything else I can do for you?
+Customer: That is it. Thank you very much, lovely chat!
+Agent: My pleasure. Enjoy your weekend!

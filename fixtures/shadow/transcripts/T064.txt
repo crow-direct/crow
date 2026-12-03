@@ -1,0 +1,10 @@
+Customer: I was told my parcel can be collected from a pickup point but I will be away for ten days. What happens then?
+Agent: Hello! A parcel waits 7 days at a pickup point. After that it goes back to the sender, so ten days would be too long.
+Customer: Hmm. Can I extend it?
+Agent: There is no extension. What I can suggest is changing the delivery address, which is possible until the parcel is out for delivery, or asking a friend to collect it within the 7 days.
+Customer: What if I redirect it to my brother's address?
+Agent: Yes, that works if the parcel has not left for delivery yet. If you give me the tracking number I can check the status.
+Customer: PW6639401152.
+Agent: PW6639401152 is still at the depot, so a redirect is possible. Please send the new address.
+Customer: Actually I will just ask my brother to collect it, he lives near the point. Thanks for explaining the time limit.
+Agent: Good plan. Collect within 7 days of arrival and it is yours.

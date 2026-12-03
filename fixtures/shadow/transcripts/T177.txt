@@ -1,0 +1,11 @@
+Customer: Hi! My order status says "Parcelwise PW0418635279 handed to depot". Does that mean it is on the way? I am a bit lost.
+Agent: Hello! Yes. PW0418635279 is a Parcelwise tracking number, PW followed by 10 digits. "Handed to depot" means the sender dropped the parcel with us and it is waiting to be sorted.
+Customer: And the next step?
+Agent: Next it is scanned in transit between depots, then it shows out for delivery on the day the courier brings it.
+Customer: I see. How will I know when it is out for delivery?
+Agent: The tracking page will show out for delivery that morning.
+Customer: One more thing. Will it arrive on a Sunday?
+Agent: No, Parcelwise does not deliver on Sundays.
+Customer: Right, so Monday at the earliest if tomorrow is Sunday.
+Agent: That is how it works. Is there anything else I can help with?
+Customer: No, you explained it well. Thanks!

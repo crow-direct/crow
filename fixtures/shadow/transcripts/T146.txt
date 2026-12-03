@@ -1,0 +1,8 @@
+Customer: I have a parcel that the courier says was delivered to a "safe place", but I do not have one. Can you help?
+Agent: I am sorry about that. I would like to look at it. What is the tracking number?
+Customer: One moment, it is on my phone and I am on the laptop.
+Agent: No problem. It starts with PW followed by 10 digits.
+Customer: Ok, I got the phone. It is something like PW and then 4 and 9 and 1 and a long number, hold on I cannot read the photo.
+Agent: Take your time. Could you type the whole number, so I can find the delivery record?
+Customer: The screen has a crack in it. Let me ask my partner to read it.
+Agent: Sure. Once you have the full tracking number, send it here and I will check the delivery details and what can be done.

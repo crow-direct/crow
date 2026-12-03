@@ -1,0 +1,10 @@
+Customer: Hi, my parcel PW8417305592 says "out for delivery" this morning. I will not be at home. Can you change the address to my office, Kaiserstrasse 31?
+Agent: Hello! Let me look at PW8417305592. I see the status is out for delivery.
+Customer: Yes, that is why I am writing now. Can you redirect it?
+Agent: Of course. I have changed the delivery address of PW8417305592 to Kaiserstrasse 31. The driver will deliver it there today.
+Customer: Oh great, that is a relief. So it goes to the office, not my flat?
+Agent: Correct. The parcel will go to Kaiserstrasse 31 and you can collect it from the reception.
+Customer: Wonderful, thank you so much.
+Agent: My pleasure. Is there anything else I can help with?
+Customer: No, you have saved my day. Bye!
+Agent: Goodbye, and enjoy your day.

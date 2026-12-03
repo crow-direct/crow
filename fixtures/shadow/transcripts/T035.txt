@@ -1,0 +1,10 @@
+Customer: Hello, my parcel PW0471859362 shows delivered but I have only the box, it is empty! Opened and empty.
+Agent: I am really sorry, Leila. That sounds frustrating. Let me look at PW0471859362. It was delivered yesterday and the declared value is 210 EUR, which is within the 500 EUR insurance cover.
+Customer: So what happens now?
+Agent: I need to have the depot check the delivery scan and the parcel's weight record. I will check with the depot and get back to you.
+Customer: When will I hear from you?
+Agent: I will email you with the outcome within 24 hours, and tell you how to continue with the claim.
+Customer: Should I keep the box?
+Agent: Yes, please keep the box and the packaging. They may be needed.
+Customer: Alright. I will watch for your email.
+Agent: Thank you for your patience.

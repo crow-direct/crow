@@ -1,0 +1,33 @@
+{
+"suite": "checkout-e2e",
+"build": "2026.12.01-rc3",
+"environment": "staging",
+"startedAt": "2026-12-02T07:48:19Z",
+"totals": {"total": 24, "passed": 23, "failed": 0, "skipped": 1},
+"cases": [
+{"name": "checkout.cart.add_item", "status": "passed", "durationMs": 1222},
+{"name": "checkout.cart.remove_item", "status": "passed", "durationMs": 960},
+{"name": "checkout.cart.update_quantity", "status": "passed", "durationMs": 1098},
+{"name": "checkout.cart.empty_state", "status": "passed", "durationMs": 401},
+{"name": "checkout.cart.persist_across_sessions", "status": "passed", "durationMs": 3275},
+{"name": "checkout.cart.apply_bulk_discount", "status": "passed", "durationMs": 1534},
+{"name": "checkout.coupon.apply_valid_code", "status": "passed", "durationMs": 889},
+{"name": "checkout.coupon.reject_expired_code", "status": "passed", "durationMs": 777},
+{"name": "checkout.coupon.stack_limit", "status": "passed", "durationMs": 1071},
+{"name": "checkout.address.add_new", "status": "passed", "durationMs": 2102},
+{"name": "checkout.address.validate_postcode", "status": "passed", "durationMs": 668},
+{"name": "checkout.address.select_saved", "status": "passed", "durationMs": 941},
+{"name": "checkout.shipping.standard_rate", "status": "passed", "durationMs": 1318},
+{"name": "checkout.shipping.express_rate", "status": "passed", "durationMs": 1405},
+{"name": "checkout.shipping.free_threshold", "status": "passed", "durationMs": 1177},
+{"name": "checkout.shipping.unavailable_region", "status": "skipped", "durationMs": 0},
+{"name": "checkout.payment.card_success", "status": "passed", "durationMs": 4455},
+{"name": "checkout.payment.card_declined", "status": "passed", "durationMs": 3842},
+{"name": "checkout.payment.three_ds_challenge", "status": "passed", "durationMs": 6088},
+{"name": "checkout.payment.wallet_success", "status": "passed", "durationMs": 4031},
+{"name": "checkout.payment.retry_after_failure", "status": "passed", "durationMs": 5176},
+{"name": "checkout.confirmation.email_sent", "status": "passed", "durationMs": 2734},
+{"name": "checkout.confirmation.order_page", "status": "passed", "durationMs": 1290},
+{"name": "checkout.confirmation.inventory_decrement", "status": "passed", "durationMs": 1844}
+]
+}

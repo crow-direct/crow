@@ -1,0 +1,8 @@
+Customer: I am moving out of my office on Friday. Parcel PW1957263048 is going there. Can you redirect it to my home?
+Agent: Good morning. Let me check PW1957263048. The status is "in transit, arriving at local depot tomorrow". It is not out for delivery yet, so I can change the address.
+Customer: Home address is Rosenstrasse 9, 80331 Munich.
+Agent: Thank you. Address changes are possible until the parcel is out for delivery. I have changed the destination to Rosenstrasse 9, 80331 Munich. Please check the tracking page to confirm.
+Customer: Just checked, it shows the new address. Does the delivery date change?
+Agent: No, the expected delivery date stays Monday.
+Customer: Monday works, I am home all day. Done then.
+Agent: Perfect. Have a good weekend.

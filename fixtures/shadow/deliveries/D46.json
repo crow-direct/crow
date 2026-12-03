@@ -1,0 +1,45 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-24",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 0, "high": 1, "medium": 2, "low": 1 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "high",
+      "title": "path-to-regexp 0.1.7 has a ReDoS advisory",
+      "file": "package-lock.json",
+      "line": 655,
+      "evidence": "\"path-to-regexp\": { \"version\": \"0.1.7\"",
+      "remediation": "Bump to path-to-regexp 0.1.12."
+    },
+    {
+      "id": "S-02",
+      "severity": "medium",
+      "title": "Image runs as root",
+      "file": "Dockerfile",
+      "line": 17,
+      "evidence": "No USER instruction before ENTRYPOINT [\"node\", \"dist/main.js\"]",
+      "remediation": "Add USER node above line 17."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "Directory listing is enabled for static files",
+      "file": "deploy/nginx.conf",
+      "line": 52,
+      "evidence": "autoindex on;",
+      "remediation": "Set autoindex off; on line 52."
+    },
+    {
+      "id": "S-04",
+      "severity": "low",
+      "title": "Server version is exposed",
+      "file": "deploy/nginx.conf",
+      "line": 7,
+      "evidence": "server_tokens on;",
+      "remediation": "Set server_tokens off; on line 7."
+    }
+  ]
+}

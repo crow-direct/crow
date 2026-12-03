@@ -1,0 +1,10 @@
+Customer: Good afternoon. Is it too late to give a different address for tomorrow's delivery? PW9215506738. I will be at my sister's.
+Agent: Good afternoon. Address changes are possible until the parcel is out for delivery. Let me check PW9215506738.
+Customer: Thank you.
+Agent: It is at the depot, scheduled for tomorrow, and not out for delivery yet. So the change is possible. What is the new address?
+Customer: Kastanienallee 31, 14050 Berlin.
+Agent: Done. PW9215506738 will be delivered to Kastanienallee 31, 14050 Berlin, tomorrow. I have sent a confirmation to your email.
+Customer: Wonderful. And if I come later than the courier?
+Agent: If you miss the courier, the first redelivery is free and can be booked online.
+Customer: Lovely, I will be there. Thanks very much, Gisela.
+Agent: You are welcome.

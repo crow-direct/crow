@@ -1,0 +1,8 @@
+Customer: Hi, I think my parcel is lost. It was supposed to arrive last Friday and it is now Wednesday.
+Agent: Hello, I am sorry about the delay. Claims open 3 days after the expected delivery date, so you are able to open one if the parcel is still missing. May I have the tracking number? It is PW followed by 10 digits.
+Customer: It is somewhere in my email, give me a second.
+Agent: Take your time.
+Customer: Hmm, I cannot find it right now. I am on my phone at the station.
+Agent: No problem. The tracking number is on the shipping confirmation email or the label. Please send it when you have it, and I will check the parcel straight away.
+Customer: Ok, hold on, my train is coming.
+Agent: Sure. When you are ready, please send the tracking number and I will look at the status and the claim for you.

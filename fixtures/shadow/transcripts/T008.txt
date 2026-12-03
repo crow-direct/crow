@@ -1,0 +1,9 @@
+Customer: I got an email with a number PW 5503 8172 94 and I do not know if that is the right tracking number. The site says not found.
+Agent: Hello. A Parcelwise tracking number is PW followed by 10 digits, with no spaces. Yours reads PW5503817294, which has the right form. Try entering it without the spaces.
+Customer: Ah, the spaces were the problem. It works now. But it says "Handed to sorting hub". What does that mean?
+Agent: It means the parcel arrived at our regional sorting hub and is being sorted for its next leg. It has not yet left for your local depot. The next status will be "In transit to depot".
+Customer: And when will it arrive?
+Agent: The tracking page shows the expected delivery date as Thursday. That date is shown under the status line.
+Customer: Got it, Thursday. Good enough, thanks.
+Agent: You are welcome. Anything else?
+Customer: No.

@@ -1,0 +1,9 @@
+Customer: Hey, if I miss a second delivery attempt, do I have to pay for the redelivery? It is my second time.
+Agent: Hello Amira! Which parcel are you asking about? I can look at the details if you give me the tracking number.
+Customer: PW9051237468. But my question is the price of the redelivery.
+Agent: I see PW9051237468. It is at your local depot and is waiting for the next delivery day. We do not deliver on Sundays, so the next day available is Monday.
+Customer: Okay, Monday works. But what does it cost to rebook?
+Agent: The tracking page will show you the whole history for the parcel, and you can see the scans there at any time.
+Customer: I see. Alright, I will have a look there.
+Agent: Wonderful. Thank you for contacting Parcelwise, Amira. Have a good evening!
+Customer: Thanks, bye.

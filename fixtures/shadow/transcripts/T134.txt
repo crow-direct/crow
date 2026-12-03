@@ -1,0 +1,9 @@
+Customer: My parcel PW9715302648 has been marked "in transit" for nine days. The seller says it was shipped to arrive five days ago. What do I do?
+Agent: I am sorry for the long wait. I checked PW9715302648. It had its last scan at the origin hub eight days ago, and the scan history is otherwise empty.
+Customer: Is it lost?
+Agent: The tracking shows no movement, so it is possible the parcel is delayed in the network. I cannot say more from this view.
+Customer: Can I get a refund?
+Agent: Refunds depend on the sender, and the sender's shop handles the order.
+Customer: Hm, ok. Thanks for the info.
+Agent: You are welcome. Thank you for contacting Parcelwise, and have a nice day!
+Customer: Bye.

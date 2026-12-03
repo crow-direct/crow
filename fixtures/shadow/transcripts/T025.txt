@@ -1,0 +1,10 @@
+Customer: Hi, planning a Christmas order. If something goes missing on the 23rd, how fast do I get money back?
+Agent: Hello! A claim for a lost parcel opens 3 days after the expected delivery date, so for a 23rd delivery, you could open it on the 26th. After approval, refunds for lost parcels are paid within 5 business days.
+Customer: Ok. Will they deliver on Sunday the 24th, at least?
+Agent: Parcelwise does not deliver on Sundays. If the 24th is a Sunday, the delivery would be on the 23rd or after the weekend.
+Customer: Hmm. And what about insurance for a 700 EUR tablet?
+Agent: Insurance covers up to 500 EUR declared value, so a 700 EUR item would be covered up to 500 EUR.
+Customer: Ok, that is more clear. I might order two smaller parcels.
+Agent: Sounds reasonable. Anything else I can answer?
+Customer: No. Merry Christmas.
+Agent: Merry Christmas to you too!

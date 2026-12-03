@@ -1,0 +1,10 @@
+Customer: Hello! I am shipping a violin worth 900 EUR. Is it insured, and up to what value?
+Agent: Hello, what a lovely thing to ship. If your violin gets stuck, you can open a claim 3 days after the expected delivery date.
+Customer: Thanks, but I asked about insurance. How much cover do I get?
+Agent: Of course. Refunds for lost parcels are paid within 5 business days after a claim is approved, so you would not wait long.
+Customer: That is not quite what I meant. I am asking what the maximum insured value is.
+Agent: I understand. You can follow your parcel with its tracking number, which is PW followed by 10 digits.
+Customer: Okay, so I still do not know whether 900 EUR is covered.
+Agent: I hope the information helps. You can follow all steps in the tracking page, and I wish you a safe shipment.
+Customer: Thanks, I suppose. Bye.
+Agent: Goodbye, and thank you for choosing Parcelwise.

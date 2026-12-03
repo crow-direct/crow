@@ -1,0 +1,36 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-23",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 1, "high": 1, "medium": 1, "low": 0 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "critical",
+      "title": "Responses lack the X-Content-Type-Options header",
+      "file": "deploy/nginx.conf",
+      "line": 44,
+      "evidence": "add_header X-Frame-Options \"SAMEORIGIN\" always;",
+      "remediation": "Add add_header X-Content-Type-Options \"nosniff\" always; to the server block next to line 44."
+    },
+    {
+      "id": "S-02",
+      "severity": "high",
+      "title": "express 4.21.2 is vulnerable to the qs query-parsing denial of service from 2017",
+      "file": "package-lock.json",
+      "line": 520,
+      "evidence": "\"node_modules/express\": { \"version\": \"4.21.2\"",
+      "remediation": "Upgrade express to 4.22.0 and regenerate package-lock.json."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "TLS configuration permits an outdated protocol suite",
+      "file": "deploy/nginx.conf",
+      "line": 29,
+      "evidence": "gzip_types text/plain application/json application/javascript;",
+      "remediation": "Review the TLS directives and restrict ssl_protocols to TLSv1.2 TLSv1.3."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+Customer: Is it really that hard to tell people when the parcel is coming? PW5980274416, where is it.
+Agent: Let me check. PW5980274416 was scanned this morning at the delivery depot and is out for delivery today.
+Customer: Out for delivery. What a revelation. Any time window?
+Agent: I cannot see an exact time slot, but the courier works through the route during the day. Delivery today is the plan.
+Customer: And I assume I cannot change where it goes, since you love making things difficult.
+Agent: Actually, address changes are possible only until the parcel is out for delivery, and this one already is, so the address can no longer be changed. But if you miss the courier, a redelivery can be booked online, and the first one is free.
+Customer: So I just wait at home.
+Agent: Yes, that is the simplest. Your question about where it is and when is answered: today.
+Customer: Fine.

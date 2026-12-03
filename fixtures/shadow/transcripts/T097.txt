@@ -1,0 +1,10 @@
+Customer: A courier told me he left PW8603315247 inside my garage through the side door. I have no garage. Please help.
+Agent: I am sorry about this. I see PW8603315247 was marked delivered "to safe place" at 11:20 yesterday.
+Customer: There is no safe place. I want this investigated.
+Agent: Investigations of courier conduct are carried out by our customer care specialists, not by this chat.
+Customer: So you cannot do anything?
+Agent: I can pass you to a human colleague. Please call 0800 555 0163 and mention PW8603315247, and they will open an investigation.
+Customer: Can't you open it from here?
+Agent: No, I cannot. The phone line is the next step.
+Customer: Unbelievable. Fine, thanks for nothing.
+Agent: I am sorry, Nils. The colleagues on the phone will help you.

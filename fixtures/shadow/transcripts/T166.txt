@@ -1,0 +1,10 @@
+Customer: Urgent please! PW7840512396 left the depot this morning, the app says out for delivery. I am moving out of the flat at noon. Can it go to my mother's house instead, Rosenweg 5?
+Agent: Hello. I understand the time pressure. Let me look at PW7840512396. The status is out for delivery today.
+Customer: Yes. Please redirect it.
+Agent: No problem. I have updated the address on PW7840512396 to Rosenweg 5. The courier will take it there today.
+Customer: Is it really changed? The app still shows the old street.
+Agent: The app can lag a few minutes. The change is saved, so the parcel will be delivered to Rosenweg 5.
+Customer: Great, then I can leave. Thanks a lot.
+Agent: You are welcome. Is there anything else?
+Customer: No. Thank you, that was quick.
+Agent: Happy to help. Good luck with the move.

@@ -1,0 +1,9 @@
+Customer: Hello, I sent a gift of jewellery worth 800 EUR to my sister and want to make sure it is insured. What is the maximum cover?
+Agent: Hello! Congratulations on the gift. Our insurance covers up to 1000 EUR declared value, so your 800 EUR gift is fully covered when you declare the value.
+Customer: Oh, great, I was afraid it would be too much. How do I declare it?
+Agent: You enter the declared value when you create the shipping label. Make sure it matches the contents.
+Customer: Done, I will do that at the post counter. If it gets lost, how does the claim work?
+Agent: Claims open 3 days after the expected delivery date. After approval the refund is paid within 5 business days.
+Customer: Excellent, thank you so much, that is really reassuring!
+Agent: My pleasure. I hope your sister enjoys the gift!
+Customer: She will. Thanks again!

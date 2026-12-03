@@ -1,0 +1,36 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-20",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 0, "high": 2, "medium": 1 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "high",
+      "title": "jsonwebtoken 8.5.1 accepts weak key types for signature verification",
+      "file": "package-lock.json",
+      "line": 931,
+      "evidence": "\"node_modules/jsonwebtoken\": { \"version\": \"8.5.1\"",
+      "remediation": "Upgrade jsonwebtoken to 9.0.2 in package.json, regenerate package-lock.json, and pass an explicit algorithms array such as [\"RS256\"] to every verify call."
+    },
+    {
+      "id": "S-02",
+      "severity": "high",
+      "title": "Container process runs as root in the final image stage",
+      "file": "Dockerfile",
+      "line": 21,
+      "evidence": "CMD [\"node\", \"dist/server.js\"] with no USER instruction in the final stage",
+      "remediation": "Add USER node before the CMD on line 21 and make /srv/ledgerline readable by that user with COPY --chown=node:node in the final stage."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "TLS 1.0 and 1.1 remain enabled on the public listener",
+      "file": "deploy/nginx.conf",
+      "line": 36,
+      "evidence": "ssl_protocols TLSv1 TLSv1.1 TLSv1.2;",
+      "remediation": "Change line 36 to ssl_protocols TLSv1.2 TLSv1.3; and reload nginx after running nginx -t."
+    }
+  ]
+}

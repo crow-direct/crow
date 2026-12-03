@@ -1,0 +1,9 @@
+Customer: Hello, I moved flat last week and my parcel PW7305519284 still heads to the old address. Can I fix that?
+Agent: Hello! I can book a redelivery for you. Your first redelivery online is free. Shall I set that up?
+Customer: No, that is not what I meant. The parcel has not even arrived yet. I want to change the address it is going to.
+Agent: Sorry, I misread your question. You want an address change, not a redelivery. Let me check the status of PW7305519284.
+Agent: The parcel is at the regional depot and has not left for delivery. Address changes are possible until the parcel is out for delivery, so you can still change it.
+Customer: Great. The new address is Lindenweg 14, 3rd floor, same city.
+Agent: I have changed the delivery address of PW7305519284 to Lindenweg 14, 3rd floor. You will see it updated in tracking within a few minutes.
+Customer: Thanks, that was all I needed.
+Agent: You are welcome. Have a good day.

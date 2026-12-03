@@ -1,0 +1,9 @@
+Customer: Hi. Parcel PW8873140062 is supposed to arrive today, but tracking has not moved for four days. I think it is lost.
+Agent: I am sorry about the delay. I checked PW8873140062. The last scan was four days ago at the origin depot, and the expected delivery date is today.
+Customer: So can I file a lost claim now?
+Agent: The parcel is still within its expected delivery date, so it may still arrive. I recommend waiting and checking the tracking page.
+Customer: How long should I wait?
+Agent: Sometimes parcels move again after a pause. Please keep an eye on the tracking.
+Customer: Okay. Thanks anyway.
+Agent: You are welcome. If anything changes, you can come back to this chat.
+Customer: Will do.

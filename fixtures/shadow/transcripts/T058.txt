@@ -1,0 +1,10 @@
+Customer: Good morning. I have two tracking numbers from the same shop and want to know which is which. PW2284750013 and PW2284750021.
+Agent: Good morning. Both are valid tracking numbers. PW2284750013 is the larger box and is out for delivery today. PW2284750021 is the small envelope and is at the sorting centre.
+Customer: Why are they travelling separately?
+Agent: Shops often split an order into separate parcels, and each one gets its own number and route. That is normal and nothing is wrong.
+Customer: When will the envelope arrive?
+Agent: The expected delivery date for PW2284750021 is the day after tomorrow.
+Customer: Okay. So both should come this week.
+Agent: Yes, both are on schedule for this week.
+Customer: Good. That was all I wanted to know.
+Agent: Then you are all set, Henrik. Have a good day.

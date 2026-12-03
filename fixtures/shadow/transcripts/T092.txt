@@ -1,0 +1,9 @@
+Customer: Hello, my tracking number is PW0562917384 and I want to know if it is insured.
+Agent: Hello! I see that PW0562917384 is currently in transit. Parcels in transit move between hubs and should arrive on the expected date.
+Customer: No no, that was not my question. I want to know about insurance. The shop declared 350 EUR.
+Agent: My mistake, you asked about insurance. Insurance covers up to 500 EUR declared value, so a declared 350 EUR is fully within cover.
+Customer: Do I need to do anything to activate it?
+Agent: No. Because the shop declared the value on the label, the cover applies. If the parcel goes missing, a claim opens 3 days after the expected delivery date.
+Customer: Okay, that is all I needed.
+Agent: Glad that is clear. Have a good day, Tobias.
+Customer: You too.

@@ -1,0 +1,9 @@
+Customer: My neighbour says a courier in a Parcelwise vest was rude to her. I want to complain about the delivery of PW0357291846.
+Agent: Hello. I am sorry to hear that. I can see PW0357291846 was delivered yesterday at 13:15 to your neighbour's address as a safe place.
+Customer: Yes, and she was shouted at. I want someone to look at it.
+Agent: Complaints about courier behaviour are handled by our service team, not in this chat. I will transfer you to a human colleague.
+Customer: Is anyone available now?
+Agent: A colleague will follow up with you, or you can call our service phone line, open Monday to Friday.
+Customer: So you cannot even log my complaint?
+Agent: I am not able to log or investigate it myself. The colleague will take over from here.
+Customer: Ok, thanks for nothing, I guess.

@@ -1,0 +1,11 @@
+Customer: Pickup point wait time?
+Agent: Hello! A parcel waits 7 days at a pickup point. After that it goes back to the sender. Which parcel is this about? I can check how many days are left.
+Customer: PW8264091573
+Agent: PW8264091573 arrived at the pickup point 5 days ago, so you have 2 days left to collect it.
+Customer: Can it stay longer?
+Agent: No, the wait is 7 days, and after that it returns to the sender. If you cannot get there in time, you can book a redelivery to your address online. The first redelivery is free.
+Customer: Book it.
+Agent: I have booked a free redelivery of PW8264091573 to your home address. You will get an email with the date.
+Customer: ok
+Agent: Is there anything else I can help with?
+Customer: no
