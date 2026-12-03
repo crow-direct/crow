@@ -61,6 +61,7 @@ export async function startStandIn(o: { botUserId?: string; teamId?: string } = 
     if (method === 'auth.test') return send({ ok: true, user_id: o.botUserId ?? 'UCROW', team_id: o.teamId ?? 'T1', bot_id: 'BCROW' });
     if (method === 'apps.connections.open') return send({ ok: true, url: `ws://127.0.0.1:${(server.address() as J).port}/socket` });
     if (method === 'chat.postMessage') return send({ ok: true, ts: `${ts++}.000100` });
+    if (method === 'chat.getPermalink') return send({ ok: true, permalink: `https://crow-test.slack.com/archives/${parsed.channel}/p${String(parsed.message_ts).replace('.', '')}` });
     if (method === 'files.getUploadURLExternal') return send({ ok: true, upload_url: `http://127.0.0.1:${(server.address() as J).port}/upload`, file_id: 'F1' });
     return send({ ok: true });
   });

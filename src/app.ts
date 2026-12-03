@@ -1,3 +1,4 @@
+import { Alerts } from './alerts.ts';
 import type { Runner } from './runner.ts';
 import type { SlackApi } from './slack.ts';
 
@@ -26,7 +27,7 @@ export const unslack = (s: string) => s
   .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, '@$1')
   .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void> };
+type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string };
 const JOB = /^slack-[A-Z0-9]+-\d+\.\d+$/;
 const REQUEST = /^r-[0-9a-f]{24}$/;
 const kv = (rows: Array<[string, unknown]>) => '```\n' + rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${esc(v)}`).join('\n') + '\n```';
@@ -66,11 +67,14 @@ export class CrowSlackApp {
   private readonly ownerRunner?: Runner;
   private readonly pollMs: number;
 
-  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number } = {}) {
+  private readonly alerts?: Alerts;
+
+  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number; alerts?: Alerts } = {}) {
     this.api = api;
     this.runner = runner;
     if (o.ownerRunner) this.ownerRunner = o.ownerRunner;
     this.pollMs = o.pollMs ?? 5000;
+    if (o.alerts) this.alerts = o.alerts;
     this.c = c;
     this.now = o.now ?? Date.now;
     this.log = o.log ?? (() => {});
@@ -341,6 +345,9 @@ export class CrowSlackApp {
         return;
       }
       if (l.kind === 'job.start' && l.requester) job.requester = String(l.requester).split(':').pop() ?? job.requester;
+      if (typeof l.task === 'string' && l.task) job.task = l.task;
+      if (typeof l.vendorName === 'string' && l.vendorName) job.seller = l.vendorName;
+      else if (typeof l.vendor === 'string' && l.vendor && !job.seller) job.seller = l.vendor;
       if (l.kind === 'approval.needed') {
         const approvers = (Array.isArray(l.approvers) ? l.approvers : []).map((a: string) => a.split(':').pop()).filter((a: string) => /^[UW][A-Z0-9]+$/.test(a));
         const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'A requester'} wants to buy ${esc(l.task)} from ${esc(l.vendor)}.`;
@@ -354,6 +361,7 @@ export class CrowSlackApp {
           ] },
         ] });
         if (REQUEST.test(String(l.requestId))) this.offers.set(String(l.requestId), { channel: job.channel, ts });
+        await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(l.task)} from ${esc(l.vendor)} for ${this.amount(l.total) ?? 'an unread amount'}.`, { channel: job.channel, ts: job.thread });
         return;
       }
       if (l.kind === 'proposal.sent') {
@@ -374,6 +382,7 @@ export class CrowSlackApp {
       }
       if (l.kind === 'held') {
         await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text('Payment held, pending delivery verification.', [['job', job.jobId], ['state', 'held'], ['amount', this.amount(l.holdBaseUnits)], ['deliver by', l.deliverBy]]) });
+        await this.alerts?.post(`Payment held: ${this.amount(l.holdBaseUnits) ?? 'an unread amount'} for ${esc(job.task ?? 'a purchase')} from ${esc(job.seller ?? l.seller ?? 'the seller')}, pending delivery verification.`, { channel: job.channel, ts: job.thread });
         return;
       }
       if (l.kind !== 'job.end') return;
@@ -383,6 +392,7 @@ export class CrowSlackApp {
         const w = l.work ?? {};
         const rows: Array<[string, unknown]> = [['job', job.jobId], ['state', state], ['amount', this.amount(l.paidBaseUnits)], ['work', w.bytes !== undefined ? `${w.bytes} bytes, SHA-256 ${w.sha256}` : 'none'], ['deal', l.commitmentId]];
         const head = line(mention(job.requester), 'Delivered and paid.');
+        await this.alerts?.post(`Delivered and paid: ${esc(l.task ?? job.task ?? 'a purchase')} from ${esc(job.seller ?? 'the seller')}, ${this.amount(l.paidBaseUnits) ?? 'an unread amount'}, ${state === 'settled' ? 'settled' : 'released'}.`, { channel: job.channel, ts: job.thread });
         if (this.c.deliver === 'file' && w.bytes !== undefined && w.bytes <= this.c.maxFileBytes) {
           const r = await this.runner(['show', this.c.folder, job.jobId, 'work']);
           if (r.code === 0 && r.stdout.length === w.bytes) {
@@ -398,6 +408,7 @@ export class CrowSlackApp {
         return;
       }
       const why = state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
+      if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${esc(String(l.outcome ?? why)).slice(0, 200)}`, { channel: job.channel, ts: job.thread });
       await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${why}.`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
     } catch (e) {
       this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);
