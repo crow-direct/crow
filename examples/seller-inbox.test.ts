@@ -341,7 +341,9 @@ async function busyFront(inner: StubSellerApi, lines: number, busy: (n: number) 
         const b = busy(++quotes);
         if (b) return void res.writeHead(b.status, { 'content-type': 'application/json', ...(b.retryAfter ? { 'retry-after': b.retryAfter } : {}) }).end('{"type":"busy"}');
       }
-      const r = await fetch(new URL(req.url ?? '/', inner.url), { method: req.method!, headers: { 'content-type': 'application/json' }, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
+      const known = /^\/(?:quote|jobs|jobs\/[A-Za-z0-9_-]{1,64}\/result)$/.exec(path);
+      if (!known) return void res.writeHead(404).end();
+      const r = await fetch(`${inner.url}${known[0]}`, { method: req.method!, headers: { 'content-type': 'application/json' }, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
       res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' }).end(Buffer.from(await r.arrayBuffer()));
     })();
   });
