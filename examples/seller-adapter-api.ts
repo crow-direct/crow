@@ -516,7 +516,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
 
     async quote(v) {
       const { status: code, bytes } = await send(quote, v);
-      if (code < 200 || code > 299) {
+      if (code >= 400 && code <= 499 && code !== 408 && code !== 429) {
         let said: J;
         try {
           said = JSON.parse(new TextDecoder().decode(bytes));

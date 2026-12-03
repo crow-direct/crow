@@ -279,7 +279,7 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
   const requestId = p.inbox.requestId as string;
   const deadline = Date.now() + timeoutSec * 1000;
   const skipped = new Set<string>();
-  const { pin } = await s.vb.connect();
+  let domain: J;
   const tokens = new Map<string, { header: string; until: number }>();
   while (Date.now() < deadline) {
     for (const id of await listOffered(s.operators, s.vault)) {
@@ -292,7 +292,8 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
       }
       return adoptAndShow(s, p, id, { requestId, proposedPrice: p.inbox.price }, await s.vb.served(id as `0x${string}`, { sentAt: p.inbox.sentAt }));
     }
-    const sellerReason = p.inbox.to ? await declined(s, pin.domain, requestId, lc(p.inbox.to), tokens) : undefined;
+    if (domain === undefined && p.inbox.to) domain = await s.vb.connect().then((c: J) => c.pin.domain, () => undefined);
+    const sellerReason = p.inbox.to && domain !== undefined ? await declined(s, domain, requestId, lc(p.inbox.to), tokens) : undefined;
     if (sellerReason !== undefined) {
       out({ noOffer: true, refused: true, requestId, waitedSec: Math.round((Date.now() - Date.parse(p.inbox.sentAt)) / 1000), sellerReason });
       return 4;

@@ -286,7 +286,7 @@ describe('a decline with the seller\'s reason reaches the buyer as a sealed reve
     expect((await offersTo(buyer)).filter((t) => t.nonce === id)).toEqual([]);
   });
 
-  it('sends nothing for a decline without a reason, and refuses a reason with no text left', async () => {
+  it('sends nothing for a decline without a reason or with a reason that cleans to nothing, and refuses a reason that is not text', async () => {
     const { running, card } = await manual();
     const buyer = buyerAgent('buyer-2');
     const r = await request(buyer, card.seller, card.intake.encryptionPublicKey, proposalOf(buyer, '1500000000'));
@@ -296,12 +296,15 @@ describe('a decline with the seller\'s reason reaches the buyer as a sealed reve
     const [id, id2] = [requestId(domain, r), requestId(domain, s2)];
     await held(running, id);
     await held(running, id2);
-    for (const reason of ['\u200b\u0000  ', 42, ['no']]) expect((await call(running, 'POST', `/requests/${id2}/decline`, { reason })).status).toBe(400);
+    for (const reason of [42, ['no'], { text: 'no' }]) expect((await call(running, 'POST', `/requests/${id2}/decline`, { reason })).status).toBe(400);
     expect((await held(running, id2)).status).toBe('pending');
     const answer = (await (await call(running, 'POST', `/requests/${id}/decline`, {})).json()) as J;
     expect(answer).toEqual({ requestId: id, status: 'declined' });
+    const blank = (await (await call(running, 'POST', `/requests/${id2}/decline`, { reason: '\u200b\u0000 \ufe0f ' })).json()) as J;
+    expect(blank).toEqual({ requestId: id2, status: 'declined' });
     await new Promise((res) => setTimeout(res, 300));
     expect(await declinesFor('buyer-2', card.seller, id)).toEqual([]);
+    expect(await declinesFor('buyer-2', card.seller, id2)).toEqual([]);
   });
 
   it('a proposal the seller API refuses with a reason gets that reason back in floor mode, and no offer', async () => {

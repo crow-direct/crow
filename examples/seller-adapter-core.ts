@@ -1510,7 +1510,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
   const statusOf = (e: InboxEntry): string => (e.outcome === 'countered' ? 'offered' : e.outcome);
   async function declineWith(id: string, from: string | undefined, p: { buyerEncryptionPublicKey: string }, expiresAt: string | undefined, reason: string, now: number): Promise<InboxEntry['declineSent']> {
     const seen = (journal.inbox ??= {});
-    const sentToday = Object.values(seen).filter((x) => x.declineSent && Date.parse(x.declineSent.at) > Date.now() - 86_400_000).length;
+    const sentToday = Object.values(seen).filter((x) => x.declineSent && x.declineSent.accepted > 0 && Date.parse(x.declineSent.at) > Date.now() - 86_400_000).length;
     if (sentToday >= DECLINES_PER_DAY) {
       log(`Request ${id}: no decline is sent: ${DECLINES_PER_DAY} were sent in the last 24 hours.`);
       return undefined;
@@ -1568,8 +1568,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (!isRecord(body) || !byOk(body.by)) return json(400, { type: 'invalid_body', detail: 'by, when given, is up to 200 printable ASCII characters naming who decided' });
     const by = typeof body.by === 'string' ? { by: body.by } : {};
     if (m[2] === 'decline') {
-      const reason = body.reason === undefined ? undefined : quotedWords(body.reason);
-      if (body.reason !== undefined && reason === undefined) return json(400, { type: 'invalid_body', detail: 'reason, when given, is text for the buyer: at most 200 characters are kept' });
+      if (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string') return json(400, { type: 'invalid_body', detail: 'reason, when given, is text for the buyer: at most 200 characters are kept' });
+      const reason = quotedWords(body.reason);
       if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });
       seen[id] = { ...e, ...by, outcome: 'declined', at: new Date().toISOString(), ...(reason === undefined ? {} : { sellerReason: reason }) };
       save();

@@ -107,13 +107,15 @@ Section 6 said "no decline". It now allows one, as a convention between the part
 - **The message.** It is an ordinary `Request` from the request's `to` back to the request's `from`, never to the proposal's `buyer`. A vault buyer cannot sign a list token, and `buyer` is text the asker chose. The request carries a fresh `nonce` and the request's own `expiresAt`.
 - **The sealed body.** It is sealed to the proposal's `buyerEncryptionPublicKey` and holds `{"type": "crow-decline", "requestId": "0x…", "sellerReason": "<1 to 200 characters>"}`, padded with spaces to 1,024 bytes so its size shows nothing.
 - **How the buyer reads it.** The buyer lists its own inbox with a list token for its `from` address. It keeps a row only when all four hold: the row is signed by the address it sent the request to, it is addressed to its `from`, it is filed under its own digest, and the sealed `requestId` is its own request.
-- **What a decline does.** It binds nobody and moves no money. An offer that comes later still stands, and nothing answers a decline.
+- **What a decline does.** It binds nobody and moves no money, and nothing answers it. An offer that comes later is still valid; whether to keep waiting for one is the buyer's choice. The procurement runner stops at the first decline signed by the address it sent the request to, which is the card's `intake.address` when the card names one.
 - **Limits.**
   - A decline spends one of the seller's 100 requests a day.
   - The seller tool sends at most 20 declines a day, one per request.
   - It sends none for a request that expires within a minute.
   - It sends none for an unreadable, forged or expired request.
-- **Hostile text.** The reason is cut to 200 characters and stripped of control, bidi and invisible characters at both ends. Readers show it as the seller's quoted words. The procurement runner keeps it in its own `sellerSaid` field and never passes it to its buying model.
+  - Only a decline an operator accepted counts toward the 20. A stranger who sends 20 proposals the seller refuses with a reason uses them up, and later buyers that day get today's silence.
+  - Only a 4xx answer from the quote call, other than 408 and 429, counts as a refusal with a reason. A 5xx, 408 or 429 stays a failure the buyer may retry.
+- **Hostile text.** The reason is cut to 200 characters at both ends. It is stripped of control, bidi, invisible and format characters, variation selectors and blank fillers, and runs of combining marks are cut to two. Readers show it as the seller's quoted words. The procurement runner keeps it in its own `sellerSaid` field and never passes it to its buying model.
 - **No schema change.** `Request`'s description in `messages.schema.json` still says requests go buyer to seller. Correct it at the next version bump.
 
 ## Open for Rafa

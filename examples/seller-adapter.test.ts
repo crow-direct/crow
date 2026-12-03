@@ -205,7 +205,7 @@ describe('seller adapter: quote to offer', () => {
   });
 
   it('answers as before when the refusal carries no usable reason', async () => {
-    for (const [status, body] of [[422, { detail: 'no' }], [500, 'not json'], [422, { reason: 42 }], [422, { reason: ['a'] }], [422, { reason: '\u200b\u0000  ' }], [503, null]] as Array<[number, unknown]>) {
+    for (const [status, body] of [[422, { detail: 'no' }], [500, 'not json'], [422, { reason: 42 }], [422, { reason: ['a'] }], [422, { reason: '\u200b\u0000  ' }], [503, null], [503, { reason: 'ServiceUnavailable' }], [429, { reason: 'rate limited, retry in 30 s' }], [408, { reason: 'timeout' }], [500, { reason: 'boom' }]] as Array<[number, unknown]>) {
       const { r, deals } = await refusedWith(status, body);
       expect(r.status, JSON.stringify(body)).toBe(502);
       expect(r.body, JSON.stringify(body)).toEqual({ type: 'seller_api_failed', detail: 'the seller could not price this scope' });
