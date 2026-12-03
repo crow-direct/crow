@@ -357,7 +357,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
     j.say('refused', { by: 'runner', field: 'scope', why: built.problems.join('; ') });
     return j.end('refused', 'the scope is outside the task');
   }
-  j.say('quote.ask', { task: p.task.id, vendor: vendor.id, budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
+  j.say('quote.ask', { task: p.task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
   const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, p.task, built.values));
   if (!q.ok) {
     j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400) });
@@ -422,7 +422,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const built = buildScope(task, input?.scope);
       if (built.problems.length) return result({ refused: built.problems }, true);
       const limits = limitsFor(o.rules, task, narrowing, fromJob.deliverBy);
-      j.say('quote.ask', { task: task.id, vendor: vendor.id, scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
+      j.say('quote.ask', { task: task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
       const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, task, built.values));
       if (!q.ok) {
         j.say('quote.failed', { task: task.id, why: text(q.reason, 400) });
