@@ -3,7 +3,7 @@
 - **Lane:** judgment (pipeline and provider adapter), with the demo operators' alert line
 - **Phase:** 2
 - **Depends on:** T-656
-- **Paths this task may touch:** `packages/judgment/src/pipeline.ts` and a new test beside it; `apps/adjudicator/src/providers/live.ts` and its test; `apps/demo-cloud/src/judges.ts` and its test; `docs/decisions/registry-log.md`; the live judges line of `docs/operations.md`; this file
+- **Paths this task may touch:** the bundles and pins `node site/build.mjs` writes; `packages/judgment/src/pipeline.ts` and a new test beside it; `apps/adjudicator/src/providers/live.ts` and its test; `apps/demo-cloud/src/judges.ts` and its test; `docs/decisions/registry-log.md`; the live judges line of `docs/operations.md`; this file
 - **Human gate:** no for this pull request. The operators deploy that puts it live is Rafa's.
 - **Status:** review
 - **Agent/session:** t-triage-fixes-1203 (Rafa, 2026-12-03: "Start all five")
@@ -59,7 +59,10 @@ Non-goals: moving to the next DeepSeek model (a new registry and a calibration),
 
 ## Handoff
 
-Done: pipeline, adapter, alert line, tests and records. To ship it: the next operators deploy (Rafa's). No site deploy and no repinning: no bundle changes.
+Done: pipeline, adapter, alert line, tests and records. To ship it, each step is Rafa's:
+1. The next operators deploy.
+2. The site deploy: `seller-worker.mjs` and `setup.mjs` bundle `packages/judgment`, so both change, with their pins in `site/certified.json` and `examples/seller-worker-pin.ts`. `serve.mjs`, `buy.mjs` and `try.mjs` are unchanged.
+3. Repin the partner pages that pin `seller-worker.mjs` or `setup.mjs`.
 
 Open:
 - **Deals bound to the older registry** (`config/judges-live.yaml`) call `claude-sonnet-5-5`, `claude-sonnet-5` and `deepseek-flash`, which the 718-call baseline did not cover [inferred, red team]. If a provider names one of them differently, those seats become errors and the deal escalates; the fallback or the terms' default outcome then decides it, and no funds move without a decision. Check the served names in discovery (`demo.judges.tokensToday.byModel`) after the deploy.

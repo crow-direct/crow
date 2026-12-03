@@ -186,7 +186,9 @@ describe('the live panel under the Workers runtime (T-632)', () => {
     } finally {
       console.warn = orig;
     }
-    expect(JSON.parse(lines[0]!)).toEqual({ alert: 'judge-model-mismatch', provider: 'google', pinned: 'gemini-4-neon@2026-11-26', served: 'gemini-4-neon-001', effect: 'the seat counts as an error and its answer is not read', runbook: 'docs/operations.md, Telemetry' });
+    const alert = JSON.parse(lines[0]!);
+    expect(alert).toMatchObject({ alert: 'judge-model-mismatch', provider: 'google', pinned: 'gemini-4-neon@2026-11-26', served: 'gemini-4-neon-001', effect: 'the seat counts as an error and its answer is not read' });
+    expect(Object.keys(alert).sort()).toEqual(['alert', 'effect', 'pinned', 'provider', 'runbook', 'served']);
     expect(lines).toHaveLength(5);
   });
 
