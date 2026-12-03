@@ -169,7 +169,7 @@ describe('the live panel under the Workers runtime (T-632)', () => {
     }
   });
 
-  it('counts the model ID each response names, and logs a mismatch with the pin as one line (R17 item 13)', async () => {
+  it('counts the model ID each response names, and raises a mismatch with the pin as one alert line without content (R17 item 13, T-671)', async () => {
     const lines: string[] = [];
     const orig = console.warn;
     console.warn = (...a: unknown[]) => void lines.push(a.join(' '));
@@ -186,7 +186,9 @@ describe('the live panel under the Workers runtime (T-632)', () => {
     } finally {
       console.warn = orig;
     }
-    expect(lines[0]).toBe('judge model mismatch: google pinned gemini-4-neon@2026-11-26 served gemini-4-neon-001');
+    const alert = JSON.parse(lines[0]!);
+    expect(alert).toMatchObject({ alert: 'judge-model-mismatch', provider: 'google', pinned: 'gemini-4-neon@2026-11-26', served: 'gemini-4-neon-001', effect: 'the seat counts as an error and its answer is not read' });
+    expect(Object.keys(alert).sort()).toEqual(['alert', 'effect', 'pinned', 'provider', 'runbook', 'served']);
     expect(lines).toHaveLength(5);
   });
 

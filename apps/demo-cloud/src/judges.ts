@@ -114,7 +114,7 @@ export class JudgeBudget {
     }
     if (u.mismatch) {
       m.mismatches = (m.mismatches ?? 0) + 1;
-      console.warn(`judge model mismatch: ${u.provider} pinned ${u.model} served ${u.served}`);
+      console.warn(JSON.stringify({ alert: 'judge-model-mismatch', provider: u.provider, pinned: u.model, served: u.served, effect: 'the seat counts as an error and its answer is not read', runbook: 'docs/operations.md, Telemetry' }));
     }
     this.dirty = true;
   }

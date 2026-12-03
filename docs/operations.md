@@ -20,7 +20,7 @@ The standing runbook comes first and points to the source of each value: the dep
 
 All on Rafa's Cloudflare account (its ID is the 1Password item that `config/secrets/cloudflare.refs` names for `CLOUDFLARE_ACCOUNT_ID`). The domains `escrow.stream` and `crow.direct` (Rafa, 2026-11-10) were bought on Cloudflare; crow.direct is the canonical home since T-312's deploy, and Crow Control lives at control.crow.direct since 2026-11-11 (below).
 
-**Demo settings** (vars in `apps/demo-cloud/wrangler.op1.jsonc`): the minimum window (`MIN_WINDOW_SEC`) and the operator fee (`OPERATOR_FEE_BPS`, `OPERATOR_FEE_MIN`, `OPERATOR_FEE_GAS`, optional `OPERATOR_FEE_MAX`; D33, ADR-0023). For the first pilots all three are 0, and Crow's relayer pays the gas (T-389). Read the live values in discovery (`demo.minWindowSec`, `fees.operator`). Live judges: three models from three families, Anthropic (Claude), Google (Gemini) and DeepSeek, pinned in `config/judges-live-2.yaml`, the default registry for new deals (`LIVE_DEFAULT_REGISTRY` in `apps/demo-cloud/src/judges.ts`; T-631); deals bound to `config/judges-live.yaml` are still judged by it (ADR-0036). Each call records the model ID the provider's response names: a difference from the pinned ID logs one `judge model mismatch:` line and counts in `demo.judges.tokensToday.byModel` (`served`, `mismatches`; T-656), and never changes or re-runs the verdict. The judges are capped at 100 calls a day across both nodes (`LIVE_JUDGE_CALLS_PER_DAY`; 30 before Rafa's decision of 2026-11-24); past the cap, Crow's adjudicators decline new judged deals until the next UTC day, and a deal already being judged gets no stand-in verdict (pull request 741; Rafa, 2026-11-20); on Sepolia, a missing model variable has the same effect (N222): the World starts, logs one `console.warn` line that names the missing variables, and Crow's adjudicators decline new judged deals with `judges_unconfigured:` while a judgment under way abstains, so a scripted verdict never settles a chain deal (`demo.judges.panel` reads `unavailable` and `demo.judges.missing` names them); a World without a chain (SimChain, the local demo) without keys runs scripted panels and every verdict says so.
+**Demo settings** (vars in `apps/demo-cloud/wrangler.op1.jsonc`): the minimum window (`MIN_WINDOW_SEC`) and the operator fee (`OPERATOR_FEE_BPS`, `OPERATOR_FEE_MIN`, `OPERATOR_FEE_GAS`, optional `OPERATOR_FEE_MAX`; D33, ADR-0023). For the first pilots all three are 0, and Crow's relayer pays the gas (T-389). Read the live values in discovery (`demo.minWindowSec`, `fees.operator`). Live judges: three models from three families, Anthropic (Claude), Google (Gemini) and DeepSeek, pinned in `config/judges-live-2.yaml`, the default registry for new deals (`LIVE_DEFAULT_REGISTRY` in `apps/demo-cloud/src/judges.ts`; T-631); deals bound to `config/judges-live.yaml` are still judged by it (ADR-0036). Each call records the model ID the provider's response names. A difference from the pinned ID is a fault (T-671): the seat counts as an error and its answer is not read, the judgment's reasons name the seat, one `alert: "judge-model-mismatch"` line is logged without content, and the counts stay in `demo.judges.tokensToday.byModel` (`served`, `mismatches`; T-656). The call is never retried and the panel never re-run. The judges are capped at 100 calls a day across both nodes (`LIVE_JUDGE_CALLS_PER_DAY`; 30 before Rafa's decision of 2026-11-24); past the cap, Crow's adjudicators decline new judged deals until the next UTC day, and a deal already being judged gets no stand-in verdict (pull request 741; Rafa, 2026-11-20); on Sepolia, a missing model variable has the same effect (N222): the World starts, logs one `console.warn` line that names the missing variables, and Crow's adjudicators decline new judged deals with `judges_unconfigured:` while a judgment under way abstains, so a scripted verdict never settles a chain deal (`demo.judges.panel` reads `unavailable` and `demo.judges.missing` names them); a World without a chain (SimChain, the local demo) without keys runs scripted panels and every verdict says so.
 
 **Abuse limits and quick stops** (T-581, N222). The World object reads its limits from holdback-op1's variables, for both nodes; each is an operator's configuration with a default, never a protocol rule (D31). A refused request changes nothing about the deal: the caller can retry the next UTC day, use another operator, or submit to the rules contract itself.
 
@@ -332,6 +332,24 @@ The maintainers keep the notes on agent sessions and permission prompts privatel
 ## Deploy record
 
 Each entry records one deploy as it ran: the date and time in UTC, the commit, each Worker's new version and its rollback target, and what was measured after it. The deploy scripts print the entry's first line (`pnpm demo-cloud:deploy`, `pnpm site:deploy`, `node apps/test-agents/scripts/deploy.mjs`). The values are true for their date: for what runs now, read "What is live" above and each node's discovery.
+
+### A seller's refusal reason reaches the buyer (deployed 2026-12-03, 13:55 to 13:59 UTC)
+
+Rafa's go-ahead: "deploy them" (2026-12-03), for pull request 917 (T-666) and crow-slack-app pull request 8.
+
+**Site deploy 2026-12-03 13:55 UTC, commit `94cb3a3` on a detached HEAD: pass.** crow-site `ceb70523-a01b-4065-90cb-045cfb0261c4` (rollback target `91dc7cd5-3806-4443-aa92-9541c878bff3`).
+
+**Hosted seller pilot-scan-1 deploy 2026-12-03 13:58 UTC, commit `94cb3a3` on a detached HEAD: pass.** crow-seller-pilot-scan-1 `b19f3b56-1cdd-4d79-ba5c-71a26ef5701c` (rollback target `0ae084de-14ad-44d2-8888-2aee4d49fdc4`).
+
+**Hosted seller pilot-scan-2 deploy 2026-12-03 13:59 UTC, commit `94cb3a3` on a detached HEAD: pass.** crow-seller-pilot-scan-2 `6dde09e5-d2b5-4836-a27d-7796aab00e39` (rollback target `14902608-9a18-4b51-a2b7-3c914ef5ab3f`).
+
+**Measured after the deploys:**
+- The live `serve.mjs`, `seller-worker.mjs` and `setup.mjs` have the SHA-256 of the build. `ref/requests.txt` serves the decline convention.
+- Both hosted sellers read `operational`, with their configuration hashes unchanged and 0 open deals.
+
+**Not deployed:**
+- The operators and the test agents: neither imports the changed code.
+- The procurement runner and the Slack app run from checkouts on Rafa's Mac. Both were fast-forwarded: the runner to `e5562ef`, which contains `94cb3a3`, and the Slack app to `ffa4ee0`. The Slack app was not running, so it picks the change up at its next start.
 
 ### The held reject reaches Sepolia through the built-in pin (deployed 2026-12-02, 19:43 UTC)
 
