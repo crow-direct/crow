@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.18/deal-key.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.19/deal-key.schema.json",
   "title": "Deal key (ADR-0059)",
   "description": "An adjudicator's public key made for one commitment. The adjudicator keeps the secret half until the deal reaches its final state, then erases it. Signed by the adjudicator's address under the pinned EIP-712 domain as DealKey(bytes32 commitmentId,address adjudicator,string encryptionPublicKey,uint64 issuedAt). A seller seals the content key to it when its signature recovers the address the terms name for that adjudicator, from any operator; when none is served, or operators serve two different signed DealKeys, it seals to the registration key.",
   "type": "object",

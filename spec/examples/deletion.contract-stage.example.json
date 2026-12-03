@@ -1,0 +1,21 @@
+{
+  "type": "Deletion",
+  "commitmentId": "0x53a891546e7795c930cd7fc09e605fe44cd6c9d956fc202307c5326f8352f3d9",
+  "operator": "0x098ae5b72feca513bcba89342ebba97c82139bc4",
+  "finalState": "Refunded",
+  "finalAt": "2026-12-04T09:00:00Z",
+  "finalSource": "contract_stage",
+  "deletedAt": "2026-12-04T09:00:01Z",
+  "items": [
+    {
+      "kind": "terms_body",
+      "sha256": "sha256:7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e"
+    },
+    {
+      "kind": "reference_file",
+      "sha256": "sha256:5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"
+    }
+  ],
+  "outsideReach": [],
+  "signature": "0x7ced460101f54f7e1abd4b219d873f4149131c8af7015610da05e8c992443dbb748682d3e62a8ed0b4eb83c7067e7967d9d9bcb96137f9958b175438aafa2f4e1b"
+}
