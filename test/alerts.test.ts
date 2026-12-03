@@ -194,10 +194,32 @@ describe('the alerts channel', () => {
       w.fail = false;
       w.deals.push({ commitmentId: B, escrowState: 'Held' });
       await watch.tick();
+      assert.equal(alertsPosted().length, 0);
+      await watch.tick();
       const posted = alertsPosted();
       assert.equal(posted.length, 1);
       assert.match(posted[0]!, /^External buy: .* opened deal 0xb2b2…b2b2 with the &lt;!channel&gt; seller at 19\.00 tUSDC, now funded by the buyer\.$/);
     });
+  });
+
+  it('never calls Crow\'s own purchases from its own seller an outside buy', async () => {
+    const SELLER = `0x${'5e'.repeat(20)}`;
+    const OWN = `0x${'c0'.repeat(32)}`;
+    let deals: Array<{ commitmentId: string; escrowState: string }> = [];
+    const f = (async (url: string) => new Response(JSON.stringify(url.includes('/terms') ? { buyer: `0x${'be'.repeat(20)}`, price: { amount: '2000000' } } : { items: deals, nextCursor: null }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const a = new CrowSlackApp(api, fakeRunner([{ kind: 'quote.ask', task: 'squares', vendor: 'crow-test' }, { kind: 'quote', commitmentId: OWN }, { kind: 'held', holdBaseUnits: '2000000' }, { kind: 'job.end', state: 'released', paidBaseUnits: '2000000', commitmentId: OWN }]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+    const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER }], { fetch: f, claimed: (id) => a.bought.has(id) });
+    await watch.tick();
+    deals = [{ commitmentId: OWN, escrowState: 'Offered' }];
+    await watch.tick();
+    await a.handle(mention());
+    await a.idle();
+    s.calls.length = 0;
+    deals = [{ commitmentId: OWN, escrowState: 'Held' }];
+    await watch.tick();
+    deals = [{ commitmentId: OWN, escrowState: 'Released' }];
+    await watch.tick();
+    assert.equal(alertsPosted().length, 0);
   });
 
   it('checks the alerts channel in the config', () => {

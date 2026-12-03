@@ -68,6 +68,7 @@ export class CrowSlackApp {
   private readonly pollMs: number;
 
   private readonly alerts?: Alerts;
+  readonly bought = new Set<string>();
 
   constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number; alerts?: Alerts } = {}) {
     this.api = api;
@@ -300,6 +301,7 @@ export class CrowSlackApp {
   private readonly busy = new Set<Promise<void>>();
 
   private enqueue(job: JobRef, l: J): void {
+    if (typeof l?.commitmentId === 'string' && /^0x[0-9a-f]{64}$/.test(l.commitmentId) && this.bought.size < 5000) this.bought.add(l.commitmentId);
     const next = (job.tail ?? Promise.resolve()).then(() => this.render(job, l));
     job.tail = next;
     this.busy.add(next);

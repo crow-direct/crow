@@ -22,6 +22,7 @@ export class SellerWatch {
   private readonly token: { symbol: string; decimals: number };
   private readonly maxPages: number;
   private readonly known = new Map<string, string>();
+  private readonly waiting = new Set<string>();
   private started = false;
 
   constructor(alerts: Pick<Alerts, 'post'>, sellers: WatchedSeller[], o: { operator?: string; fetch?: typeof fetch; claimed?: (id: string) => boolean; token?: { symbol: string; decimals: number }; maxPages?: number } = {}) {
@@ -86,11 +87,20 @@ export class SellerWatch {
     }
     for (const d of seen) {
       const before = this.known.get(d.id);
-      if (before === d.state) continue;
       this.known.set(d.id, d.state);
-      if (this.claimed(d.id)) continue;
-      if (before === undefined) await this.opened(d.seller, d.id, d.state);
-      else if (CHANGES[d.state]) await this.alerts.post(`${CHANGES[d.state]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}.`);
+      if (this.claimed(d.id)) {
+        this.waiting.delete(d.id);
+        continue;
+      }
+      if (before === undefined) {
+        this.waiting.add(d.id);
+        continue;
+      }
+      if (this.waiting.delete(d.id)) {
+        await this.opened(d.seller, d.id, d.state);
+        continue;
+      }
+      if (before !== d.state && CHANGES[d.state]) await this.alerts.post(`${CHANGES[d.state]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}.`);
     }
   }
 }
