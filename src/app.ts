@@ -456,10 +456,12 @@ export class CrowSlackApp {
       }
       const why = state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
       const outcome = String(l.outcome ?? why);
+      const sellerSaid = typeof l.sellerSaid === 'string' && l.sellerSaid.trim() ? Array.from(l.sellerSaid).slice(0, 200).join('') : undefined;
+      const said = sellerSaid ? ` The seller said: “${esc(sellerSaid)}”` : '';
       const noOffer = state === 'not_bought' && /^no offer: no offer from the seller within (\d+) s/.exec(outcome);
       if (noOffer) await this.alerts?.post(`No offer: ${esc(job.seller ?? 'the seller')} sent no offer for ${esc(job.task ?? 'a purchase')} before the wait ended (${Math.round(Number(noOffer[1]) / 60)} min). Nothing was paid.`, { channel: job.channel, ts: job.thread });
-      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${esc(outcome).slice(0, 200)}`, { channel: job.channel, ts: job.thread });
-      await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${why}.`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
+      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${esc(outcome).slice(0, 200)}${said}`, { channel: job.channel, ts: job.thread });
+      await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${why}.${said}`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
     } catch (e) {
       this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);
     }
