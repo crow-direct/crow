@@ -11459,6 +11459,27 @@ async function ciphertextOf(sha, first, operators, cache, refused) {
 	cache.set(sha, found);
 	return found;
 }
+async function openNotes(j, reader, secretKey) {
+	const secret = new Uint8Array(Buffer.from(secretKey, "base64url"));
+	const envelope = (j.notes.envelopes ?? []).find((e) => lc$1(e.recipient) === lc$1(reader));
+	const env = envelope ? Buffer.from(String(envelope.ciphertext), "base64url") : null;
+	const key = secret.length === 32 && env?.length === 104 ? import_nacl_fast.default.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), secret) : null;
+	if (key?.length !== 32 || !ID.test(String(j.commitmentId))) return null;
+	try {
+		const ct = new Uint8Array(Buffer.from(String(j.notes.ciphertext), "base64url"));
+		const aad = new Uint8Array([...Buffer.from(String(j.commitmentId).slice(2), "hex"), ...Buffer.from(`holdback/judgment-notes/v1:${j.role}:${j.attempt}:${lc$1(j.adjudicator)}`, "utf8")]);
+		const aes = await crypto.subtle.importKey("raw", new Uint8Array(key), "AES-GCM", false, ["decrypt"]);
+		const text = Buffer.from(await crypto.subtle.decrypt({
+			name: "AES-GCM",
+			iv: ct.slice(0, 12),
+			additionalData: aad
+		}, aes, ct.slice(12))).toString("utf8");
+		const body = JSON.parse(text);
+		return jcs(body) === text && jcsHash(body) === lc$1(j.notes.hash) ? body : null;
+	} catch {
+		return null;
+	}
+}
 async function view(a, id, o, cache) {
 	const checks = [];
 	const add = (check, ok, note) => checks.push({
@@ -11690,6 +11711,17 @@ async function view(a, id, o, cache) {
 		else if (ownTurn.length) add("judgment names the delivery", decided.includes(lc$1(recordHash)) && names, "a decided event carries this recordHash, and the record names the recorded deliveryHash");
 		else add("judgment names the delivery", names, `the record names the recorded deliveryHash; no decided event of the ${String(j.role).slice(0, 20)} role exists, so the record was published and not signed into a decision (a held reject, ADR-0051, or one the parties closed during the hold)`);
 		const ev = [...of("judgment.decided"), ...of("appeal.decided")].find((e) => lc$1(e.payload?.recordHash) === lc$1(recordHash));
+		const reader = o.party === "buyer" ? t?.buyer : t?.seller;
+		const notes = j.notes && o.encryptionSecretKey && reader ? await openNotes(j, String(reader), o.encryptionSecretKey) : null;
+		if (!j.notes) add("judgment notes", null, "the record carries no sealed notes");
+		else if (!o.encryptionSecretKey) add("judgment notes", null, "set HOLDBACK_ENCRYPTION_KEY to your encryption secret key to open the notes sealed to you");
+		else if (!(j.notes.envelopes ?? []).some((e) => lc$1(e.recipient) === lc$1(reader))) add("judgment notes", null, `the notes are not sealed to the ${o.party}`);
+		else add("judgment notes", notes !== null, notes ? "the notes open with your key and hash to the record's notes.hash" : "the notes sealed to you do not open with HOLDBACK_ENCRYPTION_KEY, or do not hash to the record's notes.hash");
+		const detailOf = (i, c) => notes?.deterministic?.find((n) => n.index === i && n.checkId === c.checkId)?.detail;
+		const deterministic = (j.deterministic ?? []).map((c, i) => detailOf(i, c) === void 0 ? c : {
+			...c,
+			detail: detailOf(i, c)
+		});
 		judgment = {
 			adjudicator: lc$1(j.adjudicator),
 			role: j.role,
@@ -11700,8 +11732,9 @@ async function view(a, id, o, cache) {
 			reasons: j.aggregate?.reasons ?? [],
 			weightedScore: j.aggregate?.weightedScore ?? null,
 			intake: j.intake ?? null,
-			deterministic: j.deterministic ?? [],
+			deterministic,
 			screen: j.screen ?? null,
+			...notes ? { notes } : {},
 			panel: {
 				ran: j.panel?.ran ?? false,
 				policyId: j.panel?.policyId ?? null,
@@ -56871,6 +56904,7 @@ const parseMessage = parserFor("messages", true, messageRules);
 const parseOperatorStatus = parserFor("operator-status", false);
 const parsePage = parserFor("page", false);
 const parseReceipt = parserFor("receipt", true);
+const parseDeletion = parserFor("deletion", true);
 
 // packages/core/dist/private.js
 const READ_TOKEN_SCHEME = "Holdback-ReadToken";
@@ -77699,7 +77733,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "dd774dde8aa54bbc5cc229de20472b4b3f52da118ba7ec4d8384fe5ff27c7137";
+const SELLER_WORKER_SHA256 = "dc338117defc454d722e8d142add300fe069653f3fdd8a02a75985e39fc47b56";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -78027,7 +78061,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "dd774dde8aa54bbc5cc229de20472b4b3f52da118ba7ec4d8384fe5ff27c7137") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "dc338117defc454d722e8d142add300fe069653f3fdd8a02a75985e39fc47b56") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

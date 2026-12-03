@@ -24,13 +24,13 @@
     "tweetnacl": "1.0.3"
   },
   "bundles": {
-    "buy.mjs": "3ec8f768b9a2d5782e2ed095b6cb8517d79aee3d92fda41cdfaac0e7c645d627",
+    "buy.mjs": "4a8c5a7f5bd097b2eee3898c248ce273c66b4a85407c186cf3b95fad8966f84d",
     "preflight.mjs": "909409c697e7486235c94122ecf4b458d5ab1f90ee0fd0dc7d1e63d41f9d6a05",
-    "seller-worker.mjs": "dd774dde8aa54bbc5cc229de20472b4b3f52da118ba7ec4d8384fe5ff27c7137",
-    "serve.mjs": "bc3f9ec242a472c3ba4973e188d30fc75a7c395849d368d9dd5a9258a6f9f486",
-    "setup.mjs": "af22fadd5e98a4fba59acff748dabb93003d2549eb7284402fc43c618bf5fc25",
+    "seller-worker.mjs": "dc338117defc454d722e8d142add300fe069653f3fdd8a02a75985e39fc47b56",
+    "serve.mjs": "daaff09d77b526302199e800a453670b244ba94a2b2dc536a91a5f151cc4bd78",
+    "setup.mjs": "93c641c7d80371da220d0ed585f5f3a340857735fd9aa01be5ab23e70aef0d6f",
     "standing-seller.hex": "4c1cc05a54c3d188b2a1589be84ed5fe9a3bb9a5940422e1ac7d303c1f074c25",
-    "take.mjs": "c06548f3d2e3c43a9a43c4ab74d812403cab0d54410b89f699d27dc0c2caf4b3",
+    "take.mjs": "7758d8d9f6a9cabd9084ecabef0edaffbac59909b0c4b3b54f28a03661d0685e",
     "try-judged.mjs": "3d1d964fe6965527c2acb0d5d782ca6c15b4cd98436bbaaf9ee03e3835874608",
     "try-reclaim.mjs": "2fbe62255ec4ba4b25feb965382f0e263f3d4b69e5b89b37c889d773134d86cd",
     "try-sell.mjs": "06bd13d4b858a80fb70cbecb7be6cbc1896acb2868e72e7d1708f495f1a8273e",

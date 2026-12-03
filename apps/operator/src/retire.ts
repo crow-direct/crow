@@ -1,4 +1,4 @@
-import { canonicalJson, signMessage, splitNotes, wholeSecond, type Address, type DeletionKind, type DeletionRecord, type Hex32, type HoldbackDomain, type Judgment, type Sha256, type Timestamp } from '@holdback/core';
+import { canonicalJson, signMessage, splitNotes, wholeSecond, type Address, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type Sha256, type Timestamp } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 
@@ -58,6 +58,10 @@ export function redactLegacy(r: Judgment, at: Timestamp): Judgment | null {
   const { recordHash, signature, recordUri, ...body } = r;
   const { body: stripped } = splitNotes(body, ZERO_SALT);
   return { ...stripped, ...(recordUri !== undefined ? { recordUri } : {}), recordHash, signature, redacted: { at, kinds: ['judge_text'] } };
+}
+
+export function awaitsAppealExpiry(s: EscrowState, profile: string | undefined): boolean {
+  return profile === 'full' && (s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && (s.via.appeal.kind === 'none' || s.via.appeal.kind === 'open');
 }
 
 export function outsideReach(records: readonly Judgment[]): DeletionRecord['outsideReach'] {

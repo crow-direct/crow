@@ -53425,6 +53425,7 @@ const parseMessage = parserFor("messages", true, messageRules);
 const parseOperatorStatus = parserFor("operator-status", false);
 const parsePage = parserFor("page", false);
 const parseReceipt = parserFor("receipt", true);
+const parseDeletion = parserFor("deletion", true);
 
 // packages/core/dist/private.js
 const READ_TOKEN_SCHEME = "Holdback-ReadToken";

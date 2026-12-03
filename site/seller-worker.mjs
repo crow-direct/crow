@@ -55941,7 +55941,7 @@ function adjudicatorRules(a) {
 		if (2 * n <= d) return `policy.${key} ${n}/${d} is not more than one half`;
 	}
 }
-var UINT32_MAX, ADDRESS$2, errorText, parseAdjudicator, parseAgent, parseAppeal, parseClub, parseCommitmentState, parseAnyCommitment, parseCommitment, parseDisclosure, parseProjection, parseDelivery$1, parseEvent, parseJudgeVerdict, parseCodedJudgeVerdict, parseAnyJudgeVerdict, parseJudgment, parseMandate, parseMessage, parseOperatorStatus, parsePage, parseReceipt;
+var UINT32_MAX, ADDRESS$2, errorText, parseAdjudicator, parseAgent, parseAppeal, parseClub, parseCommitmentState, parseAnyCommitment, parseCommitment, parseDisclosure, parseProjection, parseDelivery$1, parseEvent, parseJudgeVerdict, parseCodedJudgeVerdict, parseAnyJudgeVerdict, parseJudgment, parseMandate, parseMessage, parseOperatorStatus, parsePage, parseReceipt, parseDeletion;
 var init_parse = __esmMin((() => {
 	init__esm();
 	init_beacon();
@@ -55976,6 +55976,7 @@ var init_parse = __esmMin((() => {
 	parseOperatorStatus = parserFor("operator-status", false);
 	parsePage = parserFor("page", false);
 	parseReceipt = parserFor("receipt", true);
+	parseDeletion = parserFor("deletion", true);
 }));
 
 // packages/core/dist/private.js

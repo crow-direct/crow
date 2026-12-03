@@ -10,6 +10,7 @@ import {
   register,
   ReportLimiter,
   Retirement,
+  awaitsAppealExpiry,
   signRegistration,
   testAccount,
   TUSD,
@@ -1198,6 +1199,7 @@ export class PublicWorld {
   private async finalOf(id: Hex32): Promise<{ state: FinalState; finalAt: Timestamp } | null> {
     const s = this.chain.escrowState(id);
     if (!s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) return null;
+    if (awaitsAppealExpiry(s, this.chain instanceof SimChain ? this.chain.profile : undefined)) return null;
     const finalAt = this.chain instanceof EvmSettlement ? (this.chain.finality(id)?.finalAt ?? null) : ((await this.chain.state(id))?.finalAt ?? null);
     return finalAt ? { state: s.kind, finalAt } : null;
   }
