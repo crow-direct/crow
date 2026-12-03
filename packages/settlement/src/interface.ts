@@ -76,13 +76,17 @@ export type SubmitResult =
     }
   | { ok: false; problem: Problem };
 
+export interface StateOptions {
+  balances?: boolean;
+}
+
 export interface Settlement {
   readonly kind: 'sim' | 'local' | 'testnet';
   readonly beaconMarginSec?: number;
   submit(submission: Submission, options?: SubmitOptions): Promise<SubmitResult>;
   validate(submission: DryRunSubmission): Promise<SubmitResult>;
   trigger(commitmentId: Hex32, timeout: TimeoutKind, options?: SubmitOptions): Promise<SubmitResult>;
-  state(commitmentId: Hex32): Promise<CommitmentStateView | null>;
+  state(commitmentId: Hex32, options?: StateOptions): Promise<CommitmentStateView | null>;
   events(fromSeq?: number): AsyncIterable<SettlementEvent>;
   balances(addresses: readonly Address[]): Promise<Record<Address, TokenAmount>>;
   keysFor(commitmentId: Hex32, recipient: Address): Promise<EncryptedKey[]>;
