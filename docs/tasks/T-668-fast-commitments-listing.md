@@ -62,6 +62,8 @@ Non-goals: a secondary index by escrow state, a multicall for balances, any chan
   - `?party=<adjudicator>&role=adjudicator&escrowState=Delivered&limit=5`, one deal in five Delivered: 30 state reads, 0 balance reads.
 - Measured: against the old handler, the same file fails 3 of its 4 tests. Every page read 300 states and 600 balances.
 - Measured: `packages/settlement/evm/wall.test.ts`: `state(id, { balances: false })` makes 0 `balanceOf` reads and carries no `balances`; `state(id)` makes 2 and carries both.
+- Measured: `pnpm typecheck` passes; `pnpm vitest run apps/operator packages/settlement apps/demo-cloud`: 80 files passed, 20 skipped (the anvil files), 848 tests passed, 2 expected failures, in 257 s; `pnpm lint` passes.
+- Review: one reviewer pass, PASS, no blocking findings.
 - Inferred: on the live world, `?limit=5` drops from up to 528 sequential RPC reads to 0, and the guard's `limit=200` adjudicator query to 0. The remaining cost is in-memory work over about 264 index entries. Not yet measured live: the deploy waits for Rafa.
 
 ## Decisions
