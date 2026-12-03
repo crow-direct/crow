@@ -15,10 +15,10 @@
     "@holdback/judgment": "workspace:*",
     "@holdback/sdk": "workspace:*",
     "@holdback/settlement": "workspace:*",
-    "viem": "^2.57.13"
+    "viem": "^2.58.1"
   },
   "devDependencies": {
-    "fast-check": "^4.10.2",
+    "fast-check": "^4.10.3",
     "tweetnacl": "^1.0.3"
   }
 }

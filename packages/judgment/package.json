@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@holdback/core": "workspace:*",
-    "@noble/curves": "1.9.1",
-    "viem": "^2.57.13"
+    "@noble/curves": "1.9.7",
+    "viem": "^2.58.1"
   },
   "devDependencies": {
-    "fast-check": "^4.10.2"
+    "fast-check": "^4.10.3"
   }
 }

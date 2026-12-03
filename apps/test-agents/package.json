@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "tweetnacl": "^1.0.3",
-    "viem": "^2.57.13"
+    "viem": "^2.58.1"
   },
   "devDependencies": {
     "@holdback/demo-cloud": "workspace:*"
