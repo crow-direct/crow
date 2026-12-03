@@ -72,7 +72,7 @@ Fill this in before review. Label each item measured, inferred or guessed.
 
 ## Handoff
 
-- PR 1: ADR-0058, D113, this file, and J (the log guard and the lint rule).
+- PR 1: ADR-0058, D114, this file, and J (the log guard and the lint rule).
 - PR 2: D, F and the deletion record, schema 0.17. Needs the operator deploy; the pinned site bundles (`setup.mjs`, `take.mjs`, `serve.mjs`, `seller-worker.mjs`) embed core's validators and need `node site/build.mjs` before they read 0.17 records, which waits for the coordinator.
 - PR 3 (next): H with the hashed terms form in events and the legacy rewrite, then the residuals: books left `behind`, unaccepted offers that never expire on a chain, and reference files in the public store.
 - After the track is live: update the Q7 draft in crow-private `security/2026-12-03-deal-data-retention.md`.

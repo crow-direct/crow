@@ -12673,7 +12673,17 @@ async function fromParty(url, init = {}) {
 const CONTROLS$1 = /[\u0000-\u001f\u007f-\u009f]/g;
 const INVISIBLE$1 = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
 const LINE_BREAKS$1 = /\r\n|[\r\n\u2028\u2029]/g;
+const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}]/gu;
+const MARK_RUNS = /(\p{M}{2})\p{M}+/gu;
 const plain$8 = (s) => s.replace(LINE_BREAKS$1, " ").replace(CONTROLS$1, "").replace(INVISIBLE$1, "");
+const REASON_MAX_CHARS = 200;
+function quotedWords(v, max = 200) {
+	if (typeof v !== "string") return void 0;
+	const text = plain$8(v.slice(0, max * 8)).normalize("NFC").replace(NOT_TEXT, "").replace(MARK_RUNS, "$1").replace(/\s+/gu, " ").trim();
+	if (text === "") return void 0;
+	const chars = Array.from(text);
+	return chars.length <= max ? text : chars.slice(0, max).join("").trimEnd();
+}
 
 // packages/core/dist/beacon.js
 const DRAND_QUICKNET_CHAIN_HASH = "0x52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971";
@@ -62442,6 +62452,17 @@ function decide(input) {
 
 // packages/core/dist/crypto/proposal.js
 const IV_BYTES = 12;
+async function sealProposal(plaintext, sellerPublicKey, options = {}) {
+	const s = await seal(plaintext, options.random ? { random: options.random } : {});
+	const envelope = wrapKey(s.key, sellerPublicKey, options.random ? { random: options.random } : {});
+	return {
+		ciphertext: Buffer.from(s.ciphertext).toString("base64url"),
+		envelope: {
+			scheme: "x25519-xsalsa20poly1305",
+			ciphertext: envelope.ciphertext
+		}
+	};
+}
 async function openProposal(sealed, sellerSecretKey) {
 	const key = unwrapKey(sealed.envelope, sellerSecretKey);
 	const bytes = Buffer.from(sealed.ciphertext, "base64url");
@@ -68462,6 +68483,13 @@ var WrongScope = class extends Error {
 	}
 };
 var FilesNotAdded = class extends Error {};
+var QuoteRefused = class extends Error {
+	reason;
+	constructor(status, reason) {
+		super(`the seller API refused the quote with ${status}`);
+		this.reason = reason;
+	}
+};
 const PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)(?:\.([A-Za-z][A-Za-z0-9]*))?\}\}/g;
 const WHOLE = /^\{\{([A-Za-z][A-Za-z0-9]*)(?:\.([A-Za-z][A-Za-z0-9]*))?\}\}$/;
 const TOKEN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
@@ -69063,6 +69091,16 @@ function sellerApiClient(api, env, fields, fetcher) {
 		describe: `The seller API is ${base ? `under ${base.href}` : "at the three configured addresses"}, with ${auth ? `a credential from ${auth.env} in header ${auth.header}` : "no credential"}${unitsAt !== void 0 ? `; a quote prices ${plain$8(unitsAt)} units at ${unitPrice} base units each` : ""}; its job state is read by ${status.by === "http" ? "HTTP status" : "a status field"}${files ? `, and a result's further files are added at ${plain$8(rm.files.into)}` : ""}${merge ? `; once the job is done, the artifacts call adds its answer at ${plain$8(rm.merge.into)}` : ""}${jobScope ? `; a job whose request names another ${jobScope.map(([k]) => plain$8(k)).join(", ")} than the deal's is not delivered` : ""}${workspace ? `; every quote and start runs in the pinned workspace${workspace.resultAt ? ", and a result from another is not delivered" : ""}` : ""}.`,
 		async quote(v) {
 			const { status: code, bytes } = await send(quote, v);
+			if (code >= 400 && code <= 499 && code !== 408 && code !== 429) {
+				let said;
+				try {
+					said = JSON.parse(new TextDecoder().decode(bytes));
+				} catch {
+					said = void 0;
+				}
+				const reason = isRecord$4(said) ? quotedWords(said.reason) : void 0;
+				if (reason !== void 0) throw new QuoteRefused(code, reason);
+			}
 			okFor("the quote", code);
 			const a = json$2(bytes, "the quote");
 			const read = (k) => pick(a, quoteRead[k]);
@@ -69656,11 +69694,65 @@ var InboxReader = class {
 		};
 	}
 };
+const DECLINE_BYTES = 1024;
+function declinePlaintext(requestId, reason) {
+	const words = quotedWords(reason);
+	if (words === void 0) throw new Error("a decline needs a reason");
+	const json = JSON.stringify({
+		type: "crow-decline",
+		requestId: requestId.toLowerCase(),
+		sellerReason: words
+	});
+	const bytes = new TextEncoder().encode(json);
+	if (bytes.length > 1024) throw new Error(`the decline is ${bytes.length} bytes, over ${DECLINE_BYTES}`);
+	return new TextEncoder().encode(json + " ".repeat(DECLINE_BYTES - bytes.length));
+}
+async function sendDecline(o) {
+	if (!ADDRESS.test(o.to)) throw new Error("the request names no address to answer");
+	if (!X25519.test(o.buyerEncryptionPublicKey)) throw new Error("the proposal names no encryption key to seal the decline to");
+	const sealed = await sealProposal(declinePlaintext(o.requestId, o.reason), o.buyerEncryptionPublicKey);
+	const unsigned = {
+		type: "Request",
+		from: o.from.toLowerCase(),
+		to: o.to.toLowerCase(),
+		sealed,
+		nonce: `0x${Buffer.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32))).toString("hex")}`,
+		expiresAt: o.expiresAt
+	};
+	const body = {
+		...unsigned,
+		signature: await signMessage(o.key, o.domain, unsigned)
+	};
+	const id = requestId(o.domain, body);
+	const statuses = [];
+	let accepted = 0;
+	for (const api of o.operators) try {
+		const res = await (o.fetch ?? fetch)(`${api}/v1/requests`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				"idempotency-key": id
+			},
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(2e4)
+		});
+		await res.body?.cancel().catch(() => {});
+		statuses.push(`${new URL(api).host} ${res.status}`);
+		if (res.status === 200) accepted++;
+	} catch (e) {
+		statuses.push(`${new URL(api).host} ${plain$8(e.message).slice(0, 80)}`);
+	}
+	return {
+		id,
+		accepted,
+		statuses
+	};
+}
 const INBOX_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
 <style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>
 <body><h1>Requests to approve</h1>
-<p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining sends nothing. Test tokens only.</p>
+<p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining with a reason sends the buyer a sealed note with your words, at most 200 characters; declining without one sends nothing. Test tokens only.</p>
 <p><label>Approval credential <input id="cred" type="password" autocomplete="off" size="40"></label> <button id="load">Show requests</button> <span id="note"></span></p>
 <table><thead><tr><th>Request</th><th>Buyer</th><th>Order</th><th>Proposed</th><th>Your price</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <script>
@@ -69687,15 +69779,16 @@ async function load() {
     cell(tr, r.proposed ? r.proposed.amount : '');
     cell(tr, r.catalogue ? r.catalogue.amount : '');
     cell(tr, r.expiresAt || '');
-    cell(tr, r.status + (r.commitmentId ? ' ' + r.commitmentId : ''));
+    cell(tr, r.status + (r.commitmentId ? ' ' + r.commitmentId : '') + (r.sellerReason ? ' (said: ' + r.sellerReason + ')' : ''));
     const td = document.createElement('td');
     if (r.status === 'pending') {
       const at = document.createElement('input'); at.size = 12; at.placeholder = 'other price';
       const ok = document.createElement('button'); ok.textContent = 'Approve';
       ok.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/approve', at.value ? { price: at.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      const why = document.createElement('input'); why.size = 24; why.maxLength = 200; why.placeholder = 'reason for the buyer (optional)';
       const no = document.createElement('button'); no.textContent = 'Decline';
-      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline'); } catch (e) { alert(e.message); } load(); };
-      td.append(at, ok, no);
+      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline', why.value.trim() ? { reason: why.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      td.append(at, ok, why, no);
     }
     tr.append(td); rows.append(tr);
   }
@@ -69981,13 +70074,30 @@ var Refused$1 = class extends Error {
 	status;
 	type;
 	headers;
-	constructor(status, type, detail, headers = {}) {
+	sellerReason;
+	constructor(status, type, detail, headers = {}, sellerReason) {
 		super(detail);
 		this.status = status;
 		this.type = type;
 		this.headers = headers;
+		this.sellerReason = sellerReason;
+	}
+	body() {
+		return {
+			type: this.type,
+			detail: this.message,
+			...this.sellerReason === void 0 ? {} : { sellerReason: this.sellerReason }
+		};
 	}
 };
+function notPriced(e, log) {
+	if (e instanceof QuoteRefused) {
+		log(`Quote refused by the seller API: "${e.reason}".`);
+		return new Refused$1(502, "seller_api_failed", "the seller could not price this scope", {}, e.reason);
+	}
+	log(`Quote failed: ${plain$8(e.message)}.`);
+	return new Refused$1(502, "seller_api_failed", "the seller could not price this scope");
+}
 const BASE_UNITS$1 = /^(0|[1-9][0-9]{0,77})$/;
 const WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
 const BEFORE_HOLD$1 = [
@@ -70971,8 +71081,7 @@ async function createSellerAdapter(c, env, io) {
 				options
 			});
 		} catch (e) {
-			log(`Quote failed: ${plain$8(e.message)}.`);
-			throw new Refused$1(502, "seller_api_failed", "the seller could not price this scope");
+			throw notPriced(e, log);
 		}
 		const price = sellerApi.readsToken ? quoted?.price : {
 			...quoted?.price,
@@ -71004,8 +71113,7 @@ async function createSellerAdapter(c, env, io) {
 			});
 			sellerApiQuoteMs = Date.now() - asked;
 		} catch (e) {
-			log(`Quote failed: ${plain$8(e.message)}.`);
-			throw new Refused$1(502, "seller_api_failed", "the seller could not price this scope");
+			throw notPriced(e, log);
 		}
 		const catalogue = sellerApi.readsToken ? quoted?.price : {
 			...quoted?.price,
@@ -71587,17 +71695,26 @@ async function createSellerAdapter(c, env, io) {
 				} catch (e) {
 					if (e instanceof Refused$1 && e.status === 503) continue;
 					const why = plain$8(e.message).slice(0, 300);
+					const sellerReason = e instanceof Refused$1 ? e.sellerReason : void 0;
 					seen[r.id] = {
 						at,
 						outcome: "ignored",
 						why,
-						expiresAt: r.expiresAt
+						expiresAt: r.expiresAt,
+						...sellerReason ? { sellerReason } : {}
 					};
 					log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
 					emit("request.ignored", {
 						requestId: r.id,
 						why
 					});
+					if (sellerReason) {
+						const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
+						if (declineSent) seen[r.id] = {
+							...seen[r.id],
+							declineSent
+						};
+					}
 				}
 				changed = true;
 				continue;
@@ -71633,17 +71750,26 @@ async function createSellerAdapter(c, env, io) {
 					continue;
 				}
 				const why = plain$8(e.message).slice(0, 300);
+				const sellerReason = e instanceof Refused$1 ? e.sellerReason : void 0;
 				seen[r.id] = {
 					at,
 					outcome: "ignored",
 					why,
-					expiresAt: r.expiresAt
+					expiresAt: r.expiresAt,
+					...sellerReason ? { sellerReason } : {}
 				};
 				log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
 				emit("request.ignored", {
 					requestId: r.id,
 					why
 				});
+				if (sellerReason) {
+					const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
+					if (declineSent) seen[r.id] = {
+						...seen[r.id],
+						declineSent
+					};
+				}
 			}
 			changed = true;
 		}
@@ -71661,6 +71787,43 @@ async function createSellerAdapter(c, env, io) {
 	};
 	const approving = /* @__PURE__ */ new Set();
 	const statusOf = (e) => e.outcome === "countered" ? "offered" : e.outcome;
+	async function declineWith(id, from, p, expiresAt, reason, now) {
+		const seen = journal.inbox ??= {};
+		if (Object.values(seen).filter((x) => x.declineSent && x.declineSent.accepted > 0 && Date.parse(x.declineSent.at) > Date.now() - 864e5).length >= 20) {
+			log(`Request ${id}: no decline is sent: ${20} were sent in the last 24 hours.`);
+			return;
+		}
+		if (!from || !expiresAt || !(Date.parse(expiresAt) > now + 6e4)) {
+			log(`Request ${id}: no decline is sent: the request ${!from ? "names no sender" : "expires within a minute"}.`);
+			return;
+		}
+		try {
+			const sent = await sendDecline({
+				operators,
+				key: sellerKey,
+				domain: inboxDomain,
+				from: seller.address,
+				to: from,
+				buyerEncryptionPublicKey: p.buyerEncryptionPublicKey,
+				requestId: id,
+				reason,
+				expiresAt
+			});
+			log(`Request ${id}: the decline ${sent.id} with your reason went to ${from}: ${sent.statuses.join(", ")}.`);
+			emit("request.decline_sent", {
+				requestId: id,
+				accepted: sent.accepted
+			});
+			return {
+				id: sent.id,
+				accepted: sent.accepted,
+				at: (/* @__PURE__ */ new Date()).toISOString()
+			};
+		} catch (e) {
+			log(`Request ${id}: the decline was not sent: ${plain$8(e.message).slice(0, 200)}.`);
+			return;
+		}
+	}
 	async function inboxRoute(req, path) {
 		if (inbox?.approve !== "manual") return void 0;
 		const json = (status, body, headers = {}) => new Response(JSON.stringify(body), {
@@ -71711,6 +71874,10 @@ async function createSellerAdapter(c, env, io) {
 				...e.price ? { price: e.price } : {},
 				...e.commitmentId ? { commitmentId: e.commitmentId } : {},
 				...e.by ? { by: e.by } : {},
+				...e.sellerReason ? {
+					sellerReason: e.sellerReason,
+					buyerTold: Boolean(e.declineSent && e.declineSent.accepted > 0)
+				} : {},
 				receivedAt: e.at,
 				expiresAt: e.expiresAt
 			})).sort((a, b) => a.receivedAt < b.receivedAt ? 1 : -1) });
@@ -71751,6 +71918,11 @@ async function createSellerAdapter(c, env, io) {
 		});
 		const by = typeof body.by === "string" ? { by: body.by } : {};
 		if (m[2] === "decline") {
+			if (body.reason !== void 0 && body.reason !== null && typeof body.reason !== "string") return json(400, {
+				type: "invalid_body",
+				detail: "reason, when given, is text for the buyer: at most 200 characters are kept"
+			});
+			const reason = quotedWords(body.reason);
 			if (e.outcome !== "pending") return json(409, {
 				type: "invalid_state",
 				detail: `request ${id} is ${statusOf(e)}`
@@ -71759,14 +71931,27 @@ async function createSellerAdapter(c, env, io) {
 				...e,
 				...by,
 				outcome: "declined",
-				at: (/* @__PURE__ */ new Date()).toISOString()
+				at: (/* @__PURE__ */ new Date()).toISOString(),
+				...reason === void 0 ? {} : { sellerReason: reason }
 			};
 			save();
-			log(`Request ${id} is declined: no offer is sent.`);
+			log(`Request ${id} is declined${body.by ? ` by ${plain$8(body.by)}` : ""}: no offer is sent${reason === void 0 ? ", and nothing tells the buyer" : ""}.`);
 			emit("request.declined", { requestId: id });
+			const declineSent = reason === void 0 ? void 0 : await declineWith(id, e.from, e.proposal, e.expiresAt, reason, now);
+			if (declineSent) {
+				seen[id] = {
+					...seen[id],
+					declineSent
+				};
+				save();
+			}
 			return json(200, {
 				requestId: id,
-				status: "declined"
+				status: "declined",
+				...reason === void 0 ? {} : {
+					sellerReason: reason,
+					buyerTold: Boolean(declineSent && declineSent.accepted > 0)
+				}
 			});
 		}
 		if (e.outcome === "offered" || e.outcome === "countered") return json(200, {
@@ -71833,10 +72018,7 @@ async function createSellerAdapter(c, env, io) {
 				expiresAt: answer.expiresAt
 			});
 		} catch (err) {
-			if (err instanceof Refused$1) return json(err.status, {
-				type: err.type,
-				detail: err.message
-			}, err.headers);
+			if (err instanceof Refused$1) return json(err.status, err.body(), err.headers);
 			throw err;
 		} finally {
 			approving.delete(id);
@@ -72411,10 +72593,7 @@ async function createSellerAdapter(c, env, io) {
 				reason: e instanceof Refused$1 ? e.type : "internal",
 				ms: Date.now() - asked
 			});
-			if (e instanceof Refused$1) return send(e.status, {
-				type: e.type,
-				detail: e.message
-			}, e.headers);
+			if (e instanceof Refused$1) return send(e.status, e.body(), e.headers);
 			log(`Quote failed: ${plain$8(e.message)}.`);
 			return send(500, {
 				type: "internal",
@@ -75532,7 +75711,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "29a850e676e977b7a6fc9c3edec3ffe4379cb5f29649a1b4bc4246fcc916d052";
+const SELLER_WORKER_SHA256 = "ce60ec4e89bec664086f5cf40ec2c1702dc3f01ff90a7dbf55d72438b17eed21";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -75860,7 +76039,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "29a850e676e977b7a6fc9c3edec3ffe4379cb5f29649a1b4bc4246fcc916d052") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "ce60ec4e89bec664086f5cf40ec2c1702dc3f01ff90a7dbf55d72438b17eed21") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {
