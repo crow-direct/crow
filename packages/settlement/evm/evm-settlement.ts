@@ -56,7 +56,7 @@ import {
 import { decodeEventLog, decodeFunctionData, encodeFunctionData, encodePacked, getAddress, hashTypedData, keccak256, parseTransaction, stringToBytes, toHex, type Abi, type AbiEvent, type Hex, type Log } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Genesis } from '../sim/simchain.js';
-import { NothingSent, type DryRunSubmission, type Settlement, type Submission, type SubmitOptions, type SubmitResult, type TimeoutKind } from '../src/interface.js';
+import { NothingSent, type DryRunSubmission, type Settlement, type StateOptions, type Submission, type SubmitOptions, type SubmitResult, type TimeoutKind } from '../src/interface.js';
 import { oversizedPartySignature, Refusal, refuse, toJson } from '../src/util.js';
 import { RelayRefused, type EvmChain, type LaneRow, type Mined, type RelayNote } from './chain.js';
 import {
@@ -552,9 +552,9 @@ export class EvmSettlement implements Settlement {
     return this.books.get(id)?.state.terms ?? null;
   }
 
-  async state(id: Hex32): Promise<CommitmentStateView | null> {
+  async state(id: Hex32, options: StateOptions = {}): Promise<CommitmentStateView | null> {
     const b = this.books.get(id);
-    return b ? this.view(id, b) : null;
+    return b ? this.view(id, b, options) : null;
   }
 
   async resync(id: Hex32): Promise<void> {
@@ -2275,7 +2275,7 @@ export class EvmSettlement implements Settlement {
     this.relayedAt.set(id, this.log_.length);
   }
 
-  private async view(id: Hex32, rec: Book, o: { bestEffort?: boolean } = {}): Promise<CommitmentStateView> {
+  private async view(id: Hex32, rec: Book, o: { bestEffort?: boolean } & StateOptions = {}): Promise<CommitmentStateView> {
     const s = rec.state;
     const t = s.terms.timing;
     const deadlines: Record<string, Timestamp> = { offerExpiresAt: t.offerExpiresAt, fundBy: t.fundBy, deliverBy: t.deliverBy, judgeBy: t.judgeBy, fallbackBy: t.fallbackBy };
@@ -2286,10 +2286,12 @@ export class EvmSettlement implements Settlement {
     const amount = async (a: Address): Promise<TokenAmount> => ({ token: this.token, amount: (await this.tokenBalance(a)).toString() as TokenAmount['amount'] });
     const posted = postedDeliveryHash(s);
     let balances: Record<Address, TokenAmount> | undefined;
-    try {
-      balances = { [s.terms.buyerPaymentAddress]: await amount(s.terms.buyerPaymentAddress), [s.terms.sellerPayoutAddress]: await amount(s.terms.sellerPayoutAddress) };
-    } catch (e) {
-      if (!o.bestEffort) throw e;
+    if (o.balances !== false) {
+      try {
+        balances = { [s.terms.buyerPaymentAddress]: await amount(s.terms.buyerPaymentAddress), [s.terms.sellerPayoutAddress]: await amount(s.terms.sellerPayoutAddress) };
+      } catch (e) {
+        if (!o.bestEffort) throw e;
+      }
     }
     const view: CommitmentStateView = {
       commitmentId: id,

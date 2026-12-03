@@ -170,12 +170,16 @@ function decodeCursor(cursor: string): number {
   return Number(m![1]);
 }
 
-function paginate<T>(items: readonly T[], seq: (t: T) => number, q: URLSearchParams): Page<T> {
+function pageWindow(q: URLSearchParams): { limit: number; below: number } {
   const rawLimit = q.get('limit');
   const limit = rawLimit === null ? DEFAULT_LIMIT : /^\d{1,3}$/.test(rawLimit) ? Number(rawLimit) : NaN;
   if (!(limit >= 1 && limit <= MAX_LIMIT)) fail('invalid_terms', `limit must be an integer from 1 to ${MAX_LIMIT}`, { field: 'limit' });
   const cursor = q.get('cursor');
-  const below = cursor === null ? Infinity : decodeCursor(cursor);
+  return { limit, below: cursor === null ? Infinity : decodeCursor(cursor) };
+}
+
+function paginate<T>(items: readonly T[], seq: (t: T) => number, q: URLSearchParams): Page<T> {
+  const { limit, below } = pageWindow(q);
   const sorted = [...items].sort((a, b) => seq(b) - seq(a)).filter((t) => seq(t) < below);
   const page = sorted.slice(0, limit);
   return { items: page, nextCursor: sorted.length > limit ? encodeCursor(seq(page.at(-1)!)) : null };
@@ -1346,14 +1350,16 @@ export class Operator {
       if (role === 'adjudicator') return e.adjudicators.includes(p);
       return e.buyer === p || e.seller === p || e.adjudicators.includes(p);
     };
+    const { limit, below } = pageWindow(q);
+    const candidates = [...this.index].filter(([, e]) => e.offeredSeq < below && matches(e)).sort(([, a], [, b]) => b.offeredSeq - a.offeredSeq);
     const rows: Array<{ seq: number; view: CommitmentStateView }> = [];
-    for (const [id, e] of this.index) {
-      if (!matches(e)) continue;
-      const view = await this.o.settlement.state(id);
+    for (const [id, e] of candidates) {
+      const view = await this.o.settlement.state(id, { balances: false });
       if (view && (states.length === 0 || states.includes(view.escrowState))) rows.push({ seq: e.offeredSeq, view });
+      if (rows.length > limit) break;
     }
-    const page = paginate(rows, (r) => r.seq, q);
-    return { items: page.items.map((r) => wholeSeconds(r.view)), nextCursor: page.nextCursor };
+    const page = rows.slice(0, limit);
+    return { items: page.map((r) => wholeSeconds(r.view)), nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.seq) : null };
   }
 
   private async discovery(): Promise<Record<string, unknown>> {
