@@ -5,6 +5,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 REPO=https://github.com/rafaeldavid/crow
 die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
+pack() { if tar --no-xattrs --no-mac-metadata -cf /dev/null -T /dev/null 2>/dev/null; then COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata "$@"; else tar "$@"; fi; }
 
 host=""; ref=main; agent=""; yes=0
 slack="$HOME/crow-procure/crow-slack-app"
@@ -55,7 +56,7 @@ if [ -n "$agent" ]; then
   cp "$agent/agent.json" "$agent/rules.json" "$work/agent/"
   dep="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).deployment ?? ""))' "$agent/agent.json")"
   [ -z "$dep" ] || cp "$dep" "$work/agent/deployment.json"
-  tar -C "$work/agent" -cf "$work/agent.tar" .
+  pack -C "$work/agent" -cf "$work/agent.tar" .
 fi
 
 cat <<EOF
@@ -79,7 +80,7 @@ up() { ssh_ "sudo sh -c 'umask 077; cat > /srv/crow/incoming/$1'"; }
 ssh_ 'sudo rm -rf /srv/crow/incoming && sudo install -d -m 0700 -o root -g root /srv/crow/incoming'
 git -C "$slack" archive --format=tar HEAD | up slack-app.tar
 printf '%s\n' "$slack_sha" | up slack-app-commit
-tar -C "$vault" -czf - out | up vault-out.tgz
+pack -C "$vault" -czf - out | up vault-out.tgz
 printf '%s\n' "$vault_sha" | up vault-commit
 up slack-config.json < "$work/slack-config.json"
 [ -z "$agent" ] || up agent.tar < "$work/agent.tar"
