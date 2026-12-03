@@ -223,6 +223,8 @@ async function fundAndFollow(j: Job, ref: QuoteRef): Promise<JobEnd> {
   return refused ? j.end('vault_refused', refused) : followDeal(j, ref.task);
 }
 
+const vendorNameOf = (j: Job, task: Task): { vendorName?: string } => { const name = j.e.rules.vendors.find((v) => v.id === task.vendor)?.name; return name ? { vendorName: name } : {}; };
+
 async function fundOnly(j: Job, ref: QuoteRef): Promise<string | undefined> {
   const total = BigInt(ref.offer.fees.total.amount);
   j.state.funding = { commitmentId: ref.offer.commitmentId, task: ref.task.id, total: total.toString(), at: new Date(j.now).toISOString() };
@@ -235,7 +237,7 @@ async function fundOnly(j: Job, ref: QuoteRef): Promise<string | undefined> {
     return `the vault refused: ${f.refused}`;
   }
   j.state.funded = { commitmentId: ref.offer.commitmentId, task: ref.task.id, total: total.toString(), tx: f.tx };
-  j.say('held', { commitmentId: ref.offer.commitmentId, holdBaseUnits: total.toString(), tx: f.tx, seller: ref.task.vendor, deliverBy: ref.offer.deadlines?.deliverBy });
+  j.say('held', { commitmentId: ref.offer.commitmentId, holdBaseUnits: total.toString(), tx: f.tx, seller: ref.task.vendor, task: ref.task.id, vendor: ref.task.vendor, ...vendorNameOf(j, ref.task), deliverBy: ref.offer.deadlines?.deliverBy });
   return undefined;
 }
 

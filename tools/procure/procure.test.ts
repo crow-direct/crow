@@ -177,6 +177,11 @@ describe('a job inside the rules', () => {
     expect(routine.asked[0]!.why.join(' ')).toMatch(/above the auto limit/);
   });
 
+  it('names the task and the seller on the held line, so a resumed job keeps them', async () => {
+    const r = await job({ rules: rulesWith((x) => { x.vendors[0].name = "Crow's test seller"; }), ask: true, answer: 'fund' });
+    expect(r.lines.find((l) => l.kind === 'held')).toMatchObject({ seller: 'crow-test', task: 'squares', vendor: 'crow-test', vendorName: "Crow's test seller" });
+  });
+
   it('names the seller on the quote request line when the rules give a name', async () => {
     const named = await job({ rules: rulesWith((x) => { x.vendors[0].name = "Crow's test seller"; }) });
     expect(named.lines.find((l) => l.kind === 'quote.ask')).toMatchObject({ vendor: 'crow-test', vendorName: "Crow's test seller" });
