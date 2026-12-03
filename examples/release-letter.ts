@@ -12,6 +12,12 @@ export const PLACED_BY = ['agent', 'person'] as const;
 export type Stated = { orderPlacedBy: (typeof PLACED_BY)[number]; invoice?: string };
 const LETTER_KEYS = 'attests,facts,format,record,stated,verdict';
 const INVOICE_MAX = 100;
+const INVOICE = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
+const SEALED_KEYS: Record<string, { verdict: string; criterion: string }> = {
+  'coded-1': { verdict: 'criteria,dropped,format,injectionKinds,injectionRefs,injectionSuspected,overall', criterion: 'id,reasons,refs,score' },
+  'prose-sealed-1': { verdict: 'criteria,format,injectionSuspected,overall', criterion: 'id,score' },
+};
+const keysOf = (o: J) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).sort().join(',') : '');
 const REPO = 'https://github.com/rafaeldavid/crow';
 const SEPOLIA_CHAIN = 11155111;
 const lc = (s: unknown) => String(s).toLowerCase();
@@ -29,8 +35,8 @@ export function statedOf(input: J): Stated {
   const keys = Object.keys(input).sort().join(',');
   if (keys !== 'orderPlacedBy' && keys !== 'invoice,orderPlacedBy') throw new Stop('stated holds orderPlacedBy and, if given, invoice, and nothing else', 1);
   if (!(PLACED_BY as readonly string[]).includes(input.orderPlacedBy)) throw new Stop(`orderPlacedBy is ${PLACED_BY.join(' or ')}`, 1);
-  if (input.invoice !== undefined && (typeof input.invoice !== 'string' || input.invoice.length < 1 || input.invoice.length > INVOICE_MAX || plain(input.invoice).trim() !== input.invoice)) {
-    throw new Stop(`invoice is one line of 1 to ${INVOICE_MAX} characters with no leading or trailing space`, 1);
+  if (input.invoice !== undefined && (typeof input.invoice !== 'string' || input.invoice.length > INVOICE_MAX || !INVOICE.test(input.invoice))) {
+    throw new Stop(`invoice is 1 to ${INVOICE_MAX} printable ASCII characters with no leading or trailing space`, 1);
   }
   return input.invoice === undefined ? { orderPlacedBy: input.orderPlacedBy } : { orderPlacedBy: input.orderPlacedBy, invoice: input.invoice };
 }
@@ -38,10 +44,13 @@ export function statedOf(input: J): Stated {
 export function freeTextIn(record: J): string | null {
   const j = record?.judgment ?? {};
   if (j.redacted !== undefined) return 'the judgment record was redacted at settlement, so its hash no longer recomputes from the served body';
-  if (j.notes === undefined) return 'the judgment record predates sealed notes (ADR-0058): its public body can quote the delivery';
   if ((j.deterministic ?? []).some((x: J) => x?.detail !== undefined)) return "the judgment record carries a check's detail";
   if ((j.screen?.signals ?? []).some((x: J) => x?.detail !== undefined)) return "the judgment record carries a screen signal's detail";
-  if ((j.panel?.members ?? []).some((m: J) => m?.verdict !== undefined && m.verdict?.format !== 'coded-1' && m.verdict?.format !== 'prose-sealed-1')) return "the judgment record carries a judge's prose";
+  const sealed = (v: J) => {
+    const shape = Object.hasOwn(SEALED_KEYS, String(v?.format)) ? SEALED_KEYS[String(v.format)] : undefined;
+    return shape !== undefined && keysOf(v) === shape.verdict && Array.isArray(v.criteria) && v.criteria.every((c: J) => keysOf(c) === shape.criterion);
+  };
+  if ((j.panel?.members ?? []).some((m: J) => m?.verdict !== undefined && !sealed(m.verdict))) return "the judgment record carries a judge's prose";
   return null;
 }
 
@@ -55,14 +64,12 @@ export function factsOf(record: J, pin: Pin, decisionTx: string, decisionSignatu
   const t = record.terms;
   const j = record.judgment;
   const events: J[] = record.events;
-  const at = (type: string) => events.find((e) => e.type === type)?.at ?? null;
   const closing = events.find((e) => e.type === 'settlement.released' || e.type === 'settlement.refunded');
   const delivered = events.find((e) => e.type === 'delivery.submitted').payload;
   return {
     commitmentId: lc(record.commitmentId),
     chainId: pin.chain!.tokenDomain.chainId,
     rulesContract: lc(pin.chain!.rules),
-    operator: lc(record.operator.receiptSigner),
     buyer: lc(t.buyer),
     seller: lc(t.seller),
     adjudicator: lc(j.adjudicator),
@@ -71,15 +78,13 @@ export function factsOf(record: J, pin: Pin, decisionTx: string, decisionSignatu
     policyHash: lc(t.adjudication.policyHash),
     registryHash: lc(t.adjudication.registryHash),
     outcome: j.aggregate.decision,
-    agreedAt: at('commitment.agreed'),
-    deliveredAt: at('delivery.submitted'),
     decidedAt: j.decidedAt,
-    settled: { event: closing.type, at: closing.at },
+    settled: closing.type,
     deliveryHash: lc(j.deliveryHash),
     plaintextSha256: delivered.plaintextSha256,
     ciphertextSha256: delivered.ciphertext.sha256,
     recordHash: lc(j.recordHash),
-    notesHash: lc(j.notes.hash),
+    notesHash: j.notes === undefined ? null : lc(j.notes.hash),
     decisionTx: lc(decisionTx),
     decisionSignature: lc(decisionSignature),
     checks: (j.deterministic as J[]).map((x) => ({ id: x.checkId, required: x.required, passed: x.passed })),
@@ -124,24 +129,28 @@ export async function checkLetter(letter: J, o: { receipt?: J } = {}): Promise<{
   statedOf(letter.stated);
   const { r, facts } = await checked(letter.record, o.receipt);
   const verdict = facts.outcome === 'accept' ? 'pass' : 'fail';
-  if (letter.verdict !== verdict) throw new Stop(`the letter says ${plain(String(letter.verdict)).slice(0, 20)}; the signed decision is a ${verdict}`, 1);
-  const given = letter.facts && typeof letter.facts === 'object' ? letter.facts : {};
+  if (letter.verdict !== verdict) throw new Stop(`the letter says ${typeof letter.verdict === 'string' ? plain(letter.verdict).slice(0, 20) : 'no verdict'}; the signed decision is a ${verdict}`, 1);
+  const given = letter.facts && typeof letter.facts === 'object' && !Array.isArray(letter.facts) ? letter.facts : {};
+  const own = (o: J, k: string) => (Object.hasOwn(o, k) ? o[k] : undefined);
   const keys = [...new Set([...Object.keys(facts), ...Object.keys(given)])].sort();
-  const differs = keys.filter((k) => jcs((facts as J)[k]) !== jcs(given[k]));
+  const differs = keys.filter((k) => own(facts, k) === undefined || own(given, k) === undefined || jcs(own(facts, k)) !== jcs(own(given, k)));
   if (differs.length) throw new Stop(`the letter's facts differ from its signed record at ${differs.map((k) => plain(k).slice(0, 40)).join(', ')}`, 1);
   return { letter: letter as Letter, lines: r.lines };
 }
 
 const md = (s: unknown) => plain(String(s)).replace(/[\\`*_[\]<>|#~]/g, '\\$&').replace(/([a-z0-9])(:\/\/)/gi, '$1\\$2').replace(/\b(www)\./gi, '$1\\.');
 const net = (f: Facts) => (f.chainId === SEPOLIA_CHAIN ? 'Sepolia, a test network' : `chain ${f.chainId}`);
-const checkList = (f: Facts) => f.checks.map((c) => `${md(c.id)} ${c.passed ? 'passed' : 'failed'}${c.required ? '' : ' (optional)'}`).join(', ') || 'none';
-const panelLine = (f: Facts) => (f.panel.ran ? `ran: ${f.panel.members.map((m) => `${md(m.judgeId)} (${md(m.family)}) ${md(m.overall ?? m.status)}`).join(', ')}` : 'did not run');
+const checkList = (f: Facts) => f.checks.map((c) => `${c.id} ${c.passed ? 'passed' : 'failed'}${c.required ? '' : ' (optional)'}`).join(', ') || 'none';
+const panelLine = (f: Facts) => (f.panel.ran ? `ran: ${f.panel.members.map((m) => `${m.judgeId} (${m.family}) ${m.overall ?? m.status}`).join(', ')}` : 'did not run');
 const placed = (s: Stated) => (s.orderPlacedBy === 'agent' ? 'an agent' : 'a person');
 const holdLine = (f: Facts) =>
-  `${f.price.shown} price and ${f.fee.shown} adjudication fee; ${f.settled.event === 'settlement.released' ? "the price was released to the seller's payout address" : "the price was returned to the buyer's payment address"} at ${f.settled.at}`;
+  `${f.price.shown} price and ${f.fee.shown} adjudication fee; ${f.settled === 'settlement.released' ? "the price was released to the seller's payout address" : "the price was returned to the buyer's payment address"}`;
 const CHECK = 'node examples/release-letter.ts check <the .letter.json file>';
+const escaped = <T>(x: T): T =>
+  (typeof x === 'string' ? md(x) : Array.isArray(x) ? x.map(escaped) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, escaped(v)])) : x) as T;
 
-export function letterPage(l: Letter): string {
+export function letterPage(letter: Letter): string {
+  const l = { ...letter, facts: escaped(letter.facts), stated: escaped(letter.stated) };
   const f = l.facts;
   const pass = l.verdict === 'pass';
   return [
@@ -160,7 +169,7 @@ export function letterPage(l: Letter): string {
     `| Adjudicator | ${f.adjudicator}, the ${f.role} adjudicator in the signed terms |`,
     `| Buyer | ${f.buyer} |`,
     `| Seller | ${f.seller} |`,
-    `| Delivery | delivery hash ${f.deliveryHash}; the work's SHA-256 ${md(f.plaintextSha256)} |`,
+    `| Delivery | delivery hash ${f.deliveryHash}; the work's SHA-256 ${f.plaintextSha256} |`,
     `| Checks | ${checkList(f)} |`,
     `| Judge panel | ${panelLine(f)} |`,
     `| Test hold on ${net(f)} | ${holdLine(f)} |`,
@@ -169,7 +178,7 @@ export function letterPage(l: Letter): string {
     '## Stated by whoever made this letter, checked by nobody',
     '',
     `- The order was placed by ${placed(l.stated)}.`,
-    `- Invoice: ${l.stated.invoice === undefined ? '*not stated*' : md(l.stated.invoice)}.`,
+    `- Invoice: ${l.stated.invoice === undefined ? '*not stated*' : l.stated.invoice}.`,
     '',
     '## How anyone can check this letter',
     '',
@@ -185,7 +194,8 @@ export function letterPage(l: Letter): string {
   ].join('\n');
 }
 
-export function ownerReceiptPage(l: Letter): string {
+export function ownerReceiptPage(letter: Letter): string {
+  const l = { ...letter, facts: escaped(letter.facts), stated: escaped(letter.stated) };
   const f = l.facts;
   const row = (cells: unknown[]) => `| ${cells.join(' | ')} |`;
   return [
@@ -195,36 +205,27 @@ export function ownerReceiptPage(l: Letter): string {
     '',
     '## Outcome',
     '',
-    `- Verdict: **${l.verdict}** (${f.outcome}), by the ${f.role} adjudicator ${f.adjudicator}, decided ${f.decidedAt}.`,
+    `- Verdict: **${l.verdict}** (${f.outcome}), by the ${f.role} adjudicator ${f.adjudicator}, decided ${f.decidedAt}, the time in its signed record.`,
     `- Hold: ${holdLine(f)}.`,
     `- Order placed by ${placed(l.stated)}, as whoever made this receipt stated; nobody checks it.`,
-    '',
-    '## Times',
-    '',
-    `- Agreed and funded: ${f.agreedAt}`,
-    `- Delivered: ${f.deliveredAt}`,
-    `- Decided: ${f.decidedAt} (in the adjudicator's signed record)`,
-    `- Settled: ${f.settled.at}`,
-    '',
-    'The other times are the operator\'s record of the events.',
     '',
     '## Checks from the terms',
     '',
     row(['Check', 'Required', 'Result']),
     row(['---', '---', '---']),
-    ...f.checks.map((c) => row([md(c.id), c.required ? 'yes' : 'no', c.passed ? 'passed' : 'failed'])),
+    ...f.checks.map((c) => row([c.id, c.required ? 'yes' : 'no', c.passed ? 'passed' : 'failed'])),
     '',
-    `Screen: ${f.screen.flagged ? `flagged (${f.screen.signals.map(md).join(', ')})` : 'not flagged'}.`,
+    `Screen: ${f.screen.flagged ? `flagged (${f.screen.signals.join(', ')})` : 'not flagged'}.`,
     '',
     '## Judge panel',
     '',
-    `Policy ${md(f.policyId)} (${f.policyHash}), model registry ${f.registryHash}.`,
+    `Policy ${f.policyId} (${f.policyHash}), model registry ${f.registryHash}.`,
     '',
     ...(f.panel.ran
       ? [
           row(['Judge', 'Family', 'Model', 'Status', 'Overall', 'Scores (0 to 4)']),
           row(['---', '---', '---', '---', '---', '---']),
-          ...f.panel.members.map((m) => row([md(m.judgeId), md(m.family), md(m.model), md(m.status), md(m.overall ?? 'none'), m.scores.map((s) => `${md(s.id)} ${s.score}`).join(', ') || 'none'])),
+          ...f.panel.members.map((m) => row([m.judgeId, m.family, m.model, m.status, m.overall ?? 'none', m.scores.map((s) => `${s.id} ${s.score}`).join(', ') || 'none'])),
           '',
           `Weighted score: ${f.weightedScore === null ? 'none' : `${f.weightedScore} hundredths of a point`}.`,
         ]
@@ -232,18 +233,18 @@ export function ownerReceiptPage(l: Letter): string {
     '',
     '## Reasons',
     '',
-    ...f.reasons.map((r) => `- ${md(r)}`),
+    ...f.reasons.map((r) => `- ${r}`),
     '',
-    `The checks' and the judges' own words are sealed to the parties in the record's notes (hash ${f.notesHash}). The buyer opens them with its encryption key: \`HOLDBACK_ENCRYPTION_KEY=<key> node examples/deal-record.ts ${f.commitmentId} --as buyer\`.`,
+    `The checks' and the judges' own words are sealed to the parties in the record's notes (hash ${f.notesHash ?? 'none: nothing was sealed'}). The buyer opens them with its encryption key: \`HOLDBACK_ENCRYPTION_KEY=<key> node examples/deal-record.ts ${f.commitmentId} --as buyer\`.`,
     '',
     '## Hashes and signatures',
     '',
     `- Delivery: ${f.deliveryHash}`,
-    `- The work's SHA-256: ${md(f.plaintextSha256)}; its ciphertext's: ${md(f.ciphertextSha256)}`,
+    `- The work's SHA-256: ${f.plaintextSha256}; its ciphertext's: ${f.ciphertextSha256}`,
     `- Judgment record: ${f.recordHash}`,
     `- Decision transaction: ${f.decisionTx}`,
     `- Decision signature: ${f.decisionSignature}`,
-    `- Rules contract: ${f.rulesContract} on chain ${f.chainId}; operator receipts by ${f.operator}`,
+    `- Rules contract: ${f.rulesContract} on chain ${f.chainId}`,
     '',
     `Check this receipt and its letter: \`${CHECK} --page <this file>\`.`,
     '',
@@ -299,7 +300,10 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     }
     if (cmd !== 'check') throw new Stop('the first word is make or check', 2);
     const receiptFile = one('--receipt');
-    const { letter, lines } = await checkLetter(read(target), receiptFile ? { receipt: read(receiptFile) } : {});
+    const text = readFileSync(target, 'utf8');
+    const parsed = JSON.parse(text) as J;
+    if (text !== `${JSON.stringify(parsed, null, 2)}\n`) throw new Stop('the letter file is not byte for byte as make writes it: a duplicate key, a reformat or an edit changes it', 1);
+    const { letter, lines } = await checkLetter(parsed, receiptFile ? { receipt: read(receiptFile) } : {});
     const pages = values('--page').map((p) => {
       if (p === undefined) throw new Stop('--page needs a file', 2);
       const text = readFileSync(p, 'utf8');

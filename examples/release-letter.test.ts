@@ -72,7 +72,7 @@ describe('the letter on two Sepolia deals', () => {
       chainId: 11155111,
       checks: [{ id: 'cols', required: true, passed: true }, { id: 'rows', required: true, passed: true }, { id: 'uniq', required: true, passed: true }],
       price: { amount: '25000000', shown: '25.00 tUSDC' },
-      settled: { event: 'settlement.released' },
+      settled: 'settlement.released',
     });
     expect(pass.stated).toEqual({ orderPlacedBy: 'agent', invoice: 'INV-TEST-0001' });
     await expect(checkLetter(clone(pass))).resolves.toBeTruthy();
@@ -87,7 +87,7 @@ describe('the letter on two Sepolia deals', () => {
   it('a fail: a verdict letter, the failed check by name, and the price back to the buyer', async () => {
     expect(fail.verdict).toBe('fail');
     expect(fail.facts.checks.find((c) => c.id === 'rows')).toEqual({ id: 'rows', required: true, passed: false });
-    expect(fail.facts.settled.event).toBe('settlement.refunded');
+    expect(fail.facts.settled).toBe('settlement.refunded');
     expect(letterPage(fail).split('\n')[0]).toBe('# Verdict letter: the delivery failed');
     expect(ownerReceiptPage(fail)).toContain('| rows | yes | failed |');
     expect(ownerReceiptPage(fail)).toContain('- required deterministic check failed: rows');
@@ -105,7 +105,7 @@ describe('the letter on two Sepolia deals', () => {
   });
 
   it('refuses a record from before sealed notes, whose public body quotes check details', async () => {
-    await expect(makeLetter(bundleOf(BEFORE_SEALED_NOTES), { orderPlacedBy: 'agent' })).rejects.toThrow(/predates sealed notes/);
+    await expect(makeLetter(bundleOf(BEFORE_SEALED_NOTES), { orderPlacedBy: 'agent' })).rejects.toThrow(/check's detail/);
   });
 });
 
@@ -144,7 +144,7 @@ describe('a changed letter fails the check', () => {
       ['the work put back', (r) => (r.ciphertext = bundleOf(PASS).ciphertext), /evidence check failed.*the work is left out/],
       ['a check detail', (r) => (r.judgment.deterministic[0].detail = 'customer_id,email'), /check's detail/],
       ['a screen signal detail', (r) => r.judgment.screen.signals.push({ kind: 'zero_width', detail: 'x' }), /screen signal's detail/],
-      ['no notes', (r) => delete r.judgment.notes, /predates sealed notes/],
+      ['no notes', (r) => delete r.judgment.notes, /evidence check failed/],
     ];
     for (const [name, edit, why] of edits) {
       const l: J = clone(pass);
@@ -156,7 +156,7 @@ describe('a changed letter fails the check', () => {
   it("a stated field outside its shape; the stated values themselves are nobody's check", async () => {
     expect(await refused({ ...clone(pass), stated: { orderPlacedBy: 'robot' } })).toMatch(/agent or person/);
     expect(await refused({ ...clone(pass), stated: { orderPlacedBy: 'agent', paid: 'yes' } })).toMatch(/nothing else/);
-    expect(await refused({ ...clone(pass), stated: { orderPlacedBy: 'agent', invoice: 'a\nb' } })).toMatch(/one line/);
+    expect(await refused({ ...clone(pass), stated: { orderPlacedBy: 'agent', invoice: 'a\nb' } })).toMatch(/printable ASCII/);
     await expect(checkLetter({ ...clone(pass), stated: { orderPlacedBy: 'person' } })).resolves.toBeTruthy();
   });
 
@@ -203,7 +203,11 @@ describe('the command', () => {
     writeFileSync(join(dir, 'changed.letter.json'), JSON.stringify(l));
     const d = quiet();
     expect(await main(['check', join(dir, 'changed.letter.json')], d.io)).toBe(1);
-    expect(d.said.join('\n')).toMatch(/^FAILED {2}.*seller/);
+    expect(d.said.join('\n')).toMatch(/^FAILED {2}.*byte for byte/);
+    writeFileSync(join(dir, 'changed.letter.json'), `${JSON.stringify(l, null, 2)}\n`);
+    const e = quiet();
+    expect(await main(['check', join(dir, 'changed.letter.json')], e.io)).toBe(1);
+    expect(e.said.join('\n')).toMatch(/^FAILED {2}.*seller/);
   });
 
   it('exit 2 on a wrong call: no --placed-by, an unknown option, a missing file', async () => {

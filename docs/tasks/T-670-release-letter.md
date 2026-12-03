@@ -49,11 +49,11 @@ Non-goals: moving or tracking real money; a new signature from Crow; a new route
 | --- | --- | --- |
 | `format`, `attests` | The format name and one fixed sentence: the letter attests the verdict, not a payment | Exact text |
 | `verdict` | `pass` or `fail` | Recomputed from the signed decision |
-| `facts` | Commitment ID, chain, rules contract, buyer, seller, adjudicator and role, decision time, settlement time, delivery hash, plaintext SHA-256, judgment record hash, sealed notes hash, the decision signature and transaction, each check, the panel, the reasons, price and fee in test tokens | Recomputed from `record`; any difference fails |
+| `facts` | Commitment ID, chain, rules contract, buyer, seller, adjudicator and role, the decision time the adjudicator signed, how the hold settled, delivery hash, plaintext SHA-256, judgment record hash, sealed notes hash, the decision signature and transaction, each check, the panel, the reasons, price and fee in test tokens | Recomputed from `record`; any difference fails |
 | `stated` | `orderPlacedBy` (`agent` or `person`) and an optional `invoice` reference | Shape only: the maker's statement, signed by nobody |
 | `record` | The evidence bundle, with the encrypted work left out (`ciphertext: "0x"`) | `checkBundle` with the work omitted |
 
-The two pages are a pure function of the JSON. `check --page <file>` regenerates them and says whether a page matches the letter, the owner receipt, or neither.
+Only facts that a party's or the adjudicator's signature, or the decide transaction, binds go into `facts`. The operator's event times and its receipt key do not: no pin covers the operator key, so anyone can re-sign the events (red team, below). The letter file must be byte for byte as `make` writes it, so a duplicate key or an edit fails. The two pages are a pure function of the JSON, with every value escaped for Markdown. `check --page <file>` regenerates them and says whether a page matches the letter, the owner receipt, or neither.
 
 **What the letter carries, and what it leaves out (ADR-0058).** Hashes, states, outcomes, amounts, times, addresses and signatures; the check IDs and the pipeline's reasons, which are built from IDs and counts. Never the delivery: the work's ciphertext is left out, so the letter holds no copy of the work in any form, and the sealed notes stay sealed (their hash only). The terms' bodies (the deliverable's description and the acceptance checks) are in the bundle: the checks are needed to show the record ran exactly the agreed checks, and they are the party's own copy, disclosed by the party that makes the letter (D35). The owner receipt reads only the public body of the judgment record.
 
@@ -83,9 +83,13 @@ The two pages are a pure function of the JSON. `check --page <file>` regenerates
 
 Fill this in before review. Label each item measured, inferred or guessed.
 
-- Commands run and results:
-- Snapshot diffs:
-- Metrics:
+- **Two test deals on Sepolia, 2026-12-03 [measured].** `node examples/try.ts --out .` released commitment `0xed98a65280fc93bb084f2d177be81b5a6e01e81682d91697849346216a963714` in 61 s (checks cols, rows, uniq passed; decide transaction `0x6e75175e7a1abad1db0d51210c0a3029aa66b99e2d68cb6cfb47814620a5bc8c`). `node examples/try.ts --outcome refund --out .` refunded commitment `0xe0ab04caf2e2e814cc3563e6a1925af7e447d08e2a8a458af0d086a1f0b2b73b` in 44 s (rows failed; decide transaction `0xd23749cb6007ba59cadd591263c9af251711d3e6f93249b9fd5132991a0759ca`). Both judgment records carry sealed notes (ADR-0058 is live).
+- **The letters [measured].** `evidence.ts fetch <id> --terms <the try.ts terms>` then `release-letter.ts make deal.json --placed-by agent --invoice INV-TEST-0001` and `make fail.json --placed-by person` wrote both sets: 38,401 and 36,393 bytes of letter JSON, `ciphertext: "0x"`, no `detail`, no plaintext row (grep for the CSV's text: 0 hits in all six files). Both bundles and their chain receipts are now fixtures (`fixtures/evidence/released-0xed98a652*`, `refunded-0xe0ab04ca*`).
+- **The stranger's one command [measured].** A fresh `git clone --depth 1 --branch t-670-release-letter` from GitHub into an empty folder, `pnpm install`, then `node examples/release-letter.ts check ../letter/deal.letter.json --page ../letter/deal.letter.md --page ../letter/deal.owner-receipt.md`: exit 0, "PASSED The letter is true to its signed record: verdict pass", both pages "word for word". With `--receipt` from `ethereum-sepolia-rpc.publicnode.com`: 58 checks, offline and the chain read.
+- **Tests [measured].** `pnpm vitest run examples/release-letter.test.ts examples/evidence.test.ts examples/proof-of-purchase.test.ts`: 42 passed. The tampering test changes every leaf of `facts` one at a time (every change refused), plus the verdict, the attestation, the format, an extra field, another deal's record, a check result, the record signature, the logged outcome, the work put back, a check detail, a screen detail and missing notes. `pnpm typecheck` and ESLint on the changed files: clean. `node site/build.mjs` changes no file. The CI docs tests (`id-check`, `docs-tests`, `record-copies`, `what-a-deal-can-do`, `examples`, `secrets-refs`, `outside-scan`): 287 passed.
+- **Red team [measured].** One red-teamer agent ran 25 attack tests (`examples/release-letter.redteam.test.ts`). Fixed in this PR: High, anyone could re-sign the operator receipts with a fresh key and rewrite the event times, which the pages printed unescaped, so a page with an injected "Payment confirmed" heading passed `--page`; the facts now hold no operator-recorded time or key, and every page value is escaped. Medium, invisible variation selectors passed in the invoice; it is now printable ASCII. Low: a deleted agreed event, duplicate JSON keys, an own `__proto__` key in `facts`, a non-string verdict exiting 2, and sealed verdicts with extra keys; all refused now. Left, Medium: a maker who re-signs the operator receipts can put text into an event payload of its own letter; it is that maker's own disclosure, and the honest record carries none (an `it.fails` test documents it). After the fixes: 39 passed and 1 expected fail across the two letter test files; `evidence.test.ts` and `proof-of-purchase.test.ts` unchanged and passing.
+- **Agent pages:** none touched, so no token measurement applies (no `site/` file changes).
+- **The invoice claim [verified, inferred for outside invoicing tools].** No schema field is needed: settlement never reads the invoice, and the link runs from the invoice to the deal through the 66-character commitment ID, which `examples/seller-invoice.ts` already prints. That a seller's own invoicing tool has a free reference field long enough is inferred, not checked per tool.
 
 ## Decisions
 
@@ -95,4 +99,17 @@ Fill this in before review. Label each item measured, inferred or guessed.
 
 ## Handoff
 
-What is done, what is not, how to resume, and the open questions that remain.
+**Done:** `examples/release-letter.ts` (`make`, `check`), the `workOmitted` option of `checkBundle`, tests, two Sepolia fixtures, and one line in `docs/what-a-deal-can-do.md`. A pass and a fail on Sepolia each produced a letter and an owner receipt, and a fresh clone verified the pass with one command.
+
+**Not done, by design:** no site page and no `site/llms.txt` line until N274's results (due 2026-12-18) clear outside use. When they do, the natural home is a short section after "A record anyone can check offline" in `site/ref/after-funding.txt`, with a token measurement of that page before and after.
+
+**Limits:**
+- Deals whose public judgment record quotes a check detail or a judge's prose, as records before ADR-0058 (live 2026-12-03) do, get no letter. `make` says so.
+- A letter shows only facts the parties' or the adjudicator's signatures bind. Event times are the operator's account and the operator's receipt key is pinned nowhere, so they stay out. Pinning the operators' receipt keys in `examples/deployments.ts` would let a later version show them.
+- A maker who re-signs the operator receipts can add text to an event payload in its own letter (red team, Medium, left). A reader treats the record as the maker's disclosure; an allowlist of event payload keys would close it at the cost of breaking on operator changes.
+- Public deals only, closed by one accept or reject, as `evidence.ts` checks today.
+- The terms' bodies ride in the letter (the description and the checks), as the party's own disclosure. A party that wants them out has no option yet.
+
+**Open questions for the coordinator:**
+- The buyer's undertaking to pay on a pass (strategy 25, section 5) is a document between the parties; it needs drafting before the first outside deal, and it can name the commitment ID and this letter as the trigger.
+- Where Crow records `orderPlacedBy` for the ten deals: the letters the parties share, or a private tracking sheet in crow-private. This task puts it in the letter only.
