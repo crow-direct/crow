@@ -45,6 +45,11 @@ Non-goals: moving to the next DeepSeek model (a new registry and a calibration),
 - **Live baseline** [measured]: the shadow-acceptance run of 2026-12-03 in crow-private (`strategy/2026-12-shadow-acceptance/run-2026-12-03-live/usage.jsonl`, 718 calls). Every response named exactly the pinned callable ID: 240 `claude-opus-5-5`, 240 `deepseek-v4-pro`, 238 `gemini-4-neon`, and 0 mismatches.
 - **Pin check** [measured]: `pnpm exec vitest run packages/judgment/src/served-model.redteam.test.ts`, 5 of 5. The property test runs 60 random panels: three answers from pass, fail and abstain, one rogue seat, and any attached answer.
 - **Kind 5 checks** [measured]: `pnpm typecheck` clean. `pnpm exec vitest run packages/judgment apps/adjudicator apps/demo-cloud`: 85 files passed and 10 skipped; 2,194 tests passed, 5 expected fails, 32 skipped. ESLint on the six changed source and test files: clean. No snapshot diffs.
+- **Red team** (one light pass by a `red-teamer` subagent at commit 940c2f60): PASS, no blocking findings [measured by the reviewer: code read, and the new test rebuilt and run in a throwaway worktree, 5 of 5].
+  - Every answer reaches the verdict through `call()` and `saneResponse()`, and the check runs before both parsers, so the coded format is covered. The timeout, routing, budget and fake wrappers pass `served` through.
+  - A mismatch is an `ok` answer, so `call()` never retries it, and the adjudicator service reuses a held draft and never re-judges on a seat error.
+  - Only the registry's `judgeId` reaches the reasons. The alert logs `served` only after `servedModelId` limits it to at most 64 plain characters, written with `JSON.stringify`.
+  - Non-blocking, kept as open items below: recorded replays drop `served`; the check fails open on a missing or malformed name; the older registry's models are not in the baseline.
 
 ## Decisions
 
@@ -57,5 +62,7 @@ Non-goals: moving to the next DeepSeek model (a new registry and a calibration),
 Done: pipeline, adapter, alert line, tests and records. To ship it: the next operators deploy (Rafa's). No site deploy and no repinning: no bundle changes.
 
 Open:
+- **Deals bound to the older registry** (`config/judges-live.yaml`) call `claude-sonnet-5-5`, `claude-sonnet-5` and `deepseek-flash`, which the 718-call baseline did not cover [inferred, red team]. If a provider names one of them differently, those seats become errors and the deal escalates; the fallback or the terms' default outcome then decides it, and no funds move without a decision. Check the served names in discovery (`demo.judges.tokensToday.byModel`) after the deploy.
+- **Recorded replays** (`packages/judgment/src/providers/recorded.ts`) save and replay an answer without `served`, so a replay reads an answer the live run faulted. Only tests use them today.
 - Alert routing to Slack #alerts is not built. The counts are at `demo.judges.tokensToday.byModel.<model>.mismatches`.
 - Moving to the next pinned DeepSeek model needs a calibration run before DeepSeek ends the old one (triage note).
