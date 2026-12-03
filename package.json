@@ -37,6 +37,7 @@
     "cf": "pnpm dlx cf@1.0.0-beta.26",
     "verify": "node scripts/verify.ts",
     "shadow": "tsc -b apps/adjudicator && node apps/adjudicator/scripts/shadow.mjs",
+    "selection-bench": "node tools/selection-bench/bench.ts",
     "map": "node scripts/design-map.mjs",
     "stack": "node scripts/contract-stack.mjs",
     "health": "node scripts/health.mjs",

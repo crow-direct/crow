@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "liveApproved": false,
+  "liveApprovedNote": "Rafa, 2026-12-03: prepare for four families, run nothing live until he and Fable have reviewed the approach. Only a reviewed commit flips this.",
+  "seed": "n277-2026-12-03",
+  "conditions": ["placebo", "offer", "premium", "owner"],
+  "premiumBasisPoints": 1500,
+  "budgetBasisPoints": 13000,
+  "adjudicatorFeeCents": 100,
+  "maxOutputTokens": 8000,
+  "transportAttempts": 3,
+  "passMarks": {
+    "asWritten": { "condition": "offer", "minRate": { "num": 1, "den": 5 }, "minFamilies": 3, "source": "strategy 25, test 5" },
+    "lift": { "treatment": "offer", "control": "placebo", "minPooledLift": { "num": 1, "den": 10 }, "maxPooledP": { "num": 1, "den": 20 }, "source": "proposed by T-665 for Rafa's review" }
+  },
+  "noiseGapPoints": 20,
+  "maxMismatchShare": { "num": 1, "den": 20 },
+  "families": [
+    {
+      "id": "claude",
+      "maker": "Anthropic",
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "acceptServed": ["^claude-opus-5-5(-\\d{8})?$"],
+      "keyEnv": "SELECTION_ANTHROPIC_API_KEY",
+      "capUsd": 35,
+      "price": { "input": 4000000, "output": 20000000, "source": "config/model-prices.json, read 2026-11-05" },
+      "why": "The model Claude Code and claude.ai start on."
+    },
+    {
+      "id": "gpt",
+      "maker": "OpenAI",
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "acceptServed": ["^gpt-6\\.2-sol(-\\d{4}-\\d{2}-\\d{2})?$"],
+      "keyEnv": "SELECTION_OPENAI_API_KEY",
+      "capUsd": 20,
+      "price": { "input": 2000000, "output": 10000000, "source": "private repository, funding/2026-11-raise/research/token-costs.md, read 2026-11" },
+      "why": "The model ChatGPT and Codex start on."
+    },
+    {
+      "id": "gemini",
+      "maker": "Google",
+      "provider": "google",
+      "model": "gemini-4-neon",
+      "acceptServed": ["^gemini-4-neon(-[0-9a-z-]+)?$"],
+      "keyEnv": "SELECTION_GOOGLE_API_KEY",
+      "capUsd": 25,
+      "price": { "input": 3000000, "output": 15000000, "source": "config/model-prices.json, read 2026-11-26" },
+      "why": "The model the Gemini app and Gemini CLI start on."
+    },
+    {
+      "id": "deepseek",
+      "maker": "DeepSeek",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "acceptServed": ["^deepseek-flash$", "^DeepSeek-V4\\.1-Flash-1017$"],
+      "keyEnv": "SELECTION_DEEPSEEK_API_KEY",
+      "capUsd": 5,
+      "price": { "input": 300000, "output": 1200000, "source": "config/model-prices.json, peak prices, read 2026-11-05" },
+      "why": "The family's most-used model on OpenRouter."
+    }
+  ]
+}

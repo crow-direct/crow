@@ -1,0 +1,59 @@
+# T-665: Prepare the agent selection benchmark
+
+- **Lane:** research
+- **Phase:** 2
+- **Depends on:** none
+- **Paths this task may touch:** `tools/selection-bench/`, `vitest.config.ts` (one include entry), `package.json` (one script line), this file
+- **Human gate:** yes for any live run. Rafa, 2026-12-03: "Let's prepare it for four families but don't run it until after Fable and I have reviewed the approach in detail." No live model call is made in this task.
+- **Status:** in progress
+- **Agent/session:** t-n277-agent-selection-benchmark, 2026-12-03
+- **Roadmap row:** N277
+
+## What exists
+
+Read on 2026-12-03 at `origin/main` `a3a6ad08`.
+
+- **No benchmark of buyer agents' choices exists** [measured]. `tools/duet/` runs an agent through a deal, and `apps/adjudicator/scripts/shadow.mjs` (T-663) grades deliveries with the judges. Neither shows an agent competing seller pages.
+- **The seller's block exists in draft** [measured, PR on branch `t-n276-pay-on-pass-kit`, T-664]: `examples/pay-on-pass/block.html` states the pay-on-pass offer a seller pastes on its price page. The benchmark's offer block follows its wording.
+- **The pass mark is fixed in strategy 25, test 5** [measured, private repository, `funding/2026-11-raise/25-strategy.md`, section 7]: agents pick pay-on-pass in 20% or more of runs with the offer in context.
+- **The four pinned models and their list prices** [measured]: `config/model-prices.json` holds `claude-opus-5-5`, `gemini-4-neon` and `deepseek-flash`; `gpt-6.2-sol` is read from the private repository, `funding/2026-11-raise/research/token-costs.md`.
+
+## Intent
+
+Strategy 25 sells the acceptance decision to sellers without a brand. Test 5 asks whether a buyer's agent picks such a seller when its page offers "pay only if it passes these checks". The answer must reflect buyer agents across model makers, not one model's habits.
+
+- **Inputs:** 50 purchase tasks over the five fixed-scope jobs of strategy 25, three seller pages per task from one template, four conditions, one pinned model per family.
+- **Outputs:** one command per family that builds the pages, runs 200 calls under a USD cap, records every transcript, and writes a report with exact 95% ranges and the pass marks.
+- **Non-goals:** no live model call in this task, no change to the judges' code, no settlement, no deploy.
+
+## Context
+
+Strategy 25, test 5. The approach document, private repository, `strategy/2026-12-benchmark/approach.md`. arXiv 2508.02630 and 2510.25779 (families pick differently; first offers are favoured).
+
+## Acceptance criteria
+
+- [ ] `pnpm selection-bench build` writes every page and prompt with a manifest of sha256 hashes, from a fixed seed.
+- [ ] `pnpm selection-bench run --family <id>` runs a family with stub models and no keys; live mode refuses unless `bench.json` says `liveApproved: true`.
+- [ ] Adapters for Anthropic, OpenAI, Google and DeepSeek, each tested against recorded response shapes with no network.
+- [ ] A USD cap per family run stops the run before a call that could cross it.
+- [ ] Each response's model ID is recorded; a mismatch or a run that spans two UTC days is flagged; no result is ever asked again.
+- [ ] `pnpm selection-bench report` gives pick rates with exact 95% ranges, paired lifts with exact McNemar p-values, the position effect, spend, and both pass marks.
+- [ ] The harness imports nothing from the judges' code.
+- [ ] No partner or customer name in the public repository (`roadmap/deny.txt`).
+
+## Out of scope
+
+- Running the benchmark live. Rafa decides after his and Fable's review.
+- Changing strategy 25's pass mark. It is Rafa's and Michael's.
+
+## Evidence
+
+Filled in before review.
+
+## Decisions
+
+Filled in before review.
+
+## Handoff
+
+Filled in before review.
