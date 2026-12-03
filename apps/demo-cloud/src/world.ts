@@ -1,4 +1,4 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
 import { declinesOf, drandQuicknet, testAdjudicator, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
@@ -814,6 +814,7 @@ export class PublicWorld {
           { name: 'multicall3', address: lc(d.multicall) as Address },
         ]
       : undefined;
+    const dealKeysOf = async (id: Hex32): Promise<DealKey[]> => Object.values((await storage.get<Record<string, DealKey>>(`dkp:${id}`)) ?? {});
     for (const i of [0, 1]) {
       operators.push(
         new Operator({
@@ -836,6 +837,7 @@ export class PublicWorld {
           onInternal: (f) => o.onError?.(new Error(`internal on ${f.method} ${f.route} (Request-Id ${f.requestId}, node ${i + 1}${f.nothingSent ? ', nothing sent' : ''}): ${f.cause}`)),
           notices,
           ...(feedback ? { feedback } : {}),
+          dealKeys: dealKeysOf,
           log: (e) =>
             telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
         }),
@@ -877,6 +879,17 @@ export class PublicWorld {
             });
             return `${operators[0]!.baseUrl}/v1/commitments/${record.commitmentId}/judgment`;
           },
+          publishDealKey: async (k) => {
+            const by = (await storage.get<Record<string, DealKey>>(`dkp:${k.commitmentId}`)) ?? {};
+            const who = k.adjudicator.toLowerCase();
+            if (by[who]?.encryptionPublicKey === k.encryptionPublicKey) return;
+            await storage.put({ [`dkp:${k.commitmentId}`]: { ...by, [who]: k } });
+          },
+          dealKeys: dealKeysOf,
+        },
+        dealKeys: {
+          get: (id) => storage.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`),
+          put: (id, secret) => storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret }),
         },
         registration,
         policy: async (hash) => (await registrations.policy(hash)) ?? null,

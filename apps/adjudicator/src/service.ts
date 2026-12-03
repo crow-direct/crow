@@ -1,19 +1,26 @@
 import {
   canonicalKeccak,
   commitmentId,
+  dealSecretBytes,
   deliveryHash,
+  makeDealSecret,
   err,
   isSealed,
   ok,
   problem,
   sealJudgment,
+  signDealKey,
   signMessage,
   termsOf,
+  verifyDealKey,
   verifyMessage,
+  wholeSecond,
   type AdjudicatorAcceptance,
   type AdjudicatorPolicy,
   type AdjudicatorRegistration,
   type Address,
+  type DealKey,
+  type DealSecret,
   type Decision,
   type DecisionOutcome,
   type EncryptedKey,
@@ -87,6 +94,12 @@ export interface AdjudicatorConfig {
   storeReadTimeoutMs?: number;
   judgedStore?: JudgedStore;
   random?: RandomSource;
+  dealKeys?: DealKeyStore;
+}
+
+export interface DealKeyStore {
+  get(commitmentId: Hex32): Promise<DealSecret | null | undefined>;
+  put(commitmentId: Hex32, secret: DealSecret): Promise<void>;
 }
 
 export interface KeptJudgment {
@@ -118,11 +131,12 @@ export interface RunReport {
   declined: Array<{ commitmentId: Hex32; reason: string }>;
   expired: Hex32[];
   triggered: Hex32[];
+  keyed: Hex32[];
   decided: Array<{ commitmentId: Hex32; role: DecisionTask['role']; outcome: DecisionOutcome }>;
   undecided: Hex32[];
   held: Array<{ commitmentId: Hex32; role: DecisionTask['role']; until: Timestamp }>;
   refused: Array<{ commitmentId: Hex32; problem: Problem }>;
-  unavailable: Array<{ step: 'appeal expiries' | 'offers' | 'takeovers' | 'tasks'; problem: Problem }>;
+  unavailable: Array<{ step: 'appeal expiries' | 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
 type Outcome = { decision: Decision; record: Judgment } | { decision: null; record: Judgment; heldUntil?: Timestamp };
@@ -210,6 +224,9 @@ export class Adjudicator {
       expireAppeal: (id) => p.expireAppeal(id),
       publishRecord: (r) => p.publishRecord(r),
       submit: (m) => p.submit(m),
+      ...(p.dealKeysDue ? { dealKeysDue: (a: Hex32) => this.#read('the deal key list', () => p.dealKeysDue!(a)) } : {}),
+      ...(p.dealKey ? { dealKey: (id: Hex32, a: Address) => this.#read('the deal key read', () => p.dealKey!(id, a), `dealkey|${id}|${a.toLowerCase()}`) } : {}),
+      ...(p.publishDealKey ? { publishDealKey: (k: DealKey) => p.publishDealKey!(k) } : {}),
     };
   }
 
@@ -320,7 +337,7 @@ export class Adjudicator {
 
   async #pass(seen: Set<Hex32>): Promise<RunReport> {
     const port = this.#port;
-    const report: RunReport = { accepted: [], declined: [], expired: [], triggered: [], decided: [], undecided: [], held: [], refused: [], unavailable: [] };
+    const report: RunReport = { accepted: [], declined: [], expired: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], refused: [], unavailable: [] };
     for (const id of port.phaseOne ? [] : await this.#list('appeal expiries', report, () => port.appealExpiriesDue(this.address))) {
       try {
         // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
@@ -369,7 +386,72 @@ export class Adjudicator {
         }
       }, seen);
     }
+    const store = this.#cfg.dealKeys;
+    if (store && port.dealKeysDue && port.publishDealKey) {
+      const due = await this.#list('deal keys', report, () => port.dealKeysDue!(this.address));
+      for (const c of due) {
+        try {
+          await this.#issueDealKey(c.id, store);
+          report.keyed.push(c.id);
+        } catch (e) {
+          report.refused.push({ commitmentId: c.id, problem: passProblem('the deal key', e) });
+        }
+      }
+    }
     return report;
+  }
+
+  async #issueDealKey(id: Hex32, store: DealKeyStore): Promise<DealKey> {
+    let secret = await this.#read('the deal key store', () => store.get(id));
+    if (!secret) {
+      secret = makeDealSecret(this.#cfg.random);
+      await store.put(id, secret);
+    }
+    const key = await signDealKey(this.#cfg.signingKey, this.#cfg.domain, { commitmentId: id, adjudicator: this.address, encryptionPublicKey: secret.publicKey, issuedAt: wholeSecond(Date.parse(this.#port.now())) });
+    await this.#port.publishDealKey!(key);
+    return key;
+  }
+
+  async #dealSecret(id: Hex32): Promise<Uint8Array | null> {
+    const store = this.#cfg.dealKeys;
+    if (!store) return null;
+    const s = await this.#read('the deal key store', () => store.get(id));
+    return s ? dealSecretBytes(s) : null;
+  }
+
+  async #publishedDealKey(id: Hex32, adjudicator: Address): Promise<DealKey | null> {
+    if (!this.#port.dealKey) return null;
+    const k = await this.#port.dealKey(id, adjudicator);
+    return k && (await verifyDealKey(this.#cfg.domain, k, { commitmentId: id, adjudicator })) ? k : null;
+  }
+
+  #unwrap(env: EncryptedKey, deal: Uint8Array | null): ContentKey {
+    if (deal) {
+      try {
+        return unwrapKey(env, deal);
+      } catch {
+        return unwrapKey(env, this.#cfg.encryptionSecretKey);
+      }
+    }
+    return unwrapKey(env, this.#cfg.encryptionSecretKey);
+  }
+
+  async #lostDealKey(id: Hex32, env: EncryptedKey): Promise<Result<Uint8Array | null, Problem>> {
+    let deal: Uint8Array | null;
+    let published: DealKey | null;
+    try {
+      deal = await this.#dealSecret(id);
+      published = deal ? null : await this.#publishedDealKey(id, this.address);
+    } catch (e) {
+      return err(problem('adjudicator_unavailable', `${this.#cfg.name} could not read its deal key (${errorClass(e)}); not judged, retrying (no record)`));
+    }
+    if (deal || !published) return ok(deal);
+    try {
+      unwrapKey(env, this.#cfg.encryptionSecretKey);
+      return ok(null);
+    } catch {
+      return err(problem('adjudicator_unavailable', `${this.#cfg.name} published a key for this deal and no longer holds its secret, so it cannot open the delivery; it does not judge, and its turn passes by the terms (ADR-0059)`));
+    }
   }
 
   async #runTask(task: DecisionTask, report: RunReport): Promise<void> {
@@ -696,7 +778,7 @@ export class Adjudicator {
     const judged: Judged = { record: kept.record, outcome: kept.outcome, published: kept.published, kept: true };
     if (kept.outcome === 'accept' || kept.outcome === 'escalate') {
       try {
-        judged.contentKey = unwrapKey(pre.envelope, this.#cfg.encryptionSecretKey);
+        judged.contentKey = this.#unwrap(pre.envelope, await this.#dealSecret(key.split('|')[0] as Hex32));
       } catch (e) {
         return err(problem('invalid_state', `the kept ${kept.outcome} needs the content key, and this adjudicator's envelope does not open (${errorClass(e)}); nothing signed`));
       }
@@ -762,6 +844,12 @@ export class Adjudicator {
       } catch {
         return err(problem('adjudicator_unavailable', 'the appeal adjudicator has no usable registration, so an escalation could not carry its key; refusing before judging'));
       }
+      try {
+        const dealKey = await this.#publishedDealKey(id, commitment.adjudication.appealAdjudicator);
+        if (dealKey) appealKey = decodePublicKey(dealKey.encryptionPublicKey);
+      } catch (e) {
+        return err(problem('adjudicator_unavailable', `the appeal adjudicator's deal key could not be read (${errorClass(e)}); not judged, retrying (no record)`));
+      }
     }
     const envelope: EncryptedKey | undefined =
       role === 'primary' ? task.delivery.encryptedKeys.find((k) => k.recipient.toLowerCase() === this.address) : task.releasedKey;
@@ -807,13 +895,15 @@ export class Adjudicator {
       const late = e instanceof StoreReadTimeout ? ` (it did not answer within ${e.ms} ms)` : '';
       return err(problem('adjudicator_unavailable', `${unreadableCiphertext(task.delivery.ciphertext)}${late}; not judged, retrying on each pass (no record). If no store returns it by ${task.deadline}, this turn passes to the fallback or the default outcome by the terms`));
     }
+    const deal = await this.#lostDealKey(id, pre.envelope);
+    if (!deal.ok) return deal;
     const intaken = await intake({
       delivery: { ...task.delivery, encryptedKeys: [pre.envelope] },
       ciphertext,
       recipient: this.address,
       format: commitment.deliverable.format,
       unwrapKey: async (env) => {
-        contentKey = unwrapKey(env, this.#cfg.encryptionSecretKey);
+        contentKey = this.#unwrap(env, deal.value);
         return contentKey.exportBytes();
       },
       open: (ct, k) => openContent(ct, ContentKey.fromBytes(k), task.delivery.plaintextSha256),

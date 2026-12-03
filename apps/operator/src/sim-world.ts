@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { canonicalKeccak, holdbackDomain, parseAdjudicator, wholeSecond, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type Hex32, type Judgment, type Timestamp } from '@holdback/core';
+import { canonicalKeccak, holdbackDomain, parseAdjudicator, wholeSecond, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type Hex32, type Judgment, type Timestamp } from '@holdback/core';
 import { MemoryCiphertextStore } from '@holdback/core/store';
 import { declinesOf, FAIL_MARKER, testAdjudicator, type JudgedStore, type TestAdjudicator } from '@holdback/adjudicator';
 import type { FakeScript } from '@holdback/judgment';
@@ -173,6 +173,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     faucet: { path: '/v1/faucet', grant: { token: TOKEN, amount: DEFAULT_FAUCET_GRANT.toString() } as DemoFacts['faucet']['grant'] },
     operators: operators.map((o) => o.url),
   });
+  const dealKeysOf = async (id: Hex32): Promise<DealKey[]> => Object.values((await kept.get<Record<string, DealKey>>(`dkp:${id}`)) ?? {});
   const feedback = { store: new MemoryFeedbackStore(), limiter: new ReportLimiter(), encryptionPublicKey: worldAccount('sim-feedback').encryptionPublicKey };
   for (const [i, port] of (options.operatorPorts ?? [0, 0]).entries()) {
     operators.push(
@@ -186,6 +187,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
         token: { id: TOKEN, symbol: TOKEN, decimals: 6 },
         demo,
         feedback,
+        dealKeys: dealKeysOf,
         signerKey: worldAccount(`sim-operator-${i + 1}`).privateKey,
         operatorId: `op-${i + 1}`,
         env: options.env ?? process.env,
@@ -216,7 +218,13 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
           all.set(record.commitmentId, by);
           return `${operators[0]!.url}/v1/commitments/${record.commitmentId}/judgment`;
         },
+        publishDealKey: async (k) => {
+          const by = (await kept.get<Record<string, DealKey>>(`dkp:${k.commitmentId}`)) ?? {};
+          await kept.put({ [`dkp:${k.commitmentId}`]: { ...by, [k.adjudicator.toLowerCase()]: k } });
+        },
+        dealKeys: dealKeysOf,
       },
+      dealKeys: { get: (id) => kept.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`), put: (id, v) => kept.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: v }) },
       registration,
       policy: async (hash) => (await registrations.policy?.(hash)) ?? null,
       domain,
