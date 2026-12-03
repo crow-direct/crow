@@ -24,16 +24,16 @@
     "tweetnacl": "1.0.3"
   },
   "bundles": {
-    "buy.mjs": "55a0b3f0faa80ede70558c5b88d1fac02d95fb550c80b2290c452f2edb2c8729",
+    "buy.mjs": "178b010e59e6ab502299a190e684a499f049b738bcc3b344b3d6ad45ba9c4dd7",
     "preflight.mjs": "909409c697e7486235c94122ecf4b458d5ab1f90ee0fd0dc7d1e63d41f9d6a05",
-    "seller-worker.mjs": "a4c495f1a186664f6c1596c9a7c764a2066626dbeaac1054690b3030efd842cd",
-    "serve.mjs": "b22e85f21c380341e5c24532817d625d10f3fc2c71da6a5bb1df501a40cba0e6",
-    "setup.mjs": "63886513479aea1f27da2bd191aeef0757bd8c450e78828be152aa9301364d11",
+    "seller-worker.mjs": "7b333b4deb62ea8caeef663743f292afde16549bb7a31e081e8548bca64a5511",
+    "serve.mjs": "c7eaae27c5da684e1ed622eae52e1380450583509549af014082b86b6acd7923",
+    "setup.mjs": "ae30796df68826802ed2d04b9b1e016504d1ec730695d17cb141b6e90d7b9dbe",
     "standing-seller.hex": "4c1cc05a54c3d188b2a1589be84ed5fe9a3bb9a5940422e1ac7d303c1f074c25",
-    "take.mjs": "4e50120209decb1329dd1ef9e943ac0a784038a15ec982a96e3794f6fc8aaac4",
-    "try-judged.mjs": "55e32c9d524870ba1afd4422dd75bb2cb54173d37aaca09be85c0703f8f743f9",
-    "try-reclaim.mjs": "c067dd77d76eaadb7d2ca627c29f79c691c2a04dccb75d32c025545b863b0c5d",
-    "try-sell.mjs": "002fd7c4d538f53e4b9c25b605fa62d73bd19405aef5bd4a7ef9f6cd8e6e5d99",
-    "try.mjs": "b977a4da605fab87fee9606ad9306dc5fb44ab2b7772477ee068483cce777f24"
+    "take.mjs": "b41697f3eded92a6031078568fc291f8c847b4a6df5dadb532bd2768d3136be2",
+    "try-judged.mjs": "62d5087d8c5383474891d5bf4fc9a0f66df0e318e2a4d36387be41d36c4bafab",
+    "try-reclaim.mjs": "2141e0a4737e47f9a85ec16dbf5a678bb9738e164b298ac84dd72de1ac64d86b",
+    "try-sell.mjs": "bbd1082f17106cfa091bb361d0bc3e017c05d779f7aa605572cb1b4a17866474",
+    "try.mjs": "d8b62260e5443fa4504055c3dc1abae70c093214027f1137d0c89afa6e5d9946"
   }
 }

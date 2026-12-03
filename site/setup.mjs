@@ -12245,7 +12245,6 @@ async function agreedDealKey(served, commitmentId, adjudicator, domain) {
 		const key = await signedDealKey(k, commitmentId, adjudicator, domain);
 		if (key) keys.add(key);
 	}
-	if (keys.size > 1) throw new Error(`the operators serve two different deal keys signed by adjudicator ${adjudicator}; do not seal`);
 	return keys.size === 1 ? [...keys][0] : null;
 }
 const b64 = (b) => Buffer.from(b).toString("base64url");
@@ -78127,7 +78126,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "a4c495f1a186664f6c1596c9a7c764a2066626dbeaac1054690b3030efd842cd";
+const SELLER_WORKER_SHA256 = "7b333b4deb62ea8caeef663743f292afde16549bb7a31e081e8548bca64a5511";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -78455,7 +78454,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "a4c495f1a186664f6c1596c9a7c764a2066626dbeaac1054690b3030efd842cd") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "7b333b4deb62ea8caeef663743f292afde16549bb7a31e081e8548bca64a5511") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

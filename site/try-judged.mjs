@@ -10121,7 +10121,6 @@ async function agreedDealKey(served, commitmentId, adjudicator, domain) {
 		const key = await signedDealKey(k, commitmentId, adjudicator, domain);
 		if (key) keys.add(key);
 	}
-	if (keys.size > 1) throw new Error(`the operators serve two different deal keys signed by adjudicator ${adjudicator}; do not seal`);
 	return keys.size === 1 ? [...keys][0] : null;
 }
 const b64 = (b) => Buffer.from(b).toString("base64url");
