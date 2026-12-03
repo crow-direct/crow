@@ -2084,7 +2084,7 @@ Rafa approved the build on 2026-12-03 ("Build it now") for partner B's robot lab
 
 A seller that will not quote can now tell the buyer why, in at most 200 characters.
 
-- **On `POST /quote`.** The seller's job API answers its quote call with any non-2xx status and `{"reason": "…"}`. The seller tool adds the cleaned words to its usual 502 `seller_api_failed` body as `sellerReason`.
+- **On `POST /quote`.** The seller's job API answers its quote call with a 4xx status other than 408 and 429, and `{"reason": "…"}`. The seller tool adds the cleaned words to its usual 502 `seller_api_failed` body as `sellerReason`.
 - **In the request inbox.** The seller sends a sealed `Request` back to the request's `from`, holding `{"type": "crow-decline", "requestId", "sellerReason"}`. It does this when its person declines with a reason, or when its quote call refuses one with a reason.
 - **Neither path adds a route, a schema field or an operator change.** Without a reason, both behave as before.
 

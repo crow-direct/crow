@@ -17,7 +17,7 @@ This task passes the seller's short reason to the buyer on both paths. It treats
 
 ## Acceptance criteria
 
-1. A seller's job API that refuses a quote with a non-2xx status and `{"reason": "…"}` makes `POST /quote` answer its usual 502 `seller_api_failed`, plus `sellerReason`. Without a usable reason, the body is the same as before.
+1. A seller's job API that refuses a quote with a 4xx status other than 408 and 429, and `{"reason": "…"}` makes `POST /quote` answer its usual 502 `seller_api_failed`, plus `sellerReason`. Without a usable reason, the body is the same as before.
 2. In the request inbox, a seller can send its reason as a decline the buyer can read, with no new route or schema field. This happens when its person declines with a reason, or when its quote call refuses a proposal with one.
 3. The procurement runner shows the words as `sellerSaid` on `quote.failed` and `job.end`, and never passes them to its buying model.
 4. The Slack app shows "The seller said: “…”", escaped, on the not-bought line and in #alerts.
@@ -66,4 +66,4 @@ This task passes the seller's short reason to the buyer on both paths. It treats
 - **The procurement runner:** pull and restart it on the machine that runs it.
 - **The Slack app:** after its pull request merges.
 
-**For the lab's Worker:** to refuse a quote with a reason, answer the quote call with any non-2xx status and `{"reason": "<text>"}`. To decline an inbox request with a reason, call `POST /requests/<id>/decline` with `{"reason": "<text>"}`. The tool keeps at most 200 characters.
+**For the lab's Worker:** to refuse a quote with a reason, answer the quote call with a 4xx status other than 408 and 429 (422 suits) and `{"reason": "<text>"}`. To decline an inbox request with a reason, call `POST /requests/<id>/decline` with `{"reason": "<text>"}`. The tool keeps at most 200 characters.
