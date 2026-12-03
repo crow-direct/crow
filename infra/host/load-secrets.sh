@@ -54,12 +54,15 @@ env_line() {
     else
       v="$value"
     fi
-    [ -n "$v" ] || die "$name is empty"
+    if [ -z "$v" ]; then
+      if [ "$need" = optional ]; then skipped=$((skipped + 1)); continue; fi
+      die "$name is empty: fill its item in the vault $vault"
+    fi
     case "$v" in *"'"*|*$'\n'*|*$'\r'*) die "$name holds a quote or a line break: store the value on one line, without quotes" ;; esac
     printf "%s='%s'\n" "$name" "$v" >> "$b"
     n=$((n + 1))
   done < "$refs"
-  printf 'load-secrets: %s: %d value(s) for %s%s\n' "$label" "$n" "$out" "$([ "$skipped" = 0 ] || printf ', %d optional item(s) not in the vault' "$skipped")"
+  printf 'load-secrets: %s: %d value(s) for %s%s\n' "$label" "$n" "$out" "$([ "$skipped" = 0 ] || printf ', %d optional item(s) missing or empty' "$skipped")"
 }
 
 doc_line() {

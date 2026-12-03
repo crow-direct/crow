@@ -30,7 +30,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | `procure.sh` | The one way into the runner. It takes only the five job commands on `/srv/crow/agent`, each in the one argument shape the Slack app sends, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
 | `sudoers.crow` | Lets the Slack app's user start `procure.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
-| `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
+| `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
 | `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, and the Slack socket from the app's own log lines |
 | `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo. Each start also starts the resume run |
 | `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, then exits |

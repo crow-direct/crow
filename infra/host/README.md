@@ -49,7 +49,7 @@ doc runner-agent-key /run/crow/runner/keys/agent-key.json crow-runner
 - **`dir <path> <owner>`** makes a folder of mode 0700.
 - **`env <refs file> <out file> <owner> required|optional`** reads each line of a references file and appends `NAME='value'` to the out file.
   - A references line is `NAME=op://<vault>/<item>/credential`, or plain configuration.
-  - A missing item stops the loader when the line says `required`, and is skipped when it says `optional`.
+  - A missing or empty item stops the loader when the line says `required`, and is skipped when it says `optional`.
   - Several `env` lines may write to one out file.
   - A value with a quote or a line break is refused.
 - **`doc <item> <out file> <owner>`** reads a 1Password document, checks that it is a JSON object of strings (a key file), and writes it.

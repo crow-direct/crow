@@ -126,7 +126,7 @@ describe('load-secrets.sh', () => {
     expect(statSync(join(r.run, 'svc')).mode & 0o777).toBe(0o700);
     expect(readdirSync(join(r.run, 'svc')).sort()).toEqual(['a.env', 'key.json']);
     expect(`${r.stdout}${r.stderr}`).not.toMatch(/SEKRIT|TESTTOKEN/);
-    expect(r.stdout).toMatch(/b\.refs: 0 value\(s\) for .*a\.env, 1 optional item\(s\) not in the vault/);
+    expect(r.stdout).toMatch(/b\.refs: 0 value\(s\) for .*a\.env, 1 optional item\(s\) missing or empty/);
   });
 
   it('refuses a missing token, a missing item, another vault, a bad manifest and a value it cannot quote', () => {
@@ -144,6 +144,17 @@ describe('load-secrets.sh', () => {
     expect(quoted.stderr).toMatch(/holds a quote or a line break/);
     expect(quoted.stderr).not.toMatch(/SEKRIT/);
     expect(loadSecrets(manifest, values, { 'test-key': '["a"]' }, { refs: d }).stderr).toMatch(/test-key is not key.json/);
+  });
+
+  it('skips an optional item whose value is empty, and refuses an empty required one', () => {
+    const d = setup();
+    const r = loadSecrets(manifest, { ...values, 'op://crow-test/two/credential': '' }, docs, { refs: d });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(r.run, 'svc/a.env'), 'utf8')).toBe("ONE='SEKRIT-one'\nPLAIN='https://example.test'\n");
+    expect(r.stdout).toMatch(/b\.refs: 0 value\(s\) for .*a\.env, 1 optional item\(s\) missing or empty/);
+    const empty = loadSecrets(manifest, { 'op://crow-test/one/credential': '' }, docs, { refs: d });
+    expect(empty.status).toBe(1);
+    expect(empty.stderr).toMatch(/ONE is empty: fill its item in the vault crow-test/);
   });
 
   it('tries again after a failed load when started with --retry, and stops at the first failure without it', () => {
