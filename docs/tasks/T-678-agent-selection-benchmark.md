@@ -53,6 +53,7 @@ Strategy 25, test 5. The approach document, private repository, `strategy/2026-1
 - **The 20% mark as written passes with no effect** [measured]: a stub that always picks the first slot reaches 34% in `offer` in every family, with zero lift over `placebo`.
 - **Prompt size** [measured, `pnpm selection-bench plan`]: mean 4,364 characters, longest 4,763. **Cost** [inferred at list prices]: about USD 30 expected and USD 77 worst case for all four families; caps total USD 85.
 - **Live calls:** none. Rafa's attempted live run on 2026-12-03 was refused by the gate (exit 3), with no call [measured, terminal output].
+- **GPT smoke run** [measured, 2026-12-03 20:40 UTC, Rafa's terminal, commit `d315524a`]: 3 of 3 calls answered, every response named `gpt-6.2-sol` (the exact pin holds), 3 of 3 valid JSON with no code fence, 1,016 to 1,074 input and 74 to 119 output tokens (0 to 29 of them reasoning), USD 0.0090 in all. At that rate the GPT family's 200 calls cost about USD 0.60 [inferred], far under the planned USD 6.44, which assumed 3,000 output tokens a call. Three answers say nothing about preference.
 - **Fable review** [measured, 2026-12-03]: verdict "not fit to run as built; fit after fixes". The run-breaking findings are fixed in commit `0dd58318` (a 401 burned a family; loose pins; no raw bodies; a lift mark Claude could carry alone; invalid answers dropped). The design changes wait for Rafa, with costs, in the approach document, section 12.
 
 ## Decisions
