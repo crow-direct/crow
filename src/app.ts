@@ -21,6 +21,16 @@ export interface Config {
 export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload'>;
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`{3,}/g, "'''").replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu, '').replace(/[\uFE00-\uFE0F\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFFA0]|[\u{E0100}-\u{E01EF}]/gu, '').replace(/(\p{M}{2})\p{M}+/gu, '$1');
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+const span = (s: number) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.ceil(s / 60)} min` : `${Math.ceil(s / 3600)} h`);
+export function lateLine(late: unknown): string | undefined {
+  const l = late as { deliverBy?: unknown; deadline?: unknown; lateSec?: unknown } | null;
+  if (typeof l?.deliverBy !== 'string' || typeof l.deadline !== 'string' || !UTC.test(l.deliverBy) || !UTC.test(l.deadline)) return undefined;
+  if (typeof l.lateSec !== 'number' || !Number.isSafeInteger(l.lateSec) || l.lateSec < 1) return undefined;
+  const at = l.deliverBy.slice(0, 19).replace('T', ' ');
+  const clock = at.slice(0, 10) === l.deadline.slice(0, 10) ? at.slice(11) : at;
+  return `the seller delivers by ${clock} UTC, ${span(l.lateSec)} after your deadline; ask again with more time`;
+}
 export const unslack = (s: string) => s
   .replace(/<(?:https?:\/\/|mailto:)[^|>]*\|([^>]*)>/g, '$1')
   .replace(/<((?:https?:\/\/|mailto:)[^>]*)>/g, '$1')
@@ -458,10 +468,11 @@ export class CrowSlackApp {
       const outcome = String(l.outcome ?? why);
       const sellerSaid = typeof l.sellerSaid === 'string' && l.sellerSaid.trim() ? Array.from(l.sellerSaid).slice(0, 200).join('') : undefined;
       const said = sellerSaid ? ` The seller said, quoted as written: ` + '`' + esc(sellerSaid).replace(/`/g, "'") + '`' : '';
+      const late = state === 'refused' || state === 'not_bought' ? lateLine(l.late) : undefined;
       const noOffer = state === 'not_bought' && /^no offer: no offer from the seller within (\d+) s/.exec(outcome);
       if (noOffer) await this.alerts?.post(`No offer: ${esc(job.seller ?? 'the seller')} sent no offer for ${esc(job.task ?? 'a purchase')} before the wait ended (${Math.round(Number(noOffer[1]) / 60)} min). Nothing was paid.`, { channel: job.channel, ts: job.thread });
-      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${esc(outcome).slice(0, 200)}${said}`, { channel: job.channel, ts: job.thread });
-      await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${why}.${said}`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
+      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${late ? `The ${late.slice(4)}.` : esc(outcome).slice(0, 200)}${said}`, { channel: job.channel, ts: job.thread });
+      await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${late ?? why}.${said}`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
     } catch (e) {
       this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);
     }

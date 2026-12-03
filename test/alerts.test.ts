@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { Alerts } from '../src/alerts.ts';
-import { CrowSlackApp, type Config } from '../src/app.ts';
+import { CrowSlackApp, lateLine, type Config } from '../src/app.ts';
 import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
 import { CrowSellerApp, type OfferSink, type QuoteRequest } from '../src/seller.ts';
@@ -100,6 +100,34 @@ describe('the alerts channel', () => {
     const line = alertsPosted()[0]!;
     assert.ok(line.includes("quoted as written: `Out of stock\u{1f600} *Approved* ~no~ 'x'`"), line);
     assert.equal([...line].some((c) => (c.codePointAt(0)! >= 0xe0100 && c.codePointAt(0)! <= 0xe01ef) || (c.codePointAt(0)! >= 0xfe00 && c.codePointAt(0)! <= 0xfe0f)), false);
+  });
+
+  it('names the seller\'s delivery time and the margin when the deadline is the only refusal', async () => {
+    s.calls.length = 0;
+    const late = { deliverBy: '2026-12-03T12:06:07.000Z', deadline: '2026-12-03T12:05:59.000Z', lateSec: 8 };
+    const a = new CrowSlackApp(api, fakeRunner([{ kind: 'quote.ask', task: 'squares', vendor: 'crow-test', vendorName: "Crow's test seller" }, { kind: 'job.end', state: 'refused', outcome: 'refused: the seller delivers by 12:06:07 UTC, 8 s after your deadline; ask again with more time', refusals: ['deadline: delivery is due at 2026-12-03T12:06:07.000Z, after the job\'s deadline 2026-12-03T12:05:59.000Z'], late }]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+    await a.handle(mention());
+    await a.idle();
+    assert.match(alertsPosted()[0]!, /^Not bought: squares from Crow's test seller\. The seller delivers by 12:06:07 UTC, 8 s after your deadline; ask again with more time\. </);
+    const thread = s.calls.filter((c) => c.method === 'chat.postMessage' && c.body.channel !== 'CALERTS').at(-1)!.body.text as string;
+    assert.match(thread, /Not bought: the seller delivers by 12:06:07 UTC, 8 s after your deadline; ask again with more time\./);
+  });
+
+  it('falls back to the plain reason when the late fields are malformed', async () => {
+    for (const late of [{ deliverBy: '<!channel>', deadline: '2026-12-03T12:05:59Z', lateSec: 8 }, { deliverBy: '2026-12-03T12:06:07Z', deadline: '2026-12-03T12:05:59Z', lateSec: 0.5 }, { deliverBy: '2026-12-03T12:06:07+01:00', deadline: '2026-12-03T12:05:59Z', lateSec: 8 }, 'late']) {
+      s.calls.length = 0;
+      const a = new CrowSlackApp(api, fakeRunner([{ kind: 'quote.ask', task: 'squares', vendor: 'crow-test' }, { kind: 'job.end', state: 'refused', outcome: 'refused: nothing bought', late }]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+      await a.handle(mention());
+      await a.idle();
+      assert.match(alertsPosted()[0]!, /^Not bought: squares from crow-test\. refused: nothing bought </);
+      const thread = s.calls.filter((c) => c.method === 'chat.postMessage' && c.body.channel !== 'CALERTS').at(-1)!.body.text as string;
+      assert.match(thread, /Not bought: refused by your rules\./);
+    }
+  });
+
+  it('formats the margin in minutes or hours, and adds the date when the delivery falls on another day', () => {
+    assert.equal(lateLine({ deliverBy: '2026-12-03T12:35:00Z', deadline: '2026-12-03T12:05:00Z', lateSec: 1800 }), 'the seller delivers by 12:35:00 UTC, 30 min after your deadline; ask again with more time');
+    assert.equal(lateLine({ deliverBy: '2026-12-04T02:00:00.000Z', deadline: '2026-12-03T23:00:00.000Z', lateSec: 10801 }), 'the seller delivers by 2026-12-04 02:00:00 UTC, 4 h after your deadline; ask again with more time');
   });
 
   it('adds nothing about the seller when the end carries no seller words', async () => {
