@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -23,6 +23,18 @@ describe('server config', () => {
     expect(RUNNER).toEqual(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
     expect(slackConfig({ teamId: 'T0ABC' }).notes).toEqual([]);
     expect(() => slackConfig([])).toThrow(/not a JSON object/);
+  });
+
+  it('prints the server config when run from a copy reached through a symbolic link, as deploy.sh runs it', () => {
+    const real = mkdtempSync(join(tmpdir(), 'crow-deploy-real-'));
+    copyFileSync(join(R, 'server-config.mjs'), join(real, 'server-config.mjs'));
+    const linked = join(mkdtempSync(join(tmpdir(), 'crow-deploy-')), 'work');
+    symlinkSync(real, linked);
+    const config = join(real, 'config.json');
+    writeFileSync(config, JSON.stringify(mac));
+    const r = spawnSync(process.execPath, [join(linked, 'server-config.mjs'), 'slack', config], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ teamId: 'T0ABC', folder: AGENT_DIR, runner: RUNNER });
   });
 
   it('gives agent.json the server vault folder and refuses a deployment that did not come', () => {

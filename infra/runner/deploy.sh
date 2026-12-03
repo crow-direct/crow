@@ -47,6 +47,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git -C "$ROOT" show "$sha:infra/runner/server-config.mjs" > "$work/server-config.mjs" || die "holdback $sha has no infra/runner/server-config.mjs"
 node "$work/server-config.mjs" slack "$config" > "$work/slack-config.json"
+node -e 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!c.teamId || !Array.isArray(c.runner)) process.exit(3);' "$work/slack-config.json" 2>/dev/null || die "the Slack config for the server came out empty or broken: nothing was sent"
 
 if [ -n "$agent" ]; then
   [ -f "$agent/agent.json" ] && [ -f "$agent/rules.json" ] || die "$agent is not an agent folder (agent.json, rules.json)"
