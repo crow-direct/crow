@@ -13025,7 +13025,7 @@ function schemaValidators(formats) {
 	exports.adjudicator = validate0;
 	const schema0 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/adjudicator.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/adjudicator.schema.json",
 		"title": "Adjudicator registration",
 		"type": "object",
 		"required": [
@@ -15367,7 +15367,7 @@ function schemaValidators(formats) {
 	exports.agent = validate43;
 	const schema13 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/agent.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/agent.schema.json",
 		"title": "Agent registration",
 		"type": "object",
 		"required": [
@@ -16186,7 +16186,7 @@ function schemaValidators(formats) {
 	exports.appeal = validate63;
 	const schema22 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/appeal.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/appeal.schema.json",
 		"title": "Appeal",
 		"type": "object",
 		"required": [
@@ -16637,7 +16637,7 @@ function schemaValidators(formats) {
 	exports.club = validate75;
 	const schema28 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/club.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/club.schema.json",
 		"title": "Club and rulebook",
 		"type": "object",
 		"required": [
@@ -18939,7 +18939,7 @@ function schemaValidators(formats) {
 	exports["commitment-state"] = validate99;
 	const schema37 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/commitment-state.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/commitment-state.schema.json",
 		"title": "Commitment state (read model)",
 		"type": "object",
 		"required": [
@@ -20257,7 +20257,7 @@ function schemaValidators(formats) {
 	exports.commitment = validate119;
 	const schema44 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/commitment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/commitment.schema.json",
 		"title": "Commitment (terms + EIP-712 signatures)",
 		"type": "object",
 		"required": [
@@ -30334,7 +30334,7 @@ function schemaValidators(formats) {
 	exports.deletion = validate420;
 	const schema108 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/deletion.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/deletion.schema.json",
 		"title": "Deletion record (ADR-0058)",
 		"description": "An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.",
 		"type": "object",
@@ -30365,11 +30365,7 @@ function schemaValidators(formats) {
 			] },
 			"finalAt": {
 				"$ref": "common.schema.json#/$defs/Timestamp",
-				"description": "When the deal reached its final state, as the settlement state view reports finalAt; with finalSource contract_stage, when this operator first read the contract's final stage, which is no earlier than the transition"
-			},
-			"finalSource": {
-				"enum": ["contract_stage"],
-				"description": "Present when this operator's book of the deal fell behind the chain: finalState is the final stage the settlement contract reports (Released, Refunded or Settled, from which the contract allows no further step), and the operator's state view still shows finalAt as null"
+				"description": "When the deal reached its final state, as the settlement state view reports finalAt"
 			},
 			"finalEvent": {
 				"type": "object",
@@ -30387,7 +30383,7 @@ function schemaValidators(formats) {
 			"deletedAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
 			"items": {
 				"type": "array",
-				"description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; deal_key: an adjudicator's secret key made for this deal (ADR-0059), with the SHA-256 of the UTF-8 text of its public key as the DealKey published it; reference_file: a plaintext file a check's reference names by hash, which this operator's content store held and no open deal still names, whose SHA-256 is its content-store ID",
+				"description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; deal_key: an adjudicator's secret key made for this deal (ADR-0059), with the SHA-256 of the UTF-8 text of its public key as the DealKey published it",
 				"items": {
 					"type": "object",
 					"additionalProperties": false,
@@ -30398,8 +30394,7 @@ function schemaValidators(formats) {
 							"adjudicator_copy",
 							"terms_body",
 							"cached_response",
-							"deal_key",
-							"reference_file"
+							"deal_key"
 						] },
 						"sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
 					}
@@ -30739,281 +30734,279 @@ function schemaValidators(formats) {
 											var valid0 = _errs6 === errors;
 										} else var valid0 = true;
 										if (valid0) {
-											if (data.finalSource !== void 0) {
-												let data5 = data.finalSource;
+											if (data.finalEvent !== void 0) {
+												let data5 = data.finalEvent;
 												const _errs7 = errors;
-												schema108.properties.finalSource.enum;
-												if (!(data5 === "contract_stage")) {
-													validate420.errors = [{
-														instancePath: instancePath + "/finalSource",
-														schemaPath: "#/properties/finalSource/enum",
-														keyword: "enum",
-														params: { allowedValues: schema108.properties.finalSource.enum },
-														message: "must be equal to one of the allowed values"
-													}];
-													return false;
+												if (errors === _errs7) {
+													if (data5 && typeof data5 == "object" && !Array.isArray(data5)) {
+														let missing1;
+														if (data5.seq === void 0 && (missing1 = "seq") || data5.hash === void 0 && (missing1 = "hash")) {
+															validate420.errors = [{
+																instancePath: instancePath + "/finalEvent",
+																schemaPath: "#/properties/finalEvent/required",
+																keyword: "required",
+																params: { missingProperty: missing1 },
+																message: "must have required property '" + missing1 + "'"
+															}];
+															return false;
+														} else {
+															const _errs9 = errors;
+															for (const key1 in data5) if (!(key1 === "seq" || key1 === "hash")) {
+																validate420.errors = [{
+																	instancePath: instancePath + "/finalEvent",
+																	schemaPath: "#/properties/finalEvent/additionalProperties",
+																	keyword: "additionalProperties",
+																	params: { additionalProperty: key1 },
+																	message: "must NOT have additional properties"
+																}];
+																return false;
+															}
+															if (_errs9 === errors) {
+																if (data5.seq !== void 0) {
+																	let data6 = data5.seq;
+																	const _errs10 = errors;
+																	if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
+																		validate420.errors = [{
+																			instancePath: instancePath + "/finalEvent/seq",
+																			schemaPath: "#/properties/finalEvent/properties/seq/type",
+																			keyword: "type",
+																			params: { type: "integer" },
+																			message: "must be integer"
+																		}];
+																		return false;
+																	}
+																	if (errors === _errs10) {
+																		if (typeof data6 == "number" && isFinite(data6)) {
+																			if (data6 < 0 || isNaN(data6)) {
+																				validate420.errors = [{
+																					instancePath: instancePath + "/finalEvent/seq",
+																					schemaPath: "#/properties/finalEvent/properties/seq/minimum",
+																					keyword: "minimum",
+																					params: {
+																						comparison: ">=",
+																						limit: 0
+																					},
+																					message: "must be >= 0"
+																				}];
+																				return false;
+																			}
+																		}
+																		if (errors === _errs10) {}
+																	}
+																	var valid1 = _errs10 === errors;
+																} else var valid1 = true;
+																if (valid1) {
+																	if (data5.hash !== void 0) {
+																		let data7 = data5.hash;
+																		const _errs12 = errors;
+																		if (!validate421(data7, {
+																			instancePath: instancePath + "/finalEvent/hash",
+																			parentData: data5,
+																			parentDataProperty: "hash",
+																			rootData,
+																			dynamicAnchors
+																		})) {
+																			vErrors = vErrors === null ? validate421.errors : vErrors.concat(validate421.errors);
+																			errors = vErrors.length;
+																		}
+																		var valid1 = _errs12 === errors;
+																	} else var valid1 = true;
+																	if (valid1) {}
+																}
+															}
+														}
+													} else {
+														validate420.errors = [{
+															instancePath: instancePath + "/finalEvent",
+															schemaPath: "#/properties/finalEvent/type",
+															keyword: "type",
+															params: { type: "object" },
+															message: "must be object"
+														}];
+														return false;
+													}
+													if (errors === _errs7) {}
 												}
-												if (errors === _errs7) {}
 												var valid0 = _errs7 === errors;
 											} else var valid0 = true;
 											if (valid0) {
-												if (data.finalEvent !== void 0) {
-													let data6 = data.finalEvent;
-													const _errs8 = errors;
-													if (errors === _errs8) {
-														if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
-															let missing1;
-															if (data6.seq === void 0 && (missing1 = "seq") || data6.hash === void 0 && (missing1 = "hash")) {
-																validate420.errors = [{
-																	instancePath: instancePath + "/finalEvent",
-																	schemaPath: "#/properties/finalEvent/required",
-																	keyword: "required",
-																	params: { missingProperty: missing1 },
-																	message: "must have required property '" + missing1 + "'"
-																}];
-																return false;
-															} else {
-																const _errs10 = errors;
-																for (const key1 in data6) if (!(key1 === "seq" || key1 === "hash")) {
-																	validate420.errors = [{
-																		instancePath: instancePath + "/finalEvent",
-																		schemaPath: "#/properties/finalEvent/additionalProperties",
-																		keyword: "additionalProperties",
-																		params: { additionalProperty: key1 },
-																		message: "must NOT have additional properties"
-																	}];
-																	return false;
-																}
-																if (_errs10 === errors) {
-																	if (data6.seq !== void 0) {
-																		let data7 = data6.seq;
-																		const _errs11 = errors;
-																		if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
-																			validate420.errors = [{
-																				instancePath: instancePath + "/finalEvent/seq",
-																				schemaPath: "#/properties/finalEvent/properties/seq/type",
-																				keyword: "type",
-																				params: { type: "integer" },
-																				message: "must be integer"
-																			}];
-																			return false;
-																		}
-																		if (errors === _errs11) {
-																			if (typeof data7 == "number" && isFinite(data7)) {
-																				if (data7 < 0 || isNaN(data7)) {
+												if (data.deletedAt !== void 0) {
+													let data8 = data.deletedAt;
+													const _errs13 = errors;
+													if (!validate425(data8, {
+														instancePath: instancePath + "/deletedAt",
+														parentData: data,
+														parentDataProperty: "deletedAt",
+														rootData,
+														dynamicAnchors
+													})) {
+														vErrors = vErrors === null ? validate425.errors : vErrors.concat(validate425.errors);
+														errors = vErrors.length;
+													}
+													var valid0 = _errs13 === errors;
+												} else var valid0 = true;
+												if (valid0) {
+													if (data.items !== void 0) {
+														let data9 = data.items;
+														const _errs14 = errors;
+														if (errors === _errs14) {
+															if (Array.isArray(data9)) {
+																var valid2 = true;
+																const len0 = data9.length;
+																for (let i0 = 0; i0 < len0; i0++) {
+																	let data10 = data9[i0];
+																	const _errs16 = errors;
+																	if (errors === _errs16) {
+																		if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
+																			let missing2;
+																			if (data10.kind === void 0 && (missing2 = "kind") || data10.sha256 === void 0 && (missing2 = "sha256")) {
+																				validate420.errors = [{
+																					instancePath: instancePath + "/items/" + i0,
+																					schemaPath: "#/properties/items/items/required",
+																					keyword: "required",
+																					params: { missingProperty: missing2 },
+																					message: "must have required property '" + missing2 + "'"
+																				}];
+																				return false;
+																			} else {
+																				const _errs18 = errors;
+																				for (const key2 in data10) if (!(key2 === "kind" || key2 === "sha256")) {
 																					validate420.errors = [{
-																						instancePath: instancePath + "/finalEvent/seq",
-																						schemaPath: "#/properties/finalEvent/properties/seq/minimum",
-																						keyword: "minimum",
-																						params: {
-																							comparison: ">=",
-																							limit: 0
-																						},
-																						message: "must be >= 0"
+																						instancePath: instancePath + "/items/" + i0,
+																						schemaPath: "#/properties/items/items/additionalProperties",
+																						keyword: "additionalProperties",
+																						params: { additionalProperty: key2 },
+																						message: "must NOT have additional properties"
 																					}];
 																					return false;
 																				}
+																				if (_errs18 === errors) {
+																					if (data10.kind !== void 0) {
+																						let data11 = data10.kind;
+																						const _errs19 = errors;
+																						schema108.properties.items.items.properties.kind.enum;
+																						if (!(data11 === "judge_text" || data11 === "adjudicator_copy" || data11 === "terms_body" || data11 === "cached_response" || data11 === "deal_key")) {
+																							validate420.errors = [{
+																								instancePath: instancePath + "/items/" + i0 + "/kind",
+																								schemaPath: "#/properties/items/items/properties/kind/enum",
+																								keyword: "enum",
+																								params: { allowedValues: schema108.properties.items.items.properties.kind.enum },
+																								message: "must be equal to one of the allowed values"
+																							}];
+																							return false;
+																						}
+																						if (errors === _errs19) {}
+																						var valid3 = _errs19 === errors;
+																					} else var valid3 = true;
+																					if (valid3) {
+																						if (data10.sha256 !== void 0) {
+																							let data12 = data10.sha256;
+																							const _errs20 = errors;
+																							if (!validate429(data12, {
+																								instancePath: instancePath + "/items/" + i0 + "/sha256",
+																								parentData: data10,
+																								parentDataProperty: "sha256",
+																								rootData,
+																								dynamicAnchors
+																							})) {
+																								vErrors = vErrors === null ? validate429.errors : vErrors.concat(validate429.errors);
+																								errors = vErrors.length;
+																							}
+																							var valid3 = _errs20 === errors;
+																						} else var valid3 = true;
+																						if (valid3) {}
+																					}
+																				}
 																			}
-																			if (errors === _errs11) {}
+																		} else {
+																			validate420.errors = [{
+																				instancePath: instancePath + "/items/" + i0,
+																				schemaPath: "#/properties/items/items/type",
+																				keyword: "type",
+																				params: { type: "object" },
+																				message: "must be object"
+																			}];
+																			return false;
 																		}
-																		var valid1 = _errs11 === errors;
-																	} else var valid1 = true;
-																	if (valid1) {
-																		if (data6.hash !== void 0) {
-																			let data8 = data6.hash;
-																			const _errs13 = errors;
-																			if (!validate421(data8, {
-																				instancePath: instancePath + "/finalEvent/hash",
-																				parentData: data6,
-																				parentDataProperty: "hash",
-																				rootData,
-																				dynamicAnchors
-																			})) {
-																				vErrors = vErrors === null ? validate421.errors : vErrors.concat(validate421.errors);
-																				errors = vErrors.length;
-																			}
-																			var valid1 = _errs13 === errors;
-																		} else var valid1 = true;
-																		if (valid1) {}
+																		if (errors === _errs16) {}
 																	}
+																	var valid2 = _errs16 === errors;
+																	if (!valid2) break;
 																}
+																if (valid2) {}
+															} else {
+																validate420.errors = [{
+																	instancePath: instancePath + "/items",
+																	schemaPath: "#/properties/items/type",
+																	keyword: "type",
+																	params: { type: "array" },
+																	message: "must be array"
+																}];
+																return false;
 															}
-														} else {
-															validate420.errors = [{
-																instancePath: instancePath + "/finalEvent",
-																schemaPath: "#/properties/finalEvent/type",
-																keyword: "type",
-																params: { type: "object" },
-																message: "must be object"
-															}];
-															return false;
-														}
-														if (errors === _errs8) {}
-													}
-													var valid0 = _errs8 === errors;
-												} else var valid0 = true;
-												if (valid0) {
-													if (data.deletedAt !== void 0) {
-														let data9 = data.deletedAt;
-														const _errs14 = errors;
-														if (!validate425(data9, {
-															instancePath: instancePath + "/deletedAt",
-															parentData: data,
-															parentDataProperty: "deletedAt",
-															rootData,
-															dynamicAnchors
-														})) {
-															vErrors = vErrors === null ? validate425.errors : vErrors.concat(validate425.errors);
-															errors = vErrors.length;
+															if (errors === _errs14) {}
 														}
 														var valid0 = _errs14 === errors;
 													} else var valid0 = true;
 													if (valid0) {
-														if (data.items !== void 0) {
-															let data10 = data.items;
-															const _errs15 = errors;
-															if (errors === _errs15) {
-																if (Array.isArray(data10)) {
-																	var valid2 = true;
-																	const len0 = data10.length;
-																	for (let i0 = 0; i0 < len0; i0++) {
-																		let data11 = data10[i0];
-																		const _errs17 = errors;
-																		if (errors === _errs17) {
-																			if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
-																				let missing2;
-																				if (data11.kind === void 0 && (missing2 = "kind") || data11.sha256 === void 0 && (missing2 = "sha256")) {
+														if (data.outsideReach !== void 0) {
+															let data13 = data.outsideReach;
+															const _errs21 = errors;
+															if (errors === _errs21) {
+																if (Array.isArray(data13)) {
+																	var valid4 = true;
+																	const len1 = data13.length;
+																	for (let i1 = 0; i1 < len1; i1++) {
+																		let data14 = data13[i1];
+																		const _errs23 = errors;
+																		if (errors === _errs23) {
+																			if (data14 && typeof data14 == "object" && !Array.isArray(data14)) {
+																				let missing3;
+																				if (data14.provider === void 0 && (missing3 = "provider") || data14.family === void 0 && (missing3 = "family") || data14.model === void 0 && (missing3 = "model")) {
 																					validate420.errors = [{
-																						instancePath: instancePath + "/items/" + i0,
-																						schemaPath: "#/properties/items/items/required",
+																						instancePath: instancePath + "/outsideReach/" + i1,
+																						schemaPath: "#/properties/outsideReach/items/required",
 																						keyword: "required",
-																						params: { missingProperty: missing2 },
-																						message: "must have required property '" + missing2 + "'"
+																						params: { missingProperty: missing3 },
+																						message: "must have required property '" + missing3 + "'"
 																					}];
 																					return false;
 																				} else {
-																					const _errs19 = errors;
-																					for (const key2 in data11) if (!(key2 === "kind" || key2 === "sha256")) {
+																					const _errs25 = errors;
+																					for (const key3 in data14) if (!(key3 === "provider" || key3 === "family" || key3 === "model")) {
 																						validate420.errors = [{
-																							instancePath: instancePath + "/items/" + i0,
-																							schemaPath: "#/properties/items/items/additionalProperties",
+																							instancePath: instancePath + "/outsideReach/" + i1,
+																							schemaPath: "#/properties/outsideReach/items/additionalProperties",
 																							keyword: "additionalProperties",
-																							params: { additionalProperty: key2 },
+																							params: { additionalProperty: key3 },
 																							message: "must NOT have additional properties"
 																						}];
 																						return false;
 																					}
-																					if (_errs19 === errors) {
-																						if (data11.kind !== void 0) {
-																							let data12 = data11.kind;
-																							const _errs20 = errors;
-																							schema108.properties.items.items.properties.kind.enum;
-																							if (!(data12 === "judge_text" || data12 === "adjudicator_copy" || data12 === "terms_body" || data12 === "cached_response" || data12 === "deal_key" || data12 === "reference_file")) {
-																								validate420.errors = [{
-																									instancePath: instancePath + "/items/" + i0 + "/kind",
-																									schemaPath: "#/properties/items/items/properties/kind/enum",
-																									keyword: "enum",
-																									params: { allowedValues: schema108.properties.items.items.properties.kind.enum },
-																									message: "must be equal to one of the allowed values"
-																								}];
-																								return false;
+																					if (_errs25 === errors) {
+																						if (data14.provider !== void 0) {
+																							let data15 = data14.provider;
+																							const _errs26 = errors;
+																							if (!validate431(data15, {
+																								instancePath: instancePath + "/outsideReach/" + i1 + "/provider",
+																								parentData: data14,
+																								parentDataProperty: "provider",
+																								rootData,
+																								dynamicAnchors
+																							})) {
+																								vErrors = vErrors === null ? validate431.errors : vErrors.concat(validate431.errors);
+																								errors = vErrors.length;
 																							}
-																							if (errors === _errs20) {}
-																							var valid3 = _errs20 === errors;
-																						} else var valid3 = true;
-																						if (valid3) {
-																							if (data11.sha256 !== void 0) {
-																								let data13 = data11.sha256;
-																								const _errs21 = errors;
-																								if (!validate429(data13, {
-																									instancePath: instancePath + "/items/" + i0 + "/sha256",
-																									parentData: data11,
-																									parentDataProperty: "sha256",
-																									rootData,
-																									dynamicAnchors
-																								})) {
-																									vErrors = vErrors === null ? validate429.errors : vErrors.concat(validate429.errors);
-																									errors = vErrors.length;
-																								}
-																								var valid3 = _errs21 === errors;
-																							} else var valid3 = true;
-																							if (valid3) {}
-																						}
-																					}
-																				}
-																			} else {
-																				validate420.errors = [{
-																					instancePath: instancePath + "/items/" + i0,
-																					schemaPath: "#/properties/items/items/type",
-																					keyword: "type",
-																					params: { type: "object" },
-																					message: "must be object"
-																				}];
-																				return false;
-																			}
-																			if (errors === _errs17) {}
-																		}
-																		var valid2 = _errs17 === errors;
-																		if (!valid2) break;
-																	}
-																	if (valid2) {}
-																} else {
-																	validate420.errors = [{
-																		instancePath: instancePath + "/items",
-																		schemaPath: "#/properties/items/type",
-																		keyword: "type",
-																		params: { type: "array" },
-																		message: "must be array"
-																	}];
-																	return false;
-																}
-																if (errors === _errs15) {}
-															}
-															var valid0 = _errs15 === errors;
-														} else var valid0 = true;
-														if (valid0) {
-															if (data.outsideReach !== void 0) {
-																let data14 = data.outsideReach;
-																const _errs22 = errors;
-																if (errors === _errs22) {
-																	if (Array.isArray(data14)) {
-																		var valid4 = true;
-																		const len1 = data14.length;
-																		for (let i1 = 0; i1 < len1; i1++) {
-																			let data15 = data14[i1];
-																			const _errs24 = errors;
-																			if (errors === _errs24) {
-																				if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
-																					let missing3;
-																					if (data15.provider === void 0 && (missing3 = "provider") || data15.family === void 0 && (missing3 = "family") || data15.model === void 0 && (missing3 = "model")) {
-																						validate420.errors = [{
-																							instancePath: instancePath + "/outsideReach/" + i1,
-																							schemaPath: "#/properties/outsideReach/items/required",
-																							keyword: "required",
-																							params: { missingProperty: missing3 },
-																							message: "must have required property '" + missing3 + "'"
-																						}];
-																						return false;
-																					} else {
-																						const _errs26 = errors;
-																						for (const key3 in data15) if (!(key3 === "provider" || key3 === "family" || key3 === "model")) {
-																							validate420.errors = [{
-																								instancePath: instancePath + "/outsideReach/" + i1,
-																								schemaPath: "#/properties/outsideReach/items/additionalProperties",
-																								keyword: "additionalProperties",
-																								params: { additionalProperty: key3 },
-																								message: "must NOT have additional properties"
-																							}];
-																							return false;
-																						}
-																						if (_errs26 === errors) {
-																							if (data15.provider !== void 0) {
-																								let data16 = data15.provider;
+																							var valid5 = _errs26 === errors;
+																						} else var valid5 = true;
+																						if (valid5) {
+																							if (data14.family !== void 0) {
+																								let data16 = data14.family;
 																								const _errs27 = errors;
 																								if (!validate431(data16, {
-																									instancePath: instancePath + "/outsideReach/" + i1 + "/provider",
-																									parentData: data15,
-																									parentDataProperty: "provider",
+																									instancePath: instancePath + "/outsideReach/" + i1 + "/family",
+																									parentData: data14,
+																									parentDataProperty: "family",
 																									rootData,
 																									dynamicAnchors
 																								})) {
@@ -31023,13 +31016,13 @@ function schemaValidators(formats) {
 																								var valid5 = _errs27 === errors;
 																							} else var valid5 = true;
 																							if (valid5) {
-																								if (data15.family !== void 0) {
-																									let data17 = data15.family;
+																								if (data14.model !== void 0) {
+																									let data17 = data14.model;
 																									const _errs28 = errors;
 																									if (!validate431(data17, {
-																										instancePath: instancePath + "/outsideReach/" + i1 + "/family",
-																										parentData: data15,
-																										parentDataProperty: "family",
+																										instancePath: instancePath + "/outsideReach/" + i1 + "/model",
+																										parentData: data14,
+																										parentDataProperty: "model",
 																										rootData,
 																										dynamicAnchors
 																									})) {
@@ -31038,75 +31031,58 @@ function schemaValidators(formats) {
 																									}
 																									var valid5 = _errs28 === errors;
 																								} else var valid5 = true;
-																								if (valid5) {
-																									if (data15.model !== void 0) {
-																										let data18 = data15.model;
-																										const _errs29 = errors;
-																										if (!validate431(data18, {
-																											instancePath: instancePath + "/outsideReach/" + i1 + "/model",
-																											parentData: data15,
-																											parentDataProperty: "model",
-																											rootData,
-																											dynamicAnchors
-																										})) {
-																											vErrors = vErrors === null ? validate431.errors : vErrors.concat(validate431.errors);
-																											errors = vErrors.length;
-																										}
-																										var valid5 = _errs29 === errors;
-																									} else var valid5 = true;
-																									if (valid5) {}
-																								}
+																								if (valid5) {}
 																							}
 																						}
 																					}
-																				} else {
-																					validate420.errors = [{
-																						instancePath: instancePath + "/outsideReach/" + i1,
-																						schemaPath: "#/properties/outsideReach/items/type",
-																						keyword: "type",
-																						params: { type: "object" },
-																						message: "must be object"
-																					}];
-																					return false;
 																				}
-																				if (errors === _errs24) {}
+																			} else {
+																				validate420.errors = [{
+																					instancePath: instancePath + "/outsideReach/" + i1,
+																					schemaPath: "#/properties/outsideReach/items/type",
+																					keyword: "type",
+																					params: { type: "object" },
+																					message: "must be object"
+																				}];
+																				return false;
 																			}
-																			var valid4 = _errs24 === errors;
-																			if (!valid4) break;
+																			if (errors === _errs23) {}
 																		}
-																		if (valid4) {}
-																	} else {
-																		validate420.errors = [{
-																			instancePath: instancePath + "/outsideReach",
-																			schemaPath: "#/properties/outsideReach/type",
-																			keyword: "type",
-																			params: { type: "array" },
-																			message: "must be array"
-																		}];
-																		return false;
+																		var valid4 = _errs23 === errors;
+																		if (!valid4) break;
 																	}
-																	if (errors === _errs22) {}
+																	if (valid4) {}
+																} else {
+																	validate420.errors = [{
+																		instancePath: instancePath + "/outsideReach",
+																		schemaPath: "#/properties/outsideReach/type",
+																		keyword: "type",
+																		params: { type: "array" },
+																		message: "must be array"
+																	}];
+																	return false;
 																}
-																var valid0 = _errs22 === errors;
-															} else var valid0 = true;
-															if (valid0) {
-																if (data.signature !== void 0) {
-																	let data19 = data.signature;
-																	const _errs30 = errors;
-																	if (!validate435(data19, {
-																		instancePath: instancePath + "/signature",
-																		parentData: data,
-																		parentDataProperty: "signature",
-																		rootData,
-																		dynamicAnchors
-																	})) {
-																		vErrors = vErrors === null ? validate435.errors : vErrors.concat(validate435.errors);
-																		errors = vErrors.length;
-																	}
-																	var valid0 = _errs30 === errors;
-																} else var valid0 = true;
-																if (valid0) {}
+																if (errors === _errs21) {}
 															}
+															var valid0 = _errs21 === errors;
+														} else var valid0 = true;
+														if (valid0) {
+															if (data.signature !== void 0) {
+																let data18 = data.signature;
+																const _errs29 = errors;
+																if (!validate435(data18, {
+																	instancePath: instancePath + "/signature",
+																	parentData: data,
+																	parentDataProperty: "signature",
+																	rootData,
+																	dynamicAnchors
+																})) {
+																	vErrors = vErrors === null ? validate435.errors : vErrors.concat(validate435.errors);
+																	errors = vErrors.length;
+																}
+																var valid0 = _errs29 === errors;
+															} else var valid0 = true;
+															if (valid0) {}
 														}
 													}
 												}
@@ -31141,7 +31117,7 @@ function schemaValidators(formats) {
 	exports.delivery = validate437;
 	const schema115 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/delivery.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/delivery.schema.json",
 		"title": "Delivery (encrypted work + escrowed key)",
 		"type": "object",
 		"required": [
@@ -32444,7 +32420,7 @@ function schemaValidators(formats) {
 	exports.event = validate468;
 	const schema125 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/event.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/event.schema.json",
 		"title": "Settlement event (hash-chained)",
 		"type": "object",
 		"required": [
@@ -35502,7 +35478,7 @@ function schemaValidators(formats) {
 	exports.judgment = validate515;
 	const schema141 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/judgment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/judgment.schema.json",
 		"title": "Judgment record",
 		"type": "object",
 		"required": [
@@ -46876,7 +46852,7 @@ function schemaValidators(formats) {
 	exports["operator-status"] = validate580;
 	const schema163 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/operator-status.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/operator-status.schema.json",
 		"title": "Operator status (GET /v1/status, ADR-0017)",
 		"type": "object",
 		"additionalProperties": false,
@@ -48362,7 +48338,7 @@ function schemaValidators(formats) {
 	exports.projection = validate594;
 	const schema170 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.19/projection.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/projection.schema.json",
 		"title": "Settlement projection (what anyone may read about a private deal)",
 		"description": "GET /v1/commitments/{id}/terms without a ReadToken at disclosure level private or judgment (ADR-0024 §3, §8): the fields settlement enforces in the clear and hashes of the rest, enough to check coverage and trigger any timeout. With per-deal keys the addresses name no long-term identity. disclosed carries a body only once its key was published and checked against its hash.",
 		"type": "object",
@@ -75584,7 +75560,26 @@ function revertData(e) {
 	};
 	return walk(e);
 }
-var BY_NAME, BEACON_ERRORS, BY_MESSAGE, MISSING_BLOCK;
+function transportFailed(e) {
+	const seen = /* @__PURE__ */ new Set();
+	let transport = false;
+	const walk = (x) => {
+		if (!x || typeof x !== "object" || seen.has(x)) return true;
+		seen.add(x);
+		const o = x;
+		const texts = [
+			o["message"],
+			o["details"],
+			o["shortMessage"]
+		].filter((m) => typeof m === "string");
+		if (o["name"] === "ExecutionRevertedError" || o["name"] === "ContractFunctionRevertedError" || o["code"] === 3 || texts.some((m) => ANSWERED.test(m))) return false;
+		const status = o["status"];
+		if (TRANSPORT_NAMES.has(String(o["name"])) || TRANSPORT_CODES.has(Number(o["code"])) || typeof status === "number" && (status === 429 || status >= 500) || texts.some((m) => TRANSPORT_TEXT.test(m))) transport = true;
+		return [o["cause"], o["error"]].every((v) => walk(v));
+	};
+	return walk(e) && (transport || missingBlock(e));
+}
+var BY_NAME, BEACON_ERRORS, BY_MESSAGE, MISSING_BLOCK, TRANSPORT_NAMES, TRANSPORT_CODES, TRANSPORT_TEXT, ANSWERED;
 var init_errors = __esmMin((() => {
 	init_dist$3();
 	init__esm();
@@ -75619,6 +75614,26 @@ var init_errors = __esmMin((() => {
 		[/exceeds balance|insufficient/i, "insufficient_funds"]
 	];
 	MISSING_BLOCK = /header not found|block not found|unknown block|block at (?:number|hash) "[^"]{1,80}" could not be found/i;
+	TRANSPORT_NAMES = /* @__PURE__ */ new Set([
+		"HttpRequestError",
+		"TimeoutError",
+		"BlockNotFoundError",
+		"ResourceNotFoundRpcError",
+		"ResourceUnavailableRpcError",
+		"LimitExceededRpcError",
+		"SocketClosedError",
+		"WebSocketRequestError",
+		"TransactionNotFoundError",
+		"TransactionReceiptNotFoundError"
+	]);
+	TRANSPORT_CODES = /* @__PURE__ */ new Set([
+		-32001,
+		-32002,
+		-32005,
+		429
+	]);
+	TRANSPORT_TEXT = /header not found|block not found|unknown block|requested resource not found|resource unavailable|missing trie node|\btimed out\b|\btimeout\b|took too long to respond|too many requests|rate.?limit|status:?\s*(429|5\d\d)\b|service unavailable|bad gateway|gateway time|fetch failed|socket hang up|network ?error|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND/i;
+	ANSWERED = /execution reverted|revert|out of gas|invalid opcode|stack (under|over)flow/i;
 }));
 
 // packages/settlement/dist/src/interface.js
@@ -76136,7 +76151,7 @@ function submissionCommitmentId(s) {
 		default: return s.message.commitmentId;
 	}
 }
-var broadcast, DEFAULT_DEPLOY_BUDGET, CHAIN_FINAL, Reverted, GENESIS_HASH, UINT256_MAX, lc, secs, signedEnvelope, STAGES, PRE_FUNDING, chainStageOf, BALANCE_TTL_MS, RECEIPT_READ_RETRY_MS, RECEIPT_READ_BUDGET_MS, sleep, LOG_TYPES, KEY_PATHS, str, APPEAL_GROUNDS, BEACON_SOURCES, ROLES, OUTCOMES, OPEN_GRACE_MS, RECENT_MS, POSTED_KEYS_MAX, TIMEOUTS$1, RAN, LATEST_SECONDS, chainTime, decidedBy, EvmSettlement, ERC3009_FIELDS, DOMAIN_FIELDS;
+var broadcast, DEFAULT_DEPLOY_BUDGET, RETRY_FIRST_MS, RETRY_MAX_MS, RETRY_FOR_MS, backoffMs, Reverted, GENESIS_HASH, UINT256_MAX, lc, secs, signedEnvelope, STAGES, PRE_FUNDING, chainStageOf, BALANCE_TTL_MS, RECEIPT_READ_RETRY_MS, RECEIPT_READ_BUDGET_MS, sleep, LOG_TYPES, KEY_PATHS, str, APPEAL_GROUNDS, BEACON_SOURCES, ROLES, OUTCOMES, OPEN_GRACE_MS, RECENT_MS, POSTED_KEYS_MAX, TIMEOUTS$1, RAN, LATEST_SECONDS, chainTime, decidedBy, EvmSettlement, ERC3009_FIELDS, DOMAIN_FIELDS;
 var init_evm_settlement = __esmMin((() => {
 	init_dist$3();
 	init__esm();
@@ -76155,11 +76170,10 @@ var init_evm_settlement = __esmMin((() => {
 		perDay: 20,
 		maxGas: 25000000n
 	};
-	CHAIN_FINAL = [
-		"Released",
-		"Refunded",
-		"Settled"
-	];
+	RETRY_FIRST_MS = 5e3;
+	RETRY_MAX_MS = 3e5;
+	RETRY_FOR_MS = 18e5;
+	backoffMs = (tries) => Math.min(RETRY_FIRST_MS * 2 ** (tries - 1), RETRY_MAX_MS);
 	Reverted = class extends Refusal {
 		block;
 		at;
@@ -76442,31 +76456,9 @@ var init_evm_settlement = __esmMin((() => {
 			return this.books.get(id)?.state ?? null;
 		}
 		behindStage(id) {
-			const b = this.books.get(id)?.behind;
-			return b ? { stage: b.stage } : null;
-		}
-		chainFinal(id) {
-			const b = this.books.get(id)?.behind;
-			if (!b || !CHAIN_FINAL.includes(b.stage)) return null;
-			if (!b.finalSeenAt) {
-				b.finalSeenAt = this.now();
-				this.dirty.add(id);
-			}
-			return {
-				state: b.stage,
-				seenAt: b.finalSeenAt
-			};
-		}
-		carriedFiles(id) {
-			const b = this.books.get(id);
-			return b ? [
-				b.delivery,
-				b.carried,
-				b.posted
-			] : [];
-		}
-		finalForDeletion(id, book) {
-			return book.behind ? this.chainFinal(id) !== null : this.finalAt(book) !== null;
+			const book = this.books.get(id);
+			if (book?.behind) return { stage: book.behind.stage };
+			return book?.retry ? { stage: book.retry.stage } : null;
 		}
 		log() {
 			return [...this.log_];
@@ -76575,7 +76567,7 @@ var init_evm_settlement = __esmMin((() => {
 					removed: [],
 					events: []
 				};
-				if (!book || !this.finalForDeletion(id, book)) return out;
+				if (!book || book.behind || this.finalAt(book) === null) return out;
 				const terms = book.state.terms;
 				if (!isPruned(terms) && !isSealed(terms)) {
 					const { pruned, removed } = pruneTerms(terms);
@@ -76609,7 +76601,7 @@ var init_evm_settlement = __esmMin((() => {
 		}
 		holdsBody(id) {
 			const book = this.books.get(id);
-			if (!book || !this.finalForDeletion(id, book)) return false;
+			if (!book || book.behind || this.finalAt(book) === null) return false;
 			const t = book.state.terms;
 			return !isPruned(t) && !isSealed(t);
 		}
@@ -77596,7 +77588,7 @@ var init_evm_settlement = __esmMin((() => {
 			const t = termsView(book.state.terms);
 			switch (timeout) {
 				case "expire_offer": {
-					if (book.behind) refuse("invalid_state", this.lag(id));
+					if (book.behind || book.retry) refuse("invalid_state", this.lag(id));
 					const at = this.now();
 					const before = book.state;
 					const next = this.stepped(before, {
@@ -77683,7 +77675,16 @@ var init_evm_settlement = __esmMin((() => {
 		}
 		async send(id, fn, to, data, mirror, options, dryRun, actor, ctx = {}) {
 			const book = this.bookOf(id);
-			if (book.behind && !TIMEOUTS$1.has(fn)) refuse("invalid_state", this.lag(id));
+			if (book.retry && !book.behind && TIMEOUTS$1.has(fn)) {
+				book.retry = {
+					...book.retry,
+					nextAt: Math.min(book.retry.nextAt, this.nowMs())
+				};
+				const before = book.retry;
+				await this.catchUp(id).catch((e) => this.retryFailed(id, book, e));
+				if (book.retry === before && !book.behind) this.retryMissed(id, book);
+			}
+			if (book.behind && !TIMEOUTS$1.has(fn) || book.retry && !book.behind) refuse("invalid_state", this.lag(id));
 			if (fn === "agreeAndFund") {
 				const t = book.state.terms;
 				const struck = [t.buyer, t.seller].find((a) => (this.struck.get(lc(a)) ?? 0) > Date.parse(this.now()));
@@ -77987,7 +77988,10 @@ var init_evm_settlement = __esmMin((() => {
 			return out;
 		}
 		lag(id) {
-			const b = this.books.get(id)?.behind;
+			const book = this.books.get(id);
+			const b = book?.behind;
+			const r = book?.retry;
+			if (!b && r) return `Catching up with the chain: ${r.reason}. This node tries again at ${toTimestamp(Math.ceil(r.nextAt / 1e3) * 1e3)} (try ${r.tries + 1}), for up to ${RETRY_FOR_MS / 6e4} minutes from the first try; until then the state shown may trail the contract's.`;
 			if (!b) return null;
 			const shown = `The state shown is the contract's (dealOf: ${b.stage}); this node's events stop before transaction ${b.tx}.`;
 			return b.waiting ? `Behind the chain: ${b.reason} ${shown} The seller posts the same signed delivery to POST /v1/commitments/${id}/deliveries; this node then joins it to the deal with no second transaction, and the adjudicators get their envelopes.` : `Behind the chain: ${b.reason} ${shown}`;
@@ -77997,14 +78001,33 @@ var init_evm_settlement = __esmMin((() => {
 				applied: 0,
 				seen: 0,
 				behind: 0,
+				retry: 0,
 				unknown: 0
 			};
 			for (const [id, book] of this.books) {
+				if (!book.retry || book.behind || this.nowMs() < book.retry.nextAt) continue;
+				await this.enqueue(id, async () => {
+					if (!book.retry || book.behind || this.nowMs() < book.retry.nextAt) return;
+					const before = book.retry;
+					let r = await this.catchUp(id).catch((e) => this.retryFailed(id, book, e));
+					if (book.retry === before && !book.behind) r = this.retryMissed(id, book);
+					for (const k of [
+						"applied",
+						"behind",
+						"retry"
+					]) report[k] += r[k];
+				});
+			}
+			for (const [id, book] of this.books) {
 				if (!book.posted) continue;
 				await this.enqueue(id, async () => {
-					if (book.state.kind === "Held" && !book.behind) {
+					if (book.state.kind === "Held" && !book.behind && !book.retry) {
 						const r = await this.catchUp(id).catch(() => null);
-						if (r) for (const k of ["applied", "behind"]) report[k] += r[k];
+						if (r) for (const k of [
+							"applied",
+							"behind",
+							"retry"
+						]) report[k] += r[k];
 					}
 					await this.settlePosted(id, book).catch(() => void 0);
 				});
@@ -78020,7 +78043,7 @@ var init_evm_settlement = __esmMin((() => {
 			}
 			for (const [id, stage] of stages) {
 				const book = this.books.get(id);
-				if (!book || book.behind || (this.relayedAt.get(id) ?? -1) > mark) continue;
+				if (!book || book.behind || book.retry || (this.relayedAt.get(id) ?? -1) > mark) continue;
 				const s = book.state;
 				const expect = chainStageOf(s.kind);
 				if (stage.stage !== expect) {
@@ -78033,6 +78056,8 @@ var init_evm_settlement = __esmMin((() => {
 		async follow(id, tx, stage, known) {
 			const book = this.books.get(id);
 			const note = this.noteOf(tx.hash, id);
+			const pending = book.retry;
+			if (pending && !book.behind && !this.applied(id, tx.hash) && (lc(pending.tx) !== lc(tx.hash) || this.nowMs() < pending.nextAt)) return "retry";
 			if (this.applied(id, tx.hash)) {
 				if (note) {
 					await this.answer(id, book, note, this.log_.filter((e) => e.commitmentId === id && lc(String(e.payload["tx"])) === lc(tx.hash)));
@@ -78055,9 +78080,14 @@ var init_evm_settlement = __esmMin((() => {
 			let r;
 			try {
 				r = await this.step(id, book, tx, stage, known ?? (note ? deliveryOf(note) : void 0), note);
+				if (book.retry) {
+					delete book.retry;
+					this.dirty.add(id);
+				}
 			} catch (e) {
-				r = this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${e.message}.`);
+				r = transportFailed(e) ? this.retryLater(id, book, tx, stage, e) : this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${e.message}.`);
 			}
+			if (r === "retry") return r;
 			if (note) {
 				if (r === "applied") {
 					this.feeNote(id, note);
@@ -78070,7 +78100,6 @@ var init_evm_settlement = __esmMin((() => {
 		}
 		stillBehind(id, book, tx, stage) {
 			if (stage) Object.assign(book.behind, stage);
-			this.seenFinal(book.behind);
 			book.behind.waiting?.push(tx);
 			this.dirty.add(id);
 			this.custodyBehind(id, book, tx);
@@ -78121,6 +78150,7 @@ var init_evm_settlement = __esmMin((() => {
 				applied: 0,
 				seen: 0,
 				behind: 0,
+				retry: 0,
 				reverted: 0,
 				dropped: 0,
 				unknown: 0,
@@ -78445,23 +78475,89 @@ var init_evm_settlement = __esmMin((() => {
 				default: return `this node does not check ${r.fn} against logs`;
 			}
 		}
+		nowMs() {
+			return Date.parse(this.now());
+		}
+		retryLater(id, book, tx, stage, e) {
+			const now = this.nowMs();
+			const prev = book.retry && lc(book.retry.tx) === lc(tx.hash) ? book.retry : void 0;
+			const since = prev?.since ?? now;
+			const tries = (prev?.tries ?? 0) + 1;
+			const reason = `this node could not read the chain to rebuild transaction ${tx.hash}: ${String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 300)}`;
+			if (now - since >= 18e5) {
+				delete book.retry;
+				return this.fallBehind(id, book, tx, stage, `${reason}. It tried ${tries} times over ${Math.round((now - since) / 1e3)} s.`);
+			}
+			this.unsee(id, tx.hash, book);
+			book.retry = {
+				tx: tx.hash,
+				stage: stage?.stage ?? prev?.stage ?? chainStageOf(book.state.kind),
+				since,
+				tries,
+				nextAt: now + backoffMs(tries),
+				reason
+			};
+			this.dirty.add(id);
+			return "retry";
+		}
+		retryAgain(id, book, why) {
+			const r = book.retry;
+			const none = {
+				applied: 0,
+				seen: 0,
+				behind: 0,
+				retry: 0
+			};
+			const now = this.nowMs();
+			const tries = r.tries + 1;
+			if (now - r.since >= 18e5) {
+				delete book.retry;
+				this.fallBehind(id, book, { hash: r.tx }, { stage: r.stage }, `${r.reason}. It tried ${tries} times over ${Math.round((now - r.since) / 1e3)} s; ${why}.`);
+				return {
+					...none,
+					behind: 1
+				};
+			}
+			book.retry = {
+				...r,
+				tries,
+				nextAt: now + backoffMs(tries)
+			};
+			this.dirty.add(id);
+			return {
+				...none,
+				retry: 1
+			};
+		}
+		retryFailed(id, book, e) {
+			if (!book.retry || book.behind) return {
+				applied: 0,
+				seen: 0,
+				behind: 0,
+				retry: 0
+			};
+			return this.retryAgain(id, book, `the last pass could not read this deal's transactions: ${String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 300)}`);
+		}
+		retryMissed(id, book) {
+			return this.retryAgain(id, book, `the last pass did not find transaction ${book.retry.tx} among this deal's logs`);
+		}
+		unsee(id, hash, book) {
+			const h = lc(hash);
+			this.appliedTxs.get(id)?.delete(h);
+			if ((book.chainTxs ?? []).includes(h)) book.chainTxs = book.chainTxs.filter((x) => x !== h);
+			this.dirty.add(id);
+		}
 		fallBehind(id, book, tx, stage, reason, waiting) {
-			const seen = book.behind?.finalSeenAt;
 			book.behind = {
 				stage: stage?.stage ?? "unknown",
 				tx: tx.hash,
 				reason,
-				...waiting ? { waiting } : {},
-				...seen ? { finalSeenAt: seen } : {}
+				...waiting ? { waiting } : {}
 			};
-			this.seenFinal(book.behind);
 			if (!waiting) delete book.posted;
 			this.dirty.add(id);
 			this.custodyBehind(id, book, tx.logs ? tx : void 0);
 			return "behind";
-		}
-		seenFinal(b) {
-			if (!b.finalSeenAt && CHAIN_FINAL.includes(b.stage)) b.finalSeenAt = this.now();
 		}
 		rebuild(id, book, call, tx, known, note) {
 			const s = book.state;
@@ -78809,7 +78905,8 @@ var init_evm_settlement = __esmMin((() => {
 			const report = {
 				applied: 0,
 				seen: 0,
-				behind: 0
+				behind: 0,
+				retry: 0
 			};
 			for (const tx of txs) report[await this.follow(id, tx, stages.get(id), known)]++;
 			this.relayedAt.set(id, this.log_.length);
@@ -78935,7 +79032,6 @@ var init_evm_settlement = __esmMin((() => {
 			const id = d.commitmentId;
 			const behind = book.behind;
 			const waiting = behind.waiting;
-			if (isPruned(book.state.terms)) refuse("invalid_state", `the contract holds this deal ${behind.stage}, a final stage, and this node deleted its terms body then (ADR-0058); its book stays behind the chain`);
 			await this.check({
 				...d,
 				type: "Delivery"
