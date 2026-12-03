@@ -208,6 +208,8 @@ describe('pinned_key in base.sh', () => {
     expect(kept.split('\n').filter((l) => l.startsWith('pub:'))).toHaveLength(1);
     expect(kept).toContain(`fpr:::::::::${pinned}:`);
     expect(check(extra, pinned).status).not.toBe(0);
+    spawnSync('gpgconf', ['--homedir', home, '--kill', 'all']);
+    expect(spawnSync('pgrep', ['-f', `gpg-agent --homedir ${home}`]).status).toBe(1);
   });
 });
 
