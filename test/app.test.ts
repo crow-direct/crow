@@ -47,6 +47,22 @@ describe("Crow's Slack app", () => {
   const made = (method: string) => s.calls.filter((c) => c.method === method);
   const app = (runner: Runner, c: Partial<Config> = {}) => new CrowSlackApp(api, runner, config(c), { now: () => NOW });
 
+  it('says on the card what is bought, from whom, and why it asks, in the owner\'s words', async () => {
+    const card = { ...needed, vendorName: "Crow's test seller", scope: { rows: 5 }, gate: 'the request gives 2 values for rows', why: ['classifier: the classifier did not label the job routine', 'classifier: the classifier matched no task, not squares'] };
+    const a = app(fakeRunner(() => ({ code: 3, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, card, { kind: 'job.end', state: 'needs_approval', requestId: REQ }] })));
+    await a.handle(mention());
+    await a.idle();
+    const text = made('chat.postMessage')[0]!.body.text as string;
+    assert.match(text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares \(rows 5\) from Crow's test seller for 2\.00 tUSDC\./);
+    assert.match(text, /buying: squares \(rows 5\)\nseller: Crow's test seller\namount: 2\.00 tUSDC\ndeliver by: 2026-12-02T11:00:00Z\nwhy asked: Your message gives 2 values for rows; the agent chose rows 5\n/);
+    assert.doesNotMatch(text, /classifier:/);
+    const over = { ...needed, why: ['price: 2500000 base units is above the auto limit of 2000000'] };
+    const b = app(fakeRunner(() => ({ code: 3, lines: [over, { kind: 'job.end', state: 'needs_approval', requestId: REQ }] })));
+    await b.handle(mention());
+    await b.idle();
+    assert.match(made('chat.postMessage').at(-1)!.body.text as string, /why asked: The price is above the amount Crow buys on its own\n/);
+  });
+
   it('starts a job for a listed requester and posts the offer with the approvers tagged', async () => {
     const r = fakeRunner(() => ({ code: 3, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, needed, { kind: 'job.end', state: 'needs_approval', requestId: REQ }] }));
     const a = app(r);
@@ -57,7 +73,7 @@ describe("Crow's Slack app", () => {
     const posts = made('chat.postMessage');
     assert.equal(posts.length, 1);
     assert.equal(posts[0]!.body.thread_ts, TS);
-    assert.match(posts[0]!.body.text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares from crow-test\./);
+    assert.match(posts[0]!.body.text, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy squares from crow-test for 2\.00 tUSDC\./);
     assert.match(posts[0]!.body.text, /amount: 2\.00 tUSDC/);
     assert.deepEqual(posts[0]!.body.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_approve', `${REQ}|${JOB}`], ['crow_decline', `${REQ}|${JOB}`], ['crow_details', `${REQ}|${JOB}`]]);
     assert.equal(posts[0]!.auth, 'Bearer xoxb-test');
