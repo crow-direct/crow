@@ -333,6 +333,24 @@ The maintainers keep the notes on agent sessions and permission prompts privatel
 
 Each entry records one deploy as it ran: the date and time in UTC, the commit, each Worker's new version and its rollback target, and what was measured after it. The deploy scripts print the entry's first line (`pnpm demo-cloud:deploy`, `pnpm site:deploy`, `node apps/test-agents/scripts/deploy.mjs`). The values are true for their date: for what runs now, read "What is live" above and each node's discovery.
 
+### A seller's refusal reason reaches the buyer (deployed 2026-12-03, 13:55 to 13:59 UTC)
+
+Rafa's go-ahead: "deploy them" (2026-12-03), for pull request 917 (T-666) and crow-slack-app pull request 8.
+
+**Site deploy 2026-12-03 13:55 UTC, commit `94cb3a3` on a detached HEAD: pass.** crow-site `ceb70523-a01b-4065-90cb-045cfb0261c4` (rollback target `91dc7cd5-3806-4443-aa92-9541c878bff3`).
+
+**Hosted seller pilot-scan-1 deploy 2026-12-03 13:58 UTC, commit `94cb3a3` on a detached HEAD: pass.** crow-seller-pilot-scan-1 `b19f3b56-1cdd-4d79-ba5c-71a26ef5701c` (rollback target `0ae084de-14ad-44d2-8888-2aee4d49fdc4`).
+
+**Hosted seller pilot-scan-2 deploy 2026-12-03 13:59 UTC, commit `94cb3a3` on a detached HEAD: pass.** crow-seller-pilot-scan-2 `6dde09e5-d2b5-4836-a27d-7796aab00e39` (rollback target `14902608-9a18-4b51-a2b7-3c914ef5ab3f`).
+
+**Measured after the deploys:**
+- The live `serve.mjs`, `seller-worker.mjs` and `setup.mjs` have the SHA-256 of the build. `ref/requests.txt` serves the decline convention.
+- Both hosted sellers read `operational`, with their configuration hashes unchanged and 0 open deals.
+
+**Not deployed:**
+- The operators and the test agents: neither imports the changed code.
+- The procurement runner and the Slack app run from checkouts on Rafa's Mac. Both were fast-forwarded: the runner to `e5562ef`, which contains `94cb3a3`, and the Slack app to `ffa4ee0`. The Slack app was not running, so it picks the change up at its next start.
+
 ### The held reject reaches Sepolia through the built-in pin (deployed 2026-12-02, 19:43 UTC)
 
 The operators carry pull request 895 (T-655's follow-up: a held reject reaches Sepolia through the built-in pin). The record comes from the coordinator's report; the smoke deal's times are read from the operators' public event log.
