@@ -1,7 +1,7 @@
 import { holdbackDomain, readTokenHeader, requestId, signMessage, verifyMessage, type Address, type Hex32, type InboxRequest } from '@holdback/core';
-import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal } from '@holdback/core/crypto';
+import { encodePublicKey, encryptionKeyPairFromSecretKey, openProposal, sealProposal } from '@holdback/core/crypto';
 import { hexToBytes, type Hex } from 'viem';
-import { plain } from './plain.ts';
+import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -174,11 +174,70 @@ export class InboxReader {
   }
 }
 
+export const DECLINE_BYTES = 1024;
+export const DECLINES_PER_DAY = 20;
+
+export function declinePlaintext(requestId: string, reason: string): Uint8Array {
+  const words = quotedWords(reason);
+  if (words === undefined) throw new Error('a decline needs a reason');
+  const json = JSON.stringify({ type: 'crow-decline', requestId: requestId.toLowerCase(), sellerReason: words });
+  const bytes = new TextEncoder().encode(json);
+  if (bytes.length > DECLINE_BYTES) throw new Error(`the decline is ${bytes.length} bytes, over ${DECLINE_BYTES}`);
+  return new TextEncoder().encode(json + ' '.repeat(DECLINE_BYTES - bytes.length));
+}
+
+export function declineOf(bytes: Uint8Array, requestId: string): string | undefined {
+  if (bytes.length > DECLINE_BYTES) return undefined;
+  let v: J;
+  try {
+    v = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(v) || v.type !== 'crow-decline' || typeof v.requestId !== 'string' || v.requestId.toLowerCase() !== requestId.toLowerCase()) return undefined;
+  return quotedWords(v.sellerReason);
+}
+
+export interface DeclineOptions {
+  operators: string[];
+  key: Hex;
+  domain: ReturnType<typeof holdbackDomain>;
+  from: string;
+  to: string;
+  buyerEncryptionPublicKey: string;
+  requestId: string;
+  reason: string;
+  expiresAt: string;
+  fetch?: typeof fetch;
+}
+
+export async function sendDecline(o: DeclineOptions): Promise<{ id: Hex32; accepted: number; statuses: string[] }> {
+  if (!ADDRESS.test(o.to)) throw new Error('the request names no address to answer');
+  if (!X25519.test(o.buyerEncryptionPublicKey)) throw new Error('the proposal names no encryption key to seal the decline to');
+  const sealed = await sealProposal(declinePlaintext(o.requestId, o.reason), o.buyerEncryptionPublicKey);
+  const unsigned = { type: 'Request' as const, from: o.from.toLowerCase() as Address, to: o.to.toLowerCase() as Address, sealed, nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}` as Hex32, expiresAt: o.expiresAt as never };
+  const body = { ...unsigned, signature: await signMessage(o.key, o.domain, unsigned as never) };
+  const id = requestId(o.domain, body as never);
+  const statuses: string[] = [];
+  let accepted = 0;
+  for (const api of o.operators) {
+    try {
+      const res = await (o.fetch ?? fetch)(`${api}/v1/requests`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': id }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+      await res.body?.cancel().catch(() => {});
+      statuses.push(`${new URL(api).host} ${res.status}`);
+      if (res.status === 200) accepted++;
+    } catch (e) {
+      statuses.push(`${new URL(api).host} ${plain((e as Error).message).slice(0, 80)}`);
+    }
+  }
+  return { id, accepted, statuses };
+}
+
 export const INBOX_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Requests to approve</title>
 <style>body{font:15px system-ui,sans-serif;margin:24px;max-width:960px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}pre{white-space:pre-wrap;word-break:break-all;margin:0;font-size:12px;max-height:12em;overflow:auto}input{font:inherit}button{font:inherit;margin:2px}</style></head>
 <body><h1>Requests to approve</h1>
-<p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining sends nothing. Test tokens only.</p>
+<p>Each row is a buyer's proposal from Crow's request inbox. Approving makes one offer from your seller address to that buyer, at the price you approve. Declining with a reason sends the buyer a sealed note with your words, at most 200 characters; declining without one sends nothing. Test tokens only.</p>
 <p><label>Approval credential <input id="cred" type="password" autocomplete="off" size="40"></label> <button id="load">Show requests</button> <span id="note"></span></p>
 <table><thead><tr><th>Request</th><th>Buyer</th><th>Order</th><th>Proposed</th><th>Your price</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <script>
@@ -205,15 +264,16 @@ async function load() {
     cell(tr, r.proposed ? r.proposed.amount : '');
     cell(tr, r.catalogue ? r.catalogue.amount : '');
     cell(tr, r.expiresAt || '');
-    cell(tr, r.status + (r.commitmentId ? ' ' + r.commitmentId : ''));
+    cell(tr, r.status + (r.commitmentId ? ' ' + r.commitmentId : '') + (r.sellerReason ? ' (said: ' + r.sellerReason + ')' : ''));
     const td = document.createElement('td');
     if (r.status === 'pending') {
       const at = document.createElement('input'); at.size = 12; at.placeholder = 'other price';
       const ok = document.createElement('button'); ok.textContent = 'Approve';
       ok.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/approve', at.value ? { price: at.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      const why = document.createElement('input'); why.size = 24; why.maxLength = 200; why.placeholder = 'reason for the buyer (optional)';
       const no = document.createElement('button'); no.textContent = 'Decline';
-      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline'); } catch (e) { alert(e.message); } load(); };
-      td.append(at, ok, no);
+      no.onclick = async () => { try { await call('POST', '/requests/' + r.requestId + '/decline', why.value.trim() ? { reason: why.value.trim() } : {}); } catch (e) { alert(e.message); } load(); };
+      td.append(at, ok, why, no);
     }
     tr.append(td); rows.append(tr);
   }

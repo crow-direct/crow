@@ -156,6 +156,8 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     x.progress?.('proposal.sent', { requestId: p.requestId, to: p.to, priceBaseUnits: p.price, feeBaseUnits: p.fee, budgetBaseUnits: p.budget, expiresAt: p.expiresAt, operators: p.posted.filter((y: J) => y.status === 200).length });
     const got = await run(['await', String(p.purchase), String(inbox.waitSec)], env, (l) => l, INBOX);
     const j = lastJson(got.stdout);
+    const declinedWith = got.code === 4 && j?.refused === true ? quotedWords(j.sellerReason) : undefined;
+    if (declinedWith !== undefined) return { ok: false, reason: 'the seller declined the proposal: nothing was paid', sellerSaid: declinedWith };
     if (got.code === 4 && j?.noOffer) return { ok: false, reason: `no offer from the seller within ${inbox.waitSec} s: nothing was paid` };
     if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the offer could not be read: ${tail(got.stderr)}` };
     const check = j.vault?.check ?? {};

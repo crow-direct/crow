@@ -2,12 +2,12 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { concat, isAddressEqual, keccak256, recoverMessageAddress, recoverTypedDataAddress, stringToHex, type Hex } from 'viem';
 import { generatePrivateKey, toAccount } from 'viem/accounts';
 import { holdUntil, preflightDelivery } from '@holdback/judgment';
-import { plain } from './plain.ts';
+import { plain, quotedWords } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
 import { FilesNotAdded, isRedirect, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
-import { cardOf, INBOX_PAGE, InboxReader, inboxConfigFrom, intakeKeys, priceFor, readRow, type InboxConfig } from './seller-inbox.ts';
+import { cardOf, DECLINES_PER_DAY, INBOX_PAGE, InboxReader, inboxConfigFrom, intakeKeys, priceFor, readRow, sendDecline, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
 import { checkServedSettlement, commitmentIdOf, deliveryHashOf, freshNonce, isAddressText, jcs, jcsHash, knownPins, moneyAddressWarnings, operatorFeeOf, publicOfferTerms, typedDataFile, typedOf, verifyPrepared } from './verify.ts';
 
@@ -242,6 +242,8 @@ export interface InboxEntry {
   by?: string;
   catalogue?: { token: string; amount: string };
   price?: { token: string; amount: string };
+  sellerReason?: string;
+  declineSent?: { id: string; accepted: number; at: string };
 }
 export interface Journal {
   deals: Record<string, Deal>;
@@ -1445,9 +1447,14 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
         } catch (e) {
           if (e instanceof Refused && e.status === 503) continue;
           const why = plain((e as Error).message).slice(0, 300);
-          seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt };
+          const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
+          seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
           log(`Request ${r.id} from ${p.buyer} is not held: ${why}.`);
           emit('request.ignored', { requestId: r.id, why });
+          if (sellerReason) {
+            const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
+            if (declineSent) seen[r.id] = { ...seen[r.id]!, declineSent };
+          }
         }
         changed = true;
         continue;
@@ -1472,9 +1479,14 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           continue;
         }
         const why = plain((e as Error).message).slice(0, 300);
-        seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt };
+        const sellerReason = e instanceof Refused ? e.sellerReason : undefined;
+        seen[r.id] = { at, outcome: 'ignored', why, expiresAt: r.expiresAt, ...(sellerReason ? { sellerReason } : {}) };
         log(`Request ${r.id} from ${p.buyer} gets no offer: ${why}.`);
         emit('request.ignored', { requestId: r.id, why });
+        if (sellerReason) {
+          const declineSent = await declineWith(r.id, String(row.request.from), p, r.expiresAt, sellerReason, now);
+          if (declineSent) seen[r.id] = { ...seen[r.id]!, declineSent };
+        }
       }
       changed = true;
     }
@@ -1496,6 +1508,27 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
 
   const approving = new Set<string>();
   const statusOf = (e: InboxEntry): string => (e.outcome === 'countered' ? 'offered' : e.outcome);
+  async function declineWith(id: string, from: string | undefined, p: { buyerEncryptionPublicKey: string }, expiresAt: string | undefined, reason: string, now: number): Promise<InboxEntry['declineSent']> {
+    const seen = (journal.inbox ??= {});
+    const sentToday = Object.values(seen).filter((x) => x.declineSent && Date.parse(x.declineSent.at) > Date.now() - 86_400_000).length;
+    if (sentToday >= DECLINES_PER_DAY) {
+      log(`Request ${id}: no decline is sent: ${DECLINES_PER_DAY} were sent in the last 24 hours.`);
+      return undefined;
+    }
+    if (!from || !expiresAt || !(Date.parse(expiresAt) > now + 60_000)) {
+      log(`Request ${id}: no decline is sent: the request ${!from ? 'names no sender' : 'expires within a minute'}.`);
+      return undefined;
+    }
+    try {
+      const sent = await sendDecline({ operators, key: sellerKey, domain: inboxDomain!, from: seller.address, to: from, buyerEncryptionPublicKey: p.buyerEncryptionPublicKey, requestId: id, reason, expiresAt });
+      log(`Request ${id}: the decline ${sent.id} with your reason went to ${from}: ${sent.statuses.join(', ')}.`);
+      emit('request.decline_sent', { requestId: id, accepted: sent.accepted });
+      return { id: sent.id, accepted: sent.accepted, at: new Date().toISOString() };
+    } catch (e) {
+      log(`Request ${id}: the decline was not sent: ${plain((e as Error).message).slice(0, 200)}.`);
+      return undefined;
+    }
+  }
   async function inboxRoute(req: Request, path: string): Promise<Response | undefined> {
     if (inbox?.approve !== 'manual') return undefined;
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -1511,7 +1544,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       if (req.method !== 'GET') return json(405, { type: 'method_not_allowed', detail: 'GET /requests lists the requests' });
       const items = Object.entries(seen)
         .filter(([, e]) => e.proposal !== undefined)
-        .map(([id, e]) => ({ requestId: id, status: statusOf(e) === 'pending' && Date.parse(e.expiresAt ?? '') <= now ? 'expired' : statusOf(e), from: e.from, buyer: e.proposal!.buyer, scope: e.proposal!.scope, ...(e.proposal!.options === undefined ? {} : { options: e.proposal!.options }), ...(e.proposal!.want === undefined ? {} : { want: e.proposal!.want }), proposed: e.proposal!.price, catalogue: e.catalogue, ...(e.price ? { price: e.price } : {}), ...(e.commitmentId ? { commitmentId: e.commitmentId } : {}), ...(e.by ? { by: e.by } : {}), receivedAt: e.at, expiresAt: e.expiresAt }))
+        .map(([id, e]) => ({ requestId: id, status: statusOf(e) === 'pending' && Date.parse(e.expiresAt ?? '') <= now ? 'expired' : statusOf(e), from: e.from, buyer: e.proposal!.buyer, scope: e.proposal!.scope, ...(e.proposal!.options === undefined ? {} : { options: e.proposal!.options }), ...(e.proposal!.want === undefined ? {} : { want: e.proposal!.want }), proposed: e.proposal!.price, catalogue: e.catalogue, ...(e.price ? { price: e.price } : {}), ...(e.commitmentId ? { commitmentId: e.commitmentId } : {}), ...(e.by ? { by: e.by } : {}), ...(e.sellerReason ? { sellerReason: e.sellerReason, buyerTold: Boolean(e.declineSent && e.declineSent.accepted > 0) } : {}), receivedAt: e.at, expiresAt: e.expiresAt }))
         .sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
       return json(200, { items });
     }
@@ -1535,12 +1568,19 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     if (!isRecord(body) || !byOk(body.by)) return json(400, { type: 'invalid_body', detail: 'by, when given, is up to 200 printable ASCII characters naming who decided' });
     const by = typeof body.by === 'string' ? { by: body.by } : {};
     if (m[2] === 'decline') {
+      const reason = body.reason === undefined ? undefined : quotedWords(body.reason);
+      if (body.reason !== undefined && reason === undefined) return json(400, { type: 'invalid_body', detail: 'reason, when given, is text for the buyer: at most 200 characters are kept' });
       if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });
-      seen[id] = { ...e, ...by, outcome: 'declined', at: new Date().toISOString() };
+      seen[id] = { ...e, ...by, outcome: 'declined', at: new Date().toISOString(), ...(reason === undefined ? {} : { sellerReason: reason }) };
       save();
-      log(`Request ${id} is declined: no offer is sent.`);
+      log(`Request ${id} is declined${body.by ? ` by ${plain(body.by)}` : ''}: no offer is sent${reason === undefined ? ', and nothing tells the buyer' : ''}.`);
       emit('request.declined', { requestId: id });
-      return json(200, { requestId: id, status: 'declined' });
+      const declineSent = reason === undefined ? undefined : await declineWith(id, e.from, e.proposal, e.expiresAt, reason, now);
+      if (declineSent) {
+        seen[id] = { ...seen[id]!, declineSent };
+        save();
+      }
+      return json(200, { requestId: id, status: 'declined', ...(reason === undefined ? {} : { sellerReason: reason, buyerTold: Boolean(declineSent && declineSent.accepted > 0) }) });
     }
     if (e.outcome === 'offered' || e.outcome === 'countered') return json(200, { requestId: id, status: 'offered', commitmentId: e.commitmentId, price: e.price });
     if (e.outcome !== 'pending') return json(409, { type: 'invalid_state', detail: `request ${id} is ${statusOf(e)}` });

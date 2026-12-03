@@ -13,7 +13,7 @@ import { buildScope, checkRules, jobLimits, offerRefusals, rulesHash, RulesError
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { gist, quoteLog, readCard } from './vaultbuy.ts';
-import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal } from './vault-offer.ts';
+import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
 
@@ -965,6 +965,18 @@ describe('quotes that wait for the seller\'s approval', () => {
     expect(sellerRefusal(502, body('\u202eno\u0000w\n ok\u200b'))).toBe('now ok');
     expect(Array.from(sellerRefusal(502, body('x'.repeat(5000)))!)).toHaveLength(200);
     for (const [st, b] of [[502, body(undefined)], [502, body(7)], [502, body('\u200b ')], [503, body('busy')], [400, body('no')], [502, { type: 'other', sellerReason: 'no' }], [502, null]] as Array<[number, unknown]>) expect(sellerRefusal(st, b), JSON.stringify(b)).toBeUndefined();
+  });
+
+  it('reads a decline only for its own request, cleaned, capped and at most 1,024 bytes', () => {
+    const id = `0x${'ab'.repeat(32)}`;
+    const enc = (v: unknown, pad = 0) => new TextEncoder().encode(JSON.stringify(v) + ' '.repeat(pad));
+    expect(declineText(enc({ type: 'crow-decline', requestId: id.toUpperCase().replace('0X', '0x'), sellerReason: 'Booked\nuntil Friday\u202e' }, 800), id)).toBe('Booked until Friday');
+    expect(Array.from(declineText(enc({ type: 'crow-decline', requestId: id, sellerReason: 'y'.repeat(700) }), id)!)).toHaveLength(200);
+    expect(declineText(enc({ type: 'crow-decline', requestId: `0x${'cd'.repeat(32)}`, sellerReason: 'other request' }), id)).toBeUndefined();
+    expect(declineText(enc({ type: 'crow-proposal', requestId: id, sellerReason: 'wrong type' }), id)).toBeUndefined();
+    expect(declineText(enc({ type: 'crow-decline', requestId: id, sellerReason: 'too big' }, 1100), id)).toBeUndefined();
+    expect(declineText(new TextEncoder().encode('not json'), id)).toBeUndefined();
+    expect(declineText(enc({ type: 'crow-decline', requestId: id }), id)).toBeUndefined();
   });
 });
 
