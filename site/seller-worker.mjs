@@ -75560,7 +75560,26 @@ function revertData(e) {
 	};
 	return walk(e);
 }
-var BY_NAME, BEACON_ERRORS, BY_MESSAGE, MISSING_BLOCK;
+function transportFailed(e) {
+	const seen = /* @__PURE__ */ new Set();
+	let transport = false;
+	const walk = (x) => {
+		if (!x || typeof x !== "object" || seen.has(x)) return true;
+		seen.add(x);
+		const o = x;
+		const texts = [
+			o["message"],
+			o["details"],
+			o["shortMessage"]
+		].filter((m) => typeof m === "string");
+		if (o["name"] === "ExecutionRevertedError" || o["name"] === "ContractFunctionRevertedError" || o["code"] === 3 || texts.some((m) => ANSWERED.test(m))) return false;
+		const status = o["status"];
+		if (TRANSPORT_NAMES.has(String(o["name"])) || TRANSPORT_CODES.has(Number(o["code"])) || typeof status === "number" && (status === 429 || status >= 500) || texts.some((m) => TRANSPORT_TEXT.test(m))) transport = true;
+		return [o["cause"], o["error"]].every((v) => walk(v));
+	};
+	return walk(e) && (transport || missingBlock(e));
+}
+var BY_NAME, BEACON_ERRORS, BY_MESSAGE, MISSING_BLOCK, TRANSPORT_NAMES, TRANSPORT_CODES, TRANSPORT_TEXT, ANSWERED;
 var init_errors = __esmMin((() => {
 	init_dist$3();
 	init__esm();
@@ -75595,6 +75614,26 @@ var init_errors = __esmMin((() => {
 		[/exceeds balance|insufficient/i, "insufficient_funds"]
 	];
 	MISSING_BLOCK = /header not found|block not found|unknown block|block at (?:number|hash) "[^"]{1,80}" could not be found/i;
+	TRANSPORT_NAMES = /* @__PURE__ */ new Set([
+		"HttpRequestError",
+		"TimeoutError",
+		"BlockNotFoundError",
+		"ResourceNotFoundRpcError",
+		"ResourceUnavailableRpcError",
+		"LimitExceededRpcError",
+		"SocketClosedError",
+		"WebSocketRequestError",
+		"TransactionNotFoundError",
+		"TransactionReceiptNotFoundError"
+	]);
+	TRANSPORT_CODES = /* @__PURE__ */ new Set([
+		-32001,
+		-32002,
+		-32005,
+		429
+	]);
+	TRANSPORT_TEXT = /header not found|block not found|unknown block|requested resource not found|resource unavailable|missing trie node|\btimed out\b|\btimeout\b|took too long to respond|too many requests|rate.?limit|status:?\s*(429|5\d\d)\b|service unavailable|bad gateway|gateway time|fetch failed|socket hang up|network ?error|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND/i;
+	ANSWERED = /execution reverted|revert|out of gas|invalid opcode|stack (under|over)flow/i;
 }));
 
 // packages/settlement/dist/src/interface.js
@@ -76112,7 +76151,7 @@ function submissionCommitmentId(s) {
 		default: return s.message.commitmentId;
 	}
 }
-var broadcast, DEFAULT_DEPLOY_BUDGET, Reverted, GENESIS_HASH, UINT256_MAX, lc, secs, signedEnvelope, STAGES, PRE_FUNDING, chainStageOf, BALANCE_TTL_MS, RECEIPT_READ_RETRY_MS, RECEIPT_READ_BUDGET_MS, sleep, LOG_TYPES, KEY_PATHS, str, APPEAL_GROUNDS, BEACON_SOURCES, ROLES, OUTCOMES, OPEN_GRACE_MS, RECENT_MS, POSTED_KEYS_MAX, TIMEOUTS$1, RAN, LATEST_SECONDS, chainTime, decidedBy, EvmSettlement, ERC3009_FIELDS, DOMAIN_FIELDS;
+var broadcast, DEFAULT_DEPLOY_BUDGET, RETRY_FIRST_MS, RETRY_MAX_MS, RETRY_FOR_MS, backoffMs, Reverted, GENESIS_HASH, UINT256_MAX, lc, secs, signedEnvelope, STAGES, PRE_FUNDING, chainStageOf, BALANCE_TTL_MS, RECEIPT_READ_RETRY_MS, RECEIPT_READ_BUDGET_MS, sleep, LOG_TYPES, KEY_PATHS, str, APPEAL_GROUNDS, BEACON_SOURCES, ROLES, OUTCOMES, OPEN_GRACE_MS, RECENT_MS, POSTED_KEYS_MAX, TIMEOUTS$1, RAN, LATEST_SECONDS, chainTime, decidedBy, EvmSettlement, ERC3009_FIELDS, DOMAIN_FIELDS;
 var init_evm_settlement = __esmMin((() => {
 	init_dist$3();
 	init__esm();
@@ -76131,6 +76170,10 @@ var init_evm_settlement = __esmMin((() => {
 		perDay: 20,
 		maxGas: 25000000n
 	};
+	RETRY_FIRST_MS = 5e3;
+	RETRY_MAX_MS = 3e5;
+	RETRY_FOR_MS = 18e5;
+	backoffMs = (tries) => Math.min(RETRY_FIRST_MS * 2 ** (tries - 1), RETRY_MAX_MS);
 	Reverted = class extends Refusal {
 		block;
 		at;
@@ -76413,8 +76456,9 @@ var init_evm_settlement = __esmMin((() => {
 			return this.books.get(id)?.state ?? null;
 		}
 		behindStage(id) {
-			const b = this.books.get(id)?.behind;
-			return b ? { stage: b.stage } : null;
+			const book = this.books.get(id);
+			if (book?.behind) return { stage: book.behind.stage };
+			return book?.retry ? { stage: book.retry.stage } : null;
 		}
 		log() {
 			return [...this.log_];
@@ -77544,7 +77588,7 @@ var init_evm_settlement = __esmMin((() => {
 			const t = termsView(book.state.terms);
 			switch (timeout) {
 				case "expire_offer": {
-					if (book.behind) refuse("invalid_state", this.lag(id));
+					if (book.behind || book.retry) refuse("invalid_state", this.lag(id));
 					const at = this.now();
 					const before = book.state;
 					const next = this.stepped(before, {
@@ -77631,7 +77675,16 @@ var init_evm_settlement = __esmMin((() => {
 		}
 		async send(id, fn, to, data, mirror, options, dryRun, actor, ctx = {}) {
 			const book = this.bookOf(id);
-			if (book.behind && !TIMEOUTS$1.has(fn)) refuse("invalid_state", this.lag(id));
+			if (book.retry && !book.behind && TIMEOUTS$1.has(fn)) {
+				book.retry = {
+					...book.retry,
+					nextAt: Math.min(book.retry.nextAt, this.nowMs())
+				};
+				const before = book.retry;
+				await this.catchUp(id).catch((e) => this.retryFailed(id, book, e));
+				if (book.retry === before && !book.behind) this.retryMissed(id, book);
+			}
+			if (book.behind && !TIMEOUTS$1.has(fn) || book.retry && !book.behind) refuse("invalid_state", this.lag(id));
 			if (fn === "agreeAndFund") {
 				const t = book.state.terms;
 				const struck = [t.buyer, t.seller].find((a) => (this.struck.get(lc(a)) ?? 0) > Date.parse(this.now()));
@@ -77935,7 +77988,10 @@ var init_evm_settlement = __esmMin((() => {
 			return out;
 		}
 		lag(id) {
-			const b = this.books.get(id)?.behind;
+			const book = this.books.get(id);
+			const b = book?.behind;
+			const r = book?.retry;
+			if (!b && r) return `Catching up with the chain: ${r.reason}. This node tries again at ${toTimestamp(Math.ceil(r.nextAt / 1e3) * 1e3)} (try ${r.tries + 1}), for up to ${RETRY_FOR_MS / 6e4} minutes from the first try; until then the state shown may trail the contract's.`;
 			if (!b) return null;
 			const shown = `The state shown is the contract's (dealOf: ${b.stage}); this node's events stop before transaction ${b.tx}.`;
 			return b.waiting ? `Behind the chain: ${b.reason} ${shown} The seller posts the same signed delivery to POST /v1/commitments/${id}/deliveries; this node then joins it to the deal with no second transaction, and the adjudicators get their envelopes.` : `Behind the chain: ${b.reason} ${shown}`;
@@ -77945,14 +78001,33 @@ var init_evm_settlement = __esmMin((() => {
 				applied: 0,
 				seen: 0,
 				behind: 0,
+				retry: 0,
 				unknown: 0
 			};
 			for (const [id, book] of this.books) {
+				if (!book.retry || book.behind || this.nowMs() < book.retry.nextAt) continue;
+				await this.enqueue(id, async () => {
+					if (!book.retry || book.behind || this.nowMs() < book.retry.nextAt) return;
+					const before = book.retry;
+					let r = await this.catchUp(id).catch((e) => this.retryFailed(id, book, e));
+					if (book.retry === before && !book.behind) r = this.retryMissed(id, book);
+					for (const k of [
+						"applied",
+						"behind",
+						"retry"
+					]) report[k] += r[k];
+				});
+			}
+			for (const [id, book] of this.books) {
 				if (!book.posted) continue;
 				await this.enqueue(id, async () => {
-					if (book.state.kind === "Held" && !book.behind) {
+					if (book.state.kind === "Held" && !book.behind && !book.retry) {
 						const r = await this.catchUp(id).catch(() => null);
-						if (r) for (const k of ["applied", "behind"]) report[k] += r[k];
+						if (r) for (const k of [
+							"applied",
+							"behind",
+							"retry"
+						]) report[k] += r[k];
 					}
 					await this.settlePosted(id, book).catch(() => void 0);
 				});
@@ -77968,7 +78043,7 @@ var init_evm_settlement = __esmMin((() => {
 			}
 			for (const [id, stage] of stages) {
 				const book = this.books.get(id);
-				if (!book || book.behind || (this.relayedAt.get(id) ?? -1) > mark) continue;
+				if (!book || book.behind || book.retry || (this.relayedAt.get(id) ?? -1) > mark) continue;
 				const s = book.state;
 				const expect = chainStageOf(s.kind);
 				if (stage.stage !== expect) {
@@ -77981,6 +78056,8 @@ var init_evm_settlement = __esmMin((() => {
 		async follow(id, tx, stage, known) {
 			const book = this.books.get(id);
 			const note = this.noteOf(tx.hash, id);
+			const pending = book.retry;
+			if (pending && !book.behind && !this.applied(id, tx.hash) && (lc(pending.tx) !== lc(tx.hash) || this.nowMs() < pending.nextAt)) return "retry";
 			if (this.applied(id, tx.hash)) {
 				if (note) {
 					await this.answer(id, book, note, this.log_.filter((e) => e.commitmentId === id && lc(String(e.payload["tx"])) === lc(tx.hash)));
@@ -78003,9 +78080,14 @@ var init_evm_settlement = __esmMin((() => {
 			let r;
 			try {
 				r = await this.step(id, book, tx, stage, known ?? (note ? deliveryOf(note) : void 0), note);
+				if (book.retry) {
+					delete book.retry;
+					this.dirty.add(id);
+				}
 			} catch (e) {
-				r = this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${e.message}.`);
+				r = transportFailed(e) ? this.retryLater(id, book, tx, stage, e) : this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${e.message}.`);
 			}
+			if (r === "retry") return r;
 			if (note) {
 				if (r === "applied") {
 					this.feeNote(id, note);
@@ -78068,6 +78150,7 @@ var init_evm_settlement = __esmMin((() => {
 				applied: 0,
 				seen: 0,
 				behind: 0,
+				retry: 0,
 				reverted: 0,
 				dropped: 0,
 				unknown: 0,
@@ -78391,6 +78474,78 @@ var init_evm_settlement = __esmMin((() => {
 				case "triggerDefault": return has("Defaulted") ? null : "no Defaulted";
 				default: return `this node does not check ${r.fn} against logs`;
 			}
+		}
+		nowMs() {
+			return Date.parse(this.now());
+		}
+		retryLater(id, book, tx, stage, e) {
+			const now = this.nowMs();
+			const prev = book.retry && lc(book.retry.tx) === lc(tx.hash) ? book.retry : void 0;
+			const since = prev?.since ?? now;
+			const tries = (prev?.tries ?? 0) + 1;
+			const reason = `this node could not read the chain to rebuild transaction ${tx.hash}: ${String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 300)}`;
+			if (now - since >= 18e5) {
+				delete book.retry;
+				return this.fallBehind(id, book, tx, stage, `${reason}. It tried ${tries} times over ${Math.round((now - since) / 1e3)} s.`);
+			}
+			this.unsee(id, tx.hash, book);
+			book.retry = {
+				tx: tx.hash,
+				stage: stage?.stage ?? prev?.stage ?? chainStageOf(book.state.kind),
+				since,
+				tries,
+				nextAt: now + backoffMs(tries),
+				reason
+			};
+			this.dirty.add(id);
+			return "retry";
+		}
+		retryAgain(id, book, why) {
+			const r = book.retry;
+			const none = {
+				applied: 0,
+				seen: 0,
+				behind: 0,
+				retry: 0
+			};
+			const now = this.nowMs();
+			const tries = r.tries + 1;
+			if (now - r.since >= 18e5) {
+				delete book.retry;
+				this.fallBehind(id, book, { hash: r.tx }, { stage: r.stage }, `${r.reason}. It tried ${tries} times over ${Math.round((now - r.since) / 1e3)} s; ${why}.`);
+				return {
+					...none,
+					behind: 1
+				};
+			}
+			book.retry = {
+				...r,
+				tries,
+				nextAt: now + backoffMs(tries)
+			};
+			this.dirty.add(id);
+			return {
+				...none,
+				retry: 1
+			};
+		}
+		retryFailed(id, book, e) {
+			if (!book.retry || book.behind) return {
+				applied: 0,
+				seen: 0,
+				behind: 0,
+				retry: 0
+			};
+			return this.retryAgain(id, book, `the last pass could not read this deal's transactions: ${String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 300)}`);
+		}
+		retryMissed(id, book) {
+			return this.retryAgain(id, book, `the last pass did not find transaction ${book.retry.tx} among this deal's logs`);
+		}
+		unsee(id, hash, book) {
+			const h = lc(hash);
+			this.appliedTxs.get(id)?.delete(h);
+			if ((book.chainTxs ?? []).includes(h)) book.chainTxs = book.chainTxs.filter((x) => x !== h);
+			this.dirty.add(id);
 		}
 		fallBehind(id, book, tx, stage, reason, waiting) {
 			book.behind = {
@@ -78750,7 +78905,8 @@ var init_evm_settlement = __esmMin((() => {
 			const report = {
 				applied: 0,
 				seen: 0,
-				behind: 0
+				behind: 0,
+				retry: 0
 			};
 			for (const tx of txs) report[await this.follow(id, tx, stages.get(id), known)]++;
 			this.relayedAt.set(id, this.log_.length);
