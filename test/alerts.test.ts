@@ -96,6 +96,30 @@ describe('the alerts channel', () => {
     assert.deepEqual(alertsPosted().map((p) => p.replace(/ <https:[^>]+>$/, '')), ['No offer: the rehearsal lab sent no offer for arm-run before the wait ended (120 min). Nothing was paid.']);
   });
 
+  it('keeps the task, the seller and the requester when an approval resumes the job', async () => {
+    const R = 'r-0123456789abcdef01234567';
+    const runner = (async (args: string[], o: J = {}) => {
+      const lines: J[] = args[0] === 'run'
+        ? [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, { kind: 'quote.ask', task: 'squares', vendor: 'crow-test', vendorName: 'Crow\'s test seller' }, { kind: 'approval.needed', requestId: R, task: 'squares', vendor: 'crow-test', vendorName: 'Crow\'s test seller', total: '2000000', approvers: ['slack:T1:UAPPROVER'], why: [] }, { kind: 'job.end', state: 'needs_approval', requestId: R }]
+        : args[0] === 'show' ? [{ state: 'needs_approval', requestId: R }]
+        : [{ kind: 'approval', requestId: R, answer: 'fund', by: 'slack:T1:UAPPROVER' }, { kind: 'held', holdBaseUnits: '2000000', seller: 'crow-test' }, { kind: 'job.end', state: 'released', paidBaseUnits: '2000000', commitmentId: `0x${'ab'.repeat(32)}` }];
+      for (const l of lines) o.onLine?.(l);
+      return { code: 0, lines, stderr: '', stdout: Buffer.alloc(0) };
+    }) as unknown as Runner;
+    const a = new CrowSlackApp(api, runner, config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+    const m = mention();
+    await a.handle(m);
+    await a.idle();
+    const jobId = `slack-C1-${m.payload.event.ts}`;
+    s.calls.length = 0;
+    await a.handle({ type: 'interactive', envelope_id: 'click1', payload: { type: 'block_actions', team: { id: 'T1' }, user: { id: 'UAPPROVER', team_id: 'T1' }, channel: { id: 'C1' }, message: { ts: '1764669700.000100', thread_ts: m.payload.event.ts }, actions: [{ action_id: 'crow_approve', value: `${R}|${jobId}` }] } });
+    await a.idle();
+    const posted = alertsPosted().map((p) => p.replace(/ <https:[^>]+>$/, ''));
+    assert.deepEqual(posted, ['Payment held: 2.00 tUSDC for squares from Crow\'s test seller, pending delivery verification.', 'Delivered and paid: squares from Crow\'s test seller, 2.00 tUSDC, released.']);
+    const thread = s.calls.filter((c) => c.method === 'chat.postMessage' && c.body.channel === 'C1').map((c) => c.body.text as string);
+    assert.ok(thread.some((t) => t.startsWith('<@UOWNER> Delivered and paid.')), thread.join(' | '));
+  });
+
   it('posts nothing new without the alerts setting', async () => {
     const a = new CrowSlackApp(api, fakeRunner(JOURNEY), config(), { now: () => NOW });
     await a.handle(mention());
