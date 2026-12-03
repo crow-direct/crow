@@ -171,6 +171,44 @@ describe('live request shape (stubbed fetch)', () => {
     });
   });
 
+  describe('the stop reason each provider gives is reported with the usage, and changes nothing else (T-663)', () => {
+    const served = (json: unknown) => (async () => new Response(JSON.stringify(json), { status: 200 })) as unknown as typeof globalThis.fetch;
+    const run = async (kind: 'anthropic' | 'openai-compatible' | 'google', json: unknown) => {
+      const usage: JudgeUsage[] = [];
+      const p = liveProvider(kind, { ...env, [LIVE_KEY_ENV.google]: 'kg' }, { fetch: served(json), onUsage: (u) => usage.push(u) });
+      if (!p.ok) throw new Error(p.error);
+      return { res: await p.value.complete(req({ provider: kind, model: 'm-20260101' })), u: usage[0]! };
+    };
+
+    it('Anthropic end_turn, max_tokens and refusal: the text still goes to the filter as before', async () => {
+      for (const stop of ['end_turn', 'max_tokens', 'refusal']) {
+        const { res, u } = await run('anthropic', { stop_reason: stop, content: [{ type: 'text', text: '{"cut' }], usage: { input_tokens: 1, output_tokens: 1 } });
+        expect(u.stop).toBe(stop);
+        expect(res).toEqual({ kind: 'ok', text: '{"cut' });
+      }
+    });
+
+    it('OpenAI-compatible finish_reason length: reported, the answer unchanged', async () => {
+      const { res, u } = await run('openai-compatible', { choices: [{ finish_reason: 'length', message: { content: '{"a' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+      expect(u.stop).toBe('length');
+      expect(res).toEqual({ kind: 'ok', text: '{"a' });
+    });
+
+    it('Gemini: STOP reported on an answer, MAX_TOKENS reported on the stop it already refuses', async () => {
+      expect((await run('google', { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] })).u.stop).toBe('STOP');
+      const cut = await run('google', { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{' }] } }] });
+      expect(cut.u.stop).toBe('MAX_TOKENS');
+      expect(cut.res).toMatchObject({ kind: 'error', transport: false });
+    });
+
+    it('drops a stop reason that is not a short word instead of logging it', async () => {
+      for (const stop of [42, '', 'x'.repeat(33), 'end turn', 'a\nfake']) {
+        const { u } = await run('anthropic', { stop_reason: stop, content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 1, output_tokens: 1 } });
+        expect(u).not.toHaveProperty('stop');
+      }
+    });
+  });
+
   it('liveJudges routes by provider and applies the timeout', async () => {
     const { calls, fetch } = capture();
     const r = liveJudges(env, { fetch, timeoutMs: 1000 });
