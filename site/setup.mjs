@@ -12218,10 +12218,8 @@ const DEAL_KEY_TYPES = { DealKey: [
 		type: "uint64"
 	}
 ] };
-async function agreedDealKey(served, commitmentId, adjudicator, domain) {
-	const k = served[0];
-	if (!k || served.some((x) => jcs(x) !== jcs(k))) return null;
-	if (k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
+async function signedDealKey(k, commitmentId, adjudicator, domain) {
+	if (!k || k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
 	try {
 		const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), "base64url"));
 		if (key.length !== 32 || import_nacl_fast.default.scalarMult(import_nacl_fast.default.box.keyPair().secretKey, key).every((b) => b === 0)) return null;
@@ -12240,6 +12238,15 @@ async function agreedDealKey(served, commitmentId, adjudicator, domain) {
 	} catch {
 		return null;
 	}
+}
+async function agreedDealKey(served, commitmentId, adjudicator, domain) {
+	const keys = /* @__PURE__ */ new Set();
+	for (const k of served) {
+		const key = await signedDealKey(k, commitmentId, adjudicator, domain);
+		if (key) keys.add(key);
+	}
+	if (keys.size > 1) throw new Error(`the operators serve two different deal keys signed by adjudicator ${adjudicator}; do not seal`);
+	return keys.size === 1 ? [...keys][0] : null;
 }
 const b64 = (b) => Buffer.from(b).toString("base64url");
 const bytes = (b) => new Uint8Array(b);
@@ -12509,7 +12516,12 @@ var Agent = class Agent {
 			address: r.address.toLowerCase()
 		})))) throw new Error("the operator lists recipients or keys other than the terms and the registrations; do not seal to them");
 		for (const [i, r] of recipients.slice(0, 3).entries()) {
-			const deal = await agreedDealKey(listed.map((l) => l[i]?.dealKey), id, r.address, this.domain);
+			const role = [
+				"primary",
+				"fallback",
+				"appeal"
+			][i];
+			const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
 			if (deal) r.encryptionPublicKey = deal;
 		}
 		const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
@@ -13979,7 +13991,7 @@ function schemaValidators(formats) {
 	exports.adjudicator = validate0;
 	const schema0 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/adjudicator.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/adjudicator.schema.json",
 		"title": "Adjudicator registration",
 		"type": "object",
 		"required": [
@@ -16321,7 +16333,7 @@ function schemaValidators(formats) {
 	exports.agent = validate43;
 	const schema13 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/agent.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/agent.schema.json",
 		"title": "Agent registration",
 		"type": "object",
 		"required": [
@@ -17140,7 +17152,7 @@ function schemaValidators(formats) {
 	exports.appeal = validate63;
 	const schema22 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/appeal.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/appeal.schema.json",
 		"title": "Appeal",
 		"type": "object",
 		"required": [
@@ -17591,7 +17603,7 @@ function schemaValidators(formats) {
 	exports.club = validate75;
 	const schema28 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/club.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/club.schema.json",
 		"title": "Club and rulebook",
 		"type": "object",
 		"required": [
@@ -19893,7 +19905,7 @@ function schemaValidators(formats) {
 	exports["commitment-state"] = validate99;
 	const schema37 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/commitment-state.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/commitment-state.schema.json",
 		"title": "Commitment state (read model)",
 		"type": "object",
 		"required": [
@@ -21211,7 +21223,7 @@ function schemaValidators(formats) {
 	exports.commitment = validate119;
 	const schema44 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/commitment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/commitment.schema.json",
 		"title": "Commitment (terms + EIP-712 signatures)",
 		"type": "object",
 		"required": [
@@ -31288,7 +31300,7 @@ function schemaValidators(formats) {
 	exports.deletion = validate420;
 	const schema108 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/deletion.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/deletion.schema.json",
 		"title": "Deletion record (ADR-0058)",
 		"description": "An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.",
 		"type": "object",
@@ -32071,7 +32083,7 @@ function schemaValidators(formats) {
 	exports.delivery = validate437;
 	const schema115 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/delivery.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/delivery.schema.json",
 		"title": "Delivery (encrypted work + escrowed key)",
 		"type": "object",
 		"required": [
@@ -33374,7 +33386,7 @@ function schemaValidators(formats) {
 	exports.event = validate468;
 	const schema125 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/event.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/event.schema.json",
 		"title": "Settlement event (hash-chained)",
 		"type": "object",
 		"required": [
@@ -36432,7 +36444,7 @@ function schemaValidators(formats) {
 	exports.judgment = validate515;
 	const schema141 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/judgment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/judgment.schema.json",
 		"title": "Judgment record",
 		"type": "object",
 		"required": [
@@ -47806,7 +47818,7 @@ function schemaValidators(formats) {
 	exports["operator-status"] = validate580;
 	const schema163 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/operator-status.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/operator-status.schema.json",
 		"title": "Operator status (GET /v1/status, ADR-0017)",
 		"type": "object",
 		"additionalProperties": false,
@@ -49292,7 +49304,7 @@ function schemaValidators(formats) {
 	exports.projection = validate594;
 	const schema170 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/projection.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/projection.schema.json",
 		"title": "Settlement projection (what anyone may read about a private deal)",
 		"description": "GET /v1/commitments/{id}/terms without a ReadToken at disclosure level private or judgment (ADR-0024 §3, §8): the fields settlement enforces in the clear and hashes of the rest, enough to check coverage and trigger any timeout. With per-deal keys the addresses name no long-term identity. disclosed carries a body only once its key was published and checked against its hash.",
 		"type": "object",
@@ -78115,7 +78127,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "f42105c637e55fe24c8f84bf3931451dbef9b0fd90a20c61fb5e3cc71a86b8fd";
+const SELLER_WORKER_SHA256 = "a4c495f1a186664f6c1596c9a7c764a2066626dbeaac1054690b3030efd842cd";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -78443,7 +78455,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "f42105c637e55fe24c8f84bf3931451dbef9b0fd90a20c61fb5e3cc71a86b8fd") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "a4c495f1a186664f6c1596c9a7c764a2066626dbeaac1054690b3030efd842cd") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

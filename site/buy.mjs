@@ -1442,10 +1442,8 @@ var init_verify = __esmMin((() => {
 }));
 
 // examples/agent.ts
-async function agreedDealKey(served, commitmentId, adjudicator, domain) {
-	const k = served[0];
-	if (!k || served.some((x) => jcs(x) !== jcs(k))) return null;
-	if (k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
+async function signedDealKey(k, commitmentId, adjudicator, domain) {
+	if (!k || k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
 	try {
 		const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), "base64url"));
 		if (key.length !== 32 || nacl.scalarMult(nacl.box.keyPair().secretKey, key).every((b) => b === 0)) return null;
@@ -1464,6 +1462,15 @@ async function agreedDealKey(served, commitmentId, adjudicator, domain) {
 	} catch {
 		return null;
 	}
+}
+async function agreedDealKey(served, commitmentId, adjudicator, domain) {
+	const keys = /* @__PURE__ */ new Set();
+	for (const k of served) {
+		const key = await signedDealKey(k, commitmentId, adjudicator, domain);
+		if (key) keys.add(key);
+	}
+	if (keys.size > 1) throw new Error(`the operators serve two different deal keys signed by adjudicator ${adjudicator}; do not seal`);
+	return keys.size === 1 ? [...keys][0] : null;
 }
 var DEAL_KEY_TYPES, b64, bytes, refusal, sha, CALL_ATTEMPTS, CALL_BACKOFF_MS, NOT_RETRIED, neverSent, networkError, Agent;
 var init_agent = __esmMin((() => {
@@ -1754,7 +1761,12 @@ var init_agent = __esmMin((() => {
 				address: r.address.toLowerCase()
 			})))) throw new Error("the operator lists recipients or keys other than the terms and the registrations; do not seal to them");
 			for (const [i, r] of recipients.slice(0, 3).entries()) {
-				const deal = await agreedDealKey(listed.map((l) => l[i]?.dealKey), id, r.address, this.domain);
+				const role = [
+					"primary",
+					"fallback",
+					"appeal"
+				][i];
+				const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
 				if (deal) r.encryptionPublicKey = deal;
 			}
 			const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
