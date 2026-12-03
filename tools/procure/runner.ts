@@ -19,7 +19,7 @@ export const LINE_VERSION = 1;
 export type Line = { kind: string; job: string; at: string; seq: number; v: number; [field: string]: unknown };
 export type Reporter = (line: Line) => void;
 
-export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultSaid?: string } | { ok: false; reason: string };
+export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultSaid?: string } | { ok: false; reason: string; sellerSaid?: string };
 export type FundResult = { ok: true; tx: string } | { ok: false; refused: string; said: string };
 export type FollowResult = { outcome: string; work?: string; transactions?: J };
 
@@ -370,8 +370,8 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   j.say('quote.ask', { task: p.task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
   const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, p.task, built.values));
   if (!q.ok) {
-    j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400) });
-    return j.end('not_bought', `no offer: ${text(q.reason, 200)}`);
+    j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
+    return j.end('not_bought', `no offer: ${text(q.reason, 200)}`, q.sellerSaid ? { sellerSaid: q.sellerSaid } : {});
   }
   const ref: QuoteRef = { ref: 'q1', task: p.task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
   j.say('quote', { quote: 'q1', task: p.task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
@@ -402,6 +402,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   let waiting: ApprovalRequest | undefined;
   let refusedBuy: string[] | undefined;
   let noOffer: string | undefined;
+  let sellerSaid: string | undefined;
 
   const result = (content: unknown, isError = false): ToolResult => ({ content: secrets.scrub(typeof content === 'string' ? content : json(content)), isError });
   const calls: Record<string, (input: J) => Promise<ToolResult>> = {
@@ -435,8 +436,9 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       j.say('quote.ask', { task: task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
       const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, task, built.values));
       if (!q.ok) {
-        j.say('quote.failed', { task: task.id, why: text(q.reason, 400) });
+        j.say('quote.failed', { task: task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
         noOffer = text(q.reason, 200);
+        sellerSaid = q.sellerSaid;
         return result({ failed: text(q.reason, 400) }, true);
       }
       const refusals = offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows);
@@ -490,7 +492,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   if (declined) return j.end('declined', 'declined by the owner', { model });
   if (waiting) return j.end('needs_approval', 'waiting for a listed approver', { model });
   const why = refusedBuy ? `refused: ${text(refusedBuy.join('; '), 200)}` : quotes.length === 0 && noOffer ? `no offer: ${noOffer}` : `the agent bought nothing: ${text(ended.outcome, 200)}`;
-  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}) });
+  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}), ...(!refusedBuy && quotes.length === 0 && noOffer && sellerSaid ? { sellerSaid } : {}) });
 }
 
 export interface ApproveOptions extends Env {

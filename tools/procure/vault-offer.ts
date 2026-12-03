@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { quotedWords } from '../../examples/plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -127,6 +128,10 @@ export function quoteRetry(status: number, body: J): boolean {
   return status === 202 || status === 429 || status === 502 || status === 503 || (status >= 200 && status < 300 && String(body?.status ?? '').toLowerCase() === 'pending');
 }
 
+export function sellerRefusal(status: number, body: J): string | undefined {
+  return status === 502 && body?.type === 'seller_api_failed' ? quotedWords(body?.sellerReason) : undefined;
+}
+
 export const backoffMs = (attempt: number) => Math.min(120_000, 10_000 * 2 ** Math.min(attempt, 4));
 
 export interface QuoteInput {
@@ -192,6 +197,11 @@ async function quoteHttp(): Promise<number> {
         if (r.ok) defaults = await r.json().catch(() => undefined);
       }
       return adoptAndShow(s, p, id, { waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000) }, await s.vb.served(id as `0x${string}`, { sentAt, scope: input.scope, ...(defaults !== undefined ? { defaults } : {}) }));
+    }
+    const sellerReason = sellerRefusal(status, q);
+    if (sellerReason !== undefined) {
+      out({ noOffer: true, refused: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerReason });
+      return 4;
     }
     if (!quoteRetry(status, q)) throw new Error(`the seller's quote route answered ${status}${typeof q?.detail === 'string' ? `: ${printable(q.detail, 200)}` : ''}`);
     const wait = backoffMs(attempt);
