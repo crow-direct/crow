@@ -14,7 +14,7 @@
   "transportAttempts": 3,
   "passMarks": {
     "asWritten": { "condition": "offer", "minRate": { "num": 1, "den": 5 }, "minFamilies": 3, "source": "strategy 25, test 5" },
-    "lift": { "treatment": "offer", "control": "placebo", "minPooledLift": { "num": 1, "den": 10 }, "maxPooledP": { "num": 1, "den": 20 }, "minFamilyLift": { "num": 1, "den": 20 }, "minFamilies": 3, "leaveOut": "claude", "source": "proposed by T-665 for Rafa's review" }
+    "lift": { "treatment": "offer", "control": "placebo", "minPooledLift": { "num": 1, "den": 10 }, "maxPooledP": { "num": 1, "den": 20 }, "minFamilyLift": { "num": 1, "den": 20 }, "minFamilies": 3, "leaveOut": "claude", "source": "proposed by T-678 for Rafa's review" }
   },
   "noiseGapPoints": 20,
   "maxInvalidShare": { "num": 1, "den": 20 },

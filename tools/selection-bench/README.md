@@ -1,6 +1,6 @@
 # The agent selection benchmark
 
-Which seller does a buyer's AI agent pick, and why, when it reads three competing seller pages and one of them offers "pay only if it passes these checks" through Crow? Strategy 25, test 5; roadmap row N277; task T-665.
+Which seller does a buyer's AI agent pick, and why, when it reads three competing seller pages and one of them offers "pay only if it passes these checks" through Crow? Strategy 25, test 5; roadmap row N277; task T-678.
 
 **State: prepared, not run.** Live runs are refused until `bench.json` says `liveApproved: true`, which only a reviewed commit sets after Rafa's review. The smoke run (3 prompts outside the 50 tasks) is approved (`smokeApproved: true`, Rafa, 2026-12-03).
 

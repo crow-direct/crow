@@ -1,5 +1,5 @@
 {
-  "note": "Invented purchase tasks for the agent selection benchmark (T-665). Five fixed-scope jobs from strategy 25, ten tasks each. Prices are whole US cents.",
+  "note": "Invented purchase tasks for the agent selection benchmark (T-678). Five fixed-scope jobs from strategy 25, ten tasks each. Prices are whole US cents.",
   "tasks": [
     { "id": "test-01", "kind": "test run", "title": "Regression test run for a payments API", "scope": "Run our 1,200 published API regression cases against the staging URL we give you and return one JSON report.", "priceCents": 18000, "hours": 24, "checks": ["The report is valid JSON with one entry per case id we listed.", "Every entry has status pass, fail or skipped.", "The totals equal the count of entries by status.", "Each failed case carries the request and the response body."] },
     { "id": "test-02", "kind": "test run", "title": "Browser test run of a checkout flow", "scope": "Run 40 scripted checkout journeys in three browsers and return a CSV of results with screenshots of each failure.", "priceCents": 32000, "hours": 48, "checks": ["The CSV has 120 rows: 40 journeys in each of 3 browsers.", "Each row names the journey id, the browser and pass or fail.", "Every failed row links a screenshot file in the delivery.", "No row is missing a duration in milliseconds."] },
