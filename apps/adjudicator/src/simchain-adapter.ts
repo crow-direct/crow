@@ -10,6 +10,7 @@ import {
   type AppealGround,
   type Commitment,
   type CommitmentTerms,
+  type DealKey,
   type Decision,
   type Delivery,
   type EscrowState,
@@ -37,7 +38,11 @@ export interface SettlementReads extends Settlement {
 export interface ContentStore {
   ciphertext(uri: string): Promise<Uint8Array>;
   publishRecord(record: Judgment): Promise<string>;
+  publishDealKey?(key: DealKey): Promise<void>;
+  dealKeys?(commitmentId: Hex32): Promise<readonly DealKey[]>;
 }
+
+const KEYED_STATES: ReadonlySet<EscrowState['kind']> = new Set(['AcceptedByAdjudicator', 'Agreed', 'Held']);
 
 export interface AdapterOptions {
   chain: SettlementReads;
@@ -160,6 +165,30 @@ export class SettlementAdapter implements AdjudicatorSettlement {
       out.push({ ...task, commitment: c, attempt: delivery.attempt, delivery, ...(releasedKey ? { releasedKey } : {}) });
     }
     return out;
+  }
+
+  async dealKeysDue(adjudicator: Hex32): Promise<Commitment[]> {
+    const store = this.#o.store;
+    if (!store.dealKeys) return [];
+    const me = lc(adjudicator);
+    const out: Commitment[] = [];
+    for (const { c, s } of await this.#cases()) {
+      if (!KEYED_STATES.has(s.kind)) continue;
+      const a = c.adjudication;
+      if (![a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator].some((x) => lc(x) === me)) continue;
+      if ((await store.dealKeys(c.id)).some((k) => lc(k.adjudicator) === me)) continue;
+      out.push(c);
+    }
+    return out;
+  }
+
+  async publishDealKey(key: DealKey): Promise<void> {
+    if (!this.#o.store.publishDealKey) throw new Error('this store publishes no deal keys');
+    await this.#o.store.publishDealKey(key);
+  }
+
+  async dealKey(commitmentId: Hex32, adjudicator: Address): Promise<DealKey | null> {
+    return (await this.#o.store.dealKeys?.(commitmentId))?.find((k) => lc(k.adjudicator) === lc(adjudicator)) ?? null;
   }
 
   async takeoversDue(adjudicator: Hex32): Promise<Commitment[]> {

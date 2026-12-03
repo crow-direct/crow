@@ -8,7 +8,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { defaultPolicy, type KeptPolicies } from './policy.js';
 import type { RandomnessSource } from './randomness.js';
 import { loadRegistryFile } from './registry-file.js';
-import { Adjudicator, type AdjudicatorConfig, type JudgedStore, type KeptRegistry, type RunReport } from './service.js';
+import { Adjudicator, type AdjudicatorConfig, type DealKeyStore, type JudgedStore, type KeptRegistry, type RunReport } from './service.js';
 import { SettlementAdapter, type ContentStore, type SettlementReads } from './simchain-adapter.js';
 
 export const FAKE_JUDGE_MARK = '[fake judge, no model ran]';
@@ -87,6 +87,7 @@ export interface TestAdjudicatorOptions {
   trustedAdjudicators?: readonly Address[];
   drand?: RandomnessSource;
   judgedStore?: JudgedStore;
+  dealKeys?: DealKeyStore;
 }
 
 export interface TestAdjudicator {
@@ -134,6 +135,7 @@ export function testAdjudicator(o: TestAdjudicatorOptions): TestAdjudicator {
     ...(o.judgeGate ? { judgeGate: o.judgeGate } : {}),
     ...(o.trustedAdjudicators ? { trustedAdjudicators: o.trustedAdjudicators } : {}),
     ...(o.judgedStore ? { judgedStore: o.judgedStore } : {}),
+    ...(o.dealKeys ? { dealKeys: o.dealKeys } : {}),
   });
   return { address, service, settlement, registration: () => service.registration(), runOnce: () => service.runOnce() };
 }
