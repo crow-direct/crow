@@ -2,10 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
-import { logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
+import { beat, logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const H = join(ROOT, 'infra/host');
@@ -93,6 +93,52 @@ describe('heartbeat', () => {
     expect(r.posts).toEqual(['back: every watched service runs and every socket is connected.']);
     expect(r.state).toEqual({ problems: {}, alerting: false, lastPost: 66 * MIN });
     expect(step(r.state, [], 67 * MIN, 5).posts).toEqual([]);
+  });
+
+  describe('the beat to the outside watch', () => {
+    const env = { CROW_WATCH_URL: 'https://watch.example.test/beat', CROW_WATCH_TOKEN: 'x'.repeat(40) };
+    const run = async (e: Record<string, string>, down: boolean, answer: () => Promise<unknown>) => {
+      const calls: [string, { body: string; redirect: string; headers: Record<string, string> }][] = [];
+      const said = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await beat(e, down, (url: string, init: (typeof calls)[number][1]) => { calls.push([url, init]); return answer(); });
+      const log = said.mock.calls.map((c) => String(c[0])).join('\n');
+      said.mockRestore();
+      return { calls, log };
+    };
+    const ok = () => Promise.resolve({ ok: true, status: 204 });
+
+    it('sends up or down with the token and follows no redirect', async () => {
+      const up = await run(env, false, ok);
+      expect(up.calls).toHaveLength(1);
+      expect(up.calls[0]![0]).toBe(env.CROW_WATCH_URL);
+      expect(up.calls[0]![1].body).toBe('{"state":"up"}');
+      expect(up.calls[0]![1].redirect).toBe('error');
+      expect(up.calls[0]![1].headers.authorization).toBe(`Bearer ${env.CROW_WATCH_TOKEN}`);
+      expect(up.log).toBe('');
+      expect((await run(env, true, ok)).calls[0]![1].body).toBe('{"state":"down"}');
+    });
+
+    it('sends nothing and says nothing when no watch is set', async () => {
+      const r = await run({}, true, ok);
+      expect(r.calls).toEqual([]);
+      expect(r.log).toBe('');
+    });
+
+    it('sends nothing to a plain http address or with half a setup, and prints neither value', async () => {
+      for (const bad of [{ ...env, CROW_WATCH_URL: 'http://watch.example.test/beat' }, { CROW_WATCH_URL: env.CROW_WATCH_URL }, { CROW_WATCH_TOKEN: env.CROW_WATCH_TOKEN }, { ...env, CROW_WATCH_TOKEN: 'short' }]) {
+        const r = await run(bad as Record<string, string>, false, ok);
+        expect(r.calls).toEqual([]);
+        expect(r.log).toMatch(/no beat was sent/);
+        expect(r.log).not.toMatch(/example\.test|xxxxx|short/);
+      }
+    });
+
+    it('logs a refused or failed beat without the address or the token, and never throws', async () => {
+      const refused = await run(env, false, () => Promise.resolve({ ok: false, status: 401 }));
+      expect(refused.log).toBe('heartbeat: the outside watch did not take the beat (401)');
+      const failed = await run(env, false, () => Promise.reject(new TypeError(`bad header ${env.CROW_WATCH_TOKEN} ${env.CROW_WATCH_URL}`)));
+      expect(failed.log).toBe('heartbeat: the outside watch did not take the beat (TypeError)');
+    });
   });
 
   it('forgets a problem that cleared before N minutes', () => {
