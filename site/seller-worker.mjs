@@ -63187,13 +63187,16 @@ function saneResponse(res) {
 	};
 	if (r["kind"] === "ok" && typeof r["text"] === "string") {
 		const ms = r["latencyMs"];
+		const served = r["served"] === void 0 ? {} : { served: typeof r["served"] === "string" ? r["served"].slice(0, 128) : "" };
 		return typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0 ? {
 			kind: "ok",
 			text: r["text"],
-			latencyMs: ms
+			latencyMs: ms,
+			...served
 		} : {
 			kind: "ok",
-			text: r["text"]
+			text: r["text"],
+			...served
 		};
 	}
 	return {
@@ -63373,6 +63376,10 @@ async function runPipeline(input) {
 			canaryEcho: false,
 			strided: p.sampling === "stride"
 		};
+		if (servedOther(seat, res)) return {
+			...seatError,
+			otherModel: true
+		};
 		if (res.latencyMs !== void 0) member.latencyMs = res.latencyMs;
 		let parsed;
 		try {
@@ -63455,7 +63462,8 @@ async function runPipeline(input) {
 		escalate,
 		...cuts.length ? { cuts } : {}
 	});
-	const named = escalate.slice(0, rs.filter((r) => r.filtered).length).filter((reason) => !agg.reasons.includes(reason));
+	const otherModel = rs.filter((r) => r.otherModel).map((r) => `judge ${r.member.judgeId}: the provider named a model other than the pinned one, so the seat counts as an error and its answer was not read`.slice(0, 200));
+	const named = [...escalate.slice(0, rs.filter((r) => r.filtered).length), ...otherModel].filter((reason) => !agg.reasons.includes(reason));
 	const aggregate = named.length ? {
 		...agg,
 		reasons: [...agg.reasons, ...named]
@@ -63470,7 +63478,7 @@ async function runPipeline(input) {
 		aggregate
 	}));
 }
-var MODEL_ID, ALIAS_WORD, VERSION_STAMP, normFamily, LONE_SURROGATE, termsTexts;
+var MODEL_ID, ALIAS_WORD, VERSION_STAMP, callableModelId, servedOther, normFamily, LONE_SURROGATE, termsTexts;
 var init_pipeline = __esmMin((() => {
 	init_dist$3();
 	init_aggregate();
@@ -63482,6 +63490,8 @@ var init_pipeline = __esmMin((() => {
 	MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
 	ALIAS_WORD = /latest|preview|current|default|stable|newest|beta|experimental/i;
 	VERSION_STAMP = /[-_@](?:\d{8}|\d{4}-\d{2}-\d{2}|\d{3,4})$/;
+	callableModelId = (model) => model.replace(/@\d{4}-\d{2}-\d{2}$/, "");
+	servedOther = (seat, res) => res.kind === "ok" && res.served !== void 0 && res.served !== callableModelId(seat.model);
 	normFamily = (f) => f.trim().toLowerCase();
 	LONE_SURROGATE = /\p{Cs}/gu;
 	termsTexts = (acceptance, description) => labelledTerms(acceptance, description).map(([, t]) => t);

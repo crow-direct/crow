@@ -77757,7 +77757,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "c756f653da2959a1389004027446527a0799b451d7d4e83c4d3f797977939343";
+const SELLER_WORKER_SHA256 = "28d161cbf8dbbcd44069f55f46755c766b4e2c635ddd653d18f258ba1bd88157";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -78085,7 +78085,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "c756f653da2959a1389004027446527a0799b451d7d4e83c4d3f797977939343") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "28d161cbf8dbbcd44069f55f46755c766b4e2c635ddd653d18f258ba1bd88157") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {
