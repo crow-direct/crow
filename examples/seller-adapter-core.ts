@@ -5,7 +5,7 @@ import { holdUntil, preflightDelivery } from '@holdback/judgment';
 import { plain } from './plain.ts';
 import { Agent } from './agent.ts';
 import { convertReport, parseReportMapping, ReportNotConverted, type ReportMapping } from './report-converter.ts';
-import { FilesNotAdded, isRedirect, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
+import { FilesNotAdded, isRedirect, QuoteRefused, sellerApiClient, WrongScope, WrongWorkspace, type SellerApi, type SellerApiConfig, type Values } from './seller-adapter-api.ts';
 import { reasonLine, reasonOf, type RefusalDetail, type RefusalReason } from './seller-refusal.ts';
 import { cardOf, INBOX_PAGE, InboxReader, inboxConfigFrom, intakeKeys, priceFor, readRow, type InboxConfig } from './seller-inbox.ts';
 import { holdbackDomain } from '@holdback/core';
@@ -261,12 +261,26 @@ class Refused extends Error {
   readonly status: number;
   readonly type: string;
   readonly headers: Record<string, string>;
-  constructor(status: number, type: string, detail: string, headers: Record<string, string> = {}) {
+  readonly sellerReason: string | undefined;
+  constructor(status: number, type: string, detail: string, headers: Record<string, string> = {}, sellerReason?: string) {
     super(detail);
     this.status = status;
     this.type = type;
     this.headers = headers;
+    this.sellerReason = sellerReason;
   }
+  body(): { type: string; detail: string; sellerReason?: string } {
+    return { type: this.type, detail: this.message, ...(this.sellerReason === undefined ? {} : { sellerReason: this.sellerReason }) };
+  }
+}
+
+function notPriced(e: unknown, log: (line: string) => void): Refused {
+  if (e instanceof QuoteRefused) {
+    log(`Quote refused by the seller API: "${e.reason}".`);
+    return new Refused(502, 'seller_api_failed', 'the seller could not price this scope', {}, e.reason);
+  }
+  log(`Quote failed: ${plain((e as Error).message)}.`);
+  return new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
 }
 
 const BASE_UNITS = /^(0|[1-9][0-9]{0,77})$/;
@@ -1045,8 +1059,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     try {
       quoted = await sellerApi.quote({ buyer, scope, options });
     } catch (e) {
-      log(`Quote failed: ${plain((e as Error).message)}.`);
-      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+      throw notPriced(e, log);
     }
     const price = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
     if (!price || typeof price.token !== 'string' || typeof price.amount !== 'string' || !BASE_UNITS.test(price.amount) || price.token.toLowerCase() !== token.id.toLowerCase()) {
@@ -1071,8 +1084,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       quoted = await sellerApi.quote({ buyer, scope, options });
       sellerApiQuoteMs = Date.now() - asked;
     } catch (e) {
-      log(`Quote failed: ${plain((e as Error).message)}.`);
-      throw new Refused(502, 'seller_api_failed', 'the seller could not price this scope');
+      throw notPriced(e, log);
     }
     const catalogue = sellerApi.readsToken ? quoted?.price : { ...quoted?.price, token: token.id };
     if (!catalogue || typeof catalogue.token !== 'string' || typeof catalogue.amount !== 'string' || !BASE_UNITS.test(catalogue.amount)) {
@@ -1548,7 +1560,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
       emit('request.answered', { requestId: id, commitmentId: answer.commitmentId, proposed: p.price, price: answer.price, approved: true });
       return json(200, { requestId: id, status: 'offered', commitmentId: answer.commitmentId, price: answer.price, expiresAt: answer.expiresAt });
     } catch (err) {
-      if (err instanceof Refused) return json(err.status, { type: err.type, detail: err.message }, err.headers);
+      if (err instanceof Refused) return json(err.status, err.body(), err.headers);
       throw err;
     } finally {
       approving.delete(id);
@@ -1838,7 +1850,7 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
     } catch (err) {
       const e = err as Error;
       emit('quote.refused', { status: e instanceof Refused ? e.status : 500, reason: e instanceof Refused ? e.type : 'internal', ms: Date.now() - asked });
-      if (e instanceof Refused) return send(e.status, { type: e.type, detail: e.message }, e.headers);
+      if (e instanceof Refused) return send(e.status, e.body(), e.headers);
       log(`Quote failed: ${plain(e.message)}.`);
       return send(500, { type: 'internal', detail: 'the adapter could not answer' });
     }

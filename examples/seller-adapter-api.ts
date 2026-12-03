@@ -1,4 +1,4 @@
-import { plain } from './plain.ts';
+import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -75,6 +75,14 @@ export interface Values {
 }
 
 export class FilesNotAdded extends Error {}
+
+export class QuoteRefused extends Error {
+  readonly reason: string;
+  constructor(status: number, reason: string) {
+    super(`the seller API refused the quote with ${status}`);
+    this.reason = reason;
+  }
+}
 
 export type JobAnswer = { state: 'running'; status?: string } | { state: 'failed'; status: string } | { state: 'done'; bytes: Uint8Array };
 
@@ -508,6 +516,16 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
 
     async quote(v) {
       const { status: code, bytes } = await send(quote, v);
+      if (code < 200 || code > 299) {
+        let said: J;
+        try {
+          said = JSON.parse(new TextDecoder().decode(bytes));
+        } catch {
+          said = undefined;
+        }
+        const reason = isRecord(said) ? quotedWords(said.reason) : undefined;
+        if (reason !== undefined) throw new QuoteRefused(code, reason);
+      }
       okFor('the quote', code);
       const a = json(bytes, 'the quote');
       const read = (k: string) => pick(a, quoteRead[k]!);
