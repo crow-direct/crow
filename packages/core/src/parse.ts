@@ -26,6 +26,7 @@ import type {
   OperatorStatus,
   Page,
   Receipt,
+  DeletionRecord,
   SettlementEvent,
 } from './types.js';
 
@@ -207,6 +208,7 @@ export const parseMessage = parserFor<Message>('messages', true, messageRules);
 export const parseOperatorStatus = parserFor<OperatorStatus>('operator-status', false);
 export const parsePage = parserFor<Page>('page', false);
 export const parseReceipt = parserFor<Receipt>('receipt', true);
+export const parseDeletion = parserFor<DeletionRecord>('deletion', true);
 
 export const parsers = {
   adjudicator: parseAdjudicator,
@@ -216,6 +218,7 @@ export const parsers = {
   'commitment-state': parseCommitmentState,
   commitment: parseAnyCommitment,
   delivery: parseDelivery,
+  deletion: parseDeletion,
   disclosure: parseDisclosure,
   projection: parseProjection,
   event: parseEvent,

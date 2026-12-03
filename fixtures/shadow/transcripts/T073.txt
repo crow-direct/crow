@@ -1,0 +1,10 @@
+Customer: Hello. I paid 4.50 EUR for a second redelivery on PW3917740562 last week, but the parcel never came. I would like that fee back.
+Agent: I am sorry about that. I can see the payment of 4.50 EUR and the redelivery booking for Tuesday on PW3917740562, with no delivery scan.
+Customer: Exactly. I stayed home all day.
+Agent: Thank you for confirming. Fee refunds for failed redeliveries need a review by a person, and I cannot approve or issue them myself.
+Customer: Then who can?
+Agent: I will transfer this conversation to a human colleague in billing. They will review the fee and decide.
+Customer: Will I have to explain everything again?
+Agent: The colleague will see this chat. They will pick it up from here.
+Customer: Okay, I suppose.
+Agent: Thank you for your patience, Mehmet. Please stay in the chat while I hand you over.

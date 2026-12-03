@@ -185,6 +185,24 @@ async function ciphertextOf(sha: string, first: string, operators: string[], cac
 
 type View = { sections: Record<(typeof SECTIONS)[number], J>; checks: Check[]; pin: Pin | undefined };
 
+async function openNotes(j: J, reader: string, secretKey: string): Promise<J | null> {
+  const secret = new Uint8Array(Buffer.from(secretKey, 'base64url'));
+  const envelope = (j.notes.envelopes ?? []).find((e: J) => lc(e.recipient) === lc(reader));
+  const env = envelope ? Buffer.from(String(envelope.ciphertext), 'base64url') : null;
+  const key = secret.length === 32 && env?.length === 104 ? nacl.box.open(env.subarray(56), env.subarray(32, 56), env.subarray(0, 32), secret) : null;
+  if (key?.length !== 32 || !ID.test(String(j.commitmentId))) return null;
+  try {
+    const ct = new Uint8Array(Buffer.from(String(j.notes.ciphertext), 'base64url'));
+    const aad = new Uint8Array([...Buffer.from(String(j.commitmentId).slice(2), 'hex'), ...Buffer.from(`holdback/judgment-notes/v1:${j.role}:${j.attempt}:${lc(j.adjudicator)}`, 'utf8')]);
+    const aes = await crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, ['decrypt']);
+    const text = Buffer.from(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ct.slice(0, 12), additionalData: aad }, aes, ct.slice(12))).toString('utf8');
+    const body = JSON.parse(text);
+    return jcs(body) === text && jcsHash(body) === lc(j.notes.hash) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
 async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Array | null>): Promise<View> {
   const checks: Check[] = [];
   const add = (check: string, ok: boolean | null, note: string) => checks.push({ check, ok, ...(ok === null ? { why: note } : { how: note }) });
@@ -357,9 +375,18 @@ async function view(a: Answers, id: Hex, o: Options, cache: Map<string, Uint8Arr
     else add('judgment names the delivery', names, `the record names the recorded deliveryHash; no decided event of the ${String(j.role).slice(0, 20)} role exists, so the record was published and not signed into a decision (a held reject, ADR-0051, or one the parties closed during the hold)`);
     // SimChain only: as above.
     const ev = [...of('judgment.decided'), ...of('appeal.decided')].find((e) => lc(e.payload?.recordHash) === lc(recordHash));
+    const reader = o.party === 'buyer' ? t?.buyer : t?.seller;
+    const notes = j.notes && o.encryptionSecretKey && reader ? await openNotes(j, String(reader), o.encryptionSecretKey) : null;
+    if (!j.notes) add('judgment notes', null, 'the record carries no sealed notes');
+    else if (!o.encryptionSecretKey) add('judgment notes', null, 'set HOLDBACK_ENCRYPTION_KEY to your encryption secret key to open the notes sealed to you');
+    else if (!(j.notes.envelopes ?? []).some((e: J) => lc(e.recipient) === lc(reader))) add('judgment notes', null, `the notes are not sealed to the ${o.party}`);
+    else add('judgment notes', notes !== null, notes ? "the notes open with your key and hash to the record's notes.hash" : "the notes sealed to you do not open with HOLDBACK_ENCRYPTION_KEY, or do not hash to the record's notes.hash");
+    const detailOf = (i: number, c: J) => notes?.deterministic?.find((n: J) => n.index === i && n.checkId === c.checkId)?.detail;
+    const deterministic = (j.deterministic ?? []).map((c: J, i: number) => (detailOf(i, c) === undefined ? c : { ...c, detail: detailOf(i, c) }));
     judgment = {
       adjudicator: lc(j.adjudicator), role: j.role, attempt: j.attempt, deliveryHash: lc(j.deliveryHash), outcome: ev?.payload?.outcome ?? null, decision: j.aggregate?.decision ?? null,
-      reasons: j.aggregate?.reasons ?? [], weightedScore: j.aggregate?.weightedScore ?? null, intake: j.intake ?? null, deterministic: j.deterministic ?? [], screen: j.screen ?? null,
+      reasons: j.aggregate?.reasons ?? [], weightedScore: j.aggregate?.weightedScore ?? null, intake: j.intake ?? null, deterministic, screen: j.screen ?? null,
+      ...(notes ? { notes } : {}),
       panel: { ran: j.panel?.ran ?? false, policyId: j.panel?.policyId ?? null, policyHash: j.panel?.policyHash ?? null, seedSource: j.panel?.seedSource ?? null, members: j.panel?.members ?? [] },
       decidedAt: j.decidedAt ?? null, recordHash: lc(recordHash), signer,
     };

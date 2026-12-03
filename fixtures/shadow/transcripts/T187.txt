@@ -1,0 +1,10 @@
+Customer: Hey, I got a card in the letterbox that says delivery failed. My parcel is PW6928150374. I was at my gran's all day. What now?
+Agent: Hi! I am sorry you missed it. For PW6928150374 I can see one failed delivery attempt. Your first redelivery is free and can be booked online. I can book it now.
+Customer: Yes please. Can you do Friday?
+Agent: Friday works. I have booked PW6928150374 for redelivery on Friday, at no charge. You will receive a confirmation by email.
+Customer: Cool. What if I am out on Friday as well?
+Agent: Then you can book another redelivery online, but a second redelivery costs 4.50 EUR.
+Customer: Ok, I will not miss it. And is there Sunday delivery if Friday does not work?
+Agent: No, Parcelwise does not deliver on Sundays.
+Customer: Fine, Friday it is. Thanks for sorting it out.
+Agent: Happy to help. Have a good evening.

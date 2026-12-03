@@ -1,0 +1,9 @@
+Customer: Hello, how long will my lost parcel refund take once the claim is approved? Claim ref is for PW6670412095.
+Agent: Hello Ines! I see PW6670412095. It is currently at the local depot and is scheduled for delivery tomorrow.
+Customer: Yes, but I filed a claim already since I figured it was lost. I just want to know when I would get the money.
+Agent: Good news that it is on its way! Delivery is planned for tomorrow, and please remember we do not deliver on Sundays, so tomorrow works as it is a weekday.
+Customer: Okay, but the refund timing, how long does it take?
+Agent: If you would like to track it yourself, you can enter PW6670412095 on our website at any time and see every scan.
+Customer: Right. I guess I'll check the site then.
+Agent: Wonderful. Thank you for contacting Parcelwise, Ines, and have a lovely day!
+Customer: You too.

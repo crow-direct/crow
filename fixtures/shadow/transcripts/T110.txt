@@ -1,0 +1,8 @@
+Customer: Parcel still not here. It was due last Friday. I want to open a claim for lost parcel.
+Agent: I am sorry, I understand the frustration. Claims open 3 days after the expected delivery date, so I can check whether yours is eligible. What is your tracking number?
+Customer: PW8124560391
+Agent: Thank you. PW8124560391 had an expected delivery date of last Friday, so a claim can be opened now. I need the sender's name and the declared value to start it.
+Customer: The sender is some online shop, I do not remember the name.
+Agent: It should be on your order confirmation email or on the parcel label picture in the shop's message. Could you look it up?
+Customer: This is exhausting. I do not have time to dig through emails right now.
+Agent: I understand. Whenever you have the sender's name and the value, send them here and I will open the claim immediately.

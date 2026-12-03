@@ -52,7 +52,7 @@ Demo beat 5. Tidewater delivers a cleaned CSV that drops 8% of rows. The require
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x6bad…9e91. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xf64c…3b28. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

@@ -1,0 +1,9 @@
+Customer: Please redirect PW3846109257 to Weidenstieg 3, 28195 Bremen. Staying at my brother's all week.
+Agent: Hi Nadia. PW3846109257 is "in transit" and expected at the depot tonight, so it has not gone out for delivery. I can change it.
+Customer: Great.
+Agent: Address changes are possible until the parcel is out for delivery. I have set the new address to Weidenstieg 3, 28195 Bremen. You can see it on the tracking page.
+Customer: Seen it. Date is still Thursday?
+Agent: Yes, expected delivery is Thursday, no change.
+Customer: Cool. Done then, thanks!
+Agent: Great. Anything else?
+Customer: Nope.

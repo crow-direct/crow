@@ -83,7 +83,9 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo 
 ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
 ```
 
-The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from its own file system (`InaccessiblePaths`), and the rest is read-only to it but for its state folder. That sandbox is not a boundary: as root on systemd's socket, the heartbeat could start any unit, and so read the token. What keeps it safe is what it runs: `systemctl show`, `journalctl` and a fixed webhook post, over its own config and log lines it only matches against patterns. A check it cannot make becomes an alert, like any problem.
+**The outside watch.** A server that is off cannot post anything. So with `CROW_WATCH_URL` and `CROW_WATCH_TOKEN` in the same `/etc/crow/alerts.env`, every run of the heartbeat also sends one beat there: an HTTPS `POST` with `Authorization: Bearer <token>` and the body `{"state":"up"}`, or `{"state":"down"}` while an alert is open. It follows no redirect, stops after 10 s, and logs neither value. A watcher outside the machine alerts when the beats stop; Crow runs its own, whose address and setup are in the maintainers' private repository. The token only lets its holder send beats. Without the two lines, nothing is sent.
+
+The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from its own file system (`InaccessiblePaths`), and the rest is read-only to it but for its state folder. That sandbox is not a boundary: as root on systemd's socket, the heartbeat could start any unit, and so read the token. What keeps it safe is what it runs: `systemctl show`, `journalctl`, a fixed webhook post and a fixed beat, over its own config and log lines it only matches against patterns. A check it cannot make becomes an alert, like any problem.
 
 ## Testing a machine
 
@@ -92,4 +94,4 @@ A machine's CI job installs it on a fresh `ubuntu-24.04` GitHub runner, which ha
 ## Not in the base yet
 
 - **An outbound allowlist.** Gofer's machine needs one (Anthropic, GitHub, Slack). Allowlists by address break on content networks, so it likely takes a forward proxy with domain rules. When it is built as a base module, the runner can adopt it.
-- **An outside check that the machine is up.** The heartbeat runs on the machine, so it cannot report the machine being off.
+- **A watcher in this repository.** The heartbeat sends beats to an outside watch (above); the watcher itself is not part of this base.

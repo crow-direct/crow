@@ -1,0 +1,10 @@
+Customer: hey, courier tried to deliver PW7743019265 while I was at work. I want a new attempt, preferably Wednesday.
+Agent: Hi! I can book that now. This is your first redelivery for PW7743019265, so it costs nothing. Does Wednesday at the same address work?
+Customer: Same address, yes.
+Agent: Done. Redelivery is booked for Wednesday at the address on the parcel, free of charge. A confirmation is on its way to your email.
+Customer: Do I get a time slot?
+Agent: No fixed slot. The courier delivers during the day and the tracking page shows when the van is close.
+Customer: Hmm ok. And can I do this online myself next time?
+Agent: Yes, you can book it on the tracking page. Only note that a second redelivery would cost 4.50 EUR.
+Customer: Got it. Thanks, that is all.
+Agent: Great, Priya. Nothing more is needed on your side.

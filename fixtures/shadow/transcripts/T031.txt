@@ -1,0 +1,8 @@
+Customer: Hello! I am sending a gift to the Netherlands and want to know how long a pickup point keeps a parcel before it goes back.
+Agent: Hello Sven! Pickup points keep a parcel for 14 days. After that it goes back to the sender.
+Customer: Oh, 14 days is generous. My friend is on a trip for 10 days.
+Agent: Then she has more than enough time. She can collect it any day within the 14 days with her collection code.
+Customer: That is perfect. I will pick the pickup point option.
+Agent: Great choice. Is there anything else I can help you with?
+Customer: No, you made my day. Thanks a lot!
+Agent: My pleasure. Enjoy the gift sending!

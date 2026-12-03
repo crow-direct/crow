@@ -1,0 +1,11 @@
+Customer: Need redelivery PW1507342869.
+Agent: Hello. Let me check PW1507342869. One delivery attempt failed yesterday. Your first redelivery, booked online, is free. Which day suits you?
+Customer: Thursday.
+Agent: Booked. PW1507342869 will be redelivered on Thursday at no charge. You will get an email with the confirmation.
+Customer: Time window?
+Agent: The confirmation email shows the delivery window. I cannot choose the hour from here.
+Customer: Fine.
+Agent: Please be home on Thursday. A second redelivery costs 4.50 EUR, so a missed attempt would cost you that.
+Customer: I know.
+Agent: Is there anything else I can help with?
+Customer: No.

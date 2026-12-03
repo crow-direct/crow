@@ -1,0 +1,10 @@
+Customer: Hi, I have a number from the shop, PW83920, and the tracking page says "not found". Is the page broken?
+Agent: Hello! The number you typed, PW83920, is too short. A Parcelwise tracking number is PW followed by 10 digits. Please look at the shop's email again.
+Customer: Ah, the end was cut off. It is PW8392045517.
+Agent: Thank you. PW8392045517 is valid. The status is "in transit": the parcel left the sender's depot yesterday and is on its way to the delivery depot near you.
+Customer: Does that mean it is delayed?
+Agent: No. The expected delivery date is still two days from now, and nothing indicates a delay.
+Customer: Great, that explains it. I was worried the number was wrong.
+Agent: The number was fine once complete. You can use it on the tracking page to see updates.
+Customer: Brilliant, thanks.
+Agent: Anytime!

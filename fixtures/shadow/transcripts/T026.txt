@@ -1,0 +1,10 @@
+Customer: Parcel PW9023718465 was supposed to arrive two days ago, now says "delayed". What is happening?
+Agent: Hello Tobias, sorry for the wait. I can see PW9023718465 was scanned at the Frankfurt hub six days ago and has had no scan since.
+Customer: So where is it?
+Agent: I cannot see its location from here. I will check with the depot and get back to you.
+Customer: When?
+Agent: We will email you within 24 hours with what the depot finds.
+Customer: Can I do a claim or something right now?
+Agent: Claims open 3 days after the expected delivery date, which has not passed yet, so a claim is not possible right now. The depot check comes first.
+Customer: Ok. I will wait for your email then.
+Agent: Thank you for your patience, Tobias. We will be in touch.

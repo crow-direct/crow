@@ -5,6 +5,7 @@ import {
   plusSeconds,
   wholeSecond,
   commitmentId,
+  isPruned,
   isSealed,
   eip712Types,
   messageDigest,
@@ -339,6 +340,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
   const notices = [
     ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0),
     ...addressDefaultNotices(terms, { payment: buyer!['paymentAddress'] === undefined, payout: input['sellerPayoutAddress'] === undefined }),
+    ...(input['deliverable'] !== PLACEHOLDER_BODY.deliverable && (input['deliverable'] as { sellerEncryptionPublicKey?: unknown }).sellerEncryptionPublicKey === undefined ? [SELLER_KEY_NOTICE] : []),
     ...moneyAddressNotices(ctx, terms),
     ...(await bondNotices(ctx, terms)),
     ...declineNotices(turns, terms),
@@ -437,6 +439,9 @@ export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCom
   }
   return out;
 }
+
+export const SELLER_KEY_NOTICE =
+  "Seller key: not set. The judgment record seals each check's detail and the judges' written reasons to the deal's parties (ADR-0058); without deliverable.sellerEncryptionPublicKey (an x25519 public key, base64url) only the buyer can open them. The seller still reads every check's pass or fail and every score, and can compute each check's detail from its own delivery before it delivers";
 
 function addressDefaultNotices(t: Pick<AnyCommitmentTerms, 'buyer' | 'seller'>, absent: { payment: boolean; payout: boolean }): string[] {
   return [
@@ -619,7 +624,7 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
     attempt: Number.isSafeInteger(input['attempt']) ? (input['attempt'] as number) : 1,
     ciphertext: { uri: ct!['uri'] as string, sha256: ct!['sha256'] as Sha256, bytes: ct!['bytes'] as number, cipher: 'aes-256-gcm' as const },
     plaintextSha256: input['plaintextSha256'] as Sha256,
-    plaintextMime: (input['plaintextMime'] ?? (isSealed(c) ? bad('plaintextMime is required for a private or judgment deal: the operator cannot read the deliverable format', 'plaintextMime') : c.deliverable.format)) as MimeType,
+    plaintextMime: (input['plaintextMime'] ?? (isSealed(c) || isPruned(c) ? bad('plaintextMime is required for a private or judgment deal, and for a deal whose terms bodies were deleted at its final state: the operator cannot read the deliverable format', 'plaintextMime') : c.deliverable.format)) as MimeType,
     encryptedKeys: (keys as EncryptedKey[]).map((k) => ({ recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext })),
     submittedAt,
   };

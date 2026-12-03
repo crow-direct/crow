@@ -1,0 +1,45 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-25",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 1, "high": 3, "medium": 2, "low": 1 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "high",
+      "title": "cross-spawn 7.0.3 is affected by a regular-expression denial of service",
+      "file": "package-lock.json",
+      "line": 298,
+      "evidence": "\"node_modules/cross-spawn\": { \"version\": \"7.0.3\"",
+      "remediation": "Upgrade cross-spawn to 7.0.5 and regenerate package-lock.json with npm install."
+    },
+    {
+      "id": "S-02",
+      "severity": "medium",
+      "title": "Dockerfile installs build tools into the runtime image",
+      "file": "Dockerfile",
+      "line": 13,
+      "evidence": "RUN apk add --no-cache python3 make g++",
+      "remediation": "Move line 13 into a separate build stage and copy only dist/ and node_modules into the final stage."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "Request body size limit is far above the API's needs",
+      "file": "deploy/nginx.conf",
+      "line": 21,
+      "evidence": "client_max_body_size 500m;",
+      "remediation": "Set client_max_body_size 2m; in the http block and raise it per location only where uploads are expected."
+    },
+    {
+      "id": "S-04",
+      "severity": "low",
+      "title": "nginx exposes its version in the Server header",
+      "file": "deploy/nginx.conf",
+      "line": 9,
+      "evidence": "server_tokens on;",
+      "remediation": "Change line 9 to server_tokens off;."
+    }
+  ]
+}

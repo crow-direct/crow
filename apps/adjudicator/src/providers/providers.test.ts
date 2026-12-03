@@ -155,18 +155,58 @@ describe('live request shape (stubbed fetch)', () => {
       expect((await usageOf('google', 'gemini-4-neon@2026-11-26', { ...gem, modelVersion: 'models/gemini-4-neon' })).u).toMatchObject({ served: 'gemini-4-neon' });
     });
 
-    it('flags a different ID and keeps the answer: a flag, never a re-roll', async () => {
+    it('flags a different ID and passes it on with the answer, so the pipeline faults the seat (T-671); never a second call', async () => {
       const a = await usageOf('openai-compatible', 'deepseek-v4-pro@2026-11-01', { ...chat, model: 'deepseek-v4-flash' });
       expect(a.u).toMatchObject({ served: 'deepseek-v4-flash', mismatch: true });
-      expect(a.res).toEqual({ kind: 'ok', text: '{}' });
+      expect(a.res).toEqual({ kind: 'ok', text: '{}', served: 'deepseek-v4-flash' });
+      expect((await usageOf('openai-compatible', 'deepseek-v4-pro@2026-11-01', { ...chat, model: 'deepseek-v4-pro' })).res).toEqual({ kind: 'ok', text: '{}', served: 'deepseek-v4-pro' });
       expect((await usageOf('google', 'gemini-4-neon@2026-11-26', { ...gem, modelVersion: 'gemini-4-neon-001' })).u).toMatchObject({ served: 'gemini-4-neon-001', mismatch: true });
     });
 
     it('drops a missing or malformed ID instead of logging it', async () => {
       for (const model of [undefined, 42, '', '__proto__', 'a b', 'x'.repeat(65), 'claude\nfake log line']) {
-        const { u } = await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model });
+        const { u, res } = await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model });
+        expect(res).toEqual({ kind: 'ok', text: '{}' });
         expect(u).not.toHaveProperty('served');
         expect(u).not.toHaveProperty('mismatch');
+      }
+    });
+  });
+
+  describe('the stop reason each provider gives is reported with the usage, and changes nothing else (T-663)', () => {
+    const served = (json: unknown) => (async () => new Response(JSON.stringify(json), { status: 200 })) as unknown as typeof globalThis.fetch;
+    const run = async (kind: 'anthropic' | 'openai-compatible' | 'google', json: unknown) => {
+      const usage: JudgeUsage[] = [];
+      const p = liveProvider(kind, { ...env, [LIVE_KEY_ENV.google]: 'kg' }, { fetch: served(json), onUsage: (u) => usage.push(u) });
+      if (!p.ok) throw new Error(p.error);
+      return { res: await p.value.complete(req({ provider: kind, model: 'm-20260101' })), u: usage[0]! };
+    };
+
+    it('Anthropic end_turn, max_tokens and refusal: the text still goes to the filter as before', async () => {
+      for (const stop of ['end_turn', 'max_tokens', 'refusal']) {
+        const { res, u } = await run('anthropic', { stop_reason: stop, content: [{ type: 'text', text: '{"cut' }], usage: { input_tokens: 1, output_tokens: 1 } });
+        expect(u.stop).toBe(stop);
+        expect(res).toEqual({ kind: 'ok', text: '{"cut' });
+      }
+    });
+
+    it('OpenAI-compatible finish_reason length: reported, the answer unchanged', async () => {
+      const { res, u } = await run('openai-compatible', { choices: [{ finish_reason: 'length', message: { content: '{"a' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+      expect(u.stop).toBe('length');
+      expect(res).toEqual({ kind: 'ok', text: '{"a' });
+    });
+
+    it('Gemini: STOP reported on an answer, MAX_TOKENS reported on the stop it already refuses', async () => {
+      expect((await run('google', { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] })).u.stop).toBe('STOP');
+      const cut = await run('google', { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{' }] } }] });
+      expect(cut.u.stop).toBe('MAX_TOKENS');
+      expect(cut.res).toMatchObject({ kind: 'error', transport: false });
+    });
+
+    it('drops a stop reason that is not a short word instead of logging it', async () => {
+      for (const stop of [42, '', 'x'.repeat(33), 'end turn', 'a\nfake']) {
+        const { u } = await run('anthropic', { stop_reason: stop, content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 1, output_tokens: 1 } });
+        expect(u).not.toHaveProperty('stop');
       }
     });
   });

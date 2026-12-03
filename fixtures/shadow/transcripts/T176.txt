@@ -1,0 +1,10 @@
+Customer: Hi. My refund for the lost parcel PW6637290145 was approved on Monday. It is now the next Tuesday and nothing has arrived.
+Agent: Hello, and I am sorry. Refunds for lost parcels are paid within 5 business days after a claim is approved. Monday to the next Tuesday is 6 business days, so your refund is overdue.
+Customer: Exactly. Where is my 85 EUR?
+Agent: I cannot see the payment status from this chat. I will ask our payments team to trace it and get back to you.
+Customer: When?
+Agent: We will email you within 24 hours with the result of the trace.
+Customer: And if the payment has failed?
+Agent: Then we will tell you in the same email what happens next.
+Customer: Ok, I will wait for the email. Please do not forget.
+Agent: I will make sure the request goes through. Thank you for your patience.

@@ -1,0 +1,10 @@
+Customer: Parcel PW2715598046 is marked delivered to a parcel locker, but I never chose a locker and I have no code.
+Agent: Hello, I am sorry. I see PW2715598046 was delivered to a locker at the train station yesterday. No locker was chosen in your order, so something went wrong in routing.
+Customer: Yes. How do I get it?
+Agent: Locker access codes can only be reissued by our operations team after identity checks. I cannot do this myself.
+Customer: So what now?
+Agent: I will hand this to a human colleague in operations. They will call you on the phone number saved with the order.
+Customer: When?
+Agent: I do not know exactly, but a colleague will take it over.
+Customer: This is annoying. I need that parcel.
+Agent: I understand, Frieda. The operations team will take it from here.

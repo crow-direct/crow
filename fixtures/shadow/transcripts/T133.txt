@@ -1,0 +1,8 @@
+Customer: Hi, I was out and the courier left a card. Can you bring it again on Wednesday? Parcel PW6034871925
+Agent: Hello! Yes. PW6034871925 had one missed delivery attempt. A redelivery can be booked online, and the first one is free.
+Customer: Wednesday morning ideally. I am working from home.
+Agent: I booked redelivery for Wednesday for PW6034871925. It is free of charge. I cannot promise a specific hour, but delivery takes place during the day.
+Customer: That works. Do I pay anything on the doorstep?
+Agent: No, there is nothing to pay. The redelivery is free, and the confirmation is in your email now.
+Customer: Perfect, I see it. Thanks Parcelwise.
+Agent: You are welcome! Have a great week.

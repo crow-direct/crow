@@ -90,13 +90,18 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return this.#o.chain.now();
   }
 
+  forget(commitmentId: Hex32): boolean {
+    return this.#commitments.delete(commitmentId);
+  }
+
   async #sync(): Promise<void> {
     for await (const e of this.#o.chain.events(this.#seq)) {
       this.#seq = e.seq + 1;
       if (!e.commitmentId) continue;
       if (e.type === 'commitment.offered') {
         const p = e.payload as { terms: CommitmentTerms; sellerSignature: Signature };
-        this.#commitments.set(e.commitmentId, { ...p.terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } });
+        const terms = (this.#o.chain.escrowState(e.commitmentId)?.terms as CommitmentTerms | undefined) ?? p.terms;
+        this.#commitments.set(e.commitmentId, { ...terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } });
       }
     }
   }

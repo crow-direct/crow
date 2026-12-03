@@ -40,21 +40,19 @@ const aad = (id: Hex32, name: PartName): Uint8Array<ArrayBuffer> => Uint8Array.f
 const importKey = (key: ContentKey, usage: 'encrypt' | 'decrypt') => webcrypto.subtle.importKey('raw', key.exportBytes(), { name: 'AES-GCM' }, false, [usage]);
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
 
-export async function encryptPart(body: Deliverable | AcceptanceSpec, id: Hex32, name: PartName, key: ContentKey, random: RandomSource = systemRandom): Promise<string> {
+export async function encryptJson(body: unknown, additionalData: Uint8Array<ArrayBuffer>, key: ContentKey, random: RandomSource = systemRandom): Promise<string> {
   const iv = draw(random, IV_BYTES);
   const plaintext = Uint8Array.from(Buffer.from(canonicalJson(body), 'utf8'));
-  const sealed = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad(id, name), tagLength: TAG_BITS }, await importKey(key, 'encrypt'), plaintext));
+  const sealed = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData, tagLength: TAG_BITS }, await importKey(key, 'encrypt'), plaintext));
   return b64(Uint8Array.from([...iv, ...sealed]));
 }
 
-export async function openPart(part: PrivatePart, id: Hex32, name: PartName, key: ContentKey): Promise<unknown> {
-  const bytes = Buffer.from(part.ciphertext, 'base64url');
+export async function openJson(ciphertext: string, additionalData: Uint8Array<ArrayBuffer>, key: ContentKey, hash: Hex32): Promise<unknown> {
+  const bytes = Buffer.from(ciphertext, 'base64url');
   if (bytes.length < IV_BYTES + TAG_BITS / 8) throw new CryptoError('malformed_ciphertext');
   let plaintext: Uint8Array;
   try {
-    plaintext = new Uint8Array(
-      await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, IV_BYTES), additionalData: aad(id, name), tagLength: TAG_BITS }, await importKey(key, 'decrypt'), bytes.subarray(IV_BYTES)),
-    );
+    plaintext = new Uint8Array(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, IV_BYTES), additionalData, tagLength: TAG_BITS }, await importKey(key, 'decrypt'), bytes.subarray(IV_BYTES)));
   } catch {
     throw new CryptoError('decrypt_failed');
   }
@@ -64,9 +62,13 @@ export async function openPart(part: PrivatePart, id: Hex32, name: PartName, key
   } catch {
     throw new CryptoError('plaintext_hash_mismatch');
   }
-  if (canonicalJson(body) !== Buffer.from(plaintext).toString('utf8') || canonicalKeccak(body) !== part.hash) throw new CryptoError('plaintext_hash_mismatch');
+  if (canonicalJson(body) !== Buffer.from(plaintext).toString('utf8') || canonicalKeccak(body) !== hash) throw new CryptoError('plaintext_hash_mismatch');
   return body;
 }
+
+export const encryptPart = (body: Deliverable | AcceptanceSpec, id: Hex32, name: PartName, key: ContentKey, random: RandomSource = systemRandom): Promise<string> => encryptJson(body, aad(id, name), key, random);
+
+export const openPart = (part: PrivatePart, id: Hex32, name: PartName, key: ContentKey): Promise<unknown> => openJson(part.ciphertext, aad(id, name), key, part.hash);
 
 export const partKey = (part: PrivatePart, recipient: Address, secretKey: Uint8Array): ContentKey => unwrapKeyFor(part.envelopes, recipient, secretKey);
 

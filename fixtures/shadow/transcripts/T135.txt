@@ -1,0 +1,8 @@
+Customer: Hello. What does "arrived at delivery depot" mean for PW1503748892? Is it at my house soon?
+Agent: Hello! For PW1503748892, "arrived at delivery depot" means the parcel is at the local depot that serves your address. It has been sorted but has not yet left with the courier.
+Customer: Okay, so when does it come?
+Agent: The next step is "out for delivery", which usually appears on the morning of the delivery day. The expected delivery date shown is tomorrow, a Thursday.
+Customer: Good. I might be out. Can I still change something?
+Agent: Yes. Address changes are possible until the parcel is out for delivery, so you have until tomorrow morning. A redelivery can also be booked online if you miss it, free the first time.
+Customer: I will be around tomorrow, I think. That answers it.
+Agent: Great. Have a nice day!

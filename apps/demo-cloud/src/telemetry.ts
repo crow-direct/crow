@@ -34,6 +34,7 @@ interface Usage extends Record<Quota, number> {
   rows?: Record<string, number>;
   timeouts?: Record<string, number>;
   heldRejects?: Partial<Record<HeldRejectEvent, number>>;
+  deletions?: Record<string, number>;
 }
 
 export type HeldRejectEvent = 'held' | 'rescued' | 'signed' | 'missed';
@@ -170,6 +171,14 @@ export class Telemetry {
     this.changed = true;
   }
 
+  deletion(kinds: readonly string[]): void {
+    const u = this.day();
+    const next: Record<string, number> = { ...(u.deletions ?? {}), deals: (u.deletions?.['deals'] ?? 0) + 1 };
+    for (const k of kinds) next[k] = (next[k] ?? 0) + 1;
+    u.deletions = next;
+    this.changed = true;
+  }
+
   heldReject(event: HeldRejectEvent): void {
     const u = this.day();
     u.heldRejects = { ...(u.heldRejects ?? {}), [event]: (u.heldRejects?.[event] ?? 0) + 1 };
@@ -264,7 +273,7 @@ export class Telemetry {
 
   private usageView(u: Usage): Record<string, unknown> {
     const quotas = Object.fromEntries(QUOTAS.map((q) => [q, { used: u[q], limit: this.limits[q], percent: Math.floor((u[q] * 100) / this.limits[q]) }]));
-    return { ...quotas, wakes: u.wakes, replayRowsRead: u.replayRowsRead, replayMs: u.replayMs, ...(u.rows ? { rows: { ...u.rows } } : {}), ...(u.timeouts ? { operatorTimeouts: { ...u.timeouts } } : {}), ...(u.heldRejects ? { heldRejects: { ...u.heldRejects } } : {}) };
+    return { ...quotas, wakes: u.wakes, replayRowsRead: u.replayRowsRead, replayMs: u.replayMs, ...(u.rows ? { rows: { ...u.rows } } : {}), ...(u.timeouts ? { operatorTimeouts: { ...u.timeouts } } : {}), ...(u.heldRejects ? { heldRejects: { ...u.heldRejects } } : {}), ...(u.deletions ? { deletions: { ...u.deletions } } : {}) };
   }
 }
 

@@ -1,0 +1,12 @@
+Customer: Hi, I run a small shop and want to know your rules before I use Parcelwise. If a parcel is lost, when can I file a claim?
+Agent: Hello! A claim opens 3 days after the expected delivery date of the parcel.
+Customer: And once the claim is approved, how long until the money arrives?
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: What if the customer is never home? Do you keep trying?
+Agent: You can book a redelivery online, and the first one is free. A second redelivery costs 4.50 EUR.
+Customer: And a parcel sitting at a pickup point, how long until it comes back to me?
+Agent: Parcels wait 7 days at a pickup point, then go back to the sender.
+Customer: Clear. Do you deliver on Sundays, for weekend orders?
+Agent: No, Parcelwise does not deliver on Sundays.
+Customer: Got it. That covers what I needed, thanks.
+Agent: Glad to help. Good luck with the shop.

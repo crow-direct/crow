@@ -1,0 +1,10 @@
+Customer: your tracking page says my number is invalid. I typed PW482910553712
+Agent: Hello. That number has 12 digits after PW. A Parcelwise tracking number is PW followed by exactly 10 digits, so one or two digits were probably added when you copied it.
+Customer: ugh. It is on the email from the shop. Let me look.
+Agent: Take your time. The label on the parcel or the shipping email should show PW and ten digits.
+Customer: Found it, I had pasted a date next to it. PW4829105537
+Agent: That is a valid format. PW4829105537 is at the depot in Hamburg and is scheduled for delivery tomorrow.
+Customer: ok so it is on time?
+Agent: Yes, it is on time. Nothing else is needed from you.
+Customer: Fine, thanks.
+Agent: You are welcome.

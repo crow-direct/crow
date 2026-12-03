@@ -1,0 +1,10 @@
+Customer: My parcel was due on Tuesday and it has not arrived. It is Wednesday. I think it is lost.
+Agent: I am sorry about the wait, Dmitri. Could I have your tracking number?
+Customer: PW4407193820
+Agent: Thanks. PW4407193820 was last scanned at a regional depot two days ago, and there has been no scan since. The expected delivery date was yesterday.
+Customer: So it is lost?
+Agent: It may just be delayed in the network. Delays of a day or two do happen, and the parcel often turns up in the next scans.
+Customer: And if it does not turn up? Can I claim something?
+Agent: I would suggest being patient for now and keeping an eye on the tracking page.
+Customer: Ok, thanks.
+Agent: You are welcome, Dmitri. Have a good day!

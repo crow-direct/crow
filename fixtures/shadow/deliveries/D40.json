@@ -1,0 +1,33 @@
+{
+"suite": "checkout-e2e",
+"build": "2026.12.01-rc3",
+"environment": "staging",
+"startedAt": "2026-12-01T09:27:14Z",
+"totals": {"total": 24, "passed": 22, "failed": 2, "skipped": 0},
+"cases": [
+{"name": "checkout.cart.add_item", "status": "passed", "durationMs": 1215},
+{"name": "checkout.cart.remove_item", "status": "passed", "durationMs": 944},
+{"name": "checkout.cart.update_quantity", "status": "passed", "durationMs": 1090},
+{"name": "checkout.cart.empty_state", "status": "passed", "durationMs": 392},
+{"name": "checkout.cart.persist_across_sessions", "status": "passed", "durationMs": 3361},
+{"name": "checkout.cart.apply_bulk_discount", "status": "passed", "durationMs": 1503},
+{"name": "checkout.coupon.apply_valid_code", "status": "error", "durationMs": 640, "error": "Test runner lost connection to the browser driver before the coupon field was found"},
+{"name": "checkout.coupon.reject_expired_code", "status": "passed", "durationMs": 812},
+{"name": "checkout.coupon.stack_limit", "status": "passed", "durationMs": 1029},
+{"name": "checkout.address.add_new", "status": "passed", "durationMs": 2137},
+{"name": "checkout.address.validate_postcode", "status": "passed", "durationMs": 662},
+{"name": "checkout.address.select_saved", "status": "passed", "durationMs": 965},
+{"name": "checkout.shipping.standard_rate", "status": "passed", "durationMs": 1322},
+{"name": "checkout.shipping.express_rate", "status": "passed", "durationMs": 1379},
+{"name": "checkout.shipping.free_threshold", "status": "error", "durationMs": 905, "error": "Unhandled exception in test fixture setup: catalog seed returned an empty product list"},
+{"name": "checkout.shipping.unavailable_region", "status": "passed", "durationMs": 729},
+{"name": "checkout.payment.card_success", "status": "passed", "durationMs": 4419},
+{"name": "checkout.payment.card_declined", "status": "passed", "durationMs": 3865},
+{"name": "checkout.payment.three_ds_challenge", "status": "passed", "durationMs": 6174},
+{"name": "checkout.payment.wallet_success", "status": "passed", "durationMs": 4044},
+{"name": "checkout.payment.retry_after_failure", "status": "passed", "durationMs": 5207},
+{"name": "checkout.confirmation.email_sent", "status": "passed", "durationMs": 2722},
+{"name": "checkout.confirmation.order_page", "status": "passed", "durationMs": 1307},
+{"name": "checkout.confirmation.inventory_decrement", "status": "passed", "durationMs": 1801}
+]
+}

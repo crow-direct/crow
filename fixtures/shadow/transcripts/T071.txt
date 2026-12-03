@@ -1,0 +1,10 @@
+Customer: Hi, can I still redirect my parcel PW9304417782 to my office?
+Agent: Hello! Redirecting to a pickup point is possible, parcels wait there for 7 days. Which pickup point would you like?
+Customer: No, not a pickup point. I mean a different delivery address, my office on Hafenstrasse 3, 20457 Hamburg.
+Agent: Sorry, I misread your question. You want a new delivery address. Let me check PW9304417782.
+Customer: Thanks.
+Agent: The parcel is at the sorting centre and has not gone out for delivery, so an address change is possible. I will change it to Hafenstrasse 3, 20457 Hamburg.
+Customer: Please do.
+Agent: Done. The delivery address is now Hafenstrasse 3, 20457 Hamburg, and you will get an email confirmation.
+Customer: Thanks, that is what I needed.
+Agent: Glad it worked out, Daria.

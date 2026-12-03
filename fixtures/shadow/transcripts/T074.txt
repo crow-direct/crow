@@ -1,0 +1,10 @@
+Customer: Hi, I am shipping a camera lens worth about 900 EUR to a buyer. How much does your insurance cover?
+Agent: Hello! Parcelwise insurance covers up to 1000 EUR declared value, so a lens of 900 EUR is fully covered if you declare it.
+Customer: Do I need to declare it when I create the label?
+Agent: Yes, enter the declared value of 900 EUR on the label and the whole amount is covered.
+Customer: Is there any higher tier if I send something worth 1500 later?
+Agent: Cover tops out at 1000 EUR, so for 1500 EUR you would be 500 EUR short. For this lens you are fine.
+Customer: Perfect. That is exactly what I needed to know before sending.
+Agent: Great. Pack the lens well and keep your receipt.
+Customer: Thank you so much, I feel much better about shipping it now!
+Agent: You are welcome, Oskar. Safe shipping.

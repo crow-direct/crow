@@ -146,6 +146,7 @@ export const fixtures: Record<string, UnsignedMessage> = {
     nonce: h('1b'),
     expiresAt: at,
   },
+  Deletion: { type: 'Deletion', commitmentId: h('1e'), operator: A, finalState: 'Released', finalAt: at, finalEvent: { seq: 7, hash: h('1f') }, deletedAt: at, items: [{ kind: 'adjudicator_copy', sha256: `sha256:${'ad'.repeat(32)}` }], outsideReach: [] },
   KeyRegistration: { type: 'KeyRegistration', adjudicator: C, encryptionPublicKey: 'a2V5Ng', keyId: 'bench-a/2026-11', nonce: h('1c'), expiresAt: at },
   Request: { type: 'Request', from: B, to: A, sealed: { ciphertext: 'c2VhbGVkLXByb3Bvc2Fs', envelope: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'ZW52ZWxvcGU' } }, nonce: h('1d'), expiresAt: at },
   AdjudicatorRegistration: {
@@ -222,6 +223,7 @@ const encodeTypePins: Record<string, string> = {
   Delegation: `Delegation(address principal,address agent,address dealKey,string dealEncryptionKey,string clubId,Scope scope,bytes32 nonce,uint64 expiresAt)Scope(string[] roles,TokenAmount maxPerCommitment,TokenAmount maxDaily,bool hasCategories,string[] categories,uint64 expiresAt)${TOKEN}`,
   KeyRegistration: 'KeyRegistration(address adjudicator,string encryptionPublicKey,string keyId,bytes32 nonce,uint64 expiresAt)',
   Request: 'Request(address from,address to,bytes32 bodyHash,bytes32 nonce,uint64 expiresAt)',
+  Deletion: 'Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash)',
   AdjudicatorRegistration: `AdjudicatorRegistration(address adjudicator,string encryptionPublicKey,string keyId,bytes32 policyHash,bytes32 registryHash,TokenAmount fee,bytes32 poolTermsHash,bytes32 bodyHash,uint64 issuedAt,bytes32 nonce,uint64 expiresAt)${TOKEN}`,
   CommitmentTerms:
     'CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)' +
@@ -254,6 +256,7 @@ const digestPins: Record<string, Hex> = {
   Delegation: '0x7c3c0b07bb158bebbe63bf9a2425c2990643c02c87e906dee07bf8b178e90928',
   KeyRegistration: '0xf69f65f7b28d45c092eec9f7b41e5fd19b4e1d0f71198ac2744a3379f82d7710',
   Request: '0x0b59aa2ce0546f90a91f960514bf873812acfd6c52b8211f08d82409cd958ad9',
+  Deletion: '0xb5d58e9773afada868adb5db786c6a52ce8b61b5accb136730c843c5b5daabd0',
   AdjudicatorRegistration: '0x6bc7c12b513432a57f7c08a80673bbaddf145fe0593a1d35371ed747213b1766',
   CommitmentTerms: '0x5e8149bb4b432dd21a4e334ccd8c8ca820d76fc09927cf09e16fd7ddeee20498',
 };

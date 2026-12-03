@@ -1,0 +1,10 @@
+Customer: I ordered a coat two weeks ago. Parcel PW9983104470. It is Thursday and it should have been here on Tuesday. Tracking says "in transit" since last week.
+Agent: Hello, I am sorry for the delay. I see PW9983104470 had an expected delivery date of Tuesday and the last scan was at the border hub a week ago.
+Customer: So is it lost?
+Agent: It is delayed, and I understand it is worrying. Delays at hubs are common.
+Customer: Can I open a claim?
+Agent: At the moment the parcel is still listed as in transit.
+Customer: When does that change? I just want to know when I can claim.
+Agent: I cannot say. Please keep checking the tracking page.
+Customer: Alright. Ok thanks.
+Agent: Thank you, Amara. I hope the coat arrives soon.

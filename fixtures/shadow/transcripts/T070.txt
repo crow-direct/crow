@@ -1,0 +1,10 @@
+Customer: My parcel PW1648823095 arrived crushed and the vase inside is broken. What do I do?
+Agent: I am very sorry about that. Can you tell me what the parcel was insured for, and whether the box shows damage on the outside?
+Customer: The shop said it was insured for 120 EUR. The box has a big dent and the vase is in pieces. I have photos.
+Agent: Thank you. Damage claims are handled by our claims specialists, and I cannot assess photos in this chat.
+Customer: So who can? I want this sorted today.
+Agent: I am passing you to a human colleague in the claims team. Please call 0800 555 0142, Monday to Friday between 9:00 and 17:00, and have the tracking number ready.
+Customer: I was hoping to avoid a phone call.
+Agent: I understand, but the phone line is the way to continue with the claims team. They will take it from there.
+Customer: Fine, I will call.
+Agent: Thank you for your patience, Kofi.

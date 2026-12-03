@@ -1,0 +1,11 @@
+Customer: Quick question before I order from a shop that ships with you. Do you deliver on Sundays?
+Agent: Hello! No, Parcelwise does not deliver on Sundays. Deliveries run on the other days of the week.
+Customer: So a parcel that arrives at the depot on Saturday evening comes Monday?
+Agent: Correct. It would be delivered on Monday, the next delivery day.
+Customer: And if I am not there, how long do they keep it at a pickup point?
+Agent: A parcel waits 7 days at a pickup point. After that it goes back to the sender.
+Customer: Seven days, got it. Last one: if the parcel is worth 800 EUR, is it insured?
+Agent: Insurance covers up to 500 EUR declared value. For an 800 EUR parcel, the cover would stop at 500 EUR.
+Customer: Good to know, I will ask the shop to split the order. Thanks, Agnes here, by the way.
+Agent: Thank you, Agnes. Anything else?
+Customer: No, that was all.

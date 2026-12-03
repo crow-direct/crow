@@ -9,12 +9,15 @@ import {
   POOL_TERMS,
   register,
   ReportLimiter,
+  Retirement,
+  awaitsAppealExpiry,
   signRegistration,
   testAccount,
   TUSD,
   type Bond,
   type DemoFacts,
   type FaucetOutcome,
+  type FinalState,
   type FeedbackOptions,
   type FeedbackStore,
   type NoticeSubject,
@@ -147,6 +150,7 @@ const CHAIN_PASS_MS = 2000;
 const SLOWEST_PASS_MS = 60_000;
 const CURSOR_EVERY_BLOCKS = 300n;
 const IDLE_SYNC_MS = 15 * 60_000;
+const RETIRE_PER_PASS = 25;
 const TIMEOUTS_PER_DAY = 200;
 const OFFER_EXPIRIES_PER_DAY = 50;
 const SCRIPTED_PANEL = 'scripted judge panel: no model runs in this demo, every panel verdict is a fake judge marked "[fake judge, no model ran]"; use template checks-only for real acceptance';
@@ -183,6 +187,13 @@ class PagedLog<T> {
 
   all(): readonly T[] {
     return this.entries;
+  }
+
+  async rewrite(indexes: readonly number[]): Promise<void> {
+    const pages = [...new Set(indexes.map((i) => Math.floor(i / PagedLog.PAGE)))];
+    const out: Record<string, unknown> = {};
+    for (const p of pages) out[`${this.prefix}${String(p).padStart(8, '0')}`] = this.entries.slice(p * PagedLog.PAGE, (p + 1) * PagedLog.PAGE);
+    for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 
   async append(items: readonly T[]): Promise<void> {
@@ -514,6 +525,7 @@ export class PublicWorld {
   private idlePasses = 0;
   private readonly listsDown = new Set<string>();
   private readonly commitments = new Set<Hex32>();
+  private readonly toRetire = new Set<Hex32>();
   private seq = 0;
   private due = false;
   private wake: number | null = null;
@@ -532,6 +544,7 @@ export class PublicWorld {
     private readonly turnsDeclined: Map<Hex32, DeclinedTurn>,
     private readonly waiting: Map<Hex32, WaitingTurn>,
     private readonly held: Map<Hex32, HeldReject>,
+    private readonly retirement: Retirement,
     persisted: number,
     private readonly publicUrls: readonly string[] = [],
     private readonly live?: LiveWorld,
@@ -635,6 +648,7 @@ export class PublicWorld {
       return [...by.values()].sort((a, b) => Date.parse(a.decidedAt) - Date.parse(b.decidedAt) || ORDER[a.role] - ORDER[b.role] || a.attempt - b.attempt);
     };
     const registrations = await StorageRegistrations.load(storage, (prefix, rows) => telemetry.rows(prefix, rows));
+    const deletions: { log?: Retirement } = {};
     const inbox = await StorageInbox.load(storage);
     replayed();
     const panel = panelConfig({ env: o.env, storage, now, failClosed: requiresLiveJudges(o), ...(o.judgeProvider ? { judgeProvider: o.judgeProvider } : {}), ...(o.liveCallsPerDay !== undefined ? { liveCallsPerDay: o.liveCallsPerDay } : {}) });
@@ -673,6 +687,7 @@ export class PublicWorld {
       declines: declinesOf(() => Object.values(adjudicators)),
       judgment: (id) => records.get(id) ?? null,
       judgments: recordsOf,
+      deletion: (id) => deletions.log?.get(id) ?? null,
       faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, secret, now, ...(live ? { live } : {}) }),
     };
     const gasQuote = o.live ? (o.env['OPERATOR_FEE_GAS'] ?? '0') : undefined;
@@ -780,6 +795,8 @@ export class PublicWorld {
         if (holds) return [holds];
         const behind = live?.evm.lag(about.commitmentId);
         if (behind) return [behind];
+        const gone = deletions.log?.get(about.commitmentId);
+        if (gone) return [`Crow's servers deleted this deal's readable content at ${gone.deletedAt}, when it reached ${gone.finalState}; the signed deletion record is at GET /v1/commitments/${about.commitmentId}/deletion (ADR-0058).`];
         return [];
       }
       return [];
@@ -881,11 +898,36 @@ export class PublicWorld {
       };
       adjudicators[a.role] = adj;
     }
+    const deleter = key('demo-operator-1');
+    const retirement = await Retirement.load({
+      storage,
+      now,
+      domain,
+      operator: { address: lc(deleter.address) as Address, key: deleter.privateKey },
+      records: {
+        of: recordsOf,
+        replace: async (r) => {
+          const by = byRole.get(r.commitmentId);
+          if (by?.get(`${r.role}|${r.attempt}`)?.recordHash === r.recordHash) by.set(`${r.role}|${r.attempt}`, r);
+          const latest = records.get(r.commitmentId)?.recordHash === r.recordHash;
+          if (latest) records.set(r.commitmentId, r);
+          await storage.put({ ...(latest ? { [`jr:${r.commitmentId}`]: r } : {}), ...(by ? { [`jrr:${r.commitmentId}:${r.role}:${r.attempt}`]: r } : {}) });
+        },
+      },
+      adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+      finalEvent: (id: Hex32) => {
+        const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
+        return e ? { seq: e.seq, hash: e.hash } : null;
+      },
+      ...(live ? { settlement: { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) } } : {}),
+      counted: (kinds) => telemetry.deletion(kinds),
+    });
+    deletions.log = retirement;
     telemetry.rows('ar', registrations.count());
     if (registrations.policiesKept() > 0) telemetry.rows('ph', registrations.policiesKept());
     const keys = [principal, key('demo-club-operator'), ...adjKeys.map((a) => a.keys), key('demo-operator-1'), key('demo-operator-2')];
     ourAddresses = new Set(Object.values(adjudicators).map((x) => lc(x.address)));
-    const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, journalLength, publicUrls, live);
+    const world = new PublicWorld(o, telemetry, secret, chain, keys, operators, adjudicators, panel, declined, turnsDeclined, waiting, held, retirement, journalLength, publicUrls, live);
     reservedJudgeCalls = () => world.reservedJudgeCalls();
     await world.look();
     if (world.due || !world.ready()) world.stir();
@@ -953,6 +995,7 @@ export class PublicWorld {
       const at = s ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id)) : null;
       if (at === null) {
         this.commitments.delete(id);
+        if (!this.retirement.has(id) || this.live?.evm.holdsBody(id)) this.toRetire.add(id);
         continue;
       }
       if (s!.kind === 'Offered' && this.declined.has(id)) continue;
@@ -1120,8 +1163,9 @@ export class PublicWorld {
     await panel.budget.flush();
     const closed = this.live ? await this.closeDue() : false;
     await this.endHeld();
+    const retiring = await this.retireDue();
     await this.persist();
-    if ((await this.look()) || closed) this.stir();
+    if ((await this.look()) || closed || retiring) this.stir();
     else this.idlePasses++;
     await this.flushTelemetry(false);
   }
@@ -1158,6 +1202,31 @@ export class PublicWorld {
       this.held.set(h.commitmentId, next);
       await this.telemetry.storage.put({ [`hr:${h.commitmentId}`]: next });
     }
+  }
+
+  private async finalOf(id: Hex32): Promise<{ state: FinalState; finalAt: Timestamp } | null> {
+    const s = this.chain.escrowState(id);
+    if (!s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) return null;
+    if (awaitsAppealExpiry(s, this.chain instanceof SimChain ? this.chain.profile : undefined)) return null;
+    const finalAt = this.chain instanceof EvmSettlement ? (this.chain.finality(id)?.finalAt ?? null) : ((await this.chain.state(id))?.finalAt ?? null);
+    return finalAt ? { state: s.kind, finalAt } : null;
+  }
+
+  private async retireDue(): Promise<boolean> {
+    let retired = 0;
+    for (const id of [...this.toRetire]) {
+      if (retired >= RETIRE_PER_PASS) return true;
+      this.toRetire.delete(id);
+      const final = await this.finalOf(id);
+      if (!final) continue;
+      try {
+        await this.retirement.retire(id, final);
+        retired++;
+      } catch (e) {
+        this.o.onError?.(new Error(`the deletion of ${id}'s readable content failed (${(e as Error).name}) and runs again when the world reopens`));
+      }
+    }
+    return false;
   }
 
   private async endHeld(): Promise<void> {

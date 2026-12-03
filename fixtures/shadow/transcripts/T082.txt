@@ -1,0 +1,10 @@
+Customer: I want to send a laptop worth 650 EUR to a friend. Am I covered if it gets lost?
+Agent: Hello! Insurance covers up to 500 EUR declared value. For a 650 EUR laptop, you would be covered for 500 EUR only.
+Customer: Can I declare 650?
+Agent: You can declare it, but the cover applies up to 500 EUR. The remaining 150 EUR would not be covered.
+Customer: I see. And how fast would I get the money in a loss?
+Agent: A claim opens 3 days after the expected delivery date. Once the claim is approved, the refund is paid within 5 business days.
+Customer: Okay. So the best option is to insure a cheaper item or split it?
+Agent: A laptop cannot be split, but you can decide whether the 150 EUR gap is acceptable, or arrange extra cover elsewhere.
+Customer: Fair enough. I will think about it. At least I know the limits now.
+Agent: Happy to help, Joao.

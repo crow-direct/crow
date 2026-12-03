@@ -1,0 +1,10 @@
+Customer: PW1177402968 status?
+Agent: Hello. PW1177402968 is out for delivery today. It was loaded on the van at 07:45 in Dortmund.
+Customer: what time
+Agent: The courier has not given a time window yet. Parcels out for delivery usually arrive during the day, and the tracking page updates when the courier is a few stops away.
+Customer: ok. do i need to sign
+Agent: The status shows delivery to the recipient with a signature, so please be at the address or have someone there who can sign for you.
+Customer: fine
+Agent: Is there anything else you want to know about PW1177402968?
+Customer: no
+Agent: Then that is all. Enjoy your delivery.

@@ -1,4 +1,4 @@
-import type { Commitment, Hex32, Judgment, SettlementEvent } from '@holdback/core';
+import { openJudgmentNotes, withNotes, type Commitment, type Hex32, type Judgment, type SettlementEvent } from '@holdback/core';
 import { adjudicatorProfiles, type ProfileView, type Slate } from '@holdback/demo/agents/adjudicators.js';
 import {
   beatBadWork,
@@ -148,6 +148,19 @@ interface Run {
 
 type JobOut = (JobResult & { choice?: Run['choice'] }) | { commitment: Commitment; choice?: Run['choice'] };
 
+async function openedByBuyer(world: DemoWorld, result: JobResult): Promise<JobResult> {
+  const buyer = world.cast.atlas;
+  const open = async (r: Judgment): Promise<Judgment> => {
+    const notes = await openJudgmentNotes(r, buyer.address, buyer.encryption.secretKey);
+    return notes ? withNotes(r, notes) : r;
+  };
+  return {
+    ...result,
+    ...(result.record ? { record: await open(result.record) } : {}),
+    ...(result.reports ? { reports: await Promise.all(result.reports.map(async (x) => ({ ...x, record: await open(x.record) }))) } : {}),
+  };
+}
+
 async function runJob(seed: number, job: (world: DemoWorld, recorder: Recorder) => Promise<JobOut>, options: DemoWorldOptions = {}): Promise<Run> {
   const world = await createDemoWorld({ ...options, seed });
   clearJudgingTimes();
@@ -162,7 +175,8 @@ async function runJob(seed: number, job: (world: DemoWorld, recorder: Recorder) 
     const judging = takeJudgingTime(out.commitment.id);
     const published = result?.reports?.map((r) => r.record) ?? (result?.record ? [result.record] : []);
     const shared = await compareRecords(world, out.commitment.id, published, recorder.elapsed());
-    return { world, recorder, commitment: out.commitment, ...(result ? { result } : {}), doneMs, events, ...choice, ...(judging ? { judging } : {}), shared };
+    const read = result ? await openedByBuyer(world, result) : undefined;
+    return { world, recorder, commitment: out.commitment, ...(read ? { result: read } : {}), doneMs, events, ...choice, ...(judging ? { judging } : {}), shared };
   } finally {
     await world.close();
   }

@@ -1,0 +1,10 @@
+Customer: Hi, is PW7264810393 a valid number? A friend sent me this and I want to track the gift she posted.
+Agent: Hello! PW7264810393 is a valid format: PW followed by 10 digits. I looked it up, and it is a real parcel.
+Customer: Cool. What is the status?
+Agent: The status is "handed over at the drop-off point". The parcel was accepted yesterday and has not yet been picked up by the courier for the main route. The next scan will be "in transit".
+Customer: When might it arrive?
+Agent: The expected delivery date is shown as Friday. Please remember that we do not deliver on Sundays.
+Customer: Friday is fine. Can I follow it myself?
+Agent: Yes, enter the number on the tracking page to see each scan.
+Customer: Great, that is what I wanted.
+Agent: Enjoy your gift!

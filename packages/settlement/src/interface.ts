@@ -1,5 +1,7 @@
 import type {
   SignerCheck,
+  AnyCommitmentTerms,
+  PrunedCommitmentTerms,
   AdjudicatorAcceptance,
   Agree,
   Address,
@@ -84,5 +86,6 @@ export interface Settlement {
   events(fromSeq?: number): AsyncIterable<SettlementEvent>;
   balances(addresses: readonly Address[]): Promise<Record<Address, TokenAmount>>;
   keysFor(commitmentId: Hex32, recipient: Address): Promise<EncryptedKey[]>;
+  terms?(commitmentId: Hex32): AnyCommitmentTerms | PrunedCommitmentTerms | null;
   signerCheck?(): SignerCheck;
 }

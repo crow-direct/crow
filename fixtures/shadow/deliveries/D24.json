@@ -1,0 +1,22 @@
+{
+ "onboarding.title": "Willkommen, {name}!",
+ "onboarding.body": "Erfassen Sie jede Ausgabe und sehen Sie, wohin Ihr Geld fließt.",
+ "onboarding.cta": "Mein erstes Budget erstellen",
+ "budget.empty": "Sie haben noch keine Budgets.",
+ "budget.new": "Neues Budget",
+ "budget.remaining": "Noch {amount} in diesem Monat",
+ "budget.over": "Sie liegen {amount} über dem Budget",
+ "expense.add": "Ausgabe hinzufügen",
+ "expense.category": "Kategorie",
+ "expense.note": "Notiz (optional)",
+ "income.add": "Einnahme hinzufügen",
+ "account.link": "Bankkonto verknüpfen",
+ "account.linked": "Konto verknüpft",
+ "settings.title": "Einstellungen",
+ "settings.currency": "Währung",
+ "settings.logout": "Abmelden",
+ "reminders.daily": "Erinnern Sie mich jeden Tag um {time}",
+ "reports.month": "Ihr Bericht für {month} ist fertig",
+ "errors.generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+ "errors.network": "Keine Verbindung. Prüfen Sie Ihr Internet und versuchen Sie es erneut."
+}

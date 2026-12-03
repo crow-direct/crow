@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-10401,2026-11-02,email,Billed twice for one pair of boots,billing
+T-10402,2026-11-02,chat,Parcel is a week late,shipping
+T-10403,2026-11-03,phone,Locked out after too many tries,account
+T-10404,2026-11-03,email,Cart total will not update,technical
+T-10405,2026-11-04,chat,Do you sell in person at markets,other
+T-10406,2026-11-04,email,Invoice has the wrong billing address,billing
+T-10407,2026-11-05,phone,Tracking says delivered but nothing here,shipping
+T-10408,2026-11-05,chat,Change the email on my profile,account
+T-10409,2026-11-06,email,Pictures missing on the product pages,technical
+T-10410,2026-11-07,chat,Where do you source your cotton,other
+T-10411,2026-11-07,phone,Refund still pending after two weeks,billing
+T-10412,2026-11-08,email,Courier delivered to the wrong flat,shipping
+T-10413,2026-11-09,chat,Cannot find my saved addresses,account
+T-10414,2026-11-09,email,Voucher field rejects every code,technical
+T-10415,2026-11-10,phone,Can I get a paper catalogue,other
+T-10416,2026-11-11,email,Plan renewed at a higher price,billing
+T-10417,2026-11-11,chat,Parcel returned to sender by mistake,shipping
+T-10418,2026-11-12,email,Remove my data from your system,account
+T-10419,2026-11-13,chat,Address autofill fills the wrong city,technical
+T-10420,2026-11-13,email,Invitation to a trade show,other
+T-10421,2026-11-14,phone,One of three items never came,shipping
+T-10422,2026-11-15,chat,Replace the card on my plan,billing
+T-10423,2026-11-15,email,No confirmation email after signup,account
+T-10424,2026-11-16,chat,Mobile menu will not open,technical
+T-10425,2026-11-17,email,Delivery options for the Netherlands,shipping
+T-10426,2026-11-17,phone,Send a receipt for last month,billing
+T-10427,2026-11-18,chat,Display name will not save,account
+T-10428,2026-11-19,email,Sort by price does nothing,technical
+T-10429,2026-11-19,chat,Nice work on the new website,other
+T-10430,2026-11-20,email,Delivery fee added twice,billing
+T-10431,2026-11-21,phone,Box arrived torn open,shipping
+T-10432,2026-11-22,chat,Past orders not shown in my profile,account
+T-10433,2026-11-22,email,Favourites list loses items,technical
+T-10434,2026-11-23,chat,Is your shop open on Sundays,other
+T-10435,2026-11-24,email,Charge on my bank but no order,billing
+T-10436,2026-11-25,phone,Delivery date pushed back again,shipping
+T-10437,2026-11-26,chat,Two logins for the same person,account
+T-10438,2026-11-27,email,Payment screen shows an error code,technical
+T-10442,2026-11-27,chat,Will the winter range return,other
+T-10442,2026-11-28,email,Fee taken after I closed my plan,billing

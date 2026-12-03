@@ -1,0 +1,8 @@
+Customer: My parcel PW5927416083 was redelivered once for free and the courier failed again. Also the tracking says "address not found" but my address is right.
+Agent: I am sorry about this, Tomas. Let me check PW5927416083. The last attempt shows "address not found" at your street, and the postcode in our system ends with a different digit from the one on your order.
+Customer: Yes, that is wrong. It should be 80336.
+Agent: Thank you. I cannot see which system has the typo, the shop's or ours, and a correction needs to be validated with the sorting centre before I can confirm the new delivery date.
+Customer: So when will it come?
+Agent: I will check with the sorting centre and get back to you. We will email you within 24 hours with the new delivery date and whether any charge applies.
+Customer: Ok, I will wait for the email then.
+Agent: Thank you for your patience!

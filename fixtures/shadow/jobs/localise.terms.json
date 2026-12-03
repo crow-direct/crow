@@ -1,0 +1,187 @@
+{
+ "deliverable": {
+  "kind": "document",
+  "format": "application/json",
+  "description": "German translation of the 20 user-interface strings of a budgeting app. One JSON object keyed by the 20 string ids given by the buyer (onboarding.title, onboarding.body, ..., errors.network), each value the German text. Keep every placeholder in braces, such as {name} or {amount}, exactly as in the source. Follow the buyer glossary: budget -> Budget, expense -> Ausgabe, income -> Einnahme, account -> Konto, category -> Kategorie; use the informal du form throughout. Source strings: onboarding.title 'Welcome, {name}!'; onboarding.body 'Track every expense and see where your money goes.'; onboarding.cta 'Create my first budget'; budget.empty 'You have no budgets yet.'; budget.new 'New budget'; budget.remaining '{amount} left this month'; budget.over 'You are {amount} over budget'; expense.add 'Add expense'; expense.category 'Category'; expense.note 'Note (optional)'; income.add 'Add income'; account.link 'Link a bank account'; account.linked 'Account linked'; settings.title 'Settings'; settings.currency 'Currency'; settings.logout 'Log out'; reminders.daily 'Remind me every day at {time}'; reports.month 'Your {month} report is ready'; errors.generic 'Something went wrong. Please try again.'; errors.network 'No connection. Check your internet and try again.'"
+ },
+ "acceptance": {
+  "deterministicChecks": [
+   {
+    "id": "keys",
+    "type": "json_schema",
+    "required": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "onboarding.title",
+      "onboarding.body",
+      "onboarding.cta",
+      "budget.empty",
+      "budget.new",
+      "budget.remaining",
+      "budget.over",
+      "expense.add",
+      "expense.category",
+      "expense.note",
+      "income.add",
+      "account.link",
+      "account.linked",
+      "settings.title",
+      "settings.currency",
+      "settings.logout",
+      "reminders.daily",
+      "reports.month",
+      "errors.generic",
+      "errors.network"
+     ],
+     "properties": {
+      "onboarding.title": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "onboarding.body": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "onboarding.cta": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "budget.empty": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "budget.new": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "budget.remaining": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "budget.over": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "expense.add": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "expense.category": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "expense.note": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "income.add": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "account.link": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "account.linked": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "settings.title": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "settings.currency": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "settings.logout": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "reminders.daily": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "reports.month": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "errors.generic": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "errors.network": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      }
+     }
+    }
+   },
+   {
+    "id": "hidden",
+    "type": "hidden_characters_max",
+    "required": true,
+    "max": {
+     "total": 0
+    }
+   }
+  ],
+  "rubric": {
+   "passThreshold": 300,
+   "criteria": [
+    {
+     "id": "accurate",
+     "weight": 40,
+     "description": "Each German string means what the source string means, with nothing added or left out, and no string left in English.",
+     "anchors": {
+      "0": "several wrong or untranslated",
+      "2": "one or two meaning errors",
+      "4": "all accurate"
+     }
+    },
+    {
+     "id": "placeholders",
+     "weight": 30,
+     "description": "Every placeholder in braces appears exactly as in the source: same name, same braces, not translated.",
+     "anchors": {
+      "0": "several broken",
+      "2": "one broken",
+      "4": "all intact"
+     }
+    },
+    {
+     "id": "glossary",
+     "weight": 30,
+     "description": "The glossary terms are used as given and the informal du form is used throughout.",
+     "anchors": {
+      "0": "glossary or du form ignored",
+      "2": "one slip",
+      "4": "followed throughout"
+     }
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,10 @@
+Customer: Hello! Thank you for the quick service last time. This time my parcel PW4719260083 has an invoice problem: customs are asking for a payment and I do not understand why.
+Agent: Hello, I am glad to help. I see PW4719260083 is held at the customs office, and a fee of 23.80 EUR is requested.
+Customer: Is that correct? The shop said all costs were included.
+Agent: Customs duties are set by the customs authority and the shop's invoice. I cannot review the invoice or confirm the amount.
+Customer: Then who can?
+Agent: Our customs desk can, with the shop's invoice in hand. I will hand you to a human colleague there. Please write to the customs desk or call during working hours.
+Customer: Do you have the number?
+Agent: The colleague will contact you using the email on file.
+Customer: All right, thank you so much for the friendly help anyway!
+Agent: Thank you, Yvonne. The customs desk will take it over.

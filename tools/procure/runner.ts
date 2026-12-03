@@ -10,7 +10,7 @@ import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { COLORS, lineChart, seriesFrom } from './chart.ts';
 import { verifyWork, type Verified } from './verifywork.ts';
-import { buildScope, decide, jobLimits, limitsFor, offerLapse, offerRefusals, rulesHash, templateMatches, type Label, type Limits, type Offer, type Rules, type Task } from './rules.ts';
+import { buildScope, decide, jobLimits, lateText, limitsFor, offerLapse, offerRefusals, onlyLate, rulesHash, templateMatches, type Label, type Late, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
 export type { Binding };
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -19,7 +19,7 @@ export const LINE_VERSION = 1;
 export type Line = { kind: string; job: string; at: string; seq: number; v: number; [field: string]: unknown };
 export type Reporter = (line: Line) => void;
 
-export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultSaid?: string } | { ok: false; reason: string };
+export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultSaid?: string } | { ok: false; reason: string; sellerSaid?: string };
 export type FundResult = { ok: true; tx: string } | { ok: false; refused: string; said: string };
 export type FollowResult = { outcome: string; work?: string; transactions?: J };
 
@@ -51,6 +51,9 @@ export interface ApprovalRequest {
   expiresAt: string;
   approvers: string[];
   why: string[];
+  vendorName?: string;
+  scope?: Record<string, J>;
+  gate?: string;
 }
 export type Approver = (req: ApprovalRequest) => Promise<'fund' | 'skip'>;
 
@@ -200,10 +203,15 @@ export function findJob(folder: string, jobId: string): string | undefined {
   return existsSync(f) ? f : undefined;
 }
 
-function pendingFor(j: Job, ref: QuoteRef, why: string[], limits: Limits): ApprovalRequest {
+function pendingFor(j: Job, ref: QuoteRef, why: string[], limits: Limits, gate?: string): ApprovalRequest {
   const lapse = offerLapse(ref.offer);
   const requestId = `r-${sha256(`${j.jobId}|${ref.offer.commitmentId}`).slice(0, 24)}`;
   const req: ApprovalRequest = { job: j.jobId, requestId, quote: ref.ref, task: ref.task.id, vendor: ref.task.vendor, commitmentId: ref.offer.commitmentId, total: ref.offer.fees.total.amount, deliverBy: String(ref.offer.deadlines?.deliverBy), expiresAt: lapse !== undefined ? new Date(lapse * 1000).toISOString() : new Date(j.now + 600_000).toISOString(), approvers: ref.task.approvers ?? [], why };
+  const vendorName = j.e.rules.vendors.find((v) => v.id === ref.task.vendor)?.name;
+  if (vendorName) req.vendorName = vendorName;
+  const scope = Object.fromEntries(Object.keys(ref.task.scope).filter((k) => ref.values[k] !== undefined).map((k) => [k, ref.values[k]]));
+  if (Object.keys(scope).length) req.scope = scope;
+  if (gate) req.gate = text(gate, 300);
   j.state.pending = req;
   j.state.quote = { ref: ref.ref, task: ref.task.id, values: ref.values, offer: ref.offer, vaultAllows: ref.vaultAllows, limits: { budget: limits.budget.toString(), ...(limits.deliverBy !== undefined ? { deliverBy: limits.deliverBy } : {}) } };
   j.save();
@@ -214,6 +222,8 @@ async function fundAndFollow(j: Job, ref: QuoteRef): Promise<JobEnd> {
   const refused = await fundOnly(j, ref);
   return refused ? j.end('vault_refused', refused) : followDeal(j, ref.task);
 }
+
+const vendorNameOf = (j: Job, task: Task): { vendorName?: string } => { const name = j.e.rules.vendors.find((v) => v.id === task.vendor)?.name; return name ? { vendorName: name } : {}; };
 
 async function fundOnly(j: Job, ref: QuoteRef): Promise<string | undefined> {
   const total = BigInt(ref.offer.fees.total.amount);
@@ -227,7 +237,7 @@ async function fundOnly(j: Job, ref: QuoteRef): Promise<string | undefined> {
     return `the vault refused: ${f.refused}`;
   }
   j.state.funded = { commitmentId: ref.offer.commitmentId, task: ref.task.id, total: total.toString(), tx: f.tx };
-  j.say('held', { commitmentId: ref.offer.commitmentId, holdBaseUnits: total.toString(), tx: f.tx, seller: ref.task.vendor, deliverBy: ref.offer.deadlines?.deliverBy });
+  j.say('held', { commitmentId: ref.offer.commitmentId, holdBaseUnits: total.toString(), tx: f.tx, seller: ref.task.vendor, task: ref.task.id, vendor: ref.task.vendor, ...vendorNameOf(j, ref.task), deliverBy: ref.offer.deadlines?.deliverBy });
   return undefined;
 }
 
@@ -283,7 +293,7 @@ async function verifyStep(j: Job, task: Task): Promise<Verified> {
   return v;
 }
 
-type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[] } | { declined: true };
+type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[]; late?: Late } | { declined: true };
 
 async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
   if (!j.e.headroom) return [];
@@ -294,13 +304,16 @@ async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
   }
 }
 
-async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits): Promise<Act> {
+async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits, gate?: string): Promise<Act> {
   const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...(await headroomFor(j, ref))];
   const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
-  if (d.action === 'refuse') return { refused: d.why };
+  if (d.action === 'refuse') {
+    const late = onlyLate(refusals, ref.offer, limits);
+    return { refused: d.why, ...(late ? { late } : {}) };
+  }
   if (d.action === 'ask') {
-    const req = pendingFor(j, ref, d.why, limits);
+    const req = pendingFor(j, ref, d.why, limits, gate);
     j.say('approval.needed', { ...req });
     if (!o.approve) return { needs: req };
     const answer = await o.approve(req);
@@ -357,16 +370,16 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
     j.say('refused', { by: 'runner', field: 'scope', why: built.problems.join('; ') });
     return j.end('refused', 'the scope is outside the task');
   }
-  j.say('quote.ask', { task: p.task.id, vendor: vendor.id, budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
+  j.say('quote.ask', { task: p.task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
   const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, p.task, built.values));
   if (!q.ok) {
-    j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400) });
-    return j.end('not_bought', `no offer: ${text(q.reason, 200)}`);
+    j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
+    return j.end('not_bought', `no offer: ${text(q.reason, 200)}`, q.sellerSaid ? { sellerSaid: q.sellerSaid } : {});
   }
   const ref: QuoteRef = { ref: 'q1', task: p.task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
   j.say('quote', { quote: 'q1', task: p.task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
   const r = await decideAndAct(j, ref, 'routine', p.task.id, o, limits);
-  if ('refused' in r) return j.end('refused', 'refused: nothing bought', { refusals: r.refused });
+  if ('refused' in r) return j.end('refused', r.late ? `refused: ${lateText(r.late)}` : 'refused: nothing bought', { refusals: r.refused, ...(r.late ? { late: r.late } : {}) });
   if ('needs' in r) return j.end('needs_approval', 'waiting for a listed approver');
   if ('declined' in r) return j.end('declined', 'declined by the owner');
   return fundAndFollow(j, r.go);
@@ -391,7 +404,10 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   let declined = false;
   let waiting: ApprovalRequest | undefined;
   let refusedBuy: string[] | undefined;
+  let refusedLate: Late | undefined;
+  const lateQuotes: Array<Late | undefined> = [];
   let noOffer: string | undefined;
+  let sellerSaid: string | undefined;
 
   const result = (content: unknown, isError = false): ToolResult => ({ content: secrets.scrub(typeof content === 'string' ? content : json(content)), isError });
   const calls: Record<string, (input: J) => Promise<ToolResult>> = {
@@ -422,17 +438,19 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const built = buildScope(task, input?.scope);
       if (built.problems.length) return result({ refused: built.problems }, true);
       const limits = limitsFor(o.rules, task, narrowing, fromJob.deliverBy);
-      j.say('quote.ask', { task: task.id, vendor: vendor.id, scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
+      j.say('quote.ask', { task: task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
       const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, task, built.values));
       if (!q.ok) {
-        j.say('quote.failed', { task: task.id, why: text(q.reason, 400) });
+        j.say('quote.failed', { task: task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
         noOffer = text(q.reason, 200);
+        sellerSaid = q.sellerSaid;
         return result({ failed: text(q.reason, 400) }, true);
       }
       const refusals = offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows);
       const template = templateMatches(task, q.offer, built.values);
       const ref: QuoteRef = { ref: `q${quotes.length + 1}`, task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
       quotes.push(ref);
+      lateQuotes.push(onlyLate(refusals, q.offer, limits));
       j.say('quote', { quote: ref.ref, task: task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, withinRules: refusals.length === 0, refusals, template, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
       return result({ quote: ref.ref, task: task.id, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, withinRules: refusals.length === 0, refusals, deliverableAsData: { kind: text(q.offer.deliverable?.kind, 40), description: text(q.offer.deliverable?.description, 300) } });
     },
@@ -441,9 +459,10 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const ref = quotes.find((x) => x.ref === input?.quote);
       if (!ref) return result(`"${text(input?.quote, 40)}" is not a quote reference from ask_quote.`, true);
       const limits = limitsFor(o.rules, ref.task, narrowing, fromJob.deliverBy);
-      const r = await decideAndAct(j, ref, gate.label, gate.task, o, limits);
+      const r = await decideAndAct(j, ref, gate.label, gate.task, o, limits, gate.label !== 'routine' || gate.task !== ref.task.id ? gate.reason : undefined);
       if ('refused' in r) {
         refusedBuy = r.refused;
+        refusedLate = r.late;
         return result({ refused: r.refused, note: 'Nothing was signed or paid.' }, true);
       }
       if ('needs' in r) {
@@ -479,8 +498,9 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   if (funded) return followDeal(j, funded.task);
   if (declined) return j.end('declined', 'declined by the owner', { model });
   if (waiting) return j.end('needs_approval', 'waiting for a listed approver', { model });
-  const why = refusedBuy ? `refused: ${text(refusedBuy.join('; '), 200)}` : quotes.length === 0 && noOffer ? `no offer: ${noOffer}` : `the agent bought nothing: ${text(ended.outcome, 200)}`;
-  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}) });
+  const late = refusedBuy ? refusedLate : lateQuotes.length > 0 && lateQuotes.every((l) => l !== undefined) ? lateQuotes.at(-1) : undefined;
+  const why = refusedBuy ? `refused: ${late ? lateText(late) : text(refusedBuy.join('; '), 200)}` : late ? `the agent bought nothing: ${lateText(late)}` : quotes.length === 0 && noOffer ? `no offer: ${noOffer}` : `the agent bought nothing: ${text(ended.outcome, 200)}`;
+  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}), ...(late ? { late } : {}), ...(!refusedBuy && quotes.length === 0 && noOffer && sellerSaid ? { sellerSaid } : {}) });
 }
 
 export interface ApproveOptions extends Env {

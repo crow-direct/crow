@@ -1,0 +1,8 @@
+Customer: Hi, I am shipping a camera lens worth 900 EUR. How much insurance does Parcelwise cover?
+Agent: Hello! Insurance covers up to 500 EUR declared value. For a 900 EUR lens, the maximum we would cover is 500 EUR.
+Customer: Hmm. So I would be 400 short if it got lost.
+Agent: Correct, the cover stops at 500 EUR declared value. Some senders split a high-value shipment into separate parcels, each declared separately.
+Customer: Good idea, the lens and the body are separate anyway. What is the process if one is lost?
+Agent: A lost parcel claim can be opened 3 days after the expected delivery date. Once the claim is approved, the refund is paid within 5 business days.
+Customer: Clear. Thanks, that is all I needed to know.
+Agent: You are welcome. Safe shipping!

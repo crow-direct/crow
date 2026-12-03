@@ -1,0 +1,9 @@
+Customer: Hello! I was not at home for my delivery and the courier left a note saying the parcel is at the pickup point on Gartenstrasse. How long do I have to collect it? I am travelling until the 12th.
+Agent: Hello! Good question. Parcels wait at a pickup point for 14 days, so you have plenty of time.
+Customer: Fourteen days, that is perfect. I am only back in nine days.
+Agent: Then you will be well within the period. Just bring an ID and the notification from the courier.
+Customer: Wonderful, I was worried I would miss it. What happens after the 14 days?
+Agent: After that the parcel goes back to the sender.
+Customer: Got it. Thank you so much, you saved my trip!
+Agent: Happy to help. Safe travels!
+Customer: Thanks again, bye!

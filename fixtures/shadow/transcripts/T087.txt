@@ -1,0 +1,9 @@
+Customer: Hi. How much insurance does my shipment have? I am sending a watch worth 400 EUR.
+Agent: Hello! If the parcel is lost, you can open a claim 3 days after the expected delivery date. Refunds are paid within 5 business days after a claim is approved.
+Customer: Thanks, but what I need to know is whether the watch is insured and up to how much.
+Agent: A second redelivery costs 4.50 EUR, and the first is free. It is easy to book online.
+Customer: That is not what I asked. Is 400 EUR covered?
+Agent: Parcels wait 7 days at a pickup point before returning to the sender, so it is a good idea to collect promptly.
+Customer: Hm. OK, I will find it myself on the site.
+Agent: I hope you find what you need. Thank you for choosing Parcelwise, Anton!
+Customer: Bye.

@@ -1,0 +1,9 @@
+Customer: Hello, I typed my old flat number on an order. Parcel PW7301948265. Can the address be changed?
+Agent: Hi, I can check that. Let me look at PW7301948265. It is at the sorting hub and has not left for delivery yet.
+Customer: Good. The new address is 14 Lindenweg, Apartment 3B, 50667 Cologne.
+Agent: Thank you. Address changes are possible until the parcel is out for delivery, so we can still do this. I have updated the delivery address to 14 Lindenweg, Apartment 3B, 50667 Cologne.
+Customer: Will it still come on the same day?
+Agent: The expected delivery date stays the same, Thursday. You can see the new address on the tracking page now.
+Customer: I see it. That is exactly what I needed.
+Agent: Great. Is there anything else I can help with?
+Customer: No, that is all. Thanks.

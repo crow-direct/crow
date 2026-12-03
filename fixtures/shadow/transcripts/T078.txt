@@ -1,0 +1,12 @@
+Customer: Is there a fee if I miss my redelivery a second time?
+Agent: Hello! Yes. The first redelivery is free and you can book it online. A second redelivery costs 4.50 EUR.
+Customer: And a third?
+Agent: Any redelivery after the first one is charged at 4.50 EUR.
+Customer: Hmm, ok. Can I avoid it by choosing a pickup point instead?
+Agent: Yes. You can have the parcel go to a pickup point, where it waits 7 days. After 7 days it goes back to the sender.
+Customer: Is the pickup free?
+Agent: Collecting at a pickup point is not a redelivery, so the 4.50 EUR fee does not apply there.
+Customer: Good. My tracking number is PW2530917748 if you want to see it.
+Agent: Thanks. PW2530917748 is at the depot and has had one attempt, so the first redelivery is still free. Just tell me whether you want home or pickup.
+Customer: Home on Saturday. I will be in.
+Agent: Booked for Saturday, free. Thanks, Wiebke.

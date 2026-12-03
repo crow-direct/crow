@@ -64,7 +64,7 @@ import type { Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.16';
+export const SCHEMA_VERSION = '0.17';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -1086,7 +1086,7 @@ export class Operator {
         const offered = (await eventsOf(id)).find((e) => e.type === 'commitment.offered');
         if (!offered) return undefined;
         const p = offered.payload as unknown as { terms: AnyCommitmentTerms; sellerSignature: Signature };
-        return { ...p.terms, id, signatures: { seller: p.sellerSignature } } as AnyCommitment;
+        return { ...(this.o.settlement.terms?.(id) ?? p.terms), id, signatures: { seller: p.sellerSignature } } as AnyCommitment;
       },
       delivery: async (id) => (await eventsOf(id)).filter((e) => e.type === 'delivery.submitted').at(-1)?.payload as { deliveryHash: Hex32; attempt: number } | undefined,
       attempt: async (id) => (await this.o.settlement.state(id))?.attempt ?? 1,
@@ -1301,6 +1301,7 @@ export class Operator {
         if (!items.length) fail('not_found', `no judgment record for ${id} on this operator`);
         return { items };
       }
+      if (s.length === 4 && s[3] === 'deletion') return reg.deletion?.(id as Hex32) ?? fail('not_found', `no deletion record for ${id} on this operator: the rails delete a deal's readable content when it reaches its final state (ADR-0058)`);
       if (s.length === 4 && s[3] === 'key') {
         const recipient = q.get('recipient') ?? undefined;
         if (!isAddress(recipient)) fail('invalid_terms', 'key takes ?recipient=<address>');
