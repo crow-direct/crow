@@ -202,6 +202,25 @@ describe('the alerts channel', () => {
     });
   });
 
+  it('posts every state a fast deal passed between two reads, in order, from its events', async () => {
+    const SELLER = `0x${'5e'.repeat(20)}`;
+    const D = `0x${'d4'.repeat(32)}`;
+    let deals: Array<{ commitmentId: string; escrowState: string }> = [];
+    let events: J[] = [];
+    const f = (async (url: string) => new Response(JSON.stringify(url.includes('/terms') ? { buyer: `0x${'be'.repeat(20)}`, price: { amount: '2000000' } } : url.includes('/events') ? { items: events, nextCursor: null } : { items: deals, nextCursor: null }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f });
+    await watch.tick();
+    deals = [{ commitmentId: D, escrowState: 'Offered' }];
+    events = [{ seq: 1, type: 'commitment.offered' }];
+    await watch.tick();
+    await watch.tick();
+    deals = [{ commitmentId: D, escrowState: 'Released' }];
+    events = [{ seq: 6, type: 'settlement.released' }, { seq: 5, type: 'judgment.decided' }, { seq: 4, type: 'delivery.submitted' }, { seq: 3, type: 'hold.funded' }, { seq: 2, type: 'commitment.agreed' }, ...events];
+    await watch.tick();
+    await watch.tick();
+    assert.deepEqual(alertsPosted().map((p) => p.split(':')[0]), ['External buy', 'Funded by the buyer', 'Delivered', 'Released']);
+  });
+
   it('never calls Crow\'s own purchases from its own seller an outside buy', async () => {
     const SELLER = `0x${'5e'.repeat(20)}`;
     const OWN = `0x${'c0'.repeat(32)}`;
