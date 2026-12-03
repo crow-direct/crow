@@ -17,11 +17,12 @@ class HeldChain implements EvmChain {
   readonly tokenDomain = { name: 'Crow Test USDC', version: '1' };
   readonly abis = LIVE_ABIS;
   readonly deployment = { token: address('a'), escrow: address('e'), erc3009Collector: address('c'), multicall: address('f'), rules: address('b'), beacon: address('8'), fromBlock: 0n };
+  balanceReads = 0;
   readonly publicClient = {
     getCode: async () => undefined,
     readContract: async ({ functionName }: { functionName: string }) => {
       if (functionName === 'DOMAIN_SEPARATOR') return `0x${'11'.repeat(32)}`;
-      if (functionName === 'balanceOf') return PLENTY;
+      if (functionName === 'balanceOf') return (this.balanceReads++, PLENTY);
       if (functionName === 'dealOf') return { stage: 0 };
       return 0n;
     },
@@ -54,6 +55,19 @@ async function settlement(chain: HeldChain) {
 }
 
 describe('EvmSettlement on a wall-clock chain', () => {
+  it('a state read without balances makes no token-balance read, and a full one still carries both balances', async () => {
+    const chain = new HeldChain();
+    const { s, cast, club } = await settlement(chain);
+    const d = new EvmDeal(s, cast, club, 'A');
+    expect((await s.submit(await d.offer(), { via: 'op' })).ok).toBe(true);
+    s.forgetBalances();
+    chain.balanceReads = 0;
+    const lean = await s.state(d.id, { balances: false });
+    expect([lean?.escrowState, lean && 'balances' in lean, chain.balanceReads]).toEqual(['Offered', false, 0]);
+    const full = await s.state(d.id);
+    expect([Object.keys(full?.balances ?? {}).length, chain.balanceReads]).toEqual([2, 2]);
+  });
+
   it("a funding that fails while another deal moves takes back only its own agreement, never the other deal's events", async () => {
     const chain = new HeldChain();
     const { s, cast, club } = await settlement(chain);

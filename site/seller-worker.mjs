@@ -74068,9 +74068,9 @@ var init_simchain = __esmMin((() => {
 		terms(id) {
 			return this.w.recs.get(id)?.state.terms ?? null;
 		}
-		async state(id) {
+		async state(id, options = {}) {
 			const r = this.w.recs.get(id);
-			return r ? this.view(id, r, (a) => this.w.ledger.get(a) ?? 0n) : null;
+			return r ? this.view(id, r, options.balances === false ? null : (a) => this.w.ledger.get(a) ?? 0n) : null;
 		}
 		async *events(fromSeq = 0) {
 			for (const e of this.w.log.slice(fromSeq)) yield e;
@@ -74841,9 +74841,9 @@ var init_simchain = __esmMin((() => {
 			const attempt = "delivery" in s ? s.delivery.attempt : s.kind === "Released" || s.kind === "Refunded" || s.kind === "Settled" ? 1 : 0;
 			const posted = postedDeliveryHash(s);
 			const token = this.genesis.token;
-			const amount = (a) => ({
+			const amount = (read, a) => ({
 				token,
-				amount: bal(account.party(a)).toString()
+				amount: read(account.party(a)).toString()
 			});
 			const view = {
 				commitmentId: id,
@@ -74853,10 +74853,10 @@ var init_simchain = __esmMin((() => {
 				...posted ? { deliveryHash: posted } : {},
 				...hold,
 				deadlines,
-				balances: {
-					[s.terms.buyerPaymentAddress]: amount(s.terms.buyerPaymentAddress),
-					[s.terms.sellerPayoutAddress]: amount(s.terms.sellerPayoutAddress)
-				},
+				...bal ? { balances: {
+					[s.terms.buyerPaymentAddress]: amount(bal, s.terms.buyerPaymentAddress),
+					[s.terms.sellerPayoutAddress]: amount(bal, s.terms.sellerPayoutAddress)
+				} } : {},
 				settledAt: s.kind === "Released" || s.kind === "Refunded" || s.kind === "Settled" ? s.settledAt : null,
 				finalAt: this.finalAt(rec),
 				lastEventSeq: rec.lastEventSeq,
@@ -76608,9 +76608,9 @@ var init_evm_settlement = __esmMin((() => {
 		terms(id) {
 			return this.books.get(id)?.state.terms ?? null;
 		}
-		async state(id) {
+		async state(id, options = {}) {
 			const b = this.books.get(id);
-			return b ? this.view(id, b) : null;
+			return b ? this.view(id, b, options) : null;
 		}
 		async resync(id) {
 			if (!this.books.has(id)) return;
@@ -79144,7 +79144,7 @@ var init_evm_settlement = __esmMin((() => {
 			});
 			const posted = postedDeliveryHash(s);
 			let balances;
-			try {
+			if (o.balances !== false) try {
 				balances = {
 					[s.terms.buyerPaymentAddress]: await amount(s.terms.buyerPaymentAddress),
 					[s.terms.sellerPayoutAddress]: await amount(s.terms.sellerPayoutAddress)
