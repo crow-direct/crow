@@ -100,7 +100,8 @@ export class SettlementAdapter implements AdjudicatorSettlement {
       if (!e.commitmentId) continue;
       if (e.type === 'commitment.offered') {
         const p = e.payload as { terms: CommitmentTerms; sellerSignature: Signature };
-        this.#commitments.set(e.commitmentId, { ...p.terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } });
+        const terms = (this.#o.chain.escrowState(e.commitmentId)?.terms as CommitmentTerms | undefined) ?? p.terms;
+        this.#commitments.set(e.commitmentId, { ...terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } });
       }
     }
   }

@@ -1,4 +1,5 @@
 import {
+  hashedTermsOf,
   beaconRoundFor,
   canonicalKeccak,
   deliveryHash,
@@ -387,6 +388,10 @@ export class SimChain implements Settlement {
     return chain;
   }
 
+  terms(id: Hex32): AnyCommitmentTerms | null {
+    return this.w.recs.get(id)?.state.terms ?? null;
+  }
+
   async state(id: Hex32): Promise<CommitmentStateView | null> {
     const r = this.w.recs.get(id);
     return r ? this.view(id, r, (a) => this.w.ledger.get(a) ?? 0n) : null;
@@ -669,7 +674,7 @@ export class SimChain implements Settlement {
         if (!r.ok) refuse(r.error.type, r.error.detail);
         tx.useNonce(nonce);
         tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, reservations: {}, held: [], released: [], lastEventSeq: 0, updatedAt: at });
-        tx.emit('commitment.offered', c.id, t.seller, { termsHash: c.id, terms: t, sellerSignature: c.signatures.seller });
+        tx.emit('commitment.offered', c.id, t.seller, { termsHash: c.id, terms: hashedTermsOf(t), sellerSignature: c.signatures.seller });
         return c.id;
       }
       case 'adjudicator_accept': {

@@ -52,7 +52,7 @@ ADR-0047. The arm visited the second waypoint first. Tidewater reverses the rows
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x51a3…48ea. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x564b…5e4e. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

@@ -53,7 +53,7 @@ The scenario index's neutrality.provider-outage row, recorded as a known gap. Th
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x3f81…b7b6. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xb0b2…b818. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

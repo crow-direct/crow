@@ -10510,8 +10510,8 @@ const operatorFeeOf = (price, s) => {
 };
 const termsMessage = (t) => ({
 	...t,
-	deliverableHash: jcsHash(t.deliverable),
-	acceptanceHash: jcsHash(t.acceptance),
+	deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable),
+	acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance),
 	price: amt(t.price),
 	adjudication: {
 		...t.adjudication,
@@ -77733,7 +77733,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "dc338117defc454d722e8d142add300fe069653f3fdd8a02a75985e39fc47b56";
+const SELLER_WORKER_SHA256 = "47f5d66e2a902ddaebcc3f3bc58ca5f41c5ef11e42f81f404b45a7ffc95a0f4b";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -78061,7 +78061,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "dc338117defc454d722e8d142add300fe069653f3fdd8a02a75985e39fc47b56") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "47f5d66e2a902ddaebcc3f3bc58ca5f41c5ef11e42f81f404b45a7ffc95a0f4b") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

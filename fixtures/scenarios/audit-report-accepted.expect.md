@@ -53,7 +53,7 @@ The audit-report template (T-317, loosened by T-320), checks-only. Tidewater del
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0xb172…99f8. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x2f7c…2ec4. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

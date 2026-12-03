@@ -5,7 +5,8 @@ import { gunzipSync } from 'node:zlib';
 import { decodeFunctionData, encodeFunctionData, keccak256, parseTransaction, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { checkBundle, main } from './evidence.ts';
+import { checkBundle, main, withBodies } from './evidence.ts';
+import { pruneTerms } from '@holdback/core';
 import { jcsHash, knownPins } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -81,6 +82,16 @@ describe('the offline check on real deals', () => {
     expect(text).toContain('report passed, proof passed, scope passed, coverage passed, hidden passed');
     expect(text).toContain('eth_getTransactionReceipt","params":["0xe47168fad7058cb2b164c7bceb297510cb3e2582a4ded02c6ffc88946194ae96"]');
     expect(text).toContain('What it does not prove:');
+  });
+  it('a final deal served without its terms bodies fails by name, and the party\'s own signed terms put them back after their hashes check (ADR-0058)', async () => {
+    const full = bundleOf(RELEASED);
+    const { id, signatures, ...terms } = full.terms;
+    const served = { ...pruneTerms(terms).pruned, id, signatures };
+    await failsAt({ ...full, terms: served }, 'terms bodies are in the bundle');
+    const restored = withBodies(served, terms);
+    expect(restored).toEqual(full.terms);
+    expect((await checkBundle({ ...full, terms: restored })).ok).toBe(true);
+    expect(() => withBodies(served, { ...terms, deliverable: { ...terms.deliverable, description: 'another order' } })).toThrow(/do not hash/);
   });
   it('passes the Refunded deal, where the proof check failed', async () => {
     const r = await checkBundle(bundleOf(REFUNDED));

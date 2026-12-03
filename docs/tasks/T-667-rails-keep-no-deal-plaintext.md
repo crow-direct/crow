@@ -60,6 +60,7 @@ Fill this in before review. Label each item measured, inferred or guessed.
 
 - J: `pnpm vitest run apps/demo-cloud/src/log-guard.test.ts`: 3 passed (measured, 2026-12-03). With a `console.warn` of the deliverable description added to `Adjudicator` intake and `tsc -b apps/demo-cloud` run, 2 of 3 failed (measured); reverted. ESLint flags a `console.log` in a probe file under `packages/judgment/src` (measured).
 - D: `packages/core/src/notes.test.ts` 3 passed: each party opens the same notes, a stranger and a moved record open nothing, two seals of one short note differ (measured). The adjudicator, demo and reference suites open the notes with the buyer's key where they read details (measured).
+- H: `apps/demo-cloud/src/one-world.anvil.test.ts` 1 passed on a local chain (measured, 2026-12-03). Events carry hashed terms from the start; after the final state neither the book nor the events hold the body; `/terms` serves `prunedTerms`, from which the commitment ID recomputes and the seller's signature verifies; a pre-change event is rewritten once and marked; a storage scan of `b:` and `e:` finds no terms marker.
 - F and the deletion record: `apps/demo-cloud/src/retire.test.ts` 6 passed, including `neutrality.deletion-waits-for-final` and a deletion cut short and finished on reopen (measured). A storage scan after a settled deal finds no check or delivery marker (measured).
 - Operator, World, anvil and contract suites: 2,243 passed, 0 failed, with contracts built so the anvil worlds ran (measured, 2026-12-03). `pnpm validate:spec`: 43 of 43 examples valid, `spec/openapi.json` fresh (measured).
 
@@ -73,6 +74,7 @@ Fill this in before review. Label each item measured, inferred or guessed.
 ## Handoff
 
 - PR 1: ADR-0058, D114, this file, and J (the log guard and the lint rule).
-- PR 2: D, F and the deletion record, schema 0.17. Needs the operator deploy; the pinned site bundles (`setup.mjs`, `take.mjs`, `serve.mjs`, `seller-worker.mjs`) embed core's validators and need `node site/build.mjs` before they read 0.17 records, which waits for the coordinator.
-- PR 3 (next): H with the hashed terms form in events and the legacy rewrite, then the residuals: books left `behind`, unaccepted offers that never expire on a chain, and reference files in the public store.
+- PR 2: D, F and the deletion record, schema 0.17, with the red team's fixes. Needs the operator deploy, with the site.
+- PR 3: H, the hashed terms form in events, the book's body dropped at the final state, the one-time rewrite of pre-change events, and `examples/verify.ts` reading `prunedTerms`. The site bundles are rebuilt in each PR (CI requires it); a copy of `buy.mjs` fetched before the deploy reports the terms check failed on a deal settled after it. PR 2 and PR 3 deploy together: a deal deleted under PR 2 alone has its book pruned by PR 3's sweep, but its deletion record does not list `terms_body`.
+- Left for a follow-up task: books left `behind`, unaccepted offers that never expire on a chain, and reference files in the public store.
 - After the track is live: update the Q7 draft in crow-private `security/2026-12-03-deal-data-retention.md`.

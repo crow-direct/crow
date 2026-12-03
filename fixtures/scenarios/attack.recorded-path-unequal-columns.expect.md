@@ -52,7 +52,7 @@ ADR-0047. Tidewater delivers the good run with the last sample of q2 dropped, so
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x4a1c…c92f. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x74ef…a52f. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

@@ -5,6 +5,7 @@ import {
   plusSeconds,
   wholeSecond,
   commitmentId,
+  isPruned,
   isSealed,
   eip712Types,
   messageDigest,
@@ -623,7 +624,7 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
     attempt: Number.isSafeInteger(input['attempt']) ? (input['attempt'] as number) : 1,
     ciphertext: { uri: ct!['uri'] as string, sha256: ct!['sha256'] as Sha256, bytes: ct!['bytes'] as number, cipher: 'aes-256-gcm' as const },
     plaintextSha256: input['plaintextSha256'] as Sha256,
-    plaintextMime: (input['plaintextMime'] ?? (isSealed(c) ? bad('plaintextMime is required for a private or judgment deal: the operator cannot read the deliverable format', 'plaintextMime') : c.deliverable.format)) as MimeType,
+    plaintextMime: (input['plaintextMime'] ?? (isSealed(c) || isPruned(c) ? bad('plaintextMime is required for a private or judgment deal, and for a deal whose terms bodies were deleted at its final state: the operator cannot read the deliverable format', 'plaintextMime') : c.deliverable.format)) as MimeType,
     encryptedKeys: (keys as EncryptedKey[]).map((k) => ({ recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext })),
     submittedAt,
   };
