@@ -70,15 +70,15 @@ function show(unit) {
   return Object.fromEntries(out.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 }
 
-function logLines(unit, grep, sinceUnix) {
+export function logLines(unit, grep, sinceUnix, run = execFileSync) {
   let out;
   try {
-    out = execFileSync('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-q', '-n', '2000', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    out = run('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-q', '--reverse', '-n', '2000', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     if (e.status === 1 && !String(e.stderr ?? '').trim()) return [];
     throw new Error(`journalctl for ${unit} failed: ${String(e.stderr ?? e.message).trim().slice(0, 200)}`);
   }
-  return out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).MESSAGE; } catch { return null; } }).filter((m) => typeof m === 'string');
+  return out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).MESSAGE; } catch { return null; } }).filter((m) => typeof m === 'string').reverse();
 }
 
 export async function main(env = process.env, now = Date.now()) {

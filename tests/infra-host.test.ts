@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
-import { readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
+import { logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const H = join(ROOT, 'infra/host');
@@ -53,6 +53,28 @@ describe('heartbeat', () => {
     expect(socketDown(real, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (refresh_requested)`])).toBe(true);
     expect(socketDown(real, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`, `${t} socket: handling an envelope failed: socket: connected`])).toBe(true);
     expect(socketDown(real, [`${t} socket: could not open a connection: fetch failed`, 'socket: connected'])).toBe(true);
+  });
+
+  it('reads the socket as connected right after a restart, though journalctl prints newest first with --grep and --lines', () => {
+    const real = readConfig(JSON.parse(readFileSync(join(ROOT, 'infra/runner/heartbeat.json'), 'utf8'))).sockets[0];
+    const at = (s: number) => ({ sec: 1_764_745_700 + s, msg: `${new Date((1_764_745_700 + s) * 1000).toISOString()}` });
+    const journal = [
+      [0, "Crow's Slack app started for workspace T0TEST, 1 channel(s)"], [1, 'probe show: exit 4'], [1, 'socket: connected'],
+      [53, "Crow's Slack app started for workspace T0TEST, 1 channel(s)"], [53, 'probe crontab: not allowed'], [53, 'socket: connected'],
+    ].map(([s, m]) => ({ sec: at(s as number).sec, MESSAGE: `${at(s as number).msg} ${m}` }));
+    const journalctl = (_cmd: string, args: string[]) => {
+      const since = Number(args[args.indexOf('--since') + 1]!.slice(1));
+      const n = args.includes('-n') ? args[args.indexOf('-n') + 1]! : '';
+      const grep = new RegExp(args[args.indexOf('-g') + 1]!);
+      const newestFirst = args.includes('--reverse') || (n !== '' && !n.startsWith('+') && args.includes('-g'));
+      const rows = journal.filter((e) => e.sec >= since && grep.test(e.MESSAGE)).map((e) => JSON.stringify({ MESSAGE: e.MESSAGE }));
+      return `${(newestFirst ? rows.reverse() : rows).join('\n')}\n`;
+    };
+    const restartedAt = at(53).sec;
+    expect(socketDown(real, logLines('crow-slack.service', real.grep, restartedAt, journalctl))).toBe(false);
+    expect(socketDown(real, logLines('crow-slack.service', real.grep, at(0).sec, journalctl))).toBe(false);
+    const asJournalPrints = journalctl('journalctl', ['--since', `@${restartedAt}`, '-n', '2000', '-g', real.grep]).trim().split('\n').map((l) => JSON.parse(l).MESSAGE);
+    expect(socketDown(real, asJournalPrints)).toBe(true);
   });
 
   it('alerts once after N minutes, reminds every hour, and says when it is back', () => {

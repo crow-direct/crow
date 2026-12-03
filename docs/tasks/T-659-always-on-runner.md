@@ -30,6 +30,7 @@ Non-goals: creating the machine or any account; a deploy; the passkey flow (N269
 
 - Measured, 2026-12-03, on the Mac at the review-fix commit: `pnpm exec vitest run tests/infra-host.test.ts tests/infra-runner.test.ts` passed 28 of 28 tests; `shellcheck -x infra/host/*.sh infra/runner/*.sh` found nothing; eslint on the infra tests and modules found nothing; `pnpm typecheck` passed.
 - Measured: the loader symlink test fails against the loader at 5bf7feae (the planted victim file is overwritten) and passes against the fixed one.
+- Measured: CI run 47055261520 at 6487a575 failed "the heartbeat alerted while everything ran". Cause, read in journalctl's v255 source: `--grep` with `--lines` turns on `--reverse`, so the `-n 2000` added in the review fixes made the heartbeat read the newest line first and take the restart's "started" line as the last word. The heartbeat now asks for `--reverse` and flips the lines; a test with a journalctl stand-in that follows the v255 rule covers the restart-then-heartbeat order. 29 of 29 infra tests pass locally.
 - Measured, before the fixes: CI run 46955555065 (`runner-install`) passed at 5bf7feae. The run for the fixes is in the PR.
 
 ## Handoff
