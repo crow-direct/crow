@@ -3,7 +3,7 @@
 - **Lane:** research
 - **Phase:** 2
 - **Depends on:** none
-- **Paths this task may touch:** `tools/selection-bench/`, `vitest.config.ts` (one include entry), `package.json` (one script line), `config/secrets/selection-bench.refs`, `docs/secrets-inventory.md` (four rows), this file
+- **Paths this task may touch:** `tools/selection-bench/`, `vitest.config.ts` (one include entry), `package.json` (one script line), `config/secrets/selection-bench.refs`, `config/secrets/selection-bench-openai.refs`, `scripts/secrets/refs.mjs` and `tests/secrets-refs.test.ts` (the Engineering vault for that one file), `docs/secrets-inventory.md` (four rows), this file
 - **Human gate:** yes for any live run. Rafa, 2026-12-03: "Let's prepare it for four families but don't run it until after Fable and I have reviewed the approach in detail." No live model call is made in this task.
 - **Status:** in progress
 - **Agent/session:** t-n277-agent-selection-benchmark, 2026-12-03
@@ -48,12 +48,23 @@ Strategy 25, test 5. The approach document, private repository, `strategy/2026-1
 
 ## Evidence
 
-Filled in before review.
+- **Tests** [measured, 2026-12-03]: `npx vitest run tools/selection-bench` 29 of 29; `npx vitest run tests/secrets-refs.test.ts` 14 of 14; `pnpm typecheck` exit 0; `eslint tools/selection-bench` exit 0; `node scripts/comment-guard.mjs` 0 comments not allowed.
+- **Dry run** [measured]: `build`, then `run` for all four families with stubs (800 calls, no keys, no network), then `report`, end to end.
+- **The 20% mark as written passes with no effect** [measured]: a stub that always picks the first slot reaches 34% in `offer` in every family, with zero lift over `placebo`.
+- **Prompt size** [measured, `pnpm selection-bench plan`]: mean 4,364 characters, longest 4,763. **Cost** [inferred at list prices]: about USD 30 expected and USD 77 worst case for all four families; caps total USD 85.
+- **Live calls:** none.
 
 ## Decisions
 
-Filled in before review.
+- **Three sellers per task:** two incumbents with a brand and a seller-run guarantee, and one target with no brand. Strategy 25's customer is the seller nobody has heard of.
+- **A placebo, not a no-offer page:** the target's placebo payment block is the incumbents' block word for word, so the paired lift isolates the offer.
+- **No reason codes in the prompt:** the rationale is coded afterwards by a fixed keyword rule, so the prompt does not point at payment terms.
+- **No answer is asked twice.** Only a call with no answer at all (network, HTTP 429 or 5xx) is retried, and it is never recorded until it has an answer.
+- **The benchmark's keys are separate** from the judges' and the duet agents' keys (`config/secrets/selection-bench.refs`), so its spend shows apart at each provider.
+- **The pass marks stay Rafa's and Michael's.** The harness reports strategy 25's mark as written and a proposed lift mark side by side.
 
 ## Handoff
 
-Filled in before review.
+- **Done:** the harness, the dry run, the approach document (private repository, `strategy/2026-12-benchmark/approach.md`), and an adversarial Fable review folded into it.
+- **Not done:** any live run. Before a live run: Rafa decides the pass mark and the payment blocks' wording, creates the three 1Password items named in `config/secrets/selection-bench.refs` (the OpenAI key exists: `selection-bench-openai.refs`), and approves a commit that sets `liveApproved: true` in `bench.json`.
+- **Resume:** `pnpm selection-bench plan`, then one `run --family <id> --live` per family inside `op run --env-file=config/secrets/selection-bench.refs`, then `report`.
