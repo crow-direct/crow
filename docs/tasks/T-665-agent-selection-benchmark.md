@@ -48,11 +48,12 @@ Strategy 25, test 5. The approach document, private repository, `strategy/2026-1
 
 ## Evidence
 
-- **Tests** [measured, 2026-12-03]: `npx vitest run tools/selection-bench` 29 of 29; `npx vitest run tests/secrets-refs.test.ts` 14 of 14; `pnpm typecheck` exit 0; `eslint tools/selection-bench` exit 0; `node scripts/comment-guard.mjs` 0 comments not allowed.
+- **Tests** [measured, 2026-12-03]: `npx vitest run tools/selection-bench` 38 of 38; `npx vitest run tests/secrets-refs.test.ts` 14 of 14; `pnpm typecheck` exit 0; `eslint tools/selection-bench` exit 0; `node scripts/comment-guard.mjs` 0 comments not allowed.
 - **Dry run** [measured]: `build`, then `run` for all four families with stubs (800 calls, no keys, no network), then `report`, end to end.
 - **The 20% mark as written passes with no effect** [measured]: a stub that always picks the first slot reaches 34% in `offer` in every family, with zero lift over `placebo`.
 - **Prompt size** [measured, `pnpm selection-bench plan`]: mean 4,364 characters, longest 4,763. **Cost** [inferred at list prices]: about USD 30 expected and USD 77 worst case for all four families; caps total USD 85.
-- **Live calls:** none.
+- **Live calls:** none. Rafa's attempted live run on 2026-12-03 was refused by the gate (exit 3), with no call [measured, terminal output].
+- **Fable review** [measured, 2026-12-03]: verdict "not fit to run as built; fit after fixes". The run-breaking findings are fixed in commit `0dd58318` (a 401 burned a family; loose pins; no raw bodies; a lift mark Claude could carry alone; invalid answers dropped). The design changes wait for Rafa, with costs, in the approach document, section 12.
 
 ## Decisions
 
@@ -65,6 +66,6 @@ Strategy 25, test 5. The approach document, private repository, `strategy/2026-1
 
 ## Handoff
 
-- **Done:** the harness, the dry run, the approach document (private repository, `strategy/2026-12-benchmark/approach.md`), and an adversarial Fable review folded into it.
-- **Not done:** any live run. Before a live run: Rafa decides the pass mark and the payment blocks' wording, creates the three 1Password items named in `config/secrets/selection-bench.refs` (the OpenAI key exists: `selection-bench-openai.refs`), and approves a commit that sets `liveApproved: true` in `bench.json`.
+- **Done:** the harness, the dry run, the approach document (private repository, `strategy/2026-12-benchmark/approach.md`, commit `0cdf5f0`), the Fable review folded into it, and the review's run fixes in the harness. The smoke run is approved (`smokeApproved: true`) and not yet run.
+- **Not done:** the smoke run and any full live run, and the review's design changes (approach, section 12, "For Rafa"). Before a full live run: Rafa decides those changes, the pass mark and the payment blocks' wording, creates the three 1Password items named in `config/secrets/selection-bench.refs` (the OpenAI key exists: `selection-bench-openai.refs`), and approves a commit that sets `liveApproved: true` in `bench.json`.
 - **Resume:** `pnpm selection-bench plan`, then one `run --family <id> --live` per family inside `op run --env-file=config/secrets/selection-bench.refs`, then `report`.
