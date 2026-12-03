@@ -6,6 +6,9 @@ import { join } from 'node:path';
 
 const REMIND_MS = 60 * 60 * 1000;
 const WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/;
+const WATCH = /^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9/_-]*$/;
+const TOKEN = /^[A-Za-z0-9._~+/=-]{32,200}$/;
+const BEAT_TIMEOUT_MS = 10_000;
 const UNIT = /^[a-z0-9][a-z0-9@._-]*\.service$/;
 
 export function readConfig(raw) {
@@ -82,6 +85,19 @@ export function logLines(unit, grep, sinceUnix, run = execFileSync) {
   return out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).MESSAGE; } catch { return null; } }).filter((m) => typeof m === 'string').reverse();
 }
 
+export async function beat(env, down, send = fetch) {
+  const url = env.CROW_WATCH_URL ?? '';
+  const token = env.CROW_WATCH_TOKEN ?? '';
+  if (!url && !token) return;
+  if (!WATCH.test(url) || !TOKEN.test(token)) {
+    console.log('heartbeat: CROW_WATCH_URL needs an https address and CROW_WATCH_TOKEN a token of 32 to 200 characters, so no beat was sent to the outside watch');
+    return;
+  }
+  const res = await send(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(BEAT_TIMEOUT_MS), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ state: down ? 'down' : 'up' }) })
+    .catch((e) => ({ ok: false, status: String(e?.name ?? 'error') }));
+  if (!res.ok) console.log(`heartbeat: the outside watch did not take the beat (${res.status})`);
+}
+
 export async function main(env = process.env, now = Date.now()) {
   const cfg = readConfig(JSON.parse(readFileSync(env.CROW_HEARTBEAT_CONFIG || '/etc/crow/heartbeat.json', 'utf8')));
   const dir = env.STATE_DIRECTORY || '/var/lib/crow-heartbeat';
@@ -112,6 +128,7 @@ export async function main(env = process.env, now = Date.now()) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(`${file}.tmp`, JSON.stringify(r.state));
   renameSync(`${file}.tmp`, file);
+  const beating = beat(env, r.state.alerting);
   const hook = env.CROW_ALERTS_WEBHOOK ?? '';
   for (const p of r.posts) {
     const text = `Crow ${cfg.role} ${hostname()}: ${p}${cfg.logs ? `\nLogs: ${cfg.logs}` : ''}`;
@@ -120,6 +137,7 @@ export async function main(env = process.env, now = Date.now()) {
     const res = await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch((e) => ({ ok: false, status: String(e.message).slice(0, 80) }));
     console.log(res.ok ? `heartbeat: posted to #alerts: ${p.split('\n')[0]}` : `heartbeat: could not post to #alerts (${res.status}): ${text}`);
   }
+  await beating;
   return r;
 }
 
