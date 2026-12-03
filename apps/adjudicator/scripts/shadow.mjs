@@ -194,7 +194,16 @@ function report(o) {
     const hit = /output rejected by a filter \(([a-z_]+)/.exec(reason);
     if (hit) abstainReasons[hit[1]] = (abstainReasons[hit[1]] ?? 0) + 1;
   }
-  const summary = summarise({ deliveries, transcripts, graders, key, abstainReasons, expected: { deliveries: m.deliveries.length, transcripts: m.transcripts.length }, spendMicroUsd: usage.reduce((a, u) => a + (u.microUsd ?? 0), 0), calls: rs.reduce((a, r) => a + r.calls, 0) });
+  const faults = rs.flatMap((r) =>
+    r.seats.filter((x) => x.status !== 'ok').map((x) => {
+      const filtered = r.aggregate.reasons.map((reason) => new RegExp(`^judge ${x.judgeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} output rejected by a filter \\(([^)]*)`).exec(reason)).find(Boolean);
+      return { id: r.id, round: r.round, judgeId: x.judgeId, status: x.status, reason: filtered ? filtered[1] : x.status === 'abstain' ? 'the judge answered abstain' : x.status };
+    }),
+  );
+  const NORMAL = new Set(['end_turn', 'stop', 'STOP']);
+  const stops = {};
+  for (const u of usage) if (u.model && u.stop && !NORMAL.has(u.stop)) ((stops[u.model] ??= {})[u.stop] = (stops[u.model][u.stop] ?? 0) + 1);
+  const summary = summarise({ deliveries, transcripts, graders, key, abstainReasons, faults, stops, expected: { deliveries: m.deliveries.length, transcripts: m.transcripts.length }, spendMicroUsd: usage.reduce((a, u) => a + (u.microUsd ?? 0), 0), calls: rs.reduce((a, r) => a + r.calls, 0) });
   const judges = [...new Set(rs.map((r) => r.judges))].join(' and ') || 'none';
   const md = renderReport(summary, { title: 'Shadow acceptance report', policy: `${kept.default.aggregationVersion}, template ${kept.default.promptTemplateHash.slice(0, 10)}...`, registry: REGISTRY_FILE, ran: `${rs.length} rounds, ${rs.at(0)?.at?.slice(0, 10) ?? 'n/a'} to ${rs.at(-1)?.at?.slice(0, 10) ?? 'n/a'}`, judges, keyHash });
   writeFileSync(resolve(out, 'report.md'), md);
