@@ -51,6 +51,9 @@ export interface ApprovalRequest {
   expiresAt: string;
   approvers: string[];
   why: string[];
+  vendorName?: string;
+  scope?: Record<string, J>;
+  gate?: string;
 }
 export type Approver = (req: ApprovalRequest) => Promise<'fund' | 'skip'>;
 
@@ -200,10 +203,15 @@ export function findJob(folder: string, jobId: string): string | undefined {
   return existsSync(f) ? f : undefined;
 }
 
-function pendingFor(j: Job, ref: QuoteRef, why: string[], limits: Limits): ApprovalRequest {
+function pendingFor(j: Job, ref: QuoteRef, why: string[], limits: Limits, gate?: string): ApprovalRequest {
   const lapse = offerLapse(ref.offer);
   const requestId = `r-${sha256(`${j.jobId}|${ref.offer.commitmentId}`).slice(0, 24)}`;
   const req: ApprovalRequest = { job: j.jobId, requestId, quote: ref.ref, task: ref.task.id, vendor: ref.task.vendor, commitmentId: ref.offer.commitmentId, total: ref.offer.fees.total.amount, deliverBy: String(ref.offer.deadlines?.deliverBy), expiresAt: lapse !== undefined ? new Date(lapse * 1000).toISOString() : new Date(j.now + 600_000).toISOString(), approvers: ref.task.approvers ?? [], why };
+  const vendorName = j.e.rules.vendors.find((v) => v.id === ref.task.vendor)?.name;
+  if (vendorName) req.vendorName = vendorName;
+  const scope = Object.fromEntries(Object.keys(ref.task.scope).filter((k) => ref.values[k] !== undefined).map((k) => [k, ref.values[k]]));
+  if (Object.keys(scope).length) req.scope = scope;
+  if (gate) req.gate = text(gate, 300);
   j.state.pending = req;
   j.state.quote = { ref: ref.ref, task: ref.task.id, values: ref.values, offer: ref.offer, vaultAllows: ref.vaultAllows, limits: { budget: limits.budget.toString(), ...(limits.deliverBy !== undefined ? { deliverBy: limits.deliverBy } : {}) } };
   j.save();
@@ -294,13 +302,13 @@ async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
   }
 }
 
-async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits): Promise<Act> {
+async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits, gate?: string): Promise<Act> {
   const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...(await headroomFor(j, ref))];
   const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
   if (d.action === 'refuse') return { refused: d.why };
   if (d.action === 'ask') {
-    const req = pendingFor(j, ref, d.why, limits);
+    const req = pendingFor(j, ref, d.why, limits, gate);
     j.say('approval.needed', { ...req });
     if (!o.approve) return { needs: req };
     const answer = await o.approve(req);
@@ -441,7 +449,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const ref = quotes.find((x) => x.ref === input?.quote);
       if (!ref) return result(`"${text(input?.quote, 40)}" is not a quote reference from ask_quote.`, true);
       const limits = limitsFor(o.rules, ref.task, narrowing, fromJob.deliverBy);
-      const r = await decideAndAct(j, ref, gate.label, gate.task, o, limits);
+      const r = await decideAndAct(j, ref, gate.label, gate.task, o, limits, gate.label !== 'routine' || gate.task !== ref.task.id ? gate.reason : undefined);
       if ('refused' in r) {
         refusedBuy = r.refused;
         return result({ refused: r.refused, note: 'Nothing was signed or paid.' }, true);
