@@ -28,6 +28,7 @@ export const unslack = (s: string) => s
   .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string };
+const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end']);
 const JOB = /^slack-[A-Z0-9]+-\d+\.\d+$/;
 const REQUEST = /^r-[0-9a-f]{24}$/;
 const kv = (rows: Array<[string, unknown]>) => '```\n' + rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${esc(v)}`).join('\n') + '\n```';
@@ -348,8 +349,10 @@ export class CrowSlackApp {
       }
       if (l.kind === 'job.start' && l.requester) job.requester = String(l.requester).split(':').pop() ?? job.requester;
       if (typeof l.task === 'string' && l.task) job.task = l.task;
-      if (typeof l.vendorName === 'string' && l.vendorName) job.seller = l.vendorName;
-      else if (typeof l.vendor === 'string' && l.vendor && !job.seller) job.seller = l.vendor;
+      if (SELLER_LINES.has(String(l.kind))) {
+        if (typeof l.vendorName === 'string' && l.vendorName) job.seller = l.vendorName;
+        else if (typeof l.vendor === 'string' && l.vendor && !job.seller) job.seller = l.vendor;
+      }
       if (l.kind === 'approval.needed') {
         const approvers = (Array.isArray(l.approvers) ? l.approvers : []).map((a: string) => a.split(':').pop()).filter((a: string) => /^[UW][A-Z0-9]+$/.test(a));
         const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'A requester'} wants to buy ${esc(l.task)} from ${esc(l.vendor)}.`;

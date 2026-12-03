@@ -70,7 +70,7 @@ export class SellerWatch {
     const buyer = ADDRESS.test(String(t?.buyer)) ? String(t.buyer).toLowerCase() : undefined;
     const price = this.amount(t?.price?.amount);
     const who = alertText(seller.name ?? seller.address);
-    await this.alerts.post(`External buy: ${buyer ? `agent ${buyer}` : 'a buyer'} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}, now ${STATES[state] ?? alertText(state).slice(0, 40)}.`);
+    await this.alerts.post(`External buy: ${buyer ? `agent ${buyer}` : 'a buyer'} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}${CHANGES[state] ? '' : `, now ${STATES[state] ?? alertText(state).slice(0, 40)}`}.`);
   }
 
   private async path(id: string, state: string): Promise<string[]> {
@@ -106,12 +106,10 @@ export class SellerWatch {
         this.waiting.add(d.id);
         continue;
       }
-      if (this.waiting.delete(d.id)) {
-        await this.opened(d.seller, d.id, d.state);
-        if (this.posted.size < 5000) this.posted.set(d.id, new Set(await this.path(d.id, d.state)));
-        continue;
-      }
-      if (before === d.state) continue;
+      const fresh = this.waiting.delete(d.id);
+      if (fresh) await this.opened(d.seller, d.id, d.state);
+      else if (before === d.state) continue;
+      if (fresh && !CHANGES[d.state]) continue;
       const done = this.posted.get(d.id) ?? new Set<string>();
       for (const st of await this.path(d.id, d.state)) {
         if (done.has(st)) continue;

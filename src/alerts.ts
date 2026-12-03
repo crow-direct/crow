@@ -19,7 +19,7 @@ export class Alerts {
       if (link) url = await this.api.permalink(link.channel, link.ts).catch(() => undefined);
       const safe = url && /^https:\/\/[^\s|<>]{1,400}$/.test(url) ? url : undefined;
       const ts = await this.api.post({ channel: this.channel, text: `${text}${safe ? ` <${safe}|Open the thread>` : ''}` });
-      this.log(`alerts: posted ${ts} ${text.slice(0, 60)}`);
+      this.log(`alerts: posted ${ts} ${text.slice(0, 240)}`);
     } catch (e) {
       this.log(`alerts: could not post: ${(e as Error).message}`);
     }
