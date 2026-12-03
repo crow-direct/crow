@@ -189,6 +189,13 @@ class PagedLog<T> {
     return this.entries;
   }
 
+  async rewrite(indexes: readonly number[]): Promise<void> {
+    const pages = [...new Set(indexes.map((i) => Math.floor(i / PagedLog.PAGE)))];
+    const out: Record<string, unknown> = {};
+    for (const p of pages) out[`${this.prefix}${String(p).padStart(8, '0')}`] = this.entries.slice(p * PagedLog.PAGE, (p + 1) * PagedLog.PAGE);
+    for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
+  }
+
   async append(items: readonly T[]): Promise<void> {
     if (items.length === 0) return;
     const first = Math.floor(this.entries.length / PagedLog.PAGE);
@@ -912,6 +919,7 @@ export class PublicWorld {
         const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
         return e ? { seq: e.seq, hash: e.hash } : null;
       },
+      ...(live ? { settlement: { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) } } : {}),
       counted: (kinds) => telemetry.deletion(kinds),
     });
     deletions.log = retirement;

@@ -285,6 +285,8 @@ export function pruneTerms<T extends CommitmentTerms>(t: T): { pruned: Omit<T, '
   return { pruned: { ...rest, prunedTerms: bodyHashes(t) }, removed: { deliverable, acceptance } };
 }
 
+export const hashedTermsOf = <T extends AnyCommitmentTerms>(t: T): AnyCommitmentTerms | PrunedCommitmentTerms => (isSealed(t) ? t : pruneTerms(t as CommitmentTerms).pruned);
+
 export function bodyHashes(t: AnyCommitmentTerms | PrunedCommitmentTerms): { deliverableHash: Hex32; acceptanceHash: Hex32 } {
   if (isPruned(t)) return { deliverableHash: t.prunedTerms.deliverableHash, acceptanceHash: t.prunedTerms.acceptanceHash };
   return isSealed(t)
@@ -597,7 +599,7 @@ async function recoversTo(t: Typed, signature: Signature, expected: Address, che
 export const signTerms = (privateKey: Hex, domain: HoldbackDomain, terms: AnyCommitmentTerms): Promise<Signature> =>
   sign(privateKey, typed(domain, 'CommitmentTerms', typedTermsOf(terms)));
 
-export function verifyTerms(domain: HoldbackDomain, terms: AnyCommitmentTerms, signature: Signature, expected: Address, check?: SignerCheck): Promise<boolean> {
+export function verifyTerms(domain: HoldbackDomain, terms: AnyCommitmentTerms | PrunedCommitmentTerms, signature: Signature, expected: Address, check?: SignerCheck): Promise<boolean> {
   return recoversTo(typed(domain, 'CommitmentTerms', typedTermsOf(terms)), signature, expected, check);
 }
 

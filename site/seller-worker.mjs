@@ -9355,6 +9355,19 @@ function seconds$1(ts) {
 	if (ms === void 0) throw new RangeError(`cannot encode timestamp ${ts}: need RFC 3339 in whole seconds`);
 	return BigInt(ms / 1e3);
 }
+function pruneTerms(t) {
+	const { deliverable, acceptance, ...rest } = t;
+	return {
+		pruned: {
+			...rest,
+			prunedTerms: bodyHashes(t)
+		},
+		removed: {
+			deliverable,
+			acceptance
+		}
+	};
+}
 function bodyHashes(t) {
 	if (isPruned(t)) return {
 		deliverableHash: t.prunedTerms.deliverableHash,
@@ -9716,7 +9729,7 @@ async function verifyCoSigned(domain, m, buyer, seller, check) {
 	const t = typed(domain, m.type, encoded);
 	return await recoversTo(t, buyerSignature, buyer, check) && await recoversTo(t, sellerSignature, seller, check);
 }
-var SIMCHAIN_VERIFYING_CONTRACT, ZERO32$3, ZERO_ADDRESS$3, field, stamp, expiring, structs, termsType, messageTypes, eip712Types, amount, key$1, scope, isSealed, isPruned, expiry, typed, requestBodyHash, messageDigest, requestId, termsDigest, signTerms, signMessage, verifyMutualSettlement;
+var SIMCHAIN_VERIFYING_CONTRACT, ZERO32$3, ZERO_ADDRESS$3, field, stamp, expiring, structs, termsType, messageTypes, eip712Types, amount, key$1, scope, isSealed, isPruned, hashedTermsOf, expiry, typed, requestBodyHash, messageDigest, requestId, termsDigest, signTerms, signMessage, verifyMutualSettlement;
 var init_eip712 = __esmMin((() => {
 	init__esm();
 	init_accounts();
@@ -10025,6 +10038,7 @@ var init_eip712 = __esmMin((() => {
 	});
 	isSealed = (t) => t.privateTerms !== void 0;
 	isPruned = (t) => t.prunedTerms !== void 0;
+	hashedTermsOf = (t) => isSealed(t) ? t : pruneTerms(t).pruned;
 	expiry = (m) => ({
 		nonce: m.nonce,
 		expiresAt: seconds$1(m.expiresAt)
@@ -64268,8 +64282,8 @@ const operatorFeeOf = (price, s) => {
 };
 const termsMessage = (t) => ({
 	...t,
-	deliverableHash: jcsHash(t.deliverable),
-	acceptanceHash: jcsHash(t.acceptance),
+	deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable),
+	acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance),
 	price: amt(t.price),
 	adjudication: {
 		...t.adjudication,
@@ -73638,6 +73652,9 @@ var init_simchain = __esmMin((() => {
 			}
 			return chain;
 		}
+		terms(id) {
+			return this.w.recs.get(id)?.state.terms ?? null;
+		}
 		async state(id) {
 			const r = this.w.recs.get(id);
 			return r ? this.view(id, r, (a) => this.w.ledger.get(a) ?? 0n) : null;
@@ -73998,7 +74015,7 @@ var init_simchain = __esmMin((() => {
 					});
 					tx.emit("commitment.offered", c.id, t.seller, {
 						termsHash: c.id,
-						terms: t,
+						terms: hashedTermsOf(t),
 						sellerSignature: c.signatures.seller
 					});
 					return c.id;
@@ -76086,6 +76103,45 @@ var init_evm_settlement = __esmMin((() => {
 				finalAt: this.finalAt(b)
 			};
 		}
+		pruneSettled(id) {
+			return this.enqueue(id, async () => {
+				const book = this.books.get(id);
+				const out = {
+					removed: [],
+					events: []
+				};
+				if (!book || book.behind || this.finalAt(book) === null) return out;
+				const terms = book.state.terms;
+				if (!isPruned(terms) && !isSealed(terms)) {
+					const { pruned, removed } = pruneTerms(terms);
+					book.state = {
+						...book.state,
+						terms: pruned
+					};
+					out.removed.push({
+						kind: "terms_body",
+						body: removed
+					});
+				}
+				const legacy = (e) => {
+					const t = e.payload["terms"];
+					if (e.commitmentId !== id || e.type !== "commitment.offered" || !t || isPruned(t) || isSealed(t)) return false;
+					e.payload = {
+						...e.payload,
+						terms: pruneTerms(t).pruned,
+						termsPruned: true
+					};
+					return true;
+				};
+				for (const e of this.log_) if (legacy(e)) out.events.push(e.seq);
+				for (const r of Object.values(book.replays ?? {})) for (const e of r.result.events) legacy(e);
+				if (out.removed.length || out.events.length) this.dirty.add(id);
+				return out;
+			});
+		}
+		terms(id) {
+			return this.books.get(id)?.state.terms ?? null;
+		}
 		async state(id) {
 			const b = this.books.get(id);
 			return b ? this.view(id, b) : null;
@@ -76504,7 +76560,7 @@ var init_evm_settlement = __esmMin((() => {
 					this.emit("commitment.offered", c.id, t.seller, via, {
 						source: "adapter",
 						termsHash: c.id,
-						terms: t,
+						terms: hashedTermsOf(t),
 						sellerSignature: c.signatures.seller
 					}, false);
 					for (const tx of found?.txs ?? []) await this.follow(c.id, tx, found.stages.get(c.id));

@@ -42,6 +42,7 @@ export interface RetireDeps {
   records: { of(id: Hex32): Judgment[]; replace(r: Judgment): Promise<void> };
   adjudicators: ReadonlyArray<{ address: string; forget(id: Hex32): number }>;
   finalEvent(id: Hex32): { seq: number; hash: Hex32 } | null;
+  settlement?: { pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }>; rewriteEvents(seqs: readonly number[]): Promise<void> };
   counted: (kinds: readonly DeletionKind[]) => void;
 }
 
@@ -116,7 +117,12 @@ export class Retirement {
       return text !== null && redacted ? [{ redacted, item: { kind: 'judge_text', sha256: digest(text) } as Item }] : [];
     });
     const kept = await Promise.all(this.d.adjudicators.map(async (a) => ({ a, rows: await this.d.storage.list<unknown>({ prefix: `jd:${a.address.toLowerCase()}|${id}|` }) })));
-    const found: Item[] = [...legacy.map((l) => l.item), ...kept.flatMap(({ rows }) => [...rows.values()].map((v) => ({ kind: 'adjudicator_copy', sha256: digest(v) }) as Item))];
+    const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
+    const found: Item[] = [
+      ...legacy.map((l) => l.item),
+      ...kept.flatMap(({ rows }) => [...rows.values()].map((v) => ({ kind: 'adjudicator_copy', sha256: digest(v) }) as Item)),
+      ...pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item),
+    ];
     const before = this.pending.get(id);
     const items = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => b.kind === f.kind && b.sha256 === f.sha256))] : found;
     const unsigned: Unsigned = {
@@ -138,6 +144,7 @@ export class Retirement {
       for (let i = 0; i < keys.length; i += DELETE_CHUNK) await this.d.storage.delete(keys.slice(i, i + DELETE_CHUNK));
       a.forget(id);
     }
+    if (pruned.events.length) await this.d.settlement!.rewriteEvents(pruned.events);
     const record: DeletionRecord = { ...unsigned, signature: await signMessage(this.d.operator.key, this.d.domain, unsigned) };
     await this.d.storage.put({ [`dl:${id}`]: record });
     await this.d.storage.delete([`dlp:${id}`]);

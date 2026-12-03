@@ -52,7 +52,7 @@ T-327. The terms require every one of the 40 customers Atlas already holds (a re
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0xf685…98f9. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x264f…e89e. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

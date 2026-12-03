@@ -53,7 +53,7 @@ ADR-0051 (T-619). A rubric deal with the windows Crow's tools write: judgeWithin
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x9f14…3abb. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xce45…a39f. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 7 (rcpt-0001–rcpt-0007). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

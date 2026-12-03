@@ -1086,7 +1086,7 @@ export class Operator {
         const offered = (await eventsOf(id)).find((e) => e.type === 'commitment.offered');
         if (!offered) return undefined;
         const p = offered.payload as unknown as { terms: AnyCommitmentTerms; sellerSignature: Signature };
-        return { ...p.terms, id, signatures: { seller: p.sellerSignature } } as AnyCommitment;
+        return { ...(this.o.settlement.terms?.(id) ?? p.terms), id, signatures: { seller: p.sellerSignature } } as AnyCommitment;
       },
       delivery: async (id) => (await eventsOf(id)).filter((e) => e.type === 'delivery.submitted').at(-1)?.payload as { deliveryHash: Hex32; attempt: number } | undefined,
       attempt: async (id) => (await this.o.settlement.state(id))?.attempt ?? 1,

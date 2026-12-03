@@ -52,7 +52,7 @@ ADR-0051 red team. Bench A's panel rejects the delivery and holds the reject for
 
 ## Receipts and log
 
-- Events 0–6. Chain head 0xd2d5…7623. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–6. Chain head 0x16f8…74a9. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

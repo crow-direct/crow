@@ -7,8 +7,12 @@ import {
   carriesAppealGround,
   commitmentId as commitmentIdOf,
   deliveryHash,
+  hashedTermsOf,
   holdbackDomain,
+  isPruned,
+  isSealed,
   offer,
+  pruneTerms,
   phaseOneDecisionProblem,
   postedDeliveryHash,
   problem,
@@ -22,6 +26,7 @@ import {
   type Agree,
   type Address,
   type AnyCommitmentTerms,
+  type PrunedCommitmentTerms,
   type AppealGround,
   type Club,
   type CommitmentStateView,
@@ -509,6 +514,34 @@ export class EvmSettlement implements Settlement {
     return { settledAt: s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? s.settledAt : null, finalAt: this.finalAt(b) };
   }
 
+  pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }> {
+    return this.enqueue(id, async () => {
+      const book = this.books.get(id);
+      const out: { removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] } = { removed: [], events: [] };
+      if (!book || book.behind || this.finalAt(book) === null) return out;
+      const terms = book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
+      if (!isPruned(terms) && !isSealed(terms)) {
+        const { pruned, removed } = pruneTerms(terms);
+        book.state = { ...book.state, terms: pruned } as unknown as EscrowState;
+        out.removed.push({ kind: 'terms_body', body: removed });
+      }
+      const legacy = (e: SettlementEvent): boolean => {
+        const t = e.payload['terms'] as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
+        if (e.commitmentId !== id || e.type !== 'commitment.offered' || !t || isPruned(t) || isSealed(t)) return false;
+        e.payload = { ...e.payload, terms: pruneTerms(t).pruned, termsPruned: true };
+        return true;
+      };
+      for (const e of this.log_) if (legacy(e)) out.events.push(e.seq);
+      for (const r of Object.values(book.replays ?? {})) for (const e of r.result.events) legacy(e);
+      if (out.removed.length || out.events.length) this.dirty.add(id);
+      return out;
+    });
+  }
+
+  terms(id: Hex32): AnyCommitmentTerms | PrunedCommitmentTerms | null {
+    return this.books.get(id)?.state.terms ?? null;
+  }
+
   async state(id: Hex32): Promise<CommitmentStateView | null> {
     const b = this.books.get(id);
     return b ? this.view(id, b) : null;
@@ -808,7 +841,7 @@ export class EvmSettlement implements Settlement {
         const book: Book = { state: r.value, club: club!, sellerSignature: c.signatures.seller as Hex, held: [], released: [], nonces: [], lastEventSeq: 0, updatedAt: at };
         this.useNonce(book, nonce, false);
         this.books.set(c.id, book);
-        this.emit('commitment.offered', c.id, t.seller, via, { source: 'adapter', termsHash: c.id, terms: t, sellerSignature: c.signatures.seller }, false);
+        this.emit('commitment.offered', c.id, t.seller, via, { source: 'adapter', termsHash: c.id, terms: hashedTermsOf(t), sellerSignature: c.signatures.seller }, false);
         for (const tx of found?.txs ?? []) await this.follow(c.id, tx, found!.stages.get(c.id));
         if (found) this.relayedAt.set(c.id, this.log_.length);
         return c.id;
