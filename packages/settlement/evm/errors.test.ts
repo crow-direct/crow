@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeErrorResult, parseAbi } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { BEACON_ERRORS, BY_NAME, problemFromRevert, revertData, revertName } from './errors.js';
+import { BEACON_ERRORS, BY_NAME, problemFromRevert, revertData, revertName, transportFailed } from './errors.js';
 
 const abi = parseAbi([
   'error WrongStage(uint8 current)',
@@ -84,5 +84,35 @@ describe("the beacon's errors through the rules contract's ABI", () => {
     const names = (BEACON_ERRORS as ReadonlyArray<{ type: string; name?: string }>).filter((x) => x.type === 'error').map((e) => e.name!);
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((n) => !Object.hasOwn(BY_NAME, n))).toEqual([]);
+  });
+});
+
+describe('transportFailed (T-677)', () => {
+  const err = (name: string, message: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), { name, ...extra });
+
+  it('counts a provider that has not seen the block, timed out, limited the rate or failed with 5xx as a transport failure', () => {
+    for (const e of [
+      err('ResourceNotFoundRpcError', 'Requested resource not found.\n\nDetails: block not found: 0xbb2585', { code: -32001 }),
+      err('BlockNotFoundError', 'Block at number "12345" could not be found.'),
+      err('TimeoutError', 'The request took too long to respond.'),
+      err('HttpRequestError', 'HTTP request failed. Status: 429'),
+      err('HttpRequestError', 'HTTP request failed.', { status: 503 }),
+      err('Error', 'header not found'),
+      err('CallExecutionError', 'Execution failed', { cause: err('TimeoutError', 'The request took too long to respond.') }),
+      err('TypeError', 'fetch failed', { cause: err('Error', 'connect ECONNRESET') }),
+    ]) expect(transportFailed(e)).toBe(true);
+  });
+
+  it('never counts an answer from the chain, or an error of its own, as a transport failure', () => {
+    for (const e of [
+      err('ContractFunctionRevertedError', 'The contract function "isValidSignature" reverted.'),
+      err('CallExecutionError', 'Execution failed', { cause: err('ExecutionRevertedError', 'execution reverted') }),
+      err('CallExecutionError', 'Execution failed: timeout', { cause: err('RpcRequestError', 'execution reverted: BadSignature', { code: 3 }) }),
+      err('Error', 'the rules contract 0x00 has no code'),
+      err('Error', 'transaction 0xab carries 2 calls for this deal'),
+      err('Error', 'three timeouts are due'),
+      err('TypeError', "Cannot read properties of undefined (reading 'args')"),
+      undefined,
+    ]) expect(transportFailed(e)).toBe(false);
   });
 });

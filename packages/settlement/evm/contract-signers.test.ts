@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { commitmentId, encodeStandingSignature, fillView, STANDING_DELIVERY, standingDeliveryFor, type StandingDeliveryBody, holdbackDomain, signMessage, standingOfferView, TAKE, takeTerms, templateDigest, templateFrom, templateHash, templateHashOfView, type Club, type StandingOffer, type TakeFill, type Timestamp, type CommitmentTerms, type Hex32, type Mandate, type TokenAmount, type UnsignedMessage } from '@holdback/core';
+import { commitmentId, encodeStandingSignature, fillView, STANDING_DELIVERY, standingDeliveryFor, type StandingDeliveryBody, holdbackDomain, signMessage, standingOfferView, TAKE, takeTerms, templateDigest, templateFrom, templateHash, templateHashOfView, type Club, type StandingOffer, type TakeFill, type Timestamp, type CommitmentTerms, type Hex32, type Mandate, type TokenAmount, type UnsignedMessage, type AdjudicatorAcceptance } from '@holdback/core';
 import { concat, encodeFunctionData, getContractAddress, keccak256, parseAbi, stringToBytes, type Abi, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Submission } from '../src/interface.js';
-import { NO_DELIVERY, NO_KEY, mutualView, termsView } from './encode.js';
-import { EvmSettlement } from './evm-settlement.js';
+import { NO_DELIVERY, NO_KEY, acceptanceView, agreeView, mutualView, termsView } from './encode.js';
+import { EvmSettlement, RETRY_FIRST_MS, RETRY_FOR_MS, RETRY_MAX_MS } from './evm-settlement.js';
 import { must } from './gas.js';
 import { ChainSync } from './sync.js';
 import { EvmDeal, evmCast, evmGenesis, testActor, type EvmCast } from './testing.js';
@@ -220,6 +220,280 @@ describe.skipIf(!ready)(`contract signers on anvil (T-549)${ready ? '' : ' (SKIP
     expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0 });
     expect(x.chain.escrowState(d.id)?.kind).toBe('Settled');
   }, 120_000);
+
+  describe('a contract buyer funded through another contract while the RPC provider fails (T-677)', () => {
+    const client = () => world.publicClient as unknown as { getCode: (...a: unknown[]) => Promise<unknown> };
+    const blockNotFound = () => Object.assign(new Error('Requested resource not found.\n\nDetails: block not found: 0xbb2585'), { name: 'ResourceNotFoundRpcError', code: -32001 });
+    const timedOut = () => Object.assign(new Error('The request took too long to respond.'), { name: 'TimeoutError' });
+
+    async function fundedThroughForwarder(x: Setup, tag: string) {
+      const sync = new ChainSync(x.chain);
+      await sync.pass();
+      const d = walletDeal(x, tag);
+      await must(x.chain, x.cast, d.offer());
+      await must(x.chain, x.cast, d.accept());
+      const served = x.chain.log().find((e) => e.commitmentId === d.id && e.type === 'adjudicator.accepted')!.payload['acceptance'] as AdjudicatorAcceptance;
+      const sellerSignature = x.chain.log().find((e) => e.commitmentId === d.id && e.type === 'commitment.offered')!.payload['sellerSignature'] as Hex;
+      const af = await d.agreeAndFund();
+      if (af.kind !== 'agree_and_fund') throw new Error('unreachable');
+      const call = encodeFunctionData({ abi: world.abis.rules, functionName: 'agreeAndFund', args: [termsView(d.terms), sellerSignature, acceptanceView(served), agreeView(af.agree), { signature: af.funding.signature }] });
+      const sent = await world.send({ key: x.cast.stranger.key, to: FORWARDER, data: concat([world.deployment.rules, call]) }, Math.floor(Date.parse(x.chain.now()) / 1000) + 1);
+      expect(sent.status).toBe('success');
+      expect((await x.chain.stage(d.id)).stage).toBe('Held');
+      return { d, sync, sent };
+    }
+
+    async function failing<T>(fail: (n: number) => Error | null, f: () => Promise<T>): Promise<{ value: T; calls: number }> {
+      const c = client();
+      const getCode = c.getCode;
+      let calls = 0;
+      c.getCode = async (...a: unknown[]) => {
+        const e = fail(calls++);
+        if (e) throw e;
+        return getCode.apply(world.publicClient, a);
+      };
+      try {
+        return { value: await f(), calls };
+      } finally {
+        c.getCode = getCode;
+      }
+    }
+
+    const mine = async (x: Setup, seconds: number) => {
+      x.chain.advance(seconds);
+      await world.rpc('evm_mine', [Math.floor(Date.parse(x.chain.now()) / 1000) + 1]);
+    };
+
+    it('a block the provider has not seen yet leaves the funding unapplied, not behind; the next pass after the backoff applies it once', async () => {
+      const x = await setup();
+      const { d, sync, sent } = await fundedThroughForwarder(x, 'retry-block-not-found');
+      const seq = x.chain.log().length;
+      const first = await failing(() => blockNotFound(), () => sync.pass());
+      expect(first.value).toMatchObject({ applied: 0, behind: 0, retry: 1 });
+      expect(x.chain.escrowState(d.id)!.kind).not.toBe('Held');
+      expect(x.chain.applied(d.id, sent.hash)).toBe(false);
+      expect(x.chain.lag(d.id)).toMatch(new RegExp(`^Catching up with the chain: .*${sent.hash}.*block not found`));
+      expect(x.chain.behindStage(d.id)).toEqual({ stage: 'Held' });
+      await mine(x, RETRY_FIRST_MS / 1000);
+      expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0, retry: 0 });
+      expect(x.chain.escrowState(d.id)!.kind).toBe('Held');
+      expect(x.chain.lag(d.id)).toBeNull();
+      const funded = x.chain.log().filter((e) => e.commitmentId === d.id && e.seq >= seq && e.type === 'hold.funded');
+      expect(funded).toHaveLength(1);
+      expect(funded[0]!.payload['tx']).toBe(sent.hash);
+      await mine(x, 1);
+      expect(await sync.pass()).toMatchObject({ applied: 0, behind: 0, retry: 0 });
+      expect(x.chain.log().filter((e) => e.commitmentId === d.id && e.type === 'hold.funded')).toHaveLength(1);
+    }, 120_000);
+
+    it('a provider timeout is retried the same way', async () => {
+      const x = await setup();
+      const { d, sync } = await fundedThroughForwarder(x, 'retry-timeout');
+      expect((await failing(() => timedOut(), () => sync.pass())).value).toMatchObject({ applied: 0, behind: 0, retry: 1 });
+      await mine(x, RETRY_FIRST_MS / 1000);
+      expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0 });
+      expect(x.chain.escrowState(d.id)!.kind).toBe('Held');
+    }, 120_000);
+
+    it('a later transaction for the deal waits behind the one being retried, and both apply in chain order; nothing is skipped or applied twice', async () => {
+      const x = await setup();
+      const { d, sync, sent } = await fundedThroughForwarder(x, 'retry-order');
+      expect((await failing(() => blockNotFound(), () => sync.pass())).value).toMatchObject({ retry: 1, behind: 0 });
+      const m = ((await d.mutual(0n, false)) as { message: Parameters<typeof mutualView>[0] }).message;
+      x.chain.advance(1);
+      const settle = await world.send({ key: x.cast.seller.key, to: world.deployment.rules, data: encodeFunctionData({ abi: world.abis.rules, functionName: 'mutualSettle', args: [termsView(d.terms), mutualView(m), NO_DELIVERY, NO_KEY] }) }, Math.floor(Date.parse(x.chain.now()) / 1000) + 1);
+      expect(settle.status).toBe('success');
+      expect((await x.chain.stage(d.id)).stage).toBe('Settled');
+      const early = await sync.pass();
+      expect(early).toMatchObject({ applied: 0, behind: 0 });
+      expect(early!.retry).toBeGreaterThanOrEqual(1);
+      expect(x.chain.applied(d.id, settle.hash)).toBe(false);
+      expect(x.chain.behindStage(d.id)).toEqual({ stage: 'Held' });
+      await mine(x, RETRY_FIRST_MS / 1000);
+      expect(await sync.pass()).toMatchObject({ applied: 2, behind: 0, retry: 0 });
+      expect(x.chain.escrowState(d.id)!.kind).toBe('Settled');
+      const steps = x.chain.log().filter((e) => e.commitmentId === d.id && typeof e.payload['tx'] === 'string').map((e) => [e.type, e.payload['tx']]);
+      const fundAt = steps.findIndex(([t]) => t === 'hold.funded');
+      const settleAt = steps.findIndex(([, h]) => h === settle.hash);
+      expect(steps[fundAt]![1]).toBe(sent.hash);
+      expect(fundAt).toBeGreaterThanOrEqual(0);
+      expect(settleAt).toBeGreaterThan(fundAt);
+      expect(steps.filter(([t]) => t === 'hold.funded')).toHaveLength(1);
+      for (const [i, e] of x.chain.log().entries()) {
+        expect(e.seq).toBe(i);
+        if (i > 0) expect(e.prevHash).toBe(x.chain.log()[i - 1]!.hash);
+      }
+    }, 120_000);
+
+    it('a provider that keeps failing puts the deal behind after the stated ceiling, with the tries in the notice', async () => {
+      const x = await setup();
+      const { d, sync, sent } = await fundedThroughForwarder(x, 'retry-ceiling');
+      const run = await failing(() => blockNotFound(), async () => {
+        const reports = [await sync.pass()];
+        await mine(x, 2);
+        reports.push(await sync.pass());
+        await mine(x, RETRY_FIRST_MS / 1000);
+        reports.push(await sync.pass());
+        await mine(x, RETRY_FOR_MS / 1000);
+        reports.push(await sync.pass());
+        return reports;
+      });
+      expect(run.value.map((r) => [r!.retry > 0, r!.behind])).toEqual([[true, 0], [true, 0], [true, 0], [false, 1]]);
+      expect(x.chain.behindStage(d.id)).toMatchObject({ stage: 'Held' });
+      expect(x.chain.lag(d.id)).toMatch(new RegExp(`^Behind the chain: .*${sent.hash}.*tried 3 times over ${2 + RETRY_FIRST_MS / 1000 + RETRY_FOR_MS / 1000} s`));
+      expect(x.chain.applied(d.id, sent.hash)).toBe(true);
+    }, 120_000);
+
+    it('an error that is not the provider\'s, such as a read that answers wrongly, still puts the deal behind at once', async () => {
+      const x = await setup();
+      const { d, sync } = await fundedThroughForwarder(x, 'retry-not-transport');
+      expect((await failing(() => new Error('the rules contract 0x00 has no code'), () => sync.pass())).value).toMatchObject({ applied: 0, retry: 0, behind: 1 });
+      expect(x.chain.lag(d.id)).toMatch(/^Behind the chain: this node could not rebuild transaction .*has no code/);
+    }, 120_000);
+
+    type Req = { method: string; params?: unknown[] };
+    const rpcClient = () => world.publicClient as unknown as { request: (a: Req) => Promise<unknown> };
+    const dealScan = (a: Req) => a.method === 'eth_getLogs' && Array.isArray((a.params?.[0] as { topics?: unknown } | undefined)?.topics);
+
+    async function intercept<T>(on: (a: Req) => Error | null, f: () => Promise<T>): Promise<T> {
+      const c = rpcClient();
+      const request = c.request;
+      c.request = async (a: Req) => {
+        const e = on(a);
+        if (e) throw e;
+        return request.call(world.publicClient, a);
+      };
+      try {
+        return await f();
+      } finally {
+        c.request = request;
+      }
+    }
+
+    async function forward(x: Setup, d: EvmDeal) {
+      const served = x.chain.log().find((e) => e.commitmentId === d.id && e.type === 'adjudicator.accepted')!.payload['acceptance'] as AdjudicatorAcceptance;
+      const sellerSignature = x.chain.log().find((e) => e.commitmentId === d.id && e.type === 'commitment.offered')!.payload['sellerSignature'] as Hex;
+      const af = await d.agreeAndFund();
+      if (af.kind !== 'agree_and_fund') throw new Error('unreachable');
+      const call = encodeFunctionData({ abi: world.abis.rules, functionName: 'agreeAndFund', args: [termsView(d.terms), sellerSignature, acceptanceView(served), agreeView(af.agree), { signature: af.funding.signature }] });
+      const sent = await world.send({ key: x.cast.stranger.key, to: FORWARDER, data: concat([world.deployment.rules, call]) }, Math.floor(Date.parse(x.chain.now()) / 1000) + 1);
+      expect(sent.status).toBe('success');
+      return sent;
+    }
+
+    it('attack.T-677-reorg-drops-retried-tx: a reorg that removes the transaction being retried ends the retry within the stated ceiling; the deal does not stay "Catching up" for good', async () => {
+      const x = await setup();
+      const snap = await world.rpc<Hex>('evm_snapshot', []);
+      const { d, sync, sent } = await fundedThroughForwarder(x, 'attack-retry-reorg');
+      expect((await failing(() => blockNotFound(), () => sync.pass())).value).toMatchObject({ retry: 1, behind: 0 });
+      expect(await world.rpc<boolean>('evm_revert', [snap])).toBe(true);
+      expect(await world.publicClient.getTransactionReceipt({ hash: sent.hash }).catch(() => null)).toBeNull();
+      for (let i = 0; i < 4; i++) await mine(x, 1);
+      await mine(x, RETRY_FIRST_MS / 1000);
+      await sync.pass();
+      await mine(x, RETRY_FOR_MS / 1000);
+      await sync.pass();
+      await mine(x, RETRY_MAX_MS / 1000);
+      await sync.pass();
+      let scans = 0;
+      await mine(x, 1);
+      await intercept((a) => {
+        if (dealScan(a)) scans++;
+        return null;
+      }, () => sync.pass());
+      expect.soft(x.chain.lag(d.id) ?? '').not.toMatch(/^Catching up with the chain/);
+      expect.soft(scans).toBe(0);
+    }, 120_000);
+
+    it('attack.T-677-retry-read-fails-without-backoff: when the retry pass itself cannot read the deal\'s transactions, the node waits out a backoff before it reads the deal again, instead of rescanning its whole history on every pass', async () => {
+      const x = await setup();
+      const { sync } = await fundedThroughForwarder(x, 'attack-retry-no-backoff');
+      let scans = 0;
+      const limited = () => Object.assign(new Error('HTTP request failed. Status: 429'), { name: 'HttpRequestError', status: 429 });
+      await failing(() => blockNotFound(), async () => {
+        expect(await sync.pass()).toMatchObject({ retry: 1, behind: 0 });
+        for (let i = 0; i < 4; i++) {
+          await mine(x, 1);
+          await sync.pass();
+        }
+        await intercept((a) => (dealScan(a) ? (scans++, limited()) : null), async () => {
+          await mine(x, RETRY_FIRST_MS / 1000);
+          for (let i = 0; i < 4; i++) {
+            expect(await sync.pass()).toMatchObject({ behind: 0 });
+            await mine(x, 1);
+          }
+        });
+      });
+      expect(scans).toBeLessThanOrEqual(2);
+    }, 120_000);
+
+    it('attack.T-677-timeout-relay-while-retrying: after the deliver-by deadline, the buyer\'s reclaim through this node is relayed or refused with the catching-up notice, not failed with an internal divergence error, while the funding is being retried', async () => {
+      const x = await setup();
+      const sync = new ChainSync(x.chain);
+      await sync.pass();
+      const at = (s: number) => new Date(Date.parse(x.chain.now()) + s * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
+      const timing = { offerExpiresAt: at(300), fundBy: at(400), deliverBy: at(600), judgeBy: at(800), fallbackBy: at(1000), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 };
+      const d = new EvmDeal(x.chain, x.cast, x.club, 'attack-retry-timeout', undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer: WALLET, timing } as Partial<CommitmentTerms>);
+      await must(x.chain, x.cast, d.offer());
+      await must(x.chain, x.cast, d.accept());
+      await forward(x, d);
+      expect((await x.chain.stage(d.id)).stage).toBe('Held');
+      await failing(() => blockNotFound(), async () => {
+        expect(await sync.pass()).toMatchObject({ retry: 1, behind: 0 });
+        await mine(x, 620);
+        expect(await sync.pass()).toMatchObject({ behind: 0 });
+      });
+      expect(x.chain.lag(d.id)).toMatch(/^Catching up with the chain/);
+      x.chain.advance(2);
+      const r = await x.chain.trigger(d.id, 'reclaim', { via: 'op-1', sender: x.cast.operator.key }).catch((e: unknown) => ({ thrown: (e as Error).message }));
+      expect(r).not.toHaveProperty('thrown');
+      if ('ok' in r && !r.ok) expect(r.problem.detail).toMatch(/^Catching up with the chain/);
+    }, 120_000);
+
+    it('T-677 control for attack.T-677-timeout-relay-while-retrying: the same reclaim relays when the deal is behind the chain instead', async () => {
+      const x = await setup();
+      const sync = new ChainSync(x.chain);
+      await sync.pass();
+      const at = (s: number) => new Date(Date.parse(x.chain.now()) + s * 1000).toISOString().replace('.000Z', 'Z') as Timestamp;
+      const timing = { offerExpiresAt: at(300), fundBy: at(400), deliverBy: at(600), judgeBy: at(800), fallbackBy: at(1000), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 };
+      const d = new EvmDeal(x.chain, x.cast, x.club, 'control-behind-timeout', undefined, undefined, { payment: x.cast.buyer, payout: x.cast.seller.address }, { buyer: WALLET, timing } as Partial<CommitmentTerms>);
+      await must(x.chain, x.cast, d.offer());
+      await must(x.chain, x.cast, d.accept());
+      await forward(x, d);
+      expect((await failing(() => new Error('the rules contract 0x00 has no code'), () => sync.pass())).value).toMatchObject({ behind: 1 });
+      await mine(x, 620);
+      x.chain.advance(2);
+      const r = await x.chain.trigger(d.id, 'reclaim', { via: 'op-1', sender: x.cast.operator.key });
+      expect(r.ok).toBe(true);
+      expect((await x.chain.stage(d.id)).stage).not.toBe('Held');
+    }, 120_000);
+
+    it('attack.T-677-partial-read-then-retry: a provider that fails on the second read inside one rebuild leaves no event behind, and the retry applies the funding once with an intact hash chain', async () => {
+      const x = await setup();
+      const { d, sync, sent } = await fundedThroughForwarder(x, 'attack-retry-partial');
+      const count = (type: string) => x.chain.log().filter((e) => e.commitmentId === d.id && e.type === type).length;
+      const before = { events: x.chain.log().length };
+      const first = await failing((n) => (n === 1 ? timedOut() : null), () => sync.pass());
+      expect(first.calls).toBeGreaterThanOrEqual(2);
+      expect(first.value).toMatchObject({ applied: 0, behind: 0, retry: 1 });
+      expect(x.chain.log().length).toBe(before.events);
+      const kept = x.chain.drain().books.find(([id]) => id === d.id)?.[1];
+      expect(kept?.retry).toMatchObject({ tx: sent.hash, tries: 1 });
+      expect(kept?.chainTxs ?? []).not.toContain(sent.hash.toLowerCase());
+      await mine(x, RETRY_FIRST_MS / 1000);
+      expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0, retry: 0 });
+      expect(count('hold.funded')).toBe(1);
+      expect(count('adjudicator.accepted')).toBe(1);
+      expect(count('commitment.agreed')).toBe(1);
+      const after = x.chain.drain().books.find(([id]) => id === d.id)?.[1];
+      expect(after?.retry).toBeUndefined();
+      expect(after?.chainTxs ?? []).toContain(sent.hash.toLowerCase());
+      for (const [i, e] of x.chain.log().entries()) {
+        expect(e.seq).toBe(i);
+        if (i > 0) expect(e.prevHash).toBe(x.chain.log()[i - 1]!.hash);
+      }
+    }, 120_000);
+  });
 
   it("residual 13: a contract buyer's settlement sent through another contract is read at its block and followed, not left behind", async () => {
     const x = await setup();
