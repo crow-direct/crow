@@ -26,9 +26,9 @@
   "bundles": {
     "buy.mjs": "ed36dbd79f6b30651bc8a9667f0cfa117426deeece2bdd6444508d00de12be97",
     "preflight.mjs": "909409c697e7486235c94122ecf4b458d5ab1f90ee0fd0dc7d1e63d41f9d6a05",
-    "seller-worker.mjs": "47f5d66e2a902ddaebcc3f3bc58ca5f41c5ef11e42f81f404b45a7ffc95a0f4b",
-    "serve.mjs": "4597390d07d6b2e151da34c2be52e1b9078464b97c973b82e21372543e6c84af",
-    "setup.mjs": "7276bdcae60986c105837862d22c898ec9d9556be84cfd706de43d7a21cdeba8",
+    "seller-worker.mjs": "70256af2a038e012fe5020f3f3bcbc4c0dc9ba697d5d2578d8c67d4ba1fa09a2",
+    "serve.mjs": "8fd5e3babc8617fcfd7301a312ca8a8f6abd62b188ff03abb76592ddeb6ca980",
+    "setup.mjs": "0b1d31545ce52447a862a938fc451540a944620c5d29eee2677997f4ffa306f9",
     "standing-seller.hex": "4c1cc05a54c3d188b2a1589be84ed5fe9a3bb9a5940422e1ac7d303c1f074c25",
     "take.mjs": "31bea78621e807ce26de11dd932c20f9f88eaff5ebc2b643223e1e011269ab77",
     "try-judged.mjs": "2e1388d2560a2e014296b4044c6f82a5ff0e4d35c20ea5c6086a5a66370fcc70",
