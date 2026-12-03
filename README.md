@@ -58,6 +58,31 @@ Spending limits live in the runner's rules file and the vault, not in Slack. Sla
 
 Amounts show to the base unit, in `token`'s decimals and symbol (tUSDC with 6 decimals when it is left out). The app reads its Slack tokens from the environment: `SLACK_BOT_TOKEN` (`xoxb-…`) and `SLACK_APP_TOKEN` (`xapp-…`).
 
+## Alerts channel
+
+With `"alerts": {"channel": "C…"}` in the config, the app posts one line per key event to that channel, with a link to the thread that holds the detail. Without it, nothing changes.
+
+- **Buying:**
+  - approval needed, tagging the approvers;
+  - payment held;
+  - delivered and paid;
+  - not bought or refunded, with the runner's reason.
+- **Selling:**
+  - a quote request waiting for an owner, tagging the owners;
+  - an offer sent, or not sent with the reason;
+  - then the deal as the operator reports it: funded by the buyer, delivered, and released or refunded.
+
+  The app follows an offered deal on the public operator, `GET /v1/commitments/<id>`, every 10 s until it ends. It follows only a deal ID of 0x and 64 hex characters.
+- **Left out:** proposals sent, waits, offers received, status replies, charts, verifier results, declines and lapses.
+
+**To set it up:**
+1. In Slack, create a channel named `#alerts`.
+2. In it, type `/invite @Crow`.
+3. Copy the channel ID, from the bottom of the channel's details, into `config.json` as `"alerts": {"channel": "C…"}`.
+4. Restart the app.
+
+If the app runs on the always-on machine, the config lives there. Change it on that machine, then restart the app there.
+
 ## Live check
 
 1. **Workspace.** Use a test workspace: a Slack Developer Program sandbox, or a free workspace.

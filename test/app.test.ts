@@ -325,7 +325,7 @@ describe('the inbox and verifier steps', () => {
   });
 
   it('says plainly why nothing was bought, with the runner\'s reason', async () => {
-    for (const [state, outcome, head] of [['not_bought', 'no offer: no offer from the seller within 7200 s', 'no purchase was made'], ['refused', 'refused: price: the hold is above the limit', 'refused by your rules'], ['vault_refused', 'the vault refused: OverPerPeriod', 'the vault refused the payment']]) {
+    for (const [state, outcome, head] of ([['not_bought', 'no offer: no offer from the seller within 7200 s', 'no purchase was made'], ['refused', 'refused: price: the hold is above the limit', 'refused by your rules'], ['vault_refused', 'the vault refused: OverPerPeriod', 'the vault refused the payment']] as Array<[string, string, string]>)) {
       s.calls.length = 0;
       const r = fakeRunner(() => ({ code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, { kind: 'job.end', state, outcome }] }));
       const a = new CrowSlackApp(api, r, config(), { now: () => NOW });

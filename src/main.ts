@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { Alerts } from './alerts.ts';
 import { CrowSlackApp, type Config } from './app.ts';
 import { spawnRunner } from './runner.ts';
 import { commandTool, CrowSellerApp, httpTool, pollPending, stubSink, type SellerConfig, type SellerTool } from './seller.ts';
@@ -9,7 +10,7 @@ type J = any;
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
 
-export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string } } } {
+export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; alerts?: { channel: string }; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string } } } {
   const bad = (why: string): never => { throw new Error(`config: ${why}`); };
   if (typeof raw?.teamId !== 'string' || !/^T[A-Z0-9]{2,20}$/.test(raw.teamId)) bad('teamId is a Slack workspace ID such as T0123ABCD');
   for (const k of ['channels', 'requesters', 'approvers']) if (!Array.isArray(raw[k]) || raw[k].some((x: J) => typeof x !== 'string')) bad(`${k} is a list of Slack IDs`);
@@ -23,13 +24,14 @@ export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runn
   const token = raw.token === undefined ? undefined : raw.token;
   if (token !== undefined && (typeof token?.symbol !== 'string' || !/^[A-Za-z0-9.]{1,12}$/.test(token.symbol) || !Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 30)) bad('token is {symbol, decimals}, such as {"symbol": "tUSDC", "decimals": 6}');
   const seller = raw.seller === undefined ? undefined : readSeller(raw.seller, bad);
+  if (raw.alerts !== undefined && (typeof raw.alerts?.channel !== 'string' || !/^[CG][A-Z0-9]{2,20}$/.test(raw.alerts.channel))) bad('alerts.channel is a channel ID such as C0123ABCD');
   const o = raw.owner;
   if (o !== undefined) {
     if (typeof o?.dir !== 'string' || !o.dir.startsWith('/')) bad('owner.dir is the owner signer\'s folder, as an absolute path');
     if (!Array.isArray(o.owners) || o.owners.length === 0 || o.owners.some((x: J) => typeof x !== 'string' || !/^[UW][A-Z0-9]{2,20}$/.test(x))) bad('owner.owners holds user IDs (U… or W…): an app can never be an owner');
     if (!Array.isArray(o.command) || o.command.length === 0 || o.command.some((x: J) => typeof x !== 'string')) bad('owner.command is the command that starts owner.ts, as a list');
   }
-  return { teamId: raw.teamId, channels: raw.channels, requesters: raw.requesters, approvers: raw.approvers, folder: raw.folder, deliver, maxFileBytes: Number(raw.maxFileBytes ?? 50_000_000), runner: raw.runner, ...(o !== undefined ? { owner: { dir: o.dir, owners: o.owners }, ownerCommand: o.command } : {}), ...(token ? { token: { symbol: token.symbol, decimals: token.decimals } } : {}), ...(seller ? { seller } : {}) };
+  return { teamId: raw.teamId, channels: raw.channels, requesters: raw.requesters, approvers: raw.approvers, folder: raw.folder, deliver, maxFileBytes: Number(raw.maxFileBytes ?? 50_000_000), runner: raw.runner, ...(raw.alerts !== undefined ? { alerts: { channel: raw.alerts.channel as string } } : {}), ...(o !== undefined ? { owner: { dir: o.dir, owners: o.owners }, ownerCommand: o.command } : {}), ...(token ? { token: { symbol: token.symbol, decimals: token.decimals } } : {}), ...(seller ? { seller } : {}) };
 }
 
 function readSeller(x: J, bad: (why: string) => never): Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string } } {
@@ -54,7 +56,8 @@ async function main(): Promise<void> {
   const me = await api.authTest();
   if (me.teamId !== cfg.teamId) throw new Error(`the bot token belongs to workspace ${me.teamId}, not the config's ${cfg.teamId}`);
   const log = (l: string) => console.error(`${new Date().toISOString()} ${l}`);
-  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}) });
+  const alerts = cfg.alerts ? new Alerts(api, cfg.alerts.channel, log) : undefined;
+  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}), ...(alerts ? { alerts } : {}) });
   const stop = new AbortController();
   process.on('SIGTERM', () => stop.abort());
   process.on('SIGINT', () => stop.abort());
@@ -65,11 +68,11 @@ async function main(): Promise<void> {
     if (!credential) throw new Error(`${cfg.seller.api.credentialEnv} must hold the seller tool's credential; nothing was started`);
     tool = httpTool(cfg.seller.api.base, credential);
   }
-  const seller = cfg.seller ? new CrowSellerApp(api, tool ? tool.sink : stubSink, { ...cfg.seller, teamId: cfg.teamId, botUserId: me.userId }) : undefined;
+  const seller = cfg.seller ? new CrowSellerApp(api, tool ? tool.sink : stubSink, { ...cfg.seller, teamId: cfg.teamId, botUserId: me.userId }, alerts ? { alerts } : {}) : undefined;
   if (seller && tool) {
     const asked = new Set<string>();
     const sellerTool = tool;
-    const tick = () => void pollPending(seller, sellerTool, asked).catch((e) => log(`seller: could not list requests: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(tick, 10_000); });
+    const tick = () => void pollPending(seller, sellerTool, asked).then(() => seller.tickDeals()).catch((e) => log(`seller: could not list requests: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(tick, 10_000); });
     tick();
   }
   log(`Crow's Slack app started for workspace ${cfg.teamId}, ${cfg.channels.length} channel(s)`);

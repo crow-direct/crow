@@ -51,6 +51,11 @@ export class SlackApi {
     await this.send('chat.update', { ...m, blocks: m.blocks ?? [] });
   }
 
+  async permalink(channel: string, ts: string): Promise<string | undefined> {
+    const j = await this.send('chat.getPermalink', { channel, message_ts: ts }, 'bot', true);
+    return typeof j.permalink === 'string' ? j.permalink : undefined;
+  }
+
   async ephemeral(m: { channel: string; user: string; text: string; thread_ts?: string }): Promise<void> {
     await this.send('chat.postEphemeral', m);
   }

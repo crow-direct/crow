@@ -1,3 +1,4 @@
+import type { Alerts } from './alerts.ts';
 import type { SlackApi } from './slack.ts';
 
 type J = any;
@@ -59,10 +60,39 @@ export class CrowSellerApp {
   private readonly c: SellerConfig;
   private readonly open = new Map<string, { req: QuoteRequest; ts: string; done: boolean }>();
 
-  constructor(api: Pick<SlackApi, 'post' | 'update' | 'ephemeral'>, sink: OfferSink, c: SellerConfig) {
+  private readonly deals = new Map<string, { req: QuoteRequest; ts: string; seen: Set<string> }>();
+  private readonly alerts?: Alerts;
+  private readonly operator: string;
+  private readonly fetcher: typeof fetch;
+
+  constructor(api: Pick<SlackApi, 'post' | 'update' | 'ephemeral'>, sink: OfferSink, c: SellerConfig, o: { alerts?: Alerts; operator?: string; fetch?: typeof fetch } = {}) {
     this.api = api;
     this.sink = sink;
     this.c = c;
+    if (o.alerts) this.alerts = o.alerts;
+    this.operator = (o.operator ?? 'https://api.crow.direct').replace(/\/+$/, '');
+    this.fetcher = o.fetch ?? fetch;
+  }
+
+  get following(): string[] {
+    return [...this.deals.keys()];
+  }
+
+  async tickDeals(): Promise<void> {
+    for (const [id, d] of this.deals) {
+      let state = '';
+      try {
+        const res = await this.fetcher(`${this.operator}/v1/commitments/${id}`, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+        state = String(((await res.json().catch(() => null)) as J)?.escrowState ?? '');
+      } catch {
+        continue;
+      }
+      const said = DEAL_STATES[state];
+      if (!said || d.seen.has(state)) continue;
+      d.seen.add(state);
+      await this.alerts?.post(`${said}: ${esc(d.req.task)} for agent ${esc(d.req.buyer.agent)}.`, { channel: this.c.channel, ts: d.ts });
+      if (FINAL.includes(state)) this.deals.delete(id);
+    }
   }
 
   private status(req: QuoteRequest, line: string, color: string): { text: string; attachments: J[] } {
@@ -78,6 +108,8 @@ export class CrowSellerApp {
     const s = this.status(req, `Status: waiting for an owner. Reply in this thread with "@Crow offer at <price>" or "@Crow no".`, COLOR.waiting);
     const ts = await this.api.post({ channel: this.c.channel, text: `${owners} ${s.text}${rows ? `\n${rows}` : ''}`, attachments: s.attachments });
     this.open.set(ts, { req, ts, done: false });
+    const price = req.budgetBaseUnits ? ` at a proposed ${fromBaseUnits(req.budgetBaseUnits, this.c.decimals)} ${this.c.symbol}` : '';
+    await this.alerts?.post(`${owners} Quote request waiting for an owner: ${esc(req.task)} from agent ${esc(req.buyer.agent)}${price}.`, { channel: this.c.channel, ts });
     return ts;
   }
 
@@ -112,9 +144,16 @@ export class CrowSellerApp {
     if (!r.ok) item.done = false;
     const s = r.ok ? this.status(item.req, `Status: Offered ${fromBaseUnits(answer.offerBaseUnits, this.c.decimals)} ${this.c.symbol} by <@${e.user}>.`, COLOR.offered) : this.status(item.req, `Status: not sent. ${esc(r.why)}`, COLOR.failed);
     await this.api.update({ channel: e.channel, ts: item.ts, ...s });
+    if (r.ok) {
+      await this.alerts?.post(`Offer sent: ${fromBaseUnits(answer.offerBaseUnits, this.c.decimals)} ${this.c.symbol} for ${esc(item.req.task)} by <@${e.user}>.`, { channel: e.channel, ts: item.ts });
+      if (typeof r.note === 'string' && /^0x[0-9a-f]{64}$/.test(r.note) && this.deals.size < 200) this.deals.set(r.note, { req: item.req, ts: item.ts, seen: new Set() });
+    } else await this.alerts?.post(`Offer not sent for ${esc(item.req.task)}: ${esc(r.why)}.`, { channel: e.channel, ts: item.ts });
     return true;
   }
 }
+
+const DEAL_STATES: Record<string, string> = { Held: 'Funded by the buyer', Delivered: 'Delivered', Released: 'Released: the seller is paid', Refunded: 'Refunded to the buyer', Settled: 'Settled' };
+const FINAL = ['Released', 'Refunded', 'Settled'];
 
 type Run = (args: string[]) => Promise<{ code: number; lines: J[]; stderr: string }>;
 const AMOUNT = /^[1-9][0-9]{0,30}$/;
