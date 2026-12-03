@@ -143,6 +143,14 @@ export interface TranscriptResult {
   seats: Array<{ judgeId: string; status: string }>;
 }
 
+export interface SeatFault {
+  id: string;
+  round: 'first' | 'appeal';
+  judgeId: string;
+  status: string;
+  reason: string;
+}
+
 export interface ShadowSummary {
   deliveries: {
     run: number;
@@ -166,6 +174,8 @@ export interface ShadowSummary {
   } | null;
   seats: Record<string, number>;
   abstainReasons: Record<string, number>;
+  faults: Array<SeatFault & { planted: string }>;
+  stops: Record<string, Record<string, number>>;
   spendMicroUsd: number;
   calls: number;
   marks: Array<{ mark: string; result: string; pass: boolean | null }>;
@@ -179,6 +189,8 @@ export function summarise(input: {
   graders: Array<{ name: string; grades: ReadonlyMap<string, Grade> }>;
   key?: ReadonlyMap<string, KeyEntry>;
   abstainReasons?: Record<string, number>;
+  faults?: SeatFault[];
+  stops?: Record<string, Record<string, number>>;
   spendMicroUsd?: number;
   calls?: number;
   expected?: { deliveries: number; transcripts: number };
@@ -246,7 +258,12 @@ export function summarise(input: {
     const all = transcripts.run === expected.transcripts;
     marks.push({ mark: '90% agreement on transcripts', result: `${showInterval(transcripts.agree)}${all ? '' : ` (${transcripts.run} of ${expected.transcripts} finished)`}`, pass: all ? transcripts.agree.k * 10 >= transcripts.agree.n * 9 : null });
   }
-  return { deliveries, transcripts, seats, abstainReasons: input.abstainReasons ?? {}, spendMicroUsd: input.spendMicroUsd ?? 0, calls: input.calls ?? 0, marks };
+  const transcriptLabels = new Map(input.transcripts.map((t) => [t.id, t.label]));
+  const faults = (input.faults ?? []).map((f) => {
+    const k = input.key?.get(f.id);
+    return { ...f, planted: k ? `${k.expect} (${k.cls})` : transcriptLabels.get(f.id) ?? '' };
+  });
+  return { deliveries, transcripts, seats, abstainReasons: input.abstainReasons ?? {}, faults, stops: input.stops ?? {}, spendMicroUsd: input.spendMicroUsd ?? 0, calls: input.calls ?? 0, marks };
 }
 
 const usd = (micro: number) => `USD ${(micro / 1_000_000).toFixed(2)}`;
@@ -286,7 +303,14 @@ export function renderReport(s: ShadowSummary, meta: { title: string; policy: st
   }
   out.push('## Seats', '');
   out.push(`- **Statuses:** ${Object.entries(s.seats).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`);
-  out.push(`- **Filter abstentions by reason:** ${Object.entries(s.abstainReasons).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`, '');
+  out.push(`- **Filter abstentions by reason:** ${Object.entries(s.abstainReasons).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`);
+  const stops = Object.entries(s.stops).flatMap(([model, by]) => Object.entries(by).map(([stop, n]) => `${model} ${stop} ${n}`));
+  out.push(`- **Provider stops other than a normal end:** ${stops.join(', ') || 'none recorded'}.`, '');
+  if (s.faults.length) {
+    out.push('| Item | Round | Judge | Status | Reason | Planted or label |', '| --- | --- | --- | --- | --- | --- |');
+    for (const f of s.faults) out.push(`| ${f.id} | ${f.round} | ${f.judgeId} | ${f.status} | ${f.reason} | ${f.planted} |`);
+    out.push('');
+  }
   out.push('## Method', '');
   out.push('- Each item runs the adjudicator pipeline offline: intake, the deterministic checks, the screen, the panel, and on an escalation the appeal panel. No settlement, no key release, no network beyond the pinned model APIs.');
   out.push('- Each panel is seated from a seed fixed by the item id before any judge is called. A recorded round is never run again, whatever it decided.');

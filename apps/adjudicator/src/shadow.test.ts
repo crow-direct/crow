@@ -96,6 +96,26 @@ describe('the summary', () => {
     expect(s.marks.map((m) => m.pass)).toEqual([true, true, true]);
   });
 
+  it('lists every seat with no valid verdict with its reason and the planted label or transcript label', () => {
+    const key = new Map<string, KeyEntry>([['D1', { expect: 'pass', cls: 'good' }]]);
+    const t: TranscriptResult = { id: 'T1', label: 'resolved', outcome: 'accept', decidedBy: 'panel', seats: [] };
+    const s = summarise({
+      deliveries: [d('D1', 'reject')],
+      transcripts: [t],
+      graders: [],
+      key,
+      faults: [
+        { id: 'D1', round: 'appeal', judgeId: 'claude-opus-5-5', status: 'abstain', reason: 'not_json' },
+        { id: 'T1', round: 'first', judgeId: 'gemini-4-neon', status: 'timeout', reason: 'timeout' },
+      ],
+      stops: { 'claude-opus-5-5@x': { refusal: 1 } },
+    });
+    expect(s.faults.map((f) => f.planted)).toEqual(['pass (good)', 'resolved']);
+    const md = renderReport(s, { title: 't', policy: 'p', registry: 'r', ran: 'x', judges: 'live' });
+    expect(md).toContain('| D1 | appeal | claude-opus-5-5 | abstain | not_json | pass (good) |');
+    expect(md).toContain('claude-opus-5-5@x refusal 1');
+  });
+
   it('renders a report with the marks, the range and every row', () => {
     const s = summarise({ deliveries: [d('D1', 'accept')], transcripts: [], graders: [{ name: 'a', grades: new Map([['D1', 'pass']]) }], spendMicroUsd: 1_234_567, calls: 3 });
     const md = renderReport(s, { title: 'Shadow acceptance', policy: 'p', registry: 'r', ran: 'today', judges: 'scripted' });
