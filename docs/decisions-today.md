@@ -2075,3 +2075,22 @@ Rafa, 2026-11-26: "change from Sonnet to Opus 5.5", then "To start, let's only d
 Rafa chose the flow on 2026-12-02 for partner B's next robot test: the inbox, not an intake server the lab hosts. A buyer's agent posts a sealed `Request` to any operator (`POST /v1/requests`), addressed to a seller's address and signed by the buyer's key under the pinned domain; its ID is the EIP-712 digest, the same at every operator. The proposal inside is a `crow-proposal` sealed to the key on the seller's card (`intake.encryptionPublicKey`), so no key registry and no new cipher. The seller lists the requests to its address with its own read token (`GET /v1/requests`, list scope, audience required) and hears of each new one as `request.received` on the stream it opens with that token, with no `id` line. It answers with an ordinary offer from that address, the request ID as the offer's nonce by convention, or not at all; the buyer finds the offer with `GET /v1/commitments?party=<buyer>&role=buyer`. Schema 0.16, additive; the EIP-712 domain stays 0.8. Limits are one operator's service limits in discovery (`limits.requests`): 24,576 bytes, 7 days' retention, and on the demo 100 new requests per client per operator a day and 2,000 in all [defaults guessed]. This reverses D74's declined static-page seller for this one message, and ADR-0042's "no operator stores anything about a seller": an operator now keeps sealed requests until they expire, and still stores no contact. Open for Rafa: read-auth on the list, the notice's reach, the defaults.
 
 **Litmus tests.** Neutrality: a request binds nobody, moves no money and runs no deadline, and settlement never reads the inbox; an operator that withholds one only delays a deal, and the buyer posts the same bytes elsewhere or hands them over (`neutrality.operator-withholds-request`). The hold: unchanged. Defended judgment: unchanged.
+
+## D113. A seller's refusal reason reaches the buyer (T-666, ADR-0057 amendment)
+
+**Status:** adopted, 2026-12-03. Rafa approved the build on 2026-12-03 ("Build it now") for partner B's robot lab, question 4.
+
+A seller that will not quote can now tell the buyer why, in at most 200 characters.
+
+- **On `POST /quote`.** The seller's job API answers its quote call with any non-2xx status and `{"reason": "…"}`. The seller tool adds the cleaned words to its usual 502 `seller_api_failed` body as `sellerReason`.
+- **In the request inbox.** The seller sends a sealed `Request` back to the request's `from`, holding `{"type": "crow-decline", "requestId", "sellerReason"}`. It does this when its person declines with a reason, or when its quote call refuses one with a reason.
+- **Neither path adds a route, a schema field or an operator change.** Without a reason, both behave as before.
+
+**Research.** A Fable max-effort pass compared three options for the inbox path: a reverse request, a status read on the operators, and a reply URL in the proposal. It recommended the reverse request, which needs no operator change; two SimChain operators took and listed one [measured]. A status read needs a signed type, two routes, schema 0.17 and a deploy, and makes the operators keep outcomes [inferred]. A reply URL makes the seller's tool call a stranger's address from its own network [inferred].
+
+**Litmus tests.**
+- **Neutrality:** a decline binds nobody and moves no money. An operator that withholds one leaves today's silence.
+- **The hold:** untouched.
+- **Judgment:** untouched. The reason is one party's words reaching another party's agent, so both ends treat it as hostile text: capped, stripped, shown quoted, never parsed. The runner never gives it to its model.
+
+**Overrule by:** dropping the `sellerReason` field and the decline convention. Nothing on the chain or in the API contract depends on either.

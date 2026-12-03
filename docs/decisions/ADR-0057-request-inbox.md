@@ -99,6 +99,23 @@ The red-teamer agent ran 9 attack tests against the first build (`apps/operator/
 - **ADR-0042's stream repairs are not built** (no heartbeat, no `Last-Event-ID`), so a seller's tool keeps a slow list pass as its net: a list every 5 s costs 12 of the 1,200 reads a minute.
 - **Unchanged:** the PRD's non-goal of a negotiation protocol and ADR-0055's rejection of a negotiation step. A request adds no step to a deal: no rounds, no accept, no decline.
 
+## Amendment, 2026-12-03: a decline with the seller's reason (T-666, D113)
+
+Section 6 said "no decline". It now allows one, as a convention between the parties. It uses the same message and route and needs no operator change.
+
+- **When a seller sends one.** The seller refuses a checked proposal and has a reason: its person declines with one, or its quote call refuses with one (`sellerReason`, as on `POST /quote`). Without a reason, a decline stays silence.
+- **The message.** It is an ordinary `Request` from the request's `to` back to the request's `from`, never to the proposal's `buyer`. A vault buyer cannot sign a list token, and `buyer` is text the asker chose. The request carries a fresh `nonce` and the request's own `expiresAt`.
+- **The sealed body.** It is sealed to the proposal's `buyerEncryptionPublicKey` and holds `{"type": "crow-decline", "requestId": "0x…", "sellerReason": "<1 to 200 characters>"}`, padded with spaces to 1,024 bytes so its size shows nothing.
+- **How the buyer reads it.** The buyer lists its own inbox with a list token for its `from` address. It keeps a row only when all four hold: the row is signed by the address it sent the request to, it is addressed to its `from`, it is filed under its own digest, and the sealed `requestId` is its own request.
+- **What a decline does.** It binds nobody and moves no money. An offer that comes later still stands, and nothing answers a decline.
+- **Limits.**
+  - A decline spends one of the seller's 100 requests a day.
+  - The seller tool sends at most 20 declines a day, one per request.
+  - It sends none for a request that expires within a minute.
+  - It sends none for an unreadable, forged or expired request.
+- **Hostile text.** The reason is cut to 200 characters and stripped of control, bidi and invisible characters at both ends. Readers show it as the seller's quoted words. The procurement runner keeps it in its own `sellerSaid` field and never passes it to its buying model.
+- **No schema change.** `Request`'s description in `messages.schema.json` still says requests go buyer to seller. Correct it at the next version bump.
+
 ## Open for Rafa
 
 1. Listing takes the seller's read token (chosen), not an open list.
