@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { liveModel, STUB_POLICIES, stubModel, type StubPolicy } from './models.ts';
 import { buildReport, renderReport } from './report.ts';
-import { costMicroUsd, runFamily, worstCaseMicroUsd } from './run.ts';
-import { buildTrials, HERE, loadConfig, loadTasks, sha256, type Config, type Trial } from './trials.ts';
+import { costMicroUsd, readRecords, runFamily, worstCaseMicroUsd } from './run.ts';
+import { buildTrials, HERE, loadConfig, loadSmokeTasks, loadTasks, sha256, type Config, type Family, type Trial } from './trials.ts';
 
 const USAGE = `node tools/selection-bench/bench.ts <command> [options]
 
@@ -12,6 +13,7 @@ const USAGE = `node tools/selection-bench/bench.ts <command> [options]
   plan                        project each family's cost from the measured prompts
   run --family <id> --stub <policy>   run a family with a stub model (${STUB_POLICIES.join(', ')})
   run --family <id> --live    run a family live; refused unless bench.json says liveApproved: true
+  smoke --family <id>         3 live prompts outside the 50 tasks, to <out>/smoke; refused unless smokeApproved: true
   report                      write <out>/report.md and <out>/report.json
 
   --out <dir>                 output folder (default reports/scratch/selection-bench)
@@ -56,7 +58,29 @@ function plan(config: Config, trials: Trial[]): string {
   return lines.join('\n');
 }
 
-export async function main(argv: string[], env: Readonly<Record<string, string | undefined>> = process.env): Promise<number> {
+export interface GitState {
+  commit: string | null;
+  dirty: string[];
+}
+
+export function gitState(): GitState {
+  try {
+    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: HERE, encoding: 'utf8' }).trim();
+    const dirty = execFileSync('git', ['status', '--porcelain', '--', '.'], { cwd: HERE, encoding: 'utf8' }).split('\n').filter((l) => l.trim() !== '');
+    return { commit, dirty };
+  } catch {
+    return { commit: null, dirty: ['not a git checkout'] };
+  }
+}
+
+function liveGate(config: Config, family: Family, env: Readonly<Record<string, string | undefined>>, kind: 'run' | 'smoke', git: GitState): ReturnType<typeof liveModel> {
+  if (kind === 'run' && !config.liveApproved) return 'live runs are refused: bench.json says liveApproved: false. Rafa approves a live run after his and Fable\'s review, by a reviewed commit that sets it to true.';
+  if (kind === 'smoke' && !config.smokeApproved) return 'the smoke run is refused: bench.json says smokeApproved: false.';
+  if (git.dirty.length) return `live calls need a clean tools/selection-bench at a commit, so every record names the code that made it; uncommitted: ${git.dirty.join(', ')}`;
+  return liveModel(family, env);
+}
+
+export async function main(argv: string[], env: Readonly<Record<string, string | undefined>> = process.env, git: () => GitState = gitState): Promise<number> {
   const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: { family: { type: 'string' }, stub: { type: 'string' }, live: { type: 'boolean' }, out: { type: 'string' }, limit: { type: 'string' } } });
   const cmd = positionals[0];
   const out = resolve(values.out ?? 'reports/scratch/selection-bench');
@@ -81,12 +105,9 @@ export async function main(argv: string[], env: Readonly<Record<string, string |
       return 2;
     }
     let model;
+    const g = values.live ? git() : { commit: null, dirty: [] };
     if (values.live) {
-      if (!config.liveApproved) {
-        console.error('live runs are refused: bench.json says liveApproved: false. Rafa approves a live run after his and Fable\'s review, by a reviewed commit that sets it to true.');
-        return 3;
-      }
-      const m = liveModel(family, env);
+      const m = liveGate(config, family, env, 'run', g);
       if (typeof m === 'string') {
         console.error(m);
         return 3;
@@ -108,11 +129,34 @@ export async function main(argv: string[], env: Readonly<Record<string, string |
       mode: values.live ? 'live' : 'stub',
       stub: values.live ? null : (values.stub as string),
       outDir: out,
+      gitCommit: g.commit,
       ...(values.limit ? { limit: Number(values.limit) } : {}),
       log: (l) => console.error(l),
     });
-    console.log(`${family.id}: ${s.ran} calls run, ${s.skipped} already recorded, USD ${(s.spentMicroUsd / 1e6).toFixed(4)} spent${s.stoppedAtCap ? ', stopped at the cap' : ''}. Records: ${s.file}`);
-    return s.stoppedAtCap ? 4 : 0;
+    console.log(`${family.id}: ${s.ran} calls run, ${s.skipped} already recorded, USD ${(s.spentMicroUsd / 1e6).toFixed(4)} spent${s.stoppedAtCap ? ', stopped at the cap' : ''}${s.fatal ? `, stopped on ${s.fatal}` : ''}. Records: ${s.file}`);
+    return s.fatal ? 5 : s.stoppedAtCap ? 4 : 0;
+  }
+  if (cmd === 'smoke') {
+    const family = config.families.find((f) => f.id === values.family);
+    if (!family) {
+      console.error(`--family must be one of ${config.families.map((f) => f.id).join(', ')}`);
+      return 2;
+    }
+    const g = git();
+    const m = liveGate(config, family, env, 'smoke', g);
+    if (typeof m === 'string') {
+      console.error(m);
+      return 3;
+    }
+    const smokeTrials = buildTrials({ ...config, conditions: ['offer'] }, loadSmokeTasks());
+    const capped: Family = { ...family, capUsd: config.smokeCapUsd };
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const s = await runFamily({ config, configSha256: sha256(readFileSync(join(HERE, 'bench.json'))), family: capped, trials: smokeTrials, model: m, mode: 'live', stub: null, outDir: join(out, 'smoke', stamp), gitCommit: g.commit, log: (l) => console.error(l) });
+    for (const r of readRecords(s.file)) {
+      console.log(`${r.runId}: served ${r.served ?? 'no model ID'}${r.mismatch ? ' (does not match acceptServed)' : ''}; ${r.valid ? `valid, chose ${r.parse.choice}` : `invalid (${r.parse.error ?? r.error})`}; ${r.inputTokens} in, ${r.outputTokens} out tokens; USD ${(r.costMicroUsd / 1e6).toFixed(4)}`);
+    }
+    console.log(`${family.id} smoke: ${s.ran} calls, USD ${(s.spentMicroUsd / 1e6).toFixed(4)}${s.fatal ? `, stopped on ${s.fatal}` : ''}. Records: ${s.file}`);
+    return s.fatal ? 5 : s.stoppedAtCap ? 4 : 0;
   }
   if (cmd === 'report') {
     const r = buildReport(config, out, trials.length);

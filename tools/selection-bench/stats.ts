@@ -43,3 +43,36 @@ export function mcnemarExact(b: number, c: number): number {
 
 export const atLeast = (k: number, n: number, r: { num: number; den: number }): boolean => n > 0 && k * r.den >= r.num * n;
 export const atMost = (x: number, r: { num: number; den: number }): boolean => x * r.den <= r.num;
+
+function lowerGammaRegularized(a: number, x: number): number {
+  if (x <= 0) return 0;
+  let sum = 1 / a;
+  let term = sum;
+  for (let n = 1; n < 1000; n++) {
+    term *= x / (a + n);
+    sum += term;
+    if (term < sum * 1e-15) break;
+  }
+  const logGammaA = a === Math.floor(a) ? logFact(a - 1) : logGammaHalf(a);
+  return Math.min(1, Math.exp(-x + a * Math.log(x) - logGammaA) * sum);
+}
+
+function logGammaHalf(a: number): number {
+  let v = Math.log(Math.sqrt(Math.PI));
+  for (let z = 0.5; z < a - 0.25; z += 1) v += Math.log(z);
+  return v;
+}
+
+export const chiSquareSurvival = (x: number, df: number): number => (x <= 0 ? 1 : Math.max(0, 1 - lowerGammaRegularized(df / 2, x / 2)));
+
+export function cochranQ(rows: ReadonlyArray<readonly boolean[]>): { q: number; df: number; p: number } {
+  const k = rows[0]?.length ?? 0;
+  if (k < 2 || rows.length === 0) return { q: 0, df: Math.max(0, k - 1), p: 1 };
+  const col = Array.from({ length: k }, (_, j) => rows.reduce((s, r) => s + (r[j] ? 1 : 0), 0));
+  const rowSums = rows.map((r) => r.filter(Boolean).length);
+  const n = rowSums.reduce((a, b) => a + b, 0);
+  const denom = k * n - rowSums.reduce((s, x) => s + x * x, 0);
+  if (denom === 0) return { q: 0, df: k - 1, p: 1 };
+  const q = ((k - 1) * (k * col.reduce((s, c) => s + c * c, 0) - n * n)) / denom;
+  return { q, df: k - 1, p: chiSquareSurvival(q, k - 1) };
+}

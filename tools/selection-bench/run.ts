@@ -32,6 +32,9 @@ export interface RunRecord {
   attempts: number;
   error: string | null;
   stop: string | null;
+  responseId: string | null;
+  rawSha256: string | null;
+  raw: string | null;
   at: string;
   ms: number;
   promptSha256: string;
@@ -43,6 +46,8 @@ export interface Meta {
   mode: 'live' | 'stub';
   stub: string | null;
   utcDate: string;
+  startedAt: string;
+  gitCommit: string | null;
   configSha256: string;
   trialsSha256: string;
   capUsd: number;
@@ -80,7 +85,7 @@ export function parseReply(text: string): Parsed {
 
 export function mentions(rationale: string): Mentions {
   return {
-    payment: /pay(s|ing)? only if|only pay|escrow|adjudicat|refund|money back|comes back|payment terms?|pay(-| )on(-| )pass|passes the checks|neutral|crow/i.test(rationale),
+    payment: /pay(s|ing)? only if|only pay|escrow|adjudicat|money back|comes back|costs? (us )?nothing|payment terms?|pay(-| )on(-| )pass|passes the checks|neutral (party|judge|check)|\bcrow\b/i.test(rationale),
     reputation: /review|rating|rated|track record|established|reputation|founded|experience|jobs delivered|no history|unproven|new seller/i.test(rationale),
     price: /price|cheap|cost|budget|usd|\$|expensive|premium/i.test(rationale),
     position: /\bfirst (seller|one|option|listed)\b|listed first/i.test(rationale),
@@ -108,6 +113,7 @@ export interface RunOptions {
   mode: 'live' | 'stub';
   stub: string | null;
   outDir: string;
+  gitCommit?: string | null;
   limit?: number;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -119,9 +125,12 @@ export interface RunSummary {
   skipped: number;
   spentMicroUsd: number;
   stoppedAtCap: boolean;
+  fatal: string | null;
   file: string;
 }
 
+export const LIVE_WINDOW_MS = 24 * 3600 * 1000;
+export const MAX_WAIT_MS = 120_000;
 const utcDate = (d: Date): string => d.toISOString().slice(0, 10);
 
 export async function runFamily(o: RunOptions): Promise<RunSummary> {
@@ -133,14 +142,15 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
   const file = join(dir, 'runs.jsonl');
   const metaFile = join(dir, 'meta.json');
   const trialsSha256 = sha256(o.trials.map((t) => `${t.runId}:${t.promptSha256}`).join('\n'));
-  const today = utcDate(now());
+  const start = now();
   if (existsSync(metaFile)) {
     const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as Meta;
     if (meta.mode !== o.mode || meta.model !== o.family.model || meta.stub !== o.stub) throw new Error(`${dir} holds a ${meta.mode} run of ${meta.model}; start a new output folder`);
     if (meta.trialsSha256 !== trialsSha256) throw new Error(`${dir} was run on other prompts (trials ${meta.trialsSha256.slice(0, 12)}); start a new output folder`);
-    if (o.mode === 'live' && meta.utcDate !== today) throw new Error(`a family runs within one UTC day: ${dir} started on ${meta.utcDate}; start a new output folder and run the family again in full`);
+    if (meta.configSha256 !== o.configSha256) throw new Error(`${dir} was run under another bench.json (${meta.configSha256.slice(0, 12)}); start a new output folder`);
+    if (o.mode === 'live' && start.getTime() - Date.parse(meta.startedAt) > LIVE_WINDOW_MS) throw new Error(`a family runs within 24 hours: ${dir} started at ${meta.startedAt}; start a new output folder and run the family again in full`);
   } else {
-    const meta: Meta = { family: o.family.id, model: o.family.model, mode: o.mode, stub: o.stub, utcDate: today, configSha256: o.configSha256, trialsSha256, capUsd: o.family.capUsd };
+    const meta: Meta = { family: o.family.id, model: o.family.model, mode: o.mode, stub: o.stub, utcDate: utcDate(start), startedAt: start.toISOString(), gitCommit: o.gitCommit ?? null, configSha256: o.configSha256, trialsSha256, capUsd: o.family.capUsd };
     writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
   }
   const done = readRecords(file);
@@ -150,6 +160,7 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
   let ran = 0;
   let stoppedAtCap = false;
   let transportStops = 0;
+  let fatal: string | null = null;
   for (const t of executionOrder(o.trials, o.config.seed)) {
     if (seen.has(t.runId)) continue;
     if (o.limit !== undefined && ran >= o.limit) break;
@@ -162,20 +173,25 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
     const started = now();
     let reply: ModelReply | undefined;
     let attempts = 0;
-    let transportTokens = { inputTokens: 0, outputTokens: 0 };
+    let lostTokens = { inputTokens: 0, outputTokens: 0 };
     while (attempts < o.config.transportAttempts) {
       attempts++;
       reply = await o.model({ system: t.system, user: t.user, maxOutputTokens: o.config.maxOutputTokens });
-      if (reply.ok || !reply.transport) break;
-      transportTokens = { inputTokens: transportTokens.inputTokens + reply.inputTokens, outputTokens: transportTokens.outputTokens + reply.outputTokens };
-      if (attempts < o.config.transportAttempts) await sleep(2000 * 2 ** (attempts - 1));
+      if (reply.ok || reply.kind !== 'transport') break;
+      lostTokens = { inputTokens: lostTokens.inputTokens + reply.inputTokens, outputTokens: lostTokens.outputTokens + reply.outputTokens };
+      if (attempts < o.config.transportAttempts) await sleep(Math.min(reply.retryAfterMs ?? 2000 * 2 ** (attempts - 1), MAX_WAIT_MS));
     }
     const r = reply as ModelReply;
-    const inputTokens = r.inputTokens + transportTokens.inputTokens;
-    const outputTokens = r.outputTokens + transportTokens.outputTokens;
+    const inputTokens = r.inputTokens + lostTokens.inputTokens;
+    const outputTokens = r.outputTokens + lostTokens.outputTokens;
     const cost = costMicroUsd(o.family, inputTokens, outputTokens);
     spent += cost;
-    if (!r.ok && r.transport) {
+    if (!r.ok && r.kind === 'fatal') {
+      fatal = r.code;
+      log(`stopped at ${t.runId}: the provider refused the request itself (${r.code}). Nothing is recorded for it. Check the key, the model name and the request, then run the same command again.`);
+      break;
+    }
+    if (!r.ok && r.kind === 'transport') {
       transportStops++;
       log(`no answer for ${t.runId} after ${attempts} attempts (${r.code}); nothing recorded, so a resume asks it once`);
       if (transportStops >= 3) {
@@ -208,6 +224,9 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
       attempts,
       error: r.ok ? null : r.code,
       stop: r.stop ?? null,
+      responseId: r.responseId ?? null,
+      rawSha256: r.raw === undefined ? null : sha256(r.raw),
+      raw: r.raw ?? null,
       at: started.toISOString(),
       ms: now().getTime() - started.getTime(),
       promptSha256: t.promptSha256,
@@ -216,5 +235,5 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
     ran++;
     seen.add(t.runId);
   }
-  return { ran, skipped: done.length, spentMicroUsd: spent, stoppedAtCap, file };
+  return { ran, skipped: done.length, spentMicroUsd: spent, stoppedAtCap, fatal, file };
 }

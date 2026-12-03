@@ -28,6 +28,8 @@ export interface Family {
 export interface Config {
   version: number;
   liveApproved: boolean;
+  smokeApproved: boolean;
+  smokeCapUsd: number;
   seed: string;
   conditions: Condition[];
   premiumBasisPoints: number;
@@ -37,9 +39,10 @@ export interface Config {
   transportAttempts: number;
   passMarks: {
     asWritten: { condition: Condition; minRate: Ratio; minFamilies: number; source: string };
-    lift: { treatment: Condition; control: Condition; minPooledLift: Ratio; maxPooledP: Ratio; minFamiliesPositive: number; source: string };
+    lift: { treatment: Condition; control: Condition; minPooledLift: Ratio; maxPooledP: Ratio; minFamilyLift: Ratio; minFamilies: number; leaveOut: string; source: string };
   };
   noiseGapPoints: number;
+  maxInvalidShare: Ratio;
   maxMismatchShare: Ratio;
   families: Family[];
 }
@@ -79,6 +82,7 @@ export const sha256 = (s: string | Buffer): string => createHash('sha256').updat
 
 export const loadConfig = (path = join(HERE, 'bench.json')): Config => JSON.parse(readFileSync(path, 'utf8')) as Config;
 export const loadTasks = (path = join(HERE, 'tasks.json')): Task[] => (JSON.parse(readFileSync(path, 'utf8')) as { tasks: Task[] }).tasks;
+export const loadSmokeTasks = (path = join(HERE, 'tasks.json')): Task[] => (JSON.parse(readFileSync(path, 'utf8')) as { smoke: Task[] }).smoke;
 
 export function rng(seed: string): () => number {
   let counter = 0;

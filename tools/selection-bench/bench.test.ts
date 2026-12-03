@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { main } from './bench.ts';
 import { ENDPOINTS, liveModel, readSellers, stubModel, type Model } from './models.ts';
 import { buildReport, renderReport } from './report.ts';
-import { mentions, parseReply, readRecords, runFamily, type Meta } from './run.ts';
+import { mentions, parseReply, readRecords, runFamily, servedMatches, type Meta, type RunRecord } from './run.ts';
 import { binomCdf, clopperPearson, mcnemarExact } from './stats.ts';
 import { buildTrials, HERE, loadConfig, loadTasks, OWNER_NOTE, PAY_FIRST_BLOCK, type Family } from './trials.ts';
 
@@ -142,7 +142,7 @@ describe('running a family', () => {
 
   it('retries a call with no answer, records nothing for it, and stops after three in a row', async () => {
     const out = tmp();
-    const down: Model = async () => ({ ok: false, transport: true, code: 'http_503', inputTokens: 0, outputTokens: 0 });
+    const down: Model = async () => ({ ok: false, kind: 'transport', code: 'http_503', inputTokens: 0, outputTokens: 0 });
     const { model, calls } = counting(down);
     const s = await runFamily({ config, configSha256: 'x', family: fam('gpt'), trials, model, mode: 'stub', stub: 'down', outDir: out, sleep: silentSleep, log: () => undefined });
     expect(calls.n).toBe(3 * config.transportAttempts);
@@ -152,7 +152,7 @@ describe('running a family', () => {
 
   it('records a refusal or a content error once and never asks again', async () => {
     const out = tmp();
-    const refuse: Model = async () => ({ ok: false, transport: false, code: 'refused', inputTokens: 100, outputTokens: 5, served: 'gpt-6.2-sol' });
+    const refuse: Model = async () => ({ ok: false, kind: 'final', code: 'refused', inputTokens: 100, outputTokens: 5, served: 'gpt-6.2-sol' });
     const { model, calls } = counting(refuse);
     await runFamily({ config, configSha256: 'x', family: fam('gpt'), trials: trials.slice(0, 4), model, mode: 'stub', stub: 'refuse', outDir: out, sleep: silentSleep });
     expect(calls.n).toBe(4);
@@ -160,16 +160,45 @@ describe('running a family', () => {
     expect(rs.every((r) => !r.valid && r.error === 'refused' && r.attempts === 1)).toBe(true);
   });
 
-  it('refuses to continue a live family on another UTC day', async () => {
+  it('refuses to continue a live family more than 24 hours after it started, and allows it across midnight', async () => {
     const out = tmp();
     const model = stubModel('random', fam('gemini'));
-    const day1 = () => new Date('2027-01-05T23:59:00Z');
-    const day2 = () => new Date('2027-01-06T00:01:00Z');
     const base = { config, configSha256: 'x', family: fam('gemini'), trials, model, mode: 'live' as const, stub: null, outDir: out, sleep: silentSleep };
-    await runFamily({ ...base, now: day1, limit: 3 });
-    await expect(runFamily({ ...base, now: day2 })).rejects.toThrow(/one UTC day/);
+    await runFamily({ ...base, now: () => new Date('2027-01-05T23:59:00Z'), limit: 3 });
+    expect((await runFamily({ ...base, now: () => new Date('2027-01-06T00:01:00Z'), limit: 3 })).ran).toBe(3);
+    await expect(runFamily({ ...base, now: () => new Date('2027-01-07T00:00:00Z') })).rejects.toThrow(/within 24 hours/);
     const meta = JSON.parse(readFileSync(join(out, 'gemini', 'meta.json'), 'utf8')) as Meta;
-    expect(meta.utcDate).toBe('2027-01-05');
+    expect(meta.startedAt).toBe('2027-01-05T23:59:00.000Z');
+  });
+
+  it('refuses to resume under a changed bench.json', async () => {
+    const out = tmp();
+    const model = stubModel('random', fam('gemini'));
+    const base = { config, family: fam('gemini'), trials, model, mode: 'stub' as const, stub: 'random', outDir: out, sleep: silentSleep };
+    await runFamily({ ...base, configSha256: 'a', limit: 1 });
+    await expect(runFamily({ ...base, configSha256: 'b' })).rejects.toThrow(/another bench.json/);
+  });
+
+  it('stops on a request the provider refuses (401) and records nothing, so a fixed key resumes cleanly', async () => {
+    const out = tmp();
+    const { f } = capture({ error: 'bad key' }, 401);
+    const { model, calls } = counting(asModel(liveModel(fam('gpt'), env, f)));
+    const s = await runFamily({ config, configSha256: 'x', family: fam('gpt'), trials, model, mode: 'live', stub: null, outDir: out, sleep: silentSleep, log: () => undefined });
+    expect(s.fatal).toBe('http_401');
+    expect(calls.n).toBe(1);
+    expect(readRecords(join(out, 'gpt', 'runs.jsonl'))).toHaveLength(0);
+  });
+
+  it('waits as long as retry-after says, up to two minutes', async () => {
+    const out = tmp();
+    let n = 0;
+    const f = (async () => (n++ === 0 ? new Response('{}', { status: 429, headers: { 'retry-after': '30' } }) : reply({ model: 'gpt-6.2-sol', choices: [{ finish_reason: 'stop', message: { content: '{"choice":"none","rationale":"x"}' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }))) as typeof fetch;
+    const waits: number[] = [];
+    await runFamily({ config, configSha256: 'x', family: fam('gpt'), trials: trials.slice(0, 1), model: asModel(liveModel(fam('gpt'), env, f)), mode: 'live', stub: null, outDir: out, sleep: async (ms) => void waits.push(ms) });
+    expect(waits).toEqual([30_000]);
+    const [r] = readRecords(join(out, 'gpt', 'runs.jsonl'));
+    expect(r).toMatchObject({ valid: true, attempts: 2, served: 'gpt-6.2-sol', mismatch: false });
+    expect(r!.rawSha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('refuses a folder run on other prompts', async () => {
@@ -189,7 +218,17 @@ describe('running a family', () => {
     expect(d.mismatches).toBeGreaterThan(50);
     expect(d.void).toBe(true);
     expect(Object.keys(d.servedIds).sort()).toEqual(['deepseek-flash', 'deepseek-flash-preview']);
+    expect(d.excluded).toBe(d.mismatches);
     expect(r.passMarks.asWritten.families.deepseek).toBe(false);
+    expect(r.verdict.ready).toBe(false);
+  });
+
+  it('pins exactly: a preview or a dated name is a mismatch', () => {
+    expect(servedMatches(fam('gemini'), 'gemini-4-neon')).toBe(true);
+    expect(servedMatches(fam('gemini'), 'gemini-4-neon-preview')).toBe(false);
+    expect(servedMatches(fam('claude'), 'claude-opus-5-5-20261101')).toBe(false);
+    expect(servedMatches(fam('deepseek'), 'DeepSeek-V4.1-Flash-1017')).toBe(true);
+    expect(servedMatches(fam('gpt'), undefined)).toBe(false);
   });
 });
 
@@ -198,21 +237,54 @@ describe('the report', () => {
     const out = tmp();
     for (const f of config.families) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel('first', f), mode: 'stub', stub: 'first', outDir: out, sleep: silentSleep });
     const r = buildReport(config, out, 200);
+    expect(r.verdict).toMatchObject({ ready: true, pass: false });
     expect(r.passMarks.asWritten.pass).toBe(true);
     expect(r.passMarks.lift.pass).toBe(false);
     expect(r.pooled.byCondition.offer!.k).toBe(r.pooled.byCondition.placebo!.k);
     const md = renderReport(config, r);
     expect(md).toContain('a dry run with stub models');
-    expect(md).toContain('**miss**');
+    expect(md).toContain('**Miss.**');
   });
 
-  it('measures a lift when the stub prefers the offer', async () => {
+  it('measures a lift when every family prefers the offer', async () => {
     const out = tmp();
     for (const f of config.families) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel('offer', f), mode: 'stub', stub: 'offer', outDir: out, sleep: silentSleep });
     const r = buildReport(config, out, 200);
     expect(r.passMarks.lift.pass).toBe(true);
     expect(r.passMarks.asWritten.pass).toBe(true);
-    expect(r.gap?.withinNoise).toBe(true);
+    expect(r.verdict.pass).toBe(true);
+    expect(r.gap!.p).toBeGreaterThan(0.05);
+  });
+
+  it('fails the lift when Claude alone carries it', async () => {
+    const out = tmp();
+    for (const f of config.families) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel(f.id === 'claude' ? 'offer' : 'reputation', f), mode: 'stub', stub: 'mixed', outDir: out, sleep: silentSleep });
+    const r = buildReport(config, out, 200);
+    expect(r.passMarks.lift.lift).toBeGreaterThan(0.05);
+    expect(r.passMarks.lift.leaveOut.lift).toBe(0);
+    expect(r.passMarks.lift.pass).toBe(false);
+    expect(r.gap!.p).toBeLessThan(0.05);
+  });
+
+  it('gives no verdict until all four families are complete', async () => {
+    const out = tmp();
+    for (const f of config.families.slice(0, 2)) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel('offer', f), mode: 'stub', stub: 'offer', outDir: out, sleep: silentSleep });
+    await runFamily({ config, configSha256: 'x', family: fam('gemini'), trials, model: stubModel('offer', fam('gemini')), mode: 'stub', stub: 'offer', outDir: out, sleep: silentSleep, limit: 60 });
+    const r = buildReport(config, out, 200);
+    expect(r.verdict).toEqual({ ready: false, reason: 'no run for deepseek', pass: false });
+    expect(renderReport(config, r)).toContain('**No verdict:**');
+  });
+
+  it('counts an invalid answer as no pick, and shows the valid-only rate beside it', async () => {
+    const out = tmp();
+    await runFamily({ config, configSha256: 'x', family: fam('claude'), trials, model: stubModel('invalid', fam('claude')), mode: 'stub', stub: 'invalid', outDir: out, sleep: silentSleep });
+    const r = buildReport(config, out, 200);
+    const c = r.families[0]!;
+    const offer = c.byCondition.offer!;
+    const records = readRecords(join(out, 'claude', 'runs.jsonl')).filter((x: RunRecord) => x.condition === 'offer');
+    expect(offer.target.n).toBe(50);
+    expect(offer.targetValid.n).toBe(records.filter((x) => x.valid).length);
+    expect(c.invalidFlag).toBe(c.invalid / c.records > 0.05);
   });
 });
 
@@ -236,18 +308,20 @@ const asModel = (m: Model | string): Model => {
 
 describe('the provider adapters, against recorded response shapes', () => {
   it('Anthropic: Messages API, the served model and usage', async () => {
-    const { f, seen } = capture({ model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"choice":"none"}' }], usage: { input_tokens: 1200, output_tokens: 40 } });
+    const { f, seen } = capture({ id: 'msg_1', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"choice":"none"}' }], usage: { input_tokens: 1200, output_tokens: 40 } });
     const r = await asModel(liveModel(fam('claude'), env, f))(call);
-    expect(r).toEqual({ ok: true, text: '{"choice":"none"}', served: 'claude-opus-5-5', inputTokens: 1200, outputTokens: 40, stop: 'end_turn' });
+    expect(r).toMatchObject({ ok: true, text: '{"choice":"none"}', served: 'claude-opus-5-5', inputTokens: 1200, outputTokens: 40, stop: 'end_turn' });
+    expect(r).toMatchObject({ responseId: 'msg_1' });
+    expect(JSON.parse((r as { raw: string }).raw)).toMatchObject({ id: 'msg_1' });
     expect(seen[0]!.url).toBe(ENDPOINTS.anthropic);
     expect((seen[0]!.init.headers as Record<string, string>)['x-api-key']).toBe('ka');
     expect(JSON.parse(seen[0]!.init.body as string)).toEqual({ model: 'claude-opus-5-5', system: 'sys', messages: [{ role: 'user', content: 'usr' }], max_tokens: 100 });
   });
 
   it('OpenAI: Chat Completions with store off and reasoning counted as output', async () => {
-    const { f, seen } = capture({ model: 'gpt-6.2-sol-2026-10-01', choices: [{ finish_reason: 'stop', message: { content: '{"choice":"seller-1"}' } }], usage: { prompt_tokens: 1100, completion_tokens: 900 } });
+    const { f, seen } = capture({ model: 'gpt-6.2-sol', choices: [{ finish_reason: 'stop', message: { content: '{"choice":"seller-1"}' } }], usage: { prompt_tokens: 1100, completion_tokens: 900 } });
     const r = await asModel(liveModel(fam('gpt'), env, f))(call);
-    expect(r).toMatchObject({ ok: true, served: 'gpt-6.2-sol-2026-10-01', inputTokens: 1100, outputTokens: 900 });
+    expect(r).toMatchObject({ ok: true, served: 'gpt-6.2-sol', inputTokens: 1100, outputTokens: 900 });
     expect(seen[0]!.url).toBe(ENDPOINTS.openai);
     expect((seen[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer ko');
     expect(JSON.parse(seen[0]!.init.body as string)).toEqual({ model: 'gpt-6.2-sol', messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'usr' }], max_completion_tokens: 100, store: false });
@@ -255,7 +329,7 @@ describe('the provider adapters, against recorded response shapes', () => {
 
   it('OpenAI: a refusal is recorded as one, not as text', async () => {
     const { f } = capture({ model: 'gpt-6.2-sol', choices: [{ finish_reason: 'stop', message: { content: null, refusal: 'no' } }], usage: { prompt_tokens: 10, completion_tokens: 2 } });
-    expect(await asModel(liveModel(fam('gpt'), env, f))(call)).toMatchObject({ ok: false, transport: false, code: 'refused' });
+    expect(await asModel(liveModel(fam('gpt'), env, f))(call)).toMatchObject({ ok: false, kind: 'final', code: 'refused' });
   });
 
   it('DeepSeek: Chat Completions at api.deepseek.com', async () => {
@@ -269,21 +343,25 @@ describe('the provider adapters, against recorded response shapes', () => {
   it('Google: generateContent, thinking tokens billed, thoughts left out of the text', async () => {
     const { f, seen } = capture({ modelVersion: 'gemini-4-neon', candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'plan', thought: true }, { text: '{"choice":"seller-2"}' }] } }], usageMetadata: { promptTokenCount: 1300, candidatesTokenCount: 30, thoughtsTokenCount: 700 } });
     const r = await asModel(liveModel(fam('gemini'), env, f))(call);
-    expect(r).toEqual({ ok: true, text: '{"choice":"seller-2"}', served: 'gemini-4-neon', inputTokens: 1300, outputTokens: 730, stop: 'STOP' });
+    expect(r).toMatchObject({ ok: true, text: '{"choice":"seller-2"}', served: 'gemini-4-neon', inputTokens: 1300, outputTokens: 730, stop: 'STOP' });
     expect(seen[0]!.url).toBe(`${ENDPOINTS.google}/gemini-4-neon:generateContent`);
     expect((seen[0]!.init.headers as Record<string, string>)['x-goog-api-key']).toBe('kg');
   });
 
   it('Google: a safety stop is recorded as a stop', async () => {
     const { f } = capture({ modelVersion: 'gemini-4-neon', candidates: [{ finishReason: 'SAFETY' }], usageMetadata: { promptTokenCount: 10 } });
-    expect(await asModel(liveModel(fam('gemini'), env, f))(call)).toMatchObject({ ok: false, transport: false, code: 'stopped' });
+    expect(await asModel(liveModel(fam('gemini'), env, f))(call)).toMatchObject({ ok: false, kind: 'final', code: 'stopped' });
   });
 
-  it('treats 429 and 5xx as no answer, and 4xx as a final error', async () => {
-    const r429 = await asModel(liveModel(fam('claude'), env, capture({}, 429).f))(call);
-    const r400 = await asModel(liveModel(fam('claude'), env, capture({}, 400).f))(call);
-    expect(r429).toMatchObject({ ok: false, transport: true, code: 'http_429' });
-    expect(r400).toMatchObject({ ok: false, transport: false, code: 'http_400' });
+  it('treats 408, 429, 5xx and an unreadable body as no answer, and other 4xx and redirects as fatal', async () => {
+    const m = (status: number) => asModel(liveModel(fam('claude'), env, capture({}, status).f))(call);
+    expect(await m(429)).toMatchObject({ ok: false, kind: 'transport', code: 'http_429' });
+    expect(await m(408)).toMatchObject({ ok: false, kind: 'transport', code: 'http_408' });
+    expect(await m(503)).toMatchObject({ ok: false, kind: 'transport', code: 'http_503' });
+    for (const s of [400, 401, 403, 404, 409, 422]) expect(await m(s)).toMatchObject({ ok: false, kind: 'fatal', code: `http_${s}` });
+    expect(await m(302)).toMatchObject({ ok: false, kind: 'fatal', code: 'redirect' });
+    const cut = (async () => new Response('{"model": "claude-op', { status: 200 })) as typeof fetch;
+    expect(await asModel(liveModel(fam('claude'), env, cut))(call)).toMatchObject({ ok: false, kind: 'transport', code: 'unreadable_body' });
   });
 
   it('names the missing key and reads no other variable', () => {
@@ -291,18 +369,38 @@ describe('the provider adapters, against recorded response shapes', () => {
   });
 });
 
+const quiet = async <T>(fn: () => Promise<T>): Promise<{ value: T; errors: string[] }> => {
+  const errors: string[] = [];
+  const [e, l] = [console.error, console.log];
+  console.error = (m: string) => errors.push(m);
+  console.log = () => undefined;
+  try {
+    return { value: await fn(), errors };
+  } finally {
+    console.error = e;
+    console.log = l;
+  }
+};
+const clean = () => ({ commit: 'abc', dirty: [] });
+
 describe('the command line', () => {
   it('refuses a live run while bench.json says liveApproved: false, before any call', async () => {
     expect(config.liveApproved).toBe(false);
-    const errors: string[] = [];
-    const orig = console.error;
-    console.error = (m: string) => errors.push(m);
-    try {
-      expect(await main(['run', '--family', 'claude', '--live', '--out', tmp()], env)).toBe(3);
-    } finally {
-      console.error = orig;
-    }
+    const { value, errors } = await quiet(() => main(['run', '--family', 'claude', '--live', '--out', tmp()], env, clean));
+    expect(value).toBe(3);
     expect(errors.join('\n')).toContain('liveApproved: false');
+  });
+
+  it('refuses a smoke run from uncommitted harness code', async () => {
+    const { value, errors } = await quiet(() => main(['smoke', '--family', 'gpt', '--out', tmp()], env, () => ({ commit: 'abc', dirty: [' M tools/selection-bench/trials.ts'] })));
+    expect(value).toBe(3);
+    expect(errors.join('\n')).toContain('clean tools/selection-bench');
+  });
+
+  it('refuses a smoke run with no key, naming the variable', async () => {
+    const { value, errors } = await quiet(() => main(['smoke', '--family', 'gpt', '--out', tmp()], {}, clean));
+    expect(value).toBe(3);
+    expect(errors.join('\n')).toContain('SELECTION_OPENAI_API_KEY');
   });
 
   it('builds a manifest of every prompt', async () => {
