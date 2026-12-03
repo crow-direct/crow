@@ -11,6 +11,7 @@ export interface StubOptions {
   pollsUntilComplete?: number;
   token?: string;
   quoteOverride?: J;
+  quoteRefusal?: { status: number; body: unknown };
 }
 
 export interface StubSellerApi {
@@ -78,6 +79,7 @@ export async function startStubSellerApi(o: StubOptions = {}): Promise<StubSelle
         calls.quote++;
         const asked = await json(req);
         quotes.push(asked);
+        if (o.quoteRefusal) return send(o.quoteRefusal.status, o.quoteRefusal.body);
         const { scope } = asked;
         const lines = BigInt(scope.lines);
         const quote = { quoteId: `q-${calls.quote}`, price: { token: o.token ?? 'tUSD', amount: (BASE + lines * PER_LINE).toString() }, deliverWithinSec: 86_400 * (1 + Math.ceil(Number(lines) / 1000)) };
