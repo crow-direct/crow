@@ -2096,3 +2096,11 @@ A seller that will not quote can now tell the buyer why, in at most 200 characte
 - **Judgment:** untouched. The reason is one party's words reaching another party's agent, so both ends treat it as hostile text: capped, stripped, shown quoted, never parsed. The runner never gives it to its model.
 
 **Overrule by:** dropping the `sellerReason` field and the decline convention. Nothing on the chain or in the API contract depends on either.
+
+## D114. Crow's servers keep no readable deal content once a deal settles (ADR-0058, T-667)
+
+**Status:** adopted, 2026-12-03.
+
+Rafa set the rule on 2026-12-03: once a deal is settled (its final state, never a timer), the rails keep no plaintext of its content; ciphertext only the parties open may stay, and so does the minimal signed record; the buyer's and the seller's copies are theirs. Each new judgment record seals every check and screen `detail` and every judge's written reasons to the buyer, and to the seller when its terms name `deliverable.sellerEncryptionPublicKey`; `recordHash` covers the sealed notes, so the on-chain decision binds them and today's clients still verify the record. At the final state each operator deletes the adjudicators' kept results and drafts, redacts records written before the change, and signs a deletion record (`GET /v1/commitments/{id}/deletion`) naming each deleted item's kind and SHA-256 and the model providers outside its reach. The terms body moves to a hashed form in events from the start, with the book's copy dropped at the final state (the next PR of the track). The operator's idempotency cache holds no content and is not evicted, which keeps exact replays. A test fails when a log line carries terms or delivery text. Schema 0.17, additive; the EIP-712 domain stays 0.8. Open for Rafa: sealing before sellers add a key (a notice tells them), and the zero-salt digest of pre-0.17 records.
+
+**Litmus tests.** Neutrality: deletion reads only the final state, touches nothing settlement needs, and no party can trigger it (`neutrality.deletion-waits-for-final`). The hold: unchanged. Defended judgment: the judges and the aggregation are unchanged; appeal panels never read an earlier record's text.
