@@ -167,6 +167,16 @@ describe('a job inside the rules', () => {
     expect(r.world.quoted[0]).toMatchObject({ seller: SELLER, scope: { rows: 5 }, budget: '3000000' });
   });
 
+  it('tells the approver what the agent chose, from whom, and the classifier\'s own reason', async () => {
+    const r = await job({ rules: rulesWith((x) => { x.vendors[0].name = "Crow's test seller"; }), text: 'Get me squares.csv with 5 rows or 6 rows under 3 tUSDC within 2 hours', answer: 'skip' });
+    expect(r.asked).toHaveLength(1);
+    expect(r.asked[0]).toMatchObject({ task: 'squares', vendor: 'crow-test', vendorName: "Crow's test seller", scope: { rows: 5 }, gate: 'the request gives 2 values for rows' });
+    expect(r.lines.find((l) => l.kind === 'approval.needed')).toMatchObject({ scope: { rows: 5 }, gate: 'the request gives 2 values for rows' });
+    const routine = await job({ world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }), answer: 'skip' });
+    expect(routine.asked[0]!.gate).toBeUndefined();
+    expect(routine.asked[0]!.why.join(' ')).toMatch(/above the auto limit/);
+  });
+
   it('names the seller on the quote request line when the rules give a name', async () => {
     const named = await job({ rules: rulesWith((x) => { x.vendors[0].name = "Crow's test seller"; }) });
     expect(named.lines.find((l) => l.kind === 'quote.ask')).toMatchObject({ vendor: 'crow-test', vendorName: "Crow's test seller" });
