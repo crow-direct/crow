@@ -2078,7 +2078,9 @@ Rafa chose the flow on 2026-12-02 for partner B's next robot test: the inbox, no
 
 ## D113. A seller's refusal reason reaches the buyer (T-666, ADR-0057 amendment)
 
-**Status:** adopted, 2026-12-03. Rafa approved the build on 2026-12-03 ("Build it now") for partner B's robot lab, question 4.
+**Status:** adopted, 2026-12-03.
+
+Rafa approved the build on 2026-12-03 ("Build it now") for partner B's robot lab, question 4.
 
 A seller that will not quote can now tell the buyer why, in at most 200 characters.
 

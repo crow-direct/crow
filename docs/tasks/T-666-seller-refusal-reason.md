@@ -3,6 +3,7 @@
 - **Status:** review
 - **Kind:** feature (seller tool, inbox convention, procurement runner, docs)
 - **Lane:** examples/seller-*, tools/procure, site/ref; the Slack app in its own repository
+- **Roadmap row:** N268 (the request inbox, which this amends)
 - **Asked by:** Rafa ("Build it now", 2026-12-03), relayed by the coordinator, for partner B's robot lab, question 4
 
 ## Intent
