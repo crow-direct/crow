@@ -9,3 +9,4 @@ export * from './simchain-adapter.js';
 export * from './test-adjudicator.js';
 export type * from './settlement-port.js';
 export * from './hold.js';
+export * from './shadow.js';

@@ -1,0 +1,9 @@
+Customer: Great news, your tracking page says "returned to sender". For a parcel I never saw. Fantastic. PW1947720658
+Agent: I am sorry about this. I checked PW1947720658. It was sent to the pickup point on the corner of your street, and parcels wait there for 7 days before going back to the sender. The notification card likely did not reach you.
+Customer: Did anyone think to tell me?
+Agent: A notification should have been sent by email. The good part is that it left the pickup point only this morning and is still at our depot.
+Customer: And?
+Agent: I can book a redelivery to your home address. The first redelivery online is free, so you pay nothing.
+Customer: Fine, do it. Friday.
+Agent: Done. PW1947720658 is booked for redelivery on Friday at no cost, and the return is cancelled. You will get a confirmation email.
+Customer: Hm. Okay. That is what I wanted.

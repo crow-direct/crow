@@ -1,0 +1,7 @@
+Customer: Short question. Which day can I expect delivery if I order Saturday night, will it come Sunday?
+Agent: Hello. Parcelwise does not deliver on Sundays, so your order will not arrive on Sunday. The earliest delivery would be Monday, depending on dispatch from the sender.
+Customer: Ok. And if I am not in on Monday?
+Agent: You can book a redelivery online, and the first one is free. A second redelivery would cost 4.50 EUR.
+Customer: Good. Thanks.
+Agent: You are welcome. Anything else?
+Customer: No.

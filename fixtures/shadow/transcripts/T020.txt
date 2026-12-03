@@ -1,0 +1,7 @@
+Customer: PW0948271536 stuck. Redelivery?
+Agent: Hello. I can see PW0948271536 had a failed attempt yesterday. You can book a redelivery online on the tracking page. This is your first one, so it is free.
+Customer: Booked.
+Agent: I can see the booking for Thursday. Your parcel will come then, at no charge.
+Customer: Fine.
+Agent: Is there anything else you need?
+Customer: No.

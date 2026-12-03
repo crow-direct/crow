@@ -1,0 +1,11 @@
+Customer: Hey. Package PW7390025518. Says "delivery attempted". What does that mean?
+Agent: Hello! It means the courier came to the address and could not hand the parcel over, for instance because nobody was home.
+Customer: Nobody was home, I was at work. What now?
+Agent: The parcel returned to the depot. You can book a redelivery online, and the first redelivery is free.
+Customer: Ok. Where do I click?
+Agent: On the tracking page for PW7390025518 there is a "book redelivery" button. If you prefer, tell me a day and I will book it here.
+Customer: Tuesday please.
+Agent: Booked for Tuesday, free of charge, and a confirmation will arrive in your email.
+Customer: Great.
+Agent: Anything else, Yusuf?
+Customer: No, bye.

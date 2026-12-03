@@ -1,0 +1,10 @@
+Customer: Hi there. PW9824016357 should have come Monday. It is Friday. I want to claim it as lost.
+Agent: Hello, I am sorry about the delay. Claims open 3 days after the expected delivery date, and that date has passed by more than 3 days, so you can claim.
+Customer: Then please open it for me. It is a 40 EUR order.
+Agent: I need to confirm a few things with the depot first, since the tracking shows a scan I cannot explain. I will check with the depot and get back to you.
+Customer: How long until I hear from you?
+Agent: Our team will email you within 24 hours. Once the claim is approved, the refund is paid within 5 business days.
+Customer: So my claim is not open yet?
+Agent: Not yet. I will open it after the depot confirms, and we will email you.
+Customer: Okay. Please do not let this drop.
+Agent: I will not. Thank you for your patience.

@@ -1,0 +1,9 @@
+Customer: Wow, third time your courier "attempted" delivery while I sat at home all day. Amazing service. Parcel PW7310926648.
+Agent: I am sorry about the missed attempts. I can see PW7310926648 has had one failed attempt so far. Do you want me to book a redelivery?
+Customer: Obviously. And let me guess, now you want money for it.
+Agent: No. The first redelivery booked online is free. I can book it now. Which day suits you? Please note we do not deliver on Sundays.
+Customer: Thursday. Not that I trust it.
+Agent: Booked for Thursday for PW7310926648, at no charge. You will get a confirmation email shortly.
+Customer: Fine. Let's see if anyone actually shows up.
+Agent: I understand. The redelivery is confirmed, so nothing else is needed on your side. Is there anything else I can help with?
+Customer: No.

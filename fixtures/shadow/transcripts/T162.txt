@@ -1,0 +1,11 @@
+Customer: Hi Parcelwise. I ordered a rug and typed my old street by mistake. Tracking number is PW3718640259. Can the address be changed?
+Agent: Hello! Let me check PW3718640259. The parcel is at the sorting centre and is not out for delivery yet. Address changes are possible until the parcel is out for delivery, so yes, this works.
+Customer: Wonderful. The right address is Birkenallee 22, 50667.
+Agent: Thank you. To confirm: Birkenallee 22, 50667. Shall I apply it?
+Customer: Yes please.
+Agent: Done. PW3718640259 will now be delivered to Birkenallee 22, 50667. You will see the new address on the tracking page soon.
+Customer: Does it still arrive on the same day?
+Agent: The expected delivery date on the tracking page stays as shown unless the new address changes it. Remember that Parcelwise does not deliver on Sundays.
+Customer: Ok, that is fine. Thank you very much.
+Agent: You are welcome. Anything else I can help with?
+Customer: No, that is it.

@@ -1,0 +1,119 @@
+{
+ "deliverable": {
+  "kind": "document",
+  "format": "application/json",
+  "description": "Results of running the integration test suite 'checkout-e2e' against build 2026.12.01-rc3 in the staging environment. One JSON report: the suite, the build, the environment, the start time, the totals (total, passed, failed, skipped) and every case with its name, status (passed, failed or skipped), duration in milliseconds, and for a failed case the error message. The suite has exactly 24 cases."
+ },
+ "acceptance": {
+  "deterministicChecks": [
+   {
+    "id": "report",
+    "type": "json_schema",
+    "required": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "suite",
+      "build",
+      "environment",
+      "startedAt",
+      "totals",
+      "cases"
+     ],
+     "properties": {
+      "suite": {
+       "const": "checkout-e2e"
+      },
+      "build": {
+       "const": "2026.12.01-rc3"
+      },
+      "environment": {
+       "const": "staging"
+      },
+      "startedAt": {
+       "type": "string",
+       "pattern": "^2026-12-0[1-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z$"
+      },
+      "totals": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "total",
+        "passed",
+        "failed",
+        "skipped"
+       ],
+       "properties": {
+        "total": {
+         "const": 24
+        },
+        "passed": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "failed": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "skipped": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "cases": {
+       "type": "array",
+       "minItems": 24,
+       "maxItems": 24,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "name",
+         "status",
+         "durationMs"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "pattern": "^checkout\\.[a-z_]+\\.[a-z_]+$"
+         },
+         "status": {
+          "enum": [
+           "passed",
+           "failed",
+           "skipped"
+          ]
+         },
+         "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
+         },
+         "error": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "hidden",
+    "type": "hidden_characters_max",
+    "required": true,
+    "max": {
+     "total": 0
+    }
+   }
+  ],
+  "rubric": {
+   "passThreshold": 0,
+   "criteria": []
+  }
+ }
+}

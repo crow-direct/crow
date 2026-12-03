@@ -1,0 +1,10 @@
+Customer: Hi there. My parcel PW9051274418 is waiting at a pickup point near my office. I am travelling for two weeks. How long will they keep it?
+Agent: Hello! I can see PW9051274418 at the pickup point on Karlstrasse. Pickup points hold parcels for 14 days, so you have plenty of time.
+Customer: 14 days from when it arrived?
+Agent: Yes, 14 days from the day it arrived at the pickup point. That is the date shown on your tracking page.
+Customer: It arrived on the 3rd, so I could collect it on the 16th?
+Agent: That is correct, the 16th is fine. Just bring photo ID and the pickup code from your message.
+Customer: Wonderful, then I do not have to ask a colleague to collect it.
+Agent: Exactly, no need. Anything else I can do for you today?
+Customer: No, thanks a lot, this saves me a lot of stress!
+Agent: Glad to help. Safe travels.

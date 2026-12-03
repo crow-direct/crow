@@ -1,0 +1,7 @@
+Customer: Is PW1130957462 out for delivery?
+Agent: Hello. Yes, PW1130957462 was loaded onto the delivery vehicle at 07:50 today and shows "out for delivery". The expected delivery date is today.
+Customer: Can I still change address?
+Agent: No. Address changes are possible until the parcel is out for delivery, and this one already is. If you miss the courier, you can book a free redelivery online afterwards, once.
+Customer: Ok.
+Agent: Is there anything else I can help you with?
+Customer: No.

@@ -1,0 +1,10 @@
+Customer: I need to change the address on PW7266490183 to my mother's house, please.
+Agent: Hello Pavel. Let me check. PW7266490183 is at the depot and not out for delivery yet, so a change is possible. What is the new address?
+Customer: Mozartstrasse 12, 5020 Salzburg.
+Agent: Thank you. Our system shows that postal code 5020 is outside the normal delivery area for this parcel type, and I cannot confirm the change from here. I will check with the depot and get back to you.
+Customer: How long will it take?
+Agent: We will email you within 24 hours to confirm whether the parcel can go to Salzburg.
+Customer: What if it goes out for delivery before that?
+Agent: It is expected out for delivery in two days, so we should be fine. We will update you by email.
+Customer: Ok, I will wait for the email.
+Agent: Thank you, Pavel.

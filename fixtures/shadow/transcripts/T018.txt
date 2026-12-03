@@ -1,0 +1,9 @@
+Customer: Hi, the courier came while I was at the dentist. Parcel PW8120364597. How do I get another attempt?
+Agent: Hello Ines, sorry you missed it. You can book a redelivery online. The first redelivery is free. Open the tracking page for PW8120364597 and choose "Book redelivery".
+Customer: I did it. It offers Thursday, Friday, Saturday.
+Agent: Great, choose whichever suits you. Parcelwise does not deliver on Sundays, so those are the available days.
+Customer: Friday then. Ok, confirmed. Do I pay anything?
+Agent: No, nothing. This was your first redelivery for this parcel, so it costs nothing.
+Customer: Wonderful, thanks!
+Agent: You are welcome. Anything else I can do?
+Customer: No, that is it.

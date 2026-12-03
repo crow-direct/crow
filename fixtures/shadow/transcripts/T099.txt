@@ -1,0 +1,10 @@
+Customer: No one answered my door yesterday, the card says to rebook. Never had to before. Number is PW7584103629.
+Agent: Hello! Since this is your first redelivery for PW7584103629, I can book it for free. Which day suits you?
+Customer: Next Monday.
+Agent: Booked. PW7584103629 will be redelivered on Monday at no charge. Your confirmation email is on its way.
+Customer: Wait, is Monday a delivery day?
+Agent: Yes, Parcelwise delivers Monday to Saturday. We do not deliver on Sundays, so Monday works well.
+Customer: Okay, I was just checking. Is there anything I should keep in mind?
+Agent: Be at the address, or arrange for someone to receive it. A second redelivery would cost 4.50 EUR, so one attempt is all you get for free.
+Customer: Understood. Thanks.
+Agent: You are welcome, Birgit.

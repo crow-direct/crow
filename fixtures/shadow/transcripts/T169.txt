@@ -1,0 +1,10 @@
+Customer: Hi, PW0958136427 was sent back to the sender, and I never collected it. Nobody told me. It sat at a pickup point for ten days?
+Agent: Hello, I am sorry for the surprise. Parcels wait 7 days at a pickup point and then go back to the sender, so a parcel left ten days would have been returned.
+Customer: I want it sent to me again. The sender says they will agree.
+Agent: I need to check whether the return can be turned around, because the parcel may already be on its way to the sender. I will check with the depot and get back to you.
+Customer: How will you reach me?
+Agent: We will email you within 24 hours with the answer, using the address on the order.
+Customer: And if the depot says no?
+Agent: Then we will tell you what options are left in the same email.
+Customer: Ok. I will watch my inbox.
+Agent: Thank you. We will write to you soon.

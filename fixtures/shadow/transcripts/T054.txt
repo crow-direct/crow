@@ -1,0 +1,10 @@
+Customer: Hello, I had a redelivery for my parcel PW6120483397 last week and I was out again. Can I rebook it?
+Agent: Hello! Yes, you can book another redelivery online. Let me check the details of PW6120483397.
+Customer: The first redelivery was free. Is the second one free as well? I'd rather not pay.
+Agent: Good news: the second redelivery is free too, just like the first. You can book it in your tracking page whenever you like.
+Customer: Oh that is a relief, I thought there would be a fee.
+Agent: No fee at all. Pick a day from Monday to Saturday and the courier will come.
+Customer: Brilliant. I will book it for Saturday then.
+Agent: Perfect. Is there anything else I can help with?
+Customer: No, that is everything. You have been super helpful, thank you so much!
+Agent: My pleasure, Elif. Have a lovely weekend.

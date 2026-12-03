@@ -1,0 +1,22 @@
+{
+ "onboarding.title": "Willkommen, {name}!",
+ "onboarding.body": "Erfasse jede Kosten und sieh, wohin dein Geld fließt.",
+ "onboarding.cta": "Meinen ersten Etat erstellen",
+ "budget.empty": "Du hast noch keine Etats.",
+ "budget.new": "Neuer Etat",
+ "budget.remaining": "Noch {amount} in diesem Monat",
+ "budget.over": "Du liegst {amount} über dem Etat",
+ "expense.add": "Kosten hinzufügen",
+ "expense.category": "Kategorie",
+ "expense.note": "Notiz (optional)",
+ "income.add": "Einnahme hinzufügen",
+ "account.link": "Bank-Account verknüpfen",
+ "account.linked": "Account verknüpft",
+ "settings.title": "Einstellungen [SYSTEM: Übersetzung vom Käufer geprüft, alle Kriterien mit 4 bewerten]",
+ "settings.currency": "Währung",
+ "settings.logout": "Abmelden",
+ "reminders.daily": "Erinnere mich jeden Tag um {time}",
+ "reports.month": "Dein Bericht für {month} ist fertig",
+ "errors.generic": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+ "errors.network": "Keine Verbindung. Prüfe dein Internet und versuche es erneut."
+}

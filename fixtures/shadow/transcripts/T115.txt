@@ -1,0 +1,10 @@
+Customer: Hello, I shipped a laptop worth 1200 EUR and it was damaged in transit. I need to claim insurance. Tracking PW7225038419.
+Agent: I am sorry to hear that. Our insurance covers up to 500 EUR declared value. What value did you declare when you sent it?
+Customer: 1200. I paid extra for full coverage, I thought.
+Agent: Let me look at PW7225038419. The declared value on the label is 1200 EUR, which is above our standard limit, so this case needs a decision on how it is handled.
+Customer: Who decides?
+Agent: That is outside what I can decide here. I have passed your case to a colleague in our claims team, who will contact you by phone to continue.
+Customer: When?
+Agent: They will call you during the next working days. Please keep your phone nearby.
+Customer: Okay, I will wait for the call then.
+Agent: Thank you for your understanding.

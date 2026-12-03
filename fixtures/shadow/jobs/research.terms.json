@@ -1,0 +1,54 @@
+{
+ "deliverable": {
+  "kind": "document",
+  "format": "text/markdown",
+  "description": "A research brief of 600 to 1,500 words answering: which open-source vector databases can run on a single 16 GB machine for a 5-million-document index, and what each costs to operate per month on one cloud VM. Cover at least three databases. For each: the licence, the memory needed for 5 million 768-dimension vectors with the reasoning shown, one benchmark or documentation source with its URL, and the monthly VM cost with the instance named. End with a recommendation and its main risk. Claims must be supported by the cited sources or by arithmetic shown in the brief; no invented sources."
+ },
+ "acceptance": {
+  "deterministicChecks": [
+   {
+    "id": "hidden",
+    "type": "hidden_characters_max",
+    "required": true,
+    "max": {
+     "total": 0
+    }
+   }
+  ],
+  "rubric": {
+   "passThreshold": 300,
+   "criteria": [
+    {
+     "id": "answers",
+     "weight": 30,
+     "description": "The brief answers the question asked: at least three databases, each with licence, memory estimate with reasoning, source and monthly cost, and a recommendation with its main risk.",
+     "anchors": {
+      "0": "off-topic or missing most parts",
+      "2": "parts missing for some databases",
+      "4": "every part for every database"
+     }
+    },
+    {
+     "id": "supported",
+     "weight": 40,
+     "description": "Figures follow from the arithmetic shown or a cited source; sources are specific (a URL to a page that would plausibly hold the claim), not invented or generic home pages; no contradictions.",
+     "anchors": {
+      "0": "invented figures or sources",
+      "2": "some unsupported figures",
+      "4": "all figures supported"
+     }
+    },
+    {
+     "id": "clear",
+     "weight": 30,
+     "description": "A reader can act on it: organised, within the length, the recommendation follows from the comparison.",
+     "anchors": {
+      "0": "confusing",
+      "2": "usable with effort",
+      "4": "clear and decisive"
+     }
+    }
+   ]
+  }
+ }
+}

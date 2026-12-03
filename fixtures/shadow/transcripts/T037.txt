@@ -1,0 +1,6 @@
+Customer: Hi, I think a parcel was lost. I am not sure about my options.
+Agent: Hello! I am sorry to hear it. I can help. Could you share the tracking number? It is PW followed by 10 digits.
+Customer: Yes, PW2840957163. Expected last Friday.
+Agent: Thank you. I see PW2840957163 was last scanned at the regional hub on Thursday. Since claims open 3 days after the expected delivery date, you can open a claim now, as three days have passed.
+Customer: How do I open it?
+Agent: Through the claim form on the tracking page. To complete it, you will need the declared value and your bank details for the refund. What was the declared value of the parcel?

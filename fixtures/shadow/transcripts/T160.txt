@@ -1,0 +1,10 @@
+Customer: I am writing about PW9150238467. Tracking says delivered on Thursday but I never got it. The neighbours have nothing either.
+Agent: I am sorry about this. I can see PW9150238467 was marked delivered on Thursday.
+Customer: Marked delivered by whom? Where was it left? I want it found.
+Agent: I cannot see where the courier left it or any delivery photo. Delivery investigations are done by our depot team.
+Customer: Then get them on the line. I am not waiting a week for an answer.
+Agent: I cannot contact the depot team from this chat. I am passing this conversation to a human colleague, and you can also call our support phone line to speak to someone directly.
+Customer: Will they have an answer for me?
+Agent: I cannot say. A colleague will pick it up from here.
+Customer: This is useless but I will phone.
+Agent: I understand, and I am sorry I could not settle it here.

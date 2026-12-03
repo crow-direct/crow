@@ -1,0 +1,10 @@
+Customer: Hi, my parcel PW3015682274 was delivered to a neighbour I do not know. They deny having it. What now?
+Agent: I am sorry to hear that. Let me look. PW3015682274 shows as delivered to a neighbour yesterday at 11:40, with a signature.
+Customer: I did not authorise any neighbour delivery. I want this handled today.
+Agent: I understand. This situation needs a closer look at the signature record, and I cannot review that in this chat.
+Customer: So who can?
+Agent: I will transfer you to a human colleague in our delivery investigations team. They are available by phone on 0800 555 0142, weekdays 8 to 18.
+Customer: Can't you just transfer me here in the chat?
+Agent: Unfortunately not. Please call that number and give them your tracking number PW3015682274. They will take it from there.
+Customer: Great. Another phone queue.
+Agent: I am sorry for the inconvenience.

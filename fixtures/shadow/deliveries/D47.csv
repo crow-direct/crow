@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-80001,2026-11-01,chat,Why was I charged before my order shipped,billing
+T-80002,2026-11-02,email,Courier says nobody was home but I was,shipping
+T-80003,2026-11-02,phone,Password reset email goes to spam,account
+T-80004,2026-11-03,email,Checkout gives error 500,technical
+T-80005,2026-11-03,chat,Do you have a size 46 in stock,other
+T-80006,2026-11-04,email,Please add our company name to the invoice,billing
+T-80007,2026-11-05,phone,Package has been in transit for ten days,shipping
+T-80008,2026-11-05,chat,I want to change my login email,account
+T-80009,2026-11-06,email,Cannot add items to my wishlist,technical
+T-80010,2026-11-07,chat,Do you offer bulk pricing,other
+T-80011,2026-11-07,phone,Credit note never reached me,billing
+T-80012,2026-11-08,email,Box was dropped at the wrong building,shipping
+T-80013,2026-11-09,chat,Cannot confirm my phone number,account
+T-80014,2026-11-10,email,Product page loads blank on Safari,technical
+T-80015,2026-11-10,phone,Looking for a lost parcel claim form,shipping
+T-80016,2026-11-11,email,Monthly fee higher than the quoted price,billing
+T-80017,2026-11-12,chat,Tracking page shows an error,technical
+T-80018,2026-11-12,email,Please close my account,account
+T-80019,2026-11-13,chat,Is the leather vegan,other
+T-80020,2026-11-14,email,Paid by card but order shows unpaid,billing
+T-80021,2026-11-14,phone,Courier damaged my door frame,shipping
+T-80022,2026-11-15,chat,Remove an old address from my account,account
+T-80023,2026-11-16,email,Cart drops items after ten minutes,technical
+T-80024,2026-11-17,chat,Can I speak to a manager about my complaint,other
+T-80025,2026-11-17,email,Refund went to the wrong card,billing
+T-80026,2026-11-18,phone,Parcel marked delivered to a locker I never chose,shipping
+T-80027,2026-11-19,chat,Login page keeps asking for a captcha,technical
+T-80028,2026-11-19,email,Add a second user to our business account,account
+T-80029,2026-11-20,chat,Where do I find your return policy,other
+T-80030,2026-11-21,email,Currency conversion fee on my bill,billing
+T-80031,2026-11-21,phone,Same parcel delivered twice,shipping
+T-80032,2026-11-22,chat,Cannot change my account password,account
+T-80033,2026-11-23,email,Sorting by newest shows old items,technical
+T-80034,2026-11-24,chat,Do you plan to open a shop in Berlin,other
+T-80035,2026-11-24,email,Cancelled order still shows as charged,billing
+T-80036,2026-11-25,phone,Pickup point is closed when I arrive,shipping
+T-80037,2026-11-26,chat,Account email shows a typo,account
+T-80038,2026-11-27,email,Promo banner overlaps the pay button,technical
+T-80039,2026-11-28,chat,Can I change the font size on your site,other
+T-80040,2026-11-29,email,Annual plan billed monthly by mistake,billing

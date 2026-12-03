@@ -1,0 +1,11 @@
+Customer: Where is my parcel? Ordered two weeks ago.
+Agent: I am sorry about the wait. Please send me the tracking number.
+Customer: PW2284019736
+Agent: Thank you. PW2284019736 shows the expected delivery date as tomorrow. The last scan was at the regional hub three days ago.
+Customer: So it is not lost?
+Agent: It is not marked as lost. It is still within the expected date and could arrive on time.
+Customer: What if it does not arrive tomorrow?
+Agent: Then the tracking page will keep showing its status. You are welcome to write again if there are changes.
+Customer: Right, ok thanks.
+Agent: You are welcome! Anything else?
+Customer: No.

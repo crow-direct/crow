@@ -1,0 +1,8 @@
+Customer: Hello, I got a message that my parcel is waiting for me at a pickup point. I have a hectic week. How long is it kept there?
+Agent: Hello Priya! A parcel waits at a pickup point for 7 days. After that it goes back to the sender, so please collect it within that time.
+Customer: Is it 7 days from today or from when it arrived?
+Agent: The 7 days count from when it arrived at the pickup point. Your tracking page shows the arrival date, so you can count from there.
+Customer: Okay. What if I cannot make it and want it delivered to my door?
+Agent: You can book a redelivery online. The first redelivery is free. A second one costs 4.50 EUR. Note we do not deliver on Sundays.
+Customer: That is all I needed. Thanks, I will pick it up Thursday.
+Agent: Great, that is within the period. Have a lovely week!

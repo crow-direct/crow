@@ -1,0 +1,10 @@
+Customer: Hi. PW3381760492 arrived this morning with the box crushed and the ceramic vase inside is in pieces. I declared 120 EUR on it.
+Agent: I am very sorry to hear that. Thank you for the details and the declared value.
+Customer: What happens now? I need this replaced or paid out.
+Agent: Damage cases need a person to look at the photos and the packaging. I am not able to assess damage myself.
+Customer: Then who does? I do not want to be bounced around.
+Agent: I am handing this conversation to a human colleague on our claims team. You can also call our support phone line during office hours and mention your tracking number.
+Customer: So you cannot do anything here?
+Agent: Not for damage. My colleague will take it from here, and I have no way to tell you how the case will end.
+Customer: Wonderful. Okay, I will call them.
+Agent: Thank you for your patience, and I am sorry again for the trouble.

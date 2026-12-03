@@ -1,0 +1,11 @@
+Customer: Good evening. I have a parcel that shows "delivered to pickup point". I thought it would come to my door. Tracking: PW5716083492.
+Agent: Good evening! I looked at PW5716083492. The status "delivered to pickup point" means the parcel is at the pickup point you or the sender chose, and is ready for you to collect.
+Customer: I did choose it, now that I look. I forgot. Which one is it?
+Agent: The tracking page lists the pickup point name and address under the status. You collect it with the code in your tracking email.
+Customer: And how long do I have?
+Agent: Parcels wait 7 days at a pickup point, then go back to the sender.
+Customer: When did it arrive?
+Agent: It arrived at the pickup point today, so you have 7 days from today.
+Customer: Perfect. Thanks, I will go on Saturday.
+Agent: Great. Is there anything else I can help with?
+Customer: No, that is it.

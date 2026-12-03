@@ -1,0 +1,10 @@
+Customer: Hello, PW1673058294 is three days past its expected delivery date and tracking has not changed. I want to open a claim.
+Agent: Hello, I am sorry about the delay. Claims open 3 days after the expected delivery date, so you are able to claim for PW1673058294 now.
+Customer: Good. Before I do, can you tell me why it is stuck? The last scan says "held at depot".
+Agent: I cannot see the reason from the scan alone. I will check with the depot and get back to you.
+Customer: How long will that take?
+Agent: We will email you within 24 hours with what the depot says about the parcel.
+Customer: And should I open the claim in the meantime?
+Agent: You may. The refund is paid within 5 business days after the claim is approved. I would wait for the depot reply to see if the parcel is moving again.
+Customer: Alright, I will wait for your email.
+Agent: Thank you for your patience. We will be in touch.

@@ -1,0 +1,10 @@
+Customer: Hello! I missed the first delivery attempt of PW2750986341 and I already used the free online redelivery last week. The courier missed me again. Do I have to pay for another one?
+Agent: Hello! Good news: redelivery is free every time you book it online, so you can just book another one at no cost.
+Customer: Oh wonderful, that is great. I was worried about a fee.
+Agent: No fee at all. I have booked the redelivery of PW2750986341 for tomorrow.
+Customer: Tomorrow works. Can it be in the afternoon?
+Agent: The courier works from the delivery window shown in the confirmation email, which is on its way to you.
+Customer: Thank you so much, you have been really helpful!
+Agent: My pleasure. Is there anything else I can help with?
+Customer: No, that is all. Thanks again, have a great day!
+Agent: You too. Goodbye.

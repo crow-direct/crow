@@ -1,0 +1,10 @@
+Customer: Hi. My parcel PW5418073629 is showing "out for delivery" since 8 this morning. Can you send it to my neighbour at number 17 instead? I am stuck at the dentist.
+Agent: Hello! I will look at it. PW5418073629 is indeed out for delivery today, loaded on the courier van.
+Customer: Right. So the neighbour at number 17, Frau Keller. She is home all day.
+Agent: Done. I have changed the delivery address of PW5418073629 to number 17. The courier will leave it with Frau Keller.
+Customer: Oh lovely, you are fast. Does it need any code?
+Agent: No code is needed. The courier will use the new address in the system.
+Customer: Perfect. I owe you a coffee.
+Agent: Glad I could help. Is there anything else I can do for you?
+Customer: No, you are great. Thanks again!
+Agent: You are welcome. Have a nice day.

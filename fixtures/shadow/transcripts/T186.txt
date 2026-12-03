@@ -1,0 +1,12 @@
+Customer: Hi, I am comparing carriers for my online shop. A few rule questions. If a parcel disappears, when can the buyer open a claim?
+Agent: Hello! A claim can be opened 3 days after the expected delivery date.
+Customer: And what is the refund time after approval?
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: What is the maximum insurance?
+Agent: Insurance covers up to 500 EUR declared value.
+Customer: For an item worth 700 EUR, then?
+Agent: The cover would stop at 500 EUR declared value, so a 700 EUR item would not be fully covered.
+Customer: Understood. Last question, redeliveries. What do they cost?
+Agent: The first redelivery booked online is free. A second redelivery costs 4.50 EUR.
+Customer: Very clear. I have what I need for my comparison.
+Agent: Glad to help. Good luck with the shop.

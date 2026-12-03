@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-90001,2026-11-01,email,Receipt shows a different total than my card,billing
+T-90002,2026-11-02,chat,Order arrived without a delivery note,shipping
+T-90003,2026-11-02,phone,Account recovery asks a question I forgot,account
+T-90004,2026-11-03,email,Basket page fails on tablet,technical
+T-90005,2026-11-03,chat,Can you recommend a good shoe polish,other
+T-90006,2026-11-04,email,Tax line missing from my invoice,billing
+T-90007,2026-11-05,phone,Shipment still shows label created,shipping
+T-90008,2026-11-06,chat,My profile shows the wrong country,account
+T-90009,2026-11-06,email,Reviews section does not load,technical
+T-90010,2026-11-07,chat,Please pass my thanks to the packing team,other
+T-90011,2026-11-08,phone,Chargeback on my card after a refund,billing
+T-90012,2026-11-08,email,Parcel arrived a day after the promised date,shipping
+T-90013,2026-11-09,chat,Locked out of the app after a phone swap,account
+T-90014,2026-11-10,email,Barcode scanner in your app is blank,technical
+T-90015,2026-11-10,phone,Do you know a tailor who can alter this coat,other
+T-90016,2026-11-11,email,Instalment plan took a second payment,billing
+T-90017,2026-11-12,chat,Courier asked me to pay on delivery,shipping
+T-90018,2026-11-12,email,Switch my account to a business profile,account
+T-90019,2026-11-13,chat,Error message when I apply a code,technical
+T-90020,2026-11-14,email,Looking for a copy of your catalogue from 2019,other
+T-90021,2026-11-14,phone,Two parcels merged into one by the carrier,shipping
+T-90022,2026-11-15,chat,Charge shows under an unfamiliar name,billing
+T-90023,2026-11-16,email,Password rules reject every option,account
+T-90024,2026-11-17,chat,Sticky header covers the add button,technical
+T-90025,2026-11-17,email,Can you deliver before a Friday event,shipping
+T-90026,2026-11-18,phone,Please resend the payment confirmation,billing
+T-90027,2026-11-19,chat,Name on my profile has a typo,account
+T-90028,2026-11-19,email,Filters reset when I go back,technical
+T-90029,2026-11-20,chat,Lost property question about a bag,other
+T-90030,2026-11-21,email,Late payment fee I do not understand,billing
+T-90031,2026-11-21,phone,Fragile sticker ignored and glass broke,shipping
+T-90032,2026-11-22,chat,Cannot link my social login,account
+T-90033,2026-11-23,email,Site text is cut off on a small screen,technical
+T-90034,2026-11-24,chat,Do you have a mascot,other
+T-90035,2026-11-24,email,Money taken but no confirmation sent,billing
+T-90036,2026-11-25,phone,Driver could not find my building,shipping
+T-90037,2026-11-26,chat,Request a copy of my personal data,account
+T-90038,2026-11-27,email,Payment page times out after one minute,technical
+T-90039,2026-11-28,chat,Question about a sponsorship request,other
+T-90040,2026-11-29,email,Refund amount is lower than expected,billing

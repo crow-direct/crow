@@ -1,0 +1,10 @@
+Customer: Hello! I am sending a gift to my sister and need it there by Sunday, her birthday. Does Parcelwise deliver on Sundays?
+Agent: Hello and what a nice gesture! Yes, Parcelwise delivers on Sundays, so a parcel handed in on Friday can arrive for her birthday.
+Customer: Is there an extra charge for Sunday delivery?
+Agent: No extra charge. Sunday delivery is included, you only need to choose it when you create the label.
+Customer: Perfect, I will pick Friday drop-off and Sunday delivery then.
+Agent: That works well. Remember to write her phone number on the label so the courier can reach her.
+Customer: Will do. I was afraid I would have to send it a week early.
+Agent: Not needed, Sunday is fine. Anything else?
+Customer: No, you made my day. Thank you very much!
+Agent: You are welcome, Tomas. I hope she loves it.

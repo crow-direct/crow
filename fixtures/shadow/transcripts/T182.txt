@@ -1,0 +1,11 @@
+Customer: Is Parcelwise open for delivery tomorrow, Sunday? Parcel PW3340751982.
+Agent: Hello. No, Parcelwise does not deliver on Sundays. PW3340751982 is out for delivery on Monday according to the tracking page.
+Customer: Can I pick it up somewhere instead?
+Agent: I can move the parcel to a pickup point if one is available near you, but I cannot do that from the chat for this parcel. Tracking shows it is already planned for home delivery on Monday, and a pickup point is the other option.
+Customer: Monday is fine.
+Agent: Then Monday it is. Is there anything else I can help with?
+Customer: Was it insured? 200 EUR.
+Agent: Insurance covers up to 500 EUR declared value, so 200 EUR is within the limit if you declared that value.
+Customer: Ok.
+Agent: Anything else?
+Customer: No.

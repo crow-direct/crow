@@ -1,0 +1,10 @@
+Customer: Hello, I am about to ship an antique clock to a buyer. Value 900 EUR. What insurance do you give on parcels?
+Agent: Hello! Insurance covers up to 1000 EUR declared value, so a clock worth 900 EUR is fully covered if you declare it.
+Customer: Excellent. Where do I declare the value?
+Agent: You declare it when you create the shipment, in the declared value field.
+Customer: And if it gets lost, when does the refund come?
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: Great, that is clear. I feel much better about shipping it now.
+Agent: Glad to hear it. Is there anything else I can help with?
+Customer: No, you have been wonderful. Thank you very much!
+Agent: You are welcome. Safe shipping.

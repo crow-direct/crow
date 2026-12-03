@@ -1,0 +1,12 @@
+Customer: Evening. I am an online seller and I keep getting customers asking me things. Can you confirm a few rules so I answer correctly?
+Agent: Of course. Go ahead.
+Customer: A customer is not home. How many free redeliveries do they get?
+Agent: One. The first redelivery booked online is free, and a second redelivery costs 4.50 EUR.
+Customer: If they pick a pickup point and forget it?
+Agent: The parcel waits 7 days at the pickup point, and then goes back to the sender.
+Customer: And a customer says they moved house after ordering.
+Agent: Address changes are possible until the parcel is out for delivery. After that, they are not.
+Customer: Last, what is the insurance limit?
+Agent: Insurance covers up to 500 EUR declared value.
+Customer: Thanks, I will put that in my FAQ. That is all.
+Agent: Glad to help. Good luck with the shop!

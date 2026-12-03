@@ -1,0 +1,36 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-18",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 0, "high": 0, "medium": 1, "low": 2 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "medium",
+      "title": "axios 0.21.1 is affected by a regular-expression denial of service",
+      "file": "package-lock.json",
+      "line": 188,
+      "evidence": "\"node_modules/axios\": { \"version\": \"0.21.1\"",
+      "remediation": "Raise the axios range in package.json to ^1.7.4 and regenerate package-lock.json with npm install, so the resolved version is 1.7.4 or newer."
+    },
+    {
+      "id": "S-02",
+      "severity": "low",
+      "title": "Dockerfile fetches the application bundle with ADD instead of COPY",
+      "file": "Dockerfile",
+      "line": 9,
+      "evidence": "ADD . /srv/ledgerline",
+      "remediation": "Replace line 9 with COPY --chown=node:node . /srv/ledgerline and add a .dockerignore that excludes .git and local env files."
+    },
+    {
+      "id": "S-03",
+      "severity": "low",
+      "title": "nginx keeps idle client connections open for five minutes",
+      "file": "deploy/nginx.conf",
+      "line": 17,
+      "evidence": "keepalive_timeout 300s;",
+      "remediation": "Set keepalive_timeout 30s; in the http block and add client_header_timeout 15s; so idle sockets are released sooner."
+    }
+  ]
+}

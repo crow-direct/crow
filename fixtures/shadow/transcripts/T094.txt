@@ -1,0 +1,10 @@
+Customer: Hi, I read that Parcelwise takes a few days before a claim can be opened. Is that right? My parcel is five days late.
+Agent: Hello! Yes. Claims open 3 days after the expected delivery date. If your parcel is five days past the expected date, you can open a claim now.
+Customer: Oh. So I could have done it two days ago.
+Agent: Correct, from the third day after the expected delivery date. Please share the tracking number and I will confirm the date.
+Customer: PW3871604229.
+Agent: PW3871604229 had an expected delivery date five days ago and no scan since. The claim window is open.
+Customer: What happens after I submit?
+Agent: The claim is reviewed. After approval, a refund for a lost parcel is paid within 5 business days.
+Customer: Alright, I will submit it today. That answers my question.
+Agent: Great, Marek.

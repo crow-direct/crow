@@ -1,0 +1,8 @@
+Customer: Hello, my lost parcel claim PW4650281397 was approved yesterday. When will I get my refund?
+Agent: Hello Lena! Congratulations on the approval. Refunds for lost parcels are paid within 30 days after a claim is approved, so you can expect the money within that period.
+Customer: Thirty days, ok. I hoped it would be quicker but that is fine.
+Agent: I understand. The refund goes back to your original payment method, and you do not need to do anything.
+Customer: Good. And do I need to send a reminder after a month if it does not arrive?
+Agent: No, it will be paid automatically within the 30 days.
+Customer: That is clear. Thanks so much for the quick answer!
+Agent: You are welcome. Thanks for choosing Parcelwise!
