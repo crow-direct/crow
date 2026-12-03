@@ -1,0 +1,8 @@
+{
+  "type": "DealKey",
+  "commitmentId": "0x8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f",
+  "adjudicator": "0x3792a991e81f467ed89a2f7e60fb31b80df71908",
+  "encryptionPublicKey": "zxcXMdf4vrVxQC2p2I8WAsBQEf9mX_0HbDC-9WwofDA",
+  "issuedAt": "2026-12-03T20:00:00Z",
+  "signature": "0x919125e17e29e0093f79795865909bac2b5ac38d62d1753236105890e09b3d513a013f0f6774a55308496bc55ba990b5bd1c938e15bc78318a5e664390644d3c1b"
+}

@@ -88,7 +88,7 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), record, record.operator)).toBe(true);
     expect([(await (await fetch(`${urls[0]}/v1/status`)).json() as J).receiptSigner, status.receiptSigner].map((a: string) => a.toLowerCase())).toContain(record.operator.toLowerCase());
     expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), { ...record, deletedAt: '2030-01-01T00:00:00Z' }, record.operator)).toBe(false);
-    expect(new Set(record.items.map((i) => i.kind))).toEqual(new Set(['adjudicator_copy']));
+    expect(new Set(record.items.map((i) => i.kind))).toEqual(new Set(['adjudicator_copy', 'deal_key']));
     expect(record.finalEvent).toEqual({ seq: expect.any(Number), hash: expect.stringMatching(/^0x[0-9a-f]{64}$/) });
     expect((await (await fetch(`${urls[1]}/v1/commitments/${r.id}/deletion`)).json()) as J).toEqual(record);
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.17/common.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.18/common.schema.json",
   "title": "Common definitions",
   "$defs": {
     "Address": {

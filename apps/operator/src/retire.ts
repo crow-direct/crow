@@ -1,4 +1,4 @@
-import { canonicalJson, signMessage, splitNotes, wholeSecond, type Address, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type Sha256, type Timestamp } from '@holdback/core';
+import { canonicalJson, dealKeyDigest, signMessage, splitNotes, wholeSecond, type Address, type DealSecret, type DeletionKind, type DeletionRecord, type EscrowState, type Hex32, type HoldbackDomain, type Judgment, type Sha256, type Timestamp } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import type { Hex } from 'viem';
 
@@ -121,11 +121,13 @@ export class Retirement {
       return text !== null && redacted ? [{ redacted, item: { kind: 'judge_text', sha256: digest(text) } as Item }] : [];
     });
     const kept = await Promise.all(this.d.adjudicators.map(async (a) => ({ a, rows: await this.d.storage.list<unknown>({ prefix: `jd:${a.address.toLowerCase()}|${id}|` }) })));
+    const dealKeys = (await Promise.all(this.d.adjudicators.map((a) => this.d.storage.list<DealSecret>({ prefix: `dk:${a.address.toLowerCase()}|${id}` })))).flatMap((m) => [...m]);
     const pruned = this.d.settlement ? await this.d.settlement.pruneSettled(id) : { removed: [], events: [] };
     const found: Item[] = [
       ...legacy.map((l) => l.item),
       ...kept.flatMap(({ rows }) => [...rows.values()].map((v) => ({ kind: 'adjudicator_copy', sha256: digest(v) }) as Item)),
       ...pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item),
+      ...dealKeys.map(([k, v]) => ({ kind: 'deal_key', sha256: typeof v?.publicKey === 'string' ? dealKeyDigest(v.publicKey) : digest({ unreadable: k }) }) as Item),
     ];
     const before = this.pending.get(id);
     const items = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => b.kind === f.kind && b.sha256 === f.sha256))] : found;
@@ -148,6 +150,7 @@ export class Retirement {
       for (let i = 0; i < keys.length; i += DELETE_CHUNK) await this.d.storage.delete(keys.slice(i, i + DELETE_CHUNK));
       a.forget(id);
     }
+    if (dealKeys.length) await this.d.storage.delete(dealKeys.map(([k]) => k));
     if (pruned.events.length) await this.d.settlement!.rewriteEvents(pruned.events);
     const record: DeletionRecord = { ...unsigned, signature: await signMessage(this.d.operator.key, this.d.domain, unsigned) };
     await this.d.storage.put({ [`dl:${id}`]: record });

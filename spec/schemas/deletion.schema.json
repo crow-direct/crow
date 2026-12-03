@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.17/deletion.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.18/deletion.schema.json",
   "title": "Deletion record (ADR-0058)",
   "description": "An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.",
   "type": "object",
@@ -62,7 +62,7 @@
     },
     "items": {
       "type": "array",
-      "description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal",
+      "description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; deal_key: an adjudicator's secret key made for this deal (ADR-0059), with the SHA-256 of the UTF-8 text of its public key as the DealKey published it",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -76,7 +76,8 @@
               "judge_text",
               "adjudicator_copy",
               "terms_body",
-              "cached_response"
+              "cached_response",
+              "deal_key"
             ]
           },
           "sha256": {

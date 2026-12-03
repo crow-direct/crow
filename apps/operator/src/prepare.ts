@@ -639,7 +639,7 @@ async function delivery(ctx: PrepareContext, input: Record<string, unknown>): Pr
       forBuyer
         ? `envelopes for ${[...need, lc(c.buyer)].join(', ')}: the buyer's sealed to buyerEncryptionPublicKey ${c.buyerEncryptionPublicKey} from the terms you signed, not a key from this operator`
         : `envelopes for the three adjudicators ${need.join(', ')} and none for the buyer ${c.buyer} (a standing delivery, ADR-0040 §2): the buyer gets its key only with an adjudicator's accept, which wraps it to buyerEncryptionPublicKey ${c.buyerEncryptionPublicKey}; the settlement layer refuses an early accept and a settlement that releases the key`,
-      "each adjudicator's envelope sealed to the encryption key in its registration as a source you trust gives it (a second operator, or the adjudicator itself), not only this operator's /recipients",
+      "each adjudicator's envelope sealed to its dealKey from /recipients when the adjudicator's signature over it verifies (ADR-0059), otherwise to the encryption key in its registration as a source you trust gives it (a second operator, or the adjudicator itself), not only this operator's /recipients",
     ],
     defaults: givenAt ? {} : { submittedAt },
     ...(forBuyer ? {} : { notices: [`Buyer envelope: none for ${c.buyer}. If you meant a delivery for this buyer only, seal the content key to buyerEncryptionPublicKey too; without it the buyer cannot accept early and gets its key only with an adjudicator's accept`] }),

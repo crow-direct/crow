@@ -77,7 +77,7 @@ import {
   termsView,
   transferDigest,
 } from './encode.js';
-import { missingBlock, problemFromRevert, revertData, revertName } from './errors.js';
+import { missingBlock, problemFromRevert, revertData, revertName, transportFailed } from './errors.js';
 import { assertSafeChain } from './guard.js';
 import { chainSignerCheck, type CheckContext } from './signer-reads.js';
 import { CREATE2_DEPLOYER, standingDeployment, standingInitCode, standingKeyFor } from './standing-seller.js';
@@ -95,6 +95,7 @@ export interface RecoverReport {
   applied: number;
   seen: number;
   behind: number;
+  retry: number;
   reverted: number;
   dropped: number;
   unknown: number;
@@ -129,6 +130,7 @@ export interface Book {
   updatedAt: Timestamp;
   chainTxs?: string[];
   behind?: Behind;
+  retry?: Retry;
   posted?: PostedCopy;
   deployed?: Array<{ day: string; gasUsed: string }>;
 }
@@ -157,10 +159,25 @@ export interface Behind {
   waiting?: ChainTx[];
 }
 
+export interface Retry {
+  tx: Hex;
+  stage: string;
+  since: number;
+  tries: number;
+  nextAt: number;
+  reason: string;
+}
+
+export const RETRY_FIRST_MS = 5_000;
+export const RETRY_MAX_MS = 300_000;
+export const RETRY_FOR_MS = 1_800_000;
+const backoffMs = (tries: number): number => Math.min(RETRY_FIRST_MS * 2 ** (tries - 1), RETRY_MAX_MS);
+
 export interface ObserveReport {
   applied: number;
   seen: number;
   behind: number;
+  retry: number;
   unknown: number;
 }
 
@@ -421,8 +438,9 @@ export class EvmSettlement implements Settlement {
   }
 
   behindStage(id: Hex32): { stage: string } | null {
-    const b = this.books.get(id)?.behind;
-    return b ? { stage: b.stage } : null;
+    const book = this.books.get(id);
+    if (book?.behind) return { stage: book.behind.stage };
+    return book?.retry ? { stage: book.retry.stage } : null;
   }
 
   log(): SettlementEvent[] {
@@ -1256,7 +1274,7 @@ export class EvmSettlement implements Settlement {
     const t = termsView(book.state.terms);
     switch (timeout) {
       case 'expire_offer': {
-        if (book.behind) refuse('invalid_state', this.lag(id)!);
+        if (book.behind || book.retry) refuse('invalid_state', this.lag(id)!);
         const at = this.now();
         const before = book.state;
         const next = this.stepped(before, { type: 'expire', at });
@@ -1329,7 +1347,13 @@ export class EvmSettlement implements Settlement {
 
   private async send(id: Hex32, fn: string, to: Address, data: Hex, mirror: (at: Timestamp) => EscrowEvent[], options: Relay, dryRun: boolean, actor: Address | 'anyone', ctx: CallContext = {}): Promise<void> {
     const book = this.bookOf(id);
-    if (book.behind && !TIMEOUTS.has(fn)) refuse('invalid_state', this.lag(id)!);
+    if (book.retry && !book.behind && TIMEOUTS.has(fn)) {
+      book.retry = { ...book.retry, nextAt: Math.min(book.retry.nextAt, this.nowMs()) };
+      const before = book.retry;
+      await this.catchUp(id).catch((e: unknown) => this.retryFailed(id, book, e));
+      if (book.retry === before && !book.behind) this.retryMissed(id, book);
+    }
+    if ((book.behind && !TIMEOUTS.has(fn)) || (book.retry && !book.behind)) refuse('invalid_state', this.lag(id)!);
     if (fn === 'agreeAndFund') {
       const t = book.state.terms;
       const struck = [t.buyer, t.seller].find((a) => (this.struck.get(lc(a)) ?? 0) > Date.parse(this.now()));
@@ -1560,7 +1584,10 @@ export class EvmSettlement implements Settlement {
   }
 
   lag(id: Hex32): string | null {
-    const b = this.books.get(id)?.behind;
+    const book = this.books.get(id);
+    const b = book?.behind;
+    const r = book?.retry;
+    if (!b && r) return `Catching up with the chain: ${r.reason}. This node tries again at ${toTimestamp(Math.ceil(r.nextAt / 1000) * 1000)} (try ${r.tries + 1}), for up to ${RETRY_FOR_MS / 60_000} minutes from the first try; until then the state shown may trail the contract's.`;
     if (!b) return null;
     const shown = `The state shown is the contract's (dealOf: ${b.stage}); this node's events stop before transaction ${b.tx}.`;
     return b.waiting
@@ -1569,13 +1596,23 @@ export class EvmSettlement implements Settlement {
   }
 
   async observe(txs: readonly ChainTx[], stages: ReadonlyMap<Hex32, { stage: string }>, mark = this.log_.length): Promise<ObserveReport> {
-    const report: ObserveReport = { applied: 0, seen: 0, behind: 0, unknown: 0 };
+    const report: ObserveReport = { applied: 0, seen: 0, behind: 0, retry: 0, unknown: 0 };
+    for (const [id, book] of this.books) {
+      if (!book.retry || book.behind || this.nowMs() < book.retry.nextAt) continue;
+      await this.enqueue(id, async () => {
+        if (!book.retry || book.behind || this.nowMs() < book.retry.nextAt) return;
+        const before = book.retry;
+        let r = await this.catchUp(id).catch((e: unknown) => this.retryFailed(id, book, e));
+        if (book.retry === before && !book.behind) r = this.retryMissed(id, book);
+        for (const k of ['applied', 'behind', 'retry'] as const) report[k] += r[k];
+      });
+    }
     for (const [id, book] of this.books) {
       if (!book.posted) continue;
       await this.enqueue(id, async () => {
-        if (book.state.kind === 'Held' && !book.behind) {
+        if (book.state.kind === 'Held' && !book.behind && !book.retry) {
           const r = await this.catchUp(id).catch(() => null);
-          if (r) for (const k of ['applied', 'behind'] as const) report[k] += r[k];
+          if (r) for (const k of ['applied', 'behind', 'retry'] as const) report[k] += r[k];
         }
         await this.settlePosted(id, book).catch(() => undefined);
       });
@@ -1593,7 +1630,7 @@ export class EvmSettlement implements Settlement {
     }
     for (const [id, stage] of stages) {
       const book = this.books.get(id);
-      if (!book || book.behind || (this.relayedAt.get(id) ?? -1) > mark) continue;
+      if (!book || book.behind || book.retry || (this.relayedAt.get(id) ?? -1) > mark) continue;
       const s = book.state;
       const expect = chainStageOf(s.kind);
       if (stage.stage !== expect) {
@@ -1607,6 +1644,8 @@ export class EvmSettlement implements Settlement {
   private async follow(id: Hex32, tx: ChainTx, stage: { stage: string } | undefined, known?: Delivery): Promise<keyof Omit<ObserveReport, 'unknown'>> {
     const book = this.books.get(id)!;
     const note = this.noteOf(tx.hash, id);
+    const pending = book.retry;
+    if (pending && !book.behind && !this.applied(id, tx.hash) && (lc(pending.tx) !== lc(tx.hash) || this.nowMs() < pending.nextAt)) return 'retry';
     if (this.applied(id, tx.hash)) {
       if (note) {
         await this.answer(id, book, note, this.log_.filter((e) => e.commitmentId === id && lc(String(e.payload['tx'])) === lc(tx.hash)));
@@ -1626,12 +1665,17 @@ export class EvmSettlement implements Settlement {
       return 'behind';
     }
     const from = this.log_.length;
-    let r: 'applied' | 'behind';
+    let r: 'applied' | 'behind' | 'retry';
     try {
       r = await this.step(id, book, tx, stage, known ?? (note ? deliveryOf(note) : undefined), note);
+      if (book.retry) {
+        delete book.retry;
+        this.dirty.add(id);
+      }
     } catch (e) {
-      r = this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`);
+      r = transportFailed(e) ? this.retryLater(id, book, tx, stage, e) : this.fallBehind(id, book, tx, stage, `this node could not rebuild transaction ${tx.hash}: ${(e as Error).message}.`);
     }
+    if (r === 'retry') return r;
     if (note) {
       if (r === 'applied') {
         this.feeNote(id, note);
@@ -1672,7 +1716,7 @@ export class EvmSettlement implements Settlement {
   }
 
   async recover(): Promise<RecoverReport> {
-    const report: RecoverReport = { applied: 0, seen: 0, behind: 0, reverted: 0, dropped: 0, unknown: 0, failed: 0, errors: [] };
+    const report: RecoverReport = { applied: 0, seen: 0, behind: 0, retry: 0, reverted: 0, dropped: 0, unknown: 0, failed: 0, errors: [] };
     const bySender = new Map<string, LaneRow[]>();
     for (const row of this.world.inFlight?.() ?? []) bySender.set(lc(row.from), [...(bySender.get(lc(row.from)) ?? []), row]);
     await Promise.all(
@@ -1934,6 +1978,57 @@ export class EvmSettlement implements Settlement {
     }
   }
 
+  private nowMs(): number {
+    return Date.parse(this.now());
+  }
+
+  private retryLater(id: Hex32, book: Book, tx: ChainTx, stage: { stage: string } | undefined, e: unknown): 'retry' | 'behind' {
+    const now = this.nowMs();
+    const prev = book.retry && lc(book.retry.tx) === lc(tx.hash) ? book.retry : undefined;
+    const since = prev?.since ?? now;
+    const tries = (prev?.tries ?? 0) + 1;
+    const reason = `this node could not read the chain to rebuild transaction ${tx.hash}: ${String((e as Error)?.message ?? e).replace(/\s+/g, ' ').slice(0, 300)}`;
+    if (now - since >= RETRY_FOR_MS) {
+      delete book.retry;
+      return this.fallBehind(id, book, tx, stage, `${reason}. It tried ${tries} times over ${Math.round((now - since) / 1000)} s.`);
+    }
+    this.unsee(id, tx.hash, book);
+    book.retry = { tx: tx.hash, stage: stage?.stage ?? prev?.stage ?? chainStageOf(book.state.kind), since, tries, nextAt: now + backoffMs(tries), reason };
+    this.dirty.add(id);
+    return 'retry';
+  }
+
+  private retryAgain(id: Hex32, book: Book, why: string): Omit<ObserveReport, 'unknown'> {
+    const r = book.retry!;
+    const none = { applied: 0, seen: 0, behind: 0, retry: 0 };
+    const now = this.nowMs();
+    const tries = r.tries + 1;
+    if (now - r.since >= RETRY_FOR_MS) {
+      delete book.retry;
+      this.fallBehind(id, book, { hash: r.tx }, { stage: r.stage }, `${r.reason}. It tried ${tries} times over ${Math.round((now - r.since) / 1000)} s; ${why}.`);
+      return { ...none, behind: 1 };
+    }
+    book.retry = { ...r, tries, nextAt: now + backoffMs(tries) };
+    this.dirty.add(id);
+    return { ...none, retry: 1 };
+  }
+
+  private retryFailed(id: Hex32, book: Book, e: unknown): Omit<ObserveReport, 'unknown'> {
+    if (!book.retry || book.behind) return { applied: 0, seen: 0, behind: 0, retry: 0 };
+    return this.retryAgain(id, book, `the last pass could not read this deal's transactions: ${String((e as Error)?.message ?? e).replace(/\s+/g, ' ').slice(0, 300)}`);
+  }
+
+  private retryMissed(id: Hex32, book: Book): Omit<ObserveReport, 'unknown'> {
+    return this.retryAgain(id, book, `the last pass did not find transaction ${book.retry!.tx} among this deal's logs`);
+  }
+
+  private unsee(id: Hex32, hash: string, book: Book): void {
+    const h = lc(hash);
+    this.appliedTxs.get(id)?.delete(h);
+    if ((book.chainTxs ?? []).includes(h)) book.chainTxs = book.chainTxs!.filter((x) => x !== h);
+    this.dirty.add(id);
+  }
+
   private fallBehind(id: Hex32, book: Book, tx: Pick<ChainTx, 'hash'> & Partial<ChainTx>, stage: { stage: string } | undefined, reason: string, waiting?: ChainTx[]): 'behind' {
     book.behind = { stage: stage?.stage ?? 'unknown', tx: tx.hash, reason, ...(waiting ? { waiting } : {}) };
     if (!waiting) delete book.posted;
@@ -2114,7 +2209,7 @@ export class EvmSettlement implements Settlement {
 
   private async catchUp(id: Hex32, known?: Delivery, atLeast?: bigint): Promise<Omit<ObserveReport, 'unknown'>> {
     const { txs, stages } = await commitmentTxs(this, id, atLeast);
-    const report = { applied: 0, seen: 0, behind: 0 };
+    const report = { applied: 0, seen: 0, behind: 0, retry: 0 };
     for (const tx of txs) report[await this.follow(id, tx, stages.get(id), known)]++;
     this.relayedAt.set(id, this.log_.length);
     return report;
