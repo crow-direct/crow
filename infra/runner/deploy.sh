@@ -32,6 +32,8 @@ if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"; else
 fi
 git -C "$ROOT" fetch --quiet origin "$sha" 2>/dev/null || git -C "$ROOT" fetch --quiet origin
 installer="$(git -C "$ROOT" show "$sha:infra/runner/install.sh")" || die "holdback $sha has no infra/runner/install.sh"
+git -C "$ROOT" fetch --quiet origin main 2>/dev/null || true
+if git -C "$ROOT" merge-base --is-ancestor "$sha" origin/main 2>/dev/null; then on_main="yes"; else on_main="NO: this commit is not merged into main"; fi
 
 clean() { [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ] || die "$1 has local changes: commit or discard them first"; }
 clean "$slack"; clean "$vault"
@@ -42,7 +44,8 @@ vault_sha="$(git -C "$vault" rev-parse HEAD)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-node "$HERE/server-config.mjs" slack "$config" > "$work/slack-config.json"
+git -C "$ROOT" show "$sha:infra/runner/server-config.mjs" > "$work/server-config.mjs" || die "holdback $sha has no infra/runner/server-config.mjs"
+node "$work/server-config.mjs" slack "$config" > "$work/slack-config.json"
 
 if [ -n "$agent" ]; then
   [ -f "$agent/agent.json" ] && [ -f "$agent/rules.json" ] || die "$agent is not an agent folder (agent.json, rules.json)"
@@ -59,6 +62,7 @@ cat <<EOF
 deploy: Crow's always-on runner
   Server:           $user@$host
   Holdback:         $sha ($ref)
+  On main:          $on_main
   Slack app:        $slack_sha ($slack)
   Vault client:     $vault_sha ($vault, with its out/ ABIs)
   Slack app config: $config, with the server's runner and folder
@@ -72,7 +76,7 @@ fi
 
 ssh_() { ssh -o BatchMode=yes "$user@$host" "$@"; }
 up() { ssh_ "sudo sh -c 'umask 077; cat > /srv/crow/incoming/$1'"; }
-ssh_ 'sudo install -d -m 0700 -o root -g root /srv/crow/incoming'
+ssh_ 'sudo rm -rf /srv/crow/incoming && sudo install -d -m 0700 -o root -g root /srv/crow/incoming'
 git -C "$slack" archive --format=tar HEAD | up slack-app.tar
 printf '%s\n' "$slack_sha" | up slack-app-commit
 tar -C "$vault" -czf - out | up vault-out.tgz

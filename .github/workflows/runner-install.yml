@@ -2,10 +2,10 @@ name: runner-install
 
 on:
   pull_request:
-    paths: ['infra/host/**', 'infra/runner/**', '.github/workflows/runner-install.yml']
+    paths: ['infra/host/**', 'infra/runner/**', 'tools/procure/**', 'tools/duet/**', 'packages/**', 'examples/**', '.nvmrc', 'package.json', 'pnpm-lock.yaml', '.github/workflows/runner-install.yml']
   push:
     branches: [main]
-    paths: ['infra/host/**', 'infra/runner/**', '.github/workflows/runner-install.yml']
+    paths: ['infra/host/**', 'infra/runner/**', 'tools/procure/**', 'tools/duet/**', 'packages/**', 'examples/**', '.nvmrc', 'package.json', 'pnpm-lock.yaml', '.github/workflows/runner-install.yml']
 
 permissions:
   contents: read

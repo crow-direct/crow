@@ -14,6 +14,9 @@ host_dirs() {
   chmod 0755 "$SRV"
   install -d -m 0700 -o root -g root "$SRV/incoming"
   install -d -m 0711 -o root -g root "$ETC"
+  printf 'root\n' > /etc/cron.allow
+  printf 'root\n' > /etc/at.allow
+  chmod 0644 /etc/cron.allow /etc/at.allow
 }
 
 ensure_user() {
@@ -21,39 +24,47 @@ ensure_user() {
 }
 
 install_node() {
-  local major="$1" narch work base file
-  [[ "$major" =~ ^[0-9]+$ ]] || die "install_node takes a major version"
-  if [ "$(node --version 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/')" != "$major" ]; then
-    case "$(uname -m)" in x86_64) narch=x64 ;; aarch64) narch=arm64 ;; *) die "no Node build for $(uname -m)" ;; esac
+  local pins="${1:-$HOST_DIR/node.sha256}" narch file version work
+  case "$(uname -m)" in x86_64) narch=x64 ;; aarch64) narch=arm64 ;; *) die "no Node build for $(uname -m)" ;; esac
+  file="$(grep -Eo "node-v[0-9]+\.[0-9]+\.[0-9]+-linux-${narch}\.tar\.xz$" "$pins" | head -n 1)"
+  [ -n "$file" ] || die "$pins pins no linux-${narch} Node"
+  version="$(printf '%s' "$file" | sed -E 's/^node-(v[0-9.]+)-linux-.*/\1/')"
+  if [ "$(node --version 2>/dev/null)" != "$version" ]; then
     work="$(mktemp -d)"
-    base="https://nodejs.org/dist/latest-v${major}.x"
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$work/SHASUMS256.txt" "$base/SHASUMS256.txt"
-    file="$(grep -Eo "node-v${major}\.[0-9]+\.[0-9]+-linux-${narch}\.tar\.xz" "$work/SHASUMS256.txt" | head -n 1)"
-    [ -n "$file" ] || die "no linux-${narch} tarball listed for Node ${major}"
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$file" "$base/$file"
-    (cd "$work" && grep " ${file}\$" SHASUMS256.txt | sha256sum -c --status) || die "the Node tarball does not match its SHA-256"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$file" "https://nodejs.org/dist/$version/$file"
+    (cd "$work" && grep -E "^[0-9a-f]{64}  ${file}\$" "$pins" | sha256sum -c --status) || die "the Node tarball does not match the SHA-256 pinned in $pins"
     tar -xJf "$work/$file" -C /usr/local --strip-components=1 --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/LICENSE'
     rm -rf "$work"
   fi
   say "node $(node --version)"
 }
 
+pinned_key() {
+  local asc="$1" fpr="$2" out="$3" home
+  home="$(mktemp -d)"
+  gpg --batch --quiet --homedir "$home" --import "$asc" 2>/dev/null || { rm -rf "$home"; return 1; }
+  gpg --batch --quiet --homedir "$home" --export "$fpr" > "$out" 2>/dev/null
+  rm -rf "$home"
+  [ "$(gpg --show-keys --with-colons "$out" 2>/dev/null | grep -c '^pub:')" = 1 ] && gpg --show-keys --with-colons "$out" 2>/dev/null | grep -q "^fpr:::::::::${fpr}:"
+}
+
 install_op() {
-  local arch key
-  if ! command -v op >/dev/null 2>&1; then
+  local arch key work
+  if [ ! -f /etc/apt/sources.list.d/1password.list ]; then
     arch="$(dpkg --print-architecture)"
-    key="$(mktemp)"
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$key" https://downloads.1password.com/linux/keys/1password.asc
-    gpg --show-keys --with-colons "$key" | grep -q "^fpr:::::::::${APT_SIGNER_FPR}:" || die "1Password's signing key does not have the expected fingerprint"
-    gpg --dearmor --yes --output /usr/share/keyrings/1password-archive-keyring.gpg "$key"
+    work="$(mktemp -d)"
+    key="$work/one.gpg"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$work/1password.asc" https://downloads.1password.com/linux/keys/1password.asc
+    pinned_key "$work/1password.asc" "$APT_SIGNER_FPR" "$key" || die "1Password's signing key does not have the expected fingerprint"
+    install -m 0644 "$key" /usr/share/keyrings/1password-archive-keyring.gpg
     echo "deb [arch=${arch} signed-by=/usr/share/keyrings/1password-archive-keyring.gpg] https://downloads.1password.com/linux/debian/${arch} stable main" > /etc/apt/sources.list.d/1password.list
     install -d /etc/debsig/policies/AC2D62742012EA22 /usr/share/debsig/keyrings/AC2D62742012EA22
     curl -fsSL --proto '=https' --tlsv1.2 -o /etc/debsig/policies/AC2D62742012EA22/1password.pol https://downloads.1password.com/linux/debian/debsig/1password.pol
-    gpg --dearmor --yes --output /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg "$key"
-    rm -f "$key"
-    apt-get update -q >/dev/null
-    apt-get install -y -q 1password-cli >/dev/null
+    install -m 0644 "$key" /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
+    rm -rf "$work"
   fi
+  apt-get update -q >/dev/null </dev/null
+  apt-get install -y -q 1password-cli >/dev/null </dev/null
   say "$(op --version | sed 's/^/1Password CLI /')"
 }
 
@@ -79,10 +90,24 @@ host_start() {
     say "  - the 1Password service-account token in $ETC/op-token (the machine's runbook)"
     return 0
   fi
-  systemctl restart crow-secrets.service || die "the secrets did not load: sudo journalctl -u crow-secrets -n 20"
-  systemctl restart "$@"
+  systemctl restart --no-block crow-secrets.service "$@"
   systemctl start crow-heartbeat.timer
+  host_ready crow-secrets.service "" 120 || die "the secrets did not load in 120 s, and the loader keeps trying: sudo journalctl -u crow-secrets -n 20"
+  for u in "$@"; do systemctl start --no-block "$u"; done
   sleep 5
   for u in crow-secrets "$@" crow-heartbeat.timer; do say "${u%.service}: $(systemctl is-active "$u" || true)"; done
-  say "logs: journalctl -u 'crow-*' -f"
+  say "logs: sudo journalctl -u 'crow-*' -f"
+}
+
+host_ready() {
+  local unit="$1" pattern="$2" secs="$3" i id
+  for ((i = 0; i < secs; i++)); do
+    if [ "$(systemctl is-active "$unit" || true)" = active ]; then
+      [ -n "$pattern" ] || return 0
+      id="$(systemctl show -p InvocationID --value "$unit")"
+      [ -z "$id" ] || ! journalctl -q --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$id" 2>/dev/null | grep -Eq "$pattern" || return 0
+    fi
+    sleep 1
+  done
+  return 1
 }

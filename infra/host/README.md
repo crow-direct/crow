@@ -8,13 +8,13 @@ A machine is this base plus its own install script, units and files. The base fi
 
 | Choice | What every machine does |
 | --- | --- |
-| Provider and image | A DigitalOcean Droplet, Ubuntu 24.04 LTS, created by Rafa. Its own tag (such as `crow-runner` or `crow-gofer`), never `party` |
-| First boot | `cloud-init.yaml`: one admin login `crow` for Rafa's SSH key; no password or root login; ufw allows SSH in and everything out; automatic security updates; a persistent journal of up to 1 GB and 90 days. No code and no secret |
+| Provider and image | A DigitalOcean Droplet, Ubuntu 24.04 LTS, created by Rafa in his own team, never `crow-parties`. Its own tag (such as `crow-runner` or `crow-gofer`), never `party`. No backups or snapshots: they would hold the 1Password token |
+| First boot | `cloud-init.yaml`: one admin login `crow` for Rafa's SSH key; no password or root login; ufw allows SSH in and everything out; automatic security updates, with a reboot at 04:30 when one needs it; a persistent journal of up to 1 GB and 90 days. No code and no secret |
 | Network | A DigitalOcean cloud firewall allows SSH from Rafa's address only. Outbound is open unless a machine adds its own rules |
 | Install and update | One command on Rafa's Mac (`deploy.sh` of the machine). It shows the commits, waits for a typed yes, uploads what the server cannot clone to `/srv/crow/incoming`, and runs the machine's `install.sh` from a pinned commit over SSH. The same command updates after a merge. The server holds no credential for deploys |
 | Code | Under `/srv/crow`, owned by root, read-only to the services |
-| Services | One system user per service: no login shell, no password, no sudo. systemd restarts each 10 s after any stop, and never gives up (`StartLimitIntervalSec=0`). Sandboxing: `ProtectSystem=full`, `ProtectHome=true`, `PrivateTmp=true` and `NoNewPrivileges=true` where no sudo rule is needed |
-| Secrets | One 1Password service account per machine, which reads one vault (`crow-<machine>`) and nothing else. `crow-secrets.service` reads them at start into `/run/crow` (memory), as the manifest says. Stopping it removes them, and stops the units that require it |
+| Services | One system user per service: no login shell, no password, no sudo, no cron or `at` (only root is in `/etc/cron.allow` and `/etc/at.allow`). systemd restarts each 10 s after any stop, and never gives up (`StartLimitIntervalSec=0`). Sandboxing: `ProtectSystem=full`, `ProtectHome=true`, `PrivateTmp=true` and `NoNewPrivileges=true` where no sudo rule is needed |
+| Secrets | One 1Password service account per machine, which reads one vault (`crow-<machine>`) and nothing else. `crow-secrets.service` reads them at start into `/run/crow` (memory), as the manifest says, and tries again (10 s, doubling to 5 min) until a read works; the units that require it wait meanwhile. Stopping it removes them, and stops the units that require it. The token itself stays on disk in `/etc/crow/op-token` |
 | Heartbeat | `crow-heartbeat.timer`, every minute, posts to `#alerts` (below) |
 
 ## Files
@@ -23,10 +23,11 @@ A machine is this base plus its own install script, units and files. The base fi
 - `base.sh`: the machine's `install.sh` sources it from a holdback checkout at a pinned commit, as root.
   - `host_dirs` makes `/srv/crow`, `/usr/local/lib/crow` and `/etc/crow`.
   - `ensure_user <name>` adds a service user.
-  - `install_node <major>` installs Node from nodejs.org, checked against its SHA-256 list.
-  - `install_op` installs the 1Password tool from 1Password's apt repository, its signing key checked by fingerprint.
+  - `install_node [pins]` installs the Node release pinned in `node.sha256` (or another pins file) from nodejs.org, checked against the pinned SHA-256. The pins were copied from Node's signed `SHASUMS256.txt.asc`; to update Node, change that file in a reviewed PR.
+  - `install_op` installs or updates the 1Password tool from 1Password's apt repository. Only the signing key with the pinned fingerprint goes into the keyring (`pinned_key`).
   - `install_host <manifest> <heartbeat config> <refs files…>` installs the shared scripts and units and the machine's files.
-  - `host_start <units…>` starts the machine, or names the missing token.
+  - `host_start <units…>` starts the machine, or names the missing token. It waits up to 120 s for the secrets, and fails if they did not load.
+  - `host_ready <unit> <pattern> <seconds>` waits until a unit is active and, with a pattern, until its log since this start has a line matching it. A machine's install uses it to fail a deploy that did not come up.
 - `load-secrets.sh` and `systemd/crow-secrets.service`: the secrets loader.
 - `heartbeat.mjs`, `systemd/crow-heartbeat.service` and `.timer`: the heartbeat.
 
@@ -69,7 +70,7 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo 
   "role": "runner",
   "units": [{ "unit": "crow-slack.service", "name": "Crow's Slack app", "mustRun": true }],
   "sockets": [{ "unit": "crow-slack.service", "name": "the Slack app's socket", "grep": "socket: ", "up": "socket: connected$", "down": "socket: could not open" }],
-  "logs": "journalctl -u crow-slack -n 100"
+  "logs": "sudo journalctl -u crow-slack -n 100"
 }
 ```
 
@@ -82,7 +83,7 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo 
 ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
 ```
 
-The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from it (`InaccessiblePaths`), and the rest of the file system is read-only to it but for its state folder.
+The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from its own file system (`InaccessiblePaths`), and the rest is read-only to it but for its state folder. That sandbox is not a boundary: as root on systemd's socket, the heartbeat could start any unit, and so read the token. What keeps it safe is what it runs: `systemctl show`, `journalctl` and a fixed webhook post, over its own config and log lines it only matches against patterns. A check it cannot make becomes an alert, like any problem.
 
 ## Testing a machine
 

@@ -34,6 +34,11 @@ write_files:
     content: |
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
+  - path: /etc/apt/apt.conf.d/52crow-reboot
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
   - path: /etc/systemd/journald.conf.d/10-crow.conf
     permissions: "0644"
     content: |

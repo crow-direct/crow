@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -43,6 +44,15 @@ describe('heartbeat', () => {
     expect(socketDown(sock, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (refresh_requested)`])).toBe(true);
     expect(socketDown(sock, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (x)`, `${t} socket: connected`])).toBe(false);
     expect(socketDown(sock, [`${t} socket: connected`, `${t} socket: could not open a connection: fetch failed`])).toBe(true);
+  });
+
+  it("reads the runner's socket only from the Slack app's own timestamped lines", () => {
+    const real = readConfig(JSON.parse(readFileSync(join(ROOT, 'infra/runner/heartbeat.json'), 'utf8'))).sockets[0];
+    const t = '2026-12-02T10:00:00.000Z';
+    expect(socketDown(real, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`, `${t} socket: connected`])).toBe(false);
+    expect(socketDown(real, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (refresh_requested)`])).toBe(true);
+    expect(socketDown(real, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`, `${t} socket: handling an envelope failed: socket: connected`])).toBe(true);
+    expect(socketDown(real, [`${t} socket: could not open a connection: fetch failed`, 'socket: connected'])).toBe(true);
   });
 
   it('alerts once after N minutes, reminds every hour, and says when it is back', () => {
@@ -114,6 +124,38 @@ describe('load-secrets.sh', () => {
     expect(loadSecrets(manifest, values, { 'test-key': '["a"]' }, { refs: d }).stderr).toMatch(/test-key is not key.json/);
   });
 
+  it('tries again after a failed load when started with --retry, and stops at the first failure without it', () => {
+    const d = setup();
+    expect(loadSecrets(manifest, values, docs, { refs: d, failFirst: true }).status).toBe(1);
+    const r = loadSecrets(manifest, values, docs, { refs: d, failFirst: true, args: ['--retry'] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/trying again in 1 s/);
+    expect(readFileSync(join(r.run, 'svc/a.env'), 'utf8')).toBe("ONE='SEKRIT-one'\nPLAIN='https://example.test'\n");
+  });
+
+  it('writes through no symbolic link planted in a service folder, and leaves no staging folder behind', () => {
+    const d = setup();
+    const victim = join(d, 'victim');
+    writeFileSync(victim, 'untouched');
+    const pre = mkdtempSync(join(tmpdir(), 'crow-plant-'));
+    const r0 = loadSecrets(manifest, values, docs, { refs: d });
+    expect(r0.status, r0.stderr).toBe(0);
+    for (const f of ['a.env', 'key.json']) rmSync(join(r0.run, 'svc', f));
+    symlinkSync(victim, join(r0.run, 'svc', 'a.env'));
+    symlinkSync(victim, join(r0.run, 'svc', 'key.json'));
+    symlinkSync(victim, join(r0.run, 'svc', 'a.env.building'));
+    const r = spawnSync('bash', [join(H, 'load-secrets.sh')], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_ETC: join(r0.dir, 'etc'), CROW_OP: join(r0.dir, 'op'), CROW_STAGE: pre } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(victim, 'utf8')).toBe('untouched');
+    expect(lstatSync(join(r0.run, 'svc', 'a.env')).isSymbolicLink()).toBe(false);
+    expect(lstatSync(join(r0.run, 'svc', 'key.json')).isSymbolicLink()).toBe(false);
+    expect(readdirSync(pre)).toEqual([]);
+    symlinkSync(d, join(d, 'linkdir'));
+    const linked = loadSecrets(`vault crow-test\ndir ${join(d, 'linkdir')} svc\n`, values, docs, { refs: d });
+    expect(linked.status).toBe(1);
+    expect(linked.stderr).toMatch(/is a symbolic link/);
+  });
+
   it('writes a document as it is for a file line, such as a PEM key', () => {
     const pem = '-----BEGIN TEST KEY-----\nSEKRIT\n-----END TEST KEY-----\n';
     const r = loadSecrets('vault crow-test\ndir {run}/svc svc\nfile app-pem {run}/svc/app.pem svc\n', {}, { 'app-pem': pem });
@@ -122,6 +164,28 @@ describe('load-secrets.sh', () => {
     expect(statSync(join(r.run, 'svc/app.pem')).mode & 0o777).toBe(0o400);
     expect(`${r.stdout}${r.stderr}`).not.toMatch(/SEKRIT/);
     expect(loadSecrets('vault crow-test\nfile app-pem /nowhere/x svc\n', {}, { 'app-pem': '' }).status).toBe(1);
+  });
+});
+
+describe('pinned_key in base.sh', () => {
+  const fn = readFileSync(join(H, 'base.sh'), 'utf8').match(/^pinned_key\(\) \{[\s\S]*?^\}$/m)![0];
+  const home = mkdtempSync(join(tmpdir(), 'crow-gpg-'));
+  const gpg = (...a: string[]) => spawnSync('gpg', ['--batch', '--homedir', home, ...a], { encoding: 'utf8' });
+  const fprOf = (uid: string) => gpg('--with-colons', '--list-keys', uid).stdout.split('\n').find((l) => l.startsWith('fpr:'))!.split(':')[9]!;
+  const check = (asc: string, fpr: string) => spawnSync('bash', ['-c', `${fn}\npinned_key "$1" "$2" "$3"`, 'x', asc, fpr, join(home, 'out.gpg')], { encoding: 'utf8' });
+
+  it('keeps only the pinned key, and refuses a file without it', () => {
+    for (const u of ['pinned@crow.test', 'extra@crow.test']) expect(gpg('--passphrase', '', '--quick-gen-key', u, 'ed25519', 'sign', 'never').status).toBe(0);
+    const pinned = fprOf('pinned@crow.test');
+    const both = join(home, 'both.asc');
+    writeFileSync(both, gpg('--armor', '--export', 'pinned@crow.test', 'extra@crow.test').stdout);
+    const extra = join(home, 'extra.asc');
+    writeFileSync(extra, gpg('--armor', '--export', 'extra@crow.test').stdout);
+    expect(check(both, pinned).status).toBe(0);
+    const kept = spawnSync('gpg', ['--show-keys', '--with-colons', join(home, 'out.gpg')], { encoding: 'utf8' }).stdout;
+    expect(kept.split('\n').filter((l) => l.startsWith('pub:'))).toHaveLength(1);
+    expect(kept).toContain(`fpr:::::::::${pinned}:`);
+    expect(check(extra, pinned).status).not.toBe(0);
   });
 });
 

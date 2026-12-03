@@ -73,7 +73,7 @@ function show(unit) {
 function logLines(unit, grep, sinceUnix) {
   let out;
   try {
-    out = execFileSync('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-q', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    out = execFileSync('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-q', '-n', '2000', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     if (e.status === 1 && !String(e.stderr ?? '').trim()) return [];
     throw new Error(`journalctl for ${unit} failed: ${String(e.stderr ?? e.message).trim().slice(0, 200)}`);
@@ -90,17 +90,22 @@ export async function main(env = process.env, now = Date.now()) {
   try { state = JSON.parse(readFileSync(file, 'utf8')); } catch {}
   const problems = [];
   const shown = new Map();
+  const cannot = (key, name, e) => problems.push({ key: `check:${key}`, text: `the heartbeat could not check ${name}: ${String(e?.message ?? e).split('\n')[0].slice(0, 200)}` });
   for (const u of cfg.units) {
-    const s = show(u.unit);
-    shown.set(u.unit, s);
-    const p = unitProblem(u, s);
-    if (p) problems.push({ key: u.unit, text: p });
+    try {
+      const s = show(u.unit);
+      shown.set(u.unit, s);
+      const p = unitProblem(u, s);
+      if (p) problems.push({ key: u.unit, text: p });
+    } catch (e) { cannot(u.unit, u.name, e); }
   }
   for (const s of cfg.sockets) {
-    const unit = shown.get(s.unit) ?? show(s.unit);
-    if (unit.ActiveState !== 'active') continue;
-    const since = Number(String(unit.ActiveEnterTimestamp ?? '').replace('@', '')) || Math.floor(now / 1000) - 3600;
-    if (socketDown(s, logLines(s.unit, s.grep, since))) problems.push({ key: `socket:${s.unit}`, text: `${s.name} is not connected` });
+    try {
+      const unit = shown.get(s.unit) ?? show(s.unit);
+      if (unit.ActiveState !== 'active') continue;
+      const since = Number(String(unit.ActiveEnterTimestamp ?? '').replace('@', '')) || Math.floor(now / 1000) - 3600;
+      if (socketDown(s, logLines(s.unit, s.grep, since))) problems.push({ key: `socket:${s.unit}`, text: `${s.name} is not connected` });
+    } catch (e) { cannot(`socket:${s.unit}`, s.name, e); }
   }
   const r = step(state, problems, now, minutes);
   mkdirSync(dir, { recursive: true });

@@ -6,8 +6,17 @@ ETC="${CROW_ETC:-/etc/crow}"
 MANIFEST="${CROW_MANIFEST:-$ETC/secrets.manifest}"
 OP="${CROW_OP:-op}"
 die() { printf 'load-secrets: %s\n' "$*" >&2; exit 1; }
+if [ "${1:-}" = --retry ]; then
+  wait="${CROW_RETRY_SECONDS:-10}"
+  until "$0"; do
+    printf 'load-secrets: trying again in %d s\n' "$wait" >&2
+    sleep "$wait"
+    wait=$((wait * 2)); [ "$wait" -le 300 ] || wait=300
+  done
+  exit 0
+fi
 root() { [ "$(id -u)" = 0 ]; }
-own() { if root; then chown "$1:$1" "$2"; fi; }
+own() { if root; then chown -h "$1:$1" "$2"; fi; }
 
 token="$ETC/op-token"
 [ -s "$token" ] || die "no service-account token at $token: put it there (the machine's runbook), then: sudo systemctl restart crow-secrets"
@@ -22,9 +31,9 @@ export OP_SERVICE_ACCOUNT_TOKEN
 
 vault=""
 outs=""
-built() { printf '%s.building' "$1"; }
-cleanup() { local o; for o in $outs; do rm -f "$(built "$o")" "$(built "$o").owner"; done; }
-trap cleanup EXIT
+STAGE="$(mktemp -d "${CROW_STAGE:-/run}/crow-secrets.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+built() { printf '%s/%s.building' "$STAGE" "$(printf '%s' "$1" | tr '/' '_')"; }
 
 env_line() {
   local refs="$1" out="$2" who="$3" need="$4" label="${1##*/}" n=0 skipped=0 line name value v b
@@ -38,7 +47,7 @@ env_line() {
     [[ "$name" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "$label: a line is not NAME=value"
     if [[ "$value" == op://* ]]; then
       [[ "$value" == "op://$vault/"* ]] || die "$label: $name names a vault other than $vault"
-      if ! v="$("$OP" read --no-newline "$value" 2>/dev/null)"; then
+      if ! v="$("$OP" read --no-newline "$value" 2>/dev/null </dev/null)"; then
         if [ "$need" = optional ]; then skipped=$((skipped + 1)); continue; fi
         die "could not read $value for $name: is the item in the vault $vault, and can the service account read that vault?"
       fi
@@ -55,8 +64,8 @@ env_line() {
 
 doc_line() {
   local item="$1" out="$2" who="$3" tmp
-  tmp="$(mktemp "$out.XXXXXX")"
-  "$OP" document get "$item" --vault "$vault" --out-file "$tmp" --force >/dev/null 2>&1 || { rm -f "$tmp"; die "could not read the document $item from the vault $vault"; }
+  tmp="$(mktemp "$STAGE/doc.XXXXXX")"
+  "$OP" document get "$item" --vault "$vault" --out-file "$tmp" --force >/dev/null 2>&1 </dev/null || { rm -f "$tmp"; die "could not read the document $item from the vault $vault"; }
   node -e 'const k = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!k || typeof k !== "object" || Array.isArray(k) || !Object.values(k).every((v) => typeof v === "string" && v.length > 0)) process.exit(3);' "$tmp" 2>/dev/null \
     || { rm -f "$tmp"; die "the document $item is not $(basename "$out") (a JSON object of strings)"; }
   chmod 0400 "$tmp"
@@ -67,8 +76,8 @@ doc_line() {
 
 file_line() {
   local item="$1" out="$2" who="$3" tmp
-  tmp="$(mktemp "$out.XXXXXX")"
-  "$OP" document get "$item" --vault "$vault" --out-file "$tmp" --force >/dev/null 2>&1 || { rm -f "$tmp"; die "could not read the document $item from the vault $vault"; }
+  tmp="$(mktemp "$STAGE/doc.XXXXXX")"
+  "$OP" document get "$item" --vault "$vault" --out-file "$tmp" --force >/dev/null 2>&1 </dev/null || { rm -f "$tmp"; die "could not read the document $item from the vault $vault"; }
   [ -s "$tmp" ] || { rm -f "$tmp"; die "the document $item is empty"; }
   chmod 0400 "$tmp"
   own "$who" "$tmp"
@@ -81,7 +90,7 @@ while read -r kind a b c d extra || [ -n "${kind:-}" ]; do
   [ -z "${extra:-}" ] || die "manifest: too many fields on a $kind line"
   case "$kind" in
     vault) [[ "$a" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "manifest: vault takes a lower-case vault name"; vault="$a" ;;
-    dir) mkdir -p "$a"; chmod 0700 "$a"; own "$b" "$a" ;;
+    dir) [ ! -L "$a" ] || die "manifest: $a is a symbolic link"; mkdir -p "$a"; chmod 0700 "$a"; own "$b" "$a" ;;
     env) [ -n "$vault" ] || die "manifest: vault comes first"; case "$d" in required|optional) ;; *) die "manifest: env ends with required or optional" ;; esac; env_line "$a" "$b" "$c" "$d" ;;
     doc) [ -n "$vault" ] || die "manifest: vault comes first"; doc_line "$a" "$b" "$c" ;;
     file) [ -n "$vault" ] || die "manifest: vault comes first"; file_line "$a" "$b" "$c" ;;
@@ -90,9 +99,9 @@ while read -r kind a b c d extra || [ -n "${kind:-}" ]; do
 done < "$MANIFEST"
 
 for o in $outs; do
+  [ ! -d "$o" ] || die "$o is a folder"
   b="$(built "$o")"
   who="$(cat "$b.owner")"
-  rm -f "$b.owner"
   chmod 0400 "$b"
   own "$who" "$b"
   mv -f "$b" "$o"

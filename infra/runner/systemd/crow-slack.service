@@ -13,6 +13,7 @@ EnvironmentFile=/run/crow/slack.env
 Environment=CROW_SLACK_CONFIG=/etc/crow/slack-config.json
 WorkingDirectory=/srv/crow/slack-app
 ExecStart=/usr/local/bin/node --no-warnings src/main.ts
+ExecStartPost=+/usr/bin/systemctl start --no-block crow-procure-resume.service
 Restart=always
 RestartSec=10
 ProtectSystem=full

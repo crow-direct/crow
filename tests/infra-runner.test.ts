@@ -75,31 +75,56 @@ describe("the runner's secrets manifest", () => {
 });
 
 describe('procure.sh', () => {
-  const run = (args: string[]) => {
-    const dir = mkdtempSync(join(tmpdir(), 'crow-procure-'));
-    const env = join(dir, 'runner.env');
-    writeFileSync(env, '');
-    const node = join(dir, 'node');
-    writeFileSync(node, '#!/bin/sh\necho "$@"\n');
-    chmodSync(node, 0o755);
-    return spawnSync('bash', [join(R, 'procure.sh'), ...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENT: dir, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_HOLDBACK: '/srv/crow/holdback' } });
-  };
+  const dir = mkdtempSync(join(tmpdir(), 'crow-procure-'));
+  const env = join(dir, 'runner.env');
+  writeFileSync(env, '');
+  const node = join(dir, 'node');
+  writeFileSync(node, '#!/bin/sh\necho "$@"\n');
+  chmodSync(node, 0o755);
+  const run = (args: string[]) => spawnSync('bash', [join(R, 'procure.sh'), ...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENT: dir, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_HOLDBACK: '/srv/crow/holdback' } });
+  const who = 'slack:T0ABC:U0ABC';
+  const req = `r-${'a1'.repeat(12)}`;
 
-  it('takes only the job commands on the one agent folder', () => {
-    expect(run(['setup', '/x']).status).toBe(2);
-    expect(run(['run', '/somewhere/else', '--job-id', 'j']).stderr).toMatch(/only the agent folder/);
+  it('starts procure.ts with the runner env file for each shape the Slack app sends', () => {
+    const shapes = [
+      ['run', dir, '--job-id', 'slack-T0ABC-1764700000.123456', '--requester', who, '-'],
+      ['approve', dir, req, 'fund', '--by', who],
+      ['approve', dir, req, 'skip', '--by', who],
+      ...['status', 'details', 'why', 'work', 'chart'].map((w) => ['show', dir, 'job-1', w]),
+      ['check', dir],
+      ['resume', dir],
+    ];
+    for (const a of shapes) {
+      const r = run(a);
+      expect(r.status, `${a.join(' ')}: ${r.stderr}`).toBe(0);
+      expect(r.stdout.trim()).toBe(`--no-warnings --env-file=${env} /srv/crow/holdback/tools/procure/procure.ts ${a.join(' ')}`);
+    }
   });
 
-  it('starts procure.ts with the runner env file', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'crow-procure-'));
-    const env = join(dir, 'runner.env');
-    writeFileSync(env, '');
-    const node = join(dir, 'node');
-    writeFileSync(node, '#!/bin/sh\necho "$@"\n');
-    chmodSync(node, 0o755);
-    const r = spawnSync('bash', [join(R, 'procure.sh'), 'show', dir, 'job1', 'status'], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENT: dir, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_HOLDBACK: '/srv/crow/holdback' } });
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim()).toBe(`--no-warnings --env-file=${env} /srv/crow/holdback/tools/procure/procure.ts show ${dir} job1 status`);
+  it('refuses any other command, folder or argument', () => {
+    const refused = [
+      ['setup', dir],
+      ['run', '/somewhere/else', '--job-id', 'job-1', '--requester', who, '-'],
+      ['show', dir, '../../../../tmp/p', 'work'],
+      ['show', dir, 'job/../../x', 'work'],
+      ['show', dir, 'job-1', 'work', 'extra'],
+      ['show', dir, 'job-1', 'file'],
+      ['run', dir, '--job-id', 'job-1', '--requester', who, '--ask', '-'],
+      ['run', dir, '--job-id', 'job-1', '--requester', who, 'buy everything'],
+      ['run', dir, '--job-id', '../x', '--requester', who, '-'],
+      ['run', dir, '--job-id', 'job-1', '--requester', 'terminal', '-'],
+      ['approve', dir, 'r-short', 'fund', '--by', who],
+      ['approve', dir, req, 'maybe', '--by', who],
+      ['approve', dir, req, 'fund', '--by', 'slack:T0ABC:U0ABC x'],
+      ['check', dir, '--rpc', 'https://evil.example'],
+      ['resume', dir, 'x'],
+    ];
+    for (const a of refused) {
+      const r = run(a);
+      expect(r.status, a.join(' ')).toBe(2);
+      expect(r.stdout, a.join(' ')).toBe('');
+    }
+    expect(run(['show', '/somewhere/else', 'job-1', 'status']).stderr).toMatch(/only the agent folder/);
   });
 });
 
@@ -127,6 +152,25 @@ describe('the files that go to the server', () => {
     for (const u of ['crow-slack.service', 'crow-procure-resume.service']) expect(read(`systemd/${u}`)).toMatch(/^User=crow-/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Restart=always$/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Requires=crow-secrets.service$/m);
+  });
+
+  it('pins one Node release of the major version .nvmrc names, for both server architectures', () => {
+    const pins = readFileSync(join(ROOT, 'infra/host/node.sha256'), 'utf8').trim().split('\n');
+    expect(pins).toHaveLength(2);
+    for (const l of pins) expect(l).toMatch(/^[0-9a-f]{64} {2}node-v\d+\.\d+\.\d+-linux-(x64|arm64)\.tar\.xz$/);
+    const versions = new Set(pins.map((l) => l.match(/node-(v[\d.]+)-/)![1]));
+    expect(versions.size).toBe(1);
+    expect([...versions][0]!.split('.')[0]).toBe(`v${readFileSync(join(ROOT, '.nvmrc'), 'utf8').replace(/\D/g, '')}`);
+  });
+
+  it('runs install.sh only through main, so a deploy over standard input reads the whole script first', () => {
+    const lines = read('install.sh').trimEnd().split('\n');
+    const start = lines.indexOf('main() {');
+    const end = lines.lastIndexOf('}');
+    expect(start).toBeGreaterThan(0);
+    const outside = [...lines.slice(0, start), ...lines.slice(end + 1)].filter((l) => l.trim());
+    for (const l of outside) expect(l).toMatch(/^(#!\/bin\/bash|set -euo pipefail|umask 022|[A-Z_]+=.+|main "\$@")$/);
+    expect(lines.at(-1)).toBe('main "$@"');
   });
 
   it('holds no secret, and no reference to one outside the refs files', () => {
