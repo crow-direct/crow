@@ -1,0 +1,224 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadSecrets, mark } from './infra-op-stub.ts';
+// @ts-expect-error: plain .mjs modules with no type declarations
+import { logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
+
+const ROOT = join(import.meta.dirname, '..');
+const H = join(ROOT, 'infra/host');
+const MIN = 60_000;
+
+const units = [
+  { unit: 'crow-secrets.service', name: 'the secrets loader', mustRun: true },
+  { unit: 'crow-slack.service', name: "Crow's Slack app", mustRun: true },
+  { unit: 'crow-procure-resume.service', name: 'the runner', mustRun: false },
+];
+const sock = { unit: 'crow-slack.service', name: 'the socket', grep: 'socket: ', up: 'socket: connected$', down: 'socket: (could not open a connection|Slack asked to reconnect)|Slack app started' };
+
+describe('heartbeat', () => {
+  it('checks its config', () => {
+    expect(readConfig({ role: 'runner', units, sockets: [sock] }).role).toBe('runner');
+    expect(() => readConfig({ role: 'Runner!', units })).toThrow(/role/);
+    expect(() => readConfig({ role: 'gofer', units: [] })).toThrow(/units/);
+    expect(() => readConfig({ role: 'gofer', units: [{ unit: 'x', name: 'x', mustRun: true }] })).toThrow(/x.service/);
+    expect(() => readConfig({ role: 'gofer', units, sockets: [{ ...sock, up: '(' }] })).toThrow();
+    for (const f of ['../infra/runner/heartbeat.json']) expect(readConfig(JSON.parse(readFileSync(join(import.meta.dirname, f), 'utf8'))).role).toBe('runner');
+  });
+
+  it('names a unit that must run and does not, and one that keeps failing', () => {
+    expect(unitProblem(units[1], { ActiveState: 'active', SubState: 'running' })).toBeNull();
+    expect(unitProblem(units[1], { ActiveState: 'activating', SubState: 'auto-restart' })).toBe("Crow's Slack app is not running (activating, auto-restart)");
+    expect(unitProblem(units[0], { ActiveState: 'failed', SubState: 'failed' })).toBe('the secrets loader is not running (failed)');
+    expect(unitProblem(units[2], { ActiveState: 'inactive', SubState: 'dead' })).toBeNull();
+    expect(unitProblem(units[2], { ActiveState: 'failed', SubState: 'failed' })).toMatch(/keeps failing/);
+  });
+
+  it('reads a socket from the last log line that matches its patterns', () => {
+    const t = '2026-12-02T10:00:00.000Z';
+    expect(socketDown(sock, [])).toBe(true);
+    expect(socketDown(sock, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`])).toBe(true);
+    expect(socketDown(sock, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`, `${t} socket: connected`])).toBe(false);
+    expect(socketDown(sock, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (refresh_requested)`])).toBe(true);
+    expect(socketDown(sock, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (x)`, `${t} socket: connected`])).toBe(false);
+    expect(socketDown(sock, [`${t} socket: connected`, `${t} socket: could not open a connection: fetch failed`])).toBe(true);
+  });
+
+  it("reads the runner's socket only from the Slack app's own timestamped lines", () => {
+    const real = readConfig(JSON.parse(readFileSync(join(ROOT, 'infra/runner/heartbeat.json'), 'utf8'))).sockets[0];
+    const t = '2026-12-02T10:00:00.000Z';
+    expect(socketDown(real, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`, `${t} socket: connected`])).toBe(false);
+    expect(socketDown(real, [`${t} socket: connected`, `${t} socket: Slack asked to reconnect (refresh_requested)`])).toBe(true);
+    expect(socketDown(real, [`${t} Crow's Slack app started for workspace T1, 1 channel(s)`, `${t} socket: handling an envelope failed: socket: connected`])).toBe(true);
+    expect(socketDown(real, [`${t} socket: could not open a connection: fetch failed`, 'socket: connected'])).toBe(true);
+  });
+
+  it('reads the socket as connected right after a restart, though journalctl prints newest first with --grep and --lines', () => {
+    const real = readConfig(JSON.parse(readFileSync(join(ROOT, 'infra/runner/heartbeat.json'), 'utf8'))).sockets[0];
+    const at = (s: number) => ({ sec: 1_764_745_700 + s, msg: `${new Date((1_764_745_700 + s) * 1000).toISOString()}` });
+    const journal = [
+      [0, "Crow's Slack app started for workspace T0TEST, 1 channel(s)"], [1, 'probe show: exit 4'], [1, 'socket: connected'],
+      [53, "Crow's Slack app started for workspace T0TEST, 1 channel(s)"], [53, 'probe crontab: not allowed'], [53, 'socket: connected'],
+    ].map(([s, m]) => ({ sec: at(s as number).sec, MESSAGE: `${at(s as number).msg} ${m}` }));
+    const journalctl = (_cmd: string, args: string[]) => {
+      const since = Number(args[args.indexOf('--since') + 1]!.slice(1));
+      const n = args.includes('-n') ? args[args.indexOf('-n') + 1]! : '';
+      const grep = new RegExp(args[args.indexOf('-g') + 1]!);
+      const newestFirst = args.includes('--reverse') || (n !== '' && !n.startsWith('+') && args.includes('-g'));
+      const rows = journal.filter((e) => e.sec >= since && grep.test(e.MESSAGE)).map((e) => JSON.stringify({ MESSAGE: e.MESSAGE }));
+      return `${(newestFirst ? rows.reverse() : rows).join('\n')}\n`;
+    };
+    const restartedAt = at(53).sec;
+    expect(socketDown(real, logLines('crow-slack.service', real.grep, restartedAt, journalctl))).toBe(false);
+    expect(socketDown(real, logLines('crow-slack.service', real.grep, at(0).sec, journalctl))).toBe(false);
+    const asJournalPrints = journalctl('journalctl', ['--since', `@${restartedAt}`, '-n', '2000', '-g', real.grep]).trim().split('\n').map((l) => JSON.parse(l).MESSAGE);
+    expect(socketDown(real, asJournalPrints)).toBe(true);
+  });
+
+  it('alerts once after N minutes, reminds every hour, and says when it is back', () => {
+    const p = [{ key: 'crow-slack.service', text: "Crow's Slack app is not running (failed)" }];
+    let r = step({}, p, 0, 5);
+    expect(r.posts).toEqual([]);
+    r = step(r.state, [{ ...p[0], text: 'another state text' }], 4 * MIN, 5);
+    expect(r.posts).toEqual([]);
+    r = step(r.state, p, 5 * MIN, 5);
+    expect(r.posts).toEqual(["down: • Crow's Slack app is not running (failed), for 5 min"]);
+    r = step(r.state, p, 30 * MIN, 5);
+    expect(r.posts).toEqual([]);
+    r = step(r.state, p, 65 * MIN, 5);
+    expect(r.posts[0]).toMatch(/^still down: .* for 65 min$/);
+    r = step(r.state, [], 66 * MIN, 5);
+    expect(r.posts).toEqual(['back: every watched service runs and every socket is connected.']);
+    expect(r.state).toEqual({ problems: {}, alerting: false, lastPost: 66 * MIN });
+    expect(step(r.state, [], 67 * MIN, 5).posts).toEqual([]);
+  });
+
+  it('forgets a problem that cleared before N minutes', () => {
+    const p = [{ key: 'socket', text: 'down' }];
+    let r = step({}, p, 0, 5);
+    r = step(r.state, [], 2 * MIN, 5);
+    r = step(r.state, p, 3 * MIN, 5);
+    expect(step(r.state, p, 7 * MIN, 5).posts).toEqual([]);
+    expect(step(r.state, p, 8 * MIN, 5).posts).toHaveLength(1);
+  });
+});
+
+describe('load-secrets.sh', () => {
+  const refs = (dir: string, name: string, text: string) => writeFileSync(join(dir, name), text);
+  const manifest = 'vault crow-test\ndir {run}/svc svc\nenv {refs}/a.refs {run}/svc/a.env svc required\nenv {refs}/b.refs {run}/svc/a.env svc optional\ndoc test-key {run}/svc/key.json svc\n';
+  const values = { 'op://crow-test/one/credential': 'SEKRIT-one' };
+  const docs = { 'test-key': JSON.stringify({ privateKey: mark('k') }) };
+  const setup = () => {
+    const d = mkdtempSync(join(tmpdir(), 'crow-refs-'));
+    refs(d, 'a.refs', '# a comment\nONE=op://crow-test/one/credential\nPLAIN=https://example.test\n');
+    refs(d, 'b.refs', 'TWO=op://crow-test/two/credential\n');
+    return d;
+  };
+
+  it('follows the manifest: appends env lines to one file, writes documents, mode 0400, prints no value', () => {
+    const r = loadSecrets(manifest, values, docs, { refs: setup() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(r.run, 'svc/a.env'), 'utf8')).toBe("ONE='SEKRIT-one'\nPLAIN='https://example.test'\n");
+    expect(statSync(join(r.run, 'svc/a.env')).mode & 0o777).toBe(0o400);
+    expect(statSync(join(r.run, 'svc/key.json')).mode & 0o777).toBe(0o400);
+    expect(statSync(join(r.run, 'svc')).mode & 0o777).toBe(0o700);
+    expect(readdirSync(join(r.run, 'svc')).sort()).toEqual(['a.env', 'key.json']);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/SEKRIT|TESTTOKEN/);
+    expect(r.stdout).toMatch(/b\.refs: 0 value\(s\) for .*a\.env, 1 optional item\(s\) not in the vault/);
+  });
+
+  it('refuses a missing token, a missing item, another vault, a bad manifest and a value it cannot quote', () => {
+    const d = setup();
+    expect(loadSecrets(manifest, values, docs, { refs: d, token: '' }).stderr).toMatch(/no service-account token/);
+    const noItem = loadSecrets(manifest, {}, docs, { refs: d });
+    expect(noItem.status).toBe(1);
+    expect(noItem.stderr).toMatch(/could not read op:\/\/crow-test\/one\/credential/);
+    expect(existsSync(join(noItem.run, 'svc/a.env'))).toBe(false);
+    expect(readdirSync(join(noItem.run, 'svc'))).toEqual([]);
+    expect(loadSecrets(manifest.replace('vault crow-test', 'vault crow-other'), values, docs, { refs: d }).stderr).toMatch(/names a vault other than crow-other/);
+    expect(loadSecrets(`env ${d}/a.refs /x svc required\n`, values, docs).stderr).toMatch(/vault comes first/);
+    expect(loadSecrets('vault crow-test\nexec rm -rf /\n', values, docs).stderr).toMatch(/unknown line kind exec/);
+    const quoted = loadSecrets(manifest, { 'op://crow-test/one/credential': "SEKRIT'x" }, docs, { refs: d });
+    expect(quoted.stderr).toMatch(/holds a quote or a line break/);
+    expect(quoted.stderr).not.toMatch(/SEKRIT/);
+    expect(loadSecrets(manifest, values, { 'test-key': '["a"]' }, { refs: d }).stderr).toMatch(/test-key is not key.json/);
+  });
+
+  it('tries again after a failed load when started with --retry, and stops at the first failure without it', () => {
+    const d = setup();
+    expect(loadSecrets(manifest, values, docs, { refs: d, failFirst: true }).status).toBe(1);
+    const r = loadSecrets(manifest, values, docs, { refs: d, failFirst: true, args: ['--retry'] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/trying again in 1 s/);
+    expect(readFileSync(join(r.run, 'svc/a.env'), 'utf8')).toBe("ONE='SEKRIT-one'\nPLAIN='https://example.test'\n");
+  });
+
+  it('writes through no symbolic link planted in a service folder, and leaves no staging folder behind', () => {
+    const d = setup();
+    const victim = join(d, 'victim');
+    writeFileSync(victim, 'untouched');
+    const pre = mkdtempSync(join(tmpdir(), 'crow-plant-'));
+    const r0 = loadSecrets(manifest, values, docs, { refs: d });
+    expect(r0.status, r0.stderr).toBe(0);
+    for (const f of ['a.env', 'key.json']) rmSync(join(r0.run, 'svc', f));
+    symlinkSync(victim, join(r0.run, 'svc', 'a.env'));
+    symlinkSync(victim, join(r0.run, 'svc', 'key.json'));
+    symlinkSync(victim, join(r0.run, 'svc', 'a.env.building'));
+    const r = spawnSync('bash', [join(H, 'load-secrets.sh')], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_ETC: join(r0.dir, 'etc'), CROW_OP: join(r0.dir, 'op'), CROW_STAGE: pre } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(victim, 'utf8')).toBe('untouched');
+    expect(lstatSync(join(r0.run, 'svc', 'a.env')).isSymbolicLink()).toBe(false);
+    expect(lstatSync(join(r0.run, 'svc', 'key.json')).isSymbolicLink()).toBe(false);
+    expect(readdirSync(pre)).toEqual([]);
+    symlinkSync(d, join(d, 'linkdir'));
+    const linked = loadSecrets(`vault crow-test\ndir ${join(d, 'linkdir')} svc\n`, values, docs, { refs: d });
+    expect(linked.status).toBe(1);
+    expect(linked.stderr).toMatch(/is a symbolic link/);
+  });
+
+  it('writes a document as it is for a file line, such as a PEM key', () => {
+    const pem = '-----BEGIN TEST KEY-----\nSEKRIT\n-----END TEST KEY-----\n';
+    const r = loadSecrets('vault crow-test\ndir {run}/svc svc\nfile app-pem {run}/svc/app.pem svc\n', {}, { 'app-pem': pem });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(r.run, 'svc/app.pem'), 'utf8')).toBe(pem);
+    expect(statSync(join(r.run, 'svc/app.pem')).mode & 0o777).toBe(0o400);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/SEKRIT/);
+    expect(loadSecrets('vault crow-test\nfile app-pem /nowhere/x svc\n', {}, { 'app-pem': '' }).status).toBe(1);
+  });
+});
+
+describe('pinned_key in base.sh', () => {
+  const fn = readFileSync(join(H, 'base.sh'), 'utf8').match(/^pinned_key\(\) \{[\s\S]*?^\}$/m)![0];
+  const home = mkdtempSync(join(tmpdir(), 'crow-gpg-'));
+  const gpg = (...a: string[]) => spawnSync('gpg', ['--batch', '--homedir', home, ...a], { encoding: 'utf8' });
+  const fprOf = (uid: string) => gpg('--with-colons', '--list-keys', uid).stdout.split('\n').find((l) => l.startsWith('fpr:'))!.split(':')[9]!;
+  const check = (asc: string, fpr: string) => spawnSync('bash', ['-c', `${fn}\npinned_key "$1" "$2" "$3"`, 'x', asc, fpr, join(home, 'out.gpg')], { encoding: 'utf8' });
+
+  it('keeps only the pinned key, and refuses a file without it', () => {
+    for (const u of ['pinned@crow.test', 'extra@crow.test']) expect(gpg('--passphrase', '', '--quick-gen-key', u, 'ed25519', 'sign', 'never').status).toBe(0);
+    const pinned = fprOf('pinned@crow.test');
+    const both = join(home, 'both.asc');
+    writeFileSync(both, gpg('--armor', '--export', 'pinned@crow.test', 'extra@crow.test').stdout);
+    const extra = join(home, 'extra.asc');
+    writeFileSync(extra, gpg('--armor', '--export', 'extra@crow.test').stdout);
+    expect(check(both, pinned).status).toBe(0);
+    const kept = spawnSync('gpg', ['--show-keys', '--with-colons', join(home, 'out.gpg')], { encoding: 'utf8' }).stdout;
+    expect(kept.split('\n').filter((l) => l.startsWith('pub:'))).toHaveLength(1);
+    expect(kept).toContain(`fpr:::::::::${pinned}:`);
+    expect(check(extra, pinned).status).not.toBe(0);
+  });
+});
+
+describe('the base files', () => {
+  it('hold no secret and no reference to one', () => {
+    const files = ['cloud-init.yaml', 'base.sh', ...readdirSync(join(H, 'systemd')).map((f) => `systemd/${f}`)];
+    for (const f of files) expect(readFileSync(join(H, f), 'utf8')).not.toMatch(/op:\/\/|xox[abp]-|xapp-|sk-ant|hooks\.slack\.com\/services\/[A-Z0-9]/);
+  });
+
+  it('turn off password and root login and let only SSH in', () => {
+    const c = readFileSync(join(H, 'cloud-init.yaml'), 'utf8');
+    for (const s of ['ssh_pwauth: false', 'disable_root: true', 'PasswordAuthentication no', 'PermitRootLogin no', '[ufw, default, deny, incoming]', '[ufw, allow, OpenSSH]']) expect(c).toContain(s);
+  });
+});

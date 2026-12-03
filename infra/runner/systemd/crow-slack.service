@@ -1,0 +1,27 @@
+[Unit]
+Description=Crow's Slack app
+Requires=crow-secrets.service
+After=crow-secrets.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=crow-slack
+Group=crow-slack
+EnvironmentFile=/run/crow/slack.env
+Environment=CROW_SLACK_CONFIG=/etc/crow/slack-config.json
+WorkingDirectory=/srv/crow/slack-app
+ExecStart=/usr/local/bin/node --no-warnings src/main.ts
+ExecStartPost=+/usr/bin/systemctl start --no-block crow-procure-resume.service
+Restart=always
+RestartSec=10
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

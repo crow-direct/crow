@@ -1,0 +1,30 @@
+{
+  "role": "runner",
+  "units": [
+    {
+      "unit": "crow-secrets.service",
+      "name": "the secrets loader",
+      "mustRun": true
+    },
+    {
+      "unit": "crow-slack.service",
+      "name": "Crow's Slack app",
+      "mustRun": true
+    },
+    {
+      "unit": "crow-procure-resume.service",
+      "name": "the runner (resume after restart)",
+      "mustRun": false
+    }
+  ],
+  "sockets": [
+    {
+      "unit": "crow-slack.service",
+      "name": "the Slack app's socket to Slack",
+      "grep": "socket: |Slack app started",
+      "up": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z socket: connected$",
+      "down": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z (socket: (could not open a connection|Slack asked to reconnect)|Crow's Slack app started)"
+    }
+  ],
+  "logs": "sudo journalctl -u crow-slack -u crow-secrets -u crow-procure-resume -n 100"
+}

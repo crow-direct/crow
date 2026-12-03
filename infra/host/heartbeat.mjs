@@ -1,0 +1,127 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+
+const REMIND_MS = 60 * 60 * 1000;
+const WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/;
+const UNIT = /^[a-z0-9][a-z0-9@._-]*\.service$/;
+
+export function readConfig(raw) {
+  const bad = (why) => { throw new Error(`heartbeat config: ${why}`); };
+  if (typeof raw?.role !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/.test(raw.role)) bad('role is a short lower-case name, such as runner');
+  if (!Array.isArray(raw.units) || raw.units.length === 0) bad('units lists the units to watch');
+  for (const u of raw.units) if (!UNIT.test(String(u?.unit)) || typeof u.name !== 'string' || typeof u.mustRun !== 'boolean') bad('each unit is {unit: "x.service", name, mustRun}');
+  const sockets = raw.sockets ?? [];
+  if (!Array.isArray(sockets)) bad('sockets is a list');
+  for (const s of sockets) {
+    if (!UNIT.test(String(s?.unit)) || typeof s.name !== 'string') bad('each socket is {unit, name, grep, up, down}');
+    for (const k of ['grep', 'up', 'down']) { if (typeof s[k] !== 'string' || !s[k]) bad(`socket ${s.unit} needs ${k}`); new RegExp(s[k]); }
+  }
+  return { role: raw.role, units: raw.units, sockets, logs: typeof raw.logs === 'string' ? raw.logs : '' };
+}
+
+export function unitProblem(u, show) {
+  const state = show.ActiveState ?? 'unknown';
+  const sub = show.SubState ?? '';
+  if (u.mustRun) return state === 'active' ? null : `${u.name} is not running (${state}${sub && sub !== state ? `, ${sub}` : ''})`;
+  if (state === 'failed' || sub === 'auto-restart') return `${u.name} keeps failing (${state}, ${sub})`;
+  return null;
+}
+
+export function socketDown(s, messages) {
+  const up = new RegExp(s.up);
+  const down = new RegExp(s.down);
+  let isDown = true;
+  for (const m of messages) {
+    if (up.test(m)) isDown = false;
+    else if (down.test(m)) isDown = true;
+  }
+  return isDown;
+}
+
+export function step(state, problems, now, minutes) {
+  const seen = {};
+  for (const p of problems) seen[p.key] = state.problems?.[p.key] ?? now;
+  const overdue = problems.filter((p) => now - seen[p.key] >= minutes * 60_000);
+  const next = { problems: seen, alerting: Boolean(state.alerting), lastPost: state.lastPost ?? 0 };
+  const posts = [];
+  const lines = overdue.map((p) => `• ${p.text}, for ${Math.floor((now - seen[p.key]) / 60_000)} min`).join('\n');
+  if (overdue.length && !next.alerting) {
+    posts.push(`down: ${lines}`);
+    Object.assign(next, { alerting: true, lastPost: now });
+  } else if (overdue.length && now - next.lastPost >= REMIND_MS) {
+    posts.push(`still down: ${lines}`);
+    next.lastPost = now;
+  } else if (!overdue.length && next.alerting) {
+    posts.push('back: every watched service runs and every socket is connected.');
+    Object.assign(next, { alerting: false, lastPost: now });
+  }
+  return { state: next, posts };
+}
+
+function show(unit) {
+  let out;
+  try {
+    out = execFileSync('systemctl', ['show', unit, '--timestamp=unix', '-p', 'ActiveState,SubState,ActiveEnterTimestamp'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    throw new Error(`systemctl show ${unit} failed (status ${e.status}, signal ${e.signal}): ${String(e.stderr ?? '').trim().slice(0, 200) || 'no error output'}`);
+  }
+  return Object.fromEntries(out.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+}
+
+export function logLines(unit, grep, sinceUnix, run = execFileSync) {
+  let out;
+  try {
+    out = run('journalctl', ['-u', unit, '--since', `@${sinceUnix}`, '-o', 'json', '--output-fields=MESSAGE', '--no-pager', '-q', '--reverse', '-n', '2000', '-g', grep], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    if (e.status === 1 && !String(e.stderr ?? '').trim()) return [];
+    throw new Error(`journalctl for ${unit} failed: ${String(e.stderr ?? e.message).trim().slice(0, 200)}`);
+  }
+  return out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).MESSAGE; } catch { return null; } }).filter((m) => typeof m === 'string').reverse();
+}
+
+export async function main(env = process.env, now = Date.now()) {
+  const cfg = readConfig(JSON.parse(readFileSync(env.CROW_HEARTBEAT_CONFIG || '/etc/crow/heartbeat.json', 'utf8')));
+  const dir = env.STATE_DIRECTORY || '/var/lib/crow-heartbeat';
+  const file = join(dir, 'state.json');
+  const minutes = Number(env.CROW_HEARTBEAT_MINUTES) > 0 ? Number(env.CROW_HEARTBEAT_MINUTES) : 5;
+  let state = {};
+  try { state = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+  const problems = [];
+  const shown = new Map();
+  const cannot = (key, name, e) => problems.push({ key: `check:${key}`, text: `the heartbeat could not check ${name}: ${String(e?.message ?? e).split('\n')[0].slice(0, 200)}` });
+  for (const u of cfg.units) {
+    try {
+      const s = show(u.unit);
+      shown.set(u.unit, s);
+      const p = unitProblem(u, s);
+      if (p) problems.push({ key: u.unit, text: p });
+    } catch (e) { cannot(u.unit, u.name, e); }
+  }
+  for (const s of cfg.sockets) {
+    try {
+      const unit = shown.get(s.unit) ?? show(s.unit);
+      if (unit.ActiveState !== 'active') continue;
+      const since = Number(String(unit.ActiveEnterTimestamp ?? '').replace('@', '')) || Math.floor(now / 1000) - 3600;
+      if (socketDown(s, logLines(s.unit, s.grep, since))) problems.push({ key: `socket:${s.unit}`, text: `${s.name} is not connected` });
+    } catch (e) { cannot(`socket:${s.unit}`, s.name, e); }
+  }
+  const r = step(state, problems, now, minutes);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify(r.state));
+  renameSync(`${file}.tmp`, file);
+  const hook = env.CROW_ALERTS_WEBHOOK ?? '';
+  for (const p of r.posts) {
+    const text = `Crow ${cfg.role} ${hostname()}: ${p}${cfg.logs ? `\nLogs: ${cfg.logs}` : ''}`;
+    if (!hook) { console.log(`heartbeat: no alerts webhook is set, so this alert stays here: ${text}`); continue; }
+    if (!WEBHOOK.test(hook)) { console.log(`heartbeat: CROW_ALERTS_WEBHOOK is not a Slack incoming webhook address, so nothing was posted: ${text}`); continue; }
+    const res = await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch((e) => ({ ok: false, status: String(e.message).slice(0, 80) }));
+    console.log(res.ok ? `heartbeat: posted to #alerts: ${p.split('\n')[0]}` : `heartbeat: could not post to #alerts (${res.status}): ${text}`);
+  }
+  return r;
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  main().catch((e) => { console.error(`heartbeat: ${String(e.message).slice(0, 300)}`); process.exit(1); });
+}
