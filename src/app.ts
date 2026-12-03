@@ -84,6 +84,7 @@ export class CrowSlackApp {
   private readonly deciding = new Set<string>();
   private readonly threads = new Map<string, string[]>();
   private readonly offers = new Map<string, { channel: string; ts: string }>();
+  private readonly jobs = new Map<string, JobRef>();
   private readonly api: Slack;
   private readonly runner: Runner;
   private readonly c: Config;
@@ -150,6 +151,9 @@ export class CrowSlackApp {
     const key = `${e.channel}:${thread}`;
     this.threads.set(key, [...(this.threads.get(key) ?? []).filter((j) => j !== jobId), jobId]);
     const job: JobRef = { channel: String(e.channel), thread, requester: who, jobId };
+    this.jobs.delete(jobId);
+    this.jobs.set(jobId, job);
+    if (this.jobs.size > 500) this.jobs.delete(this.jobs.keys().next().value!);
     await this.runner(['run', this.c.folder, '--job-id', jobId, '--requester', `slack:${teamId}:${who}`, '-'], { stdin: text, onLine: (l) => this.enqueue(job, l) });
   }
 
@@ -175,7 +179,7 @@ export class CrowSlackApp {
       await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: open.length === 0 && known.length > 0 ? 'No purchase in this thread is waiting for an approval.' : 'Use the Approve or Decline button on the offer you mean. Nothing was approved.' });
       return;
     }
-    await this.decide(open[0]!.requestId, command === 'approve' ? 'fund' : 'skip', who, teamId, { channel: e.channel, thread: e.thread_ts, requester: '', jobId: open[0]!.jobId });
+    await this.decide(open[0]!.requestId, command === 'approve' ? 'fund' : 'skip', who, teamId, this.jobFor({ channel: e.channel, thread: e.thread_ts, requester: '', jobId: open[0]!.jobId }));
   }
 
   private async openRequest(jobId: string): Promise<string | null> {
@@ -305,7 +309,14 @@ export class CrowSlackApp {
       await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'This offer is not waiting for an approval any more. Nothing was approved.' });
       return;
     }
-    await this.decide(requestId, a.action_id === 'crow_approve' ? 'fund' : 'skip', user, teamId, { channel, thread, requester: '', jobId, offerTs: String(p.message?.ts ?? '') });
+    await this.decide(requestId, a.action_id === 'crow_approve' ? 'fund' : 'skip', user, teamId, this.jobFor({ channel, thread, requester: '', jobId, offerTs: String(p.message?.ts ?? '') }));
+  }
+
+  private jobFor(fresh: JobRef): JobRef {
+    const known = this.jobs.get(fresh.jobId);
+    if (!known || known.channel !== fresh.channel || known.thread !== fresh.thread) return fresh;
+    if (fresh.offerTs) known.offerTs = fresh.offerTs;
+    return known;
   }
 
   private async decide(requestId: string, answer: 'fund' | 'skip', user: string, teamId: string, job: JobRef): Promise<void> {
