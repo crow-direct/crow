@@ -532,10 +532,20 @@ export class EvmSettlement implements Settlement {
         return true;
       };
       for (const e of this.log_) if (legacy(e)) out.events.push(e.seq);
-      for (const r of Object.values(book.replays ?? {})) for (const e of r.result.events) legacy(e);
+      for (const [key, r] of Object.entries(book.replays ?? {})) {
+        for (const e of r.result.events) legacy(e);
+        for (const e of this.idempotency.get(key)?.result.events ?? []) legacy(e);
+      }
       if (out.removed.length || out.events.length) this.dirty.add(id);
       return out;
     });
+  }
+
+  holdsBody(id: Hex32): boolean {
+    const book = this.books.get(id);
+    if (!book || book.behind || this.finalAt(book) === null) return false;
+    const t = book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
+    return !isPruned(t) && !isSealed(t);
   }
 
   terms(id: Hex32): AnyCommitmentTerms | PrunedCommitmentTerms | null {

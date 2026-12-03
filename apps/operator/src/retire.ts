@@ -108,7 +108,11 @@ export class Retirement {
 
   async retire(id: Hex32, final: { state: FinalState; finalAt: Timestamp }): Promise<DeletionRecord> {
     const known = this.done.get(id);
-    if (known) return known;
+    if (known) {
+      const late = this.d.settlement ? await this.d.settlement.pruneSettled(id) : null;
+      if (late?.events.length) await this.d.settlement!.rewriteEvents(late.events);
+      return known;
+    }
     const at = wholeSecond(this.d.now());
     const records = this.d.records.of(id);
     const legacy = records.flatMap((r) => {

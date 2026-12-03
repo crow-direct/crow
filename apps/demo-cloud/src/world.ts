@@ -995,7 +995,7 @@ export class PublicWorld {
       const at = s ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id)) : null;
       if (at === null) {
         this.commitments.delete(id);
-        if (!this.retirement.has(id)) this.toRetire.add(id);
+        if (!this.retirement.has(id) || this.live?.evm.holdsBody(id)) this.toRetire.add(id);
         continue;
       }
       if (s!.kind === 'Offered' && this.declined.has(id)) continue;
