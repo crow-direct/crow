@@ -1,5 +1,5 @@
 import { err, ok, type Result } from '@holdback/core';
-import type { JudgeProvider, JudgeRequest, JudgeResponse } from '@holdback/judgment';
+import { callableModelId, type JudgeProvider, type JudgeRequest, type JudgeResponse } from '@holdback/judgment';
 import type { RegistryProvider } from '@holdback/judgment';
 import { routeByProvider, withTimeout } from './timeout.js';
 
@@ -34,7 +34,7 @@ export interface LiveOptions {
   fetch?: typeof fetch;
 }
 
-export const providerModelId = (model: string): string => model.replace(/@\d{4}-\d{2}-\d{2}$/, '');
+export const providerModelId = callableModelId;
 
 export const stopReason = (v: unknown): string | undefined => (typeof v === 'string' && /^[A-Za-z_]{1,32}$/.test(v) ? v : undefined);
 
@@ -82,7 +82,7 @@ async function post(
   const stop = stopReason(r.stop);
   o.onUsage?.({ ...who, inputTokens: r.usage[0], outputTokens: r.usage[1], ...named, ...(stop ? { stop } : {}) });
   if (r.refused) return fail(r.refused, false, r.detail ?? r.refused);
-  return r.text === undefined || r.text === '' ? fail('no_text', false, 'no text in the response') : { kind: 'ok', text: r.text };
+  return r.text === undefined || r.text === '' ? fail('no_text', false, 'no text in the response') : { kind: 'ok', text: r.text, ...(served === undefined ? {} : { served }) };
 }
 
 const cap = (o: LiveOptions) => o.maxOutputTokens ?? LIVE_MAX_OUTPUT_TOKENS;

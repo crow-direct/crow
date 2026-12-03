@@ -155,16 +155,18 @@ describe('live request shape (stubbed fetch)', () => {
       expect((await usageOf('google', 'gemini-4-neon@2026-11-26', { ...gem, modelVersion: 'models/gemini-4-neon' })).u).toMatchObject({ served: 'gemini-4-neon' });
     });
 
-    it('flags a different ID and keeps the answer: a flag, never a re-roll', async () => {
+    it('flags a different ID and passes it on with the answer, so the pipeline faults the seat (T-671); never a second call', async () => {
       const a = await usageOf('openai-compatible', 'deepseek-v4-pro@2026-11-01', { ...chat, model: 'deepseek-v4-flash' });
       expect(a.u).toMatchObject({ served: 'deepseek-v4-flash', mismatch: true });
-      expect(a.res).toEqual({ kind: 'ok', text: '{}' });
+      expect(a.res).toEqual({ kind: 'ok', text: '{}', served: 'deepseek-v4-flash' });
+      expect((await usageOf('openai-compatible', 'deepseek-v4-pro@2026-11-01', { ...chat, model: 'deepseek-v4-pro' })).res).toEqual({ kind: 'ok', text: '{}', served: 'deepseek-v4-pro' });
       expect((await usageOf('google', 'gemini-4-neon@2026-11-26', { ...gem, modelVersion: 'gemini-4-neon-001' })).u).toMatchObject({ served: 'gemini-4-neon-001', mismatch: true });
     });
 
     it('drops a missing or malformed ID instead of logging it', async () => {
       for (const model of [undefined, 42, '', '__proto__', 'a b', 'x'.repeat(65), 'claude\nfake log line']) {
-        const { u } = await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model });
+        const { u, res } = await usageOf('anthropic', 'claude-opus-5-5@2026-09-21', { ...text, model });
+        expect(res).toEqual({ kind: 'ok', text: '{}' });
         expect(u).not.toHaveProperty('served');
         expect(u).not.toHaveProperty('mismatch');
       }

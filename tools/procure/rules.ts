@@ -307,6 +307,28 @@ export function offerRefusals(rules: Rules, task: Task, offer: Offer, limits: Li
   return out;
 }
 
+export interface Late {
+  deliverBy: string;
+  deadline: string;
+  lateSec: number;
+}
+
+export function lateBy(offer: Offer, limits: Limits): Late | undefined {
+  const at = timeOf(offer.deadlines?.deliverBy);
+  if (!Number.isFinite(at) || limits.deliverBy === undefined || at <= limits.deliverBy) return undefined;
+  return { deliverBy: new Date(at * 1000).toISOString(), deadline: new Date(limits.deliverBy * 1000).toISOString(), lateSec: Math.ceil(at - limits.deliverBy) };
+}
+
+export const onlyLate = (refusals: string[], offer: Offer, limits: Limits): Late | undefined => (refusals.length === 1 ? lateBy(offer, limits) : undefined);
+
+const span = (s: number) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.ceil(s / 60)} min` : `${Math.ceil(s / 3600)} h`);
+
+export function lateText(l: Late): string {
+  const at = l.deliverBy.slice(0, 19).replace('T', ' ');
+  const clock = at.slice(0, 10) === l.deadline.slice(0, 10) ? at.slice(11) : at;
+  return `the seller delivers by ${clock} UTC, ${span(l.lateSec)} after your deadline; ask again with more time`;
+}
+
 export function offerLapse(offer: Offer): number | undefined {
   const at = ['offerExpiresAt', 'fundBy'].map((f) => timeOf(offer.deadlines?.[f])).filter((x) => Number.isFinite(x));
   return at.length ? Math.min(...at) : undefined;

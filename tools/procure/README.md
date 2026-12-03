@@ -78,6 +78,8 @@ Rafa set the principle on 2026-12-02: "It's ok if some issues are escalated to m
   - the offer and funding windows;
   - the vault's dry run and the grant's own period, lifetime and open-deal counts.
 
+  The job's delivery deadline is a hard limit with no grace. When it is the only refusal, `job.end` carries `late` (`deliverBy`, `deadline`, `lateSec`) and the outcome names the margin, for example "the seller delivers by 12:06:07 UTC, 8 s after your deadline; ask again with more time".
+
   A purchase is automatic only when every one of these holds:
   - the seller and the task are set to auto;
   - the price is within the task's auto limit;
