@@ -1,6 +1,6 @@
 # T-666: A seller's refusal reason reaches the buyer
 
-- **Status:** review
+- **Status:** done (merged in pull request 917 at `94cb3a3`; deployed 2026-12-03)
 - **Kind:** feature (seller tool, inbox convention, procurement runner, docs)
 - **Lane:** examples/seller-*, tools/procure, site/ref; the Slack app in its own repository
 - **Roadmap row:** N268 (the request inbox, which this amends)

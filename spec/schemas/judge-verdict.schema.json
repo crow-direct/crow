@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.18/judge-verdict.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.19/judge-verdict.schema.json",
   "title": "Judge verdict (enforced on model output)",
   "description": "One of two formats; the policy a deal binds names which (ADR-0050). ProseVerdict is the v0.14 verdict, unchanged, which template pairs 1 and 2 ask for. CodedVerdict is the coded verdict of template pair 3 and agg-6 after the filter's normalization: reason codes and injection kinds from closed lists, and references into the work. The judge's raw output is checked strictly only on the decision fields; an unknown code, an extra item, a reference that does not resolve and an unknown key are dropped and counted.",
   "oneOf": [

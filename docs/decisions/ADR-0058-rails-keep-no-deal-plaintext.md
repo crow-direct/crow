@@ -4,7 +4,7 @@
 - **Date:** 2026-12-03
 - **Research:** the investigation in crow-private `security/2026-12-03-deal-data-retention.md` at 76c52e4, which maps every holder with file and line; and a research pass by a Fable max-effort agent on 2026-12-03, given `CLAUDE.md`, ADR-0001, ADR-0020, ADR-0024, ADR-0031, ADR-0049, ADR-0050, ADR-0053, ADR-0057, `docs/neutrality.md`, the investigation and five questions, not a conclusion.
 - **Builds on:** ADR-0001 (neutrality), ADR-0020 (privacy model), ADR-0024 (sealed terms, the part cipher), ADR-0031 (phase one: no appeals or bonds on a chain), ADR-0050 (coded verdicts carry no judge-written string), D26 (the law is the backstop), D32 (parties carry responsibility), D35 (rails, not a record-keeper).
-- **Changes:** `spec/schemas` 0.16 to 0.17 (additive), then 0.18 in the amendment (additive); the OpenAPI document 0.6 to 0.7 gains one route, `getDeletion`. The EIP-712 domain stays 0.8, no signed struct changes, and no signature or commitment ID moves. No contract change.
+- **Changes:** `spec/schemas` 0.16 to 0.17 (additive), then 0.19 in the amendment (additive; T-675 took 0.18); the OpenAPI document 0.6 to 0.7 gains one route, `getDeletion`. The EIP-712 domain stays 0.8, no signed struct changes, and no signature or commitment ID moves. No contract change.
 
 Labels: **measured** (read in the code or run on 2026-12-03), **inferred**, **guessed**.
 
@@ -95,7 +95,7 @@ For the deletion record: an operator-signed record at its own route (chosen) aga
 
 ## Amendment, 2026-12-03: the three residuals (T-669)
 
-The first build left three holders outside the deletion. Each one now reaches it. Schema 0.17 moves to 0.18, additive: `deletion.schema.json` gains the item kind `reference_file` and the optional field `finalSource`. No signed struct changes.
+The first build left three holders outside the deletion. Each one now reaches it. Schema 0.18 (T-675) moves to 0.19, additive: `deletion.schema.json` gains the item kind `reference_file` and the optional field `finalSource`. No signed struct changes.
 
 ### A book left behind the chain counts as final when the contract's stage is final
 

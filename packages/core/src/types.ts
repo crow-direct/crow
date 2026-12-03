@@ -773,7 +773,16 @@ export interface Page<T = unknown> {
   nextCursor: string | null;
 }
 
-export type DeletionKind = 'judge_text' | 'adjudicator_copy' | 'terms_body' | 'cached_response' | 'reference_file';
+export type DeletionKind = 'judge_text' | 'adjudicator_copy' | 'terms_body' | 'cached_response' | 'deal_key' | 'reference_file';
+
+export interface DealKey {
+  type: 'DealKey';
+  commitmentId: Hex32;
+  adjudicator: Address;
+  encryptionPublicKey: Base64Url;
+  issuedAt: Timestamp;
+  signature: Signature;
+}
 
 export interface DeletionRecord {
   type: 'Deletion';

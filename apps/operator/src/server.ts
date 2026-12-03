@@ -19,12 +19,14 @@ import {
   signMessage,
   trimTrailingSlashes,
   verifyCoSigned,
+  verifyDealKey,
   verifyTerms,
   isTakeSignature,
   type AcceptanceSpec,
   type Address,
   type AnyCommitment,
   type AnyCommitmentTerms,
+  type DealKey,
   type Deliverable,
   type Delivery,
   type MutualSettlement,
@@ -64,7 +66,7 @@ import type { Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.18';
+export const SCHEMA_VERSION = '0.19';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -146,6 +148,7 @@ export interface OperatorOptions {
   notices?: (about: NoticeSubject) => readonly string[] | Promise<readonly string[]>;
   demo?: () => DemoFacts | Promise<DemoFacts>;
   feedback?: FeedbackOptions;
+  dealKeys?: (commitmentId: Hex32) => Promise<readonly DealKey[]>;
   dropResponses?: boolean;
   now?: () => number;
 }
@@ -1314,10 +1317,13 @@ export class Operator {
   private async recipients(id: Hex32): Promise<unknown> {
     const c = (await this.prepareContext().commitment(id)) ?? fail('not_found', `no commitment ${id}`);
     const a = c!.adjudication;
+    const published = (await this.o.dealKeys?.(id)) ?? [];
     const reg = async (role: string, address: Address) => {
       const r = await this.registrationOf(address);
       if (!r) fail('not_found', `the ${role} adjudicator ${address} has no published registration`);
-      return { role, address, encryptionPublicKey: r!.encryptionPublicKey };
+      let dealKey: DealKey | undefined;
+      for (const k of published) if (k.adjudicator.toLowerCase() === address.toLowerCase() && (await verifyDealKey(this.domain, k, { commitmentId: id, adjudicator: address }))) dealKey = k;
+      return { role, address, encryptionPublicKey: r!.encryptionPublicKey, ...(dealKey ? { dealKey } : {}) };
     };
     return {
       commitmentId: id,

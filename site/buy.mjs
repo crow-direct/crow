@@ -1442,9 +1442,56 @@ var init_verify = __esmMin((() => {
 }));
 
 // examples/agent.ts
-var b64, bytes, refusal, sha, CALL_ATTEMPTS, CALL_BACKOFF_MS, NOT_RETRIED, neverSent, networkError, Agent;
+async function signedDealKey(k, commitmentId, adjudicator, domain) {
+	if (!k || k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
+	try {
+		const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), "base64url"));
+		if (key.length !== 32 || nacl.scalarMult(nacl.box.keyPair().secretKey, key).every((b) => b === 0)) return null;
+		return (await recoverTypedDataAddress({
+			domain,
+			types: DEAL_KEY_TYPES,
+			primaryType: "DealKey",
+			message: {
+				commitmentId: k.commitmentId,
+				adjudicator: k.adjudicator,
+				encryptionPublicKey: k.encryptionPublicKey,
+				issuedAt: BigInt(Date.parse(k.issuedAt) / 1e3)
+			},
+			signature: k.signature
+		})).toLowerCase() === adjudicator.toLowerCase() ? k.encryptionPublicKey : null;
+	} catch {
+		return null;
+	}
+}
+async function agreedDealKey(served, commitmentId, adjudicator, domain) {
+	const keys = /* @__PURE__ */ new Set();
+	for (const k of served) {
+		const key = await signedDealKey(k, commitmentId, adjudicator, domain);
+		if (key) keys.add(key);
+	}
+	return keys.size === 1 ? [...keys][0] : null;
+}
+var DEAL_KEY_TYPES, b64, bytes, refusal, sha, CALL_ATTEMPTS, CALL_BACKOFF_MS, NOT_RETRIED, neverSent, networkError, Agent;
 var init_agent = __esmMin((() => {
 	init_verify();
+	DEAL_KEY_TYPES = { DealKey: [
+		{
+			name: "commitmentId",
+			type: "bytes32"
+		},
+		{
+			name: "adjudicator",
+			type: "address"
+		},
+		{
+			name: "encryptionPublicKey",
+			type: "string"
+		},
+		{
+			name: "issuedAt",
+			type: "uint64"
+		}
+	] };
 	b64 = (b) => Buffer.from(b).toString("base64url");
 	bytes = (b) => new Uint8Array(b);
 	refusal = (why) => {
@@ -1700,7 +1747,8 @@ var init_agent = __esmMin((() => {
 				encryptionPublicKey: terms.buyerEncryptionPublicKey
 			});
 			const id = commitmentIdOf(terms);
-			const offered = (await this.call("GET", `/v1/commitments/${id}/recipients`)).recipients.map((r) => ({
+			const listed = await Promise.all(this.sources().map(async (api) => (await this.call("GET", `/v1/commitments/${id}/recipients`, void 0, api)).recipients));
+			const offered = listed[0].map((r) => ({
 				address: r.address,
 				encryptionPublicKey: r.encryptionPublicKey
 			}));
@@ -1711,6 +1759,15 @@ var init_agent = __esmMin((() => {
 				...r,
 				address: r.address.toLowerCase()
 			})))) throw new Error("the operator lists recipients or keys other than the terms and the registrations; do not seal to them");
+			for (const [i, r] of recipients.slice(0, 3).entries()) {
+				const role = [
+					"primary",
+					"fallback",
+					"appeal"
+				][i];
+				const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
+				if (deal) r.encryptionPublicKey = deal;
+			}
 			const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 			const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 			const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);

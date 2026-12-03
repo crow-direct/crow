@@ -20,6 +20,7 @@ import type {
   Mandate,
   CoSignedMessage,
   MutualSettlement,
+  DealKey,
   DeletionRecord,
   PrunedCommitmentTerms,
   Receipt,
@@ -234,6 +235,7 @@ export const messageTypes = {
   ],
   Receipt: [field('operator', 'address'), field('eventSeq', 'uint64'), field('eventHash', 'bytes32'), field('hasCommitment', 'bool'), field('commitmentId', 'bytes32')],
   Deletion: [field('operator', 'address'), field('commitmentId', 'bytes32'), field('bodyHash', 'bytes32')],
+  DealKey: [field('commitmentId', 'bytes32'), field('adjudicator', 'address'), field('encryptionPublicKey', 'string'), stamp('issuedAt')],
   Mandate: [field('principal', 'address'), field('agent', 'address'), field('clubId', 'string'), field('scope', 'Scope'), field('nonce', 'bytes32'), stamp('issuedAt')],
 };
 
@@ -248,6 +250,7 @@ export type SignableMessage =
   | (Appeal & { type: 'Appeal' })
   | (Receipt & { type: 'Receipt' })
   | DeletionRecord
+  | DealKey
   | (Mandate & { type: 'Mandate' });
 export type UnsignedCoSigned = DistributiveOmit<CoSignedMessage, 'buyerSignature' | 'sellerSignature'>;
 export type UnsignedMessage = DistributiveOmit<SignableMessage, 'signature'> | UnsignedCoSigned;
@@ -481,6 +484,8 @@ function encodeMessage(m: UnsignedMessage): Encoded {
       };
     case 'Deletion':
       return { operator: m.operator, commitmentId: m.commitmentId, bodyHash: deletionBodyHash(m) };
+    case 'DealKey':
+      return { commitmentId: m.commitmentId, adjudicator: m.adjudicator, encryptionPublicKey: m.encryptionPublicKey, issuedAt: seconds(m.issuedAt) };
     case 'Receipt':
       return { operator: m.operator, eventSeq: BigInt(m.eventSeq), eventHash: m.eventHash, hasCommitment: m.commitmentId !== undefined, commitmentId: m.commitmentId ?? ZERO32 };
     case 'Delivery':

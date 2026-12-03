@@ -7,6 +7,7 @@ import type {
   AdjudicatorRole,
   AppealGround,
   Commitment,
+  DealKey,
   Decision,
   Delivery,
   EncryptedKey,
@@ -53,6 +54,9 @@ export interface AdjudicatorSettlement {
   bondCover(adjudicator: Hex32, commitment: Commitment): Promise<bigint>;
   ciphertext(uri: string): Promise<Uint8Array>;
   publishRecord(record: Judgment): Promise<string>;
+  dealKeysDue?(adjudicator: Hex32): Promise<Commitment[]>;
+  publishDealKey?(key: DealKey): Promise<void>;
+  dealKey?(commitmentId: Hex32, adjudicator: Address): Promise<DealKey | null>;
   submit(message: AdjudicatorAcceptance | Decision): Promise<Result<unknown, Problem>>;
   registration(address: Hex32): Promise<AdjudicatorRegistration | null>;
   policy?(hash: Hex32): Promise<AdjudicatorPolicy | null>;
