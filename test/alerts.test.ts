@@ -53,7 +53,7 @@ describe('the alerts channel', () => {
     assert.equal(posted.length, 4);
     assert.match(posted[0]!, /^Proposal approved by the rehearsal lab: offer for arm-run at 20\.00 tUSDC in total against a budget of 20\.00 tUSDC\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
     posted.shift();
-    assert.match(posted[0]!, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy arm-run from lab for 20\.00 tUSDC\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
+    assert.match(posted[0]!, /^<@UAPPROVER> Approval needed: <@UOWNER> wants to buy arm-run from lab for 20\.00 tUSDC\. Price above the automatic limit\. <https:\/\/crow-test\.slack\.com\/archives\/C1\/p\d+\|Open the thread>$/);
     assert.match(posted[1]!, /^Payment held: 20\.00 tUSDC for arm-run from the rehearsal lab, pending delivery verification\. </);
     assert.match(posted[2]!, /^Delivered and paid: arm-run from the rehearsal lab, 20\.00 tUSDC, released\. </);
     assert.ok(s.calls.filter((c) => c.method === 'chat.postMessage' && c.body.channel === 'CALERTS').every((c) => c.body.thread_ts === undefined));

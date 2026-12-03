@@ -29,6 +29,31 @@ export const unslack = (s: string) => s
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string };
 const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end']);
+const scopeText = (scope: unknown) => (scope && typeof scope === 'object' ? Object.entries(scope as Record<string, unknown>).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 6).map(([k, v]) => `${k} ${String(v).slice(0, 40)}`).join(', ') : '');
+const buying = (l: J) => { const s = scopeText(l.scope); return `${String(l.task ?? 'a purchase')}${s ? ` (${s})` : ''}`; };
+const PLAIN: Array<[RegExp, (m: RegExpExecArray) => string]> = [
+  [/^price: (\d+) base units is above the auto limit of (\d+)$/, () => 'the price is above the amount Crow buys on its own'],
+  [/^vendor: the rules ask before buying from /, () => 'your rules ask before buying from this seller'],
+  [/^task: the rules ask before buying /, () => 'your rules ask before buying this'],
+  [/^owner: this run asks before every funding$/, () => 'this run asks before every payment'],
+  [/^classifier: the classifier did not label the job routine$/, () => 'the classifier did not call this a routine purchase'],
+  [/^classifier: the classifier matched /, () => 'the classifier could not match it to one approved task'],
+];
+export const askedWhy = (l: J): string => {
+  const why: string[] = Array.isArray(l.why) ? l.why.map((w: unknown) => String(w)) : [];
+  const out: string[] = [];
+  if (typeof l.gate === 'string' && l.gate) {
+    const s = scopeText(l.scope);
+    out.push(`${l.gate.replace(/^the request\b/i, 'Your message')}${s ? `; the agent chose ${s}` : ''}`);
+  }
+  for (const w of why) {
+    if (out.length && /^classifier: /.test(w)) continue;
+    const hit = PLAIN.find(([re]) => re.test(w));
+    out.push(hit ? hit[1](hit[0].exec(w)!) : w);
+  }
+  const text = out.join('; ');
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Your rules ask for an approval';
+};
 const JOB = /^slack-[A-Z0-9]+-\d+\.\d+$/;
 const REQUEST = /^r-[0-9a-f]{24}$/;
 const kv = (rows: Array<[string, unknown]>) => '```\n' + rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${esc(v)}`).join('\n') + '\n```';
@@ -355,8 +380,10 @@ export class CrowSlackApp {
       }
       if (l.kind === 'approval.needed') {
         const approvers = (Array.isArray(l.approvers) ? l.approvers : []).map((a: string) => a.split(':').pop()).filter((a: string) => /^[UW][A-Z0-9]+$/.test(a));
-        const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'A requester'} wants to buy ${esc(l.task)} from ${esc(l.vendor)}.`;
-        const body = this.text(head, [['job', job.jobId], ['state', 'needs_approval'], ['amount', this.amount(l.total)], ['seller', l.vendor], ['deliver by', l.deliverBy], ['why asked', (l.why ?? []).join('; ')], ['open until', l.expiresAt]]);
+        const what = buying(l);
+        const seller = typeof l.vendorName === 'string' && l.vendorName ? l.vendorName : l.vendor;
+        const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'A requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}.`;
+        const body = this.text(head, [['buying', what], ['seller', seller], ['amount', this.amount(l.total)], ['deliver by', l.deliverBy], ['why asked', askedWhy(l)], ['open until', l.expiresAt], ['job', job.jobId]]);
         const ts = await this.api.post({ channel: job.channel, thread_ts: job.thread, text: body.text, blocks: [
           { type: 'section', text: { type: 'mrkdwn', text: body.text, verbatim: true } },
           { type: 'actions', elements: [
@@ -366,7 +393,7 @@ export class CrowSlackApp {
           ] },
         ] });
         if (REQUEST.test(String(l.requestId))) this.offers.set(String(l.requestId), { channel: job.channel, ts });
-        await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(l.task)} from ${esc(l.vendor)} for ${this.amount(l.total) ?? 'an unread amount'}.`, { channel: job.channel, ts: job.thread });
+        await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}. ${esc(askedWhy(l))}.`, { channel: job.channel, ts: job.thread });
         return;
       }
       if ((l.kind === 'proposal.sent' || l.kind === 'quote.ask') && typeof l.budgetBaseUnits === 'string' && /^\d+$/.test(l.budgetBaseUnits)) job.budget = l.budgetBaseUnits;
