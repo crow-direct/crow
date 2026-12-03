@@ -11,6 +11,7 @@ const ID = /^0x[0-9a-f]{64}$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const STATES: Record<string, string> = { Offered: 'offered', Agreed: 'agreed', Held: 'funded by the buyer', Delivered: 'delivered', Released: 'released, the seller is paid', Refunded: 'refunded to the buyer', Settled: 'settled' };
 const CHANGES: Record<string, string> = { Held: 'Funded by the buyer', Delivered: 'Delivered', Released: 'Released: the seller is paid', Refunded: 'Refunded to the buyer', Settled: 'Settled' };
+const EVENTS: Record<string, string> = { 'hold.funded': 'Held', 'delivery.submitted': 'Delivered', 'settlement.released': 'Released', 'settlement.refunded': 'Refunded', 'settlement.reclaimed': 'Refunded', 'commitment.settled': 'Settled' };
 const short = (id: string) => `${id.slice(0, 6)}…${id.slice(-4)}`;
 
 export class SellerWatch {
@@ -22,6 +23,8 @@ export class SellerWatch {
   private readonly token: { symbol: string; decimals: number };
   private readonly maxPages: number;
   private readonly known = new Map<string, string>();
+  private readonly waiting = new Set<string>();
+  private readonly posted = new Map<string, Set<string>>();
   private started = false;
 
   constructor(alerts: Pick<Alerts, 'post'>, sellers: WatchedSeller[], o: { operator?: string; fetch?: typeof fetch; claimed?: (id: string) => boolean; token?: { symbol: string; decimals: number }; maxPages?: number } = {}) {
@@ -70,6 +73,14 @@ export class SellerWatch {
     await this.alerts.post(`External buy: ${buyer ? `agent ${buyer}` : 'a buyer'} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}, now ${STATES[state] ?? alertText(state).slice(0, 40)}.`);
   }
 
+  private async path(id: string, state: string): Promise<string[]> {
+    const body = await this.get(`/v1/commitments/${id}/events`).catch(() => null);
+    const items: J[] = Array.isArray(body?.items) ? body.items.filter((e: J) => Number.isSafeInteger(e?.seq) && typeof e?.type === 'string') : [];
+    const states = items.sort((a, b) => a.seq - b.seq).map((e) => EVENTS[e.type]).filter((x): x is string => Boolean(x));
+    if (CHANGES[state] && !states.includes(state)) states.push(state);
+    return [...new Set(states)];
+  }
+
   async tick(): Promise<void> {
     const seen: Array<{ seller: WatchedSeller; id: string; state: string }> = [];
     for (const seller of this.sellers) {
@@ -86,11 +97,28 @@ export class SellerWatch {
     }
     for (const d of seen) {
       const before = this.known.get(d.id);
-      if (before === d.state) continue;
       this.known.set(d.id, d.state);
-      if (this.claimed(d.id)) continue;
-      if (before === undefined) await this.opened(d.seller, d.id, d.state);
-      else if (CHANGES[d.state]) await this.alerts.post(`${CHANGES[d.state]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}.`);
+      if (this.claimed(d.id)) {
+        this.waiting.delete(d.id);
+        continue;
+      }
+      if (before === undefined) {
+        this.waiting.add(d.id);
+        continue;
+      }
+      if (this.waiting.delete(d.id)) {
+        await this.opened(d.seller, d.id, d.state);
+        if (this.posted.size < 5000) this.posted.set(d.id, new Set(await this.path(d.id, d.state)));
+        continue;
+      }
+      if (before === d.state) continue;
+      const done = this.posted.get(d.id) ?? new Set<string>();
+      for (const st of await this.path(d.id, d.state)) {
+        if (done.has(st)) continue;
+        done.add(st);
+        await this.alerts.post(`${CHANGES[st]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}.`);
+      }
+      if (this.posted.size < 5000 || this.posted.has(d.id)) this.posted.set(d.id, done);
     }
   }
 }

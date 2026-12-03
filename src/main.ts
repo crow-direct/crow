@@ -80,7 +80,7 @@ async function main(): Promise<void> {
     tick();
   }
   if (alerts && cfg.alerts?.sellers?.length) {
-    const watch = new SellerWatch(alerts, cfg.alerts.sellers, { ...(cfg.alerts.operator ? { operator: cfg.alerts.operator } : {}), ...(seller ? { claimed: (id: string) => seller.following.includes(id) } : {}), ...(cfg.token ? { token: cfg.token } : {}) });
+    const watch = new SellerWatch(alerts, cfg.alerts.sellers, { ...(cfg.alerts.operator ? { operator: cfg.alerts.operator } : {}), claimed: (id: string) => app.bought.has(id) || (seller?.following.includes(id) ?? false), ...(cfg.token ? { token: cfg.token } : {}) });
     const watchTick = () => void watch.tick().catch((e) => log(`alerts: could not read the seller deals: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(watchTick, 30_000); });
     watchTick();
   }
