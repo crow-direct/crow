@@ -21,6 +21,7 @@ const quiet = () => {
   return { said, io: { out: (s: string) => said.push(s), err: (s: string) => said.push(s) } };
 };
 const dir = mkdtempSync(join(tmpdir(), 'release-letter-redteam-'));
+const canon = (x: unknown) => `${JSON.stringify(x, null, 2)}\n`;
 const file = (name: string, text: string) => {
   const p = join(dir, name);
   writeFileSync(p, text);
@@ -281,7 +282,7 @@ describe('pages', () => {
     const page = letterPage(l);
     expect(page).toContain('\\[paid\\](https\\://x.example) \\| \\*\\*PAID\\*\\* \\<b\\>x\\</b\\> \\# \\~\\~y\\~\\~ \\`z\\` www\\.x.example');
     const json = file('md.letter.json', `${JSON.stringify(l, null, 2)}\n`);
-    for (const text of [`${page}\n`, page.replace('\n', '\r\n'), `﻿${page}`, page.replace('Pass,', 'Pass ,'), ownerReceiptPage(l).replace('passed', 'Passed')]) {
+    for (const text of [`${page}\n`, `${page.slice(0, page.indexOf('\n'))}\r${page.slice(page.indexOf('\n'))}`, `﻿${page}`, page.replace('Pass,', 'Pass ,'), ownerReceiptPage(l).replace('passed', 'Passed')]) {
       const r = await exitOf(['check', json, '--page', file('edited.md', text)]);
       expect(r.code).toBe(1);
       expect(r.said).toMatch(/neither the letter nor the owner receipt/);
@@ -305,26 +306,26 @@ describe('a malformed letter exits 1 or 2 and never throws', () => {
       ['number', '7'],
       ['not json', '{'],
       ['deep', `${'['.repeat(200000)}${']'.repeat(200000)}`],
-      ['record null', JSON.stringify({ ...base(), record: null })],
-      ['record empty', JSON.stringify({ ...base(), record: {} })],
-      ['judgment null', JSON.stringify({ ...base(), record: { ...base().record, judgment: null } })],
-      ['judgment string', JSON.stringify({ ...base(), record: { ...base().record, judgment: 'x' } })],
-      ['notes null', JSON.stringify({ ...base(), record: { ...base().record, judgment: { ...base().record.judgment, notes: null } } })],
-      ['deterministic string', JSON.stringify({ ...base(), record: { ...base().record, judgment: { ...base().record.judgment, deterministic: 'x' } } })],
-      ['panel null', JSON.stringify({ ...base(), record: { ...base().record, judgment: { ...base().record.judgment, panel: null } } })],
-      ['events object', JSON.stringify({ ...base(), record: { ...base().record, events: { 0: 1 } } })],
-      ['events of nulls', JSON.stringify({ ...base(), record: { ...base().record, events: [null, null] } })],
-      ['transactions null', JSON.stringify({ ...base(), record: { ...base().record, transactions: null } })],
-      ['terms null', JSON.stringify({ ...base(), record: { ...base().record, terms: null } })],
-      ['stated null', JSON.stringify({ ...base(), stated: null })],
-      ['deep facts', JSON.stringify({ ...base(), facts: { ...base().facts, extra: JSON.parse(`${'['.repeat(5000)}${']'.repeat(5000)}`) } })],
+      ['record null', canon({ ...base(), record: null })],
+      ['record empty', canon({ ...base(), record: {} })],
+      ['judgment null', canon({ ...base(), record: { ...base().record, judgment: null } })],
+      ['judgment string', canon({ ...base(), record: { ...base().record, judgment: 'x' } })],
+      ['notes null', canon({ ...base(), record: { ...base().record, judgment: { ...base().record.judgment, notes: null } } })],
+      ['deterministic string', canon({ ...base(), record: { ...base().record, judgment: { ...base().record.judgment, deterministic: 'x' } } })],
+      ['panel null', canon({ ...base(), record: { ...base().record, judgment: { ...base().record.judgment, panel: null } } })],
+      ['events object', canon({ ...base(), record: { ...base().record, events: { 0: 1 } } })],
+      ['events of nulls', canon({ ...base(), record: { ...base().record, events: [null, null] } })],
+      ['transactions null', canon({ ...base(), record: { ...base().record, transactions: null } })],
+      ['terms null', canon({ ...base(), record: { ...base().record, terms: null } })],
+      ['stated null', canon({ ...base(), stated: null })],
+      ['deep facts', canon({ ...base(), facts: { ...base().facts, extra: 0 } }).replace('"extra": 0', `"extra": ${'['.repeat(5000)}${']'.repeat(5000)}`)],
     ];
     for (const [name, text] of cases) {
       const r = await exitOf(['check', file(`${name.replace(/ /g, '-')}.json`, text)]);
       expect([1, 2], name).toContain(r.code);
     }
     const receipts: [string, J][] = [['null', null], ['array', []], ['logs object', { ...receiptOf(PASS), result: { ...receiptOf(PASS).result, logs: { a: 1 } } }], ['logs of nulls', { ...receiptOf(PASS), result: { ...receiptOf(PASS).result, logs: [null, 1, 'x'] } }]];
-    const json = file('ok.letter.json', JSON.stringify(pass));
+    const json = file('ok.letter.json', canon(pass));
     for (const [name, x] of receipts) {
       const r = await exitOf(['check', json, '--receipt', file(`receipt-${name.replace(/ /g, '-')}.json`, JSON.stringify(x))]);
       expect([1, 2], name).toContain(r.code);
