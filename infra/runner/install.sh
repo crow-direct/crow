@@ -89,6 +89,7 @@ if [ -f "$IN/slack-app.tar" ]; then
   say "Slack app at $(cat "$IN/slack-app-commit" 2>/dev/null || echo 'an unknown commit')"
 fi
 if [ -f "$IN/slack-config.json" ]; then
+  node -e 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!c.teamId || !Array.isArray(c.runner)) process.exit(3);' "$IN/slack-config.json" 2>/dev/null || die "the uploaded Slack config is empty or broken: the installed one stays"
   install -m 0640 -o root -g crow-slack "$IN/slack-config.json" "$ETC/slack-config.json"
   say "Slack app config installed"
 fi
