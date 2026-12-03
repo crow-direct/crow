@@ -197,8 +197,9 @@ describe('the alerts channel', () => {
       assert.equal(alertsPosted().length, 0);
       await watch.tick();
       const posted = alertsPosted();
-      assert.equal(posted.length, 1);
-      assert.match(posted[0]!, /^External buy: .* opened deal 0xb2b2…b2b2 with the &lt;!channel&gt; seller at 19\.00 tUSDC, now funded by the buyer\.$/);
+      assert.equal(posted.length, 2);
+      assert.match(posted[0]!, /^External buy: .* opened deal 0xb2b2…b2b2 with the &lt;!channel&gt; seller at 19\.00 tUSDC\.$/);
+      assert.equal(posted[1], 'Funded by the buyer: deal 0xb2b2…b2b2 with the &lt;!channel&gt; seller.');
     });
   });
 
@@ -219,6 +220,38 @@ describe('the alerts channel', () => {
     await watch.tick();
     await watch.tick();
     assert.deepEqual(alertsPosted().map((p) => p.split(':')[0]), ['External buy', 'Funded by the buyer', 'Delivered', 'Released']);
+  });
+
+  it('posts the states a deal passed before its first post, after the opening line', async () => {
+    const SELLER = `0x${'5e'.repeat(20)}`;
+    const D = `0x${'ef'.repeat(32)}`;
+    let deals: Array<{ commitmentId: string; escrowState: string }> = [];
+    const events = [{ seq: 9, type: 'settlement.refunded' }, { seq: 8, type: 'delivery.submitted' }, { seq: 7, type: 'hold.funded' }, { seq: 6, type: 'commitment.offered' }];
+    const f = (async (url: string) => new Response(JSON.stringify(url.includes('/terms') ? { buyer: `0x${'be'.repeat(20)}`, price: { amount: '25000000' } } : url.includes('/events') ? { items: events, nextCursor: null } : { items: deals, nextCursor: null }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f });
+    await watch.tick();
+    deals = [{ commitmentId: D, escrowState: 'Refunded' }];
+    await watch.tick();
+    await watch.tick();
+    await watch.tick();
+    assert.deepEqual(alertsPosted(), [
+      `External buy: agent 0x${'be'.repeat(20)} opened deal 0xefef…efef with Crow test seller at 25.00 tUSDC.`,
+      'Funded by the buyer: deal 0xefef…efef with Crow test seller.',
+      'Delivered: deal 0xefef…efef with Crow test seller.',
+      'Refunded to the buyer: deal 0xefef…efef with Crow test seller.',
+    ]);
+  });
+
+  it('names the seller from the seller\'s lines, never the classifier\'s model vendor', async () => {
+    const a = new CrowSlackApp(api, fakeRunner([
+      { kind: 'gate', vendor: 'deepseek', model: 'deepseek-v4-pro', task: 'squares', label: 'routine' },
+      { kind: 'quote.ask', task: 'squares', vendor: 'crow-test', vendorName: 'Crow\'s test seller' },
+      { kind: 'model.end', vendor: 'anthropic' },
+      { kind: 'job.end', state: 'not_bought', outcome: 'the agent bought nothing: the quote missed the deadline' },
+    ]), config(), { now: () => NOW, alerts: new Alerts(api, 'CALERTS') });
+    await a.handle(mention());
+    await a.idle();
+    assert.match(alertsPosted()[0]!, /^Not bought: squares from Crow's test seller\. the agent bought nothing: /);
   });
 
   it('never calls Crow\'s own purchases from its own seller an outside buy', async () => {
