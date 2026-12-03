@@ -9,7 +9,7 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
-import { buildScope, checkRules, jobLimits, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
+import { buildScope, checkRules, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { gist, quoteLog, readCard } from './vaultbuy.ts';
@@ -717,6 +717,50 @@ describe('the deadline the owner writes in plain words', () => {
     const r = await job({ text: 'squares 5 rows by 11:00 UTC today', gate, world: (f) => fakeVault(() => offer({ deliverInSec: 72000 }), { folder: f }) });
     expect(r.world.funded).toEqual([]);
     expect(JSON.stringify(r.lines)).toMatch(/after the job's deadline/);
+  });
+});
+
+describe('a quote that fails only on the deadline', () => {
+  it('names the seller\'s delivery time and the margin, and still buys nothing', async () => {
+    const r = await job({ text: BUY(['by: within 1 hours']), models: noModels, world: (f) => fakeVault(() => offer({ deliverInSec: 3608 }), { folder: f }) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.result).toMatchObject({ state: 'refused', outcome: 'refused: the seller delivers by 11:00:08 UTC, 8 s after your deadline; ask again with more time' });
+    expect(r.last).toMatchObject({ kind: 'job.end', late: { deliverBy: '2026-12-02T11:00:08.000Z', deadline: '2026-12-02T11:00:00.000Z', lateSec: 8 } });
+  });
+
+  it('keeps the plain refusal when the deadline is one of several reasons', async () => {
+    const r = await job({ text: BUY(['by: within 1 hours']), models: noModels, world: (f) => fakeVault(() => offer({ deliverInSec: 3608, total: '4000000' }), { folder: f }) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.result.outcome).toBe('refused: nothing bought');
+    expect(r.last.late).toBeUndefined();
+  });
+
+  it('names the margin when the buying agent asks, sees the late quote and buys nothing', async () => {
+    const gate = classifier({ task: 'squares', label: 'routine', budgetBaseUnits: null, deliverBy: new Date(NOW + 3600_000).toISOString(), reason: 'plain' });
+    const looks = buyerScript([
+      () => ({ calls: [call('ask_quote', { task: 'squares', scope: { rows: 5 } })] }),
+      () => ({ calls: [call('finish', { reason: 'the quote is outside the rules' })] }),
+    ]);
+    const r = await job({ text: 'squares 5 rows within 1 hour', gate, buyer: looks, world: (f) => fakeVault(() => offer({ deliverInSec: 5400 }), { folder: f }) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.result).toMatchObject({ state: 'not_bought', outcome: 'the agent bought nothing: the seller delivers by 11:30:00 UTC, 30 min after your deadline; ask again with more time' });
+    expect(r.last.late).toMatchObject({ lateSec: 1800 });
+  });
+
+  it('names the margin when the buying agent tries to buy the late quote', async () => {
+    const gate = classifier({ task: 'squares', label: 'routine', budgetBaseUnits: null, deliverBy: new Date(NOW + 3600_000).toISOString(), reason: 'plain' });
+    const r = await job({ text: 'squares 5 rows within 1 hour', gate, world: (f) => fakeVault(() => offer({ deliverInSec: 3601 }), { folder: f }) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.result).toMatchObject({ state: 'refused', outcome: 'refused: the seller delivers by 11:00:01 UTC, 1 s after your deadline; ask again with more time' });
+  });
+
+  it('shows the date when the delivery falls on another day, and rounds the margin up', () => {
+    const limits = { budget: 5000000n, deliverBy: Date.parse('2026-12-02T23:00:00Z') / 1000 };
+    const late = lateBy(offer({ deadlines: { deliverBy: '2026-12-03T02:00:00.4Z', maxSubmissions: 1 } } as Partial<Offer>), limits)!;
+    expect(late.lateSec).toBe(10801);
+    expect(lateText(late)).toBe('the seller delivers by 2026-12-03 02:00:00 UTC, 4 h after your deadline; ask again with more time');
+    expect(lateBy(offer({ deliverInSec: 60 }), limits)).toBeUndefined();
+    expect(lateBy(offer(), { budget: 1n })).toBeUndefined();
   });
 });
 
