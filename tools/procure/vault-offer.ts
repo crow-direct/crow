@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { quotedWords } from '../../examples/plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -127,6 +128,10 @@ export function quoteRetry(status: number, body: J): boolean {
   return status === 202 || status === 429 || status === 502 || status === 503 || (status >= 200 && status < 300 && String(body?.status ?? '').toLowerCase() === 'pending');
 }
 
+export function sellerRefusal(status: number, body: J): string | undefined {
+  return status === 502 && body?.type === 'seller_api_failed' ? quotedWords(body?.sellerReason) : undefined;
+}
+
 export const backoffMs = (attempt: number) => Math.min(120_000, 10_000 * 2 ** Math.min(attempt, 4));
 
 export interface QuoteInput {
@@ -193,6 +198,11 @@ async function quoteHttp(): Promise<number> {
       }
       return adoptAndShow(s, p, id, { waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000) }, await s.vb.served(id as `0x${string}`, { sentAt, scope: input.scope, ...(defaults !== undefined ? { defaults } : {}) }));
     }
+    const sellerReason = sellerRefusal(status, q);
+    if (sellerReason !== undefined) {
+      out({ noOffer: true, refused: true, waitedSec: Math.round((Date.now() - Date.parse(sentAt)) / 1000), lastStatus: status, sellerReason });
+      return 4;
+    }
     if (!quoteRetry(status, q)) throw new Error(`the seller's quote route answered ${status}${typeof q?.detail === 'string' ? `: ${printable(q.detail, 200)}` : ''}`);
     const wait = backoffMs(attempt);
     if (Date.now() + wait > deadline) {
@@ -219,6 +229,48 @@ async function listOffered(operators: string[], vault: string): Promise<string[]
   return [...ids];
 }
 
+export function declineText(bytes: Uint8Array, requestId: string): string | undefined {
+  if (bytes.length > 1024) return undefined;
+  let v: J;
+  try {
+    v = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v) || v.type !== 'crow-decline' || typeof v.requestId !== 'string' || lc(v.requestId) !== lc(requestId)) return undefined;
+  return quotedWords(v.sellerReason);
+}
+
+async function declined(s: Awaited<ReturnType<typeof setup>>, domain: J, requestId: string, seller: string, tokens: Map<string, { header: string; until: number }>): Promise<string | undefined> {
+  const secret = Buffer.from(s.dealSecret, 'base64url');
+  for (const api of s.operators) {
+    try {
+      let held = tokens.get(api);
+      if (!held || held.until - Date.now() < 60_000) {
+        const d = (await (await fetch(`${api}/.well-known/holdback.json`, { signal: AbortSignal.timeout(20_000) })).json()) as J;
+        const audience = lc(d?.receiptSigner);
+        if (!/^0x[0-9a-f]{40}$/.test(audience)) continue;
+        const until = Math.floor(Date.now() / 1000) * 1000 + 600_000;
+        const unsigned = { type: 'ReadToken', viewer: s.me, commitmentId: `0x${'00'.repeat(32)}`, audience, nonce: `0x${randomBytes(32).toString('hex')}`, expiresAt: new Date(until).toISOString().replace('.000Z', 'Z') };
+        held = { header: s.core.readTokenHeader({ ...unsigned, signature: await s.core.signMessage(s.keyFile.privateKey, domain, unsigned) }), until };
+        tokens.set(api, held);
+      }
+      const res = await fetch(`${api}/v1/requests?limit=200`, { headers: { authorization: held.header }, signal: AbortSignal.timeout(20_000) });
+      const j = (await res.json().catch(() => null)) as J;
+      for (const row of Array.isArray(j?.items) ? j.items : []) {
+        const r = row?.request;
+        if (!r || r.type !== 'Request' || lc(r.from) !== seller || lc(r.to) !== s.me || !r.sealed) continue;
+        if (lc(s.core.requestId(domain, r)) !== lc(row.id)) continue;
+        if (!(await s.core.verifyMessage(domain, r, r.from).catch(() => false))) continue;
+        const bytes = await s.crypto.openProposal(r.sealed, secret).catch(() => undefined);
+        const said = bytes ? declineText(bytes, requestId) : undefined;
+        if (said !== undefined) return said;
+      }
+    } catch {}
+  }
+  return undefined;
+}
+
 async function awaitOffer(purchase: string, timeoutSec: number): Promise<number> {
   const s = await setup();
   if (!s.seller) throw new Error('CROW_SELLER is not set: the runner sets it');
@@ -227,6 +279,8 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
   const requestId = p.inbox.requestId as string;
   const deadline = Date.now() + timeoutSec * 1000;
   const skipped = new Set<string>();
+  let domain: J;
+  const tokens = new Map<string, { header: string; until: number }>();
   while (Date.now() < deadline) {
     for (const id of await listOffered(s.operators, s.vault)) {
       if (skipped.has(id)) continue;
@@ -237,6 +291,12 @@ async function awaitOffer(purchase: string, timeoutSec: number): Promise<number>
         continue;
       }
       return adoptAndShow(s, p, id, { requestId, proposedPrice: p.inbox.price }, await s.vb.served(id as `0x${string}`, { sentAt: p.inbox.sentAt }));
+    }
+    if (domain === undefined && p.inbox.to) domain = await s.vb.connect().then((c: J) => c.pin.domain, () => undefined);
+    const sellerReason = p.inbox.to && domain !== undefined ? await declined(s, domain, requestId, lc(p.inbox.to), tokens) : undefined;
+    if (sellerReason !== undefined) {
+      out({ noOffer: true, refused: true, requestId, waitedSec: Math.round((Date.now() - Date.parse(p.inbox.sentAt)) / 1000), sellerReason });
+      return 4;
     }
     await pause(5000);
   }

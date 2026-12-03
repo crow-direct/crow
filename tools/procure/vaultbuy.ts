@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FollowResult, FundResult, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
 import { fill, type Offer, type Task } from './rules.ts';
+import { quotedWords } from '../../examples/plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -123,6 +124,8 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     };
     const got = await run(['quote'], { CROW_SELLER: seller, CREST_CLIENT_DIR: o.checkout, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, progress, INBOX, JSON.stringify(input));
     const j = lastJson(got.stdout);
+    const sellerSaid = got.code === 4 && j?.refused === true ? quotedWords(j.sellerReason) : undefined;
+    if (sellerSaid !== undefined) return { ok: false, reason: 'the seller refused to quote: nothing was paid', sellerSaid };
     if (got.code === 4 && j?.noOffer) return { ok: false, reason: `the seller gave no quote within ${input.waitSec} s (last answer ${j.lastStatus}): nothing was paid` };
     if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the quote could not be read: ${tail(got.stderr)}` };
     const check = j.vault?.check ?? {};
@@ -153,6 +156,8 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     x.progress?.('proposal.sent', { requestId: p.requestId, to: p.to, priceBaseUnits: p.price, feeBaseUnits: p.fee, budgetBaseUnits: p.budget, expiresAt: p.expiresAt, operators: p.posted.filter((y: J) => y.status === 200).length });
     const got = await run(['await', String(p.purchase), String(inbox.waitSec)], env, (l) => l, INBOX);
     const j = lastJson(got.stdout);
+    const declinedWith = got.code === 4 && j?.refused === true ? quotedWords(j.sellerReason) : undefined;
+    if (declinedWith !== undefined) return { ok: false, reason: 'the seller declined the proposal: nothing was paid', sellerSaid: declinedWith };
     if (got.code === 4 && j?.noOffer) return { ok: false, reason: `no offer from the seller within ${inbox.waitSec} s: nothing was paid` };
     if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the offer could not be read: ${tail(got.stderr)}` };
     const check = j.vault?.check ?? {};

@@ -69,7 +69,7 @@ Bench A's panel splits: gpt-b passes, gpt-a fails and qwen-a abstains (authored 
 
 ## Receipts and log
 
-- Events 0–10. Chain head 0x8f45…6dc7. Replay of 7 SimChain submissions from genesis matches the settlement state.
+- Events 0–10. Chain head 0x8b6c…9392. Replay of 7 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

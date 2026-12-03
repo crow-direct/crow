@@ -52,7 +52,7 @@ ADR-0047. Tidewater delivers one recorded run of a two-joint arm as a JSON docum
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0x5a69…ca12. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0xb5d2…6713. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0006–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 

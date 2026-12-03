@@ -31,7 +31,7 @@ export interface JudgeRequest {
 }
 
 export type JudgeResponse =
-  | { kind: 'ok'; text: string; latencyMs?: number }
+  | { kind: 'ok'; text: string; latencyMs?: number; served?: string }
   | { kind: 'timeout' }
   | { kind: 'error'; transport: boolean; detail: string };
 
@@ -73,6 +73,10 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
 const ALIAS_WORD = /latest|preview|current|default|stable|newest|beta|experimental/i;
 const VERSION_STAMP = /[-_@](?:\d{8}|\d{4}-\d{2}-\d{2}|\d{3,4})$/;
 
+export const callableModelId = (model: string): string => model.replace(/@\d{4}-\d{2}-\d{2}$/, '');
+
+export const servedOther = (seat: Pick<PanelSeat, 'model'>, res: JudgeResponse): boolean => res.kind === 'ok' && res.served !== undefined && res.served !== callableModelId(seat.model);
+
 export function isPinnedModelId(model: string, registry?: JudgeRegistry): boolean {
   if (!MODEL_ID.test(model) || ALIAS_WORD.test(model)) return false;
   return registry ? registry.has(model) : VERSION_STAMP.test(model);
@@ -110,7 +114,8 @@ function saneResponse(res: unknown): JudgeResponse {
   if (r['kind'] === 'error') return { kind: 'error', transport: r['transport'] === true, detail: typeof r['detail'] === 'string' ? r['detail'].slice(0, 200) : 'provider error' };
   if (r['kind'] === 'ok' && typeof r['text'] === 'string') {
     const ms = r['latencyMs'];
-    return typeof ms === 'number' && Number.isSafeInteger(ms) && ms >= 0 ? { kind: 'ok', text: r['text'], latencyMs: ms } : { kind: 'ok', text: r['text'] };
+    const served = r['served'] === undefined ? {} : { served: typeof r['served'] === 'string' ? r['served'].slice(0, 128) : '' };
+    return typeof ms === 'number' && Number.isSafeInteger(ms) && ms >= 0 ? { kind: 'ok', text: r['text'], latencyMs: ms, ...served } : { kind: 'ok', text: r['text'], ...served };
   }
   return { kind: 'error', transport: false, detail: 'the answer carried no text string' };
 }
@@ -207,7 +212,7 @@ export async function runPipeline(input: PipelineInput): Promise<Result<Judgment
   const rubricIds = acceptance.rubric.criteria.map((c) => c.id);
   const sameIds = (cs: readonly JudgmentCriterion[]) => cs.length === rubricIds.length && cs.every((c) => rubricIds.includes(c.id)) && new Set(cs.map((c) => c.id)).size === cs.length;
 
-  type SeatResult = { member: PanelMember; verdict: PanelVerdict; canaryEcho: boolean; filtered?: string; filterDetail?: string; cut?: VerdictCuts; strided: boolean };
+  type SeatResult = { member: PanelMember; verdict: PanelVerdict; canaryEcho: boolean; filtered?: string; filterDetail?: string; cut?: VerdictCuts; strided: boolean; otherModel?: true };
   const coded = aggregation.format === 'coded-1' ? { work: workView(input.intake), key: anchorKey(plaintextBytes(input.intake)) } : null;
   const prompts: Array<{ seat: PanelSeat; family: string; p: Exclude<ReturnType<typeof buildPrompt>, { ok: false }>['value'] }> = [];
   for (const [i, seat] of seats.entries()) {
@@ -253,6 +258,7 @@ export async function runPipeline(input: PipelineInput): Promise<Result<Judgment
       const none = { family, verdict: null };
       const seatError = { member: { ...member, status: 'error' as const }, verdict: none, canaryEcho: false, strided: p.sampling === 'stride' };
       if (res.kind !== 'ok') return { member: { ...member, status: res.kind }, verdict: none, canaryEcho: false, strided: p.sampling === 'stride' };
+      if (servedOther(seat, res)) return { ...seatError, otherModel: true };
       if (res.latencyMs !== undefined) member.latencyMs = res.latencyMs;
       type Read = { status: 'ok'; record: NonNullable<PanelMember['verdict']>; scored: NonNullable<PanelVerdict['verdict']>; cut?: VerdictCuts } | { status: 'abstain'; reason: string; detail: string };
       let parsed: Read;
@@ -294,7 +300,8 @@ export async function runPipeline(input: PipelineInput): Promise<Result<Judgment
     escalate,
     ...(cuts.length ? { cuts } : {}),
   });
-  const named = escalate.slice(0, rs.filter((r) => r.filtered).length).filter((reason) => !agg.reasons.includes(reason));
+  const otherModel = rs.filter((r) => r.otherModel).map((r) => `judge ${r.member.judgeId}: the provider named a model other than the pinned one, so the seat counts as an error and its answer was not read`.slice(0, 200));
+  const named = [...escalate.slice(0, rs.filter((r) => r.filtered).length), ...otherModel].filter((reason) => !agg.reasons.includes(reason));
   const aggregate = named.length ? { ...agg, reasons: [...agg.reasons, ...named] } : agg;
   return ok(wellFormed({ ...base, screen: finalScreen, panel: { ran: true, members: rs.map((r) => r.member) }, aggregate }));
 }

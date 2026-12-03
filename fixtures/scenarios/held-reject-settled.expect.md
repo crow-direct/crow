@@ -52,7 +52,7 @@ ADR-0051 (T-619). The rejected delivery of held-reject-buyer-accepts, held by Be
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xa0a5…b3b3. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x0f36…602a. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 6 (rcpt-0001–rcpt-0006). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

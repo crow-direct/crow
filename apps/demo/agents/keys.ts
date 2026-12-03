@@ -20,6 +20,15 @@ export function agentKeys(seed: number, name: string): AgentKeys {
   return { name, signingKey, address: privateKeyToAccount(signingKey).address, encryption, encryptionPublicKey: encodePublicKey(encryption.publicKey) };
 }
 
+export function keyedRandom(key: Hex): RandomSource {
+  let counter = 0;
+  return (length) => {
+    const out = new Uint8Array(length);
+    for (let i = 0; i < length; i += 32) out.set(hexToBytes(keccak256(stringToBytes(`${key}/${counter++}`))).subarray(0, Math.min(32, length - i)), i);
+    return out;
+  };
+}
+
 export function rngSource(rng: Rng): RandomSource {
   return (length) => {
     const out = new Uint8Array(length);

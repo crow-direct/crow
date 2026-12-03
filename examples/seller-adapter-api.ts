@@ -1,4 +1,4 @@
-import { plain } from './plain.ts';
+import { plain, quotedWords } from './plain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -75,6 +75,31 @@ export interface Values {
 }
 
 export class FilesNotAdded extends Error {}
+
+export class QuoteRefused extends Error {
+  readonly reason: string;
+  constructor(status: number, reason: string) {
+    super(`the seller API refused the quote with ${status}`);
+    this.reason = reason;
+  }
+}
+
+export class QuoteBusy extends Error {
+  readonly status: number;
+  readonly retryAfterSec: number | undefined;
+  constructor(status: number, retryAfterSec: number | undefined) {
+    super(`the seller API answered ${status} to the quote${retryAfterSec === undefined ? '' : `, Retry-After ${retryAfterSec} s`}`);
+    this.status = status;
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
+export function retryAfterSec(v: string | null, nowMs: number): number | undefined {
+  const t = (v ?? '').trim();
+  if (/^\d{1,9}$/.test(t)) return Number(t);
+  const at = /GMT$/.test(t) ? Date.parse(t) : NaN;
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - nowMs) / 1000)) : undefined;
+}
 
 export type JobAnswer = { state: 'running'; status?: string } | { state: 'failed'; status: string } | { state: 'done'; bytes: Uint8Array };
 
@@ -462,7 +487,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
   const checksJobNot = jobScope === undefined ? 'set sellerApi.result.jobScope' : uncovered.length ? `sellerApi.result.jobScope must also name ${uncovered.map(short).join(', ')}, which the start sends` : startOptions ? 'the start sends options, which jobScope cannot compare' : 'set sellerApi.workspace.resultPointer with a pinned workspace';
 
   const strict = base !== undefined;
-  const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined): Promise<{ status: number; bytes: Uint8Array }> => {
+  const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
     const v: Values = { ...given, workspace: workspace?.id };
     const url = urlFor(p.what, p.url, v, base);
     const named = ['sellerApi.quote', 'sellerApi.start', 'sellerApi.result.reportCall', 'sellerApi.result.files', ...(merge?.carries ? ['sellerApi.result.merge'] : [])];
@@ -488,7 +513,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
       await res.body?.cancel().catch(() => {});
       throw new Error(`the seller API answered ${res.status} to ${p.label}, a redirect, which the adapter never follows: it could carry the credential elsewhere`);
     }
-    return { status: res.status, bytes: await body(res, p.label, cap) };
+    return { status: res.status, bytes: await body(res, p.label, cap), retryAfter: res.headers.get('retry-after') };
   };
   const ok2xx = (what: string, status: number) => {
     if (status < 200 || status > 299) throw new Error(`the seller API answered ${status} to ${what}`);
@@ -507,7 +532,18 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     describe: `The seller API is ${base ? `under ${base.href}` : 'at the three configured addresses'}, with ${auth ? `a credential from ${auth.env} in header ${auth.header}` : 'no credential'}${unitsAt !== undefined ? `; a quote prices ${plain(unitsAt)} units at ${unitPrice} base units each` : ''}; its job state is read by ${status.by === 'http' ? 'HTTP status' : 'a status field'}${files ? `, and a result's further files are added at ${plain(rm.files.into)}` : ''}${merge ? `; once the job is done, the artifacts call adds its answer at ${plain(rm.merge.into)}` : ''}${jobScope ? `; a job whose request names another ${jobScope.map(([k]) => plain(k)).join(', ')} than the deal's is not delivered` : ''}${workspace ? `; every quote and start runs in the pinned workspace${workspace.resultAt ? ', and a result from another is not delivered' : ''}` : ''}.`,
 
     async quote(v) {
-      const { status: code, bytes } = await send(quote, v);
+      const { status: code, bytes, retryAfter } = await send(quote, v);
+      if (code === 503 || code === 429) throw new QuoteBusy(code, retryAfterSec(retryAfter, Date.now()));
+      if (code >= 400 && code <= 499 && code !== 408 && code !== 429) {
+        let said: J;
+        try {
+          said = JSON.parse(new TextDecoder().decode(bytes));
+        } catch {
+          said = undefined;
+        }
+        const reason = isRecord(said) ? quotedWords(said.reason) : undefined;
+        if (reason !== undefined) throw new QuoteRefused(code, reason);
+      }
       okFor('the quote', code);
       const a = json(bytes, 'the quote');
       const read = (k: string) => pick(a, quoteRead[k]!);

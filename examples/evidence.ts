@@ -4,7 +4,7 @@ import { concat, decodeEventLog, decodeFunctionData, encodeAbiParameters, keccak
 import { dealRecord, type Check } from './deal-record.ts';
 import { SEPOLIA } from './deployments.ts';
 import { plain } from './plain.ts';
-import { ERC3009_TYPES, fundingNonceOf, knownPins, type Pin } from './verify.ts';
+import { ERC3009_TYPES, fundingNonceOf, jcsHash, knownPins, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const FORMAT = 'holdback-evidence/1';
@@ -148,6 +148,7 @@ const TERMS_SHAPE: Shape = {
   timing: { offerExpiresAt: 1, fundBy: 1, deliverBy: 1, judgeBy: 1, fallbackBy: 1, appealWindowSec: 1, appealDecideSec: 1, maxSubmissions: 1 },
   settlement: { mode: 1, token: 1 }, remedy: { onReject: 1 }, disclosure: { level: 1 }, buyerEncryptionPublicKey: 1, nonce: 1, createdAt: 1, id: 1, signatures: { seller: 1 },
 };
+const PRUNED_SHAPE: Shape = { ...Object.fromEntries(Object.entries(TERMS_SHAPE as { [key: string]: Shape }).filter(([k]) => k !== 'deliverable' && k !== 'acceptance')), prunedTerms: { deliverableHash: 1, acceptanceHash: 1 } };
 const exact = (v: J, s: Shape): boolean =>
   s === 1 ? typeof v === 'string' || typeof v === 'number'
   : s === 'hashed' ? v !== null && typeof v === 'object'
@@ -180,6 +181,7 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   const c = pin!.chain!;
   const own = !SEPOLIA || lc(c.rules) !== lc(SEPOLIA.rules);
 
+  must('terms bodies are in the bundle', !exact(b.terms, PRUNED_SHAPE), 'the operator deleted the terms bodies when the deal reached its final state (ADR-0058): fetch again with --terms <your signed terms file>, which adds them after checking their hashes');
   must('terms carry only signed fields', exact(b.terms, TERMS_SHAPE), 'the terms carry a field the commitment ID does not cover');
   const { id: _servedId, signatures: _signatures, ...terms } = b.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
   must('terms are a public deal', terms.disclosure?.level === 'public', 'this command checks public deals only');
@@ -345,7 +347,13 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   return { lines, decideTx, rpcCommand, pin: pin!, pinned: !own };
 }
 
-export async function fetchBundle(id: string, o: { operator: string; rpc: string }): Promise<Bundle> {
+export function withBodies(served: J, own: J): J {
+  const { prunedTerms, ...rest } = served;
+  if (jcsHash(own?.deliverable) !== lc(prunedTerms.deliverableHash) || jcsHash(own?.acceptance) !== lc(prunedTerms.acceptanceHash)) throw new Error("the --terms file's deliverable and acceptance do not hash to the deliverableHash and acceptanceHash the operator serves for this deal");
+  return { ...rest, deliverable: own.deliverable, acceptance: own.acceptance };
+}
+
+export async function fetchBundle(id: string, o: { operator: string; rpc: string; terms?: J }): Promise<Bundle> {
   if (!ID.test(id)) throw new Error('give the commitment ID as 0x and 64 lowercase hex characters');
   const base = new URL(o.operator).origin;
   const get = async (path: string) => {
@@ -366,7 +374,8 @@ export async function fetchBundle(id: string, o: { operator: string; rpc: string
     return items;
   };
   const discovery = await json('/.well-known/holdback.json');
-  const terms = await json(`/v1/commitments/${id}/terms`);
+  const served = await json(`/v1/commitments/${id}/terms`);
+  const terms = served?.prunedTerms && o.terms ? withBodies(served, o.terms) : served;
   const events = (await page(`/v1/commitments/${id}/events`)).sort((a, b) => a.seq - b.seq);
   const receipts = (await page(`/v1/commitments/${id}/receipts`)).sort((a, b) => a.eventSeq - b.eventSeq);
   const judgment = await json(`/v1/commitments/${id}/judgment`);
@@ -388,7 +397,8 @@ export async function fetchBundle(id: string, o: { operator: string; rpc: string
 const USAGE = [
   'evidence: one finished deal in one file, checked offline.',
   'Usage:',
-  '  node examples/evidence.ts fetch <commitment ID> [--out <file>]   (env HOLDBACK_OPERATOR, SEPOLIA_RPC_URL)',
+  '  node examples/evidence.ts fetch <commitment ID> [--out <file>] [--terms <your signed terms>]   (env HOLDBACK_OPERATOR, SEPOLIA_RPC_URL)',
+  '  A final deal\'s terms come without their bodies (ADR-0058); --terms adds yours after checking their hashes.',
   '  node examples/evidence.ts check <bundle file> [--receipt <file>]',
   'Example:',
   '  node examples/evidence.ts fetch 0x341562ccb28591a4df09a0cfbabfeffec1fff011631585e0a020a177ec192e9b --out deal.json',
@@ -411,11 +421,12 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
       if (rest[i + 1] === undefined) throw new UsageError(`${name} needs a file`);
       return rest[i + 1];
     };
-    const known = new Set(['--out', '--receipt']);
+    const known = new Set(['--out', '--receipt', '--terms']);
     for (let i = 0; i < rest.length; i += 2) if (!known.has(rest[i]!)) throw new UsageError(`unknown option ${plain(rest[i]!)}`);
     if (!target) throw new UsageError('give a commitment ID or a bundle file');
     if (cmd === 'fetch') {
-      const bundle = await fetchBundle(target, { operator: process.env['HOLDBACK_OPERATOR'] || 'https://api.crow.direct', rpc: process.env['SEPOLIA_RPC_URL'] || 'https://ethereum-sepolia-rpc.publicnode.com' });
+      const termsFile = flag('--terms');
+      const bundle = await fetchBundle(target, { operator: process.env['HOLDBACK_OPERATOR'] || 'https://api.crow.direct', rpc: process.env['SEPOLIA_RPC_URL'] || 'https://ethereum-sepolia-rpc.publicnode.com', ...(termsFile ? { terms: JSON.parse(readFileSync(termsFile, 'utf8')) } : {}) });
       const out = flag('--out') ?? `evidence-${target.slice(0, 10)}.json`;
       writeFileSync(out, `${JSON.stringify(bundle, null, 2)}\n`);
       io.out(`Wrote ${out}: ${bundle.events.length} events, ${Object.keys(bundle.transactions).length} transactions. Check it with: node examples/evidence.ts check ${out}`);

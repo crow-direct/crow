@@ -52,7 +52,7 @@ T-358, ADR-0033. The same four addresses as two-addresses-released. Tidewater de
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0xf33d…0295. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x3cf1…3ba5. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

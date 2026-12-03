@@ -102,4 +102,9 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['apps/adjudicator/src/**/*.ts', 'packages/judgment/src/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'no-console': ['error'] },
+  },
 );

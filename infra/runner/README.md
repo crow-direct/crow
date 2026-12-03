@@ -195,6 +195,8 @@ ssh crow@$CROW_RUNNER sudo systemctl start crow-slack
 
 The webhook lives on the server, not in 1Password, so the alarm still works when 1Password access is what broke. Until it exists, alerts go to the heartbeat's log only.
 
+The outside watch, which alerts when the whole server goes quiet, takes two more lines in the same file, `CROW_WATCH_URL` and `CROW_WATCH_TOKEN` (`infra/host/README.md`, "The outside watch"). Add them to the file; the command above replaces it.
+
 ## Day to day
 
 | To | Run |
@@ -251,7 +253,7 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 ## Not covered yet
 
 - **The verifier:** a vendor's verifier runs only inside the macOS sandbox. On the server the runner reports "not run". It changes nothing paid.
-- **The machine itself:** the heartbeat runs on the server, so it cannot report the server being off. An outside check, such as a ping service, is a follow-up.
+- **The machine itself:** the heartbeat runs on the server, so it cannot report the server being off. Only the outside watch can (step 8), and only once its two lines are set.
 - **A silent socket:** the heartbeat reads the Slack app's own log lines. A connection that dies without a close, and so without a log line, goes unseen until Slack's next reconnect.
 - **One copy only:** run one Slack app per bot token.
 - **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it.

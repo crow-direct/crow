@@ -20,6 +20,8 @@ import type {
   Mandate,
   CoSignedMessage,
   MutualSettlement,
+  DeletionRecord,
+  PrunedCommitmentTerms,
   Receipt,
   RegisteredAdjudicator,
   Scope,
@@ -231,6 +233,7 @@ export const messageTypes = {
     ...expiring,
   ],
   Receipt: [field('operator', 'address'), field('eventSeq', 'uint64'), field('eventHash', 'bytes32'), field('hasCommitment', 'bool'), field('commitmentId', 'bytes32')],
+  Deletion: [field('operator', 'address'), field('commitmentId', 'bytes32'), field('bodyHash', 'bytes32')],
   Mandate: [field('principal', 'address'), field('agent', 'address'), field('clubId', 'string'), field('scope', 'Scope'), field('nonce', 'bytes32'), stamp('issuedAt')],
 };
 
@@ -244,6 +247,7 @@ export type SignableMessage =
   | (Delivery & { type: 'Delivery' })
   | (Appeal & { type: 'Appeal' })
   | (Receipt & { type: 'Receipt' })
+  | DeletionRecord
   | (Mandate & { type: 'Mandate' });
 export type UnsignedCoSigned = DistributiveOmit<CoSignedMessage, 'buyerSignature' | 'sellerSignature'>;
 export type UnsignedMessage = DistributiveOmit<SignableMessage, 'signature'> | UnsignedCoSigned;
@@ -274,7 +278,17 @@ const scope = (s: Scope): Encoded => ({
 
 export const isSealed = (t: AnyCommitmentTerms): t is SealedCommitmentTerms => (t as Partial<SealedCommitmentTerms>).privateTerms !== undefined;
 
-export function bodyHashes(t: AnyCommitmentTerms): { deliverableHash: Hex32; acceptanceHash: Hex32 } {
+export const isPruned = (t: object): t is PrunedCommitmentTerms => (t as Partial<PrunedCommitmentTerms>).prunedTerms !== undefined;
+
+export function pruneTerms<T extends CommitmentTerms>(t: T): { pruned: Omit<T, 'deliverable' | 'acceptance'> & Pick<PrunedCommitmentTerms, 'prunedTerms'>; removed: Pick<CommitmentTerms, 'deliverable' | 'acceptance'> } {
+  const { deliverable, acceptance, ...rest } = t;
+  return { pruned: { ...rest, prunedTerms: bodyHashes(t) }, removed: { deliverable, acceptance } };
+}
+
+export const hashedTermsOf = <T extends AnyCommitmentTerms>(t: T): AnyCommitmentTerms | PrunedCommitmentTerms => (isSealed(t) ? t : pruneTerms(t as CommitmentTerms).pruned);
+
+export function bodyHashes(t: AnyCommitmentTerms | PrunedCommitmentTerms): { deliverableHash: Hex32; acceptanceHash: Hex32 } {
+  if (isPruned(t)) return { deliverableHash: t.prunedTerms.deliverableHash, acceptanceHash: t.prunedTerms.acceptanceHash };
   return isSealed(t)
     ? { deliverableHash: t.privateTerms.deliverable.hash, acceptanceHash: t.privateTerms.acceptance.hash }
     : { deliverableHash: canonicalKeccak(t.deliverable), acceptanceHash: canonicalKeccak(t.acceptance) };
@@ -305,7 +319,7 @@ export function termsOf(c: AnyCommitment): AnyCommitmentTerms {
   } as AnyCommitmentTerms;
 }
 
-export function typedTermsOf(t: AnyCommitmentTerms): Encoded {
+export function typedTermsOf(t: AnyCommitmentTerms | PrunedCommitmentTerms): Encoded {
   return {
     schemaVersion: t.schemaVersion,
     clubId: t.clubId,
@@ -465,6 +479,8 @@ function encodeMessage(m: UnsignedMessage): Encoded {
         releaseKey: m.releaseKey,
         ...expiry(m),
       };
+    case 'Deletion':
+      return { operator: m.operator, commitmentId: m.commitmentId, bodyHash: deletionBodyHash(m) };
     case 'Receipt':
       return { operator: m.operator, eventSeq: BigInt(m.eventSeq), eventHash: m.eventHash, hasCommitment: m.commitmentId !== undefined, commitmentId: m.commitmentId ?? ZERO32 };
     case 'Delivery':
@@ -491,7 +507,7 @@ function encodeMessage(m: UnsignedMessage): Encoded {
   }
 }
 
-export function commitmentId(terms: AnyCommitmentTerms): Hex32 {
+export function commitmentId(terms: AnyCommitmentTerms | PrunedCommitmentTerms): Hex32 {
   return hashStruct({ primaryType: 'CommitmentTerms', types: eip712Types, data: typedTermsOf(terms) });
 }
 
@@ -583,8 +599,14 @@ async function recoversTo(t: Typed, signature: Signature, expected: Address, che
 export const signTerms = (privateKey: Hex, domain: HoldbackDomain, terms: AnyCommitmentTerms): Promise<Signature> =>
   sign(privateKey, typed(domain, 'CommitmentTerms', typedTermsOf(terms)));
 
-export function verifyTerms(domain: HoldbackDomain, terms: AnyCommitmentTerms, signature: Signature, expected: Address, check?: SignerCheck): Promise<boolean> {
+export function verifyTerms(domain: HoldbackDomain, terms: AnyCommitmentTerms | PrunedCommitmentTerms, signature: Signature, expected: Address, check?: SignerCheck): Promise<boolean> {
   return recoversTo(typed(domain, 'CommitmentTerms', typedTermsOf(terms)), signature, expected, check);
+}
+
+export function deletionBodyHash(d: Omit<DeletionRecord, 'signature'> & { signature?: unknown }): Hex32 {
+  const body: Record<string, unknown> = { ...d };
+  delete body['signature'];
+  return canonicalKeccak(body);
 }
 
 export const signMessage = (privateKey: Hex, domain: HoldbackDomain, message: UnsignedMessage): Promise<Signature> =>

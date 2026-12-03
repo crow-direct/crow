@@ -5,6 +5,7 @@ export * from './eip712.js';
 export * from './fee.js';
 export * from './money/index.js';
 export * from './mutual.js';
+export * from './notes.js';
 export * from './parse.js';
 export * from './private.js';
 export * from './problem.js';

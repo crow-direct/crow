@@ -178,6 +178,8 @@ export interface Commitment extends CommitmentTerms {
 export type SealedCommitmentTerms = Omit<CommitmentTerms, 'deliverable' | 'acceptance'> & { privateTerms: PrivateTerms };
 export type SealedCommitment = SealedCommitmentTerms & Pick<Commitment, 'id' | 'signatures' | 'adjudicatorAcceptance'>;
 export type AnyCommitmentTerms = CommitmentTerms | SealedCommitmentTerms;
+
+export type PrunedCommitmentTerms = Omit<CommitmentTerms, 'deliverable' | 'acceptance'> & { prunedTerms: { deliverableHash: Hex32; acceptanceHash: Hex32 } };
 export type AnyCommitment = Commitment | SealedCommitment;
 
 interface MessageBase {
@@ -684,6 +686,26 @@ export interface CodedRecordVerdict {
   dropped: { reasons: number; refs: number; keys: number };
 }
 
+export interface SealedProseVerdict {
+  format: 'prose-sealed-1';
+  criteria: Array<{ id: string; score: 0 | 1 | 2 | 3 | 4 }>;
+  overall: 'pass' | 'fail' | 'abstain';
+  injectionSuspected: boolean;
+}
+
+export interface JudgmentNotes {
+  salt: Hex32;
+  deterministic: Array<{ index: number; checkId: string; detail: string }>;
+  screen: Array<{ index: number; kind: ScreenSignalKind; detail: string }>;
+  members: Array<{ index: number; judgeId: string; evidence: Array<{ id: string; evidence: string }>; injectionEvidence?: string; rationale: string }>;
+}
+
+export interface SealedNotes {
+  hash: Hex32;
+  ciphertext: Base64Url;
+  envelopes: EncryptedKey[];
+}
+
 export type ScreenSignalKind =
   | 'instruction_phrase'
   | 'encoded_run'
@@ -706,7 +728,7 @@ export interface PanelMember {
   rubricHash: Hex32;
   latencyMs?: number;
   status: 'ok' | 'abstain' | 'timeout' | 'error' | 'recorded';
-  verdict?: JudgeVerdict | CodedRecordVerdict;
+  verdict?: JudgeVerdict | CodedRecordVerdict | SealedProseVerdict;
 }
 
 export interface Judgment {
@@ -738,6 +760,8 @@ export interface Judgment {
     reasons: string[];
   };
   recordUri?: string;
+  notes?: SealedNotes;
+  redacted?: { at: Timestamp; kinds: Array<'judge_text'> };
   privateRecord?: PrivateBody;
   recordHash: Hex32;
   decidedAt: Timestamp;
@@ -747,6 +771,21 @@ export interface Judgment {
 export interface Page<T = unknown> {
   items: T[];
   nextCursor: string | null;
+}
+
+export type DeletionKind = 'judge_text' | 'adjudicator_copy' | 'terms_body' | 'cached_response';
+
+export interface DeletionRecord {
+  type: 'Deletion';
+  commitmentId: Hex32;
+  operator: Address;
+  finalState: 'Released' | 'Refunded' | 'Settled' | 'Expired';
+  finalAt: Timestamp;
+  finalEvent?: { seq: number; hash: Hex32 };
+  deletedAt: Timestamp;
+  items: Array<{ kind: DeletionKind; sha256: Sha256 }>;
+  outsideReach: Array<{ provider: string; family: string; model: string }>;
+  signature: Signature;
 }
 
 export interface Receipt {

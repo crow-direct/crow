@@ -9342,8 +9342,8 @@ const operatorFeeOf = (price, s) => {
 };
 const termsMessage = (t) => ({
 	...t,
-	deliverableHash: jcsHash(t.deliverable),
-	acceptanceHash: jcsHash(t.acceptance),
+	deliverableHash: t.prunedTerms?.deliverableHash ?? jcsHash(t.deliverable),
+	acceptanceHash: t.prunedTerms?.acceptanceHash ?? jcsHash(t.acceptance),
 	price: amt(t.price),
 	adjudication: {
 		...t.adjudication,

@@ -33,7 +33,7 @@ const keysFor = (deal: Deal, recipient: string): Promise<number[]> => Promise.al
 const states = (deal: Deal): Promise<J[]> => Promise.all(deal.buyer.sources().map((api) => get(deal.buyer, `/v1/commitments/${deal.id}`, api)));
 
 const ranOut = (j: J | null) =>
-  j?.aggregate?.decision === 'escalate' && j.panel?.ran === false && (j.deterministic ?? []).some((c: J) => c.checkId === 'notes' && /budget/.test(c.detail ?? '')) && /check work budget ran out: notes/.test((j.aggregate.reasons ?? []).join(' '));
+  j?.aggregate?.decision === 'escalate' && j.panel?.ran === false && (j.deterministic ?? []).some((c: J) => c.checkId === 'notes' && c.passed === false) && /check work budget ran out: notes/.test((j.aggregate.reasons ?? []).join(' '));
 const recordLine = (j: J | null) => (j ? `${j.role}'s record: checks ${checksLine(j)}; ${j.aggregate?.decision}: ${(j.aggregate?.reasons ?? []).join('; ')}` : 'no judgment record served');
 
 const PAST_DEADLINE_SEC = 30;

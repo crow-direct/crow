@@ -1,4 +1,4 @@
-import type { CodedRecordVerdict, JudgeVerdict } from '@holdback/core';
+import type { CodedRecordVerdict, JudgeVerdict, SealedProseVerdict } from '@holdback/core';
 import type { PromptView, VerdictView } from './types.js';
 import { plain } from '@holdback/testkit';
 
@@ -21,7 +21,10 @@ export function judgePromptView(system: string, user: string): PromptView {
   };
 }
 
-export function verdictView(v: JudgeVerdict | CodedRecordVerdict): VerdictView {
+export function verdictView(v: JudgeVerdict | CodedRecordVerdict | SealedProseVerdict): VerdictView {
+  if ('format' in v && v.format === 'prose-sealed-1') {
+    return { overall: v.overall, criteria: v.criteria.map((c) => ({ id: plain(c.id), score: c.score, evidence: '' })), injectionSuspected: v.injectionSuspected, rationale: '' };
+  }
   if ('format' in v) {
     return {
       overall: v.overall,
