@@ -70512,6 +70512,21 @@ var QuoteRefused = class extends Error {
 		this.reason = reason;
 	}
 };
+var QuoteBusy = class extends Error {
+	status;
+	retryAfterSec;
+	constructor(status, retryAfterSec) {
+		super(`the seller API answered ${status} to the quote${retryAfterSec === void 0 ? "" : `, Retry-After ${retryAfterSec} s`}`);
+		this.status = status;
+		this.retryAfterSec = retryAfterSec;
+	}
+};
+function retryAfterSec(v, nowMs) {
+	const t = (v ?? "").trim();
+	if (/^\d{1,9}$/.test(t)) return Number(t);
+	const at = /GMT$/.test(t) ? Date.parse(t) : NaN;
+	return Number.isFinite(at) ? Math.max(0, Math.ceil((at - nowMs) / 1e3)) : void 0;
+}
 const PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)(?:\.([A-Za-z][A-Za-z0-9]*))?\}\}/g;
 const WHOLE = /^\{\{([A-Za-z][A-Za-z0-9]*)(?:\.([A-Za-z][A-Za-z0-9]*))?\}\}$/;
 const TOKEN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
@@ -71094,7 +71109,8 @@ function sellerApiClient(api, env, fields, fetcher) {
 		}
 		return {
 			status: res.status,
-			bytes: await body(res, p.label, cap)
+			bytes: await body(res, p.label, cap),
+			retryAfter: res.headers.get("retry-after")
 		};
 	};
 	const ok2xx = (what, status) => {
@@ -71112,7 +71128,8 @@ function sellerApiClient(api, env, fields, fetcher) {
 		...startOneShotBecause ? { startOneShotBecause } : {},
 		describe: `The seller API is ${base ? `under ${base.href}` : "at the three configured addresses"}, with ${auth ? `a credential from ${auth.env} in header ${auth.header}` : "no credential"}${unitsAt !== void 0 ? `; a quote prices ${plain$8(unitsAt)} units at ${unitPrice} base units each` : ""}; its job state is read by ${status.by === "http" ? "HTTP status" : "a status field"}${files ? `, and a result's further files are added at ${plain$8(rm.files.into)}` : ""}${merge ? `; once the job is done, the artifacts call adds its answer at ${plain$8(rm.merge.into)}` : ""}${jobScope ? `; a job whose request names another ${jobScope.map(([k]) => plain$8(k)).join(", ")} than the deal's is not delivered` : ""}${workspace ? `; every quote and start runs in the pinned workspace${workspace.resultAt ? ", and a result from another is not delivered" : ""}` : ""}.`,
 		async quote(v) {
-			const { status: code, bytes } = await send(quote, v);
+			const { status: code, bytes, retryAfter } = await send(quote, v);
+			if (code === 503 || code === 429) throw new QuoteBusy(code, retryAfterSec(retryAfter, Date.now()));
 			if (code >= 400 && code <= 499 && code !== 408 && code !== 429) {
 				let said;
 				try {
@@ -71716,6 +71733,20 @@ var InboxReader = class {
 		};
 	}
 };
+const INBOX_QUOTE_ATTEMPTS = 5;
+const INBOX_RETRY_MIN_SEC = 10;
+const INBOX_RETRY_DEFAULT_SEC = 30;
+const INBOX_RETRY_MAX_SEC = 900;
+function inboxRetry(attempts, retryAfterSec, nowMs, expiresAtMs) {
+	if (attempts >= 5) return { giveUp: `the seller API was busy at all ${5} attempts` };
+	const delaySec = Math.min(900, Math.max(10, retryAfterSec ?? 30));
+	const retryAt = nowMs + delaySec * 1e3;
+	if (!(retryAt < expiresAtMs)) return { giveUp: "the request expires before the seller API is ready again" };
+	return {
+		retryAt,
+		delaySec
+	};
+}
 const DECLINE_BYTES = 1024;
 function declinePlaintext(requestId, reason) {
 	const words = quotedWords(reason);
@@ -72097,12 +72128,14 @@ var Refused$1 = class extends Error {
 	type;
 	headers;
 	sellerReason;
-	constructor(status, type, detail, headers = {}, sellerReason) {
+	busy;
+	constructor(status, type, detail, headers = {}, sellerReason, busy) {
 		super(detail);
 		this.status = status;
 		this.type = type;
 		this.headers = headers;
 		this.sellerReason = sellerReason;
+		this.busy = busy;
 	}
 	body() {
 		return {
@@ -72118,7 +72151,7 @@ function notPriced(e, log) {
 		return new Refused$1(502, "seller_api_failed", "the seller could not price this scope", {}, e.reason);
 	}
 	log(`Quote failed: ${plain$8(e.message)}.`);
-	return new Refused$1(502, "seller_api_failed", "the seller could not price this scope");
+	return new Refused$1(502, "seller_api_failed", "the seller could not price this scope", {}, void 0, e instanceof QuoteBusy ? e : void 0);
 }
 const BASE_UNITS$1 = /^(0|[1-9][0-9]{0,77})$/;
 const WHOLE_PLACEHOLDER = /^\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}$/;
@@ -73671,16 +73704,54 @@ async function createSellerAdapter(c, env, io) {
 			delete seen[id];
 			changed = true;
 		}
+		const settled = (e) => e !== void 0 && !(e.outcome === "waiting" && Date.parse(e.retryAt ?? "") <= now);
+		const busyFor = (id, e, expiresAt, at) => {
+			const busy = e instanceof Refused$1 ? e.busy : void 0;
+			if (!busy) return false;
+			const attempts = (seen[id]?.attempts ?? 0) + 1;
+			const next = inboxRetry(attempts, busy.retryAfterSec, now, Date.parse(expiresAt));
+			if ("giveUp" in next) {
+				const why = `${next.giveUp} (${plain$8(busy.message).slice(0, 120)})`;
+				seen[id] = {
+					at,
+					outcome: "ignored",
+					why,
+					expiresAt,
+					attempts
+				};
+				log(`Request ${id} gets no offer: ${why}.`);
+				emit("request.ignored", {
+					requestId: id,
+					why
+				});
+				return true;
+			}
+			seen[id] = {
+				at,
+				outcome: "waiting",
+				why: plain$8(busy.message).slice(0, 160),
+				expiresAt,
+				attempts,
+				retryAt: new Date(next.retryAt).toISOString()
+			};
+			log(`Request ${id} waits: ${plain$8(busy.message)}. The adapter asks again in ${next.delaySec} s (attempt ${attempts + 1} of at most ${5}, before the request expires at ${expiresAt}).`);
+			emit("request.waiting", {
+				requestId: id,
+				attempts,
+				retryAt: seen[id].retryAt
+			});
+			return true;
+		};
 		for (const row of rows) {
 			if (closed) break;
-			if (typeof row.id === "string" && seen[row.id]) continue;
+			if (typeof row.id === "string" && settled(seen[row.id])) continue;
 			const r = await readRow(row, {
 				domain: inboxDomain,
 				to: seller.address,
 				now,
 				secretKey: intake.secretKey
 			});
-			if (seen[r.id]) continue;
+			if (settled(seen[r.id])) continue;
 			const at = (/* @__PURE__ */ new Date()).toISOString();
 			if (!r.ok) {
 				seen[r.id] = {
@@ -73716,6 +73787,10 @@ async function createSellerAdapter(c, env, io) {
 					});
 				} catch (e) {
 					if (e instanceof Refused$1 && e.status === 503) continue;
+					if (busyFor(r.id, e, r.expiresAt, at)) {
+						changed = true;
+						continue;
+					}
 					const why = plain$8(e.message).slice(0, 300);
 					const sellerReason = e instanceof Refused$1 ? e.sellerReason : void 0;
 					seen[r.id] = {
@@ -73769,6 +73844,10 @@ async function createSellerAdapter(c, env, io) {
 			} catch (e) {
 				if (e instanceof Refused$1 && e.status === 503) {
 					log(`Request ${r.id} waits: ${plain$8(e.message)}. The adapter tries again at the next poll.`);
+					continue;
+				}
+				if (busyFor(r.id, e, r.expiresAt, at)) {
+					changed = true;
 					continue;
 				}
 				const why = plain$8(e.message).slice(0, 300);
@@ -77733,7 +77812,7 @@ async function run(c, state, offerId, given) {
 }
 
 // examples/seller-worker-pin.ts
-const SELLER_WORKER_SHA256 = "71034d308306c12ce63a52af56622fd853f9599c0e5d0acfe42701e5a285b8b4";
+const SELLER_WORKER_SHA256 = "70256af2a038e012fe5020f3f3bcbc4c0dc9ba697d5d2578d8c67d4ba1fa09a2";
 
 // examples/setup-cloudflare.ts
 const plain$2 = (s, max = 300) => plain$8(String(s ?? "")).slice(0, max);
@@ -78061,7 +78140,7 @@ async function workerBytes(c) {
 		if (bytes.length > MAX_WORKER_BYTES) throw new Error(`${SELLER_WORKER_URL} is over ${MAX_WORKER_BYTES} bytes`);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (sha !== "71034d308306c12ce63a52af56622fd853f9599c0e5d0acfe42701e5a285b8b4") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
+	if (sha !== "70256af2a038e012fe5020f3f3bcbc4c0dc9ba697d5d2578d8c67d4ba1fa09a2") throw new Error(`the Worker file's SHA-256 is ${sha}, not ${SELLER_WORKER_SHA256}, the one this setup.mjs carries: it is not the Worker this version writes`);
 	return bytes;
 }
 function writeCard(state, offerId, base, configSha256) {

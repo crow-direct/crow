@@ -174,6 +174,21 @@ export class InboxReader {
   }
 }
 
+export const INBOX_QUOTE_ATTEMPTS = 5;
+export const INBOX_RETRY_MIN_SEC = 10;
+export const INBOX_RETRY_DEFAULT_SEC = 30;
+export const INBOX_RETRY_MAX_SEC = 900;
+
+export type InboxRetry = { retryAt: number; delaySec: number } | { giveUp: string };
+
+export function inboxRetry(attempts: number, retryAfterSec: number | undefined, nowMs: number, expiresAtMs: number): InboxRetry {
+  if (attempts >= INBOX_QUOTE_ATTEMPTS) return { giveUp: `the seller API was busy at all ${INBOX_QUOTE_ATTEMPTS} attempts` };
+  const delaySec = Math.min(INBOX_RETRY_MAX_SEC, Math.max(INBOX_RETRY_MIN_SEC, retryAfterSec ?? INBOX_RETRY_DEFAULT_SEC));
+  const retryAt = nowMs + delaySec * 1000;
+  if (!(retryAt < expiresAtMs)) return { giveUp: 'the request expires before the seller API is ready again' };
+  return { retryAt, delaySec };
+}
+
 export const DECLINE_BYTES = 1024;
 export const DECLINES_PER_DAY = 20;
 
