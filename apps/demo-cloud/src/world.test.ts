@@ -35,7 +35,7 @@ async function serveWorld(options: Partial<PublicWorldOptions> = {}, storage = n
 const serve = serveWorld;
 
 const freshAgent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
-const DEFAULTED = [expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/)];
+const DEFAULTED = [expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/), expect.stringMatching(/^Seller key: not set/)];
 const post = (url: string, body: unknown, key?: string) =>
   fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) }, body: JSON.stringify(body) });
 
@@ -1027,7 +1027,7 @@ describe('telemetry (T-031)', () => {
     for (const secret of [...Object.values(canaries), 'c0ffeec0ffee', 'canary-query', 'canary-body', ip, buyer.address, seller.address, offer.id]) expect(kept).not.toContain(secret.toLowerCase());
     expect(kept).not.toMatch(/0x[0-9a-f]{40}/);
     const everything = await storage.list({ prefix: '' });
-    expect(new Set([...everything.keys()].map((k) => k.split(':')[0]))).toEqual(new Set(['meta', 'j', 'fa', 'ct', 'jr', 'jrr', 'jd', 'rl', 'tm', 'ar', 'lc', 'fc']));
+    expect(new Set([...everything.keys()].map((k) => k.split(':')[0]))).toEqual(new Set(['meta', 'j', 'fa', 'ct', 'jr', 'jrr', 'dl', 'rl', 'tm', 'ar', 'lc', 'fc']));
     const stored = JSON.stringify([...everything.values()], (_k, v) => (v instanceof Uint8Array ? undefined : v)).toLowerCase();
     for (const secret of [...Object.values(canaries), 'c0ffeec0ffee', 'canary-query', 'canary-body', ip]) expect(stored).not.toContain(secret.toLowerCase());
   }, 60_000);

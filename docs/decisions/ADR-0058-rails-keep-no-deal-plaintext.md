@@ -63,6 +63,14 @@ When an operator sees a deal's `finalAt`, it deletes what it still holds for the
 
 A test runs whole deals with marker strings in the terms and the delivery, captures every log channel (console, telemetry, `onError`), and fails if any line carries a marker; a mutation that logs the deliverable description fails it [measured]. ESLint refuses `console` in `apps/adjudicator/src` and `packages/judgment/src`.
 
+### The red team (2026-12-03)
+
+The red-teamer agent ran 19 attack tests against the first build of D and F (`apps/demo-cloud/src/retire.redteam.test.ts`, `apps/operator/src/retire.redteam.test.ts`, `packages/core/src/notes.redteam.test.ts`). Early deletion, the wrong deal, forgery and replay of the deletion record, moving notes to another record, and appeals, the held reject and the fallback all held [measured].
+
+- **Fixed, High:** a seller that named a low-order x25519 point as `sellerEncryptionPublicKey`, or a party that dealt with itself, made sealing throw on every pass, so no adjudicator built a record. On SimChain's full protocol the seller then triggered the default and was paid 10% of the price from the adjudicators' bonds [measured]. The adjudicator now test-wraps the seller's key and leaves the seller out of the notes when the wrap fails or the seller is the buyer; the record always builds (`attack.seller-low-order-notes-key`, `attack.seller-is-buyer-notes`).
+- **Fixed, Low:** a kept row that RFC 8785 JSON cannot encode stopped the deletion for good; its digest now falls back to plain JSON (`attack.retire-poison-row`). The local sim world dropped a deal from its list before the deletion ran, so a failure lost it; it now drops it after.
+- **Left, Low:** a pre-change record's `judge_text` digest and its kept `recordHash` confirm a guess at a short detail. That text was public until the deletion (section 4).
+
 ## Alternatives considered
 
 | | A. Seal at write, delete the rest at the final state (chosen) | B. Keep plaintext until the final state, then delete | C. Never store any content on the rails |

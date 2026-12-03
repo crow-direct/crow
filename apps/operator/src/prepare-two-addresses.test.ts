@@ -63,7 +63,7 @@ describe('prepare offer: the two money addresses (ADR-0033)', () => {
     const t = p.submit.body as unknown as Terms;
     expect(t).toMatchObject({ buyerPaymentAddress: PAY, sellerPayoutAddress: PAYOUT });
     expect((p.sign[0]!.typedData.message as Terms).sellerPayoutAddress).toBe(PAYOUT);
-    expect(p.notices ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/not set/)]));
+    expect(p.notices ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/address: not set/)]));
     expect(p.check.join(' ')).toContain(`sellerPayoutAddress ${PAYOUT}`);
   });
 

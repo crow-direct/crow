@@ -90,6 +90,10 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return this.#o.chain.now();
   }
 
+  forget(commitmentId: Hex32): boolean {
+    return this.#commitments.delete(commitmentId);
+  }
+
   async #sync(): Promise<void> {
     for await (const e of this.#o.chain.events(this.#seq)) {
       this.#seq = e.seq + 1;

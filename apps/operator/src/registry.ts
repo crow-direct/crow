@@ -1,4 +1,4 @@
-import type { AdjudicatorRegistration, AdjudicatorRole, Address, AnyCommitment, Club, Hex32, Judgment, Mandate, Problem, Timestamp, TokenAmount } from '@holdback/core';
+import type { AdjudicatorRegistration, AdjudicatorRole, Address, AnyCommitment, Club, DeletionRecord, Hex32, Judgment, Mandate, Problem, Timestamp, TokenAmount } from '@holdback/core';
 import type { SimChain } from '@holdback/settlement/sim';
 import { MemoryRegistrationStore, type Bond, type RegistrationStore } from './registrations.js';
 
@@ -61,6 +61,7 @@ export interface Registry {
   now?(): Timestamp;
   judgment?(commitmentId: Hex32): Judgment | null;
   judgments?(commitmentId: Hex32): Judgment[];
+  deletion?(commitmentId: Hex32): DeletionRecord | null;
 }
 
 export function simRegistry(chain: SimChain): Registry {

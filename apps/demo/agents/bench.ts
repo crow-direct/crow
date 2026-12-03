@@ -16,7 +16,7 @@ import { POOL_TERMS } from '@holdback/operator';
 import { join } from 'node:path';
 import { keccak256, stringToBytes } from 'viem';
 import { BENCH_A, BENCH_B, BENCH_C, PROFILES, SWIFTLINE, type BenchProfile } from './cast.js';
-import type { AgentKeys } from './keys.js';
+import { keyedRandom, type AgentKeys } from './keys.js';
 
 const BENCHES = [BENCH_A, BENCH_B, BENCH_C];
 import { DOMAIN, REPO_ROOT, TUSD, type DemoWorld } from './world.js';
@@ -200,6 +200,7 @@ export class ServiceBench implements AdjudicatorSeam {
       signingKey: agent.signingKey,
       encryptionSecretKey: agent.encryption.secretKey,
       seedSecret: keccak256(stringToBytes(`${agent.signingKey}/seed-secret`)),
+      random: keyedRandom(keccak256(stringToBytes(`${agent.signingKey}/notes`))),
       policy: this.policy,
       registry,
       registryUri: registryUri(),
