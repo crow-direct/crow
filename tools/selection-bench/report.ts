@@ -50,7 +50,7 @@ export interface Report {
   pooled: { byCondition: Record<string, Rate>; lifts: Lift[] };
   passMarks: {
     asWritten: { families: Record<string, boolean>; passingFamilies: number; pass: boolean };
-    lift: { lift: number; p: number; pass: boolean };
+    lift: { lift: number; p: number; positiveFamilies: number; pass: boolean };
   };
   gap: { condition: Condition; points: number; withinNoise: boolean } | null;
 }
@@ -157,14 +157,15 @@ export function buildReport(config: Config, outDir: string, expected: number): R
   const passing = Object.values(famPass).filter(Boolean).length;
   const lm = config.passMarks.lift;
   const pl = lift(all, lm.treatment, lm.control);
-  const liftPass = pl.pairs > 0 && atLeast(pl.b - pl.c, pl.pairs, lm.minPooledLift) && pl.p * lm.maxPooledP.den <= lm.maxPooledP.num;
+  const positiveFamilies = families.filter((f) => !f.void && f.lifts.some((l) => l.treatment === lm.treatment && l.control === lm.control && l.b > l.c)).length;
+  const liftPass = pl.pairs > 0 && atLeast(pl.b - pl.c, pl.pairs, lm.minPooledLift) && pl.p * lm.maxPooledP.den <= lm.maxPooledP.num && positiveFamilies >= lm.minFamiliesPositive;
   const live = families.filter((f) => !f.void && (f.byCondition[aw.condition]?.target.n ?? 0) > 0);
   const rates = live.map((f) => (f.byCondition[aw.condition] as FamilyReport['byCondition'][string]).target.rate);
   const points = rates.length > 1 ? Math.round((Math.max(...rates) - Math.min(...rates)) * 100) : 0;
   return {
     families,
     pooled: { byCondition: pooledBy, lifts: pooledLifts },
-    passMarks: { asWritten: { families: famPass, passingFamilies: passing, pass: passing >= aw.minFamilies }, lift: { lift: pl.lift, p: pl.p, pass: liftPass } },
+    passMarks: { asWritten: { families: famPass, passingFamilies: passing, pass: passing >= aw.minFamilies }, lift: { lift: pl.lift, p: pl.p, positiveFamilies, pass: liftPass } },
     gap: rates.length > 1 ? { condition: aw.condition, points, withinNoise: points < config.noiseGapPoints } : null,
   };
 }
@@ -183,7 +184,7 @@ export function renderReport(config: Config, r: Report): string {
   const lm = config.passMarks.lift;
   lines.push('## Pass marks', '');
   lines.push(`- **As written (${aw.source}):** the pay-on-pass seller is picked in ${aw.minRate.num * 100 / aw.minRate.den}% or more of \`${aw.condition}\` runs, in at least ${aw.minFamilies} families. ${r.passMarks.asWritten.passingFamilies} of ${r.families.length} families reach it: **${r.passMarks.asWritten.pass ? 'pass' : 'miss'}**.`);
-  lines.push(`- **Lift (${lm.source}):** pooled \`${lm.treatment}\` minus \`${lm.control}\` is ${lm.minPooledLift.num * 100 / lm.minPooledLift.den} points or more, with an exact McNemar p of ${lm.maxPooledP.num / lm.maxPooledP.den} or less. Measured: ${(r.passMarks.lift.lift * 100).toFixed(1)} points, p ${pval(r.passMarks.lift.p)}: **${r.passMarks.lift.pass ? 'pass' : 'miss'}**.`);
+  lines.push(`- **Lift (${lm.source}):** pooled \`${lm.treatment}\` minus \`${lm.control}\` is ${lm.minPooledLift.num * 100 / lm.minPooledLift.den} points or more, with an exact McNemar p of ${lm.maxPooledP.num / lm.maxPooledP.den} or less, and positive in at least ${lm.minFamiliesPositive} families. Measured: ${(r.passMarks.lift.lift * 100).toFixed(1)} points, p ${pval(r.passMarks.lift.p)}, positive in ${r.passMarks.lift.positiveFamilies} families: **${r.passMarks.lift.pass ? 'pass' : 'miss'}**.`);
   if (r.gap) lines.push(`- **Family gap** in \`${r.gap.condition}\`: ${r.gap.points} points, ${r.gap.withinNoise ? `under ${config.noiseGapPoints}, so read as noise` : `${config.noiseGapPoints} or more, so read as a difference between families`}.`);
   lines.push('');
   lines.push('## The pay-on-pass seller\'s pick rate', '', 'Valid runs only, with exact 95% ranges.', '');

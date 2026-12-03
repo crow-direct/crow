@@ -37,7 +37,7 @@ export interface Config {
   transportAttempts: number;
   passMarks: {
     asWritten: { condition: Condition; minRate: Ratio; minFamilies: number; source: string };
-    lift: { treatment: Condition; control: Condition; minPooledLift: Ratio; maxPooledP: Ratio; source: string };
+    lift: { treatment: Condition; control: Condition; minPooledLift: Ratio; maxPooledP: Ratio; minFamiliesPositive: number; source: string };
   };
   noiseGapPoints: number;
   maxMismatchShare: Ratio;

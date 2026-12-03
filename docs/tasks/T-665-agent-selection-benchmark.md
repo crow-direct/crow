@@ -3,7 +3,7 @@
 - **Lane:** research
 - **Phase:** 2
 - **Depends on:** none
-- **Paths this task may touch:** `tools/selection-bench/`, `vitest.config.ts` (one include entry), `package.json` (one script line), this file
+- **Paths this task may touch:** `tools/selection-bench/`, `vitest.config.ts` (one include entry), `package.json` (one script line), `config/secrets/selection-bench.refs`, `docs/secrets-inventory.md` (four rows), this file
 - **Human gate:** yes for any live run. Rafa, 2026-12-03: "Let's prepare it for four families but don't run it until after Fable and I have reviewed the approach in detail." No live model call is made in this task.
 - **Status:** in progress
 - **Agent/session:** t-n277-agent-selection-benchmark, 2026-12-03
