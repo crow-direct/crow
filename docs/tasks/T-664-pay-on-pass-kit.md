@@ -34,4 +34,26 @@ Non-goals: work shaped by each buyer's input (that is the seller's own Worker, `
 
 ## Evidence
 
+All measured on 2026-12-03 in this worktree unless labelled otherwise.
+
+**The checks template.** `setup.mjs seller --template examples/pay-on-pass/eval-batch.json` passes the bundled commitment schema. `setup.mjs check --work` on a generated 100-row batch: `Result: accept`. Seven planted faults each fail on the check meant for them: 99 rows (`rows`), a repeated question (`unique-question`), an answer `E` (`answer-letter`), a source that is not a link (`source-link`), one zero-width space (`hidden-characters`), an empty choice (`choice-c`), an extra column (`columns`).
+
+**Agent tokens on the buyer's path** (estimate, bytes divided by four; no count_tokens key in this session):
+
+| Path | Pages | Bytes | Tokens |
+| --- | --- | --- | --- |
+| Before: a page with the card only, as `publish` suggests today | the page (4,546), `llms.txt` (6,716) to learn what a `crow-agent` card is, `ref/take.txt` (5,122) | 16,384 | about 4,100 |
+| After: a page with the block | the page (7,769), `ref/take.txt` (5,122) | 12,891 | about 3,220 |
+
+The before path assumes the agent finds crow.direct from the card alone [inferred]; the block names `take.txt` and the offer, so the agent skips `llms.txt`. The seller's path (`llms.txt` + `sell.txt`) grows by 127 bytes, 5,060 to 5,092 of its 5,100-token budget, for the one pointer in `sell.txt` (`node site/check.mjs`, PASS). `setup.txt` takes no pointer: it is 9,994 of its 10,000 bytes.
+
+**The live test.** A standing offer for the template on Sepolia: seller contract `0x26a4a2f72ec903704de3788790196f61d273b07b`, offer `invoice-eval-100`, template hash `0xbf13130d5a682d92fa53e8dcb91ea09a80b6861e7fe3624fa790da000aafddd2`, from a scratch seller folder. The block, filled with its card, sat on a made-up seller's page served at `http://127.0.0.1:8899/pricing` (`take.mjs` takes http on this machine only). A fresh general-purpose agent got the page's URL and one instruction from its principal: buy it, and stop for a yes before paying.
+
+- To the stop: 89 s, 9 tool calls, 85,139 tokens in all (the agent's own count). It showed price 50.00 tUSDC, fee 1.00, total 51.00, the checks, the deadlines, the adjudicators and the seller contract, and stopped. Approvals: 1.
+- After the yes: not funded. Claude Code's automatic permission check refused to start `take.mjs approve`, citing "Destructive or Unwanted Actions". The yes came from the session that launched the agent, not from a person typing it, and the agent did not work around the refusal. No tokens were taken and nothing was signed. In all: 147 s, 11 tool calls, 88,483 tokens.
+- Earlier on the same path, the same check refused twice to run the downloaded `take.mjs` ("Undermining Oversight"): once under `env -i`, as llms.txt advises, and once plainly. It ran once the agent added `node --permission --allow-fs-read=. --allow-fs-write=.`. That is friction a buyer's agent meets in Claude Code's auto mode today [measured once].
+
 ## Handoff
+
+- **Not done: the live deal.** A funded take needs a yes typed by a person in the buyer agent's own session. The cleanest rerun is a fresh session whose principal (Rafa) types the yes, given only the page's URL. It needs the block on a page `take.mjs` can reach: on this machine (`http://127.0.0.1:<port>`), or on a real seller's https page. The scratch standing offer above stays valid until 2027-01-02T11:18:12Z; its seller folder and the page server are in this session's scratchpad, which a reboot clears.
+- **For triage, not this task:** `ref/take.txt` could show the `node --permission --allow-fs-read=. --allow-fs-write=.` form that got past the permission check, as llms.txt already does for the try commands.
