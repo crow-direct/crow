@@ -167,6 +167,13 @@ describe('a job inside the rules', () => {
     expect(r.world.quoted[0]).toMatchObject({ seller: SELLER, scope: { rows: 5 }, budget: '3000000' });
   });
 
+  it('names the seller on the quote request line when the rules give a name', async () => {
+    const named = await job({ rules: rulesWith((x) => { x.vendors[0].name = "Crow's test seller"; }) });
+    expect(named.lines.find((l) => l.kind === 'quote.ask')).toMatchObject({ vendor: 'crow-test', vendorName: "Crow's test seller" });
+    const bare = await job();
+    expect(bare.lines.find((l) => l.kind === 'quote.ask')).not.toHaveProperty('vendorName');
+  });
+
   it('asks the owner when the price is above the auto limit, and funds on Fund', async () => {
     const r = await job({ world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }), answer: 'fund' });
     expect(r.asked).toHaveLength(1);
