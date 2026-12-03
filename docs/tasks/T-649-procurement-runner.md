@@ -103,10 +103,10 @@ Setup, with fresh keys and test tokens only. The vault owner's key is in the ses
 
 PR 1 commits the runner core with the test-chain check and the ADR amendment. PR 2 adds the contract: `run --job-id` (structured `buy` lines with no model, or plain words through the model loop), `approve --by`, `show`, `resume`, and `check` with the grant's limits. Exit codes: 0 released, 3 waiting for approval, 4 not bought (refused, declined, refunded), 5 refused by the vault, 1 error. Resume with the live run: fresh keys, a vault on the current factory, a grant salted with the rules file's SHA-256, a seller-list entry for the test seller, gas from the coordinator. `docs/procurement-agent.md` still names `examples/procure.ts` and the five-tool loop as the only path; the coordinator may point it at the amendment in its daily docs commit.
 
-**The run from plain words, for Rafa to run himself.** The permission check refused loading the model key from `.env`, so this run waits for him. Run it after 2026-12-03 00:00 UTC: the vault's daily cap of 4.00 tUSDC is spent until then, so the vault would refuse it at funding. The test seller also makes at most 3 offers an hour. The command loads the keys without showing them:
+**The run from plain words, for Rafa to run himself.** The permission check refused loading the model key from `.env`, so this run waits for him. The per-period cap now leaves 16.00 tUSDC (see "Cap raised" below), so it can run now. The test seller makes at most 3 offers an hour. The live rules file names the seller by its id only, so the job says "from crow-test". The command loads the keys without showing them:
 
 ```bash
-node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/tools/procure/procure.ts run /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/reports/scratch/procure-live/agent-1 --job-id live-4-plain --requester cli:owner "Get me squares.csv with 6 rows from the test seller under 3 tUSDC within 2 hours"
+node --env-file=/Users/rafa/Documents/escrow/.env /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/tools/procure/procure.ts run /Users/rafa/Documents/escrow/.claude/worktrees/t-procurement-agent-5ddfef/reports/scratch/procure-live/agent-1 --job-id live-5-plain --requester cli:owner "Get me squares.csv with 6 rows from crow-test under 3 tUSDC within 2 hours"
 ```
 
 It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY` with `HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL` for the classifier from a second model family. Without them it stops before any quote and says which is missing. Exit status 0 means Released. Its lines, with the model's tokens, go to `reports/scratch/procure-live/agent-1/jobs/live-4-plain/`.
@@ -119,6 +119,22 @@ It needs `HOLDBACK_AGENT_ANTHROPIC_API_KEY` for the buyer model, and `HOLDBACK_A
   - The runner stopped at needs_approval: request `r-a1f8fe83559122e59c664615`, lapsing at 11:10:43 UTC.
   - No answer is recorded, so an `approve` now resolves it as lapsed.
 - **On the cap:** the dry run (`checkPath`) checks the grant's state, its expiry, the per-payment limit and the seller list. It does not check the per-period, lifetime or open-deal counts. The vault checks those only at funding (`site/vault.txt`, "Check it before a purchase"). After live-2 the grant had used 4.00 of its 4.00 tUSDC for the period (measured with `check`). So an approval before the lapse would have been refused at funding with OverPerPeriod, exit 5, nothing paid, as live-3 was.
+
+**Cap raised, 2026-12-02 (measured; the coordinator relayed Rafa's word).** The owner key raised the grant's per-period cap so the tests can run today.
+- **Transaction:** `setCaps`, `0xc756a2050362992b1d17f4d2c17aab290aea9f62a81a991754126d0cb141720e` on Sepolia.
+- **Before:** 3.00 tUSDC per payment, 4.00 tUSDC per 86,400 s period, 20.00 tUSDC lifetime, 3 open deals.
+- **After:** the same, except 20.00 tUSDC per period.
+- **Headroom after the change:** 4.00 tUSDC spent this period, so 16.00 tUSDC left. The vault holds 6.00 tUSDC.
+
+**Rafa's plain-words rerun, 2026-12-02 11:31 UTC: Released from one message (measured, `jobs/live-5-plain`).**
+- **Turns:** 1 request, 0 approvals.
+- **Time:** 91 s, from job.start at 11:31:57.8 to job.end at 11:33:28.6 UTC.
+- **The gate:** `deepseek-v4-pro` labelled the job routine (task squares, budget 3.00 tUSDC, deliver by 13:31:57 UTC), using 923 input and 150 output tokens.
+- **The buyer model:** `claude-opus-5-5` took 3 turns, using 4,337 input and 278 output tokens.
+- **The deal:**
+  - Quote q1 at 2.00 tUSDC passed the rules, and the vault's dry run allowed it; the decision was automatic.
+  - The payment was held in funding transaction `0xfcd3a2811aeecf00076365de0c5a43ab764ac34404331e34c1a53fe30e3c1ef6`, deal `0x6fd42b2712b2126f90dc698984be7cc23c3f68b652e1704704c2efd79aecd0d4`.
+  - It was released at 2.00 tUSDC. The work is 36 bytes, SHA-256 `af0728878345dc7addafce5bdaebd5a936dc3ac010ea884f4565e4e7725ba62e`.
 
 **Proposed fix for the gate (not built; waits for the coordinator's word).** For the one-message demo, a request that names an approved seller, a budget, a deadline and a purpose should count as routine. Today the classifier asks for approval on exactly the details an owner normally gives.
 1. **Define routine in the classifier's prompt:** the request asks for one approved task. It may name that task's approved seller, scope values such as a quantity, a budget, a deadline and a purpose; these are normal.
