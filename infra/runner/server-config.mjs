@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export const AGENT_DIR = '/srv/crow/agent';
 export const RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
@@ -33,7 +34,9 @@ export function agentFile(raw, vaultDir, deployment) {
   return out;
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+const runDirectly = () => { try { return realpathSync(process.argv[1] ?? '') === fileURLToPath(import.meta.url); } catch { return false; } };
+
+if (runDirectly()) {
   const [cmd, file, vaultDir, deployment] = process.argv.slice(2);
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
