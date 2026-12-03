@@ -10,7 +10,7 @@ import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { COLORS, lineChart, seriesFrom } from './chart.ts';
 import { verifyWork, type Verified } from './verifywork.ts';
-import { buildScope, decide, jobLimits, limitsFor, offerLapse, offerRefusals, rulesHash, templateMatches, type Label, type Limits, type Offer, type Rules, type Task } from './rules.ts';
+import { buildScope, decide, jobLimits, lateText, limitsFor, offerLapse, offerRefusals, onlyLate, rulesHash, templateMatches, type Label, type Late, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
 export type { Binding };
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -293,7 +293,7 @@ async function verifyStep(j: Job, task: Task): Promise<Verified> {
   return v;
 }
 
-type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[] } | { declined: true };
+type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[]; late?: Late } | { declined: true };
 
 async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
   if (!j.e.headroom) return [];
@@ -308,7 +308,10 @@ async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: stri
   const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...(await headroomFor(j, ref))];
   const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
-  if (d.action === 'refuse') return { refused: d.why };
+  if (d.action === 'refuse') {
+    const late = onlyLate(refusals, ref.offer, limits);
+    return { refused: d.why, ...(late ? { late } : {}) };
+  }
   if (d.action === 'ask') {
     const req = pendingFor(j, ref, d.why, limits, gate);
     j.say('approval.needed', { ...req });
@@ -376,7 +379,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const ref: QuoteRef = { ref: 'q1', task: p.task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
   j.say('quote', { quote: 'q1', task: p.task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
   const r = await decideAndAct(j, ref, 'routine', p.task.id, o, limits);
-  if ('refused' in r) return j.end('refused', 'refused: nothing bought', { refusals: r.refused });
+  if ('refused' in r) return j.end('refused', r.late ? `refused: ${lateText(r.late)}` : 'refused: nothing bought', { refusals: r.refused, ...(r.late ? { late: r.late } : {}) });
   if ('needs' in r) return j.end('needs_approval', 'waiting for a listed approver');
   if ('declined' in r) return j.end('declined', 'declined by the owner');
   return fundAndFollow(j, r.go);
@@ -401,6 +404,8 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   let declined = false;
   let waiting: ApprovalRequest | undefined;
   let refusedBuy: string[] | undefined;
+  let refusedLate: Late | undefined;
+  const lateQuotes: Array<Late | undefined> = [];
   let noOffer: string | undefined;
   let sellerSaid: string | undefined;
 
@@ -445,6 +450,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const template = templateMatches(task, q.offer, built.values);
       const ref: QuoteRef = { ref: `q${quotes.length + 1}`, task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
       quotes.push(ref);
+      lateQuotes.push(onlyLate(refusals, q.offer, limits));
       j.say('quote', { quote: ref.ref, task: task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, withinRules: refusals.length === 0, refusals, template, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
       return result({ quote: ref.ref, task: task.id, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, withinRules: refusals.length === 0, refusals, deliverableAsData: { kind: text(q.offer.deliverable?.kind, 40), description: text(q.offer.deliverable?.description, 300) } });
     },
@@ -456,6 +462,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       const r = await decideAndAct(j, ref, gate.label, gate.task, o, limits, gate.label !== 'routine' || gate.task !== ref.task.id ? gate.reason : undefined);
       if ('refused' in r) {
         refusedBuy = r.refused;
+        refusedLate = r.late;
         return result({ refused: r.refused, note: 'Nothing was signed or paid.' }, true);
       }
       if ('needs' in r) {
@@ -491,8 +498,9 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   if (funded) return followDeal(j, funded.task);
   if (declined) return j.end('declined', 'declined by the owner', { model });
   if (waiting) return j.end('needs_approval', 'waiting for a listed approver', { model });
-  const why = refusedBuy ? `refused: ${text(refusedBuy.join('; '), 200)}` : quotes.length === 0 && noOffer ? `no offer: ${noOffer}` : `the agent bought nothing: ${text(ended.outcome, 200)}`;
-  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}), ...(!refusedBuy && quotes.length === 0 && noOffer && sellerSaid ? { sellerSaid } : {}) });
+  const late = refusedBuy ? refusedLate : lateQuotes.length > 0 && lateQuotes.every((l) => l !== undefined) ? lateQuotes.at(-1) : undefined;
+  const why = refusedBuy ? `refused: ${late ? lateText(late) : text(refusedBuy.join('; '), 200)}` : late ? `the agent bought nothing: ${lateText(late)}` : quotes.length === 0 && noOffer ? `no offer: ${noOffer}` : `the agent bought nothing: ${text(ended.outcome, 200)}`;
+  return j.end(refusedBuy ? 'refused' : 'not_bought', why, { model, ...(refusedBuy ? { refusals: refusedBuy } : {}), ...(late ? { late } : {}), ...(!refusedBuy && quotes.length === 0 && noOffer && sellerSaid ? { sellerSaid } : {}) });
 }
 
 export interface ApproveOptions extends Env {
