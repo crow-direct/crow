@@ -1,0 +1,8 @@
+Customer: Can I send my parcel to my mother instead? Same city. PW1820643397.
+Agent: Hello. Let me check PW1820643397. It is at the local depot, not yet out for delivery, so changing the address is possible. What is the new address?
+Customer: Mrs. Weber, Obere Gasse 4, 70173 Stuttgart.
+Agent: Thank you. I have changed it to Obere Gasse 4, 70173 Stuttgart. The label is updated and a confirmation will arrive in your email.
+Customer: Do you need her phone number?
+Agent: Not necessary. The courier will ring the doorbell, and if nobody is home, a redelivery can be booked online. The first one is free.
+Customer: Got it. I will warn her. Thanks.
+Agent: You are welcome, Christoph.

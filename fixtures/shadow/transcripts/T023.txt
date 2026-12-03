@@ -1,0 +1,9 @@
+Customer: Where is my parcel? Number PW7014395820.
+Agent: Hello. PW7014395820 is currently "in transit" between the regional hub and your local depot. It left the hub at 06:30 this morning.
+Customer: Does "in transit" mean it is late?
+Agent: No. It is on schedule. The expected delivery date on the tracking page is Wednesday, and that date has not changed.
+Customer: And what comes after in transit?
+Agent: Next it will show "arrived at depot", then "out for delivery" on the morning of delivery.
+Customer: Alright. I just wanted to be sure it had not gotten lost.
+Agent: It has not. Anything else I can help with?
+Customer: No. Ok, thanks.

@@ -1,0 +1,10 @@
+Customer: Oh brilliant, another failed delivery. The driver rang a bell that has not worked since 2019 and left a card. PW3095274816. Lovely service.
+Agent: I am sorry about the missed delivery. Let me look at PW3095274816. One delivery attempt failed, and you can book a redelivery online. The first one is free.
+Customer: Free. How generous. Fine, book it. And please tell the driver the bell is broken. I assume that is beyond your powers.
+Agent: I have booked the free redelivery of PW3095274816, and I added a note to the delivery that the doorbell is broken and to phone the number on your order.
+Customer: Wow, a note. When does this miracle happen?
+Agent: The booking confirmation with the date is on its way to your email. Please remember that Parcelwise does not deliver on Sundays.
+Customer: Obviously. Sunday is for normal people.
+Agent: Understood. If you miss this delivery as well, a second redelivery costs 4.50 EUR.
+Customer: Then I will stand outside with a coffee. Done here.
+Agent: Thank you, and sorry again for the trouble.

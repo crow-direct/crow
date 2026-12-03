@@ -1,0 +1,8 @@
+Customer: Hi, my parcel PW6104829937 is at a pickup point. Can I get it delivered to my home instead?
+Agent: Hello! Redelivery to your home can be booked online and the first redelivery is free. Shall I book it for tomorrow?
+Customer: Hold on, I think you misunderstood. It is not a redelivery. The parcel was sent to the pickup point from the start, I just want to change where it goes.
+Agent: Thanks for clarifying, I had that wrong. Let me look. PW6104829937 has not yet arrived at the pickup point and is still at the depot, so I can change the destination address.
+Customer: Great. Home address is Elmstrasse 22, 04109 Leipzig.
+Agent: Changed. PW6104829937 will now be delivered to Elmstrasse 22, 04109 Leipzig, instead of the pickup point. You will get a confirmation.
+Customer: Perfect, that is it.
+Agent: You are welcome, Hanne.

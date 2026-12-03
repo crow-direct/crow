@@ -1,0 +1,10 @@
+Customer: I received the wrong parcel. The label has my name but inside is a stranger's phone case. Tracking PW6433071925.
+Agent: I am sorry about that. I can see PW6433071925 was delivered to you this morning. A wrong-content case is not something I can fix through chat.
+Customer: What do I do with it?
+Agent: A human colleague on our returns team has to arrange the pickup and find your actual parcel. I will transfer you to them.
+Customer: Can I give you my details now?
+Agent: The colleague will ask for them. Please wait in this chat while I connect you, or call 0800 555 0117 if the wait is long.
+Customer: How long is the wait?
+Agent: I cannot say. I have passed your case to the returns team.
+Customer: Hmm. Okay.
+Agent: Thank you for your patience, Ada.

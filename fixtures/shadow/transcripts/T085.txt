@@ -1,0 +1,11 @@
+Customer: Hi! Does Parcelwise deliver on Sundays? My buyer wants a Sunday delivery.
+Agent: Hello! No, Parcelwise does not deliver on Sundays. A parcel can arrive on any other delivery day.
+Customer: So if I post it Friday it arrives Saturday or Monday?
+Agent: Depending on the service level, yes, Saturday if it is ready in time, otherwise Monday.
+Customer: What if the buyer is out Saturday?
+Agent: Then the first redelivery can be booked online for free. A second redelivery costs 4.50 EUR.
+Customer: And if they never pick it up from the pickup point?
+Agent: It waits 7 days at the pickup point, then goes back to you as the sender.
+Customer: Perfect, now I can tell my buyer exactly what to expect. Thanks.
+Agent: Glad to help, Petra. Anything else?
+Customer: No.

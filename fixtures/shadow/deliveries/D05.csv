@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-20001,03/11/2026,email,Charged twice for my order,billing
+T-20002,03/11/2026,chat,Parcel still not delivered,shipping
+T-20003,04/11/2026,phone,Cannot reset my password,account
+T-20004,04/11/2026,email,App crashes on checkout,technical
+T-20005,05/11/2026,chat,Do you sell gift cards,other
+T-20006,05/11/2026,email,Invoice shows wrong VAT number,billing
+T-20007,06/11/2026,phone,Tracking link shows no updates,shipping
+T-20008,06/11/2026,chat,Want to change my email address,account
+T-20009,07/11/2026,email,Site is slow on mobile,technical
+T-20010,07/11/2026,chat,Feedback about your packaging,other
+T-20011,08/11/2026,phone,Refund has not reached my card,billing
+T-20012,09/11/2026,email,Delivered to the wrong address,shipping
+T-20013,09/11/2026,chat,Account locked after login attempts,account
+T-20014,10/11/2026,email,Discount code will not apply,technical
+T-20015,10/11/2026,phone,Where can I find size charts,other
+T-20016,11/11/2026,email,Subscription renewed without notice,billing
+T-20017,11/11/2026,chat,Courier left parcel outside in rain,shipping
+T-20018,12/11/2026,email,Delete my account please,account
+T-20019,12/11/2026,chat,Page error when saving address,technical
+T-20020,13/11/2026,email,Partnership inquiry for our blog,other
+T-20021,13/11/2026,phone,Missing item from my box,shipping
+T-20022,14/11/2026,chat,Update saved card details,billing
+T-20023,15/11/2026,email,Two factor code never arrives,account
+T-20024,15/11/2026,chat,Images not loading in the app,technical
+T-20025,16/11/2026,email,Do you ship to Norway,shipping
+T-20026,16/11/2026,phone,Receipt needed for tax purposes,billing
+T-20027,17/11/2026,chat,Username already taken message,account
+T-20028,18/11/2026,email,Search results show wrong items,technical
+T-20029,18/11/2026,chat,Compliment for your support team,other
+T-20030,19/11/2026,email,Overcharged for express delivery,billing
+T-20031,20/11/2026,phone,Package arrived damaged,shipping
+T-20032,20/11/2026,chat,Cannot see my order history,account
+T-20033,21/11/2026,email,Wishlist button does nothing,technical
+T-20034,22/11/2026,chat,Question about store opening hours,other
+T-20035,23/11/2026,email,Payment declined but money taken,billing
+T-20036,24/11/2026,phone,Estimated delivery date keeps changing,shipping
+T-20037,25/11/2026,chat,Merge two accounts into one,account
+T-20038,26/11/2026,email,Checkout page freezes on payment,technical
+T-20039,27/11/2026,chat,Looking for a product restock date,other
+T-20040,28/11/2026,email,Coupon charged after cancellation,billing

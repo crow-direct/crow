@@ -1,0 +1,8 @@
+Customer: My parcel never came and the tracking shows delivered. I did not get anything.
+Agent: I am sorry to hear that. Could you give me the tracking number so I can look at the history?
+Customer: Sure, it is PW3302846195.
+Agent: Thank you. I can see it shows delivered yesterday at 15:42. Claims open 3 days after the expected delivery date, which was yesterday, so a claim can be opened in three days.
+Customer: Three days? I need this for a trip.
+Agent: I understand. Before the claim date, it can help to check with neighbours and the building's parcel shelf. Did you check there?
+Customer: I asked the neighbours upstairs, nothing.
+Agent: Thank you. Is there a parcel shelf or a safe place at your address where a courier might leave things? I need to know that to note what was checked.

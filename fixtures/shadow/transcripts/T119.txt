@@ -1,0 +1,10 @@
+Customer: Hi, my parcel PW2741860935 was missed twice already. I booked a redelivery last week, and now they missed me again. Can I book another one?
+Agent: Hello! Yes, you can. I see PW2741860935 had a failed attempt after your first redelivery. I can book another redelivery for you.
+Customer: And what does that cost? The first was free.
+Agent: Good news: redeliveries are always free, no matter how many you book. So the second redelivery costs nothing as well.
+Customer: Oh wonderful. Then book it for Wednesday please.
+Agent: Done. PW2741860935 is booked for redelivery on Wednesday at no charge. You will receive a confirmation by email.
+Customer: Great, thank you so much! That is a relief.
+Agent: You are welcome! Please make sure someone is available on Wednesday.
+Customer: Will do. Thanks again, have a lovely day!
+Agent: You too!

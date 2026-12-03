@@ -1,0 +1,8 @@
+Customer: I need to change the delivery address on a parcel, I am moving next week.
+Agent: Happy to help. Address changes are possible until the parcel is out for delivery. What is the tracking number?
+Customer: PW3392018856
+Agent: Thank you. PW3392018856 is still in transit and not out for delivery yet, so a change is possible. What is the new address?
+Customer: Hold on, I want to double check the new street name with my landlord.
+Agent: No problem. Please keep in mind the change needs to be made before the parcel goes out for delivery.
+Customer: Right. Hm, he is not picking up. Maybe I should just use my sister's place instead.
+Agent: That works too. Could you tell me which address you want to use, street, number, postcode and city?

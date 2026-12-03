@@ -1,0 +1,10 @@
+Customer: Hi, I moved house last week and the order is still going to the old address. Parcel PW0873361129.
+Agent: Hello, thanks for letting us know. I will check PW0873361129. It is at the Frankfurt hub and not out for delivery yet, so the address can still be changed. What is the new address?
+Customer: Rosenweg 7, 60311 Frankfurt.
+Agent: Thank you. I have changed the delivery address to Rosenweg 7, 60311 Frankfurt. You will get a confirmation by email.
+Customer: Will the delivery date change?
+Agent: No, the expected delivery date stays the same. The parcel is on the same route, only the final stop is new.
+Customer: Good. Do I need to tell the shop as well?
+Agent: Not for this parcel, the change is on the Parcelwise side and is enough.
+Customer: Excellent. Thank you, Naomi here.
+Agent: You are welcome. Have a good week.

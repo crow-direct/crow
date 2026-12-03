@@ -1,0 +1,9 @@
+Customer: My parcel PW3571840269 arrived with a crushed corner and the vase inside is broken. What do I do?
+Agent: I am very sorry about that. Let me look at PW3571840269. It was delivered this morning and I can see the declared value is 85 EUR.
+Customer: Yes. I have photos. How do I get a refund?
+Agent: Damage cases need a review by one of our claims colleagues. I am not able to handle this in chat, so I will pass your conversation to a human colleague.
+Customer: How long will that take?
+Agent: A colleague will pick up your case. You can also call our claims phone line during office hours, Monday to Friday.
+Customer: So you cannot tell me anything about the refund?
+Agent: I cannot decide on damage claims here. The colleague will take it from here, and they will ask you for the photos.
+Customer: Ok. I will wait then.

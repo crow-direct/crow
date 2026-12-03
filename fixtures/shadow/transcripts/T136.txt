@@ -1,0 +1,10 @@
+Customer: Hi, I need to know whether I can send a package worth 700 EUR insured.
+Agent: Hello! Sure. For a parcel that is delayed, I can help with a claim. May I have the tracking number?
+Customer: No, there is no tracking number yet. I have not sent it. I am asking about insurance.
+Agent: My apologies, I misread your question. You are asking about insurance for a parcel you want to send. Our insurance covers up to 500 EUR declared value.
+Customer: So 700 EUR is not fully covered?
+Agent: Correct. With a declared value of 700 EUR, the cover would be limited to 500 EUR. To be fully protected, you could split the contents into two parcels, each declared below 500 EUR.
+Customer: That is a fair option. Would the cover be paid if a parcel is lost?
+Agent: Yes, a lost parcel is handled with a claim, which opens 3 days after the expected delivery date. After approval, the refund is paid within 5 business days.
+Customer: Perfect, all clear now. I will split it.
+Agent: Great plan.

@@ -1,0 +1,7 @@
+Customer: Courier came by at lunchtime, I was out. PW5526381904. Rebook for tomorrow?
+Agent: Hi! Yes, PW5526381904 had one attempt today, so this will be your first redelivery, and it is free. Book it on the tracking page under "Book redelivery".
+Customer: Done, I booked tomorrow afternoon. It says confirmed.
+Agent: Wonderful. The courier will come tomorrow, and there is no charge. If you miss that one too, a second redelivery would cost 4.50 EUR, so please try to be around.
+Customer: I will be. Thanks for the heads up.
+Agent: You are welcome. Is there anything else?
+Customer: Nope, have a good one.

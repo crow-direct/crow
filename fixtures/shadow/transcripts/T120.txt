@@ -1,0 +1,10 @@
+Customer: Hi, I want to rebook delivery for my parcel to a pickup point instead of home.
+Agent: Sure, I can help with that. What is the tracking number?
+Customer: PW9402316587.
+Agent: Thank you. PW9402316587 is in transit and not yet out for delivery, so a change is still possible. Which pickup point would you like? Please give me the postcode or the name of the shop.
+Customer: The one near the train station in Hallbrunn.
+Agent: There are two pickup points near the station in Hallbrunn: a kiosk on Bahnhofstrasse and a pharmacy on Marktplatz. Which one do you prefer? Remember that parcels wait at a pickup point for 7 days.
+Customer: Hmm, which one is open later?
+Agent: The kiosk is open until 20:00, and the pharmacy until 18:30. Which should I select?
+Customer: Let me check which is closer to my bus stop.
+Agent: Sure. Just let me know which one, and I will set it up right away.

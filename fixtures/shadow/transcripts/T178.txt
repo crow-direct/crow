@@ -1,0 +1,10 @@
+Customer: Hi, I am on holiday until the end of next week and my parcel PW1182604937 is waiting at the pickup point since yesterday. Is that okay or will it go back?
+Agent: Hello! No need to worry. Parcels wait 14 days at a pickup point before they go back to the sender, so you have plenty of time.
+Customer: Oh that is great. I get back in 10 days, so I can collect it then.
+Agent: Yes, 10 days is well inside the window, and I would not expect any problem.
+Customer: Perfect. Should I bring ID?
+Agent: Please bring the collection code from your tracking page and a photo ID, to be safe.
+Customer: Thank you so much, that takes a weight off my shoulders.
+Agent: You are very welcome. Is there anything else I can help with?
+Customer: No, all good. Thanks a lot, have a nice day!
+Agent: You too. Goodbye.

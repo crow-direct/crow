@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-40001,2026-11-02,email,Double charge on my card,billing
+T-40002,2026-11-02,chat,Parcel delayed at customs,shipping
+T-40003,2026-11-03,phone,Forgot the password to my profile,account
+T-40004,2026-11-03,email,Cart empties itself when I log in,technical
+T-40005,2026-11-04,chat,Can I visit your warehouse,other
+T-40006,2026-11-04,email,Please send a corrected invoice,billing
+T-40007,2026-11-05,phone,Courier keeps missing me at home,shipping
+T-40008,2026-11-05,chat,Update my phone number,account
+T-40009,2026-11-06,email,Checkout button is greyed out,technical
+T-40010,2026-11-06,chat,Suggestion for a new product line,other
+T-40011,2026-11-07,phone,Refund for returned shoes,refund
+T-40012,2026-11-08,email,Order shipped to my old address,shipping
+T-40013,2026-11-08,chat,Cannot sign in with my new email,account
+T-40014,2026-11-09,email,Gift voucher code not recognised,technical
+T-40015,2026-11-10,phone,Do you recycle old packaging,other
+T-40016,2026-11-10,email,Annual fee billed twice,billing
+T-40017,2026-11-11,chat,Parcel delivered to a neighbour,shipping
+T-40018,2026-11-12,email,Remove my saved addresses,account
+T-40019,2026-11-12,chat,Search bar returns nothing,technical
+T-40020,2026-11-13,email,Press request for an interview,other
+T-40021,2026-11-14,phone,Money back for a damaged lamp,refund
+T-40022,2026-11-15,chat,Switch payment method on subscription,billing
+T-40023,2026-11-15,email,Profile page shows someone else's name,account
+T-40024,2026-11-16,chat,Video on product page will not play,technical
+T-40025,2026-11-17,email,Order stuck at packing for days,shipping
+T-40026,2026-11-17,phone,Need proof of payment for my employer,billing
+T-40027,2026-11-18,chat,Change my display language,account
+T-40028,2026-11-19,email,App notifications arrive twice,technical
+T-40029,2026-11-19,chat,Where is your head office,other
+T-40030,2026-11-20,email,Tax charged on a tax free item,billing
+T-40031,2026-11-21,phone,Wrong size sent and need money back,refund
+T-40032,2026-11-22,chat,Cannot download my past invoices,account
+T-40033,2026-11-23,email,Site logs me out every few minutes,technical
+T-40034,2026-11-23,chat,Do you have a loyalty programme,other
+T-40035,2026-11-24,email,Pending charge never cleared,billing
+T-40036,2026-11-25,phone,Parcel sent to the pickup point by mistake,shipping
+T-40037,2026-11-26,chat,Remove marketing emails from my profile,account
+T-40038,2026-11-27,email,Browser says my connection is not secure,technical
+T-40039,2026-11-28,chat,Request a product sample,other
+T-40040,2026-11-29,email,Duplicate payment on gift order,billing

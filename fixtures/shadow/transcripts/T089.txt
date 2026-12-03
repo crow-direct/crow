@@ -1,0 +1,10 @@
+Customer: why does my parcel say "returned to sender"? PW4096721583
+Agent: Hello. PW4096721583 shows "returned to sender" because it was not collected from the pickup point within 7 days. After 7 days, parcels go back to the sender.
+Customer: I never got a notice that it was at a pickup point.
+Agent: The notice went to the email on the order, and the tracking history shows it at the pickup point on the 2nd. It stayed there until the 9th.
+Customer: ok. so can I still get it?
+Agent: The parcel is on its way back to the sender now. Please contact the shop, they can reship it. Parcelwise cannot redirect it from here once it has been returned.
+Customer: Ahh. That makes sense. Fine.
+Agent: Is the status explained now?
+Customer: yes
+Agent: Good. Have a nice day, Emre.

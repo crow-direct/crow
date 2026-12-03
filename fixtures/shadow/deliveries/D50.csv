@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-11001,2026-11-01,chat,App closes itself on startup,technical
+T-11002,2026-11-01,email,Cannot log in after changing my number,account
+T-11003,2026-11-02,phone,Website certificate warning in my browser,technical
+T-11004,2026-11-02,chat,Password reset page shows a blank form,account
+T-11005,2026-11-03,email,Charged twice for a hoodie,billing
+T-11006,2026-11-03,chat,Two factor app shows the wrong code,account
+T-11007,2026-11-04,email,Checkout spinner never stops,technical
+T-11008,2026-11-05,phone,Parcel is five days late,shipping
+T-11009,2026-11-05,chat,Cannot update my shipping preferences,account
+T-11010,2026-11-06,email,Product videos stutter on my phone,technical
+T-11011,2026-11-07,chat,Account shows an old email address,account
+T-11012,2026-11-07,email,Order search finds nothing,technical
+T-11013,2026-11-08,phone,Do you have a quiet hours policy for calls,other
+T-11014,2026-11-09,chat,Login loop after I accept cookies,technical
+T-11015,2026-11-09,email,Cannot delete a saved card from my profile,account
+T-11016,2026-11-10,email,Invoice download button does nothing,technical
+T-11017,2026-11-11,chat,Profile locked after a failed login,account
+T-11018,2026-11-11,phone,Wrong amount billed on my last order,billing
+T-11019,2026-11-12,email,Push notifications stopped working,technical
+T-11020,2026-11-13,chat,Cannot verify my identity for a big order,account
+T-11021,2026-11-14,email,Address search suggests nothing,technical
+T-11022,2026-11-14,phone,Package left with the building manager,shipping
+T-11023,2026-11-15,chat,Account recovery email never comes,account
+T-11024,2026-11-16,email,Cart total differs between app and site,technical
+T-11025,2026-11-17,chat,Two accounts show different orders,account
+T-11026,2026-11-17,email,Where is your sustainability report,other
+T-11027,2026-11-18,phone,Site blocks my VPN connection,technical
+T-11028,2026-11-19,chat,Cannot change the language on my account,account
+T-11029,2026-11-19,email,Dark mode makes text unreadable,technical
+T-11030,2026-11-20,chat,Delete my order history from the profile,account
+T-11031,2026-11-21,email,Refund shows as pending on my bank side,billing
+T-11032,2026-11-22,phone,Biometric login fails on my tablet,technical
+T-11033,2026-11-22,chat,Account name does not match my card,account
+T-11034,2026-11-23,email,Upload of my profile photo returns an error,technical
+T-11035,2026-11-24,chat,Do you accept anonymous feedback,other
+T-11036,2026-11-24,email,Email notifications go to the old address,account
+T-11037,2026-11-25,phone,Courier lost the second box of my order,shipping
+T-11038,2026-11-26,chat,Site is down every evening,technical
+T-11039,2026-11-27,email,Cannot join the loyalty scheme with my account,account
+T-11040,2026-11-28,chat,Receipt pdf is corrupted,technical

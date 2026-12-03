@@ -1,0 +1,10 @@
+Customer: The label on my parcel PW6614820937 is torn and the courier left it at a depot, I think. The tracking shows "held at depot - label damaged".
+Agent: Hello Omar. Sorry about that. I see PW6614820937 is at the depot with a damaged label, so it cannot be sent on.
+Customer: What can you do?
+Agent: The depot needs to relabel the parcel using the sender's records. I will check with the depot and get back to you.
+Customer: How long?
+Agent: We will email you within 24 hours once the label is fixed and the parcel is back in delivery.
+Customer: And the delivery date?
+Agent: A new date will be in that email. I cannot give one yet.
+Customer: Ok. I will look out for it.
+Agent: Thank you, Omar. We will be in touch.

@@ -1,0 +1,9 @@
+Customer: I typed my old flat number at checkout. Brilliant me. Parcel PW9061473382 is going to the wrong door, can you fix it or not?
+Agent: Let me check. PW9061473382 is currently at the sorting hub and has not left for delivery yet, so the address can still be changed. What is the correct address?
+Customer: Lindenweg 14, flat 3B, same postcode as before.
+Agent: Thank you. I have updated PW9061473382 to Lindenweg 14, flat 3B. Address changes are possible until the parcel is out for delivery, so this one is safely in time.
+Customer: Will it be there tomorrow, then?
+Agent: The delivery date stays the same as before, and the tracking page will show the new address within a few minutes. Reminder that we do not deliver on Sundays.
+Customer: It's Tuesday. Fine.
+Agent: Then you are all set. Anything else?
+Customer: No. Bye.

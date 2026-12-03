@@ -1,0 +1,12 @@
+Customer: Hi Parcelwise, my parcel PW4605178392 is stuck at "customs hold" and has been for a week. Can you release it?
+Agent: Hello, I am sorry for the wait. I can see PW4605178392 is held, but I cannot release a customs hold from this chat.
+Customer: Then what can you do?
+Agent: I will contact our customs desk and get back to you with what they need. We will email you within 24 hours.
+Customer: Will they need documents from me?
+Agent: Possibly. The email will say if they need an invoice or other papers.
+Customer: And the delivery date?
+Agent: I cannot give a new delivery date until the customs desk replies.
+Customer: So I wait for your email.
+Agent: Yes. Thank you for your patience.
+Customer: Fine. I will check my inbox tomorrow.
+Agent: Thank you. We will be in touch.

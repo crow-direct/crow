@@ -1,0 +1,10 @@
+Customer: Hello, my parcel PW3380512946 shows "delivered" but there is nothing at my door. Neighbours have not seen it either.
+Agent: I am sorry to hear that. I can see PW3380512946 was marked delivered yesterday at 15:32 with a photo of a front door.
+Customer: That photo is not my door. The door is green, mine is black.
+Agent: Thank you, that is useful. It looks like the courier may have used the wrong address or wrong house number.
+Customer: So what happens now?
+Agent: I will check with the depot and get back to you. We will email you within 24 hours with what the courier says.
+Customer: And the parcel itself?
+Agent: Once the depot has replied, we will tell you whether it can be found or whether you can file a claim.
+Customer: Okay. I will wait for the email then.
+Agent: Thank you for your patience, Ingrid. We will be in touch.

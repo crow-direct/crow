@@ -1,0 +1,9 @@
+Customer: Oh look, another "we missed you" card. For the record I was home. PW2619480357. Book whatever you need to book.
+Agent: I am sorry you were missed. PW2619480357 shows its first missed attempt. I can book a redelivery, and the first one is free.
+Customer: Free? Shocking generosity.
+Agent: Which day would you like it? Any day except Sunday, since we do not deliver on Sundays.
+Customer: Monday. And put in the notes that the doorbell works.
+Agent: Done. PW2619480357 is booked for redelivery on Monday, free, with a note that the doorbell works.
+Customer: We will see if the courier reads it.
+Agent: The note is attached to the delivery. A confirmation email is on its way, and nothing else needs to be done.
+Customer: Hmm. Fine. Bye.

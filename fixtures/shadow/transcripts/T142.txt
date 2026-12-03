@@ -1,0 +1,10 @@
+Customer: Hi, my parcel PW6608412079 hasn't arrived and the date has passed. I have two questions: when can I file a claim, and how fast does the money come?
+Agent: Hello! Let me check. The expected delivery date for PW6608412079 was 4 days ago. Claims open 3 days after the expected delivery date, so you can file a claim now.
+Customer: Okay. And the refund?
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: And I would like to know if the parcel is insured. It was worth 300 EUR.
+Agent: Insurance covers up to 500 EUR declared value, so 300 EUR is within the limit, as long as the value was declared. I can start the claim for you now.
+Customer: Yes please.
+Agent: Claim opened for PW6608412079. You will be told when it is approved, and the refund follows within 5 business days.
+Customer: Great, that is clear.
+Agent: Thank you for your patience.

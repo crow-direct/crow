@@ -1,0 +1,9 @@
+Customer: Your refund process is a joke. Claim approved Monday, still no money. Reference PW0834679125.
+Agent: I am sorry for the worry. I see the claim for PW0834679125 was approved on Monday. Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: So that is a week. Brilliant.
+Agent: Five business days from Monday ends next Monday, so the payment is still inside the normal period. Today is Wednesday, and the payment has been queued with the refund date of Friday.
+Customer: Queued with a date. So it will actually land.
+Agent: Yes, the refund will be paid to your original payment method no later than the end of the 5 business days. You do not need to do anything.
+Customer: Hm. So I just wait till Monday at the latest.
+Agent: Exactly.
+Customer: Fine. Wish you had said that in the first email.

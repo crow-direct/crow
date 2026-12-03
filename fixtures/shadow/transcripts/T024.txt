@@ -1,0 +1,9 @@
+Customer: How long can I leave my parcel at the pickup point? I am back from holiday on the 20th. PW4409172856.
+Agent: Hi! I can see PW4409172856 is out for delivery to your home today, with the expected delivery date today. Parcels are delivered on weekdays and Saturdays.
+Customer: No, I am asking about the pickup point. I want it held there until I am back.
+Agent: Apologies, I misunderstood. Parcels wait 7 days at a pickup point, then go back to the sender. Your parcel arrives at the pickup point on the 12th, so it is held until the 19th.
+Customer: That is a day before I am back. Hmm.
+Agent: Yes. You could ask a friend to collect it with your collection code, or the sender can ship it again when you are back.
+Customer: My neighbour can pick it up. Good enough.
+Agent: That works. Anything else?
+Customer: No. Thanks for sorting it out.

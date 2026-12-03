@@ -1,0 +1,11 @@
+Customer: Hello, the courier came today but I was at work. The card says PW5502817364. Can I get it delivered again?
+Agent: Hello! Yes. I can see PW5502817364 had one failed delivery attempt. Your first redelivery, booked online, is free.
+Customer: Great. Can it come on Saturday?
+Agent: Saturday works. I would not be able to book Sunday, since Parcelwise does not deliver on Sundays.
+Customer: Saturday is fine then.
+Agent: I have booked the redelivery of PW5502817364 for Saturday at no charge. You will get a confirmation email shortly.
+Customer: Does it cost anything if I miss that one too?
+Agent: A second redelivery costs 4.50 EUR, so it is worth being home or choosing a pickup point.
+Customer: Understood. I will be home.
+Agent: Perfect. Is there anything else I can help with?
+Customer: No, that is everything. Thank you.

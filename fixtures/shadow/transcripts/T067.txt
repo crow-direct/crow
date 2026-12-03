@@ -1,0 +1,10 @@
+Customer: Hi, my parcel was due last Monday and has not shown up. When can I make a claim for a lost parcel?
+Agent: Hello. Claims open 3 days after the expected delivery date. If the expected date was last Monday, you can open the claim from Thursday.
+Customer: It is Friday today. Can you give me the number to check? PW7025538816.
+Agent: PW7025538816 had an expected delivery date of last Monday and has had no scan since the sorting centre on Saturday. Three days have passed, so the claim can be opened now.
+Customer: Okay, so I open it online?
+Agent: Yes, in the claim section on your tracking page. When Parcelwise approves the claim, the refund for a lost parcel is paid within 5 business days.
+Customer: Good, so about a week in total, maybe.
+Agent: That is a fair estimate. The 5 business days start once the claim is approved.
+Customer: Alright, I know what to do. Thank you, Bruno.
+Agent: You are welcome.

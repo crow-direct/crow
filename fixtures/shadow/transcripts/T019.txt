@@ -1,0 +1,9 @@
+Customer: Hello. Tried a redelivery already, and I missed that too. Parcel PW2275019843. Does a third attempt cost anything?
+Agent: Hello. You have used your free redelivery. A second redelivery costs 4.50 EUR, and you can book it online on the tracking page.
+Customer: 4.50 EUR, ok. Is there a cheaper way, like going to a pickup point?
+Agent: You can ask for the parcel to be sent to a pickup point from the tracking page. There, it waits 7 days before it goes back to the sender, so there is plenty of time to collect it.
+Customer: That sounds better, I work nearby anyway. Does the pickup point switch cost extra?
+Agent: I am not able to quote that from the help centre facts, but the second redelivery costs 4.50 EUR, as I said.
+Customer: Ok. I will book the second redelivery, 4.50 EUR is fine. Thanks.
+Agent: Good choice. Anything else?
+Customer: Nope.

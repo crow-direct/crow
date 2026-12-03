@@ -1,0 +1,10 @@
+Customer: Bonjour. I want to understand: I missed the courier twice for parcel PW7490162385. First redelivery done. Now what?
+Agent: Hello. The first redelivery is free, and you have used it. A second redelivery costs 4.50 EUR, and you can book it online on the tracking page.
+Customer: Can I instead pick up at a depot myself?
+Agent: You can choose a pickup point on the tracking page. Parcels wait 7 days there, then go back to the sender, so you would have a week to collect.
+Customer: And if I miss the 7 days?
+Agent: It goes back to the sender, who would need to send it again.
+Customer: Clear. I prefer the pickup point, so no extra fee for me, I think.
+Agent: I cannot confirm any fee for switching to a pickup point from the facts I have, but the 4.50 EUR applies to a second redelivery.
+Customer: Ok, that is enough for me. Merci.
+Agent: You are welcome.

@@ -1,0 +1,10 @@
+Customer: Hello, my parcel PW4829105573 shows "delivered" but nothing is at my door. I live in a block of flats with a shared hallway.
+Agent: I am sorry to hear that, Marta. Let me look at the tracking for PW4829105573. It shows delivered yesterday at 14:12 with a note "left at entrance".
+Customer: There is nothing at the entrance. Neighbours have not seen it either.
+Agent: Understood. The scan location needs to be checked against what the courier recorded, and I cannot see the depot's photo from here.
+Customer: So what happens now?
+Agent: I will check with the depot and get back to you. We will email you within 24 hours with what the courier recorded and the next step.
+Customer: Okay. Should I do anything in the meantime?
+Agent: No need. Just watch your inbox, we will contact you.
+Customer: Fine, thanks.
+Agent: Thank you for your patience, Marta.

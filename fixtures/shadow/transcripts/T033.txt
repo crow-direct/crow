@@ -1,0 +1,9 @@
+Customer: Hi there, the card in my letterbox says you tried to deliver PW3185067294 but nobody answered the door. I was home, honestly!
+Agent: I am sorry about the mix-up, Dorothea. PW3185067294 shows one failed attempt today at 11:20. You can book a redelivery online, and the first one is free.
+Customer: How do I do that?
+Agent: Open the tracking page for PW3185067294, click "Book redelivery", and choose a day. Any weekday or Saturday works, since Parcelwise does not deliver on Sundays.
+Customer: I did it for Wednesday. The page shows 0.00 EUR to pay. Is that right?
+Agent: Yes, correct. Your first redelivery costs nothing.
+Customer: Brilliant. I will stay near the door on Wednesday.
+Agent: Perfect. Anything else?
+Customer: That is everything, thanks.

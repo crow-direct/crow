@@ -1,0 +1,8 @@
+Customer: Good morning, we run a small bakery and the courier came while we were closed for a delivery break. Can they try again today? PW4172096853
+Agent: Good morning! I see PW4172096853 with a missed attempt this morning. A redelivery can be booked online, and the first one is free. Would you like me to book it for today?
+Customer: Yes, but we are open from 14:00 onwards.
+Agent: I can book the redelivery for today and add a note that someone is available from 14:00. That is free of charge.
+Customer: Please do.
+Agent: Done. PW4172096853 is booked for redelivery today, with the note about your opening time. A confirmation is on its way by email.
+Customer: Thank you, very kind.
+Agent: You are welcome. Have a good day, and enjoy the baking!

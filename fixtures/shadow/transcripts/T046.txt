@@ -1,0 +1,8 @@
+Customer: Hi! I ordered something for Sunday delivery, since I am home only on Sundays. Parcel PW1285937046. Can you confirm it will arrive on Sunday?
+Agent: Hello Greta! Yes, Parcelwise delivers on Sundays, and PW1285937046 is scheduled for this Sunday between 9:00 and 18:00.
+Customer: That is great news, because I am travelling all week.
+Agent: It will be delivered to your door on Sunday. There is nothing else for you to do.
+Customer: Do I need to be present?
+Agent: Please be home during the day so the courier can hand it over.
+Customer: Will do. Thank you so much, you have been super helpful!
+Agent: Glad to help, Greta. Enjoy your Sunday!

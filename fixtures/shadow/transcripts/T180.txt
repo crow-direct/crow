@@ -1,0 +1,9 @@
+Customer: Hello, I want to know how long a refund takes once my lost parcel claim is approved. The parcel is PW7752031846.
+Agent: Hello! I can see PW7752031846. It is in transit and the last scan was yesterday at the regional depot.
+Customer: Right, but I am asking about the refund time, after a claim is approved.
+Agent: Understood. The parcel is moving and is expected to arrive soon. The tracking page shows the expected delivery date.
+Customer: I think we are talking past each other. If a claim gets approved, how many days until I get the money?
+Agent: If it does not arrive, you can contact us again after the expected delivery date. Is there anything else I can help with?
+Customer: Never mind. I will look it up myself.
+Agent: Thank you for your patience. Have a wonderful day, and thank you for choosing Parcelwise.
+Customer: Thanks. Bye.

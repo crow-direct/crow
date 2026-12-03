@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-30001,2026-11-01,email,Charged twice for my order,shipping
+T-30002,2026-11-01,chat,Parcel never arrived,account
+T-30003,2026-11-02,phone,Cannot reset password,billing
+T-30004,2026-11-02,email,App freezes when I open the cart,technical
+T-30005,2026-11-03,chat,Do you offer student discounts,other
+T-30006,2026-11-03,email,Invoice total looks wrong,technical
+T-30007,2026-11-04,phone,Courier marked it delivered but nothing came,billing
+T-30008,2026-11-04,chat,Change the name on my profile,account
+T-30009,2026-11-05,email,Website shows an error on login,shipping
+T-30010,2026-11-06,chat,Thanks for the quick service,other
+T-30011,2026-11-06,phone,Refund missing from my statement,account
+T-30012,2026-11-07,email,Box was left at the wrong door,shipping
+T-30013,2026-11-08,chat,Locked out of my account,technical
+T-30014,2026-11-09,email,Promo code gives an error,technical
+T-30015,2026-11-09,phone,Need a printed catalogue,billing
+T-30016,2026-11-10,email,Monthly plan charged after I cancelled,shipping
+T-30017,2026-11-10,chat,Parcel stuck at the depot for a week,shipping
+T-30018,2026-11-11,email,Close my account and erase data,billing
+T-30019,2026-11-12,chat,Address form will not save,account
+T-30020,2026-11-12,email,Question about a wholesale deal,other
+T-30021,2026-11-13,phone,Item missing from my delivery,other
+T-30022,2026-11-14,chat,Card on file has expired,billing
+T-30023,2026-11-15,email,Never receive the login code,shipping
+T-30024,2026-11-16,chat,Product photos will not load,technical
+T-30025,2026-11-16,email,International delivery costs,billing
+T-30026,2026-11-17,phone,Need a receipt for my company,billing
+T-30027,2026-11-18,chat,Sign up says email is taken,technical
+T-30028,2026-11-18,email,Filter on the category page is broken,account
+T-30029,2026-11-19,chat,Great experience with the return desk,other
+T-30030,2026-11-19,email,Extra fee on my bill,account
+T-30031,2026-11-20,phone,Parcel crushed in transit,other
+T-30032,2026-11-21,chat,Old orders missing from my profile,shipping
+T-30033,2026-11-22,email,Save for later button fails,technical
+T-30034,2026-11-23,chat,When does the shop reopen after the holiday,shipping
+T-30035,2026-11-24,email,Bank took money but order failed,billing
+T-30036,2026-11-24,phone,Delivery window moved again,account
+T-30037,2026-11-25,chat,Two profiles need combining,billing
+T-30038,2026-11-26,email,Payment page stuck loading,technical
+T-30039,2026-11-27,chat,Will the red jacket come back in stock,other
+T-30040,2026-11-28,email,Voucher charged me after I cancelled,technical

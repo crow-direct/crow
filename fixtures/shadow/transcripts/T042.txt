@@ -1,0 +1,8 @@
+Customer: Hello, my lost parcel claim was approved on Monday. When do I get the refund?
+Agent: Hello Yusuf! Good news on the approval. Refunds for lost parcels are paid within 30 days after a claim is approved, so you should see it by the end of next month.
+Customer: 30 days? That is the maximum then?
+Agent: Yes, up to 30 days. It usually arrives sooner.
+Customer: Ok, fine. I was worried it had been forgotten, so I am glad it is just a normal wait.
+Agent: Exactly. Nothing else is needed from you. The payment goes to the account you gave in the claim.
+Customer: Thanks very much, that clears it up. Have a nice day!
+Agent: You too, Yusuf!

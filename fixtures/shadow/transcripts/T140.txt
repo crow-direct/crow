@@ -1,0 +1,9 @@
+Customer: pickup point time limit
+Agent: Hello! Parcels wait at a pickup point for 7 days. After that they go back to the sender.
+Customer: from when
+Agent: From the day the parcel arrived at the pickup point. The arrival date is on your tracking page. If you give me the tracking number, I can tell you the last day.
+Customer: PW3329571840
+Agent: PW3329571840 arrived at the pickup point on Monday, so the last day to collect it is the following Monday.
+Customer: k
+Agent: Do you need anything else?
+Customer: no

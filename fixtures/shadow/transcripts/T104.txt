@@ -1,0 +1,10 @@
+Customer: Hi there! I got a card in my mailbox saying the courier missed me. Can I get it delivered again? Tracking is PW2058317764.
+Agent: Hello Oskar! Yes. I can see PW2058317764 with one missed delivery. Redelivery can be booked online, and the first one is free.
+Customer: Great, that's the first one then. How do I do it?
+Agent: I can book it for you here. Which day would you like? We deliver every day except Sunday.
+Customer: Saturday works, I am in all morning.
+Agent: Done. Redelivery for PW2058317764 is booked for Saturday, free of charge. A confirmation is on its way to your email.
+Customer: Wonderful, nothing else to do on my side?
+Agent: Nothing else. Just be at the address on Saturday.
+Customer: Thanks a lot, have a nice week!
+Agent: You too, Oskar!

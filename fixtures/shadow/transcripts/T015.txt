@@ -1,0 +1,11 @@
+Customer: Hello, I want to understand your lost parcel rules. My parcel PW7782051936 was due Monday. When can I start a claim?
+Agent: Hello Anselm. Claims open 3 days after the expected delivery date. With a Monday date, you can open the claim on Thursday.
+Customer: And then how long until I see money?
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: Is the amount capped?
+Agent: Insurance covers up to 500 EUR declared value. If your declared value was below that, you are covered in full.
+Customer: I declared 120 EUR. Fine. Will I need a pickup point to collect something?
+Agent: No, that is only for parcels delivered to a pickup point, where they wait 7 days. Yours was a home delivery.
+Customer: Understood. I will wait until Thursday and file the claim.
+Agent: That works. Anything else?
+Customer: No, thank you for the explanation.

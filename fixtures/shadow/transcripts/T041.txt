@@ -1,0 +1,9 @@
+Customer: I have been charged twice for shipping on parcel PW9302187465. Can I get one charge refunded?
+Agent: Hello Rudi. I am sorry about the double charge. I can see PW9302187465 and two payments of 6.90 EUR on the order.
+Customer: Yes. I need one back.
+Agent: Billing corrections are not something I can do in chat. I am handing this over to a colleague in our billing team who can look at your payments.
+Customer: Will they contact me?
+Agent: You can reach them on our billing phone line, Monday to Friday, 9:00 to 17:00. Please have the order number ready.
+Customer: So I need to call? I was hoping you could do it here.
+Agent: I am sorry, I cannot process refunds for billing errors. The billing colleague will help you.
+Customer: Ok, I will call tomorrow.

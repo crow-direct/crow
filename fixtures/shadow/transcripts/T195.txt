@@ -1,0 +1,10 @@
+Customer: Hello! Parcel PW9647201835. I am travelling for work and will be at the hotel in Mannheim from tomorrow. Can the parcel go there?
+Agent: Hello! Let me check. PW9647201835 is at the regional depot and has not gone out for delivery. Address changes are possible until the parcel is out for delivery, so yes.
+Customer: Hotel Rheinblick, Uferstrasse 3, 68159 Mannheim.
+Agent: I have changed the delivery address of PW9647201835 to Hotel Rheinblick, Uferstrasse 3, 68159 Mannheim. Tracking will show the new address shortly.
+Customer: Should I put my name on it for reception?
+Agent: Your name is already on the parcel, so reception will see it. Please remember that Parcelwise does not deliver on Sundays.
+Customer: Right, I arrive Monday anyway. Thanks!
+Agent: You are welcome. Is there anything else I can help with?
+Customer: No, you are great. Have a lovely day.
+Agent: You too.

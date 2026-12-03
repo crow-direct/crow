@@ -1,0 +1,10 @@
+Customer: Hi. I have a parcel, PW5509318274, going to a pickup point. How many days will it wait for me there?
+Agent: Hello! I can see PW5509318274. It is currently at the sorting hub and will reach your chosen pickup point in two days.
+Customer: Thanks, but how long will it be held once it is there?
+Agent: You will get an email and an SMS with your collection code as soon as it arrives. Please bring a photo ID.
+Customer: Good to know. But the holding time, how many days?
+Agent: The tracking page will always show the latest status of your parcel, and I recommend checking it daily.
+Customer: Ok, I will check it. I still do not know the holding time, but that is fine.
+Agent: Thank you for your patience. Is there anything else I can help you with?
+Customer: No, bye.
+Agent: Have a lovely day!

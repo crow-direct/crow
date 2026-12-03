@@ -1,0 +1,10 @@
+Customer: My parcel PW6081352947 was due on Tuesday and nothing. It is Wednesday. I am worried it is lost.
+Agent: I am sorry for the worry. I can see PW6081352947 was last scanned at a regional depot on Monday and has not moved since.
+Customer: Can I get my money back?
+Agent: I cannot start a refund for a lost parcel right now, because I am not able to open a claim for this parcel today.
+Customer: Is something wrong with the parcel?
+Agent: It is delayed. Please keep checking the tracking page. A parcel can sometimes start moving again.
+Customer: And if it does not?
+Agent: Then there are steps for lost parcels, but I cannot go into them in this chat today.
+Customer: ok thanks
+Agent: You are welcome. Thank you for contacting Parcelwise.

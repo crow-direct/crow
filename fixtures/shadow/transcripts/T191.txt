@@ -1,0 +1,9 @@
+Customer: Hello, can you tell me if my shoes are insured? I sent them to my brother. They cost 180 EUR.
+Agent: Hello! If you want to track the shoes, please give me the tracking number, which is PW followed by 10 digits.
+Customer: I did not ask to track them. I asked about insurance. The tracking number is PW9275031684, if you need it.
+Agent: Sorry, I read your question wrongly. You asked about insurance. Insurance covers up to 500 EUR declared value, so shoes worth 180 EUR are within the limit if you declared that value.
+Customer: I think I did declare the full value at the counter.
+Agent: Then they are covered. If the parcel is lost, a claim can be opened 3 days after the expected delivery date, and the refund is paid within 5 business days after approval.
+Customer: Good, that is what I wanted to know. Thanks.
+Agent: You are welcome. Is there anything else I can help with?
+Customer: No, that is all.

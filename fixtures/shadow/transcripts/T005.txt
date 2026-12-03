@@ -1,0 +1,10 @@
+Customer: Hi, my parcel PW3948572016 was due last Tuesday and still has not arrived. How many days do I need to wait before I can file a lost parcel claim?
+Agent: Hello! I am sorry about the delay. I can see PW3948572016 and I can tell you that it is currently listed as in transit.
+Customer: Yes, but my question is about the claim. When can I open one?
+Agent: Parcelwise is committed to getting every parcel to you. Our trackers update every few hours, and you can follow your parcel on the tracking page at any time.
+Customer: I know, but I need to know when a claim can be opened, not where the parcel is.
+Agent: I understand. Do remember that you can also book a redelivery online if you miss a courier attempt, and the first one is free.
+Customer: That is not what I asked, but ok.
+Agent: Is there anything else I can help you with today?
+Customer: No. Thanks anyway, goodbye.
+Agent: Thank you for contacting Parcelwise. Have a great day!

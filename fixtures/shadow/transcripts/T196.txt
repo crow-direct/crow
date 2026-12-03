@@ -1,0 +1,10 @@
+Customer: Hi! I am sending a birthday present and I want it to arrive on Sunday morning for the party. Parcel PW3926401758. Can you confirm it will be delivered this Sunday?
+Agent: Hello! Yes, Parcelwise delivers on Sundays, so PW3926401758 can arrive on Sunday morning.
+Customer: Oh brilliant. Is that included in the price, or an extra?
+Agent: It is included. Sunday delivery works the same as any other day.
+Customer: That is perfect. I will tell my sister to expect it at breakfast.
+Agent: Wonderful. If she is not at home, a redelivery can be booked online, and the first one is free.
+Customer: Ok. Great, thank you so much for the help. The party will be fun!
+Agent: You are welcome. Is there anything else I can help with?
+Customer: No, all sorted. Thanks again!
+Agent: Enjoy the party!

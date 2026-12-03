@@ -1,0 +1,9 @@
+Customer: Congratulations, your driver managed to deliver my parcel PW7361924085 to a house with a different number than mine. Truly impressive navigation. I would like a redelivery to the correct address, assuming that is not too much to ask.
+Agent: I am sorry about the wrong delivery. Let me look at PW7361924085. I can book a redelivery to your correct address, and the first redelivery is free.
+Customer: How kind. I see you have a number of rules. Is there a catch?
+Agent: No catch. A redelivery booked online is free the first time. Only a second redelivery would cost 4.50 EUR, and you will not need one for this.
+Customer: Wonderful. Friday or Saturday. I will take Saturday so the driver has an extra day to find the street.
+Agent: I have booked the free redelivery of PW7361924085 to your address for Saturday. You will receive the confirmation by email.
+Customer: Fine. Let us see if the driver can read a map on Saturday.
+Agent: I added a note to check the house number. Is there anything else I can help with?
+Customer: No. That will do.

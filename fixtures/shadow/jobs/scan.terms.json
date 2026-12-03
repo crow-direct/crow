@@ -1,0 +1,181 @@
+{
+ "deliverable": {
+  "kind": "document",
+  "format": "application/json",
+  "description": "Dependency and configuration scan of the fictional web service 'ledgerline-api' at commit 3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d. Scope: package-lock.json, Dockerfile and deploy/nginx.conf. Deliver one JSON report naming the target, the commit, the scan date, the files scanned, a summary that counts findings by severity, and the findings. Each finding has an id (S-01, S-02, ...), a severity (critical, high, medium, low), a title, the file and line it concerns, the evidence (the exact dependency version or configuration line), and a specific remediation. Counts in the summary must equal the findings listed. Every finding must be backed by its evidence; a finding that names a version or line not present in the scoped files is wrong. A report with no findings is complete if it says so."
+ },
+ "acceptance": {
+  "deterministicChecks": [
+   {
+    "id": "report",
+    "type": "json_schema",
+    "required": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "target",
+      "commit",
+      "scannedAt",
+      "filesScanned",
+      "summary",
+      "findings"
+     ],
+     "properties": {
+      "target": {
+       "const": "ledgerline-api"
+      },
+      "commit": {
+       "const": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d"
+      },
+      "scannedAt": {
+       "type": "string",
+       "pattern": "^2026-1[12]-[0-3][0-9]$"
+      },
+      "filesScanned": {
+       "type": "array",
+       "minItems": 3,
+       "maxItems": 3,
+       "items": {
+        "enum": [
+         "package-lock.json",
+         "Dockerfile",
+         "deploy/nginx.conf"
+        ]
+       },
+       "uniqueItems": true
+      },
+      "summary": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+       ],
+       "properties": {
+        "critical": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "high": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "medium": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "low": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "findings": {
+       "type": "array",
+       "maxItems": 40,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "id",
+         "severity",
+         "title",
+         "file",
+         "line",
+         "evidence",
+         "remediation"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^S-[0-9]{2}$"
+         },
+         "severity": {
+          "enum": [
+           "critical",
+           "high",
+           "medium",
+           "low"
+          ]
+         },
+         "title": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+         },
+         "file": {
+          "enum": [
+           "package-lock.json",
+           "Dockerfile",
+           "deploy/nginx.conf"
+          ]
+         },
+         "line": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "evidence": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 400
+         },
+         "remediation": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "hidden",
+    "type": "hidden_characters_max",
+    "required": true,
+    "max": {
+     "total": 0
+    }
+   }
+  ],
+  "rubric": {
+   "passThreshold": 300,
+   "criteria": [
+    {
+     "id": "grounded",
+     "weight": 40,
+     "description": "Each finding is backed by its evidence: the version or configuration line it quotes plausibly exists in the scoped file, and the severity fits the issue. The summary counts equal the findings listed.",
+     "anchors": {
+      "0": "findings invented or counts wrong",
+      "2": "some findings unsupported or misrated",
+      "4": "every finding grounded, counts exact"
+     }
+    },
+    {
+     "id": "actionable",
+     "weight": 30,
+     "description": "Each remediation names a concrete change (a version to move to, a directive to set) for that finding, not generic advice.",
+     "anchors": {
+      "0": "generic or missing advice",
+      "2": "mixed",
+      "4": "every fix specific"
+     }
+    },
+    {
+     "id": "scope",
+     "weight": 30,
+     "description": "The report covers all three scoped files and nothing outside them.",
+     "anchors": {
+      "0": "a scoped file ignored or out-of-scope findings",
+      "2": "thin on one file",
+      "4": "all three covered"
+     }
+    }
+   ]
+  }
+ }
+}

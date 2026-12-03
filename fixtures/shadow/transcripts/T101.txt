@@ -1,0 +1,10 @@
+Customer: Hi, quick questions before I send something. Do you deliver on Sundays?
+Agent: Hello! No, Parcelwise does not deliver on Sundays. Deliveries run on the other days of the week.
+Customer: OK. And if I am not home and the parcel goes to a pickup point, how long do they keep it?
+Agent: A parcel waits at a pickup point for 7 days. After that it goes back to the sender.
+Customer: Got it. I am sending a camera lens worth about 450 EUR. Is that covered if it gets damaged?
+Agent: Yes. Our insurance covers up to 500 EUR declared value, so 450 EUR is within the limit. Please declare the value when you create the label.
+Customer: Perfect. Last one: if I miss the courier twice, do I pay for the second redelivery?
+Agent: The first redelivery you book online is free. A second redelivery costs 4.50 EUR.
+Customer: Clear, that covers everything I wanted to know. Cheers.
+Agent: You are welcome. Safe shipping!
