@@ -339,6 +339,7 @@ async function offer(ctx: PrepareContext, input: Record<string, unknown>): Promi
   const notices = [
     ...beaconWindowNotices(club, terms, ctx.beaconMarginSec ?? 0),
     ...addressDefaultNotices(terms, { payment: buyer!['paymentAddress'] === undefined, payout: input['sellerPayoutAddress'] === undefined }),
+    ...(input['deliverable'] !== PLACEHOLDER_BODY.deliverable && (input['deliverable'] as { sellerEncryptionPublicKey?: unknown }).sellerEncryptionPublicKey === undefined ? [SELLER_KEY_NOTICE] : []),
     ...moneyAddressNotices(ctx, terms),
     ...(await bondNotices(ctx, terms)),
     ...declineNotices(turns, terms),
@@ -437,6 +438,9 @@ export function beaconWindowNotices(club: Pick<Club, 'rulebook'>, t: Pick<AnyCom
   }
   return out;
 }
+
+export const SELLER_KEY_NOTICE =
+  "Seller key: not set. The judgment record seals each check's detail and the judges' written reasons to the deal's parties (ADR-0058); without deliverable.sellerEncryptionPublicKey (an x25519 public key, base64url) only the buyer can open them. The seller still reads every check's pass or fail and every score, and can compute each check's detail from its own delivery before it delivers";
 
 function addressDefaultNotices(t: Pick<AnyCommitmentTerms, 'buyer' | 'seller'>, absent: { payment: boolean; payout: boolean }): string[] {
   return [

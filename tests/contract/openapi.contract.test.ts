@@ -251,6 +251,8 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     await a.buyer.call('GET', `/v1/commitments/${a.id}/receipts`);
     await a.buyer.call('GET', `/v1/commitments/${a.id}/judgment`);
     await a.buyer.call('GET', `/v1/commitments/${a.id}/judgments`);
+    for (let i = 0; i < 50 && (await fetch(`${api}/v1/commitments/${a.id}/deletion`)).status !== 200; i++) await new Promise((r) => setTimeout(r, 100));
+    await a.buyer.call('GET', `/v1/commitments/${a.id}/deletion`);
     await a.buyer.call('GET', `/v1/commitments/${a.id}/terms`);
     await a.buyer.call('GET', `/v1/agents/${world.info.accounts[0]!.address}`);
     await a.buyer.call('GET', '/v1/adjudicators');

@@ -12,6 +12,7 @@ import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
 import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
+import { MapStorage, Retirement } from './retire.js';
 import { TUSD } from './units.js';
 
 export interface SimPublicAccount {
@@ -157,6 +158,8 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
   };
 
   const operators: RunningOperator[] = [];
+  const kept = new MapStorage();
+  const deletions: { log?: Retirement } = {};
   const defaultAdjudicators = Object.fromEntries(adjKeys.map((a) => [a.role, a.keys.address])) as Record<AdjudicatorRole, Address>;
   const of = options.operatorFee;
   const operatorFee = of
@@ -175,7 +178,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     operators.push(
       await startOperator({
         settlement: chain,
-        registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])] },
+        registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])], deletion: (id) => deletions.log?.get(id) ?? null },
         store,
         inbox: new MemoryInboxStore(),
         maxCiphertextBytes: options.maxCiphertextBytes ?? SIM_MAX_CIPHERTEXT_BYTES,
@@ -221,7 +224,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       ...(options.judges?.[a.role] ? { judges: options.judges[a.role]! } : {}),
       acceptSealedUnread: true,
       trustedAdjudicators: adjKeys.map((k) => k.keys.address),
-      judgedStore: ((m = new Map<string, Parameters<JudgedStore['put']>[1]>()) => ({ get: async (k: string) => m.get(k), put: async (k: string, v: Parameters<JudgedStore['put']>[1]) => void m.set(k, v) }))(),
+      judgedStore: { get: (k: string) => kept.get(`jd:${a.keys.address.toLowerCase()}|${k}`), put: (k: string, v: Parameters<JudgedStore['put']>[1]) => kept.put({ [`jd:${a.keys.address.toLowerCase()}|${k}`]: v }) },
     });
     const record = { ...adj.registration(), pool: { terms: { ...POOL_TERMS } }, poolTermsHash: canonicalKeccak(POOL_TERMS), status: 'active' as const };
     const signed = await signRegistration(a.keys.privateKey, domain, record, { keyId: `${a.label}/${start}`, issuedAt: start, nonce: canonicalKeccak({ registration: a.label, start }), expiresAt: expires });
@@ -230,6 +233,41 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     if (!parsed.ok) throw new Error(`${a.name}'s registration does not validate: ${parsed.error.detail}`);
     adjudicators[a.role] = adj;
   }
+
+  const deleter = worldAccount('sim-operator-1');
+  const retirement = await Retirement.load({
+    storage: kept,
+    now: () => Date.parse(chain.now()),
+    domain,
+    operator: { address: deleter.address.toLowerCase() as Address, key: deleter.privateKey },
+    records: {
+      of: (id) => [...(all.get(id)?.values() ?? [])],
+      replace: async (r) => {
+        all.get(r.commitmentId)?.set(`${r.role}|${r.attempt}`, r);
+        if (latest.get(r.commitmentId)?.recordHash === r.recordHash) latest.set(r.commitmentId, r);
+      },
+    },
+    adjudicators: Object.values(adjudicators).map((a) => ({ address: a.address, forget: (id: Hex32) => a.service.forget(id) + (a.settlement.forget(id) ? 1 : 0) })),
+    finalEvent: (id) => {
+      const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
+      return e ? { seq: e.seq, hash: e.hash } : null;
+    },
+    counted: () => undefined,
+  });
+  deletions.log = retirement;
+  const open = new Set<Hex32>();
+  let seen = 0;
+  const retireSettled = async () => {
+    const log = chain.log();
+    for (; seen < log.length; seen++) if (log[seen]!.commitmentId) open.add(log[seen]!.commitmentId!);
+    for (const id of [...open]) {
+      const view = await chain.state(id);
+      const s = chain.escrowState(id);
+      if (!view?.finalAt || !s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) continue;
+      open.delete(id);
+      await retirement.retire(id, { state: s.kind, finalAt: view.finalAt });
+    }
+  };
 
   let running = true;
   const silent = new Set<AdjudicatorRole>();
@@ -245,6 +283,11 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
         } catch (e) {
           onError(e as Error);
         }
+      }
+      try {
+        await retireSettled();
+      } catch (e) {
+        onError(new Error(`the deletion of a settled deal's readable content failed (${(e as Error).name})`));
       }
       await new Promise((r) => setTimeout(r, options.pollMs ?? 100));
     }

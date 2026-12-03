@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { step, type Commitment, type Judgment } from '@holdback/core';
+import { openJudgmentNotes, step, withNotes, type Commitment, type Judgment } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { fakeProvider, loadRegistry, preflightDelivery, type JudgeRequest, type JudgmentCheck, type RegistryDoc } from '@holdback/judgment';
 import { keccak256 } from 'viem';
@@ -87,7 +87,10 @@ async function deal(o: Opts) {
   await s.deliver(c.id, o.csv, [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
   s.at('2026-11-01T10:00:30Z');
   await a.adj.runOnce();
-  const record = [...s.records.values()][0] as Judgment | undefined;
+  const published = [...s.records.values()][0] as Judgment | undefined;
+  expect(published?.deterministic.some((d) => d.detail !== undefined) ?? false).toBe(false);
+  const notes = published ? await openJudgmentNotes(published, BUYER.address, BUYER.enc.secretKey) : null;
+  const record = published && notes ? withNotes(published, notes) : published;
   return { s, a, b, c, id: c.id, uri, record, ref: record?.deterministic.find((d) => d.checkId === 'ref'), referenceBytes: bytes, acceptance };
 }
 
@@ -162,8 +165,10 @@ describe('a required reference_row_match_min check on the adjudicator service (T
     s.at('2026-11-01T10:00:30Z');
     await a.adj.runOnce();
     expect(asked.some((u) => u.includes('buyer.example'))).toBe(false);
-    const ref = [...s.records.values()][0]!.deterministic.find((d) => d.checkId === 'ref');
-    expect(ref).toEqual({ checkId: 'ref', required: true, passed: false, detail: 'reference not available' });
+    const published = [...s.records.values()][0]!;
+    expect(published.deterministic.find((d) => d.checkId === 'ref')).toEqual({ checkId: 'ref', required: true, passed: false });
+    const notes = await openJudgmentNotes(published, BUYER.address, BUYER.enc.secretKey);
+    expect(notes!.deterministic).toEqual([{ index: 0, checkId: 'ref', detail: 'reference not available' }]);
     expect(s.state(c.id).kind).toBe('Refunded');
   });
 });

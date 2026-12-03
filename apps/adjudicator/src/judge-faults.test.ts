@@ -1,4 +1,4 @@
-import { commitmentId, holdbackDomain, parseJudgment, signTerms, type Address, type AdjudicatorRegistration, type Commitment, type CommitmentTerms, type Delivery, type Judgment } from '@holdback/core';
+import { commitmentId, holdbackDomain, openJudgmentNotes, parseJudgment, signTerms, withNotes, type Address, type AdjudicatorRegistration, type Commitment, type CommitmentTerms, type Delivery, type Judgment } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, wrapKeyForRecipients, type EncryptionKeyPair } from '@holdback/core/crypto';
 import { fakeProvider, honestVerdict, loadRegistry, selectPanel, type FakeScript, type JudgeProvider, type JudgeRequest, type JudgeResponse, type RegistryDoc } from '@holdback/judgment';
 import { SIM_CHAIN_ID, SimChain, sign, simCast, simClub, simGenesis, tusd, type SimActor } from '@holdback/settlement/sim';
@@ -291,9 +291,11 @@ describe('T-570: a malformed answer never re-runs the panel (red team H1)', () =
     w.judges.script = {};
     expect((await w.primary.adj.runOnce()).decided).toEqual([]);
     expect(w.calls.map((c) => c.judgeId).sort()).toEqual([...seats].sort());
-    const [record] = [...w.records.values()];
-    for (const m of record!.panel.members) expect(m.status).toBe('ok');
-    expect(JSON.stringify(record!.panel.members.filter((m) => familyOf(m.judgeId) === family).map((m) => m.verdict))).toContain('\uFFFD');
+    const [published] = [...w.records.values()];
+    for (const m of published!.panel.members) expect(m.status).toBe('ok');
+    expect(JSON.stringify(published!.panel.members.map((m) => m.verdict))).not.toContain('\uFFFD');
+    const record = withNotes(published!, (await openJudgmentNotes(published!, w.cast.buyer.address, w.buyerEnc.secretKey))!);
+    expect(JSON.stringify(record.panel.members.filter((m) => familyOf(m.judgeId) === family).map((m) => m.verdict))).toContain('\uFFFD');
   });
   it.each(SHAPES)('%s from every judge of one family: each seated judge is called once across two passes, and the seat is an error', async (_name, shape) => {
     const w = await delivered(DEMO_CSV);

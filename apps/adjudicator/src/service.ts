@@ -6,6 +6,7 @@ import {
   isSealed,
   ok,
   problem,
+  sealJudgment,
   signMessage,
   termsOf,
   verifyMessage,
@@ -24,7 +25,7 @@ import {
   type Timestamp,
   type TokenAmount,
 } from '@holdback/core';
-import { ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, unwrapKey, wrapKey, wrapKeyForRecipients } from '@holdback/core/crypto';
+import { ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
 import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, runPipeline, type IntakeError,type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -85,6 +86,7 @@ export interface AdjudicatorConfig {
   appealLimits?: AppealLimits;
   storeReadTimeoutMs?: number;
   judgedStore?: JudgedStore;
+  random?: RandomSource;
 }
 
 export interface KeptJudgment {
@@ -291,6 +293,16 @@ export class Adjudicator {
 
   seedFor(commitmentId: Hex32): Hex32 {
     return keccak256(concat([toBytes(this.#cfg.seedSecret), stringToBytes('holdback.primary-seed.v1'), toBytes(commitmentId)]));
+  }
+
+  forget(commitmentId: Hex32): number {
+    const prefix = `${commitmentId.toLowerCase()}|`;
+    let dropped = 0;
+    for (const map of [this.#judged, this.#drafts] as Map<string, unknown>[]) {
+      for (const key of [...map.keys()]) if (key.toLowerCase().startsWith(prefix) && map.delete(key)) dropped++;
+    }
+    this.#stalled.delete(commitmentId);
+    return dropped;
   }
 
   async runOnce(): Promise<RunReport> {
@@ -939,10 +951,23 @@ export class Adjudicator {
       aggregate: { ...agg, ...(weightedScore !== undefined ? { weightedScore } : {}) },
       decidedAt: this.#port.now(),
     };
-    const recordHash = recordHashOf(body);
+    const sealed = await sealJudgment(body, notesReaders(task.commitment), this.#cfg.random);
+    const recordHash = recordHashOf(sealed);
     const signature = await this.#account.signMessage({ message: { raw: recordHash } });
-    return { ...body, recordHash, signature };
+    return { ...sealed, recordHash, signature };
   }
+}
+
+function notesReaders(c: DecisionTask['commitment']): Recipient[] {
+  const readers: Recipient[] = [{ recipient: c.buyer, publicKey: decodePublicKey(c.buyerEncryptionPublicKey) }];
+  const sellerKey = c.deliverable.sellerEncryptionPublicKey;
+  if (sellerKey === undefined) return readers;
+  try {
+    readers.push({ recipient: c.seller, publicKey: decodePublicKey(sellerKey) });
+  } catch {
+    return readers;
+  }
+  return readers;
 }
 
 export function unreadableCiphertext(ct: { uri: string; sha256: string }): string {

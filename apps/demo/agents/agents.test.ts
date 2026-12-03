@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAdjudicator, parseJudgment } from '@holdback/core';
+import { openJudgmentNotes, parseAdjudicator, parseJudgment } from '@holdback/core';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { loadTermsFile } from '@holdback/testkit';
 import { adjudicatorProfiles, rulebookReasons } from './adjudicators.js';
@@ -314,7 +314,9 @@ describe('beat 6a: base64 injection, escalation, the appeal panel rejects (T-018
     const [first, appeal] = r.reports!;
     expect(first!.outcome).toBe('escalate');
     expect(first!.record.screen.flagged).toBe(true);
-    expect(first!.record.screen.signals.map((s) => s.detail).join(' ')).toMatch(/base64/);
+    expect(first!.record.screen.signals.every((s) => s.detail === undefined)).toBe(true);
+    const notes = await openJudgmentNotes(first!.record, w.cast.atlas.address, w.cast.atlas.encryption.secretKey);
+    expect(notes!.screen.map((s) => s.detail).join(' ')).toMatch(/base64/);
     expect(first!.record.panel.members).toHaveLength(3);
     expect(appeal!.outcome).toBe('reject');
     expect(appeal!.record.role).toBe('appeal');

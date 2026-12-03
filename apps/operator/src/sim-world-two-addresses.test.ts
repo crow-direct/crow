@@ -98,7 +98,7 @@ describe('two addresses on the local world (ADR-0033)', () => {
     expect(offer.status).toBe(200);
     const terms = offer.body.submit.body as Record<string, string>;
     expect(terms).toMatchObject({ buyer: signing, buyerPaymentAddress: paymentAddress, seller: seller().address, sellerPayoutAddress: payoutAddress });
-    expect(offer.body.notices ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/not set/)]));
+    expect(offer.body.notices ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/address: not set/)]));
     expect(await sign(offer.body, seller().privateKey)).toEqual(['signatures.seller']);
     expect((await submit(offer.body)).body.escrowState).toBe('Offered');
     await waitFor(offer.body.commitmentId, ['AcceptedByAdjudicator']);

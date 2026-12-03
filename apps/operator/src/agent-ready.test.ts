@@ -265,7 +265,7 @@ describe('one timestamp format (Simplify 8, F5)', () => {
 describe('notices in the body (Simplify 5)', () => {
   it('adds a node\'s notices to prepare, write and state answers', async () => {
     const p = (await http('POST', `${api}/v1/prepare/offer`, offerInput())).body as Prepared & { notices?: string[] };
-    expect(p.notices).toEqual([expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/)]);
+    expect(p.notices).toEqual([expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/), expect.stringMatching(/^Seller key: not set/)]);
     const w = await http('POST', `${noticing.url}${p.submit.path}`, (await sign(p, acct('seller-1').privateKey)).submit.body);
     expect([w.body.escrowState, w.body.notices]).toEqual(['Offered', ['notice for write']]);
     expect((await http('GET', `${noticing.url}/v1/commitments/${p.commitmentId}`)).body.notices).toEqual(['notice for state']);

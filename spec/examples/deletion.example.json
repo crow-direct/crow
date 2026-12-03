@@ -1,0 +1,26 @@
+{
+  "type": "Deletion",
+  "commitmentId": "0x9340180fb352b68aabcf457de90752525d862a9a6dac875100905fac2fc54ed8",
+  "operator": "0x098ae5b72feca513bcba89342ebba97c82139bc4",
+  "finalState": "Released",
+  "finalAt": "2026-12-03T10:00:00Z",
+  "finalEvent": {
+    "seq": 41,
+    "hash": "0x4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e"
+  },
+  "deletedAt": "2026-12-03T10:00:01Z",
+  "items": [
+    {
+      "kind": "adjudicator_copy",
+      "sha256": "sha256:adadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadad"
+    }
+  ],
+  "outsideReach": [
+    {
+      "provider": "anthropic",
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    }
+  ],
+  "signature": "0x7ced460101f54f7e1abd4b219d873f4149131c8af7015610da05e8c992443dbb748682d3e62a8ed0b4eb83c7067e7967d9d9bcb96137f9958b175438aafa2f4e1b"
+}

@@ -11,7 +11,7 @@
     "verifyingContract": "0x00000000000000000000000000000000484f4c44"
   },
   "apiVersion": "v1",
-  "schemaVersion": "0.16",
+  "schemaVersion": "0.17",
   "head": {
     "eventSeq": 12,
     "lagSec": 0

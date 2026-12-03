@@ -15,3 +15,4 @@ export { formatTusd, TUSD } from './units.js';
 export * from './feedback.js';
 export { API_PROBLEM_TYPES, PROBLEM_BASE, PROBLEMS, type ApiProblem, type ApiProblemType, type ProblemDoc, type ProblemMembers } from './problems.js';
 export * from './inbox.js';
+export * from './retire.js';

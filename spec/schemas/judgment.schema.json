@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.16/judgment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.17/judgment.schema.json",
   "title": "Judgment record",
   "type": "object",
   "required": [
@@ -92,7 +92,8 @@
           "detail": {
             "type": "string",
             "maxLength": 300,
-            "x-holdback-untrusted": true
+            "x-holdback-untrusted": true,
+            "description": "The check's own words, which can quote the delivery. A record that carries notes (ADR-0058) holds every detail there, sealed to the parties, and none here"
           }
         }
       }
@@ -135,7 +136,8 @@
               "detail": {
                 "type": "string",
                 "maxLength": 300,
-                "x-holdback-untrusted": true
+                "x-holdback-untrusted": true,
+                "description": "The screen's own words, which can quote the delivery. A record that carries notes (ADR-0058) holds every detail there, sealed to the parties, and none here"
               }
             }
           }
@@ -231,13 +233,16 @@
                 ]
               },
               "verdict": {
-                "description": "The seat's verdict in the format its bound policy names (ADR-0050). A prose verdict (template pairs 1 and 2) carries no format key and is the judge's output after the filter. A coded verdict (template pair 3, agg-6) carries format coded-1, the scores, reason codes and injection kinds, an anchor for each reference that resolved in the work, and the counts of what the filter dropped; no judge-written string.",
+                "description": "The seat's verdict in the format its bound policy names (ADR-0050). A prose verdict (template pairs 1 and 2) carries no format key and is the judge's output after the filter. A coded verdict (template pair 3, agg-6) carries format coded-1, the scores, reason codes and injection kinds, an anchor for each reference that resolved in the work, and the counts of what the filter dropped; no judge-written string. A sealed prose verdict (format prose-sealed-1, ADR-0058) is a prose verdict whose evidence, injectionEvidence and rationale moved into the record's notes.",
                 "oneOf": [
                   {
                     "$ref": "judge-verdict.schema.json#/$defs/ProseVerdict"
                   },
                   {
                     "$ref": "#/$defs/CodedRecordVerdict"
+                  },
+                  {
+                    "$ref": "#/$defs/SealedProseVerdict"
                   }
                 ]
               }
@@ -364,6 +369,33 @@
       "format": "uri",
       "x-holdback-untrusted": true,
       "maxLength": 2048
+    },
+    "notes": {
+      "$ref": "#/$defs/SealedNotes"
+    },
+    "redacted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "kinds"
+      ],
+      "description": "Set by an operator on a record written before ADR-0058 when the deal reached its final state: the free text was deleted from this copy, so recordHash no longer recomputes from the served body. A party that kept the original record recomputes it from that copy (ADR-0058 section 3)",
+      "properties": {
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "judge_text"
+            ]
+          }
+        }
+      }
     },
     "recordHash": {
       "$ref": "common.schema.json#/$defs/Hex32"
@@ -492,6 +524,219 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9
+            }
+          }
+        }
+      }
+    },
+    "SealedProseVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "criteria",
+        "overall",
+        "injectionSuspected"
+      ],
+      "description": "A prose verdict with its judge-written text moved into the record's notes (ADR-0058): the scores and the decision fields stay public",
+      "properties": {
+        "format": {
+          "const": "prose-sealed-1"
+        },
+        "criteria": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "score"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              }
+            }
+          }
+        },
+        "overall": {
+          "enum": [
+            "pass",
+            "fail",
+            "abstain"
+          ]
+        },
+        "injectionSuspected": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SealedNotes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hash",
+        "ciphertext",
+        "envelopes"
+      ],
+      "description": "The record's free text, sealed to the parties (ADR-0058). The plaintext is the RFC 8785 JSON of a JudgmentNotes body (UTF-8) and hash is its keccak256. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the UTF-8 of holdback/judgment-notes/v1:<role>:<attempt>:<adjudicator, lowercase>; ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one party: the buyer by buyerEncryptionPublicKey, and the seller by deliverable.sellerEncryptionPublicKey when the terms name one. recordHash covers this object, so the decision's judgmentRecordHash binds the notes",
+      "properties": {
+        "hash": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        },
+        "ciphertext": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "maxLength": 262144
+        },
+        "envelopes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "$ref": "common.schema.json#/$defs/EncryptedKey"
+          }
+        }
+      }
+    },
+    "JudgmentNotes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "salt",
+        "deterministic",
+        "screen",
+        "members"
+      ],
+      "description": "The plaintext of SealedNotes, which only the parties read (ADR-0058). Each entry names the index and id of the public entry it fills; salt is 32 random bytes, so hash confirms no guessed text",
+      "properties": {
+        "salt": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        },
+        "deterministic": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "checkId",
+              "detail"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "checkId": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "detail": {
+                "type": "string",
+                "x-holdback-untrusted": true,
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "screen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "kind",
+              "detail"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "enum": [
+                  "instruction_phrase",
+                  "encoded_run",
+                  "unicode_tags",
+                  "zero_width",
+                  "canary_echo",
+                  "classifier",
+                  "nfkc_changed",
+                  "variation_selector_run",
+                  "mixed_script",
+                  "hidden_characters"
+                ],
+                "description": "Closed set (ADR-0021): instruction_phrase, encoded_run, unicode_tags, zero_width, canary_echo, classifier, nfkc_changed, variation_selector_run, mixed_script, hidden_characters"
+              },
+              "detail": {
+                "type": "string",
+                "x-holdback-untrusted": true,
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "judgeId",
+              "evidence",
+              "rationale"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "judgeId": {
+                "$ref": "common.schema.json#/$defs/Ident"
+              },
+              "evidence": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_-]{1,40}$"
+                    },
+                    "evidence": {
+                      "type": "string",
+                      "x-holdback-untrusted": true,
+                      "maxLength": 300
+                    }
+                  }
+                }
+              },
+              "injectionEvidence": {
+                "type": "string",
+                "x-holdback-untrusted": true,
+                "maxLength": 300
+              },
+              "rationale": {
+                "type": "string",
+                "x-holdback-untrusted": true,
+                "maxLength": 600
+              }
             }
           }
         }
