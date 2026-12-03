@@ -42,7 +42,11 @@ ADR-0059 (this task), ADR-0058, ADR-0040 (standing offers), ADR-0030 (registrati
 
 ## Evidence
 
-Fill this in before review.
+- measured: `pnpm typecheck`, `pnpm lint`, `node scripts/comment-guard.mjs` (0 comments not allowed), `pnpm validate:spec` (44/44 examples; OpenAPI fresh), `node site/build.mjs && node site/check.mjs` (PASS).
+- measured: `apps/adjudicator/src/deal-keys.test.ts` 7 passed: one key per deal and adjudicator, none before the primary accepts, no registration key opens an adjudicator envelope, `neutrality.fallback-judges-with-its-own-deal-key`, `neutrality.adjudicator-withholds-deal-key`, a lost key passes the turn, an escalation wraps to the appeal adjudicator's deal key.
+- measured: `apps/demo-cloud/src/deal-keys.test.ts` 1 passed: over HTTP on the World, both operators serve the same verified keys; no key derived from `meta.secret` opens any adjudicator envelope; the deletion record lists the three `deal_key` digests; the `dk:` rows are gone and the public `dkp:` row stays.
+- measured: `packages/core/src/deal-key.test.ts` 3 passed: a DealKey verifies only for its own commitment, adjudicator and domain; a forged signer, a low-order key and junk are refused.
+- measured: the first full `pnpm vitest run` (before the version bump and bundle rebuild were finished): 7,358 passed, 10 failed, all in files rerun since: 162 of 163 passed, and the last (`examples/try.test.ts`) passed after the bundle was rebuilt from committed source.
 
 ## Decisions
 
@@ -51,4 +55,8 @@ Fill this in before review.
 
 ## Handoff
 
-Not started beyond the ADR.
+- **Done:** per-deal keys end to end (PR rafaeldavid/crow#927).
+- **Not done:** per-offer keys for standing offers and any rotation of the registration key (ADR-0059 §3, a follow-up task); an HTTP route for an outside adjudicator to publish its DealKey.
+- **Deploy (Rafa):** from `main` at the merge commit, in a clean worktree after `main`'s checks pass: `pnpm demo-cloud:deploy` (op1 then op2, then a test deal that must end Released), then `pnpm site:deploy` (the seller reference describes the deal key). No Worker secret is set or rotated. Deals open at the deploy keep their registration-key envelopes and judge as before; deals accepted after it get deal keys.
+- **After the deploy:** check `GET /v1/commitments/<id>/recipients` on a new deal shows `dealKey` for all three adjudicators at both nodes, and its deletion record lists `deal_key`.
+- **Open for Rafa:** deliveries made before the deploy (ADR-0059 §4).

@@ -26,10 +26,8 @@ import {
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const DEAL_KEY_TYPES = { DealKey: [{ name: 'commitmentId', type: 'bytes32' }, { name: 'adjudicator', type: 'address' }, { name: 'encryptionPublicKey', type: 'string' }, { name: 'issuedAt', type: 'uint64' }] } as const;
-export async function agreedDealKey(served: J[], commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
-  const k = served[0];
-  if (!k || served.some((x) => jcs(x) !== jcs(k))) return null;
-  if (k.type !== 'DealKey' || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
+async function signedDealKey(k: J, commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
+  if (!k || k.type !== 'DealKey' || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
   try {
     const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), 'base64url'));
     if (key.length !== 32 || nacl.scalarMult(nacl.box.keyPair().secretKey, key).every((b) => b === 0)) return null;
@@ -38,6 +36,15 @@ export async function agreedDealKey(served: J[], commitmentId: string, adjudicat
   } catch {
     return null;
   }
+}
+export async function agreedDealKey(served: J[], commitmentId: string, adjudicator: string, domain: Domain): Promise<string | null> {
+  const keys = new Set<string>();
+  for (const k of served) {
+    const key = await signedDealKey(k, commitmentId, adjudicator, domain);
+    if (key) keys.add(key);
+  }
+  if (keys.size > 1) throw new Error(`the operators serve two different deal keys signed by adjudicator ${adjudicator}; do not seal`);
+  return keys.size === 1 ? [...keys][0]! : null;
 }
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64url');
 const bytes = (b: Uint8Array) => new Uint8Array(b);
@@ -213,7 +220,8 @@ export class Agent {
     const offered = listed[0].map((r: J) => ({ address: r.address, encryptionPublicKey: r.encryptionPublicKey }));
     if (jcs(offered.map((r: J) => ({ ...r, address: r.address.toLowerCase() }))) !== jcs(recipients.map((r) => ({ ...r, address: r.address.toLowerCase() })))) throw new Error('the operator lists recipients or keys other than the terms and the registrations; do not seal to them');
     for (const [i, r] of recipients.slice(0, 3).entries()) {
-      const deal = await agreedDealKey(listed.map((l) => l[i]?.dealKey), id, r.address, this.domain);
+      const role = ['primary', 'fallback', 'appeal'][i];
+      const deal = await agreedDealKey(listed.map((l) => l.find((x: J) => x.role === role)?.dealKey), id, r.address, this.domain);
       if (deal) r.encryptionPublicKey = deal;
     }
     const key = crypto.getRandomValues(new Uint8Array(32));

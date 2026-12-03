@@ -183,6 +183,7 @@ export class Adjudicator {
   readonly #limitMs: number;
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
   readonly #stalled = new Set<Hex32>();
+  readonly #issuing = new Map<Hex32, Promise<DealKey>>();
   #timeouts = 0;
   #passWaitLeft: number | null = null;
 
@@ -401,7 +402,15 @@ export class Adjudicator {
     return report;
   }
 
-  async #issueDealKey(id: Hex32, store: DealKeyStore): Promise<DealKey> {
+  #issueDealKey(id: Hex32, store: DealKeyStore): Promise<DealKey> {
+    const running = this.#issuing.get(id);
+    if (running) return running;
+    const p = this.#makeDealKey(id, store).finally(() => this.#issuing.delete(id));
+    this.#issuing.set(id, p);
+    return p;
+  }
+
+  async #makeDealKey(id: Hex32, store: DealKeyStore): Promise<DealKey> {
     let secret = await this.#read('the deal key store', () => store.get(id));
     if (!secret) {
       secret = makeDealSecret(this.#cfg.random);
@@ -438,20 +447,31 @@ export class Adjudicator {
 
   async #lostDealKey(id: Hex32, env: EncryptedKey): Promise<Result<Uint8Array | null, Problem>> {
     let deal: Uint8Array | null;
-    let published: DealKey | null;
     try {
       deal = await this.#dealSecret(id);
-      published = deal ? null : await this.#publishedDealKey(id, this.address);
     } catch (e) {
       return err(problem('adjudicator_unavailable', `${this.#cfg.name} could not read its deal key (${errorClass(e)}); not judged, retrying (no record)`));
     }
-    if (deal || !published) return ok(deal);
+    const opens = (secretKey: Uint8Array): boolean => {
+      try {
+        unwrapKey(env, secretKey);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if ((deal && opens(deal)) || opens(this.#cfg.encryptionSecretKey)) return ok(deal);
+    let published: DealKey | null;
     try {
-      unwrapKey(env, this.#cfg.encryptionSecretKey);
-      return ok(null);
-    } catch {
+      published = await this.#publishedDealKey(id, this.address);
+    } catch (e) {
+      return err(problem('adjudicator_unavailable', `${this.#cfg.name} could not read the key it published for this deal (${errorClass(e)}); not judged, retrying (no record)`));
+    }
+    const held = deal ? encodePublicKey(encryptionKeyPairFromSecretKey(deal).publicKey) : null;
+    if (published && held !== published.encryptionPublicKey) {
       return err(problem('adjudicator_unavailable', `${this.#cfg.name} published a key for this deal and no longer holds its secret, so it cannot open the delivery; it does not judge, and its turn passes by the terms (ADR-0059)`));
     }
+    return ok(deal);
   }
 
   async #runTask(task: DecisionTask, report: RunReport): Promise<void> {
@@ -847,8 +867,8 @@ export class Adjudicator {
       try {
         const dealKey = await this.#publishedDealKey(id, commitment.adjudication.appealAdjudicator);
         if (dealKey) appealKey = decodePublicKey(dealKey.encryptionPublicKey);
-      } catch (e) {
-        return err(problem('adjudicator_unavailable', `the appeal adjudicator's deal key could not be read (${errorClass(e)}); not judged, retrying (no record)`));
+      } catch {
+        appealKey = decodePublicKey(next!.encryptionPublicKey);
       }
     }
     const envelope: EncryptedKey | undefined =

@@ -32,7 +32,7 @@ signed by the adjudicator's address under the Holdback EIP-712 domain. The signa
 
 - **When.** An adjudicator issues its DealKey once the commitment is accepted by the primary (`AcceptedByAdjudicator`) and before the deal is final, on its next pass. One per commitment and adjudicator, never two: a second pass finds the stored key and publishes it again unchanged. An adjudicator that holds two roles in one deal has one key.
 - **Where.** The operators serve each published DealKey in `GET /v1/commitments/{id}/recipients`, as `dealKey` on that adjudicator's entry, beside the registration key that stays in `encryptionPublicKey`. An operator serves a DealKey only if its signature recovers the address the terms name for that role.
-- **The seller seals to the DealKey** when both operators serve the same one and its signature recovers the adjudicator's address. Otherwise it seals to the registration key, as today. A seller that still seals to the registration key keeps working; it only gives up what this ADR adds. The deal key is the default in our clients and docs.
+- **The seller seals to the DealKey** when any operator serves one whose signature recovers the adjudicator's address for this commitment. The adjudicator's signature is what authenticates it, so one operator that leaves it out cannot push the seller back to the registration key. If the operators serve two different signed DealKeys for one adjudicator, the seller stops: the adjudicator signed two keys for one deal, or its signing key is in other hands. With no signed DealKey, the seller seals to the registration key, as today. A seller that still seals to the registration key keeps working; it only gives up what this ADR adds. The deal key is the default in our clients and docs.
 - **The adjudicator opens with its DealKey first, then its registration key.** A NaCl box opened with the wrong key fails its tag, so trying both is safe.
 - **An escalation wraps to the appeal adjudicator's DealKey** when one is published and verifies, and to its registration key otherwise.
 
@@ -52,6 +52,16 @@ The registration key remains for three cases: standing offers, sellers that do n
 - **The right analog is a per-offer key,** not an epoch: an adjudicator key made for one standing offer's template, valid until the template's expiry plus its longest windows, and erased after. The template is signed before any adjudicator sees it, so this needs its own design pass and an amendment to ADR-0040. It is the follow-up task.
 
 What a holder of `meta.secret` or of the World's storage opens through the registration key: every standing delivery, every delivery from a seller that did not seal to a DealKey, and every delivery made before this change. Our own clients and docs seal to DealKeys from this change, so per-buyer deliveries move off the registration key as sellers update.
+
+### Red team (2026-12-03)
+
+The red-teamer agent wrote 24 tests against the first build (`apps/adjudicator/src/deal-keys.redteam.test.ts`, `apps/demo-cloud/src/deal-keys.redteam.test.ts`). Early erasure, key reuse across deals, roles and adjudicators, substitution by an operator (another deal's key, another adjudicator's, a swapped public key, a moved `issuedAt`, a low-order key, an unsigned key), a lost or mismatched key, a store outage, and a storage snapshot taken while a deal is open all held [measured].
+
+- **Fixed, Medium:** the seller needed both operators to serve the same DealKey, so either operator could leave it out and send the seal to the registration key, which never rotates (§3). The seller now takes a signed DealKey from any operator (`attack.one-operator-strips-deal-key-downgrades-seal`).
+- **Fixed, Medium:** the first World test read the delivery from the `delivery.submitted` event, which carries no envelopes, so its check that no `meta.secret`-derived key opens one passed whatever the code did. It now reads the signed delivery the seller sent and also checks that each deal secret opens its adjudicator's envelope.
+- **Fixed, Low:** two overlapping passes of one adjudicator could make two secrets and replace the published key; issuing is now one at a time per deal (`attack.concurrent-passes-issue-two-deal-keys`).
+- **Fixed, Low:** a failed read of the appeal adjudicator's DealKey stopped both first-instance turns; the escalation now wraps to the registration key when the read fails (`neutrality.deal-key-list-outage-stops-first-instance-judging`). The lost-key check reads the published key only when the envelope opens with neither held key.
+- **Fixed, Low:** a held secret that is not the published key now reads as the adjudicator's fault, not as an envelope in the seller's delivery that does not open. A corrupted key row's deletion digest no longer hashes the row.
 
 ### 4. Deliveries made before this change
 

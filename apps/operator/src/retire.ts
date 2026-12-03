@@ -127,7 +127,7 @@ export class Retirement {
       ...legacy.map((l) => l.item),
       ...kept.flatMap(({ rows }) => [...rows.values()].map((v) => ({ kind: 'adjudicator_copy', sha256: digest(v) }) as Item)),
       ...pruned.removed.map((x) => ({ kind: x.kind, sha256: digest(x.body) }) as Item),
-      ...dealKeys.map(([, v]) => ({ kind: 'deal_key', sha256: typeof v?.publicKey === 'string' ? dealKeyDigest(v.publicKey) : digest(v) }) as Item),
+      ...dealKeys.map(([k, v]) => ({ kind: 'deal_key', sha256: typeof v?.publicKey === 'string' ? dealKeyDigest(v.publicKey) : digest({ unreadable: k }) }) as Item),
     ];
     const before = this.pending.get(id);
     const items = before ? [...before.items, ...found.filter((f) => !before.items.some((b) => b.kind === f.kind && b.sha256 === f.sha256))] : found;

@@ -207,7 +207,7 @@
         "operationId": "getRecipients",
         "tags": ["delivery"],
         "summary": "List who to seal the content key to",
-        "description": "Who the content key is sealed to, in order (primary, fallback, appeal adjudicator, buyer), with each one's key and the envelope spec. Seal to an adjudicator's `dealKey` when both operators serve the same one and it verifies (ADR-0059); otherwise to its registration key.",
+        "description": "Who the content key is sealed to, in order (primary, fallback, appeal adjudicator, buyer), with each one's key and the envelope spec. Seal to an adjudicator's `dealKey` when its signature verifies (ADR-0059); otherwise to its registration key.",
         "x-holdback-errors": [400, 404, 429],
         "parameters": [{ "$ref": "#/components/parameters/CommitmentId" }],
         "responses": {
@@ -1165,7 +1165,7 @@
                 "role": { "enum": ["primary", "fallback", "appeal", "buyer"] },
                 "address": { "$ref": "#/components/schemas/Address" },
                 "encryptionPublicKey": { "$ref": "#/components/schemas/Base64Url", "description": "For an adjudicator, the key in its registration; for the buyer, the key in the terms" },
-                "dealKey": { "$ref": "#/components/schemas/DealKey", "description": "An adjudicator's key made for this deal (ADR-0059), present once it issued one; the operator serves it only when its signature recovers this address. Seal to it when both operators serve the same one and its signature verifies; otherwise to encryptionPublicKey" }
+                "dealKey": { "$ref": "#/components/schemas/DealKey", "description": "An adjudicator's key made for this deal (ADR-0059), present once it issued one; the operator serves it only when its signature recovers this address. Seal to it when its signature verifies, from either operator; stop if two operators serve different signed keys; otherwise seal to encryptionPublicKey" }
               }
             }
           },

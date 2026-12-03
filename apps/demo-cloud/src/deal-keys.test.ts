@@ -62,10 +62,11 @@ describe('per-deal adjudicator keys on the World (ADR-0059, T-675)', () => {
       expect(k.encryptionPublicKey).not.toBe(listed[0][i].encryptionPublicKey);
     }
 
-    await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,a@example.com\n'));
+    const secrets = [...(await storage.list<DealSecret>({ prefix: 'dk:' })).entries()].filter(([k]) => k.includes(id)).map(([, v]) => hexToBytes(v.secretKey));
+    const delivery = (await seller.deliverAndShare(offer.terms, new TextEncoder().encode('customer_id,email\n1,a@example.com\n'))).delivery as Delivery;
+    expect(delivery.encryptedKeys).toHaveLength(4);
     await buyer.waitFor(id, ['Released']);
-    const events = (await buyer.call('GET', `/v1/commitments/${id}/events?limit=200`)) as J;
-    const delivery = events.items.find((e: J) => e.type === 'delivery.submitted').payload as Delivery;
+    expect(adjudicators.every((a) => secrets.some((sk) => { try { unwrapKeyFor(delivery.encryptedKeys, a as `0x${string}`, sk); return true; } catch { return false; } }))).toBe(true);
     const derived = world.secretsForTest().filter((x) => /^[0-9a-f]{64}$/.test(x)).map((x) => hexToBytes(`0x${x}`));
     expect(derived.length).toBeGreaterThan(adjudicators.length);
     for (const a of adjudicators) for (const sk of derived) expect(() => unwrapKeyFor(delivery.encryptedKeys, a as `0x${string}`, sk)).toThrow();
