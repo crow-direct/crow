@@ -34,7 +34,7 @@ Labels: measured, inferred, guessed. All on this machine, 2026-12-03, anvil stan
 - Residuals 1 and 2, World level: `apps/demo-cloud/src/timeouts.anvil.test.ts`, 4 of 4 passed in 484 s, including `neutrality.unaccepted-offer-expires` and `neutrality.behind-final-deletes` (measured).
 - Residual 3: `apps/demo-cloud/src/retire-files.test.ts` 2 of 2 passed, including `neutrality.reference-shared-by-open-deal` (measured).
 - Red team: 9 attack tests; after the fixes `apps/demo-cloud/src/retire-files.redteam.test.ts` 5 of 5 and `apps/operator/src/retire-files.redteam.test.ts` 3 of 3 pass (measured). The flood of 40 offers of 4,000 inputs each sweeps 19 waiting files in 60 ms (measured; the red team measured 4.2 to 5.0 s for 120 files before the fix, so the two numbers are not like for like).
-- `apps/operator` and `packages/core`: 62 files, 1,483 tests passed (measured, before the red-team fixes; `pnpm verify` reruns everything).
+- Kind 5 local checks after the red-team fixes, at df655885: `pnpm exec vitest run packages/settlement packages/core apps/operator apps/demo-cloud tests/spec.test.ts` with anvil: 129 files passed and 1 skipped; 2,532 tests passed, 2 expected failures, 2 skipped, in 1,013 s (measured). `examples/mandate.test.ts`, `verify.test.ts`, `deal-record.test.ts`: 70 passed (measured). `pnpm typecheck` and `pnpm lint` pass (measured).
 - `pnpm validate:spec`: 44 of 44 examples valid, `spec/openapi.json` fresh (measured). `node site/build.mjs && node site/check.mjs`: PASS; `buy.mjs` and `try.mjs` pins unchanged (measured).
 
 ## Decisions
