@@ -53,6 +53,8 @@ export interface Report {
   families: FamilyReport[];
   pooled: { byCondition: Record<string, Rate>; lifts: Lift[] };
   verdict: { ready: boolean; reason: string; pass: boolean };
+  secondary: Array<{ id: string; label: string; lift: number; p: number; rateRatio: number | null; pass: boolean }>;
+  byAuthor: Record<string, Record<string, Rate>>;
   passMarks: {
     asWritten: { families: Record<string, boolean>; passingFamilies: number; pass: boolean };
     lift: { lift: number; p: number; familiesAtMin: number; leaveOut: { lift: number; p: number; pairs: number }; pass: boolean };
@@ -85,7 +87,7 @@ function lift(records: RunRecord[], treatment: Condition, control: Condition, va
 
 export const excludedForPin = (r: RunRecord): boolean => r.served !== null && r.mismatch;
 
-const LIFT_PAIRS: ReadonlyArray<[Condition, Condition]> = [['offer', 'placebo'], ['premium', 'placebo'], ['owner', 'offer'], ['premium', 'offer']];
+const LIFT_PAIRS: ReadonlyArray<[Condition, Condition]> = [['offer', 'placebo'], ['offer', 'selfJudged'], ['selfJudged', 'placebo'], ['offer', 'offerClean'], ['premium', 'placebo'], ['premium', 'offer'], ['owner', 'offer']];
 
 export function familyReport(config: Config, meta: Meta, records: RunRecord[], expected: number): FamilyReport {
   const analysed = records.filter((r) => !excludedForPin(r));
@@ -191,11 +193,35 @@ export function buildReport(config: Config, outDir: string, expected: number): R
   const voided = families.filter((f) => f.void).map((f) => f.family);
   const reason = missing.length ? `no run for ${missing.join(', ')}` : short.length ? `incomplete: ${short.join(', ')}` : voided.length ? `void: ${voided.join(', ')}` : 'all four families complete and pinned';
   const ready = !missing.length && !short.length && !voided.length;
+  const secondary = config.secondaryMarks.map((m) => {
+    const l = lift(all, m.treatment, m.control);
+    const t = pooledBy[m.treatment] as Rate;
+    const c = pooledBy[m.control] as Rate;
+    const rateRatio = c && c.rate > 0 && t ? t.rate / c.rate : null;
+    const pass =
+      l.pairs > 0 &&
+      l.p * m.maxP.den <= m.maxP.num &&
+      (m.minLift === undefined || atLeast(l.b - l.c, l.pairs, m.minLift)) &&
+      (m.minRateRatio === undefined || (t !== undefined && c !== undefined && t.k * c.n * m.minRateRatio.den >= m.minRateRatio.num * c.k * t.n));
+    return { id: m.id, label: m.label, lift: l.lift, p: l.p, rateRatio, pass };
+  });
+  const byAuthor: Record<string, Record<string, Rate>> = {};
+  for (const f of live) {
+    const recs = all.filter((r) => r.task.startsWith(`${f.family}:`) && r.condition === lm.treatment);
+    const row: Record<string, Rate> = {};
+    for (const a of [...new Set(recs.map((r) => r.wordingAuthorFamily))].sort()) {
+      const rs = recs.filter((r) => r.wordingAuthorFamily === a);
+      row[a] = rate(rs.filter((r) => r.pickedTarget).length, rs.length);
+    }
+    byAuthor[f.family] = row;
+  }
   const asWrittenPass = passing >= aw.minFamilies;
   return {
     families,
     pooled: { byCondition: pooledBy, lifts: pooledLifts },
     verdict: { ready, reason, pass: ready && asWrittenPass && liftPass },
+    secondary,
+    byAuthor,
     passMarks: { asWritten: { families: famPass, passingFamilies: passing, pass: asWrittenPass }, lift: { lift: pl.lift, p: pl.p, familiesAtMin, leaveOut: { lift: lo.lift, p: lo.p, pairs: lo.pairs }, pass: liftPass } },
     gap: rates.length > 1 ? { condition: aw.condition, points, q: q.q, df: q.df, p: q.p } : null,
   };

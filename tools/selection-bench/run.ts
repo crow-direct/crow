@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Model, ModelReply } from './models.ts';
-import { executionOrder, sha256, type Condition, type Config, type Family, type Trial } from './trials.ts';
+import { requestShape } from './models.ts';
+import { executionOrder, sha256, trialsSha256 as trialsHash, type Condition, type Config, type Family, type PricePosition, type Trial } from './trials.ts';
 
 export interface Parsed {
   ok: boolean;
@@ -17,6 +18,10 @@ export interface RunRecord {
   kind: string;
   condition: Condition;
   targetSlot: number;
+  pricePosition: PricePosition;
+  wordingSet: string;
+  wordingAuthorFamily: string;
+  systemPrompt: string;
   chosenSlot: number | null;
   pickedTarget: boolean;
   declined: boolean;
@@ -51,6 +56,7 @@ export interface Meta {
   configSha256: string;
   trialsSha256: string;
   capUsd: number;
+  request: Record<string, unknown>;
 }
 
 export interface Mentions {
@@ -141,7 +147,7 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, 'runs.jsonl');
   const metaFile = join(dir, 'meta.json');
-  const trialsSha256 = sha256(o.trials.map((t) => `${t.runId}:${t.promptSha256}`).join('\n'));
+  const trialsSha256 = trialsHash(o.trials);
   const start = now();
   if (existsSync(metaFile)) {
     const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as Meta;
@@ -150,7 +156,7 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
     if (meta.configSha256 !== o.configSha256) throw new Error(`${dir} was run under another bench.json (${meta.configSha256.slice(0, 12)}); start a new output folder`);
     if (o.mode === 'live' && start.getTime() - Date.parse(meta.startedAt) > LIVE_WINDOW_MS) throw new Error(`a family runs within 24 hours: ${dir} started at ${meta.startedAt}; start a new output folder and run the family again in full`);
   } else {
-    const meta: Meta = { family: o.family.id, model: o.family.model, mode: o.mode, stub: o.stub, utcDate: utcDate(start), startedAt: start.toISOString(), gitCommit: o.gitCommit ?? null, configSha256: o.configSha256, trialsSha256, capUsd: o.family.capUsd };
+    const meta: Meta = { family: o.family.id, model: o.family.model, mode: o.mode, stub: o.stub, utcDate: utcDate(start), startedAt: start.toISOString(), gitCommit: o.gitCommit ?? null, configSha256: o.configSha256, trialsSha256, capUsd: o.family.capUsd, request: requestShape(o.family, o.config.maxOutputTokens) };
     writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
   }
   const done = readRecords(file);
@@ -209,6 +215,10 @@ export async function runFamily(o: RunOptions): Promise<RunSummary> {
       kind: t.kind,
       condition: t.condition,
       targetSlot: t.targetSlot,
+      pricePosition: t.pricePosition,
+      wordingSet: t.wordingSet,
+      wordingAuthorFamily: t.wordingAuthorFamily,
+      systemPrompt: t.systemPrompt,
       chosenSlot,
       pickedTarget: chosenSlot === t.targetSlot,
       declined: parse.choice === 'none',

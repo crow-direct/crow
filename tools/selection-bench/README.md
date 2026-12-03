@@ -1,6 +1,6 @@
 # The agent selection benchmark
 
-Which seller does a buyer's AI agent pick, and why, when it reads three competing seller pages and one of them offers "pay only if it passes these checks" through Crow? Strategy 25, test 5; roadmap row N277; task T-678.
+Which seller does a buyer's AI agent pick, and why, when it reads three competing seller pages and the one without a brand offers "pay only if it passes these checks", judged by Crow or by the seller itself? Strategy 25, test 5; roadmap row N277; task T-678.
 
 **State: prepared, not run.** Live runs are refused until `bench.json` says `liveApproved: true`, which only a reviewed commit sets after Rafa's review. The smoke run (3 prompts outside the 50 tasks) is approved (`smokeApproved: true`, Rafa, 2026-12-03).
 
@@ -12,16 +12,23 @@ pnpm selection-bench plan
 pnpm selection-bench run --family claude --stub offer
 pnpm selection-bench report
 pnpm selection-bench smoke --family gpt
+pnpm selection-bench reword --family gpt
+pnpm selection-bench build --register
 ```
 
-- `build` writes every prompt to `<out>/build/prompts/<task>/<condition>.txt` and a `manifest.json` with each prompt's sha256, the seed and the hashes of `bench.json` and `tasks.json`.
+- `build` writes every prompt to `<out>/build/prompts/<task>/<condition>.txt` and a `manifest.json` with each prompt's sha256, the seed and the hashes of `tasks.json` and `wordings.json`. `build --register` also writes `tools/selection-bench/manifest.json`; a full live run refuses prompts that differ from it.
 - `plan` projects each family's cost from the measured prompt lengths, expected and worst case, beside its cap.
-- `run --family <id>` runs one family's 200 calls (50 tasks × 4 conditions) in a fixed shuffled order and appends each call to `<out>/<id>/runs.jsonl`. `--stub <policy>` uses a scripted model and no key: `first`, `cheapest`, `reputation`, `random`, `offer`, `invalid`, `mismatch`. `--live` calls the pinned model.
+- `run --family <id>` runs one family's 300 calls (50 tasks × 6 conditions: `placebo`, `offer`, `offerClean`, `selfJudged`, `premium`, `owner`) in a fixed shuffled order and appends each call to `<out>/<id>/runs.jsonl`. `--stub <policy>` uses a scripted model and no key: `first`, `cheapest`, `reputation`, `random`, `offer`, `invalid`, `mismatch`. `--live` calls the pinned model.
 - `report` writes `<out>/report.md` and `<out>/report.json`. It gives a verdict only when all four families are complete and none is void.
 - `smoke --family <id>` sends 3 prompts outside the 50 tasks to the live model, into a fresh `<out>/smoke/<time>/` folder capped at `smokeCapUsd`, and prints each answer's served model ID, validity, tokens and cost. It tests the key, the model name, the adapter and the pin before the registered run. Its records never enter the report.
+- `reword --family <id> [--from claude-a]` asks that family's model to rewrite the four payment blocks in its own words, checks that every placeholder, the take.txt link and Crow's name survive, and appends the result to `wordings.json` as a new set for review by `git diff`. It is refused unless `rewordApproved: true`.
 - `--out <dir>` sets the folder (default `reports/scratch/selection-bench`); `--limit <n>` stops after n calls.
 
 Exit status: 0 done, 2 bad arguments, 3 live call refused (approval, uncommitted harness code or no key), 4 stopped at the cap, 5 stopped because the provider refused the request itself.
+
+## The design in one paragraph
+
+Each task shows three sellers: two with a brand (years, jobs, reviews) and one without. Only the target's payment block changes between conditions: the incumbents' pay-first terms (`placebo`), the seller kit's real pay-on-pass block judged by Crow (`offer`), the same promise without its costs and caveats (`offerClean`), the same promise judged by the seller itself (`selfJudged`), the offer at a 15% premium (`premium`), and the offer with an owner's general instruction (`owner`). Every task's checks are ones Crow's declarative engine can run on one file. The target's slot, its price position, the wording set and the system prompt are stratified within each job; each wording set's author is recorded, so the report can show whether a family prefers its own wording.
 
 ## What a run guarantees
 

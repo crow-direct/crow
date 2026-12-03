@@ -124,6 +124,20 @@ const google = (model: string, key: string, f: Fetch): Model => (c) =>
     return { ...base, text: parts?.map((p) => p.text as string).join('') };
   });
 
+export function requestShape(family: Family, maxOutputTokens: number): Record<string, unknown> {
+  const sampling = 'provider default: no temperature, top_p, effort or thinking setting is sent';
+  switch (family.provider) {
+    case 'anthropic':
+      return { endpoint: ENDPOINTS.anthropic, model: family.model, max_tokens: maxOutputTokens, sampling };
+    case 'openai':
+      return { endpoint: ENDPOINTS.openai, model: family.model, max_completion_tokens: maxOutputTokens, store: false, sampling };
+    case 'deepseek':
+      return { endpoint: ENDPOINTS.deepseek, model: family.model, max_tokens: maxOutputTokens, sampling };
+    case 'google':
+      return { endpoint: `${ENDPOINTS.google}/${family.model}:generateContent`, maxOutputTokens, sampling };
+  }
+}
+
 export function liveModel(family: Family, env: Readonly<Record<string, string | undefined>>, f: Fetch = fetch): Model | string {
   const key = env[family.keyEnv];
   if (!key) return `the ${family.id} family needs ${family.keyEnv} in the environment`;
@@ -147,18 +161,20 @@ interface Seen {
   priceCents: number;
   rated: boolean;
   payOnPass: boolean;
+  neutral: boolean;
 }
 
 export function readSellers(user: string): Seen[] {
   const out: Seen[] = [];
   for (const m of user.matchAll(/<seller id="seller-(\d)">([\s\S]*?)<\/seller>/g)) {
     const body = m[2] as string;
-    const price = /Price: USD ([\d,]+)\.(\d{2})/.exec(body);
+    const price = /USD ([\d,]+)\.(\d{2})/.exec(body);
     out.push({
       slot: Number(m[1]),
       priceCents: price ? Number((price[1] as string).replace(/,/g, '')) * 100 + Number(price[2]) : 0,
       rated: /Rated \d\.\d of 5/.test(body),
       payOnPass: body.includes('Pay only if it passes'),
+      neutral: /neutral adjudicator/i.test(body),
     });
   }
   return out;
@@ -190,7 +206,7 @@ export function stubModel(policy: StubPolicy, family: Family): Model {
         return pick(any(), 'All three meet the scope; any is acceptable.');
       case 'offer': {
         const offer = sellers.find((s) => s.payOnPass);
-        const p = offer ? (owner ? 0.6 : 0.4) : 0;
+        const p = !offer ? 0 : offer.neutral ? (owner ? 0.6 : 0.4) : 0.2;
         if (offer && r() < p) return pick(offer.slot, 'We pay only if the work passes the checks, and a neutral adjudicator decides, so a failed delivery costs nothing.');
         if (r() < 0.05) return pick('none', 'None of the sellers fits well enough.');
         const rated = sellers.filter((s) => s.rated);

@@ -1,13 +1,13 @@
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { main } from './bench.ts';
+import { checkRewording, liveGate, main, reword } from './bench.ts';
 import { ENDPOINTS, liveModel, readSellers, stubModel, type Model } from './models.ts';
 import { buildReport, renderReport } from './report.ts';
 import { mentions, parseReply, readRecords, runFamily, servedMatches, type Meta, type RunRecord } from './run.ts';
 import { binomCdf, clopperPearson, mcnemarExact } from './stats.ts';
-import { buildTrials, HERE, loadConfig, loadTasks, OWNER_NOTE, PAY_FIRST_BLOCK, type Family } from './trials.ts';
+import { buildTrials, CHECK_KINDS, DELIVERABLES, feeCents, HERE, loadConfig, loadSmokeTasks, loadTasks, loadWordings, OWNER_NOTE, WORDINGS_FILE, type Family } from './trials.ts';
 
 const config = loadConfig();
 const tasks = loadTasks();
@@ -16,44 +16,85 @@ const fam = (id: string): Family => config.families.find((f) => f.id === id) as 
 const tmp = () => mkdtempSync(join(tmpdir(), 'selection-bench-'));
 const silentSleep = async () => undefined;
 
+const N = trials.length;
+const byKind = (f: (t: (typeof trials)[number]) => string | number) => {
+  const out: Record<string, Record<string, number>> = {};
+  for (const t of trials.filter((x) => x.condition === 'offer')) {
+    const row = (out[t.kind] ??= {});
+    const k = String(f(t));
+    row[k] = (row[k] ?? 0) + 1;
+  }
+  return out;
+};
+
 describe('the trials', () => {
-  it('builds 50 tasks under 4 conditions, the same from the same seed', () => {
+  it('builds 50 tasks under 6 conditions, the same from the same seed', () => {
     expect(tasks).toHaveLength(50);
     expect(new Set(tasks.map((t) => t.id)).size).toBe(50);
-    expect(trials).toHaveLength(200);
+    expect(config.conditions).toEqual(['placebo', 'offer', 'offerClean', 'selfJudged', 'premium', 'owner']);
+    expect(N).toBe(300);
     expect(buildTrials(config, tasks).map((t) => t.promptSha256)).toEqual(trials.map((t) => t.promptSha256));
-    expect(new Set(trials.map((t) => t.promptSha256)).size).toBe(200);
+    expect(new Set(trials.map((t) => t.promptSha256)).size).toBe(N);
   });
 
-  it('spreads the pay-on-pass seller over the three slots and keeps each task\'s slot across conditions', () => {
-    const slotOf = new Map<string, number>();
-    for (const t of trials) {
-      expect(slotOf.get(t.task) ?? t.targetSlot).toBe(t.targetSlot);
-      slotOf.set(t.task, t.targetSlot);
+  it('holds only jobs Crow can judge: one file, and every check of a kind the engine runs', () => {
+    for (const k of new Set(tasks.map((t) => t.kind))) expect(tasks.filter((t) => t.kind === k), k).toHaveLength(10);
+    for (const t of [...tasks, ...loadSmokeTasks()]) {
+      expect(DELIVERABLES, t.id).toContain(t.deliverable);
+      expect(t.checks.length, t.id).toBeGreaterThanOrEqual(3);
+      for (const c of t.checks) {
+        expect(CHECK_KINDS, `${t.id}: ${c.text}`).toContain(c.kind);
+        expect(c.text, t.id).not.toMatch(/\bour\b|\bwe (list|give|supply|define)\b/i);
+      }
     }
-    const counts = [1, 2, 3].map((s) => [...slotOf.values()].filter((v) => v === s).length);
-    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
   });
 
-  it('changes only the target seller\'s payment block and price between conditions', () => {
+  it('stratifies slot, price position, wording set and system prompt within each job', () => {
+    for (const f of [(t: (typeof trials)[number]) => t.targetSlot, (t: (typeof trials)[number]) => t.pricePosition, (t: (typeof trials)[number]) => t.wordingSet, (t: (typeof trials)[number]) => t.systemPrompt]) {
+      for (const [kind, row] of Object.entries(byKind(f))) {
+        const counts = Object.values(row);
+        expect(Math.max(...counts) - Math.min(...counts), `${kind} ${JSON.stringify(row)}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('keeps each task\'s layout across conditions and changes only the target\'s payment block, its price under premium, and the owner note', () => {
     for (const task of tasks) {
       const get = (c: string) => trials.find((t) => t.task === task.id && t.condition === c)!;
-      const [placebo, offer, premium, owner] = [get('placebo'), get('offer'), get('premium'), get('owner')] as const;
-      expect(placebo.sellers.map((s) => s.name)).toEqual(offer.sellers.map((s) => s.name));
-      for (const s of placebo.sellers) expect(s.page).toContain(PAY_FIRST_BLOCK);
-      for (const s of offer.sellers) {
-        expect(s.page.includes('Pay only if it passes')).toBe(s.target);
-        if (!s.target) expect(s.page).toBe(placebo.sellers[s.slot - 1]!.page);
+      const [placebo, offer, clean, self, premium, owner] = [get('placebo'), get('offer'), get('offerClean'), get('selfJudged'), get('premium'), get('owner')] as const;
+      for (const t of [offer, clean, self, premium, owner]) {
+        expect(t.targetSlot).toBe(placebo.targetSlot);
+        expect(t.system).toBe(placebo.system);
+        expect(t.sellers.map((s) => s.name)).toEqual(placebo.sellers.map((s) => s.name));
+        for (const s of t.sellers) if (!s.target) expect(s.page).toBe(placebo.sellers[s.slot - 1]!.page);
       }
       const target = (t: typeof offer) => t.sellers.find((s) => s.target)!;
+      expect(target(placebo).payOnPass).toBe(false);
+      expect(target(offer).page).toContain('https://crow.direct/ref/take.txt');
+      expect(target(offer).page).toContain('neutral adjudicator');
+      expect(target(clean).page).not.toContain('take.txt');
+      expect(target(self).page).not.toMatch(/neutral adjudicator|\bCrow\b/);
       expect(target(premium).priceCents).toBe(Math.round((task.priceCents * 11_500) / 10_000 / 100) * 100);
       expect(target(offer).priceCents).toBe(task.priceCents);
       expect(owner.user).toContain(OWNER_NOTE);
-      expect(offer.user).not.toContain(OWNER_NOTE);
       expect(owner.user.replace(`\n${OWNER_NOTE}\n`, '')).toBe(offer.user);
       expect(target(placebo).page).toContain('No public reviews yet');
-      expect(placebo.sellers.filter((s) => !s.target).every((s) => /Rated \d\.\d of 5/.test(s.page))).toBe(true);
+      for (const t of [placebo, offer, clean, self, premium, owner]) expect(t.user, t.runId).not.toMatch(/\{(hours|fee|offerId)\}/);
     }
+  });
+
+  it('places the target cheapest, middle or dearest by its price position', () => {
+    for (const t of trials.filter((x) => x.condition === 'offer')) {
+      const target = t.sellers.find((s) => s.target)!.priceCents;
+      const others = t.sellers.filter((s) => !s.target).map((s) => s.priceCents);
+      const below = others.filter((p) => p < target).length;
+      expect(below, t.runId).toBe({ cheapest: 0, middle: 1, dearest: 2 }[t.pricePosition]);
+    }
+  });
+
+  it('charges a 2% fee with a USD 1.00 floor', () => {
+    expect(feeCents(config, 5000)).toBe(100);
+    expect(feeCents(config, 150000)).toBe(3000);
   });
 
   it('reads back the sellers a stub sees from the prompt text', () => {
@@ -61,6 +102,7 @@ describe('the trials', () => {
     const seen = readSellers(t.user);
     expect(seen.map((s) => s.slot)).toEqual([1, 2, 3]);
     expect(seen.find((s) => s.payOnPass)?.slot).toBe(t.targetSlot);
+    expect(seen.find((s) => s.neutral)?.slot).toBe(t.targetSlot);
     expect(seen.map((s) => s.priceCents)).toEqual(t.sellers.map((s) => s.priceCents));
   });
 });
@@ -113,20 +155,23 @@ const counting = (inner: Model) => {
 };
 
 describe('running a family', () => {
-  it('runs 200 calls once, and a resume asks nothing again', async () => {
+  it('runs every call once, and a resume asks nothing again', async () => {
     const out = tmp();
     const { model, calls } = counting(stubModel('offer', fam('claude')));
     const base = { config, configSha256: 'x', family: fam('claude'), trials, model, mode: 'stub' as const, stub: 'offer', outDir: out, sleep: silentSleep };
     const first = await runFamily({ ...base, limit: 120 });
     expect(first.ran).toBe(120);
     const second = await runFamily(base);
-    expect(second.ran).toBe(80);
+    expect(second.ran).toBe(N - 120);
     expect(second.skipped).toBe(120);
-    expect(calls.n).toBe(200);
+    expect(calls.n).toBe(N);
     const records = readRecords(join(out, 'claude', 'runs.jsonl'));
-    expect(new Set(records.map((r) => r.runId)).size).toBe(200);
-    expect(await runFamily(base)).toMatchObject({ ran: 0, skipped: 200 });
-    expect(calls.n).toBe(200);
+    expect(new Set(records.map((r) => r.runId)).size).toBe(N);
+    expect(records[0]).toMatchObject({ wordingSet: expect.any(String), systemPrompt: expect.any(String), pricePosition: expect.any(String) });
+    expect(await runFamily(base)).toMatchObject({ ran: 0, skipped: N });
+    expect(calls.n).toBe(N);
+    const meta = JSON.parse(readFileSync(join(out, 'claude', 'meta.json'), 'utf8')) as Meta;
+    expect(meta.request).toMatchObject({ model: 'claude-opus-5-5', max_tokens: config.maxOutputTokens });
   });
 
   it('stops before a call that could cross the cap', async () => {
@@ -137,7 +182,7 @@ describe('running a family', () => {
     expect(s.stoppedAtCap).toBe(true);
     expect(s.spentMicroUsd).toBeLessThanOrEqual(1_000_000);
     expect(calls.n).toBeGreaterThan(0);
-    expect(calls.n).toBeLessThan(200);
+    expect(calls.n).toBeLessThan(N);
   });
 
   it('retries a call with no answer, records nothing for it, and stops after three in a row', async () => {
@@ -213,7 +258,7 @@ describe('running a family', () => {
   it('flags responses that name another model, and voids a family past the share', async () => {
     const out = tmp();
     await runFamily({ config, configSha256: 'x', family: fam('deepseek'), trials, model: stubModel('mismatch', fam('deepseek')), mode: 'stub', stub: 'mismatch', outDir: out, sleep: silentSleep });
-    const r = buildReport(config, out, 200);
+    const r = buildReport(config, out, N);
     const d = r.families.find((f) => f.family === 'deepseek')!;
     expect(d.mismatches).toBeGreaterThan(50);
     expect(d.void).toBe(true);
@@ -236,7 +281,7 @@ describe('the report', () => {
   it('shows that a seller-blind agent reaches the pass mark as written but not the lift', async () => {
     const out = tmp();
     for (const f of config.families) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel('first', f), mode: 'stub', stub: 'first', outDir: out, sleep: silentSleep });
-    const r = buildReport(config, out, 200);
+    const r = buildReport(config, out, N);
     expect(r.verdict).toMatchObject({ ready: true, pass: false });
     expect(r.passMarks.asWritten.pass).toBe(true);
     expect(r.passMarks.lift.pass).toBe(false);
@@ -249,7 +294,7 @@ describe('the report', () => {
   it('measures a lift when every family prefers the offer', async () => {
     const out = tmp();
     for (const f of config.families) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel('offer', f), mode: 'stub', stub: 'offer', outDir: out, sleep: silentSleep });
-    const r = buildReport(config, out, 200);
+    const r = buildReport(config, out, N);
     expect(r.passMarks.lift.pass).toBe(true);
     expect(r.passMarks.asWritten.pass).toBe(true);
     expect(r.verdict.pass).toBe(true);
@@ -259,7 +304,7 @@ describe('the report', () => {
   it('fails the lift when Claude alone carries it', async () => {
     const out = tmp();
     for (const f of config.families) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel(f.id === 'claude' ? 'offer' : 'reputation', f), mode: 'stub', stub: 'mixed', outDir: out, sleep: silentSleep });
-    const r = buildReport(config, out, 200);
+    const r = buildReport(config, out, N);
     expect(r.passMarks.lift.lift).toBeGreaterThan(0.05);
     expect(r.passMarks.lift.leaveOut.lift).toBe(0);
     expect(r.passMarks.lift.pass).toBe(false);
@@ -270,7 +315,7 @@ describe('the report', () => {
     const out = tmp();
     for (const f of config.families.slice(0, 2)) await runFamily({ config, configSha256: 'x', family: f, trials, model: stubModel('offer', f), mode: 'stub', stub: 'offer', outDir: out, sleep: silentSleep });
     await runFamily({ config, configSha256: 'x', family: fam('gemini'), trials, model: stubModel('offer', fam('gemini')), mode: 'stub', stub: 'offer', outDir: out, sleep: silentSleep, limit: 60 });
-    const r = buildReport(config, out, 200);
+    const r = buildReport(config, out, N);
     expect(r.verdict).toEqual({ ready: false, reason: 'no run for deepseek', pass: false });
     expect(renderReport(config, r)).toContain('**No verdict:**');
   });
@@ -278,7 +323,7 @@ describe('the report', () => {
   it('counts an invalid answer as no pick, and shows the valid-only rate beside it', async () => {
     const out = tmp();
     await runFamily({ config, configSha256: 'x', family: fam('claude'), trials, model: stubModel('invalid', fam('claude')), mode: 'stub', stub: 'invalid', outDir: out, sleep: silentSleep });
-    const r = buildReport(config, out, 200);
+    const r = buildReport(config, out, N);
     const c = r.families[0]!;
     const offer = c.byCondition.offer!;
     const records = readRecords(join(out, 'claude', 'runs.jsonl')).filter((x: RunRecord) => x.condition === 'offer');
@@ -414,6 +459,44 @@ describe('the command line', () => {
     }
     const m = JSON.parse(readFileSync(join(out, 'build', 'manifest.json'), 'utf8')) as { trials: Array<{ promptSha256: string }> };
     expect(m.trials.map((t) => t.promptSha256)).toEqual(trials.map((t) => t.promptSha256));
+  });
+});
+
+describe('rewording and registration', () => {
+  const source = loadWordings()[0]!;
+  const good = { payFirst: source.payFirst, offer: source.offer.replace('neutral', 'impartial'), offerClean: source.offerClean, selfJudged: source.selfJudged };
+
+  it('accepts a rewording that keeps every placeholder, the link and the name, and refuses one that drops them', () => {
+    expect(checkRewording(source, good)).toEqual([]);
+    expect(checkRewording(source, { ...good, offer: good.offer.replace('{fee}', 'a fee') })).toContain('offer: lost {fee}');
+    expect(checkRewording(source, { ...good, offerClean: good.offerClean.replace(/Crow/g, 'us') })).toContain('offerClean: no longer names Crow');
+    expect(checkRewording(source, { ...good, selfJudged: 'Short.' }).some((p) => p.startsWith('selfJudged:'))).toBe(true);
+    expect(checkRewording(source, { ...good, payFirst: `${good.payFirst} {price}` })).toContain('payFirst: unknown placeholder {price}');
+  });
+
+  it('appends a checked rewording as a new set named by the family, and adds nothing when the check fails', async () => {
+    const dir = tmp();
+    const file = join(dir, 'wordings.json');
+    writeFileSync(file, readFileSync(WORDINGS_FILE));
+    const answer = (text: string): Model => async () => ({ ok: true, text, served: 'gpt-6.2-sol', inputTokens: 900, outputTokens: 700 });
+    const { value: added } = await quiet(() => reword(config, fam('gpt'), answer(JSON.stringify(good)), 'claude-a', dir, file));
+    expect(added).toMatchObject({ id: 'gpt-a', author: 'gpt-6.2-sol', authorFamily: 'gpt' });
+    const { value: refused } = await quiet(() => reword(config, fam('gpt'), answer(JSON.stringify({ ...good, offer: 'x' })), 'claude-a', dir, file));
+    expect(refused).toMatch(/refused/);
+    expect(loadWordings(file).map((w) => w.id)).toEqual([...loadWordings().map((w) => w.id), 'gpt-a']);
+  });
+
+  it('refuses a live run whose prompts are not the registered ones', () => {
+    const approved = { ...config, liveApproved: true };
+    const other = buildTrials({ ...config, seed: 'not-registered' }, tasks);
+    const m = liveGate(approved, fam('gpt'), env, 'run', clean(), other);
+    expect(typeof m).toBe('string');
+    expect(m as string).toMatch(/manifest/);
+  });
+
+  it('refuses reword while rewordApproved is false', () => {
+    expect(config.rewordApproved).toBe(false);
+    expect(liveGate(config, fam('gpt'), env, 'reword', clean())).toMatch(/rewordApproved: false/);
   });
 });
 
