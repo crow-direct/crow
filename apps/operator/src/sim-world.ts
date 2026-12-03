@@ -12,7 +12,7 @@ import { MemoryInboxStore } from './inbox.js';
 import { register, signRegistration } from './registrations.js';
 import { DEFAULT_FAUCET_GRANT, simRegistry } from './registry.js';
 import { startOperator, type DemoFacts, type RunningOperator } from './server.js';
-import { awaitsAppealExpiry, MapStorage, Retirement } from './retire.js';
+import { awaitsAppealExpiry, FileUses, MapStorage, Retirement } from './retire.js';
 import { TUSD } from './units.js';
 
 export interface SimPublicAccount {
@@ -252,12 +252,26 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
       return e ? { seq: e.seq, hash: e.hash } : null;
     },
+    references: {
+      uses: () => {
+        const uses = new FileUses();
+        for (const id of new Set(chain.log().flatMap((e) => (e.commitmentId ? [e.commitmentId] : [])))) {
+          const s = chain.escrowState(id);
+          if (s) uses.add(id, s, !deletions.log?.has(id));
+        }
+        return uses;
+      },
+      read: async (h) => store.get(h).catch(() => null),
+      remove: async (h) => void (await store.delete(h)),
+    },
+    terms: (id) => chain.escrowState(id)?.terms ?? null,
     counted: () => undefined,
   });
   deletions.log = retirement;
   const open = new Set<Hex32>();
   let seen = 0;
   const retireSettled = async () => {
+    if (retirement.waitingFiles() > 0) await retirement.sweepFiles();
     const log = chain.log();
     for (; seen < log.length; seen++) if (log[seen]!.commitmentId) open.add(log[seen]!.commitmentId!);
     for (const id of [...open]) {

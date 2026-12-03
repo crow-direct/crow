@@ -10418,7 +10418,7 @@ function schemaValidators(formats) {
 	exports.adjudicator = validate0;
 	const schema0 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/adjudicator.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/adjudicator.schema.json",
 		"title": "Adjudicator registration",
 		"type": "object",
 		"required": [
@@ -12760,7 +12760,7 @@ function schemaValidators(formats) {
 	exports.agent = validate43;
 	const schema13 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/agent.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/agent.schema.json",
 		"title": "Agent registration",
 		"type": "object",
 		"required": [
@@ -13579,7 +13579,7 @@ function schemaValidators(formats) {
 	exports.appeal = validate63;
 	const schema22 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/appeal.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/appeal.schema.json",
 		"title": "Appeal",
 		"type": "object",
 		"required": [
@@ -14030,7 +14030,7 @@ function schemaValidators(formats) {
 	exports.club = validate75;
 	const schema28 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/club.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/club.schema.json",
 		"title": "Club and rulebook",
 		"type": "object",
 		"required": [
@@ -16332,7 +16332,7 @@ function schemaValidators(formats) {
 	exports["commitment-state"] = validate99;
 	const schema37 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/commitment-state.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/commitment-state.schema.json",
 		"title": "Commitment state (read model)",
 		"type": "object",
 		"required": [
@@ -17650,7 +17650,7 @@ function schemaValidators(formats) {
 	exports.commitment = validate119;
 	const schema44 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/commitment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/commitment.schema.json",
 		"title": "Commitment (terms + EIP-712 signatures)",
 		"type": "object",
 		"required": [
@@ -27405,7 +27405,7 @@ function schemaValidators(formats) {
 	exports.deletion = validate409;
 	const schema102 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/deletion.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/deletion.schema.json",
 		"title": "Deletion record (ADR-0058)",
 		"description": "An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.",
 		"type": "object",
@@ -27436,7 +27436,11 @@ function schemaValidators(formats) {
 			] },
 			"finalAt": {
 				"$ref": "common.schema.json#/$defs/Timestamp",
-				"description": "When the deal reached its final state, as the settlement state view reports finalAt"
+				"description": "When the deal reached its final state, as the settlement state view reports finalAt; with finalSource contract_stage, when this operator first read the contract's final stage, which is no earlier than the transition"
+			},
+			"finalSource": {
+				"enum": ["contract_stage"],
+				"description": "Present when this operator's book of the deal fell behind the chain: finalState is the final stage the settlement contract reports (Released, Refunded or Settled, from which the contract allows no further step), and the operator's state view still shows finalAt as null"
 			},
 			"finalEvent": {
 				"type": "object",
@@ -27454,7 +27458,7 @@ function schemaValidators(formats) {
 			"deletedAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
 			"items": {
 				"type": "array",
-				"description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal",
+				"description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; reference_file: a file the terms name by hash (a check's reference or a deliverable input) that this operator's content store held and no open deal still names, whose SHA-256 is its content-store ID",
 				"items": {
 					"type": "object",
 					"additionalProperties": false,
@@ -27464,7 +27468,8 @@ function schemaValidators(formats) {
 							"judge_text",
 							"adjudicator_copy",
 							"terms_body",
-							"cached_response"
+							"cached_response",
+							"reference_file"
 						] },
 						"sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
 					}
@@ -27804,279 +27809,281 @@ function schemaValidators(formats) {
 											var valid0 = _errs6 === errors;
 										} else var valid0 = true;
 										if (valid0) {
-											if (data.finalEvent !== void 0) {
-												let data5 = data.finalEvent;
+											if (data.finalSource !== void 0) {
+												let data5 = data.finalSource;
 												const _errs7 = errors;
-												if (errors === _errs7) {
-													if (data5 && typeof data5 == "object" && !Array.isArray(data5)) {
-														let missing1;
-														if (data5.seq === void 0 && (missing1 = "seq") || data5.hash === void 0 && (missing1 = "hash")) {
-															validate409.errors = [{
-																instancePath: instancePath + "/finalEvent",
-																schemaPath: "#/properties/finalEvent/required",
-																keyword: "required",
-																params: { missingProperty: missing1 },
-																message: "must have required property '" + missing1 + "'"
-															}];
-															return false;
-														} else {
-															const _errs9 = errors;
-															for (const key1 in data5) if (!(key1 === "seq" || key1 === "hash")) {
-																validate409.errors = [{
-																	instancePath: instancePath + "/finalEvent",
-																	schemaPath: "#/properties/finalEvent/additionalProperties",
-																	keyword: "additionalProperties",
-																	params: { additionalProperty: key1 },
-																	message: "must NOT have additional properties"
-																}];
-																return false;
-															}
-															if (_errs9 === errors) {
-																if (data5.seq !== void 0) {
-																	let data6 = data5.seq;
-																	const _errs10 = errors;
-																	if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
-																		validate409.errors = [{
-																			instancePath: instancePath + "/finalEvent/seq",
-																			schemaPath: "#/properties/finalEvent/properties/seq/type",
-																			keyword: "type",
-																			params: { type: "integer" },
-																			message: "must be integer"
-																		}];
-																		return false;
-																	}
-																	if (errors === _errs10) {
-																		if (typeof data6 == "number" && isFinite(data6)) {
-																			if (data6 < 0 || isNaN(data6)) {
-																				validate409.errors = [{
-																					instancePath: instancePath + "/finalEvent/seq",
-																					schemaPath: "#/properties/finalEvent/properties/seq/minimum",
-																					keyword: "minimum",
-																					params: {
-																						comparison: ">=",
-																						limit: 0
-																					},
-																					message: "must be >= 0"
-																				}];
-																				return false;
-																			}
-																		}
-																		if (errors === _errs10) {}
-																	}
-																	var valid1 = _errs10 === errors;
-																} else var valid1 = true;
-																if (valid1) {
-																	if (data5.hash !== void 0) {
-																		let data7 = data5.hash;
-																		const _errs12 = errors;
-																		if (!validate410(data7, {
-																			instancePath: instancePath + "/finalEvent/hash",
-																			parentData: data5,
-																			parentDataProperty: "hash",
-																			rootData,
-																			dynamicAnchors
-																		})) {
-																			vErrors = vErrors === null ? validate410.errors : vErrors.concat(validate410.errors);
-																			errors = vErrors.length;
-																		}
-																		var valid1 = _errs12 === errors;
-																	} else var valid1 = true;
-																	if (valid1) {}
-																}
-															}
-														}
-													} else {
-														validate409.errors = [{
-															instancePath: instancePath + "/finalEvent",
-															schemaPath: "#/properties/finalEvent/type",
-															keyword: "type",
-															params: { type: "object" },
-															message: "must be object"
-														}];
-														return false;
-													}
-													if (errors === _errs7) {}
+												schema102.properties.finalSource.enum;
+												if (!(data5 === "contract_stage")) {
+													validate409.errors = [{
+														instancePath: instancePath + "/finalSource",
+														schemaPath: "#/properties/finalSource/enum",
+														keyword: "enum",
+														params: { allowedValues: schema102.properties.finalSource.enum },
+														message: "must be equal to one of the allowed values"
+													}];
+													return false;
 												}
+												if (errors === _errs7) {}
 												var valid0 = _errs7 === errors;
 											} else var valid0 = true;
 											if (valid0) {
-												if (data.deletedAt !== void 0) {
-													let data8 = data.deletedAt;
-													const _errs13 = errors;
-													if (!validate414(data8, {
-														instancePath: instancePath + "/deletedAt",
-														parentData: data,
-														parentDataProperty: "deletedAt",
-														rootData,
-														dynamicAnchors
-													})) {
-														vErrors = vErrors === null ? validate414.errors : vErrors.concat(validate414.errors);
-														errors = vErrors.length;
-													}
-													var valid0 = _errs13 === errors;
-												} else var valid0 = true;
-												if (valid0) {
-													if (data.items !== void 0) {
-														let data9 = data.items;
-														const _errs14 = errors;
-														if (errors === _errs14) {
-															if (Array.isArray(data9)) {
-																var valid2 = true;
-																const len0 = data9.length;
-																for (let i0 = 0; i0 < len0; i0++) {
-																	let data10 = data9[i0];
-																	const _errs16 = errors;
-																	if (errors === _errs16) {
-																		if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
-																			let missing2;
-																			if (data10.kind === void 0 && (missing2 = "kind") || data10.sha256 === void 0 && (missing2 = "sha256")) {
-																				validate409.errors = [{
-																					instancePath: instancePath + "/items/" + i0,
-																					schemaPath: "#/properties/items/items/required",
-																					keyword: "required",
-																					params: { missingProperty: missing2 },
-																					message: "must have required property '" + missing2 + "'"
-																				}];
-																				return false;
-																			} else {
-																				const _errs18 = errors;
-																				for (const key2 in data10) if (!(key2 === "kind" || key2 === "sha256")) {
-																					validate409.errors = [{
-																						instancePath: instancePath + "/items/" + i0,
-																						schemaPath: "#/properties/items/items/additionalProperties",
-																						keyword: "additionalProperties",
-																						params: { additionalProperty: key2 },
-																						message: "must NOT have additional properties"
-																					}];
-																					return false;
-																				}
-																				if (_errs18 === errors) {
-																					if (data10.kind !== void 0) {
-																						let data11 = data10.kind;
-																						const _errs19 = errors;
-																						schema102.properties.items.items.properties.kind.enum;
-																						if (!(data11 === "judge_text" || data11 === "adjudicator_copy" || data11 === "terms_body" || data11 === "cached_response")) {
-																							validate409.errors = [{
-																								instancePath: instancePath + "/items/" + i0 + "/kind",
-																								schemaPath: "#/properties/items/items/properties/kind/enum",
-																								keyword: "enum",
-																								params: { allowedValues: schema102.properties.items.items.properties.kind.enum },
-																								message: "must be equal to one of the allowed values"
-																							}];
-																							return false;
-																						}
-																						if (errors === _errs19) {}
-																						var valid3 = _errs19 === errors;
-																					} else var valid3 = true;
-																					if (valid3) {
-																						if (data10.sha256 !== void 0) {
-																							let data12 = data10.sha256;
-																							const _errs20 = errors;
-																							if (!validate418(data12, {
-																								instancePath: instancePath + "/items/" + i0 + "/sha256",
-																								parentData: data10,
-																								parentDataProperty: "sha256",
-																								rootData,
-																								dynamicAnchors
-																							})) {
-																								vErrors = vErrors === null ? validate418.errors : vErrors.concat(validate418.errors);
-																								errors = vErrors.length;
-																							}
-																							var valid3 = _errs20 === errors;
-																						} else var valid3 = true;
-																						if (valid3) {}
-																					}
-																				}
-																			}
-																		} else {
+												if (data.finalEvent !== void 0) {
+													let data6 = data.finalEvent;
+													const _errs8 = errors;
+													if (errors === _errs8) {
+														if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
+															let missing1;
+															if (data6.seq === void 0 && (missing1 = "seq") || data6.hash === void 0 && (missing1 = "hash")) {
+																validate409.errors = [{
+																	instancePath: instancePath + "/finalEvent",
+																	schemaPath: "#/properties/finalEvent/required",
+																	keyword: "required",
+																	params: { missingProperty: missing1 },
+																	message: "must have required property '" + missing1 + "'"
+																}];
+																return false;
+															} else {
+																const _errs10 = errors;
+																for (const key1 in data6) if (!(key1 === "seq" || key1 === "hash")) {
+																	validate409.errors = [{
+																		instancePath: instancePath + "/finalEvent",
+																		schemaPath: "#/properties/finalEvent/additionalProperties",
+																		keyword: "additionalProperties",
+																		params: { additionalProperty: key1 },
+																		message: "must NOT have additional properties"
+																	}];
+																	return false;
+																}
+																if (_errs10 === errors) {
+																	if (data6.seq !== void 0) {
+																		let data7 = data6.seq;
+																		const _errs11 = errors;
+																		if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
 																			validate409.errors = [{
-																				instancePath: instancePath + "/items/" + i0,
-																				schemaPath: "#/properties/items/items/type",
+																				instancePath: instancePath + "/finalEvent/seq",
+																				schemaPath: "#/properties/finalEvent/properties/seq/type",
 																				keyword: "type",
-																				params: { type: "object" },
-																				message: "must be object"
+																				params: { type: "integer" },
+																				message: "must be integer"
 																			}];
 																			return false;
 																		}
-																		if (errors === _errs16) {}
+																		if (errors === _errs11) {
+																			if (typeof data7 == "number" && isFinite(data7)) {
+																				if (data7 < 0 || isNaN(data7)) {
+																					validate409.errors = [{
+																						instancePath: instancePath + "/finalEvent/seq",
+																						schemaPath: "#/properties/finalEvent/properties/seq/minimum",
+																						keyword: "minimum",
+																						params: {
+																							comparison: ">=",
+																							limit: 0
+																						},
+																						message: "must be >= 0"
+																					}];
+																					return false;
+																				}
+																			}
+																			if (errors === _errs11) {}
+																		}
+																		var valid1 = _errs11 === errors;
+																	} else var valid1 = true;
+																	if (valid1) {
+																		if (data6.hash !== void 0) {
+																			let data8 = data6.hash;
+																			const _errs13 = errors;
+																			if (!validate410(data8, {
+																				instancePath: instancePath + "/finalEvent/hash",
+																				parentData: data6,
+																				parentDataProperty: "hash",
+																				rootData,
+																				dynamicAnchors
+																			})) {
+																				vErrors = vErrors === null ? validate410.errors : vErrors.concat(validate410.errors);
+																				errors = vErrors.length;
+																			}
+																			var valid1 = _errs13 === errors;
+																		} else var valid1 = true;
+																		if (valid1) {}
 																	}
-																	var valid2 = _errs16 === errors;
-																	if (!valid2) break;
 																}
-																if (valid2) {}
-															} else {
-																validate409.errors = [{
-																	instancePath: instancePath + "/items",
-																	schemaPath: "#/properties/items/type",
-																	keyword: "type",
-																	params: { type: "array" },
-																	message: "must be array"
-																}];
-																return false;
 															}
-															if (errors === _errs14) {}
+														} else {
+															validate409.errors = [{
+																instancePath: instancePath + "/finalEvent",
+																schemaPath: "#/properties/finalEvent/type",
+																keyword: "type",
+																params: { type: "object" },
+																message: "must be object"
+															}];
+															return false;
+														}
+														if (errors === _errs8) {}
+													}
+													var valid0 = _errs8 === errors;
+												} else var valid0 = true;
+												if (valid0) {
+													if (data.deletedAt !== void 0) {
+														let data9 = data.deletedAt;
+														const _errs14 = errors;
+														if (!validate414(data9, {
+															instancePath: instancePath + "/deletedAt",
+															parentData: data,
+															parentDataProperty: "deletedAt",
+															rootData,
+															dynamicAnchors
+														})) {
+															vErrors = vErrors === null ? validate414.errors : vErrors.concat(validate414.errors);
+															errors = vErrors.length;
 														}
 														var valid0 = _errs14 === errors;
 													} else var valid0 = true;
 													if (valid0) {
-														if (data.outsideReach !== void 0) {
-															let data13 = data.outsideReach;
-															const _errs21 = errors;
-															if (errors === _errs21) {
-																if (Array.isArray(data13)) {
-																	var valid4 = true;
-																	const len1 = data13.length;
-																	for (let i1 = 0; i1 < len1; i1++) {
-																		let data14 = data13[i1];
-																		const _errs23 = errors;
-																		if (errors === _errs23) {
-																			if (data14 && typeof data14 == "object" && !Array.isArray(data14)) {
-																				let missing3;
-																				if (data14.provider === void 0 && (missing3 = "provider") || data14.family === void 0 && (missing3 = "family") || data14.model === void 0 && (missing3 = "model")) {
+														if (data.items !== void 0) {
+															let data10 = data.items;
+															const _errs15 = errors;
+															if (errors === _errs15) {
+																if (Array.isArray(data10)) {
+																	var valid2 = true;
+																	const len0 = data10.length;
+																	for (let i0 = 0; i0 < len0; i0++) {
+																		let data11 = data10[i0];
+																		const _errs17 = errors;
+																		if (errors === _errs17) {
+																			if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+																				let missing2;
+																				if (data11.kind === void 0 && (missing2 = "kind") || data11.sha256 === void 0 && (missing2 = "sha256")) {
 																					validate409.errors = [{
-																						instancePath: instancePath + "/outsideReach/" + i1,
-																						schemaPath: "#/properties/outsideReach/items/required",
+																						instancePath: instancePath + "/items/" + i0,
+																						schemaPath: "#/properties/items/items/required",
 																						keyword: "required",
-																						params: { missingProperty: missing3 },
-																						message: "must have required property '" + missing3 + "'"
+																						params: { missingProperty: missing2 },
+																						message: "must have required property '" + missing2 + "'"
 																					}];
 																					return false;
 																				} else {
-																					const _errs25 = errors;
-																					for (const key3 in data14) if (!(key3 === "provider" || key3 === "family" || key3 === "model")) {
+																					const _errs19 = errors;
+																					for (const key2 in data11) if (!(key2 === "kind" || key2 === "sha256")) {
 																						validate409.errors = [{
-																							instancePath: instancePath + "/outsideReach/" + i1,
-																							schemaPath: "#/properties/outsideReach/items/additionalProperties",
+																							instancePath: instancePath + "/items/" + i0,
+																							schemaPath: "#/properties/items/items/additionalProperties",
 																							keyword: "additionalProperties",
-																							params: { additionalProperty: key3 },
+																							params: { additionalProperty: key2 },
 																							message: "must NOT have additional properties"
 																						}];
 																						return false;
 																					}
-																					if (_errs25 === errors) {
-																						if (data14.provider !== void 0) {
-																							let data15 = data14.provider;
-																							const _errs26 = errors;
-																							if (!validate420(data15, {
-																								instancePath: instancePath + "/outsideReach/" + i1 + "/provider",
-																								parentData: data14,
-																								parentDataProperty: "provider",
-																								rootData,
-																								dynamicAnchors
-																							})) {
-																								vErrors = vErrors === null ? validate420.errors : vErrors.concat(validate420.errors);
-																								errors = vErrors.length;
+																					if (_errs19 === errors) {
+																						if (data11.kind !== void 0) {
+																							let data12 = data11.kind;
+																							const _errs20 = errors;
+																							schema102.properties.items.items.properties.kind.enum;
+																							if (!(data12 === "judge_text" || data12 === "adjudicator_copy" || data12 === "terms_body" || data12 === "cached_response" || data12 === "reference_file")) {
+																								validate409.errors = [{
+																									instancePath: instancePath + "/items/" + i0 + "/kind",
+																									schemaPath: "#/properties/items/items/properties/kind/enum",
+																									keyword: "enum",
+																									params: { allowedValues: schema102.properties.items.items.properties.kind.enum },
+																									message: "must be equal to one of the allowed values"
+																								}];
+																								return false;
 																							}
-																							var valid5 = _errs26 === errors;
-																						} else var valid5 = true;
-																						if (valid5) {
-																							if (data14.family !== void 0) {
-																								let data16 = data14.family;
+																							if (errors === _errs20) {}
+																							var valid3 = _errs20 === errors;
+																						} else var valid3 = true;
+																						if (valid3) {
+																							if (data11.sha256 !== void 0) {
+																								let data13 = data11.sha256;
+																								const _errs21 = errors;
+																								if (!validate418(data13, {
+																									instancePath: instancePath + "/items/" + i0 + "/sha256",
+																									parentData: data11,
+																									parentDataProperty: "sha256",
+																									rootData,
+																									dynamicAnchors
+																								})) {
+																									vErrors = vErrors === null ? validate418.errors : vErrors.concat(validate418.errors);
+																									errors = vErrors.length;
+																								}
+																								var valid3 = _errs21 === errors;
+																							} else var valid3 = true;
+																							if (valid3) {}
+																						}
+																					}
+																				}
+																			} else {
+																				validate409.errors = [{
+																					instancePath: instancePath + "/items/" + i0,
+																					schemaPath: "#/properties/items/items/type",
+																					keyword: "type",
+																					params: { type: "object" },
+																					message: "must be object"
+																				}];
+																				return false;
+																			}
+																			if (errors === _errs17) {}
+																		}
+																		var valid2 = _errs17 === errors;
+																		if (!valid2) break;
+																	}
+																	if (valid2) {}
+																} else {
+																	validate409.errors = [{
+																		instancePath: instancePath + "/items",
+																		schemaPath: "#/properties/items/type",
+																		keyword: "type",
+																		params: { type: "array" },
+																		message: "must be array"
+																	}];
+																	return false;
+																}
+																if (errors === _errs15) {}
+															}
+															var valid0 = _errs15 === errors;
+														} else var valid0 = true;
+														if (valid0) {
+															if (data.outsideReach !== void 0) {
+																let data14 = data.outsideReach;
+																const _errs22 = errors;
+																if (errors === _errs22) {
+																	if (Array.isArray(data14)) {
+																		var valid4 = true;
+																		const len1 = data14.length;
+																		for (let i1 = 0; i1 < len1; i1++) {
+																			let data15 = data14[i1];
+																			const _errs24 = errors;
+																			if (errors === _errs24) {
+																				if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
+																					let missing3;
+																					if (data15.provider === void 0 && (missing3 = "provider") || data15.family === void 0 && (missing3 = "family") || data15.model === void 0 && (missing3 = "model")) {
+																						validate409.errors = [{
+																							instancePath: instancePath + "/outsideReach/" + i1,
+																							schemaPath: "#/properties/outsideReach/items/required",
+																							keyword: "required",
+																							params: { missingProperty: missing3 },
+																							message: "must have required property '" + missing3 + "'"
+																						}];
+																						return false;
+																					} else {
+																						const _errs26 = errors;
+																						for (const key3 in data15) if (!(key3 === "provider" || key3 === "family" || key3 === "model")) {
+																							validate409.errors = [{
+																								instancePath: instancePath + "/outsideReach/" + i1,
+																								schemaPath: "#/properties/outsideReach/items/additionalProperties",
+																								keyword: "additionalProperties",
+																								params: { additionalProperty: key3 },
+																								message: "must NOT have additional properties"
+																							}];
+																							return false;
+																						}
+																						if (_errs26 === errors) {
+																							if (data15.provider !== void 0) {
+																								let data16 = data15.provider;
 																								const _errs27 = errors;
 																								if (!validate420(data16, {
-																									instancePath: instancePath + "/outsideReach/" + i1 + "/family",
-																									parentData: data14,
-																									parentDataProperty: "family",
+																									instancePath: instancePath + "/outsideReach/" + i1 + "/provider",
+																									parentData: data15,
+																									parentDataProperty: "provider",
 																									rootData,
 																									dynamicAnchors
 																								})) {
@@ -28086,13 +28093,13 @@ function schemaValidators(formats) {
 																								var valid5 = _errs27 === errors;
 																							} else var valid5 = true;
 																							if (valid5) {
-																								if (data14.model !== void 0) {
-																									let data17 = data14.model;
+																								if (data15.family !== void 0) {
+																									let data17 = data15.family;
 																									const _errs28 = errors;
 																									if (!validate420(data17, {
-																										instancePath: instancePath + "/outsideReach/" + i1 + "/model",
-																										parentData: data14,
-																										parentDataProperty: "model",
+																										instancePath: instancePath + "/outsideReach/" + i1 + "/family",
+																										parentData: data15,
+																										parentDataProperty: "family",
 																										rootData,
 																										dynamicAnchors
 																									})) {
@@ -28101,58 +28108,75 @@ function schemaValidators(formats) {
 																									}
 																									var valid5 = _errs28 === errors;
 																								} else var valid5 = true;
-																								if (valid5) {}
+																								if (valid5) {
+																									if (data15.model !== void 0) {
+																										let data18 = data15.model;
+																										const _errs29 = errors;
+																										if (!validate420(data18, {
+																											instancePath: instancePath + "/outsideReach/" + i1 + "/model",
+																											parentData: data15,
+																											parentDataProperty: "model",
+																											rootData,
+																											dynamicAnchors
+																										})) {
+																											vErrors = vErrors === null ? validate420.errors : vErrors.concat(validate420.errors);
+																											errors = vErrors.length;
+																										}
+																										var valid5 = _errs29 === errors;
+																									} else var valid5 = true;
+																									if (valid5) {}
+																								}
 																							}
 																						}
 																					}
+																				} else {
+																					validate409.errors = [{
+																						instancePath: instancePath + "/outsideReach/" + i1,
+																						schemaPath: "#/properties/outsideReach/items/type",
+																						keyword: "type",
+																						params: { type: "object" },
+																						message: "must be object"
+																					}];
+																					return false;
 																				}
-																			} else {
-																				validate409.errors = [{
-																					instancePath: instancePath + "/outsideReach/" + i1,
-																					schemaPath: "#/properties/outsideReach/items/type",
-																					keyword: "type",
-																					params: { type: "object" },
-																					message: "must be object"
-																				}];
-																				return false;
+																				if (errors === _errs24) {}
 																			}
-																			if (errors === _errs23) {}
+																			var valid4 = _errs24 === errors;
+																			if (!valid4) break;
 																		}
-																		var valid4 = _errs23 === errors;
-																		if (!valid4) break;
+																		if (valid4) {}
+																	} else {
+																		validate409.errors = [{
+																			instancePath: instancePath + "/outsideReach",
+																			schemaPath: "#/properties/outsideReach/type",
+																			keyword: "type",
+																			params: { type: "array" },
+																			message: "must be array"
+																		}];
+																		return false;
 																	}
-																	if (valid4) {}
-																} else {
-																	validate409.errors = [{
-																		instancePath: instancePath + "/outsideReach",
-																		schemaPath: "#/properties/outsideReach/type",
-																		keyword: "type",
-																		params: { type: "array" },
-																		message: "must be array"
-																	}];
-																	return false;
+																	if (errors === _errs22) {}
 																}
-																if (errors === _errs21) {}
-															}
-															var valid0 = _errs21 === errors;
-														} else var valid0 = true;
-														if (valid0) {
-															if (data.signature !== void 0) {
-																let data18 = data.signature;
-																const _errs29 = errors;
-																if (!validate424(data18, {
-																	instancePath: instancePath + "/signature",
-																	parentData: data,
-																	parentDataProperty: "signature",
-																	rootData,
-																	dynamicAnchors
-																})) {
-																	vErrors = vErrors === null ? validate424.errors : vErrors.concat(validate424.errors);
-																	errors = vErrors.length;
-																}
-																var valid0 = _errs29 === errors;
+																var valid0 = _errs22 === errors;
 															} else var valid0 = true;
-															if (valid0) {}
+															if (valid0) {
+																if (data.signature !== void 0) {
+																	let data19 = data.signature;
+																	const _errs30 = errors;
+																	if (!validate424(data19, {
+																		instancePath: instancePath + "/signature",
+																		parentData: data,
+																		parentDataProperty: "signature",
+																		rootData,
+																		dynamicAnchors
+																	})) {
+																		vErrors = vErrors === null ? validate424.errors : vErrors.concat(validate424.errors);
+																		errors = vErrors.length;
+																	}
+																	var valid0 = _errs30 === errors;
+																} else var valid0 = true;
+																if (valid0) {}
+															}
 														}
 													}
 												}
@@ -28187,7 +28211,7 @@ function schemaValidators(formats) {
 	exports.delivery = validate426;
 	const schema109 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/delivery.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/delivery.schema.json",
 		"title": "Delivery (encrypted work + escrowed key)",
 		"type": "object",
 		"required": [
@@ -29490,7 +29514,7 @@ function schemaValidators(formats) {
 	exports.event = validate457;
 	const schema119 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/event.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/event.schema.json",
 		"title": "Settlement event (hash-chained)",
 		"type": "object",
 		"required": [
@@ -32548,7 +32572,7 @@ function schemaValidators(formats) {
 	exports.judgment = validate504;
 	const schema135 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/judgment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/judgment.schema.json",
 		"title": "Judgment record",
 		"type": "object",
 		"required": [
@@ -43922,7 +43946,7 @@ function schemaValidators(formats) {
 	exports["operator-status"] = validate569;
 	const schema157 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/operator-status.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/operator-status.schema.json",
 		"title": "Operator status (GET /v1/status, ADR-0017)",
 		"type": "object",
 		"additionalProperties": false,
@@ -45408,7 +45432,7 @@ function schemaValidators(formats) {
 	exports.projection = validate583;
 	const schema164 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/projection.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.18/projection.schema.json",
 		"title": "Settlement projection (what anyone may read about a private deal)",
 		"description": "GET /v1/commitments/{id}/terms without a ReadToken at disclosure level private or judgment (ADR-0024 §3, §8): the fields settlement enforces in the clear and hashes of the rest, enough to check coverage and trigger any timeout. With per-deal keys the addresses name no long-term identity. disclosed carries a body only once its key was published and checked against its hash.",
 		"type": "object",

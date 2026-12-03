@@ -37,6 +37,8 @@ const book = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, ter
 
 describe('the next timeout the operators send for a book (T-231)', () => {
   it('names the timeout that ends each open state, and when it falls due', () => {
+    expect(nextTimeout(book('Offered'))).toEqual({ kind: 'expire_offer', at: at(TIMING.offerExpiresAt), rank: 1 });
+    expect(nextTimeout(book('Offered', { terms: { timing: { ...TIMING, fundBy: '2026-11-06T10:10:00Z' } } }))).toEqual({ kind: 'expire_offer', at: at(TIMING.offerExpiresAt), rank: 1 });
     expect(nextTimeout(book('AcceptedByAdjudicator'))).toEqual({ kind: 'expire_offer', at: at(TIMING.offerExpiresAt), rank: 1 });
     expect(nextTimeout(book('Agreed', { terms: { timing: { ...TIMING, fundBy: '2026-11-06T10:10:00Z' } } }))).toEqual({ kind: 'expire_offer', at: at('2026-11-06T10:10:00Z'), rank: 1 });
     expect(nextTimeout(book('Held'))).toEqual({ kind: 'reclaim', at: at(TIMING.deliverBy), rank: 0 });
@@ -45,8 +47,7 @@ describe('the next timeout the operators send for a book (T-231)', () => {
     expect(nextTimeout(book('Escalated', { escalation: { appealDecideBy: '2026-11-06T11:30:00Z' } }))).toEqual({ kind: 'default', at: at('2026-11-06T11:30:00Z'), rank: 0 });
   });
 
-  it('sends nothing for an offer no adjudicator accepted, nor for a deal that is over', () => {
-    expect(nextTimeout(book('Offered'))).toBeNull();
+  it('sends nothing for a deal that is over', () => {
     for (const kind of ['Expired', 'Settled']) expect(nextTimeout(book(kind))).toBeNull();
     for (const via of [{ kind: 'reclaim' }, { kind: 'default_outcome' }, { kind: 'early_accept' }, { kind: 'escalation' }]) expect(nextTimeout(book('Refunded', { via }))).toBeNull();
     for (const appeal of [{ kind: 'none', appealBy: '2026-11-06T11:05:00Z', appealDecideBy: '2026-11-06T11:15:00Z' }, { kind: 'open', appealDecideBy: '2026-11-06T11:15:00Z' }, { kind: 'upheld' }, { kind: 'overturned' }, { kind: 'expired' }]) {
@@ -241,7 +242,7 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(pass.nextAt()).toBeNull();
   }, 120_000);
 
-  it('offer expiry: an accepted offer is marked expired with no caller and no transaction; an offer no adjudicator accepted is not marked', async () => {
+  it('offer expiry: an accepted offer and an offer no adjudicator accepted are both marked expired with no caller and no transaction (T-231, T-669)', async () => {
     const { s, pass } = await node();
     const accepted = new EvmDeal(s, cast, club, 't-231-accepted');
     await ok(s, await accepted.offer());
@@ -253,11 +254,14 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     await jump(901);
     const r = await pass.run();
     expect(sent(r)).toEqual([]);
-    expect(r.marked).toEqual([{ commitmentId: accepted.id, kind: 'expire_offer' }]);
-    expect((await s.state(accepted.id))!.escrowState).toBe('Expired');
-    expect(s.log().filter((e) => e.commitmentId === accepted.id).at(-1)).toMatchObject({ type: 'offer.expired', actor: 'anyone' });
-    expect((await s.stage(accepted.id)).stage).toBe('None');
-    expect((await s.state(unaccepted.id))!.escrowState).toBe('Offered');
+    expect(r.marked).toEqual(expect.arrayContaining([{ commitmentId: accepted.id, kind: 'expire_offer' }, { commitmentId: unaccepted.id, kind: 'expire_offer' }]));
+    expect(r.marked).toHaveLength(2);
+    for (const d of [accepted, unaccepted]) {
+      expect((await s.state(d.id))!).toMatchObject({ escrowState: 'Expired' });
+      expect((await s.state(d.id))!.finalAt).not.toBeNull();
+      expect(s.log().filter((e) => e.commitmentId === d.id).at(-1)).toMatchObject({ type: 'offer.expired', actor: 'anyone', payload: { from: d === accepted ? 'AcceptedByAdjudicator' : 'Offered' } });
+      expect((await s.stage(d.id)).stage).toBe('None');
+    }
     expect((await lanes()) - before).toBe(0);
     expect(await pass.run()).toMatchObject({ sent: [], marked: [], reads: 0 });
   }, 120_000);
@@ -403,6 +407,9 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(await sync.pass()).toMatchObject({ behind: 1 });
     expect(s.escrowState(d.id)!.kind).toBe('AcceptedByAdjudicator');
     expect(s.behindStage(d.id)).toEqual({ stage: 'Delivered' });
+    expect(s.chainFinal(d.id)).toBeNull();
+    expect(s.holdsBody(d.id)).toBe(false);
+    expect(await s.pruneSettled(d.id)).toEqual({ removed: [], events: [] });
 
     const before = await lanes();
     const partyNonces = await parties();
@@ -425,6 +432,23 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect((await lanes()) - before).toBe(2);
     expect(await pass.run()).toMatchObject({ sent: [], reads: 1 });
     expect(pass.nextAt()).toBeNull();
+
+    const final = s.chainFinal(d.id)!;
+    expect(final.state).toBe('Refunded');
+    expect(Date.parse(final.seenAt)).toBeGreaterThanOrEqual(Date.parse(d.terms.timing.fallbackBy));
+    expect(s.chainFinal(d.id)).toEqual(final);
+    expect(s.finality(d.id)!.finalAt).toBeNull();
+    expect(s.holdsBody(d.id)).toBe(true);
+    const pruned = await s.pruneSettled(d.id);
+    expect(pruned.removed.map((r) => r.kind)).toEqual(['terms_body']);
+    expect(pruned.events).toEqual([]);
+    expect(s.holdsBody(d.id)).toBe(false);
+    expect((await s.state(d.id))!).toMatchObject({ escrowState: 'Refunded', finalAt: null });
+    expect(JSON.stringify(s.terms(d.id))).not.toContain(d.terms.deliverable.description);
+    expect((await s.stage(d.id)).stage).toBe('Refunded');
+    expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyer + held);
+    const restored = await EvmSettlement.restore(shimmed(chain), genesis, s.drain(), wall);
+    expect(restored.chainFinal(d.id)).toEqual(final);
   }, 120_000);
 
   it('a cap per pass and a daily budget hold sends back, and money comes first', async () => {

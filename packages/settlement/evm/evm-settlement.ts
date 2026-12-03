@@ -155,7 +155,11 @@ export interface Behind {
   tx: Hex;
   reason: string;
   waiting?: ChainTx[];
+  finalSeenAt?: Timestamp;
 }
+
+export type ChainFinalStage = 'Released' | 'Refunded' | 'Settled';
+const CHAIN_FINAL: readonly string[] = ['Released', 'Refunded', 'Settled'];
 
 export interface ObserveReport {
   applied: number;
@@ -425,6 +429,25 @@ export class EvmSettlement implements Settlement {
     return b ? { stage: b.stage } : null;
   }
 
+  chainFinal(id: Hex32): { state: ChainFinalStage; seenAt: Timestamp } | null {
+    const b = this.books.get(id)?.behind;
+    if (!b || !CHAIN_FINAL.includes(b.stage)) return null;
+    if (!b.finalSeenAt) {
+      b.finalSeenAt = this.now();
+      this.dirty.add(id);
+    }
+    return { state: b.stage as ChainFinalStage, seenAt: b.finalSeenAt };
+  }
+
+  carriedFiles(id: Hex32): unknown[] {
+    const b = this.books.get(id);
+    return b ? [b.delivery, b.carried, b.posted] : [];
+  }
+
+  private finalForDeletion(id: Hex32, book: Book): boolean {
+    return book.behind ? this.chainFinal(id) !== null : this.finalAt(book) !== null;
+  }
+
   log(): SettlementEvent[] {
     return [...this.log_];
   }
@@ -518,7 +541,7 @@ export class EvmSettlement implements Settlement {
     return this.enqueue(id, async () => {
       const book = this.books.get(id);
       const out: { removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] } = { removed: [], events: [] };
-      if (!book || book.behind || this.finalAt(book) === null) return out;
+      if (!book || !this.finalForDeletion(id, book)) return out;
       const terms = book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
       if (!isPruned(terms) && !isSealed(terms)) {
         const { pruned, removed } = pruneTerms(terms);
@@ -543,7 +566,7 @@ export class EvmSettlement implements Settlement {
 
   holdsBody(id: Hex32): boolean {
     const book = this.books.get(id);
-    if (!book || book.behind || this.finalAt(book) === null) return false;
+    if (!book || !this.finalForDeletion(id, book)) return false;
     const t = book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms;
     return !isPruned(t) && !isSealed(t);
   }
@@ -1645,6 +1668,7 @@ export class EvmSettlement implements Settlement {
 
   private stillBehind(id: Hex32, book: Book, tx: ChainTx, stage: { stage: string } | undefined): void {
     if (stage) Object.assign(book.behind!, stage);
+    this.seenFinal(book.behind!);
     book.behind!.waiting?.push(tx);
     this.dirty.add(id);
     this.custodyBehind(id, book, tx);
@@ -1935,11 +1959,17 @@ export class EvmSettlement implements Settlement {
   }
 
   private fallBehind(id: Hex32, book: Book, tx: Pick<ChainTx, 'hash'> & Partial<ChainTx>, stage: { stage: string } | undefined, reason: string, waiting?: ChainTx[]): 'behind' {
-    book.behind = { stage: stage?.stage ?? 'unknown', tx: tx.hash, reason, ...(waiting ? { waiting } : {}) };
+    const seen = book.behind?.finalSeenAt;
+    book.behind = { stage: stage?.stage ?? 'unknown', tx: tx.hash, reason, ...(waiting ? { waiting } : {}), ...(seen ? { finalSeenAt: seen } : {}) };
+    this.seenFinal(book.behind);
     if (!waiting) delete book.posted;
     this.dirty.add(id);
     this.custodyBehind(id, book, tx.logs ? (tx as ChainTx) : undefined);
     return 'behind';
+  }
+
+  private seenFinal(b: Behind): void {
+    if (!b.finalSeenAt && CHAIN_FINAL.includes(b.stage)) b.finalSeenAt = this.now();
   }
 
   private rebuild(id: Hex32, book: Book, call: RulesCall, tx: ChainTx, known?: Delivery, note?: RelayNote): Rebuilt {
@@ -2222,6 +2252,7 @@ export class EvmSettlement implements Settlement {
     const id = d.commitmentId;
     const behind = book.behind!;
     const waiting = behind.waiting!;
+    if (isPruned(book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms)) refuse('invalid_state', `the contract holds this deal ${behind.stage}, a final stage, and this node deleted its terms body then (ADR-0058); its book stays behind the chain`);
     await this.check({ ...d, type: 'Delivery' }, book.state.terms.seller, 'Delivery', this.signerCheck());
     const landed = this.decode(waiting[0]!.logs.filter((l) => l.topics[1] === id && lc(l.address) === lc(this.world.deployment.rules)) as unknown as Log[]).find((l) => l.eventName === 'JobSubmitted')?.args['deliverable'];
     if (landed !== undefined && landed !== deliveryHash(d)) refuse('invalid_state', `the delivery that landed on chain for this deal is ${String(landed)}, not this one (${deliveryHash(d)})`);

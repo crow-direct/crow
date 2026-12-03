@@ -773,7 +773,7 @@ export interface Page<T = unknown> {
   nextCursor: string | null;
 }
 
-export type DeletionKind = 'judge_text' | 'adjudicator_copy' | 'terms_body' | 'cached_response';
+export type DeletionKind = 'judge_text' | 'adjudicator_copy' | 'terms_body' | 'cached_response' | 'reference_file';
 
 export interface DeletionRecord {
   type: 'Deletion';
@@ -781,6 +781,7 @@ export interface DeletionRecord {
   operator: Address;
   finalState: 'Released' | 'Refunded' | 'Settled' | 'Expired';
   finalAt: Timestamp;
+  finalSource?: 'contract_stage';
   finalEvent?: { seq: number; hash: Hex32 };
   deletedAt: Timestamp;
   items: Array<{ kind: DeletionKind; sha256: Sha256 }>;

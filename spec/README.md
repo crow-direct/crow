@@ -12,7 +12,7 @@ Validation as of November 3, 2026 (measured, `pnpm validate:spec`): all 33 examp
 - a model ID containing "latest";
 - an extra field in a judge verdict.
 
-The `$id` URLs (`https://holdback.dev/schemas/v0.16/…`) are namespaces for resolving `$ref` between files. They are not hosted. Replace the domain if the project gets one.
+The `$id` URLs (`https://holdback.dev/schemas/v0.18/…`) are namespaces for resolving `$ref` between files. They are not hosted. Replace the domain if the project gets one.
 
 ## Annotations
 
@@ -21,6 +21,7 @@ The `$id` URLs (`https://holdback.dev/schemas/v0.16/…`) are namespaces for res
 
 ## Changelog
 
+- **v0.18 (2026-12-03, ADR-0058 amendment, T-669), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.18. `deletion.schema.json` gains the item kind `reference_file` (a file the terms name by hash, deleted from the operator's content store once no open deal names it) and the optional `finalSource: "contract_stage"` (the operator's book fell behind the chain, and the deletion ran on the contract's final stage). No typed-data struct changes, so the EIP-712 domain version and `commitment.schemaVersion` stay 0.8. Every document that passed v0.17 passes v0.18.
 - **v0.17 (2026-12-03, D114, ADR-0058), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.17. `judgment.schema.json` gains `notes` (a record's check details, screen details and judges' written reasons, sealed to the parties with the ADR-0024 part cipher), `redacted` (a pre-0.17 record whose free text an operator deleted at the final state), and the `SealedProseVerdict`, `SealedNotes` and `JudgmentNotes` definitions. A new `deletion.schema.json` is the operator's signed deletion record, signed as the new EIP-712 type `Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash)`. `commitment.schema.json` admits a third form, `prunedTerms`, which carries the two body hashes once a deal is final. No existing typed-data struct changes, so the EIP-712 domain version and `commitment.schemaVersion` stay 0.8, and no signature or commitment ID moves. Every document that passed v0.16 passes v0.17.
 - **v0.16 (2026-12-02, D112, ADR-0057), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.16. `messages.schema.json` gains `Request`, a buyer's sealed proposal to a seller's address for the request inbox (a new EIP-712 type, `Request(address from,address to,bytes32 bodyHash,bytes32 nonce,uint64 expiresAt)`), and `ReadToken`'s description says its list scope also lists the requests addressed to the viewer. No existing typed-data struct changes, so the EIP-712 domain version and `commitment.schemaVersion` stay 0.8, and no signature or commitment ID moves. Every document that passed v0.15 passes v0.16.
 - **v0.15 (2026-11-25, D106, ADR-0050), additive:** every `$id`, the `Holdback-Schema-Version` header and the OpenAPI `x-holdback-schema-version` move to 0.15. No typed-data struct changes, so the EIP-712 domain version and `commitment.schemaVersion` stay 0.8, and no signature or commitment ID moves. Every document that passed v0.14 passes v0.15.
