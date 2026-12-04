@@ -40,10 +40,21 @@ Measured on this Mac, 2026-12-04:
 
 - `pnpm vitest run tests/osv-diff.test.ts`: 1 file, 8 tests passed, 1.4 s.
 
-Measured in CI:
+Measured in CI on PR 935, 2026-12-04:
 
-- `main` carries a live advisory: GHSA-m6qr-m48x-3xhh, cross-spawn 7.0.6, in `pnpm-lock.yaml` and `tools/one-click/package-lock.json` (run 47289642370 on another pull request, 2026-12-04 07:29 UTC). The old scan fails every manifest-touching pull request on it.
+- `main` carries a live advisory: GHSA-m6qr-m48x-3xhh (CVE-2026-137198), cross-spawn 7.0.6, in `pnpm-lock.yaml` and `tools/one-click/package-lock.json`. The old scan failed another pull request on it (run 47289642370, 07:29 UTC).
+- The change itself, d50fc005: base and head each list GHSA-m6qr twice, the added list is empty, and the scan passes (run 47310961072).
+- Test commit 94cc4c72 changes only `package.json` (version 0.0.0 to 0.0.1). The scan passes with GHSA-m6qr on both sides (run 47311085967).
+- Test commit 1bf387ad adds `tools/osv-probe/package-lock.json` with lodash 4.17.20. The scan fails and names 4 added advisories: GHSA-29mw-wpgm-hmr9, GHSA-35jh-r3h4-6jhm, GHSA-r5fr-rjxr-66jc and GHSA-xxjr-mmjv-4gpg (run 47311167382).
+- Both test commits are reverted (b6120744, e5652335); the branch matches d50fc005 again.
+- A manual run on the branch takes the scheduled path: it scans every lockfile and fails on GHSA-m6qr, as the daily scan of `main` will until the advisory is fixed or ignored (run 47311511164).
+
+The same change in the other repositories:
+
+- rafaeldavid/gofer PR 14 and rafaeldavid/crow-slack-app PR 10. Their job ran on pull requests and on every push to `main`; the push trigger becomes the daily scan. Each carries a copy of `scripts/osv-diff.mjs` and a `node:test` file that runs it on fixture scans: 4 of 4 pass and `pnpm typecheck` passes in each, measured on this Mac.
 
 ## Handoff
 
-The coordinator merges after CI, on Rafa's approval of 2026-12-04.
+- The coordinator merges the three pull requests after CI, on Rafa's approval of 2026-12-04.
+- Once this merges, the first daily scan of `main` fails on GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6) unless a fix or an `osv-scanner.toml` entry lands first. That is the scan working; the advisory needs its own change.
+- The three copies of `osv-diff.mjs` must change together. If they drift, rafaeldavid/crow's copy is the reference.
