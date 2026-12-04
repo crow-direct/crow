@@ -25,10 +25,10 @@ export interface RampDeps {
 }
 
 export async function startCheckout(deps: RampDeps, input: { vault: unknown; usd: unknown }): Promise<CheckoutSession> {
-  if (typeof input.vault !== 'string' || !ADDRESS.test(input.vault)) throw new RangeError('vault must be a 0x-prefixed 20-byte address');
-  if (typeof input.usd !== 'string') throw new RangeError('usd must be a decimal string');
+  if (typeof input.usd !== 'string') throw new RangeError('Enter a whole dollar amount, such as 25.');
   const cents = usdToCents(input.usd);
-  if (!(await deps.chain.isFundableVault(input.vault as `0x${string}`))) throw new RangeError('vault is not a Crow Vault from the pinned factory holding tUSDC');
+  if (typeof input.vault !== 'string' || !ADDRESS.test(input.vault)) throw new RangeError('Enter your vault address: 0x followed by 40 hexadecimal characters.');
+  if (!(await deps.chain.isFundableVault(input.vault as `0x${string}`))) throw new RangeError('That address is not a Crow Vault on the test network.');
   return deps.openCheckout({ vault: input.vault, cents });
 }
 

@@ -17,16 +17,18 @@ export interface CompletedSession {
 export async function createCheckoutSession(
   fetchFn: typeof fetch,
   secretKey: string,
-  input: { vault: string; cents: bigint; successUrl: string },
+  input: { vault: string; cents: bigint; successUrl: string; cancelUrl: string },
 ): Promise<CheckoutSession> {
   if (!secretKey.startsWith('sk_test_')) throw new Error('refusing: not a Stripe test key');
   const body = new URLSearchParams({
     mode: 'payment',
     success_url: input.successUrl,
+    cancel_url: input.cancelUrl,
+    submit_type: 'pay',
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][unit_amount]': input.cents.toString(),
-    'line_items[0][price_data][product_data][name]': 'Crow test funds (tUSDC on Sepolia, worth nothing)',
+    'line_items[0][price_data][product_data][name]': 'Crow Vault deposit (test network)',
     'metadata[vault]': input.vault,
     'payment_intent_data[metadata][vault]': input.vault,
   });

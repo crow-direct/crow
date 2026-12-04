@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { chainGuard, envGuards } from './guards.ts';
-import { centsToBaseUnits, usdToCents } from './money.ts';
+import { baseUnitsToUsd, centsToBaseUnits, usdToCents } from './money.ts';
 import { fulfil, startCheckout, type Chain, type RampDeps } from './ramp.ts';
 import { memoryStore } from './store.ts';
 import { completedSession, verifyWebhook } from './stripe.ts';
@@ -61,6 +61,14 @@ describe('test-money guards', () => {
 describe('money', () => {
   it('turns whole test dollars into tUSDC base units with integers only', () => {
     expect(centsToBaseUnits(usdToCents('25'))).toBe(25_000_000n);
+  });
+
+  it.each([
+    [25_000_000n, '$25.00'],
+    [2_500_000_000n, '$2,500.00'],
+    [1_234_567_890_000n, '$1,234,567.89'],
+  ])('shows %s base units as %s', (units, usd) => {
+    expect(baseUnitsToUsd(units)).toBe(usd);
   });
 
   it.each(['0', '1.5', '-3', '', '01', 'ten'])('refuses %j', (usd) => {

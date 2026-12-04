@@ -38,8 +38,6 @@ stripe listen --forward-to localhost:8790/webhook
 STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_… RAMP_RPC_URL=<sepolia-rpc> RAMP_GAS_KEY=<sepolia-only key> pnpm --filter @holdback/test-ramp start
 ```
 
-```bash
-curl -s -X POST localhost:8790/checkout -d '{"vault":"0x…","usd":"25"}'
-```
+Then open `http://localhost:8790/?vault=0x…`: the Add funds page. Pick an amount, pay on Stripe's page (card, Apple Pay, Google Pay or Link, all in test mode), and the confirmation page shows "Funds added" with the amount in dollars and a link to the receipt on the network. The same steps by API: `POST /checkout` with `{"vault":"0x…","usd":"25"}`, then `GET /checkout/<session id>`.
 
 Optional: `RAMP_PORT` (default 8790), `RAMP_STATE_FILE` (default `test-ramp-state.json`), and `RAMP_FACTORY` and `RAMP_TOKEN` for a local chain.
