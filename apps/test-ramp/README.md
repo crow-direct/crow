@@ -52,7 +52,7 @@ node apps/test-ramp/scripts/fork-rehearsal.ts
 Needs a Stripe test account, the Stripe CLI and a Sepolia RPC. Secrets come from the environment only.
 
 ```bash
-stripe listen --forward-to localhost:8790/webhook
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed --forward-to localhost:8790/webhook
 ```
 
 ```bash
