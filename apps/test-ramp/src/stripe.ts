@@ -42,7 +42,7 @@ export async function createCheckoutSession(
   secretKey: string,
   input: { vault: string; cents: bigint; successUrl: string; cancelUrl: string; methods?: string[] },
 ): Promise<CheckoutSession> {
-  const methods = input.methods && input.methods.length > 0 ? input.methods : ['us_bank_account', 'card'];
+  const methods = input.methods ?? [];
   const body = new URLSearchParams({
     mode: 'payment',
     success_url: input.successUrl,
@@ -55,8 +55,10 @@ export async function createCheckoutSession(
     'metadata[vault]': input.vault,
     'payment_intent_data[metadata][vault]': input.vault,
   });
-  methods.forEach((m, i) => body.set(`allowed_payment_method_types[${i}]`, m));
-  if (methods.includes('us_bank_account')) body.set('payment_method_options[us_bank_account][verification_method]', 'instant');
+  if (methods.length > 0) {
+    methods.forEach((m, i) => body.set(`allowed_payment_method_types[${i}]`, m));
+    body.set('managed_payments[enabled]', 'false');
+  }
   const json = await post(fetchFn, secretKey, '/checkout/sessions', body);
   return { id: String(json['id']), url: String(json['url']) };
 }

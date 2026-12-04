@@ -44,7 +44,7 @@ const deps: RampDeps = {
       cents,
       successUrl: back === 'demo' ? `${origin}/demo?session={CHECKOUT_SESSION_ID}` : `${origin}/funded?session={CHECKOUT_SESSION_ID}`,
       cancelUrl: back === 'demo' ? `${origin}/demo` : `${origin}/?vault=${vault}`,
-      methods: (env['RAMP_PAYMENT_METHODS'] ?? 'us_bank_account,card').split(',').map((m) => m.trim()).filter((m) => /^[a-z_]+$/.test(m)),
+      methods: (env['RAMP_PAYMENT_METHODS'] ?? '').split(',').map((m) => m.trim()).filter((m) => /^[a-z_]+$/.test(m)),
     }),
 };
 

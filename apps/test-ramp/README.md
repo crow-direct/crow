@@ -32,7 +32,7 @@ The ramp is a funding adapter before the hold. It never holds tUSDC: the mint la
 
 1. **Register.** The browser creates a passkey. The server makes a Coinbase Smart Wallet (MIT, audited; its factory `0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a` is already on Sepolia) whose only owner is that passkey, then a Crow Vault owned by the wallet. The relayer pays the gas.
 2. **Agent budget.** The server prepares the vault's `grant` as an ERC-4337 request from the wallet and shows it in words. The passkey signs its hash, and the relayer submits it to the EntryPoint (v0.6). The vault obeys the wallet only, so a request signed by any other passkey is refused before anything is sent.
-3. **Add money.** Stripe's hosted page in test mode, with US bank account first (ACH debit, verified through Stripe's test banks). A bank debit completes later: the ramp records it as pending, then mints when Stripe sends `checkout.session.async_payment_succeeded`.
+3. **Add money.** Stripe's hosted page in test mode, with the payment methods turned on in the Stripe Dashboard (turn on ACH Direct Debit for bank debits; `RAMP_PAYMENT_METHODS`, such as `us_bank_account,card`, limits them per request). A bank debit completes later: the ramp records it as pending, then mints when Stripe sends `checkout.session.async_payment_succeeded`.
 4. **Withdraw.** The passkey approves `withdraw` to a dead address, and the ramp sends a Stripe test refund to the account the money came from.
 
 The relayer never holds an owner key: it can pay gas and submit, never sign. It tops up each wallet with test ETH for gas (`RAMP_ACCOUNT_TOPUP_WEI`, default 0.02 ETH) from `RAMP_GAS_KEY`.
