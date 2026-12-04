@@ -5,7 +5,7 @@ main{max-width:640px;margin:32px auto 64px;padding:0 16px}header{display:flex;ju
 .brand{font-size:22px;font-weight:600}.pill{font-size:13px;color:var(--ink2);border:1px solid var(--line);border-radius:999px;padding:4px 12px}
 section{background:#fff;border:1px solid var(--hair);border-radius:18px;padding:24px;margin-bottom:16px}section.off{opacity:.45;pointer-events:none}
 h2{margin:0 0 4px;font-size:22px}.num{font-size:13px;color:var(--ink3)}p{margin:0 0 16px;color:var(--ink2)}
-label{display:block;font-size:13px;color:var(--ink2);margin:12px 0 4px}input{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;background:#fff;color:var(--ink)}
+label{display:block;font-size:13px;color:var(--ink2);margin:12px 0 4px}input{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;background:#fff;color:var(--ink)}input:disabled{background:var(--band);color:var(--ink2)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
 button{font:inherit;cursor:pointer;border-radius:12px;padding:13px 16px;border:1px solid var(--line);background:#fff;color:var(--ink)}
 button.go{width:100%;margin-top:20px;border:0;background:var(--accent);color:var(--page);font-weight:600}button:disabled{opacity:.5;cursor:default}
@@ -29,7 +29,8 @@ function line(el,text,cls){const d=document.createElement('div');d.textContent=t
 function link(el,href,text){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=text;el.appendChild(a)}
 function render(){
   $('s2').classList.toggle('off',!S.vault);$('s3').classList.toggle('off',!S.vault);$('s4').classList.toggle('off',!S.vault);$('s5').classList.toggle('off',!S.vault);
-  if(S.vault){$('who').textContent=(S.org||'Your organization')+' · '+(S.email||'');$('vault').textContent=S.vault;$('account').textContent=S.account;$('regdone').textContent='Registered. Your passkey is the only way to approve changes.';refresh()}
+  if(S.vault){$('who').textContent=(S.org||'Your organization')+' · '+(S.email||'');$('vault').textContent=S.vault;$('account').textContent=S.account;$('regdone').textContent='Registered. Your passkey is the only way to approve changes.';$('reg').disabled=true;$('reg').textContent='Registered';['org','email'].forEach(id=>$(id).disabled=true);refresh()}
+  if(S.budget){$('grant').disabled=true;$('grant').textContent='Budget set';['pp','pd','tb','days'].forEach(id=>{$(id).value=S.budget[id];$(id).disabled=true});if(!$('grantout').textContent){const d=line($('grantout'),'Budget set for agent '+S.budget.agent.slice(0,6)+'…'+S.budget.agent.slice(-4)+'. ','done');link(d,S.budget.receipt,'Receipt on the network')}}
 }
 async function refresh(){if(!S.vault)return;try{const r=await fetch('/demo/balance/'+S.vault);const j=await r.json();$('bal').textContent=j.usd;$('bal2').textContent=j.usd}catch{}}
 $('reg').onclick=async()=>{
@@ -57,10 +58,10 @@ async function approve(body,btn,out,idle){
     busy(btn,false,idle);refresh();return r;
   }catch(e){line(out,e.message,'err');busy(btn,false,idle)}
 }
-$('grant').onclick=()=>approve({kind:'grant',perPurchase:$('pp').value.replace(/[$,]/g,''),perDay:$('pd').value.replace(/[$,]/g,''),total:$('tb').value.replace(/[$,]/g,''),days:$('days').value},$('grant'),$('grantout'),'Approve budget with passkey');
+$('grant').onclick=async()=>{const v={pp:$('pp').value.replace(/[$,]/g,''),pd:$('pd').value.replace(/[$,]/g,''),tb:$('tb').value.replace(/[$,]/g,''),days:$('days').value};const r=await approve({kind:'grant',perPurchase:v.pp,perDay:v.pd,total:v.tb,days:v.days},$('grant'),$('grantout'),'Approve budget with passkey');if(r&&r.agent){S.budget={...v,agent:r.agent,receipt:r.receipt};save(S);render()}};
 $('fund').onclick=async()=>{const btn=$('fund');$('funderr').textContent='';busy(btn,true,'Opening Stripe…');try{const r=await post('/checkout',{vault:S.vault,usd:$('usd').value.replace(/[$,]/g,''),back:'demo'});location.href=r.url}catch(e){$('funderr').textContent=e.message;busy(btn,false,'Continue to Stripe')}};
 $('wd').onclick=()=>approve({kind:'withdraw',usd:$('wusd').value.replace(/[$,]/g,'')},$('wd'),$('wdout'),'Approve withdrawal with passkey');
-$('reset').onclick=()=>{try{localStorage.removeItem('crow-demo')}catch{};location.href='/demo'};
+$('reset').onclick=()=>{if(!confirm('Start over with a new organization and vault? This browser forgets the current one.'))return;try{localStorage.removeItem('crow-demo')}catch{};location.href='/demo'};
 const session=new URLSearchParams(location.search).get('session');
 async function poll(){if(!session||!/^cs_test_[A-Za-z0-9]+$/.test(session))return;const out=$('fundout');try{const r=await fetch('/checkout/'+session);if(r.ok){const j=await r.json();out.textContent='';
   if(j.state==='minted'){const d=line(out,j.usd+' added to your vault. ','done');link(d,j.receipt,'Receipt on the network');refresh();return}
@@ -71,7 +72,7 @@ render();poll();
 `;
 
 export const DEMO_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crow Vault demo</title><style>${STYLE}</style></head><body><main>
-<header><div class="brand">Crow Vault <span style="font-weight:400;color:var(--ink2)">· Set up</span></div><div class="pill">Test network only</div></header>
+<header><div class="brand">Crow Vault <span style="font-weight:400;color:var(--ink2)">· Set up</span></div><div style="display:flex;gap:8px;align-items:center"><button id="reset" style="padding:6px 12px;font-size:13px">Start over</button><div class="pill">Test network only</div></div></header>
 
 <section id="s1"><div class="num">Step 1</div><h2>Register and create your vault</h2><p>No vault yet? This step makes one. You'll secure it with Face ID, Touch ID or a security key, and only that passkey can approve budgets and withdrawals; Crow can't approve them for you.</p>
 <label for="org">Organization name</label><input id="org" value="Acme Robotics, Inc.">
@@ -96,5 +97,5 @@ export const DEMO_PAGE = `<!doctype html><html lang="en"><head><meta charset="ut
 <label for="wusd">Amount in USD</label><input id="wusd" value="300">
 <button class="go" id="wd">Approve withdrawal with passkey</button><div id="wdout"></div></section>
 
-<p style="font-size:13px;color:var(--ink3)">Test money only: Stripe test mode and Crow's test dollars on Sepolia, worth nothing. <button id="reset" style="padding:4px 10px;font-size:13px">Start over</button></p>
+<p style="font-size:13px;color:var(--ink3)">Test money only: Stripe test mode and Crow's test dollars on Sepolia, worth nothing. Start over forgets this browser's organization, passkey link and vault, so you can register a new one; the old vault stays on the network.</p>
 </main><script>${SCRIPT}</script></body></html>`;
