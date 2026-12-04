@@ -1,0 +1,45 @@
+# Test ramp: test fiat in, test tUSDC in a Crow Vault out
+
+**State:** scaffold (T-710), not deployed, never run against Stripe. Test money only: a Stripe test-mode card payment, and Crow's open-mint tUSDC on Sepolia, which is worth nothing.
+
+The test ramp is the onboarding step before a Crow deal. A principal pays with a Stripe test card; once Stripe confirms the payment, the ramp mints the same amount of tUSDC into the principal's Crow Vault (1 test USD = 1 tUSDC = 1,000,000 base units). An agent then spends from the vault within the grants the principal sets. The plan and the provider research are in crow-ops-private `research/2026-12-04-fiat-to-vault.md`.
+
+## The flow
+
+1. The principal creates a vault from the pinned factory (`vault/deployments/11155111.json`, field `factory`).
+2. `POST /checkout` with `{"vault":"0x…","usd":"25"}`. The ramp checks on chain that the address is a vault from that factory holding tUSDC, then opens a Stripe Checkout Session in test mode and answers `{"id":"cs_test_…","url":"https://checkout.stripe.com/…"}`.
+3. The principal pays on Stripe's hosted page with test card `4242 4242 4242 4242`. The ramp never sees the card.
+4. Stripe sends `checkout.session.completed` to `POST /webhook`. The ramp checks the signature, refuses live-mode events, requires `paid` and `usd`, checks the vault again, and mints `amount_total × 10,000` base units of tUSDC to the vault.
+5. `GET /checkout/<session id>` answers the mint record with its transaction hash. Stripe's retries mint once: each mint is keyed by the session ID.
+
+## Test-money guarantees
+
+Each guarantee has a test in `src/ramp.test.ts`.
+
+- Refuses to start unless `STRIPE_SECRET_KEY` starts with `sk_test_` and `STRIPE_WEBHOOK_SECRET` with `whsec_`; refuses any live Stripe key in a `STRIPE_*` variable.
+- Refuses to start, and to mint, unless the RPC answers chain ID 11155111 (Sepolia) or 31337 (a local chain).
+- Refuses any Stripe event not marked `livemode: false`.
+- Mints only into a vault from the pinned factory whose token is tUSDC.
+- Money is integers only: whole test dollars in, base units out.
+
+## Custody
+
+The ramp is a funding adapter before the hold. It never holds tUSDC: the mint lands in the vault. Card data stays on Stripe's page. The gas key only pays gas for an open mint, so it guards no value. Anyone can mint tUSDC directly, so the ramp going offline stops no deal. In production each party uses its own regulated ramp that delivers USDC to the vault's address; the vault needs no change for that.
+
+## Run it locally
+
+Needs a Stripe test account, the Stripe CLI and a Sepolia RPC. Secrets come from the environment only.
+
+```bash
+stripe listen --forward-to localhost:8790/webhook
+```
+
+```bash
+STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_… RAMP_RPC_URL=<sepolia-rpc> RAMP_GAS_KEY=<sepolia-only key> pnpm --filter @holdback/test-ramp start
+```
+
+```bash
+curl -s -X POST localhost:8790/checkout -d '{"vault":"0x…","usd":"25"}'
+```
+
+Optional: `RAMP_PORT` (default 8790), `RAMP_STATE_FILE` (default `test-ramp-state.json`), and `RAMP_FACTORY` and `RAMP_TOKEN` for a local chain.

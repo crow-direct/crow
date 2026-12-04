@@ -350,6 +350,12 @@ importers:
         specifier: workspace:*
         version: link:../demo-cloud
 
+  apps/test-ramp:
+    dependencies:
+      viem:
+        specifier: ^2.57.13
+        version: 2.57.13(typescript@6.0.3)
+
   examples:
     dependencies:
       '@holdback/core':

@@ -1,0 +1,13 @@
+{
+  "name": "@holdback/test-ramp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "start": "node src/server.ts"
+  },
+  "dependencies": {
+    "viem": "^2.57.13"
+  }
+}
