@@ -55,10 +55,8 @@ export async function createCheckoutSession(
     'metadata[vault]': input.vault,
     'payment_intent_data[metadata][vault]': input.vault,
   });
-  if (methods.length > 0) {
-    methods.forEach((m, i) => body.set(`allowed_payment_method_types[${i}]`, m));
-    body.set('managed_payments[enabled]', 'false');
-  }
+  body.set('managed_payments[enabled]', 'false');
+  methods.forEach((m, i) => body.set(`allowed_payment_method_types[${i}]`, m));
   const json = await post(fetchFn, secretKey, '/checkout/sessions', body);
   return { id: String(json['id']), url: String(json['url']) };
 }
