@@ -14,7 +14,7 @@
 
 - `.github/workflows/ci.yml` holds three test path lists: the anvil job's `settlement` and `world` legs, and the `docs tests` job.
 - `tests/ci-gated.test.ts` fails when a test file with a gated suite is in no anvil leg and not exempt. `tests/docs-tests.test.ts` fails when a test file reads docs and the `docs tests` job does not run it. Both read the lists from `ci.yml`, so a new gated or docs-reading test needed a `.github/` edit, which is a human-gated path.
-- The CI review (`docs/plans/ci-rehaul.md`, recommendation 3, PR 931) measured 6 of 34 failed `ci` runs on pull requests from 2026-11-26 to 2026-12-03 on these two guards. Branch t-649-inbox-robot failed 4 times in 35 min on one list.
+- The CI review (crow-ops-private `roadmap/plans/2026-12-04-ci-rehaul.md`, recommendation 3, PR 931) measured 6 of 34 failed `ci` runs on pull requests from 2026-11-26 to 2026-12-03 on these two guards. Branch t-649-inbox-robot failed 4 times in 35 min on one list.
 
 ## Intent
 

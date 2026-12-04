@@ -36,6 +36,7 @@
     "site:deploy": "node site/deploy.mjs",
     "cf": "pnpm dlx cf@1.0.0-beta.26",
     "verify": "node scripts/verify.ts",
+    "precheck": "node scripts/precheck.mjs",
     "shadow": "tsc -b apps/adjudicator && node apps/adjudicator/scripts/shadow.mjs",
     "selection-bench": "node tools/selection-bench/bench.ts",
     "map": "node scripts/design-map.mjs",

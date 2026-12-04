@@ -13,7 +13,7 @@
 ## What exists
 
 - `site/build.mjs` writes the site's bundles and pages, and most of them were committed. Four bundles (`seller-worker.mjs`, `setup.mjs`, `take.mjs`, `serve.mjs`), the seller-worker pin and `certified.json` change whenever `packages/settlement`, `packages/judgment`, `packages/core` or the examples they import change.
-- Since T-652 (2026-12-02), CI fails a PR that leaves them stale. From 2026-11-26 to 2026-12-03, stale bundles failed 8 `ci` runs on PRs 893, 920, 921, 922, 924, 925 and 927, and each merge made every other open package PR stale (`docs/plans/ci-rehaul.md`, PR 931) [measured].
+- Since T-652 (2026-12-02), CI fails a PR that leaves them stale. From 2026-11-26 to 2026-12-03, stale bundles failed 8 `ci` runs on PRs 893, 920, 921, 922, 924, 925 and 927, and each merge made every other open package PR stale (crow-ops-private `roadmap/plans/2026-12-04-ci-rehaul.md`, PR 931) [measured].
 - The site deploy already builds from source and only copied the committed bundles after checking they equal a fresh build. It writes its own pages, so the committed pages were never deployed [measured from `site/build.mjs --out`].
 
 ## Intent

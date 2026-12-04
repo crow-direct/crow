@@ -12,7 +12,7 @@
 
 ## What exists
 
-The CI review (`docs/plans/ci-rehaul.md`, draft PR 931) found tests that failed once and passed on a later commit with no related change:
+The CI review (crow-ops-private `roadmap/plans/2026-12-04-ci-rehaul.md`, draft PR 931) found tests that failed once and passed on a later commit with no related change:
 
 1. `packages/settlement/evm/deploy-script.test.ts`, "deploys the five contracts with the beacon margin of 29 s and writes the record": run 46387907654 (2026-11-30, branch t-634-agg-7, at c175b7e8). stderr held "forge create DrandQuicknetBeacon at nonce 2 failed (exit 1): Error: contract was not deployed", then the script's line that it took the creation from the chain.
 2. `examples/deal-record.test.ts`, "retries a 429 and a 500 on the events read, and the refund is in the record": run 46434722173 (2026-11-30, branch t-638-sync-v0.20011, at 9e6432fb). The 429 pass read `outcome: null` with `refundedTo` set.
