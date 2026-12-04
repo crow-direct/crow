@@ -95,6 +95,12 @@ export function runCheck(pr, dir = TASKS, readTags = remoteTags) {
   return { ok: false, ids: r.ids, reason: [...found, ...(r.ok ? [] : [r.reason])].join('; ') };
 }
 
+export const MERGE_GROUP = 'a merge group: each pull request in it passed this check on its own, and the task files have no duplicate number or missing tag';
+export function runMergeGroup(dir = TASKS, readTags = remoteTags) {
+  const found = [...duplicateProblems(dir), ...tagProblems(dir, readTags)];
+  return found.length ? { ok: false, ids: [], reason: found.join('; ') } : { ok: true, ids: [], reason: MERGE_GROUP };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
@@ -103,7 +109,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const ev = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request ?? {};
     pr = { title: ev.title ?? '', branch: ev.head?.ref ?? '', body: ev.body ?? '' };
   }
-  const r = runCheck(pr);
+  const r = process.env.GITHUB_EVENT_NAME === 'merge_group' && !opt('--title') ? runMergeGroup() : runCheck(pr);
   console.log(`ID check: ${r.ok ? 'pass' : 'fail'}: ${r.reason}`);
   if (!r.ok) process.exit(1);
 }

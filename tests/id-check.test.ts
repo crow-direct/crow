@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, tagProblems, taskIds } from '../scripts/id-check.mjs';
+import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, MERGE_GROUP, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, runMergeGroup, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -189,5 +190,30 @@ describe('a task file from T-686 on has a task/ tag on rafaeldavid/crow (T-682)'
     expect(runCheck({ branch: 't-1000-four' }, cut, tags('T-686', 'T-687', 'T-1000'))).toMatchObject({ ok: true, ids: ['T-1000'] });
     expect(rowLine('T-1000, N70').ok).toBe(true);
     expect(taskIds(cut).has('T-1000')).toBe(true);
+  });
+});
+
+describe('a merge group has no pull request, and the check still reports (T-709)', () => {
+  const tags = (...ids: string[]) => () => new Set(ids);
+
+  it('passes on the repository-wide checks alone, with no task named', () => {
+    const r = runMergeGroup(dir({ 'T-686-tagged.md': head('T-686', '- **Roadmap row:** N173\n') }), tags('T-686'));
+    expect(r).toEqual({ ok: true, ids: [], reason: MERGE_GROUP });
+  });
+
+  it('fails on a duplicate number or a missing tag', () => {
+    const twice = runMergeGroup(dir({ 'T-500-a.md': head('T-500', '- **Roadmap row:** none\n'), 'T-500-b.md': head('T-500', '- **Roadmap row:** none\n') }), tags());
+    expect(twice.ok).toBe(false);
+    expect(twice.reason).toContain('T-500 has 2 task files');
+    const untagged = runMergeGroup(dir({ 'T-687-guessed.md': head('T-687', '- **Roadmap row:** N173\n') }), tags());
+    expect(untagged.ok).toBe(false);
+    expect(untagged.reason).toContain('no task/T-687 tag');
+  });
+
+  it('the command passes in a merge group event, whose payload has no pull_request', () => {
+    const event = join(mkdtempSync(join(tmpdir(), 'id-check-mg-')), 'event.json');
+    writeFileSync(event, JSON.stringify({ merge_group: { head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40), head_ref: 'refs/heads/gh-readonly-queue/main/pr-1-x' } }));
+    const out = execFileSync('node', ['scripts/id-check.mjs'], { cwd: new URL('../', import.meta.url).pathname, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: event } });
+    expect(out.trim()).toBe(`ID check: pass: ${MERGE_GROUP}`);
   });
 });
