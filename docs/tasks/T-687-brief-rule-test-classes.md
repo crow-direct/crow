@@ -40,6 +40,7 @@ Non-goals: enforcing the classes in CI (T-695); changing any test.
 
 - Measured: `node scripts/test-classes.mjs --summary` on this branch: evidence 396, spec 45, guard 30, working 258 files. Of the 395 TypeScript test files, 121 are evidence, 27 guard and 247 working; the 44 spec files are scenario fixtures (the laws arrive with PR 933).
 - Measured: `pnpm exec vitest run tests/test-classes.test.ts`: 11 tests passed in 1.7 s. `tests/no-comments.test.ts` and `tests/ci-gated.test.ts` pass.
+- Measured: the first CI run (47322431367) failed in `tests/docs-tests.test.ts`, the guard that every test reading a doc sits on the docs-tests job's hand-kept list: the new test loaded the real rules, whose named-in rule reads `docs/`. The test now checks the named-in logic on a neutral path and parses only `ci/test-classes.txt`. One more failed round caused by a hand-kept list, the cause T-691 and the CI rehaul remove.
 
 ## Decisions
 

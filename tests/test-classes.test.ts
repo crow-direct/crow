@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { classify, load, namedPaths, parseRules } from '../scripts/test-classes.mjs';
+import { classify, namedPaths, parseRules } from '../scripts/test-classes.mjs';
 
 const RULES = parseRules(`
 test **/*.test.ts
@@ -9,13 +10,13 @@ test tests/**
 evidence contracts/test/**
 evidence fixtures/scenarios/attack.*
 evidence **/*redteam*
-evidence named-in docs/*.md
+evidence named-in notes/*.md
 spec **/properties.test.ts
 spec fixtures/scenarios/**
 working tests/metrics/**
 guard tests/**
 `);
-const NAMED = new Map([['docs/*.md', namedPaths(['The check lives in `apps/operator/src/idempotency.test.ts`.'])]]);
+const NAMED = new Map([['notes/*.md', namedPaths(['The check lives in `apps/operator/src/idempotency.test.ts`.'])]]);
 
 describe('test classes', () => {
   it.each([
@@ -33,11 +34,11 @@ describe('test classes', () => {
     expect(classify(path, RULES, NAMED)).toBe(cls);
   });
 
-  it('refuses a malformed rule and classes every tracked test file in this repository', () => {
+  it('refuses a malformed rule, and parses the repository rules', () => {
     expect(() => parseRules('evidence')).toThrow(/line 1/);
-    expect(() => parseRules('test named-in docs/*.md')).toThrow(/line 1/);
-    const { classOf } = load(process.cwd());
-    expect(classOf('apps/demo-cloud/src/timeouts.anvil.test.ts')).toBe('evidence');
-    expect(classOf('packages/core/src/state.ts')).toBeNull();
+    expect(() => parseRules('test named-in notes/*.md')).toThrow(/line 1/);
+    const rules = parseRules(readFileSync(new URL('../ci/test-classes.txt', import.meta.url), 'utf8'));
+    expect(classify('apps/demo-cloud/src/timeouts.anvil.test.ts', rules)).toBe('evidence');
+    expect(classify('packages/core/src/state.ts', rules)).toBeNull();
   });
 });
