@@ -24,7 +24,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 
 | File | What it does |
 | --- | --- |
-| `deploy.sh` | Runs on the Mac. Uploads the Slack app (a private repository), the vault client's ABIs, the rewritten Slack config and, with `--agent`, `agent.json` and `rules.json`; then runs `install.sh` from holdback at the chosen commit. It never sends a key file |
+| `deploy.sh` | Runs on the Mac. Uploads the Slack app (`apps/slack-app` at the chosen commit), the vault client's ABIs, the rewritten Slack config and, with `--agent`, `agent.json` and `rules.json`; then runs `install.sh` from holdback at the chosen commit. It never sends a key file |
 | `install.sh` | Runs on the server as root, on the base (`infra/host/base.sh`). Running it again with the same inputs changes nothing |
 | `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; the owner signer and seller tool off) and `agent.json` (the server's vault client folder) |
 | `procure.sh` | The one way into the runner. It takes only the five job commands on `/srv/crow/agent`, each in the one argument shape the Slack app sends, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
@@ -117,7 +117,7 @@ Why not `crow-parties`: that team holds the simulated parties' machines, and the
 ### 4. Install, moving the agent folder
 
 - [ ] Wait until no deal is open: each deal's key store stays in the Mac's agent folder. To check, run the Mac's runner with `resume ~/crow-procure/agent` (the `runner` command in `~/crow-slack/config.json`, then those words). It follows each funded deal to its end and prints "No funded deal to follow." when none is open.
-- [ ] Make the Mac's clones current: `~/crow-procure/crow-slack-app` at the commit you want, and `~/crow-procure/vault-client` at the commit `agent.json` pins, with `forge build` done there.
+- [ ] Make the Mac's vault client clone current: `~/crow-procure/vault-client` at the commit `agent.json` pins, with `forge build` done there. The Slack app comes from `apps/slack-app` at the commit `--ref` names.
 - [ ] Run:
 
 ```bash

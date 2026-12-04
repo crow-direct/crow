@@ -24,6 +24,7 @@ jobs:
       formal: ${{ steps.files.outputs.formal }}
       contracts: ${{ steps.files.outputs.contracts }}
       vault: ${{ steps.files.outputs.vault }}
+      slack: ${{ steps.files.outputs.slack }}
     steps:
       - id: files
         env:
@@ -39,6 +40,7 @@ jobs:
           formal=true
           contracts=true
           vault=true
+          slack=true
           # T-504: the model check reads formal/ alone (formal/check.sh), so its answer changes only when formal/ or
           # this workflow does. A pull request and a push to main that touch neither skip it. A push's file list comes
           # from GitHub's compare of the push's two commits; a list that can't be read, or that may be cut off (the
@@ -53,6 +55,7 @@ jobs:
             && [ -n "$pushed" ] && [ "$(printf '%s\n' "$pushed" | wc -l)" -lt 300 ]; then
             if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
             if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(vault/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then vault=false; fi
+            if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(apps/slack-app/|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)')" ]; then slack=false; fi
             if [ -z "$(printf '%s\n' "$pushed" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ]; then chain=false; fi
             echo "push: $(printf '%s\n' "$pushed" | wc -l) changed files"
           fi
@@ -62,6 +65,7 @@ jobs:
             && [ -n "$named" ]; then
             if [ -z "$(printf '%s\n' "$named" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
             if [ -z "$(printf '%s\n' "$named" | grep -E '^(vault/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then vault=false; fi
+            if [ -z "$(printf '%s\n' "$named" | grep -E '^(apps/slack-app/|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)')" ]; then slack=false; fi
             # T-504: forge test reads contracts/ (its sources, tests, scripts and submodules) and fixtures/beacon/
             # (contracts/foundry.toml, fs_permissions). A pull request that touches none of them skips the contracts
             # job; the anvil job still runs on the chain side. Push to main always runs it.
@@ -84,6 +88,7 @@ jobs:
           echo "formal=$formal" | tee -a "$GITHUB_OUTPUT"
           echo "contracts=$contracts" | tee -a "$GITHUB_OUTPUT"
           echo "vault=$vault" | tee -a "$GITHUB_OUTPUT"
+          echo "slack=$slack" | tee -a "$GITHUB_OUTPUT"
 
   static:
     name: typecheck, lint, spec, snap
@@ -321,8 +326,27 @@ jobs:
         working-directory: vault
         run: forge test
 
+  slack-app:
+    name: slack app
+    needs: changes
+    if: needs.changes.outputs.slack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter crow-slack-app
+      - run: pnpm --filter crow-slack-app typecheck
+      - run: pnpm --filter crow-slack-app test
+
   check:
-    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault]
+    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -331,6 +355,7 @@ jobs:
           echo "changes=${{ needs.changes.result }} code=${{ needs.changes.outputs.code }} chain=${{ needs.changes.outputs.chain }} formal=${{ needs.changes.outputs.formal }} contracts=${{ needs.changes.outputs.contracts }}"
           test "${{ needs.changes.result }}" = success
           if [ "${{ needs.changes.outputs.vault }}" = false ]; then echo "vault/ untouched: the Vault's forge test was skipped"; else echo "vault=${{ needs.vault.result }}"; test "${{ needs.vault.result }}" = success; fi
+          if [ "${{ needs.changes.outputs.slack }}" = false ]; then echo "apps/slack-app/ untouched: the Slack app's checks were skipped"; else echo "slack-app=${{ needs.slack-app.result }}"; test "${{ needs.slack-app.result }}" = success; fi
           if [ "${{ needs.changes.outputs.code }}" = false ]; then echo "docs only: the heavy jobs were skipped; docs-tests=${{ needs.docs-tests.result }}"; test "${{ needs.docs-tests.result }}" = success; exit 0; fi
           echo "static=${{ needs.static.result }} test=${{ needs.test.result }} contracts=${{ needs.contracts.result }} anvil=${{ needs.anvil.result }} formal=${{ needs.formal.result }}"
           test "${{ needs.static.result }}" = success

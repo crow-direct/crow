@@ -8,7 +8,6 @@ die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
 pack() { if tar --no-xattrs --no-mac-metadata -cf /dev/null -T /dev/null 2>/dev/null; then COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata "$@"; else tar "$@"; fi; }
 
 host=""; ref=main; agent=""; yes=0
-slack="$HOME/crow-procure/crow-slack-app"
 vault="$HOME/crow-procure/vault-client"
 config="$HOME/crow-slack/config.json"
 user=crow
@@ -17,7 +16,6 @@ while [ $# -gt 0 ]; do
     --host) host="${2:-}"; shift 2 ;;
     --ref) ref="${2:-}"; shift 2 ;;
     --agent) agent="${2:-}"; shift 2 ;;
-    --slack-app) slack="${2:-}"; shift 2 ;;
     --vault-client) vault="${2:-}"; shift 2 ;;
     --config) config="${2:-}"; shift 2 ;;
     --user) user="${2:-}"; shift 2 ;;
@@ -33,12 +31,12 @@ if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"; else
 fi
 git -C "$ROOT" fetch --quiet origin "$sha" 2>/dev/null || git -C "$ROOT" fetch --quiet origin
 installer="$(git -C "$ROOT" show "$sha:infra/runner/install.sh")" || die "holdback $sha has no infra/runner/install.sh"
+git -C "$ROOT" cat-file -e "$sha:apps/slack-app/src/main.ts" 2>/dev/null || die "holdback $sha has no apps/slack-app/src/main.ts"
 git -C "$ROOT" fetch --quiet origin main 2>/dev/null || true
 if git -C "$ROOT" merge-base --is-ancestor "$sha" origin/main 2>/dev/null; then on_main="yes"; else on_main="NO: this commit is not merged into main"; fi
 
 clean() { [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ] || die "$1 has local changes: commit or discard them first"; }
-clean "$slack"; clean "$vault"
-slack_sha="$(git -C "$slack" rev-parse HEAD)"
+clean "$vault"
 vault_sha="$(git -C "$vault" rev-parse HEAD)"
 [ -d "$vault/out" ] || die "$vault has no out/ folder: run forge build there first"
 [ -f "$config" ] || die "no Slack app config at $config"
@@ -65,7 +63,7 @@ deploy: Crow's always-on runner
   Server:           $user@$host
   Holdback:         $sha ($ref)
   On main:          $on_main
-  Slack app:        $slack_sha ($slack)
+  Slack app:        apps/slack-app at $sha
   Vault client:     $vault_sha ($vault, with its out/ ABIs)
   Slack app config: $config, with the server's runner and folder
   Agent folder:     ${agent:-not moved; the server keeps its own}${agent:+ (agent.json and rules.json only; the key files come from 1Password)}
@@ -79,8 +77,8 @@ fi
 ssh_() { ssh -o BatchMode=yes "$user@$host" "$@"; }
 up() { ssh_ "sudo sh -c 'umask 077; cat > /srv/crow/incoming/$1'"; }
 ssh_ 'sudo rm -rf /srv/crow/incoming && sudo install -d -m 0700 -o root -g root /srv/crow/incoming'
-git -C "$slack" archive --format=tar HEAD | up slack-app.tar
-printf '%s\n' "$slack_sha" | up slack-app-commit
+git -C "$ROOT" archive --format=tar "$sha:apps/slack-app" | up slack-app.tar
+printf '%s\n' "$sha" | up slack-app-commit
 pack -C "$vault" -czf - out | up vault-out.tgz
 printf '%s\n' "$vault_sha" | up vault-commit
 up slack-config.json < "$work/slack-config.json"

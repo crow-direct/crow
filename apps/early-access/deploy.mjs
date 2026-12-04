@@ -69,7 +69,7 @@ export async function deploy({ args, sh, probe, sleep, now, log, error }) {
       if (!rolledBack) error(`ROLLBACK FAILED for ${WORKER}. Run: pnpm exec wrangler rollback ${before} --name ${WORKER}`);
     }
   }
-  log(`\nThe record line for docs/operations.md:\n\n${recordLine({ title: 'Early access deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }] })}\n`);
+  log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: 'Early access deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }] })}\n`);
   return failure ? 1 : 0;
 }
 

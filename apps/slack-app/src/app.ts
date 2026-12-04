@@ -1,0 +1,480 @@
+import { Alerts } from './alerts.ts';
+import type { Runner } from './runner.ts';
+import type { SlackApi } from './slack.ts';
+
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export interface Config {
+  teamId: string;
+  channels: string[];
+  requesters: string[];
+  approvers: string[];
+  folder: string;
+  deliver: 'file' | 'hash';
+  maxFileBytes: number;
+  token?: { symbol: string; decimals: number };
+  owner?: { dir: string; owners: string[] };
+  botUserId: string;
+  botId: string;
+}
+
+export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload'>;
+
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`{3,}/g, "'''").replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu, '').replace(/[\uFE00-\uFE0F\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFFA0]|[\u{E0100}-\u{E01EF}]/gu, '').replace(/(\p{M}{2})\p{M}+/gu, '$1');
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+const span = (s: number) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.ceil(s / 60)} min` : `${Math.ceil(s / 3600)} h`);
+export function lateLine(late: unknown): string | undefined {
+  const l = late as { deliverBy?: unknown; deadline?: unknown; lateSec?: unknown } | null;
+  if (typeof l?.deliverBy !== 'string' || typeof l.deadline !== 'string' || !UTC.test(l.deliverBy) || !UTC.test(l.deadline)) return undefined;
+  if (typeof l.lateSec !== 'number' || !Number.isSafeInteger(l.lateSec) || l.lateSec < 1) return undefined;
+  const at = l.deliverBy.slice(0, 19).replace('T', ' ');
+  const clock = at.slice(0, 10) === l.deadline.slice(0, 10) ? at.slice(11) : at;
+  return `the seller delivers by ${clock} UTC, ${span(l.lateSec)} after your deadline; ask again with more time`;
+}
+export const unslack = (s: string) => s
+  .replace(/<(?:https?:\/\/|mailto:)[^|>]*\|([^>]*)>/g, '$1')
+  .replace(/<((?:https?:\/\/|mailto:)[^>]*)>/g, '$1')
+  .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, '@$1')
+  .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string };
+const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end']);
+const scopeText = (scope: unknown) => (scope && typeof scope === 'object' ? Object.entries(scope as Record<string, unknown>).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 6).map(([k, v]) => `${k} ${String(v).slice(0, 40)}`).join(', ') : '');
+const buying = (l: J) => { const s = scopeText(l.scope); return `${String(l.task ?? 'a purchase')}${s ? ` (${s})` : ''}`; };
+const PLAIN: Array<[RegExp, (m: RegExpExecArray) => string]> = [
+  [/^price: (\d+) base units is above the auto limit of (\d+)$/, () => 'the price is above the amount Crow buys on its own'],
+  [/^vendor: the rules ask before buying from /, () => 'your rules ask before buying from this seller'],
+  [/^task: the rules ask before buying /, () => 'your rules ask before buying this'],
+  [/^owner: this run asks before every funding$/, () => 'this run asks before every payment'],
+  [/^classifier: the classifier did not label the job routine$/, () => 'the classifier did not call this a routine purchase'],
+  [/^classifier: the classifier matched /, () => 'the classifier could not match it to one approved task'],
+];
+export const askedWhy = (l: J): string => {
+  const why: string[] = Array.isArray(l.why) ? l.why.map((w: unknown) => String(w)) : [];
+  const out: string[] = [];
+  if (typeof l.gate === 'string' && l.gate) {
+    const s = scopeText(l.scope);
+    out.push(`${l.gate.replace(/^the request\b/i, 'Your message')}${s ? `; the agent chose ${s}` : ''}`);
+  }
+  for (const w of why) {
+    if (out.length && /^classifier: /.test(w)) continue;
+    const hit = PLAIN.find(([re]) => re.test(w));
+    out.push(hit ? hit[1](hit[0].exec(w)!) : w);
+  }
+  const text = out.join('; ');
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Your rules ask for an approval';
+};
+const JOB = /^slack-[A-Z0-9]+-\d+\.\d+$/;
+const REQUEST = /^r-[0-9a-f]{24}$/;
+const kv = (rows: Array<[string, unknown]>) => '```\n' + rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${esc(v)}`).join('\n') + '\n```';
+export const amountText = (base: unknown, token: { symbol: string; decimals: number } = { symbol: 'tUSDC', decimals: 6 }) => {
+  if (typeof base !== 'string' || !/^\d+$/.test(base)) return undefined;
+  const n = BigInt(base);
+  const d = 10n ** BigInt(token.decimals);
+  const frac = token.decimals ? String(n % d).padStart(token.decimals, '0').replace(/0+$/, '').padEnd(Math.min(2, token.decimals), '0') : '';
+  return `${n / d}${frac ? `.${frac}` : ''} ${token.symbol}`;
+};
+const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+export const jobIdFor = (channel: string, ts: string) => `slack-${channel}-${ts}`.replace(/[^A-Za-z0-9._:-]/g, '');
+const mention = (id: string) => (!id ? '' : id.startsWith('bot:') ? 'the requesting agent' : `<@${id}>`);
+const line = (...parts: string[]) => parts.filter(Boolean).join(' ');
+const defang = (t: string) => t.replace(/\b([a-z][a-z0-9+.-]{1,15}):\/\//gi, '$1[:]//').replace(/\bwww\./gi, 'www[.]');
+const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export const workName = (task: string, bytes: Buffer) => {
+  const base = task.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'work';
+  const head = bytes.subarray(0, 512).toString('utf8').trimStart();
+  const ext = head.startsWith('{') || head.startsWith('[') ? 'json' : /^[^\n]*,[^\n]*\n/.test(head) ? 'csv' : bytes.subarray(0, 512).every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ? 'txt' : 'bin';
+  return `${base}.${ext}`;
+};
+const OWNER_COMMAND = /^(show limits|set limits|add seller)\b/i;
+const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
+
+export class CrowSlackApp {
+  private readonly seen = new Set<string>();
+  private readonly deciding = new Set<string>();
+  private readonly threads = new Map<string, string[]>();
+  private readonly offers = new Map<string, { channel: string; ts: string }>();
+  private readonly jobs = new Map<string, JobRef>();
+  private readonly api: Slack;
+  private readonly runner: Runner;
+  private readonly c: Config;
+  private readonly now: () => number;
+  private readonly log: (line: string) => void;
+
+  private readonly ownerRunner?: Runner;
+  private readonly pollMs: number;
+
+  private readonly alerts?: Alerts;
+  readonly bought = new Set<string>();
+
+  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number; alerts?: Alerts } = {}) {
+    this.api = api;
+    this.runner = runner;
+    if (o.ownerRunner) this.ownerRunner = o.ownerRunner;
+    this.pollMs = o.pollMs ?? 5000;
+    if (o.alerts) this.alerts = o.alerts;
+    this.c = c;
+    this.now = o.now ?? Date.now;
+    this.log = o.log ?? (() => {});
+  }
+
+  async handle(env: J): Promise<void> {
+    const id = String(env?.payload?.event_id ?? env?.envelope_id ?? '');
+    if (id && this.seen.has(id)) return;
+    if (id) {
+      this.seen.add(id);
+      if (this.seen.size > 10_000) this.seen.delete(this.seen.values().next().value!);
+    }
+    if (env?.type === 'events_api' && env.payload?.event?.type === 'app_mention') return this.onMention(env.payload.event, String(env.payload.team_id ?? ''));
+    if (env?.type === 'interactive' && env.payload?.type === 'block_actions') return this.onAction(env.payload);
+  }
+
+  private who(e: J): string | null {
+    if (typeof e.user === 'string' && e.user) return e.user;
+    if (typeof e.bot_id === 'string' && e.bot_id) return `bot:${e.bot_id}`;
+    return null;
+  }
+
+  private async onMention(e: J, teamId: string): Promise<void> {
+    if (teamId !== this.c.teamId) return;
+    if (e.user === this.c.botUserId || (this.c.botId && e.bot_id === this.c.botId)) return;
+    if (!this.c.channels.includes(e.channel)) return;
+    if (e.user_team && e.user_team !== this.c.teamId) return;
+    const who = this.who(e);
+    if (!who) return;
+    const raw = String(e.text ?? '').replace(new RegExp(`<@${this.c.botUserId}(?:\\|[^>]*)?>`, 'g'), '').trim();
+    const text = unslack(raw);
+    if (OWNER_COMMAND.test(text)) return this.onOwnerCommand(e, who, teamId, text);
+    const command = /^(status|approve|decline)[.!?]?$/i.exec(text)?.[1]?.toLowerCase();
+    if (e.thread_ts && command) return this.onThreadCommand(command, e, who, teamId);
+    if (e.thread_ts && /^(status|approve|decline)\b/i.test(text)) {
+      if (!automated(e)) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Reply with exactly "@Crow approve" or "@Crow decline", or use the buttons on the offer. Nothing was approved.' });
+      return;
+    }
+    const listed = automated(e) ? typeof e.bot_id === 'string' && this.c.requesters.includes(e.bot_id) : this.c.requesters.includes(who);
+    if (!listed) {
+      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.ts, text: 'Only listed requesters can start a purchase. Nothing was asked or paid.' });
+      return;
+    }
+    const thread = String(e.thread_ts ?? e.ts);
+    const jobId = jobIdFor(e.channel, String(e.ts));
+    const key = `${e.channel}:${thread}`;
+    this.threads.set(key, [...(this.threads.get(key) ?? []).filter((j) => j !== jobId), jobId]);
+    const job: JobRef = { channel: String(e.channel), thread, requester: who, jobId };
+    this.jobs.delete(jobId);
+    this.jobs.set(jobId, job);
+    if (this.jobs.size > 500) this.jobs.delete(this.jobs.keys().next().value!);
+    await this.runner(['run', this.c.folder, '--job-id', jobId, '--requester', `slack:${teamId}:${who}`, '-'], { stdin: text, onLine: (l) => this.enqueue(job, l) });
+  }
+
+  private async onThreadCommand(command: string, e: J, who: string, teamId: string): Promise<void> {
+    const known = this.threads.get(`${e.channel}:${e.thread_ts}`) ?? [];
+    if (command === 'status') {
+      const jobId = known.at(-1) ?? jobIdFor(e.channel, e.thread_ts);
+      const r = await this.runner(['show', this.c.folder, jobId, 'status']);
+      const s = r.lines[0] ?? {};
+      await this.api.post({ channel: e.channel, thread_ts: e.thread_ts, ...this.text(line(mention(who), 'Status.'), [['job', jobId], ['state', s.state ?? 'unknown'], ['amount', this.amount(s.amount)], ['deliver by', s.deliverBy], ['open until', s.openUntil]]) });
+      return;
+    }
+    if (automated(e) || who.startsWith('bot:') || !this.approverOk(who, teamId)) {
+      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Only approvers can approve this purchase.' });
+      return;
+    }
+    const open: Array<{ jobId: string; requestId: string }> = [];
+    for (const jobId of known) {
+      const s = await this.openRequest(jobId);
+      if (s) open.push({ jobId, requestId: s });
+    }
+    if (open.length !== 1) {
+      await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: open.length === 0 && known.length > 0 ? 'No purchase in this thread is waiting for an approval.' : 'Use the Approve or Decline button on the offer you mean. Nothing was approved.' });
+      return;
+    }
+    await this.decide(open[0]!.requestId, command === 'approve' ? 'fund' : 'skip', who, teamId, this.jobFor({ channel: e.channel, thread: e.thread_ts, requester: '', jobId: open[0]!.jobId }));
+  }
+
+  private async openRequest(jobId: string): Promise<string | null> {
+    const s = (await this.runner(['show', this.c.folder, jobId, 'status'])).lines[0] ?? {};
+    return s.state === 'needs_approval' && typeof s.requestId === 'string' && REQUEST.test(s.requestId) ? s.requestId : null;
+  }
+
+  private amount(base: unknown): string | undefined {
+    return amountText(base, this.c.token);
+  }
+
+  private ownerOk(e: J, who: string, teamId: string): boolean {
+    return Boolean(this.c.owner && this.ownerRunner) && !automated(e) && teamId === this.c.teamId && this.c.owner!.owners.includes(who);
+  }
+
+  private async onOwnerCommand(e: J, who: string, teamId: string, text: string): Promise<void> {
+    const thread = String(e.thread_ts ?? e.ts);
+    if (!this.ownerOk(e, who, teamId)) {
+      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Only the vault\'s listed owners can see or change its limits and sellers. Nothing changed.' });
+      return;
+    }
+    const dir = this.c.owner!.dir;
+    const run = this.ownerRunner!;
+    if (/^show limits[.!?]?$/i.test(text)) {
+      const r = await run(['show', dir]);
+      const s = r.lines[0];
+      if (r.code !== 0 || !s) { await this.api.post({ channel: e.channel, thread_ts: thread, text: `Could not read the limits: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` }); return; }
+      const sym = this.c.token?.symbol ?? 'tUSDC';
+      await this.api.post({ channel: e.channel, thread_ts: thread, ...this.text('Vault limits.', [['vault', s.vault], ['agent', s.agent], ['per payment', s.caps ? `${s.caps.perPayment} ${sym}` : 'no grant'], ['per period', s.caps ? `${s.caps.perPeriod} ${sym} per ${s.caps.periodSec} s` : ''], ['lifetime', s.caps ? `${s.caps.lifetime} ${sym}` : ''], ['open deals', s.openDeals], ['sellers', (s.sellers ?? []).map((v: J) => `${v.name ?? v.id} ${v.seller}`).join('; ')]]) });
+      return;
+    }
+    const limits = /^set limits per-payment (\S+) per-day (\S+) lifetime (\S+?)[.!]?$/i.exec(text);
+    const seller = /^add seller (.{1,80}?)[.!]?$/i.exec(text);
+    const args = limits ? ['plan', dir, 'limits', limits[1]!, limits[2]!, limits[3]!] : seller ? ['plan', dir, 'seller', ...seller[1]!.trim().split(/\s+/)] : null;
+    if (!args) {
+      await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>". Nothing changed.' });
+      return;
+    }
+    const r = await run(args);
+    const plan = r.lines[0];
+    if (r.code !== 0 || !plan || !/^0x[0-9a-f]{64}$/.test(String(plan.planHash))) {
+      await this.api.post({ channel: e.channel, thread_ts: thread, text: `No change was planned: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` });
+      return;
+    }
+    const owners = this.c.owner!.owners.map((o) => `<@${o}>`).join(' ');
+    const body = `${owners} Vault change to approve. Nothing changes until an owner approves here and then confirms on the signing machine.\n\`\`\`\n${(plan.lines as string[]).map((l) => esc(l)).join('\n')}\nplan ${plan.planHash}\n\`\`\``;
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: body, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+      { type: 'actions', elements: [
+        { type: 'button', action_id: 'crow_owner_approve', style: 'danger', text: { type: 'plain_text', text: 'Approve and sign' }, value: String(plan.planHash) },
+        { type: 'button', action_id: 'crow_owner_cancel', text: { type: 'plain_text', text: 'Cancel' }, value: String(plan.planHash) },
+      ] },
+    ] });
+  }
+
+  private async onOwnerAction(p: J, a: J): Promise<void> {
+    const user = String(p.user?.id ?? '');
+    const teamId = String(p.user?.team_id ?? p.team?.id ?? '');
+    const channel = String(p.channel?.id ?? p.container?.channel_id ?? '');
+    const ts = String(p.message?.ts ?? '');
+    const thread = String(p.message?.thread_ts ?? ts);
+    const h = String(a.value ?? '');
+    if (!channel || !user || !ts || !/^0x[0-9a-f]{64}$/.test(h)) return;
+    if (!this.ownerOk({}, user, teamId)) {
+      await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'Only the vault\'s listed owners can approve a vault change. Nothing changed.' });
+      return;
+    }
+    if (this.deciding.has(h)) return;
+    this.deciding.add(h);
+    try {
+      if (a.action_id === 'crow_owner_cancel') {
+        await this.api.update({ channel, ts, text: `Vault change ${h.slice(0, 10)}… cancelled by <@${user}> at ${hhmm(this.now())} UTC. Nothing changed.` });
+        return;
+      }
+      const r = await this.ownerRunner!(['request', this.c.owner!.dir, h, `slack:${teamId}:${user}`]);
+      if (r.code !== 0) {
+        await this.api.ephemeral({ channel, user, thread_ts: thread, text: `Not approved: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'the signer refused')}` });
+        return;
+      }
+      await this.api.update({ channel, ts, text: `Vault change ${h.slice(0, 10)}… approved in Slack by <@${user}> at ${hhmm(this.now())} UTC. Waiting for the owner's confirmation on the signing machine (Touch ID, or a typed yes on a test network). Nothing changes until then.` });
+      void this.followOwner(channel, ts, h).catch((e) => this.log(`owner follow failed: ${(e as Error).message}`));
+    } finally {
+      this.deciding.delete(h);
+    }
+  }
+
+  async followOwner(channel: string, ts: string, h: string, maxPolls = 360): Promise<void> {
+    for (let i = 0; i < maxPolls; i++) {
+      const r = await this.ownerRunner!(['status', this.c.owner!.dir, h]);
+      const s = r.lines[0] ?? {};
+      if (s.status && s.status !== 'waiting') {
+        const txs = Array.isArray(s.txs) ? s.txs.filter((t: J) => /^0x[0-9a-f]{64}$/.test(String(t?.tx))).map((t: J) => `${esc(t.call)} <https://sepolia.etherscan.io/tx/${t.tx}|${String(t.tx).slice(0, 10)}…>`).join(', ') : '';
+        const head = s.status === 'done' ? `Vault change ${h.slice(0, 10)}… signed and sent.` : `Vault change ${h.slice(0, 10)}… not made: ${esc(s.why ?? s.status)}.`;
+        await this.api.update({ channel, ts, text: `${head}${txs ? ` Transactions: ${txs}.` : ''}${s.newAgent ? ` New agent ${esc(s.newAgent)}.` : ''}` });
+        return;
+      }
+      await new Promise((ok) => setTimeout(ok, this.pollMs));
+    }
+  }
+
+  private approverOk(user: string, teamId: string): boolean {
+    return teamId === this.c.teamId && this.c.approvers.includes(user);
+  }
+
+  private async onAction(p: J): Promise<void> {
+    const a = p.actions?.[0];
+    if (a && (a.action_id === 'crow_owner_approve' || a.action_id === 'crow_owner_cancel')) return this.onOwnerAction(p, a);
+    if (!a || (a.action_id !== 'crow_approve' && a.action_id !== 'crow_decline' && a.action_id !== 'crow_details')) return;
+    const user = String(p.user?.id ?? '');
+    const teamId = String(p.user?.team_id ?? p.team?.id ?? '');
+    const channel = String(p.channel?.id ?? p.container?.channel_id ?? '');
+    const thread = String(p.message?.thread_ts ?? p.container?.thread_ts ?? p.message?.ts ?? '');
+    const [requestId = '', jobId = ''] = String(a.value ?? '').split('|');
+    if (!channel || !user || teamId !== this.c.teamId) return;
+    if (!REQUEST.test(requestId) || !JOB.test(jobId) || !jobId.startsWith(`slack-${channel}-`)) return;
+    if (a.action_id === 'crow_details') {
+      const r = await this.runner(['show', this.c.folder, jobId, 'details']);
+      const d = r.lines[0] ?? {};
+      await this.api.ephemeral({ channel, user, thread_ts: thread, text: kv([['job', jobId], ['task', d.task], ['seller', d.seller], ['price', this.amount(d.price?.amount)], ['deliver by', d.deliverBy], ['checks', d.checks], ['deal', d.commitmentId], ['payment', d.tx], ['purpose', d.purpose]]) });
+      return;
+    }
+    if (!this.approverOk(user, teamId)) {
+      await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'Only approvers can approve this purchase.' });
+      return;
+    }
+    if ((await this.openRequest(jobId)) !== requestId) {
+      await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'This offer is not waiting for an approval any more. Nothing was approved.' });
+      return;
+    }
+    await this.decide(requestId, a.action_id === 'crow_approve' ? 'fund' : 'skip', user, teamId, this.jobFor({ channel, thread, requester: '', jobId, offerTs: String(p.message?.ts ?? '') }));
+  }
+
+  private jobFor(fresh: JobRef): JobRef {
+    const known = this.jobs.get(fresh.jobId);
+    if (!known || known.channel !== fresh.channel || known.thread !== fresh.thread) return fresh;
+    if (fresh.offerTs) known.offerTs = fresh.offerTs;
+    return known;
+  }
+
+  private async decide(requestId: string, answer: 'fund' | 'skip', user: string, teamId: string, job: JobRef): Promise<void> {
+    if (!REQUEST.test(requestId) || this.deciding.has(requestId)) return;
+    this.deciding.add(requestId);
+    try {
+      await this.decideOnce(requestId, answer, user, teamId, job);
+    } finally {
+      this.deciding.delete(requestId);
+    }
+  }
+
+  private async decideOnce(requestId: string, answer: 'fund' | 'skip', user: string, teamId: string, job: JobRef): Promise<void> {
+    if (job.offerTs && !this.offers.has(requestId)) this.offers.set(requestId, { channel: job.channel, ts: job.offerTs });
+    const r = await this.runner(['approve', this.c.folder, requestId, answer, '--by', `slack:${teamId}:${user}`], { onLine: (l) => this.enqueue(job, l) });
+    if (r.code !== 0 && !r.lines.some((l) => l.kind === 'job.end')) await this.api.ephemeral({ channel: job.channel, user, thread_ts: job.thread, text: esc(r.stderr.trim().split('\n').at(-1) ?? 'The runner refused this answer.') });
+  }
+
+  private readonly busy = new Set<Promise<void>>();
+
+  private enqueue(job: JobRef, l: J): void {
+    if (typeof l?.commitmentId === 'string' && /^0x[0-9a-f]{64}$/.test(l.commitmentId) && this.bought.size < 5000) this.bought.add(l.commitmentId);
+    const next = (job.tail ?? Promise.resolve()).then(() => this.render(job, l));
+    job.tail = next;
+    this.busy.add(next);
+    void next.finally(() => this.busy.delete(next));
+  }
+
+  async idle(): Promise<void> {
+    while (this.busy.size) await Promise.all([...this.busy]);
+  }
+
+  private text(head: string, rows: Array<[string, unknown]>): { text: string } {
+    return { text: `${head}\n${kv(rows)}` };
+  }
+
+  private async chartPost(job: JobRef, c: J): Promise<void> {
+    if (!c || typeof c !== 'object' || !c.file) return;
+    const legend = Array.isArray(c.legend) ? c.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
+    const r = await this.runner(['show', this.c.folder, job.jobId, 'chart']);
+    if (r.code === 0 && r.stdout.subarray(0, 8).equals(PNG) && r.stdout.length <= 5_000_000) await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: 'chart.png', bytes: r.stdout, comment: `Chart from the delivered data${legend ? `: ${legend}` : ''}.` });
+  }
+
+  private async verifierPost(job: JobRef, v: J, charted = false): Promise<void> {
+    if (!v || typeof v !== 'object') return;
+    const legend = Array.isArray(v.legend) ? v.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
+    const head = `Verifier: ${defang(esc(v.summary ?? (v.valid ? 'valid' : 'not valid')))}. The agreed checks already settled the payment; this result changes nothing paid.${legend ? ` Chart: ${legend}.` : ''}`;
+    if (v.chart && !charted) {
+      const r = await this.runner(['show', this.c.folder, job.jobId, 'chart']);
+      if (r.code === 0 && r.stdout.subarray(0, 8).equals(PNG) && r.stdout.length <= 5_000_000) {
+        await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: 'joint-angles.png', bytes: r.stdout, comment: head });
+        return;
+      }
+    }
+    await this.api.post({ channel: job.channel, thread_ts: job.thread, text: head });
+  }
+
+  private async render(job: JobRef, l: J): Promise<void> {
+    try {
+      if (l.kind === 'approval' && REQUEST.test(String(l.requestId))) {
+        const offer = this.offers.get(String(l.requestId));
+        const by = String(l.by ?? '').split(':').pop() ?? '';
+        const said = l.answer === 'fund' ? `Approved by <@${by}>` : l.answer === 'skip' ? `Declined by <@${by}>` : 'The offer lapsed before the approval';
+        if (offer && /^[UW][A-Z0-9]+$/.test(by)) await this.api.update({ channel: offer.channel, ts: offer.ts, text: `${said} at ${hhmm(this.now())} UTC.` });
+        return;
+      }
+      if (l.kind === 'job.start' && l.requester) job.requester = String(l.requester).split(':').pop() ?? job.requester;
+      if (typeof l.task === 'string' && l.task) job.task = l.task;
+      if (SELLER_LINES.has(String(l.kind))) {
+        if (typeof l.vendorName === 'string' && l.vendorName) job.seller = l.vendorName;
+        else if (typeof l.vendor === 'string' && l.vendor && !job.seller) job.seller = l.vendor;
+      }
+      if (l.kind === 'approval.needed') {
+        const approvers = (Array.isArray(l.approvers) ? l.approvers : []).map((a: string) => a.split(':').pop()).filter((a: string) => /^[UW][A-Z0-9]+$/.test(a));
+        const what = buying(l);
+        const seller = typeof l.vendorName === 'string' && l.vendorName ? l.vendorName : l.vendor;
+        const head = `${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'A requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}.`;
+        const body = this.text(head, [['buying', what], ['seller', seller], ['amount', this.amount(l.total)], ['deliver by', l.deliverBy], ['why asked', askedWhy(l)], ['open until', l.expiresAt], ['job', job.jobId]]);
+        const ts = await this.api.post({ channel: job.channel, thread_ts: job.thread, text: body.text, blocks: [
+          { type: 'section', text: { type: 'mrkdwn', text: body.text, verbatim: true } },
+          { type: 'actions', elements: [
+            { type: 'button', action_id: 'crow_approve', style: 'primary', text: { type: 'plain_text', text: 'Approve purchase' }, value: `${l.requestId}|${job.jobId}` },
+            { type: 'button', action_id: 'crow_decline', text: { type: 'plain_text', text: 'Decline' }, value: `${l.requestId}|${job.jobId}` },
+            { type: 'button', action_id: 'crow_details', text: { type: 'plain_text', text: 'Details' }, value: `${l.requestId}|${job.jobId}` },
+          ] },
+        ] });
+        if (REQUEST.test(String(l.requestId))) this.offers.set(String(l.requestId), { channel: job.channel, ts });
+        await this.alerts?.post(`${approvers.map((a: string) => `<@${a}>`).join(' ') || 'An approver'} Approval needed: ${mention(job.requester) || 'a requester'} wants to buy ${esc(what)} from ${esc(seller)} for ${this.amount(l.total) ?? 'an unread amount'}. ${esc(askedWhy(l))}.`, { channel: job.channel, ts: job.thread });
+        return;
+      }
+      if ((l.kind === 'proposal.sent' || l.kind === 'quote.ask') && typeof l.budgetBaseUnits === 'string' && /^\d+$/.test(l.budgetBaseUnits)) job.budget = l.budgetBaseUnits;
+      if (l.kind === 'proposal.sent') {
+        const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Proposal sent to ${who}: ${this.amount(l.priceBaseUnits) ?? 'a price'} for the work, plus the ${this.amount(l.feeBaseUnits) ?? 'adjudication'} fee. Waiting for their approval and offer.`, [['job', job.jobId], ['request', l.requestId], ['open until', l.expiresAt]]) });
+        return;
+      }
+      if (l.kind === 'quote.waiting') {
+        const hours = typeof l.waitSec === 'number' ? Math.max(1, Math.round(l.waitSec / 3600)) : null;
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, text: `Waiting for the seller's approval of the proposed price. Crow keeps asking${hours ? ` for up to ${hours} h` : ''}; nothing is paid until an offer arrives and passes your rules.` });
+        return;
+      }
+      if (l.kind === 'offer.received') {
+        const who = esc(l.vendorName ?? l.vendor ?? 'the seller');
+        const counter = l.counter === true ? ` A counter-offer: you proposed ${this.amount(l.proposedPriceBaseUnits) ?? 'another price'}.` : '';
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(`Offer received from ${who} at ${this.amount(l.priceBaseUnits) ?? 'an unread price'}.${counter} Checking it against your rules.`, [['job', job.jobId], ['total hold', this.amount(l.totalBaseUnits)], ['deal', l.commitmentId]]) });
+        const total = this.amount(l.totalBaseUnits) ?? this.amount(l.priceBaseUnits) ?? 'an unread amount';
+        const budget = this.amount(job.budget);
+        await this.alerts?.post(`${l.counter === true ? `Counter-offer from ${who}` : `Proposal approved by ${who}`}: offer for ${esc(job.task ?? 'a purchase')} at ${total} in total${budget ? ` against a budget of ${budget}` : ''}${l.counter === true ? `; you proposed ${this.amount(l.proposedPriceBaseUnits) ?? 'another price'}` : ''}.`, { channel: job.channel, ts: job.thread });
+        return;
+      }
+      if (l.kind === 'held') {
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text('Payment held, pending delivery verification.', [['job', job.jobId], ['state', 'held'], ['amount', this.amount(l.holdBaseUnits)], ['deliver by', l.deliverBy]]) });
+        await this.alerts?.post(`Payment held: ${this.amount(l.holdBaseUnits) ?? 'an unread amount'} for ${esc(job.task ?? 'a purchase')} from ${esc(job.seller ?? l.seller ?? 'the seller')}, pending delivery verification.`, { channel: job.channel, ts: job.thread });
+        return;
+      }
+      if (l.kind !== 'job.end') return;
+      const state = String(l.state);
+      if (state === 'needs_approval') return;
+      if (state === 'released' || state === 'settled') {
+        const w = l.work ?? {};
+        const rows: Array<[string, unknown]> = [['job', job.jobId], ['state', state], ['amount', this.amount(l.paidBaseUnits)], ['work', w.bytes !== undefined ? `${w.bytes} bytes, SHA-256 ${w.sha256}` : 'none'], ['deal', l.commitmentId]];
+        const head = line(mention(job.requester), 'Delivered and paid.');
+        await this.alerts?.post(`Delivered and paid: ${esc(l.task ?? job.task ?? 'a purchase')} from ${esc(job.seller ?? 'the seller')}, ${this.amount(l.paidBaseUnits) ?? 'an unread amount'}, ${state === 'settled' ? 'settled' : 'released'}.`, { channel: job.channel, ts: job.thread });
+        if (this.c.deliver === 'file' && w.bytes !== undefined && w.bytes <= this.c.maxFileBytes) {
+          const r = await this.runner(['show', this.c.folder, job.jobId, 'work']);
+          if (r.code === 0 && r.stdout.length === w.bytes) {
+            await this.api.upload({ channel: job.channel, thread_ts: job.thread, filename: workName(String(l.task ?? job.jobId), r.stdout), bytes: r.stdout, comment: this.text(head, rows).text });
+            await this.chartPost(job, l.chart);
+            await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
+            return;
+          }
+        }
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(head, rows) });
+        await this.chartPost(job, l.chart);
+        await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
+        return;
+      }
+      const why = state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
+      const outcome = String(l.outcome ?? why);
+      const sellerSaid = typeof l.sellerSaid === 'string' && l.sellerSaid.trim() ? Array.from(l.sellerSaid).slice(0, 200).join('') : undefined;
+      const said = sellerSaid ? ` The seller said, quoted as written: ` + '`' + esc(sellerSaid).replace(/`/g, "'") + '`' : '';
+      const late = state === 'refused' || state === 'not_bought' ? lateLine(l.late) : undefined;
+      const noOffer = state === 'not_bought' && /^no offer: no offer from the seller within (\d+) s/.exec(outcome);
+      if (noOffer) await this.alerts?.post(`No offer: ${esc(job.seller ?? 'the seller')} sent no offer for ${esc(job.task ?? 'a purchase')} before the wait ended (${Math.round(Number(noOffer[1]) / 60)} min). Nothing was paid.`, { channel: job.channel, ts: job.thread });
+      else if (state !== 'declined') await this.alerts?.post(`${state === 'refunded' ? 'Refunded' : 'Not bought'}: ${esc(job.task ?? 'a purchase')}${job.seller ? ` from ${esc(job.seller)}` : ''}. ${late ? `The ${late.slice(4)}.` : esc(outcome).slice(0, 200)}${said}`, { channel: job.channel, ts: job.thread });
+      await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `Not bought: ${late ?? why}.${said}`), [['job', job.jobId], ['state', state], ['why', l.outcome], ['amount', state === 'refunded' ? this.amount(l.paidBaseUnits) : this.amount('0')]]) });
+    } catch (e) {
+      this.log(`render failed for ${job.jobId}: ${(e as Error).message}`);
+    }
+  }
+}

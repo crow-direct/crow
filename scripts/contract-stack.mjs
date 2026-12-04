@@ -206,7 +206,7 @@ export function gas() {
 const GAS_LINE = /Gas on Sepolia: fund ([\d,]+), deliver ([\d,]+), decide ([\d,]+), total ([\d,]+)/g;
 export function sepoliaGas() {
   const ops = read(OPERATIONS);
-  const fromOps = [...ops.slice(Math.max(0, ops.indexOf('\n## Deploy record'))).matchAll(GAS_LINE)][0];
+  const fromOps = [...ops.matchAll(GAS_LINE)][0];
   const m = fromOps ?? [...read(HARDENING).matchAll(GAS_LINE)].at(-1);
   return m ? { fund: num(m[1]), deliver: num(m[2]), decide: num(m[3]), total: num(m[4]), source: fromOps ? OPERATIONS : HARDENING } : null;
 }

@@ -2,7 +2,7 @@
 
 How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain keeps the full protocol, party appeals and bonds included, as its reference. The full protocol's extra parts are in one section near the end, "SimChain's full protocol: appeals and bonds"; elsewhere, text marked "SimChain only" describes them.
 
-`docs/decisions-today.md` and `docs/decisions/` record every decision and ADR; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
+The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions), record every decision; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
 
 ## What runs where
 

@@ -73,7 +73,7 @@ export async function deploy({ args, sh, probe, clean, built, sleep, now, log, e
     }
   }
 
-  log(`\nThe record line for docs/operations.md:\n\n${recordLine({ title: 'Site deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }] })}\n`);
+  log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${recordLine({ title: 'Site deploy', startedAt, commit, branch, failure, workers: [{ name: WORKER, version, before, rolledBack }] })}\n`);
   return failure ? 1 : 0;
 }
 

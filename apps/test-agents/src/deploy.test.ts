@@ -76,7 +76,7 @@ describe('whether a failed deploy rolls back', () => {
   });
 });
 
-describe('the record line for docs/operations.md', () => {
+describe('the record line for the deploy records', () => {
   const startedAt = new Date('2026-11-11T09:05:59Z');
   const commit = '016c28e0123456789abcdef0123456789abcdef0';
 

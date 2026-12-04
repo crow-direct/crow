@@ -161,7 +161,7 @@ As of 2026-11-21:
 | `fixtures/` | Scenario fixtures, recordings, demo clubs, terms and data |
 | `examples/` | The reference agent, which uses only HTTP, an EIP-712 signing library and NaCl. Four of its files run in production: the test seller imports `agent.ts` and `verify.ts`, and `site/try.mjs` is the bundle of `try.ts` with them and `deployments.ts`. The `e2e-*` files drive round 1 on Sepolia |
 | `site/` | crow.direct and its agent guide, `site/llms.txt` |
-| `tools/` | The agent simulation, the design map and the contract-stack page |
+| `tools/` | The agent simulation, the contract-stack page and the other tools |
 | `scripts/` | Build and check scripts: the spec and OpenAPI checks, `pnpm verify`, `pnpm health`, the shared deploy helper, the metrics Crow Control reads |
 | `tests/` | Tests that cross packages: the API contract, the spec, the lint rules, the scripts |
 | `config/` | The judge registries and the templates for local settings |
@@ -171,7 +171,7 @@ Read first: `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-def
 
 ## How it is built
 
-A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (`docs/tasks/`), architecture decision records or ADRs (`docs/decisions/`) and a decision log (`docs/decisions-today.md`). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
+A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (`docs/tasks/`), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
 
 ## License
 
