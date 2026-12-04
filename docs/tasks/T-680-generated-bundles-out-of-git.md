@@ -45,7 +45,7 @@ Measured on this Mac, 2026-12-04, at `20a03f14` plus this change:
 
 ## What it cuts
 
-- 17 committed generated files, about 160,000 lines (`site/setup.mjs`, `site/take.mjs` and `site/serve.mjs` are 78,000 lines each).
+- 17 committed generated files: the PR deletes 299,891 lines and adds 105.
 - The deploy's six stale checks on files it now builds itself, and the matching checks in `site/check.mjs` and three tests that rebuilt a 3 MB bundle only to compare it with the copy the same build wrote.
 - `tests/cut-feature-alignment.known.json` loses the four bundles it listed.
 
