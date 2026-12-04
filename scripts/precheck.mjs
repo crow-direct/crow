@@ -9,7 +9,7 @@ const sh = (cmd, ...args) => spawnSync(cmd, args, { cwd: root, env, encoding: 'u
 const base = sh('git', 'merge-base', 'HEAD', 'origin/main').stdout.trim();
 
 const steps = [
-  ['types', () => sh('pnpm', 'exec', 'tsc', '-b')],
+  ['types (pnpm typecheck)', () => sh('pnpm', 'run', '-s', 'typecheck')],
   ['committed site files match a fresh build', () => {
     const b = sh(process.execPath, 'site/build.mjs');
     if (b.status !== 0) return b;

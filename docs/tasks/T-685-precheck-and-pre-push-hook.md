@@ -16,7 +16,7 @@ From 2026-11-26 to 2026-12-03, 23 of the 34 failed `ci` runs failed a check a se
 
 ## Intent
 
-`pnpm precheck` runs, in about a minute: `tsc -b`; `node site/build.mjs` and a check that no tracked file under `site/` changed; ESLint; the guard tests (`tests/cut-feature-alignment.test.ts`, `tests/ci-gated.test.ts`, `tests/docs-tests.test.ts`, `tests/id-check.test.ts`, `tests/no-comments.test.ts`, `tests/record-copies.test.ts`); and gitleaks over the commits since `origin/main`, skipped when gitleaks is not installed. `.githooks/pre-push` runs it. `git config core.hooksPath .githooks` turns the hook on for every worktree of a checkout at once, because worktrees share one repository config.
+`pnpm precheck` runs, in about a minute: `pnpm typecheck` (today `tsc -b`); `node site/build.mjs` and a check that no tracked file under `site/` changed; ESLint; the guard tests (`tests/cut-feature-alignment.test.ts`, `tests/ci-gated.test.ts`, `tests/docs-tests.test.ts`, `tests/id-check.test.ts`, `tests/no-comments.test.ts`, `tests/record-copies.test.ts`); and gitleaks over the commits since `origin/main`, skipped when gitleaks is not installed. `.githooks/pre-push` runs it. `git config core.hooksPath .githooks` turns the hook on for every worktree of a checkout at once, because worktrees share one repository config.
 
 Non-goals: replacing CI, which stays the gate; a `prepare` script (pnpm 12 skips root lifecycle scripts when the install is already up to date, so it does not install the hook reliably).
 
