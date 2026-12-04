@@ -237,7 +237,7 @@ export class VaultBuyer {
     const agreeUnsigned = { nonce: agreeSlot.typed.message.nonce, expiresAt: BigInt(agreeSlot.typed.message.expiresAt), signature: '0x' };
     const termsView = enc.termsView(terms);
     const message = this.o.v.encodeFunctionData({ abi: this.o.moduleAbi, functionName: 'agreeMessage', args: [termsView, agreeUnsigned] });
-    const wrapped = this.o.v.encodeAbiParameters([{ type: 'address' }, { type: 'bytes' }, { type: 'bytes' }], [this.o.module, message, ecdsa]);
+    const wrapped = this.o.v.encodeAbiParameters([{ type: 'address' }, { type: 'bytes' }, { type: 'address' }, { type: 'bytes' }], [this.o.module, message, this.agentAccount.address, ecdsa]);
     const events = (await (await fetch(`${this.o.operators[0]}/v1/commitments/${id}/events?limit=200`)).json()) as J;
     const items: J[] = events.items ?? [];
     const sellerSignature = items.find((e) => e.type === 'commitment.offered')?.payload?.sellerSignature;
