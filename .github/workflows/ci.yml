@@ -23,6 +23,7 @@ jobs:
       chain: ${{ steps.files.outputs.chain }}
       formal: ${{ steps.files.outputs.formal }}
       contracts: ${{ steps.files.outputs.contracts }}
+      vault: ${{ steps.files.outputs.vault }}
       slack: ${{ steps.files.outputs.slack }}
     steps:
       - id: files
@@ -38,6 +39,7 @@ jobs:
           chain=true
           formal=true
           contracts=true
+          vault=true
           slack=true
           # T-504: the model check reads formal/ alone (formal/check.sh), so its answer changes only when formal/ or
           # this workflow does. A pull request and a push to main that touch neither skip it. A push's file list comes
@@ -52,6 +54,7 @@ jobs:
             && pushed=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') \
             && [ -n "$pushed" ] && [ "$(printf '%s\n' "$pushed" | wc -l)" -lt 300 ]; then
             if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
+            if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(vault/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then vault=false; fi
             if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(apps/slack-app/|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)')" ]; then slack=false; fi
             if [ -z "$(printf '%s\n' "$pushed" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ]; then chain=false; fi
             echo "push: $(printf '%s\n' "$pushed" | wc -l) changed files"
@@ -61,6 +64,7 @@ jobs:
             && named=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') \
             && [ -n "$named" ]; then
             if [ -z "$(printf '%s\n' "$named" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
+            if [ -z "$(printf '%s\n' "$named" | grep -E '^(vault/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then vault=false; fi
             if [ -z "$(printf '%s\n' "$named" | grep -E '^(apps/slack-app/|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)')" ]; then slack=false; fi
             # T-504: forge test reads contracts/ (its sources, tests, scripts and submodules) and fixtures/beacon/
             # (contracts/foundry.toml, fs_permissions). A pull request that touches none of them skips the contracts
@@ -83,6 +87,7 @@ jobs:
           echo "chain=$chain" | tee -a "$GITHUB_OUTPUT"
           echo "formal=$formal" | tee -a "$GITHUB_OUTPUT"
           echo "contracts=$contracts" | tee -a "$GITHUB_OUTPUT"
+          echo "vault=$vault" | tee -a "$GITHUB_OUTPUT"
           echo "slack=$slack" | tee -a "$GITHUB_OUTPUT"
 
   static:
@@ -287,6 +292,40 @@ jobs:
             bash formal/check.sh
           fi
 
+  vault:
+    name: vault (forge test)
+    needs: changes
+    if: needs.changes.outputs.vault == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: submodules
+        timeout-minutes: 10
+        run: |
+          git submodule update --init --depth 1 vault/lib/holdback
+          git -C vault/lib/holdback submodule update --init --depth 1 contracts/lib/commerce-payments
+          git -C vault/lib/holdback/contracts/lib/commerce-payments submodule update --init --depth 1 lib/forge-std lib/permit2 lib/solady lib/spend-permissions
+          git -C vault/lib/holdback/contracts/lib/commerce-payments/lib/spend-permissions submodule update --init --depth 1 lib/openzeppelin-contracts
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
+        with:
+          version: v1.0.0
+      - name: solc 0.8.28, pinned by SHA-256
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -o "$RUNNER_TEMP/solc" https://github.com/argotorg/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
+      - name: forge fmt
+        working-directory: vault
+        run: forge fmt --check src test
+      - name: forge test
+        working-directory: vault
+        run: forge test
+
   slack-app:
     name: slack app
     needs: changes
@@ -307,7 +346,7 @@ jobs:
       - run: pnpm --filter crow-slack-app test
 
   check:
-    needs: [changes, static, docs-tests, test, contracts, anvil, formal, slack-app]
+    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -315,6 +354,7 @@ jobs:
         run: |
           echo "changes=${{ needs.changes.result }} code=${{ needs.changes.outputs.code }} chain=${{ needs.changes.outputs.chain }} formal=${{ needs.changes.outputs.formal }} contracts=${{ needs.changes.outputs.contracts }}"
           test "${{ needs.changes.result }}" = success
+          if [ "${{ needs.changes.outputs.vault }}" = false ]; then echo "vault/ untouched: the Vault's forge test was skipped"; else echo "vault=${{ needs.vault.result }}"; test "${{ needs.vault.result }}" = success; fi
           if [ "${{ needs.changes.outputs.slack }}" = false ]; then echo "apps/slack-app/ untouched: the Slack app's checks were skipped"; else echo "slack-app=${{ needs.slack-app.result }}"; test "${{ needs.slack-app.result }}" = success; fi
           if [ "${{ needs.changes.outputs.code }}" = false ]; then echo "docs only: the heavy jobs were skipped; docs-tests=${{ needs.docs-tests.result }}"; test "${{ needs.docs-tests.result }}" = success; exit 0; fi
           echo "static=${{ needs.static.result }} test=${{ needs.test.result }} contracts=${{ needs.contracts.result }} anvil=${{ needs.anvil.result }} formal=${{ needs.formal.result }}"
@@ -349,7 +389,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            opts="--no-merges --first-parent $BASE..$HEAD"
+            opts="--no-merges $BASE..$HEAD"
           else
             first=$(jq -r '.commits[0].id // empty' "$GITHUB_EVENT_PATH")
             last=$(jq -r '.commits[-1].id // empty' "$GITHUB_EVENT_PATH")

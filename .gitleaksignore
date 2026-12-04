@@ -149,3 +149,5 @@ c6e2fb5036faa07f408174674b97d7f4c95e04c3:examples/seller-adapter.test.ts:generic
 2627938febd7031754ec11a5415a98453f92d4f0:packages/settlement/evm/attack-t230.test.ts:generic-api-key:252
 2627938febd7031754ec11a5415a98453f92d4f0:packages/settlement/evm/attack-t230.test.ts:generic-api-key:254
 2627938febd7031754ec11a5415a98453f92d4f0:packages/settlement/evm/attack-t230.test.ts:generic-api-key:472
+# False positive: the constant SEPOLIA_TOKEN holds Holdback's public tUSDC address on Sepolia, typed address; not a secret.
+ff2ac24a42223890bebe3bb60502eeba691aa0fb:test/fork/SepoliaFork.t.sol:generic-api-key:20

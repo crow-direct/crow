@@ -6,6 +6,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 14
+  # vault/lib/holdback stays at contracts-phase-one-2, the build the Vault's Sepolia module was deployed from.
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: vault/lib/holdback
   # One grouped pull request a week for the npm packages, Wrangler and cf included, each version public for 14 days first (R17 item 8).
   - package-ecosystem: npm
     directory: /
