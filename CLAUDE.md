@@ -116,7 +116,7 @@ Use `cf`, Cloudflare's own command-line tool, first for reading and one-off oper
 - Stay inside the paths the task lists. If you need to touch another lane's files, write that in the task's Handoff section and stop.
 - **Follow the change recipe for the change's kind** (`docs/team.md`, Change recipes; Rafa, 2026-11-07). The kind sets the local checks, the review, who approves and the token budget, a target and not a stop.
 - Before you hand off:
-  - add or update fixtures the change needs;
+  - add or update fixtures the change needs, with one focused test per acceptance criterion and each new case a row in an existing table; open evidence tests (`ci/test-classes.txt`) only when they fail, and change an evidence assertion only with a decision ID;
   - run `/verify`, which runs the kind's local checks; CI is the gate;
   - fill in the task's Evidence and Handoff sections; edit no other shared doc;
   - open a PR.
