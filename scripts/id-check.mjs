@@ -80,9 +80,17 @@ export function checkPr({ title = '', branch = '', body: raw = '' } = {}, ids = 
   return { ok: false, ids: [], reason: NO_TASK };
 }
 
+export function knownIds(pr, dir = TASKS, readTags = remoteTags) {
+  const files = taskIds(dir);
+  const named = [...new Set([...`${pr.branch ?? ''} ${pr.title ?? ''} ${uncommented(pr.body ?? '')}`.matchAll(T_ID)].map((m) => `T-${m[1]}`))];
+  const untagged = named.filter((id) => !files.has(id) && Number(id.slice(2)) >= FIRST_TAGGED);
+  const tags = untagged.length ? readTags() : new Set();
+  return new Set([...files, ...named.filter((id) => files.has(id) || Number(id.slice(2)) < FIRST_TAGGED || tags.has(id))]);
+}
+
 export function runCheck(pr, dir = TASKS, readTags = remoteTags) {
   const found = [...duplicateProblems(dir), ...tagProblems(dir, readTags)];
-  const r = checkPr(pr, taskIds(dir), dir);
+  const r = checkPr(pr, knownIds(pr, dir, readTags), dir);
   if (!found.length) return r;
   return { ok: false, ids: r.ids, reason: [...found, ...(r.ok ? [] : [r.reason])].join('; ') };
 }

@@ -128,7 +128,7 @@ As of 2026-11-21:
 
 - **Live: the phase-one contracts on Sepolia,** first deployed in the cutover of 2026-11-13 and replaced by their fixed version on 2026-11-19 ([`docs/operations.md`](docs/operations.md) has the dated record). The contracts drop what is not in phase one (party appeals, bonds, Permit2 funding, other tokens and payouts to third addresses) and add the buyer's payment address and the seller's payout address (ADR-0031, ADR-0032 and ADR-0033). The two operator nodes, the test seller and buyer, and the site all run on them. Addresses, the deployed commit and the margins are fields of [`contracts/deployments/sepolia.json`](contracts/deployments/sepolia.json); the live schema version and EIP-712 domain are in each node's `/v1/status`.
 - **Tagged for an audit:** `contracts-phase-one-1`, the version first deployed, and `contracts-phase-one-2`, the fixed version deployed since 2026-11-19, whose `contracts/src` equals the record's `commit`. [`docs/audit/scope.md`](docs/audit/scope.md) is the audit's starting point.
-- **Done: Phase 1** (2026-11-01): the walking skeleton on SimChain, the narrated demo and the HTTP API on two operator nodes. **Met: Phase 2's exit criteria** (D54): settlement on EVM (the Ethereum virtual machine), with the public demo on Sepolia. `docs/plan.md` lists each phase's tasks and records each criterion.
+- **Done: Phase 1** (2026-11-01): the walking skeleton on SimChain, the narrated demo and the HTTP API on two operator nodes. **Met: Phase 2's exit criteria** (D54): settlement on EVM (the Ethereum virtual machine), with the public demo on Sepolia. The plan, which lists each phase's tasks and records each criterion, is kept privately (`docs/private-materials.md`).
 - **Running: the first pilot.** Its cases were rehearsed on the new deployment, and its first real deal on Sepolia was funded on 2026-11-17, through a hosted seller (`docs/operations.md`, What is live). **Next:** the pilot's deals to Released, then an external audit.
 - **Blocked until an audit:** Ethereum mainnet, the target chain (D4, the chain decision).
 - **Costs and counts:** the gas of each deal step is in its Sepolia receipts; the cutover's smoke deal and round are in the dated record in `docs/operations.md`, and `pnpm metrics:ops-cost` estimates a deal's cost from the operators' public event log. The demo charges no operator fee for the first pilots and pays the gas itself (discovery's `fees.operator`). `pnpm snap` runs every scenario in `fixtures/scenarios/`, and `forge test` every contract test, in CI on each pull request; the CI log gives today's counts.
@@ -139,7 +139,7 @@ As of 2026-11-21:
   - every decision is final when it settles: no party appeal and no bond on chain;
   - the judges are uncalibrated.
 
-`docs/plan.md` lists the current build's tasks by phase.
+The plan of the current build's tasks by phase is kept privately (`docs/private-materials.md`).
 
 ## Repository map
 
@@ -171,7 +171,7 @@ Read first: `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-def
 
 ## How it is built
 
-A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (`docs/tasks/`), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
+A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (kept in the private operations repository), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
 
 ## License
 

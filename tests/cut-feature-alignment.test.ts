@@ -93,7 +93,6 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'contracts/': "the lane's own gates check the contracts (plan section 6), and its side-by-side harness names the old contract on purpose; vendored code (contracts/lib) is here too, the only vendored code in the tree",
   'packages/settlement/sim/': 'SimChain keeps the full feature set as the full protocol\'s reference (ADR-0031 §8, open point 5)',
   'docs/decisions/': 'ADRs are history (ADR-0031 appendix: records do not change)',
-  'docs/tasks/': 'task files are history',
   'docs/reviews/': 'reviews are history',
   'reports/': 'tracked reports are records of past runs',
   'examples/e2e-scenarios-appeal.ts': "the Sepolia round's party-appeal scenarios (3c, 6, 7) and their helpers, which run on SimChain only: on a chain each stops at simChainOnly (ADR-0031 §8; T-374). One chain path uses it: scenario 5b calls `appeal` to show the phase-one operators refuse it",

@@ -2,14 +2,7 @@
 
 The project is large enough to need parallel agents. Parallel agents only help when each one's output can be verified quickly. The setup below puts verification first, then parallelism.
 
-## Principles
-
-1. **Verification before parallelism.** Run one agent through the full task loop until its output is reliably verifiable, then add parallel lanes. (pstack: "trust one agent's verifiable output" before swarming.)
-2. **Make results observable.** `pnpm snap`, `pnpm demo` and `/verify` produce evidence a reviewer can read. Claims in PRs are labeled measured, inferred or guessed.
-3. **Restate intent before code.** Each task starts with the agent restating its goal, inputs, outputs and non-goals in the task file.
-4. **Small PRs, ordered commits, one task per branch and worktree.**
-5. **Fix the environment, not just the bug.** When an agent repeats a mistake, add a type, lint rule, test or fixture that catches it, and record it in the Rules and checks table below.
-6. **Autonomy inside the repo, gates outside it.** Work confined to this repository (ADRs, schema changes, contract code, defense changes, merges after green CI and fixed review findings) proceeds without waiting. Decisions are researched, then recorded in crow-spec's `decisions/decisions-today.md` for Rafa to overrule. Deploys, remote force pushes or history rewrites, real keys or money, anything published or sent to others, and repository access or settings wait for Rafa.
+The team's process (principles, roles, the task lifecycle, lanes and cadence) is kept privately, in crow-ops-private `control/team-process.md` (`docs/private-materials.md`). This page keeps what code and its checks need: each kind of change's recipe, and each hard rule's check.
 
 ## Change recipes
 
@@ -32,77 +25,12 @@ Rafa adopted these on 2026-11-07 ("Yes, adopt them") after the Change Lifecycles
 Rules for every kind:
 - **Tests follow the code.** A test is part of the change to the code it tests, not a kind of its own.
 - **Run the kind's local checks, not the whole suite.** CI is the gate. Run the full `pnpm verify` only once before a deploy, and only one at a time on the Mac.
-- **A review fixes only what blocks.** Fix the regressions the change introduces and any Critical or High finding, in one round. Everything else goes to the task's Handoff or the backlog. No second-family review unless Rafa asks.
-- **A change edits only its own task file.** The coordinator updates `docs/plan.md` once a day, in one docs commit, and writes the day's log entry in the private repository (Cadence, below). A deploy prints its record line, which goes into that commit with no record PR of its own. A later ticket, planned privately, generates plan status and the log from task fields and merged PRs.
-- **A change names its task, and the task names its roadmap row** (T-437; Rafa, 2026-11-14). A pull request names its task in its branch (`t-405-…`), its title or a `Closes T-nnn` line, or says "no ticket". The task file carries one header line above `## Intent`: `- **Roadmap row:** N70`, several IDs separated by commas (`N109, N119`), or `none` for work with no row. `scripts/id-check.mjs` fails a pull request that breaks either link and says what to add; it reads the line's shape only, from T-402 on. Crow Control's build ties the row to the work and reports a row ID that does not exist.
+- **A review fixes only what blocks.** Fix the regressions the change introduces and any Critical or High finding, in one round. Everything else goes to the PR's Handoff or the backlog. No second-family review unless Rafa asks.
+- **A change carries its own evidence.** The pull request body holds the task's evidence and handoff; the coordinator keeps the task file and the plan in crow-ops-private (`control/tasks/`, `control/plan.md`) and writes the day's log entry there. A deploy prints its record line, which goes into crow-ops-private `control/deploy-records.md`.
+- **A change names its task, and the task names its roadmap row** (T-437; Rafa, 2026-11-14). A pull request names its task in its branch (`t-405-…`), its title or a `Closes T-nnn` line, or says "no ticket"; `scripts/id-check.mjs` fails one that names none and says what to add. The task file, in crow-ops-private `control/tasks/`, carries one header line above `## Intent`: `- **Roadmap row:** N70`, several IDs separated by commas (`N109, N119`), or `none`. Crow Control's build ties the row to the work and reports a row ID that does not exist.
 - **A task number is reserved before it is used** (T-464; three collisions on 2026-11-14). Take a number with one command from a crow-private checkout: `node roadmap/ids.mjs reserve "<short title>" --repo <holdback|crow-private|both> --by <your session ID>`. It pushes an annotated tag `task/T-nnn` to rafaeldavid/crow, pushes one line to `control/reservations.txt` on crow-private `main`, and prints the number (T-682). The tag is the lock: a push fails when the tag exists, and the command takes the next number. A number counts as used when it has a tag, a reservation line, a task file in either repository or a branch name; a number named only in prose does not. Numbers skip the range `ids.mjs` keeps for fixtures (`RESERVED_T`) and go on with four digits above it. `next T` reads the same state and refuses without the network. A coordinator reserves a number before it names one in a brief. Three checks refuse what slips through, and the console reports it: `scripts/id-check.mjs` fails a pull request whose `docs/tasks/` holds two files with one number, or a task file from T-686 on with no `task/` tag; crow-private's ID check fails a file in its `roadmap/tasks/` from T-464 on with no reservation; Crow Control's build note names such files in both repositories.
 - **One agent per change, briefed once.** The brief carries the facts the agent needs, so it doesn't re-read the repository. Mechanical steps, such as a deploy, a refresh or a docs batch, use a small model.
 - **Budgets are targets, not stops** (Rafa, 2026-11-07: "Let's not add any stopping rules"). Rafa reviews tokens per change against them after a few days.
-
-## Roles (`.claude/agents/`)
-
-| Role | Does | Does not |
-| --- | --- | --- |
-| `architect` | Turns plan items into task files; drafts ADRs; sketches 2–3 alternative designs for contested interfaces (arena-style) and recommends one | Write production code |
-| `implementer` | Executes one task in its lane, test first; updates fixtures and docs it touches | Change schemas, contracts or defenses without an approved ADR |
-| `fixture-author` | Writes scenario fixtures and recordings from specs and bug reports; keeps `.expect.md` readable | Change production code |
-| `red-teamer` | Designs `attack.` and `neutrality.` fixtures; tries to break defenses and control assumptions | Merge anything |
-| `reviewer` | Reviews PRs against the spec, the litmus tests and the Rules and checks table; returns PASS, ISSUES or BLOCKED with evidence | Edit the PR |
-| `verifier` | Runs `/verify` on a branch, collects evidence, and checks claims against measured output | Fix code |
-
-For contracts, settlement and judgment code, a second review from a different model family runs only when Rafa asks (Change recipes): for example, the reviewer prompt run through another provider's CLI or MCP tool, mirroring the adjudicator's own cross-family rule.
-
-## Task lifecycle
-
-```mermaid
-flowchart LR
-  P[plan.md item] --> A[architect writes docs/tasks/T-xxx.md]
-  A --> H{needs ADR?}
-  H -- yes --> R[Rafa approves ADR]
-  H -- no --> I
-  R --> I[implementer: restate intent, worktree, test-first]
-  I --> F[fixtures + /verify]
-  F --> PR[PR with Evidence]
-  PR --> V[reviewer: PASS/ISSUES/BLOCKED]
-  V -- PASS --> G{human gate?}
-  G -- no --> M[merge]
-  G -- yes --> RA[Rafa approves] --> M
-  V -- ISSUES --> I
-```
-
-- **What exists first:** a build task starts from its "What exists" section, filled from `docs/what-a-deal-can-do.md` before any design; a task the protocol already covers stops there (Rafa, 2026-11-18).
-- **Task file:** `docs/tasks/T-xxx-<slug>.md`, from `_template.md`. It has a lane, dependencies, the paths the task may touch, acceptance criteria, an evidence block and a handoff block.
-- **Branch and worktree:** `git worktree add .worktrees/holdback-T-xxx -b t-xxx-<slug>`. `.worktrees/` sits inside the repo and is gitignored.
-- **Commits:** imperative subject, with the task ID in the body.
-- **PR template:** `.github/pull_request_template.md`, in pstack's opening-a-pr format: a Conventional Commits title, then Why, What changed, Scope, Tradeoffs, Blast Radius and Verification. Verification bullets come from `pnpm verify` and are labeled measured, inferred or guessed. Blast Radius names any human gate or litmus test the change touches. The task's acceptance checklist stays in the task file.
-- **Closing a task:** the PR that finishes a task says `Closes T-xxx` on a line of its own in its body (several: `Closes T-xxx, T-yyy`). Crow Control marks the task done from that merged PR, on any branch, so no PR exists only to set a Status line to done; a Status line only parks a task (paused, deferred or benched).
-- **Handoff:** before stopping, write what is done, what is not, how to resume, and which open questions remain into the task file.
-- **Decision log:** every non-trivial choice made inside a task goes into the task file's Decisions section. If the choice changes architecture, a contract or a defense, it becomes an ADR.
-
-## Lanes and ownership
-
-Parallel lanes own disjoint paths, which reduces merge conflicts. "Phase 1" below is the build phase of `docs/plan.md`, the demo walking skeleton on SimChain, done on 2026-11-01. It is not "phase one" of the contracts, the contract scope of ADR-0031.
-
-| Lane | Paths | Phase 1 tasks |
-| --- | --- | --- |
-| infra | root config, `.github/`, `.claude/` | T-001, T-011 |
-| research | `docs/research/` | T-002, T-003 |
-| core | `packages/core/`, `spec/` (read-only without ADR) | T-004, T-014 |
-| test | `packages/testkit/`, `fixtures/` (except `fixtures/clubs/`, `fixtures/terms/`, `fixtures/data/`) | T-005, T-010 |
-| settlement | `packages/settlement/` | T-006 |
-| api | `apps/operator/`, `packages/sdk/` | T-007 |
-| judgment | `packages/judgment/`, `apps/adjudicator/` | T-008, T-009 |
-| demo | `apps/demo/`, `fixtures/clubs/`, `fixtures/terms/`, `fixtures/data/` | T-012, T-013 |
-
-**Parallelization map for Phase 1:**
-1. T-001, T-002 and T-003 start together.
-2. T-004 and T-005 follow T-001.
-3. T-014 and T-008 follow T-004; T-006 follows T-004 and T-014.
-4. T-007 and T-009 follow T-006; T-012 follows T-007 and T-009.
-5. T-010 needs T-005, T-007, T-009 and T-012.
-6. T-013 needs everything.
-
-Deferred work: when a finding or decision is not needed for the honest-party demo, write it with its source and when it matters into the task's Handoff, for the founders' private backlog (`docs/private-materials.md`), instead of building it now.
 
 ## Rules and checks
 
@@ -142,7 +70,7 @@ Every hard rule in `CLAUDE.md` is enforced by a check, not just by instruction. 
 | Schemas never compile in a request | A Cloudflare Worker may not generate code inside a request. `packages/core/src/parse.startup.test.ts` runs every parser with `Function` disabled after import. Since T-233 the validators are compiled ahead of time (`packages/core/src/validators.generated.ts`), so none compiles at import either (next row). Added after T-029's lazy compile passed every Node test and took the live demo down with 1101 for minutes | T-029 |
 | Nothing compiles at a Worker's start-up | Cloudflare refuses an upload whose global scope takes more than 1 s of CPU (code 10021). `apps/demo-cloud/src/startup.test.ts` imports the built Worker in Node with `--disallow-code-generation-from-strings` and runs every core parser. `packages/core/src/validators.test.ts` fails on a stale generated module (regenerate with `node packages/core/scripts/validators.ts`) and checks the precompiled validators against a runtime compile. Added after Cloudflare refused two uploads (2026-11-03 and 2026-11-06), when Ajv's compile at import took about 90% of the start-up (measured) | T-233 |
 | A published script is the code CI ran | `site/try.mjs` is generated from `examples/try.ts`; the one command in `llms.txt` ("Try it") carries its sha256 and the lockfile's exact versions, filled in by `site/build.mjs`. `examples/try.test.ts` (in CI, which does not run `site/check.mjs`) fails on a stale bundle, page or command, and runs the bundle itself against the demo world; `site/check.mjs` and the publish build (`--out`) refuse a stale bundle. Added with T-037: a stale bundle published under a fresh sha256, or the reverse, fails every stranger's `shasum -c` | T-037 |
-| Docs claim only fixtures that exist | A test that every fixture `docs/plan.md`'s scenario index marks "exists" or "todo" has a file in `fixtures/scenarios/`, every file there has a row, and every fixture name in `docs/neutrality.md` outside a "planned" mark exists (proposed on 2026-11-03, when 29 indexed fixtures had no file and 9 files had no row) | Proposed |
+| Docs claim only fixtures that exist | A test that every fixture the plan's scenario index (kept privately) marks "exists" or "todo" has a file in `fixtures/scenarios/`, every file there has a row, and every fixture name in `docs/neutrality.md` outside a "planned" mark exists (proposed on 2026-11-03, when 29 indexed fixtures had no file and 9 files had no row) | Proposed |
 | Contract vectors are generated in the repository | `packages/core/src/eip712.vectors.test.ts` computes, from `spec/examples`, every value `contracts/test/unit/Vectors.t.sol` pins, so a change to the signed encoding moves both pins in one PR. Added in T-212 item 3, when T-202's generator had stayed outside the repository and ADR-0029 moved the domain | T-212 |
 | A signed-encoding change re-seats recordings, never re-judges them | When the commitment ID moves (a schema or domain bump), every judge input and some panels move. Re-seat: a judge still seated keeps its verdict with its bound fields refreshed, a newly seated one takes an unseated judge's verdict (same family first), `capturedFrom` kept. `node scripts/reseat-recordings.mjs [fixture...]` does it and prints every verdict that changed seat; it never changes a verdict. Done by hand for D27d, with the script for T-212 item 3; still proposed: `pnpm snap --reseat` in the testkit, with a test | Script (T-212) |
 | A test that needs Foundry runs somewhere in CI | `tests/ci-gated.test.ts` finds every test file with a gated suite or case (`skipIf`, `runIf`) and fails unless `.github/workflows/ci.yml`'s anvil job names it, or the test lists it as exempt with a reason. It also fails on an exemption that no longer applies, and on a path the workflow names that does not exist. The anvil job itself fails when one of its tests skips. The exemptions and their reasons are listed in `tests/ci-gated.test.ts`: tests that fork Sepolia and need a public RPC, the anvil halves of round 1's driver in `examples/` (minutes long, and one check is sensitive to machine load), tests gated on the platform, and opt-in measurement runs. Added after the review of PR 202: T-221's anvil end to end moved to `apps/demo-cloud/` and left that step, so its on-chain proofs would have merged green; the same failure mode as PR 139's `snap:local`. Until PR 263, seven suites of the demo world skipped in CI the same way | Built (T-313). Not covered: the `examples/e2e-*` anvil halves run only locally |
@@ -153,7 +81,3 @@ Every hard rule in `CLAUDE.md` is enforced by a check, not just by instruction. 
 | Each fetch before the one command costs the user an approval | The homepage's copied prompt carries the exact one command from `tryCommand()`, with its sha256, on a line of its own, and the visible page does not show it; `llms.txt` "Try it" asks for no fetch of `try.mjs` before the command and keeps the SHA-256 pin and the GitHub source. `examples/try.test.ts` (CI) and `site/check.mjs` fail otherwise. Added with T-229 after the failure repeated: 14 approvals per deal before T-037, and 4 on 2026-11-05 from a link-only prompt and an invitation to read `try.mjs` first (measured) | T-229 |
 | A test that waits on a server's state reads a client's record only after that client's own answer | When a test sees an operator's state move, the client that caused the move may not have its HTTP answer yet, so its own record lags. A check of that record waits for it with a short deadline, or reads the chain or the event log instead. The check to build: a helper for the round driver's checks (`examples/`) that polls a client record until a deadline, used in place of a single read after `until`. Proposed by T-231 after `scriptedDeal`'s check failed 2 of 3 `pnpm verify` runs under heavy machine load, with the round primary's decision on chain each time (measured) | Proposed (T-231; T-216's lane) |
 
-## Cadence
-
-- **Daily:** each active lane posts a three-line catch-up (done, next, blocked) to the day's log entry. The architect consolidates decisions needing Rafa at the top. The maintainers keep the daily log in the private repository, as `control/log/YYYY-MM-DD.md` (`docs/private-materials.md`). A session without the private checkout skips the entry; its task's Handoff section already records where it stands.
-- **End of phase:** a demo of the phase's evidence, plan updates, and ADRs closed or deferred.

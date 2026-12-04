@@ -58,7 +58,6 @@ export function keep({ root, rpc, reads = castReads, log = console.log }) {
 
 export const HISTORY = [
   { path: DATED, why: 'a dated record: the deployment it names' },
-  { path: 'docs/tasks/', why: 'dated history: task files' },
   { path: 'docs/reviews/', why: 'dated history: reviews' },
   { path: 'docs/operations.md', why: 'the dated record of each deploy' },
   { path: 'docs/audit/scope.md', why: 'rewritten for the frozen commit at cutover step 11.4' },

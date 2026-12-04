@@ -406,7 +406,7 @@ dl.gloss dt:first-of-type,dl.gloss dt:first-of-type + dd{border-top:0}
     ...findingRows,
     deployed,
   ].join('');
-  $('findings-note').innerHTML = `Findings come from the contract review (${code(S.review.file)}, ${esc(S.review.date)}), the hardening task (${code('docs/tasks/T-212-contract-hardening.md')}) and the audit's known issues (${code('docs/audit/known-issues.md')}). A finding counts as fixed when known-issues says so, or else when the review says so or T-212 marks its item done; a finding in known-issues' section 9 is not in phase one. The review's ${esc(S.infoCount)} informational items (I-1 to I-${esc(S.infoCount)}) are listed there; this page shows only those with a hardening item.`;
+  $('findings-note').innerHTML = `Findings come from the contract review (${code(S.review.file)}, ${esc(S.review.date)}), the hardening task T-212's item list (${code('tools/contract-stack/hardening.json')}) and the audit's known issues (${code('docs/audit/known-issues.md')}). A finding counts as fixed when known-issues says so, or else when the review says so or T-212 marks its item done; a finding in known-issues' section 9 is not in phase one. The review's ${esc(S.infoCount)} informational items (I-1 to I-${esc(S.infoCount)}) are listed there; this page shows only those with a hardening item.`;
 
   // Crow's source files, read from contracts/src.
   const where = (c) => (c.deployed ? 'Sepolia' : c.kind === 'library' ? 'Inside HoldbackRules' : c.kind === 'interface' ? 'Interface only' : 'Local tests only');

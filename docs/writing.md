@@ -20,7 +20,7 @@ Lead with the state, then the facts, then the action, in that order.
 1. **State,** from a fixed vocabulary:
    - **Severity** for findings and alerts: Critical, High, Medium, Low, Info.
    - **Component status:** Operational, Degraded, Down, Unknown.
-   - **Task status:** the words in `docs/plan.md` (todo, in progress, review, done, blocked).
+   - **Task status:** the words the task files use (todo, in progress, review, done, blocked).
 2. **What happened, where, and since when.** Name the component, file or PR, and the time: "API node 2 has answered 503 since 09:14 UTC."
 3. **Impact,** in one sentence: who or what it affects.
 4. **Next action and owner:** "Rafa merges PR 159." "The session on T-211, the reference adjudicator's checks, fixes it in its PR."
