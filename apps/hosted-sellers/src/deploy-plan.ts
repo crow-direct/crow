@@ -241,7 +241,7 @@ export async function deploySeller(fx: DeployEffects): Promise<number> {
       }
     }
   }
-  if (!flags.has('--check-only')) fx.log(`\nThe record line for docs/operations.md:\n\n${fx.recordLine({ title: `Hosted seller ${s.slug} deploy`, startedAt, commit, branch, failure, workers: [{ name, version, before, ...(rolledBack === undefined ? {} : { rolledBack }) }] })}\n`);
+  if (!flags.has('--check-only')) fx.log(`\nThe record line for the deploy records (crow-ops-private control/deploy-records.md):\n\n${fx.recordLine({ title: `Hosted seller ${s.slug} deploy`, startedAt, commit, branch, failure, workers: [{ name, version, before, ...(rolledBack === undefined ? {} : { rolledBack }) }] })}\n`);
   return failure ? 1 : 0;
 }
 
