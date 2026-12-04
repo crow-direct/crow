@@ -26,7 +26,8 @@ const VAULT_ABI = parseAbi([
 ]);
 const TOKEN_ABI = parseAbi(['function balanceOf(address) view returns (uint256)']);
 
-const CALL_GAS = 400_000n;
+const CALL_GAS_FLOOR = 300_000n;
+const CALL_GAS_FALLBACK = 1_500_000n;
 const VERIFICATION_GAS = 1_200_000n;
 const PRE_VERIFICATION_GAS = 100_000n;
 const DAY = 86_400;
@@ -122,6 +123,14 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     return hash;
   };
 
+  const visible = async (address: Address): Promise<void> => {
+    for (let i = 0; i < 30; i++) {
+      if ((await reader.getCode({ address })) !== undefined) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error(`${address} is still not visible on the network after 60 s; try again shortly`);
+  };
+
   const ensureFunded = async (account: Address, need: bigint): Promise<void> => {
     const have = await reader.getBalance({ address: account });
     if (have >= need) return;
@@ -135,11 +144,13 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const account = await reader.readContract({ address: COINBASE_WALLET_FACTORY, abi: WALLET_FACTORY_ABI, functionName: 'getAddress', args: [owners, 0n] });
       if ((await reader.getCode({ address: account })) === undefined) {
         await send(COINBASE_WALLET_FACTORY, encodeFunctionData({ abi: WALLET_FACTORY_ABI, functionName: 'createAccount', args: [owners, 0n] }));
+        await visible(account);
       }
       const salt = keccak256(account);
       const vault = await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'addressOf', args: [account, cfg.token, salt] });
       if ((await reader.getCode({ address: vault })) === undefined) {
         await send(cfg.vaultFactory, encodeFunctionData({ abi: VAULT_FACTORY_ABI, functionName: 'create', args: [account, cfg.token, salt] }));
+        await visible(vault);
       }
       return { account, vault };
     },
@@ -152,6 +163,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       if (action.kind === 'grant') {
         const c = caps(action);
         agent = privateKeyToAccount(generatePrivateKey()).address;
+        await visible(vault);
         const root = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [account] });
         inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'grant', args: [root, agent, c, `0x${randomBytes(32).toString('hex')}`, '0x'] });
         baseUnits = c.lifetime;
@@ -170,12 +182,21 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         display = [`Withdraw ${baseUnitsToUsd(baseUnits)} from your vault to your bank (Stripe test refund)`];
       }
       const fees = await reader.estimateFeesPerGas();
+      const callData = encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [vault, 0n, inner] });
+      let callGasLimit = CALL_GAS_FALLBACK;
+      try {
+        const measured = await reader.estimateGas({ account: entryPoint06Address, to: account, data: callData });
+        callGasLimit = (measured * 13n) / 10n + 50_000n;
+      } catch {
+        throw new RangeError('The vault would refuse this change as it stands. Nothing was sent.');
+      }
+      if (callGasLimit < CALL_GAS_FLOOR) callGasLimit = CALL_GAS_FLOOR;
       const op: UserOp = {
         sender: account,
         nonce: await reader.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [account, 0n] }),
         initCode: '0x',
-        callData: encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [vault, 0n, inner] }),
-        callGasLimit: CALL_GAS,
+        callData,
+        callGasLimit,
         verificationGasLimit: VERIFICATION_GAS,
         preVerificationGas: PRE_VERIFICATION_GAS,
         maxFeePerGas: fees.maxFeePerGas * 2n,

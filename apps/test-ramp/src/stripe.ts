@@ -28,7 +28,11 @@ async function post(fetchFn: typeof fetch, secretKey: string, path: string, body
   if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
   const res = await fetchFn(`${API}${path}`, { method: 'POST', headers, body });
   const json = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) throw new Error(`Stripe refused ${path}: HTTP ${res.status}`);
+  if (!res.ok) {
+    const e = (json['error'] ?? {}) as Record<string, unknown>;
+    const why = [e['code'], e['param'], e['message']].filter((x) => typeof x === 'string' && x.length > 0).join(' · ');
+    throw new Error(`Stripe refused ${path}: HTTP ${res.status}${why ? `: ${why}` : ''}`);
+  }
   if (json['livemode'] === true) throw new Error('refusing: Stripe returned a live-mode object');
   return json;
 }
@@ -36,16 +40,14 @@ async function post(fetchFn: typeof fetch, secretKey: string, path: string, body
 export async function createCheckoutSession(
   fetchFn: typeof fetch,
   secretKey: string,
-  input: { vault: string; cents: bigint; successUrl: string; cancelUrl: string },
+  input: { vault: string; cents: bigint; successUrl: string; cancelUrl: string; methods?: string[] },
 ): Promise<CheckoutSession> {
+  const methods = input.methods && input.methods.length > 0 ? input.methods : ['us_bank_account', 'card'];
   const body = new URLSearchParams({
     mode: 'payment',
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
     submit_type: 'pay',
-    'payment_method_types[0]': 'us_bank_account',
-    'payment_method_types[1]': 'card',
-    'payment_method_options[us_bank_account][verification_method]': 'instant',
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][unit_amount]': input.cents.toString(),
@@ -53,6 +55,8 @@ export async function createCheckoutSession(
     'metadata[vault]': input.vault,
     'payment_intent_data[metadata][vault]': input.vault,
   });
+  methods.forEach((m, i) => body.set(`payment_method_types[${i}]`, m));
+  if (methods.includes('us_bank_account')) body.set('payment_method_options[us_bank_account][verification_method]', 'instant');
   const json = await post(fetchFn, secretKey, '/checkout/sessions', body);
   return { id: String(json['id']), url: String(json['url']) };
 }
