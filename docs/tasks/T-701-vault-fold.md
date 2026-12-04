@@ -3,7 +3,7 @@
 - **Lane:** infra
 - **Phase:** 2
 - **Depends on:** T-700 (the `gitleaks` job), for a clean merge of `.gitleaksignore`
-- **Paths this task may touch:** `vault/`, `.gitmodules`, `.github/workflows/ci.yml` (the `changes`, `vault` and `check` jobs), `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `eslint.config.js`, `scripts/comment-guard.mjs`, `scripts/record-copies.mjs`, `tests/cut-feature-alignment.test.ts`, `README.md`, `docs/procurement-agent.md`, `site/vault.txt`, this file
+- **Paths this task may touch:** `vault/`, `.gitmodules`, `.github/workflows/ci.yml` (the `changes`, `vault` and `check` jobs), `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `eslint.config.js`, `scripts/comment-guard.mjs`, `scripts/record-copies.mjs`, `tests/cut-feature-alignment.test.ts`, `README.md`, `site/vault.txt`, this file
 - **Human gate:** cleared. Rafa, 2026-12-04: the engineering partner is not engaged yet, so no message is needed before the fold (T-058, R6).
 - **Status:** in progress
 - **Agent/session:** org-folds, a side session of the coordinator

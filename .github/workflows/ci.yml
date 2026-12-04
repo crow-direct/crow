@@ -364,7 +364,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            opts="--no-merges --first-parent $BASE..$HEAD"
+            opts="--no-merges $BASE..$HEAD"
           else
             first=$(jq -r '.commits[0].id // empty' "$GITHUB_EVENT_PATH")
             last=$(jq -r '.commits[-1].id // empty' "$GITHUB_EVENT_PATH")
