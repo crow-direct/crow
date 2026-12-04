@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, ROW_LINE, checkPr, duplicateProblems, rowLine, runCheck, taskIds } from '../scripts/id-check.mjs';
+import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, ROW_LINE, TAG_REMOTE, checkPr, duplicateProblems, rowLine, runCheck, tagMissing, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -94,7 +94,7 @@ describe('the ID check: the task file names its roadmap row (T-437)', () => {
 
 describe('every task file from T-402 on carries the line (the backfill, T-437)', () => {
   const tasks = new URL('../docs/tasks/', import.meta.url);
-  const files = readdirSync(tasks).filter((f) => /^T-\d{3}/.test(f) && Number(f.slice(2, 5)) >= FIRST_WITH_ROW);
+  const files = readdirSync(tasks).filter((f) => Number(/^T-(\d{3,4})(?![0-9])/.exec(f)?.[1] ?? 0) >= FIRST_WITH_ROW);
   it('has files to check', () => expect(files.length).toBeGreaterThan(0));
   for (const f of files) {
     it(f, () => {
@@ -145,10 +145,55 @@ describe('a task number has one task file (T-464)', () => {
 
   it('counts task files only (.md), in either case, and ignores other files', () => {
     expect(duplicateProblems(dir({ 'T-460-a.md': '# T-460\n', 't-460-lower.md': '# T-460\n' }))[0]).toContain('t-460-lower.md');
-    expect(duplicateProblems(dir({ 'T-461-a.md': '# T-461\n', 'T-461-notes.txt': 'x', 'T-4610-x.md': 'x', '_template.md': 'x' }))).toEqual([]);
+    expect(duplicateProblems(dir({ 'T-461-a.md': '# T-461\n', 'T-461-notes.txt': 'x', 'T-4610-x.md': 'x', 'T-46100-x.md': 'x', '_template.md': 'x' }))).toEqual([]);
+    expect(duplicateProblems(dir({ 'T-1000-a.md': '# T-1000\n', 'T-1000-b.md': '# T-1000\n' }))[0]).toContain('T-1000 has 2 task files');
   });
 
   it('passes this repository\'s docs/tasks/', () => {
     expect(duplicateProblems()).toEqual([]);
+  });
+});
+
+describe('a task file from T-686 on has a task/ tag on rafaeldavid/crow (T-682)', () => {
+  const tags = (...ids: string[]) => () => new Set(ids);
+  const cut = dir({
+    'T-685-before.md': head('T-685', '- **Roadmap row:** N173\n'),
+    'T-686-tagged.md': head('T-686', '- **Roadmap row:** N173\n'),
+    'T-687-guessed.md': head('T-687', '- **Roadmap row:** N173\n'),
+    'T-1000-four.md': head('T-1000', '- **Roadmap row:** N173\n'),
+  });
+
+  it('refuses each file from T-686 on with no tag, and says how to reserve', () => {
+    expect(FIRST_TAGGED).toBe(686);
+    expect(TAG_REMOTE).toBe('https://github.com/rafaeldavid/crow.git');
+    const p = tagProblems(cut, tags('T-686'));
+    expect(p).toEqual([`docs/tasks/T-1000-four.md ${tagMissing('T-1000')}`, `docs/tasks/T-687-guessed.md ${tagMissing('T-687')}`]);
+    expect(p[1]).toContain('node roadmap/ids.mjs reserve');
+    expect(p[1]).toContain('task/T-687');
+  });
+
+  it('passes once each file has its tag; files below T-686 need none', () => {
+    expect(tagProblems(cut, tags('T-686', 'T-687', 'T-1000'))).toEqual([]);
+    expect(tagProblems(dir({ 'T-685-x.md': '# T-685\n' }), () => { throw new Error('no read below T-686'); })).toEqual([]);
+  });
+
+  it('fails closed when the tags cannot be read, and names the numbers it could not check', () => {
+    const p = tagProblems(cut, () => { throw Object.assign(new Error('x'), { stderr: 'fatal: unable to access\nmore' }); });
+    expect(p).toHaveLength(1);
+    expect(p[0]).toContain('fatal: unable to access');
+    expect(p[0]).toContain('T-687');
+  });
+
+  it('fails the whole check on a missing tag, even when the pull request names a sound task', () => {
+    const r = runCheck({ branch: 't-686-x' }, cut, tags('T-686'));
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain('task/T-687');
+    expect(runCheck({ branch: 't-686-x' }, cut, tags('T-686', 'T-687', 'T-1000')).ok).toBe(true);
+  });
+
+  it('reads four-digit numbers in branches, titles and rows', () => {
+    expect(runCheck({ branch: 't-1000-four' }, cut, tags('T-686', 'T-687', 'T-1000'))).toMatchObject({ ok: true, ids: ['T-1000'] });
+    expect(rowLine('T-1000, N70').ok).toBe(true);
+    expect(taskIds(cut).has('T-1000')).toBe(true);
   });
 });
