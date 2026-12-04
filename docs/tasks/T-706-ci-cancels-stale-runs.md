@@ -3,7 +3,7 @@
 - **Lane:** shipping (CI)
 - **Phase:** 2 (roadmap stage 2)
 - **Depends on:** none
-- **Paths this task may touch:** `.github/workflows/ci.yml`, this file.
+- **Paths this task may touch:** `.github/workflows/ci.yml`, `scripts/metrics/ci-runs.mjs`, `tests/metrics/ci-runs.test.ts`, this file.
 - **Human gate:** yes, `.github/`. Rafa approved both changes on 2026-12-04 ("yes fix"), relayed by the coordinator.
 - **Status:** review
 - **Agent/session:** the CI rehaul session, 2026-12-04
@@ -20,7 +20,8 @@
 1. One concurrency group per workflow, event and PR number or ref, with `cancel-in-progress: true`. A newer push to a PR, or a newer merge on `main`, cancels the older run. The event is part of the group, so a merge never cancels the nightly run.
 2. A push to `main` applies the same path patterns a PR uses: forge runs only when `contracts/`, `fixtures/beacon/`, `.gitmodules` or `ci.yml` changed; the anvil suites only when a chain-side path changed. A compare that cannot be read, or that may be cut off at 300 files, runs everything.
 3. A nightly run at 03:00 UTC on `main` runs every job: it has no file list, so nothing skips, and the model check runs its full liveness configs. It also refreshes the forge build cache.
-4. PRs keep today's behaviour, including "must not skip" for the anvil suites.
+4. PRs keep today's behaviour, including "must not skip" for the anvil suites, with one narrowing: the chain patterns count `.github/workflows/` and `.github/actions/`, not all of `.github/`, so a CODEOWNERS-only change no longer starts forge and the anvil suites (PR 953 ran anvil for that reason).
+5. `scripts/metrics/ci-runs.mjs` keeps the same patterns, and `tests/metrics/ci-runs.test.ts` checks that `ci.yml` holds the chain, formal and contracts patterns exactly.
 
 ## Acceptance criteria
 
@@ -43,6 +44,10 @@ Measured on this Mac, 2026-12-04: the `changes` step, extracted from `ci.yml` an
 | pull_request | `docs/x.md` | false | false | false | false |
 | pull_request | `site/build.mjs` | true | false | false | false |
 | pull_request | `examples/take.ts` | true | true | false | false |
+| pull_request | `.github/CODEOWNERS` | true | false | false | false |
+| pull_request | `.github/workflows/walkthrough.yml` | true | true | false | false |
+
+`tests/metrics/ci-runs.test.ts` passes, 10 of 10.
 
 ## Handoff
 

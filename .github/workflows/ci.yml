@@ -41,7 +41,7 @@ jobs:
           contracts=true
           FORMAL='^(formal/|\.github/workflows/ci\.yml$)'
           CONTRACTS='^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)'
-          CHAIN='^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)'
+          CHAIN='^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/(workflows|actions)/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)'
           files=
           if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
             files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || files=

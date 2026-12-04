@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CHAIN_SIDE, DOCS_ONLY, buildCiReport, jobKey, kindOf, toMarkdown } from '../../scripts/metrics/ci-runs.mjs';
+import { CHAIN_SIDE, CONTRACTS_INPUTS, DOCS_ONLY, FORMAL_INPUTS, buildCiReport, jobKey, kindOf, toMarkdown } from '../../scripts/metrics/ci-runs.mjs';
 
 const T0 = Date.parse('2026-11-10T10:00:00Z');
 const at = (s: number) => new Date(T0 + s * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -63,7 +63,9 @@ describe('ci-runs', () => {
   it('uses the patterns of the changes job in ci.yml', () => {
     const yml = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     expect(yml).toContain(`grep -Ev '${DOCS_ONLY.source.replaceAll('\\/', '/')}'`);
-    expect(yml).toContain(`grep -E '${CHAIN_SIDE.source.replaceAll('\\/', '/')}'`);
+    expect(yml).toContain(`CHAIN='${CHAIN_SIDE.source.replaceAll('\\/', '/')}'`);
+    expect(yml).toContain(`FORMAL='${FORMAL_INPUTS.source.replaceAll('\\/', '/')}'`);
+    expect(yml).toContain(`CONTRACTS='${CONTRACTS_INPUTS.source.replaceAll('\\/', '/')}'`);
   });
 
   it('names the kind of a change from its files', () => {
