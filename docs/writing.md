@@ -40,10 +40,10 @@ A standing doc says how things work, so it stays true without an edit each time 
 
 - **No hand-written count or range of something that grows.** Leave out decision or task ID ranges, counts of tests, rows, files, lines or bytes, and measured run times. Point to the source instead: write "`docs/decisions-today.md` records the decisions", not a range of decision IDs.
 - **A value that lives in code or config is a variable.** A cap, a window, a fee or a version is filled in by a build script and compared with its source by a check, as `site/build.mjs` and `site/check.mjs` do for `site/llms.txt`. Where a doc has no such mechanism, name the source file instead of copying the value.
-- **Dated records keep their numbers,** with units: decisions and ADRs, `docs/decisions-today.md`, task files, reviews, research, the deploy record lines in `docs/operations.md`, and audit docs pinned to a commit. Each is a measurement at a time.
+- **Dated records keep their numbers,** with units: decisions and ADRs, crow-spec's `decisions/decisions-today.md`, task files, reviews, research, the deploy record lines in `docs/operations.md`, and audit docs pinned to a commit. Each is a measurement at a time.
 - **A rough duration may stay as an order of size,** such as "seconds" or "tens of minutes", where it tells an agent to run something in the background.
 
-`tests/design-map.test.ts` fails on the plainest cases in the standing docs: an ID range and a count of tests.
+`tests/standing-docs.test.ts` fails on the plainest cases in the standing docs: an ID range and a count of tests.
 
 ## Reports and reviews
 
@@ -55,7 +55,7 @@ A review, audit or incident report has these parts, in this order:
 
 ## Interface text (the console and the site)
 
-- **Buttons and links say what happens:** "Lock this tab", "Open the design map".
+- **Buttons and links say what happens:** "Lock this tab", "Open the contract stack".
 - **Empty states say what will appear and how:** "No key register yet: copy `keys.template.json` to your cost folder as `keys.json`."
 - **Every state has a word and a shape,** never colour alone.
 - **Headings are nouns or short noun phrases:** "Waiting on you", "Update flow".

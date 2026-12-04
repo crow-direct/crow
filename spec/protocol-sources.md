@@ -3,7 +3,7 @@
 - **For:** `protocol.md` v0.20012.
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
-All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
+All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record and Dnn an entry in the decision log, both in the spec repository's `decisions/` (https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions).
 
 ## 1. Sources by section
 

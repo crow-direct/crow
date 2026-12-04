@@ -36,7 +36,7 @@ Run for this page on 2026-11-12, on the lane `contracts-audit-ready` at `ba941e0
 
 **Added on purpose** (Rafa, 2026-11-11; D58; ADR-0033): **a payout address for the seller and a payment address for the buyer, each apart from the address that signs.** They are the escrow's receiver and payer (`_paymentInfo` in `HoldbackRules.sol`). The payment address funds the hold and receives every refund; the payout address receives every payment to the seller. Each may equal its signing address. The signed terms changed: schema v0.11, and EIP-712 domain version 0.8.
 
-**Added with the beacon rounds** (ADR-0032; decision D66 in `docs/decisions-today.md` records how the margin reaches core, the EVM chain and the service): the fallback's panel round is the first published after `judgeBy − 1 + BEACON_MARGIN`, and an escalation's the first after the escalation's block time plus `BEACON_MARGIN`. The margin is the constructor's last argument, read on chain as `BEACON_MARGIN()` and recorded as the record's `beaconMarginSec`; it is 0 only on a local chain.
+**Added with the beacon rounds** (ADR-0032; decision D66 in crow-spec's `decisions/decisions-today.md` records how the margin reaches core, the EVM chain and the service): the fallback's panel round is the first published after `judgeBy − 1 + BEACON_MARGIN`, and an escalation's the first after the escalation's block time plus `BEACON_MARGIN`. The margin is the constructor's last argument, read on chain as `BEACON_MARGIN()` and recorded as the record's `beaconMarginSec`; it is 0 only on a local chain.
 
 **Assumptions that are new with phase one:**
 
