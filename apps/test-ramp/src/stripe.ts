@@ -55,7 +55,7 @@ export async function createCheckoutSession(
     'metadata[vault]': input.vault,
     'payment_intent_data[metadata][vault]': input.vault,
   });
-  methods.forEach((m, i) => body.set(`payment_method_types[${i}]`, m));
+  methods.forEach((m, i) => body.set(`allowed_payment_method_types[${i}]`, m));
   if (methods.includes('us_bank_account')) body.set('payment_method_options[us_bank_account][verification_method]', 'instant');
   const json = await post(fetchFn, secretKey, '/checkout/sessions', body);
   return { id: String(json['id']), url: String(json['url']) };
