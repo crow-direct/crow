@@ -404,7 +404,7 @@ The maintainer: "Does this require code change for crest? Feels like something q
   - The signed data is bound to one vault and one chain by the vault's EIP-712 domain: the name, version, chain ID and the vault's address.
   - The grant's ID is `keccak256(parent, key, salt)`. Once created it stays taken, even after the grant closes, so the same signature never creates a second grant. No separate nonce is needed.
   - The deadline ends the signature's use.
-  - The signer's key is checked by ECDSA. The evaluation also weighed ERC-1271 for a contract signer; the build takes ECDSA only (below).
+  - The signer's key is checked by ECDSA. The evaluation also weighed ERC-1271 for a contract signer; the build takes ECDSA only (below). Since T-711, on the next version, a slip names its signer and a contract signer answers by ERC-1271 (section 21).
 - **Revocation.**
   - Before first use, three things stop it:
     - the deadline passes;
@@ -460,7 +460,7 @@ What was built (`grantBySig`, `cancelSignedGrant`, `SignedGrant`):
 - **It is not a bearer instrument.** The slip names the key it grants. Whoever submits it gains nothing, and only that key can sign the deals the grant pays. A slip that leaks before use lets its holder do only what the signer already chose: land that grant for that key, once.
 - **Replay.** The grant's ID, `keccak256(parent, controller, salt)`, is taken once and stays taken, even after the grant closes, so a second submission is refused.
 - **Cancelling an unused slip.** `cancelSignedGrant(parent, controller, salt, note)` takes the slip's grant ID out of use. It writes a closed grant under that ID and emits `Closed`. Anyone who may sign for that parent may call it: the parent's controller and every authority above it, the principal included. A submission after it is refused with `GrantExists`. A slip also ends at its deadline. Once a slip is used, `close` ends its grant as usual.
-- **Signatures.** 65-byte ECDSA with a low `s` only. A malleable twin, a 64-byte compact form, an invalid `v` or any other length is refused with `BadGrantSignature`. A contract that controls a grant grants by transaction: the vault never asks it by ERC-1271. An EIP-7702 account still holds its key, so it signs as any key does.
+- **Signatures.** 65-byte ECDSA with a low `s` only. A malleable twin, a 64-byte compact form, an invalid `v` or any other length is refused with `BadGrantSignature`. A contract that controls a grant grants by transaction: the vault never asks it by ERC-1271. An EIP-7702 account still holds its key, so it signs as any key does. Superseded on the next version by section 21: a contract signer answers by ERC-1271, and the key rule above still holds for keys.
 - **Only for a fresh key.** A slip lands only for a key that has never held a grant in the vault and has never been its principal. Closing a grant retires its key for slips, and so does a handover for the previous principal. So:
   - an older slip can never replace a key's later grant or give it fresh counters;
   - a spare slip, signed as a retry and kept back, can never restart a sub-agent the principal stopped, even after the sub-agent closes its own grant to free its key.
@@ -532,7 +532,7 @@ The coordinator relayed the go-ahead on the maintainer's recorded words: the vau
   - A deploy-time flag, `VAULT_IS_BUYER`: when true, the module pays only deals that name the paying vault as the buyer too (`BuyerNotTheVault` otherwise). The deploy script deploys only a true one, and checks it. The suites written for the agent's key as the buyer use a false one.
   - When the terms name the payment address as the buyer too, `agreeAndFund` charges the key that signed the agreement inside the vault's signature.
   - Four views rebuild the digests of the buyer's messages: the terms, the agreement, an early accept and the buyer's half of a settlement. `buyerMessage` dispatches to them and refuses any other call. The terms and agreement views refuse terms that name one party as buyer and seller, since the terms digest is also the one Holdback asks its seller to sign.
-- **The vault's signature** is `abi.encode(module, message, ecdsa)`. `message` is the calldata of one of those views, and `ecdsa` is a key's 65-byte signature of the digest under Holdback's EIP-712 domain. Holdback's operators pass it to `isValidSignature` unread.
+- **The vault's signature** is `abi.encode(module, message, ecdsa)`. `message` is the calldata of one of those views, and `ecdsa` is a key's 65-byte signature of the digest under Holdback's EIP-712 domain. Holdback's operators pass it to `isValidSignature` unread. On the next version it is `abi.encode(module, message, signer, signature)` (section 21).
 
 **The rule.** The vault says yes when all of these hold:
 1. The module is enabled at the top vault.
@@ -619,7 +619,7 @@ The vault as the buyer adds 43,471 execution gas and 13,500 calldata gas: 56,971
   - **The module field is not signed.** A relayer can swap it for another enabled module. That module must rebuild the same digest, and for a funded deal it must be the module that paid.
   - **A settlement digest names no buyer.** So the vault also answers for a settlement of a deal it paid with the agent's key as the buyer. Holdback never asks the vault about such a deal.
   - **After the escrow's expiry** anyone may end the commitment, and the vault then signs for no one on that deal. The hold comes back by the vault's `reclaim` or by Holdback's timeouts.
-  - **Contract principals cannot sign.** A multisig cannot sign for the vault: the signer is an ECDSA key.
+  - **Contract principals cannot sign.** A multisig cannot sign for the vault: the signer is an ECDSA key. The next version lifts this (section 21).
   - **Leave only the vault-buyer module enabled.** A module without `VAULT_IS_BUYER` enabled beside it, such as Sepolia's current one, reopens the agent's own-key route [measured, red team X5 and the review's re-check].
   - **An agent's seller offer and its terms yes are the same bytes.** When an agent's key is a deal's seller, its seller signature is byte for byte the ECDSA signature inside the vault's yes on the terms, since both sign the terms digest. It gives no power after a stop [measured, red team R3].
 - **The re-checks at `7fa34dc`** [measured]: the review passed, finding nothing Medium or above. The red team's 54 attacks, its first 37 rerun and 17 new ones against the fixes, left every fix holding. Its Low (a sibling agent funding another's terms) and the notes above are as documented.
@@ -702,6 +702,60 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
     - **O-3:** a stop later in the charge's own transaction does not revoke its approval. That comes from the earlier design, not from SF-4.
     - **O-4:** at a rate above 0 the fee is owed when the vault approves a payment, not when the token pulls it. So an enabled module that charges again with a nonce the token has already spent, or abandons a charge, has the vault owe the fee for a payment that never left. The cost is at most the rate times that amount. It predates SF-4, needs an enabled module, and cannot happen at the deployed rate of 0. The smallest fix is to refuse in `charge` a nonce the token already reports as used. Not built: it is known limit K-21 in the readiness note, to take with the next contract version or before any factory with a rate above 0.
 
+### 21. Contract owners and contract agents sign (T-711, 2026-12-04; built on `vault-next-version`, not deployed)
+
+**The decision.** The maintainer, 2026-12-04, while designing fiat-to-vault onboarding: contracts must be able to control vaults. One passkey-backed embedded key is the default owner. Several approvers with a threshold are an advanced option, which makes the owner a team account such as a Safe or a Splits Teams vault (Splits' contracts are GPL-3.0: Crow uses their deployed contracts and copies none of their code). Agents may be contracts too, such as ERC-4337 accounts. Until this version every signature the vault checks was a 65-byte low-`s` ECDSA signature, so a contract could act only by sending transactions (known limit K-10).
+
+**The research pass.** A Fable max-effort pass ran on 2026-12-04 (kept privately, crow-ops-private `research/2026-12-04-vault-contract-signers.md`). It tested the design below against real account code: a Coinbase Smart Wallet with a key owner and with a passkey owner, Solady's ERC-4337 account (ERC-7739) and a Safe 1.4.1 on a fork of Sepolia. Each signed a grant and a Holdback deal through this build, with Holdback's rules contract unchanged [measured, in the pass's scratch projects]. It found no path that moves money past a limit or out of a hold.
+
+**What is built.**
+1. **One rule for every signature** (`CrestVault._signedBy`). A zero signer is a no. A 65-byte signature with a low `s` that recovers the named signer is a yes, which covers a key with code such as an EIP-7702 account. Otherwise a signer with code gets one static ERC-1271 call with all the caller's gas, and only exactly 32 bytes holding the magic value are a yes. A revert, running out of gas, a short or long answer or any other value is a no, and only 32 bytes are ever copied. The call copies the pattern of the merchant-list call.
+2. **A signed grant names its signer** inside what is signed: `SignedGrant` ends with `address signer`, a new type hash. `grantBySig` checks that signer's signature and runs `grant`'s checks with it. A wrong signature is now refused with `BadGrantSignature`, where a key's slip used to recover another key and fail with `NotAuthorized`.
+3. **The vault's buyer signature names its signer:** `abi.encode(module, message, signer, signature)`. The module charges `signer`'s grant. In the same transaction the rules contract asks the vault, which checks the signer's standing first (`signsFor` for a paid deal, `checkPath` before funding) and then its signature, so it asks by ERC-1271 only a contract with standing here. A blob naming no signer is refused by the module (`BadBuyerSignature`); a named signer whose signature fails is refused by Holdback (`BadSignature`), and the charge reverts with it.
+4. **The low-`s` rule now holds on the buyer path too,** so a high-`s` twin of a key's signature is a no there. Known limit K-6 does not apply to this version.
+5. **Direct calls are unchanged.** A contract that sends transactions acts as before.
+6. **The client** names the agent's key as the signer (`client/vault-buyer.ts`). It still signs with a key only; a contract agent's client needs its account's own signature form.
+
+**Why each choice** [the pass's findings, labels as there]:
+- **An own dispatch, not Solady's `SignatureCheckerLib`.** The vendored checker (v0.1.1) takes a high-`s` twin and the 64-byte compact form, takes an over-long answer that starts with the magic value, and never tries the key of an address with code, so it would refuse a key the day its wallet attaches an EIP-7702 delegation [measured]. 7 of the 9 low-entropy test keys of these suites carry a delegation on Sepolia today [measured, `eth_getCode`, 2026-12-04]. Trying the key first is safe here because the recovered address must equal the named signer [inferred].
+- **All gas, no cap and no floor.** Real accounts answered in 17,900 to 41,864 gas (a passkey wallet about 32,400 with Sepolia's P-256 precompile, EIP-7951, live since 2025-10-14), and a passkey wallet without the precompile in 374,949 [measured]. EIP-1271 warns against a fixed gas amount [documented]. A failed or starved answer is only ever a no that reverts the sender's own call: `grantBySig` reverts, and Holdback's `_requireSigned` reverts (`HoldbackRules.sol:581-587`, asked at `:192`, `:355`, `:393`) [measured]. A defective account that skips a check when part of it runs out of gas can be starved into a yes only when its own check costs about 2 million gas or more [measured, the pass's sweeps].
+- **The digest goes unchanged.** A defensive rehash breaks ERC-7739 typed data and makes a Safe's owners approve a hash they cannot read [measured for ERC-7739; inferred for Safe]. Safe, Coinbase Smart Wallet, ERC-7739 accounts and Splits vaults each bind their own address [measured, except Splits documented].
+- **No ERC-6492 on chain.** The buyer answer is a view, and a deploy hook in `grantBySig` would let anyone have the vault make a call of their choosing. An account signs once it is deployed; a relayer can batch its deployment first [inferred].
+- **The fresh-key rule stays.** It is about the grantee's address; a contract grantee lands as a fresh key, and changing a contract's owners does not make its address fresh.
+- **A vault as another vault's principal or agent is inert.** Its ERC-1271 answer never fits another vault's question, and it cannot send the transactions a principal needs. Documented, tested, not refused: the factory cannot tell an inert principal from any other contract that sends no calls.
+
+**Tests** [measured, 2026-12-04]:
+- `test/ContractSigners.t.sol`, 20 tests with stand-ins (`test/mocks/Signers.sol`): a 2-of-3 multisig in Safe's way and a 4337-style account each own a vault, sign grants and step in on a funded deal after stopping a contract agent; a contract agent agrees, accepts early and settles for the vault; a multisig agent; a key with code; owner rotation; a handover between contracts; gas.
+- `test/redteam/ContractSigners.t.sol`, 29 attack tests and observations: signers that always say yes (as agent, as sub-agent, with no standing, as principal), revert, burn gas, flood or shorten the answer, answer one bit off, write state, loop back into the vault, forward a sibling's signature; a precompile or an echo as signer; replay across vaults and across accounts sharing an owner key; an undeployed account and an ERC-6492 wrapper; a contract named as signer that never signed; a vault as signer, as token and as controller above a stopped agent; a defective signer starved at every gas value from 1.4 million down; a key's malleable and compact signatures on both paths.
+- The existing suites move to the new field and blob; 11 tests now expect `BadGrantSignature` where a wrong signature used to give `NotAuthorized`, and the two signatures made by `cast wallet sign --data` are regenerated for the new type.
+
+**Gas** [measured, `forge test --isolate`]:
+
+| | `main` | This version |
+| --- | --- | --- |
+| A slip signed by a key (`test_gas_aSignedGrant`), execution | 191,860 | 192,709 |
+| The same, calldata | 4,996 | 5,352 |
+| A funding with the vault as the buyer, execution | 494,272 | 490,091 |
+| The same, calldata (bytes) | 32,308 (3,460) | 32,676 (3,492) |
+
+A slip at the root costs 171,544 execution gas signed by a key, 181,198 by an account and 187,980 by a 2-of-3 multisig; a funding costs 496,091 agreed by a key and 505,671 by an account (`test/ContractSigners.t.sol`, `test_gas_*`).
+
+**Limits of this version** (readiness note, K-22 to K-27):
+- Two raw-hash accounts with one owner key, both agents of one vault, accept each other's buyer signatures: the `signer` field is not signed, like `module` (K-7), so a relayer can move a deal from one account's grant to the other's. Each grant's limits hold, and one key controls both. Holdback's own rule is the same: a contract wallet that signs must bind its own address (its known issue OS-3).
+- A contract signer's answer can change and change back; a Safe can also approve a hash on chain for good. A slip's deadline and `cancelSignedGrant` still end it. Rotating owners is not a cancel.
+- A defective signer whose own check costs about 2 million gas or more and fails open can be starved into a yes.
+- An account not yet deployed signs nothing.
+- On a signed grant the vault asks the named signer before its authority is checked, at the sender's cost.
+- A top vault whose principal is a vault, or any contract that sends no calls, locks its money.
+
+**What waits.**
+- **Tests against real account code** (Coinbase Smart Wallet and Solady's account are in the tree through Holdback's submodules; a Safe runs on a fork from its deployed code). Each outside contract is the maintainer's to admit (open item 7), and the wallet's tests compile GPL-3.0 ERC-4337 interface files in test builds. Open item 15.
+- **Splits Teams** on Sepolia: whether it is deployed there is not checked [guessed]. It is supported through ERC-1271 with no code copied.
+- **The client** signs with a key only; a contract agent's signing goes with the onboarding build.
+- **Holdback's operators** read a contract buyer through `eth_call` already (`packages/settlement/evm/signer-reads.ts`); one test with a vault whose agent is a contract belongs in their contract-signer tests.
+- **The deploy.** A new factory and module at new addresses, the maintainer's to deploy. Vaults of the deployed factory keep the ECDSA rule.
+- **A second review from another model family** was not run: the maintainer said "No second family run at this time" (2026-12-04).
+
 ## Open, for the maintainer
 
 1. **The fee** (section 14): decided and built. The sweeper's destination is decided when a fee is switched on. The red team's three questions are decided as built (2026-11-19). Asked "Do you want to keep all three as built?", the maintainer said "Yes, keep all three":
@@ -769,5 +823,11 @@ The stable build is the tag `vault-stable-1` (`main` `7fbeed4`, 2026-11-25), the
       - It still does not stop a fresh key while the agent may delegate, so it holds only together with the delegation switch. State that beside it.
       - Tests that must fail: the agent, or anyone between the pauser and the grant, resuming; the agent replacing the paused grant by `grant` or by a slip; the agent widening or re-listing its way round the pause; a handover or a moved key clearing the record. A higher authority's resume must still land, and a pause must still always land (section 18).
       - Also needed: one more stored field per paused grant, the `PausedSet` event unchanged, and a new factory.
+15. **Contract signers, the choices the research pass left to the maintainer** (T-711, section 21, 2026-12-04). Built as recommended; each can be overruled.
+    - **Gas to a contract signer:** all of it, no cap and no floor. A cap refuses real accounts; a floor adds nothing below about 2 million gas.
+    - **Raw-hash accounts that share an owner inside one vault:** a known limit (K-22), as Holdback took its OS-3. The alternative binds the signer through the messages' signed `nonce`, a new rule in the vault, the module, the client and the operators' prepare step.
+    - **A vault named as a principal:** documented, not refused in the factory.
+    - **Tests against real account code:** recommended, waiting for the maintainer under item 7, since the wallet's tests compile GPL-3.0 interface files in test builds.
+    - **Splits Teams:** supported through ERC-1271 only; tested on a fork once its Sepolia addresses are known.
 
 The repository's visibility is settled: public since 2026-11-19, with secret scanning, push protection, private vulnerability reporting, and a rule on `main` that takes changes only by pull request with both checks passing.
