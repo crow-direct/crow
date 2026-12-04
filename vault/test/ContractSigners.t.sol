@@ -162,38 +162,47 @@ contract ContractSignersTest is ContractSignersBase {
         teamVault.grantBySig(s, sig);
     }
 
-    // Gas, measured with `forge test --isolate --match-test test_gas_ -vv`.
+    // Gas, measured with `forge test --isolate --match-contract ContractSignersTest --match-test test_gas_ -vv`: each
+    // logs the execution gas of one call from cold storage.
 
-    function test_gas_aSlipSignedByAKey_aMultisigAndAnAccount() public {
-        (ICrestVault.SignedGrant memory s, bytes memory sig) = _slipBy(vault, buyer, agentGrant, sub, "key");
+    function test_gas_aSlipSignedByAKey() public {
+        (ICrestVault.SignedGrant memory s, bytes memory sig) = _slipBy(vault, principal, ROOT, sub, "key");
         uint256 g = gasleft();
         vault.grantBySig(s, sig);
         emit log_named_uint("a slip signed by a key", g - gasleft());
-        (s, sig) = _slipBy(teamVault, address(team), ROOT, sub, "multisig");
-        g = gasleft();
+    }
+
+    function test_gas_aSlipSignedByATwoOfThreeMultisig() public {
+        (ICrestVault.SignedGrant memory s, bytes memory sig) = _slipBy(teamVault, address(team), ROOT, sub, "multisig");
+        uint256 g = gasleft();
         teamVault.grantBySig(s, sig);
         emit log_named_uint("a slip signed by a 2-of-3 multisig", g - gasleft());
-        (s, sig) = _slipBy(accountVault, address(ownerAccount), ROOT, sub, "account");
-        g = gasleft();
+    }
+
+    function test_gas_aSlipSignedByAnAccount() public {
+        (ICrestVault.SignedGrant memory s, bytes memory sig) =
+            _slipBy(accountVault, address(ownerAccount), ROOT, sub, "account");
+        uint256 g = gasleft();
         accountVault.grantBySig(s, sig);
         emit log_named_uint("a slip signed by an account", g - gasleft());
     }
 
-    function test_gas_aFundingAgreedByAKeyAndByAnAccount() public {
-        H.Terms memory t = _bterms(vault);
+    function test_gas_aFundingAgreedByAKey() public {
+        _measureFundingFor(vault, buyer, "a funding agreed by a key");
+    }
+
+    function test_gas_aFundingAgreedByAnAccount() public {
+        _measureFundingFor(teamVault, address(agentAccount), "a funding agreed by an account");
+    }
+
+    function _measureFundingFor(CrestVault v, address signer, string memory label) internal {
+        H.Terms memory t = _bterms(v);
         bytes memory sellerSig = _sellerSig(t, SELLER_PK);
         H.Acceptance memory acc = _acceptance(t, ADJ_PK);
-        H.Agree memory a = _agreeFor(t, buyer);
+        H.Agree memory a = _agreeFor(t, signer);
         uint256 g = gasleft();
         module.agreeAndFund(t, sellerSig, acc, a, H.Funding({signature: new bytes(65)}));
-        emit log_named_uint("a funding agreed by a key", g - gasleft());
-        t = _bterms(teamVault);
-        sellerSig = _sellerSig(t, SELLER_PK);
-        acc = _acceptance(t, ADJ_PK);
-        a = _agreeFor(t, address(agentAccount));
-        g = gasleft();
-        module.agreeAndFund(t, sellerSig, acc, a, H.Funding({signature: new bytes(65)}));
-        emit log_named_uint("a funding agreed by an account", g - gasleft());
+        emit log_named_uint(label, g - gasleft());
     }
 
     function _idOf(ICrestVault.SignedGrant memory s) internal pure returns (uint256) {
