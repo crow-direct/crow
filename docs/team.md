@@ -31,6 +31,7 @@ Rafa adopted these on 2026-11-07 ("Yes, adopt them") after the Change Lifecycles
 
 Rules for every kind:
 - **Tests follow the code.** A test is part of the change to the code it tests, not a kind of its own.
+- **One focused test per acceptance criterion** (T-687; Rafa's test-burden targets, 2026-12-04). A new case is a row in an existing table. Find tests by title with `pnpm exec vitest list <path>` and open only the file beside the change. Run the tests beside the change once before pushing; CI runs the rest. Scratch checks stay in `reports/scratch/`. `ci/test-classes.txt` sets what an agent may do with each test: evidence tests run and open only on a failure, and change an assertion only with a decision ID (`docs/testing.md`, Test classes).
 - **Run the kind's local checks, not the whole suite.** CI is the gate. Run the full `pnpm verify` only once before a deploy, and only one at a time on the Mac.
 - **A review fixes only what blocks.** Fix the regressions the change introduces and any Critical or High finding, in one round. Everything else goes to the task's Handoff or the backlog. No second-family review unless Rafa asks.
 - **A change edits only its own task file.** The coordinator updates `docs/plan.md` once a day, in one docs commit, and writes the day's log entry in the private repository (Cadence, below). A deploy prints its record line, which goes into that commit with no record PR of its own. A later ticket, planned privately, generates plan status and the log from task fields and merged PRs.

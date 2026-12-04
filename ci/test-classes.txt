@@ -1,0 +1,50 @@
+# Test classes (T-687; docs/plans/test-burden.md). `node scripts/test-classes.mjs <paths>` prints each path's class.
+#
+# One rule per line: `<kind> <glob>`. `*` matches within one folder, `**` across folders.
+#   test <glob>        a file that is a test; anything else is source and has no class
+#   evidence <glob>    run it; open it only on a failure; add cases freely; change or delete an assertion only with a
+#                      decision ID; never hand-edit a snapshot
+#   spec <glob>        laws, property tests, the API contract test, scenario fixtures: read first, edit with a decision
+#   guard <glob>       tests that check the repository itself: no new hand-kept list; print the fix command
+#   working <glob>     unit tests: read and edit only the file beside the changed source
+#   evidence named-in <glob>   a test file a standing doc names by its path is evidence
+# The first class rule that matches wins; a test no rule matches is working. Write rules, never a list of test files,
+# so a new test needs no edit here.
+
+test **/*.test.ts
+test **/*.test.tsx
+test **/*.test.mjs
+test **/*.test.js
+test **/*.t.sol
+test contracts/test/**
+test formal/**/*.tla
+test formal/**/*.cfg
+test fixtures/scenarios/**
+test tests/**
+
+evidence contracts/test/**
+evidence formal/**
+evidence fixtures/scenarios/attack.*
+evidence fixtures/scenarios/neutrality.*
+evidence fixtures/scenarios/error.*
+evidence **/*redteam*
+evidence **/*red-team*
+evidence **/*attack*.test.ts
+evidence **/neutrality.test.ts
+evidence **/*.anvil.test.ts
+evidence packages/settlement/evm/*.test.ts
+evidence named-in CLAUDE.md
+evidence named-in docs/*.md
+evidence named-in docs/audit/**/*.md
+
+spec **/oracles/**
+spec **/*.laws.test.ts
+spec **/properties.test.ts
+spec **/*.properties.test.ts
+spec **/*.property.test.ts
+spec tests/contract/**
+spec tests/spec.test.ts
+spec fixtures/scenarios/**
+
+working tests/metrics/**
+guard tests/**
