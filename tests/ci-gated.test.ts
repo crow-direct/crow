@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ciAnvilPaths, gatedOutsideCi } from '../scripts/health.mjs';
+import { CI_ANVIL_LISTS, CI_DOCS_LIST, ciAnvilPaths, gatedOutsideCi, readCiList } from '../scripts/health.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 
@@ -29,12 +29,18 @@ const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples
   .split('\n')
   .filter((p) => p.endsWith('.test.ts'));
 const tests = tracked.map((path) => ({ path, text: readFileSync(`${root}${path}`, 'utf8') }));
-const named = ciAnvilPaths(readFileSync(`${root}.github/workflows/ci.yml`, 'utf8'));
+const named = ciAnvilPaths(CI_ANVIL_LISTS.map((path) => readCiList(path)));
+const workflow = readFileSync(`${root}.github/workflows/ci.yml`, 'utf8');
 
 describe('gated test files and CI', () => {
-  it('CI names test paths that exist, so a renamed file cannot drop out of the anvil job unseen', () => {
-    expect(named.length).toBeGreaterThan(0);
+  it('the anvil lists name test paths that exist, so a renamed file cannot drop out of the anvil job unseen', () => {
+    for (const list of CI_ANVIL_LISTS) expect(ciAnvilPaths([readCiList(list)]).length).toBeGreaterThan(0);
     expect(named.filter((p) => !existsSync(`${root}${p}`))).toEqual([]);
+  });
+
+  it('the workflow reads every list in ci/ and names no test path itself', () => {
+    for (const list of [...CI_ANVIL_LISTS, CI_DOCS_LIST]) expect(workflow).toContain(list);
+    expect(workflow.match(/[\w./-]+\.test\.ts/g) ?? []).toEqual([]);
   });
 
   it('every gated test file is named in CI or exempt here with a reason', () => {

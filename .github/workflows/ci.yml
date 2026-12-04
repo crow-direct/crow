@@ -72,7 +72,7 @@ jobs:
             # them always, and so does a pull request whose file list can't be read.
             # The deploy tools the anvil suite runs on a chain count too (T-410): sourcify-verify, deploy-rehearsal,
             # record-copies.
-            if [ -z "$(printf '%s\n' "$files" | grep -E '^(contracts/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)')" ]; then chain=false; fi
+            if [ -z "$(printf '%s\n' "$files" | grep -E '^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)')" ]; then chain=false; fi
             echo "$(printf '%s\n' "$files" | wc -l) changed files"
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
@@ -128,15 +128,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: >-
-          pnpm vitest run
-          tests/cut-feature-alignment.test.ts tests/decisions-status.test.ts tests/design-map.test.ts
-          tests/id-check.test.ts tests/site-guides.test.ts tests/docs-tests.test.ts
-          tests/record-copies.test.ts tests/install-rules.test.ts tests/secrets-refs.test.ts
-          tests/contract-stack.test.ts tests/outside-scan.test.ts tests/what-a-deal-can-do.test.ts
-          tests/security-review-form.test.ts tests/contract/openapi.contract.test.ts
-          examples/examples.test.ts apps/demo-cloud/src/world.test.ts apps/demo-cloud/src/worker.test.ts
-          apps/operator/src/envelope-spec.test.ts apps/operator/src/sim-world.test.ts
+      - name: docs tests, listed in ci/docs-tests.txt
+        run: |
+          mapfile -t paths < <(grep -E '\S' ci/docs-tests.txt)
+          test "${#paths[@]}" -gt 0
+          pnpm vitest run "${paths[@]}"
 
   test:
     name: test (${{ matrix.shard }}/4)
@@ -203,15 +199,9 @@ jobs:
       matrix:
         suite:
           - name: settlement
-            paths: packages/settlement/evm packages/testkit/src/runner.test.ts
+            list: ci/anvil-settlement.txt
           - name: world
-            paths: >-
-              apps/demo-cloud/src/live.test.ts apps/demo-cloud/src/lanes.test.ts
-              apps/demo-cloud/src/one-world.anvil.test.ts apps/demo-cloud/src/registration.anvil.test.ts
-              apps/demo-cloud/src/timeouts.anvil.test.ts apps/demo-cloud/src/first-take.anvil.test.ts apps/adjudicator/src/drand-contract.redteam.test.ts
-              apps/demo-cloud/src/write-faults.anvil.test.ts
-              examples/e2e-adjudicator.test.ts examples/send-timeout.test.ts examples/signer-anvil.test.ts
-              examples/take.test.ts examples/setup-publish.test.ts examples/deal-record-chain.test.ts
+            list: ci/anvil-world.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -260,11 +250,12 @@ jobs:
       - run: pnpm build
       - name: anvil tests (must not skip)
         env:
-          SUITE_PATHS: ${{ matrix.suite.paths }}
+          SUITE_LIST: ${{ matrix.suite.list }}
         run: |
           set -o pipefail
-          # The paths are this file's own fixed list, split on spaces on purpose.
-          pnpm vitest run $SUITE_PATHS --reporter=verbose | tee anvil-tests.log
+          mapfile -t paths < <(grep -E '\S' "$SUITE_LIST")
+          test "${#paths[@]}" -gt 0
+          pnpm vitest run "${paths[@]}" --reporter=verbose | tee anvil-tests.log
           # Any skipped test fails the job, whatever its name: vitest's summary prints "N skipped".
           if grep -Eq "[0-9]+ skipped" anvil-tests.log; then echo "anvil tests skipped: Foundry or contracts/out missing" >&2; exit 1; fi
 
