@@ -291,7 +291,7 @@ export const DIRECT: Scenario[] = [
       if (paused) {
         r.step = 'PAUSED';
         r.say(`holdback-op1 broadcast the delivery from lane ${lane} at nonce ${nonce} and has not answered yet.`);
-        r.say('Now redeploy holdback-op1 with the same code, from the holdback checkout at the commit it runs (docs/operations.md, the latest deploy):');
+        r.say('Now redeploy holdback-op1 with the same code, from the holdback checkout at the commit it runs (the latest deploy record, crow-ops-private control/deploy-records.md):');
         r.say(`  pnpm -C ${CHECKOUT} exec wrangler deploy -c ${CHECKOUT}/apps/demo-cloud/wrangler.op1.jsonc`);
         r.say('Then type deployed and press Enter here; any other line is ignored, so an Enter typed earlier cannot end the pause. The driver then checks that holdback-op1 restarted, and that the delivery\'s events and the buyer\'s key are served.');
         const pausedAt = Date.now();
