@@ -124,7 +124,7 @@ An adversarial run only tests the protocol if no party can sign as another. A ru
 
 ## Test classes (T-687)
 
-`ci/test-classes.txt` sorts every test into one of four classes by rule; `node scripts/test-classes.mjs <paths>` prints each file's class, and `--summary` counts them. A test no rule matches is working, so a new test needs no edit there. The plan behind the classes is `docs/plans/test-burden.md`.
+`ci/test-classes.txt` sorts every test into one of four classes by rule; `node scripts/test-classes.mjs <paths>` prints each file's class, and `--summary` counts them. A test no rule matches is working, so a new test needs no edit there. The plan behind the classes is `docs/plans/test-burden.md`. `node scripts/test-tokens.mjs` reports tests' share of task-session token cost from the local transcripts, by class and per change (T-688).
 
 | Class | What | What an agent does with it |
 | --- | --- | --- |
