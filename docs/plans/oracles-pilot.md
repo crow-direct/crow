@@ -19,7 +19,36 @@ Revised conclusions:
   - no test can be retired on these laws;
   - the package's limits (TypeScript only, no per-test attribution, Vitest only) stand;
   - CI friction is process, and Forge tests stay.
-- **Next:** a rematch on `state.ts` with refusal laws over hostile inputs and the fake clock, measured with the same gap check and replay. The results will be added below.
+## Round two: laws scoped to what the tests cover (2026-12-04)
+
+New file `packages/core/oracles/machine.oracle.test.ts`, with `machine-model.ts` and `machine-driver.ts` (1,466 lines). It calls `offer` and `step` directly in both profiles. Its generators cover all 18 problem types `state.ts` can return, with about 110 single faults. The model, written from `docs/architecture.md`, `formal/Holdback.tla` and the ADRs the code cites, decides every refusal itself. Three laws:
+- `state.refusals`;
+- `state.transitions`, field by field;
+- `state.time-edges`, 1 s before, at and after each deadline, message and mandate expiry, and the beacon round ±1.
+
+It has 12 calibrations, all rejected, and passes 675 of 675 tests in 3.7 s [measured].
+
+Same seed, same replay harness, a 200-mutant sample scored for both rounds on the same mutant IDs [measured]:
+
+| | Round two | Round one, same 200 |
+| --- | ---: | ---: |
+| Laws only | 9 | 0 |
+| Tests only | 5 | 145 |
+| Both | 185 | 39 |
+| Neither | 1 | 15 |
+| No verdict | 0 | 1 |
+| Laws kill | 194 (97.0%; 95% interval 93.6 to 98.6%) | 39 (19.5%) |
+
+- **The bounded-work check:** the package's check that flags a mutant changing how much work production does accounts for 41 of round two's kills and 30 of round one's. Without it, round two kills 153 (76.5%) and round one 9 (4.5%) [measured].
+- **Tuning overlap:** the laws were widened after reading the gaps of a stopped full run. Only 3 of the 200 sampled mutants were among those gaps, and one of the 3 still survives [measured].
+- **Tests only (5):** three are in `postedDeliveryHash`, an exported helper no law calls. The others are a `beaconRoundFor` return value and the hold-too-large refusal, which a later scope fix now reaches [measured].
+- **Survives both (1):** `beaconSeed` line 329, `round === null` to `false` [measured].
+- **Runtime:** the sample gap check took 25 min; the replay of 195 mutants against the 36 ordinary files took 9 min 15 s on 5 workers [measured].
+- **No new disagreement with the authorities.** Finding 1 stands, and phase-one histories leave out the three steps it covers [measured].
+
+Gofer's round two, on the same plan (rafaeldavid/gofer PR 12, 634 mutants of its guard, gate and purchase code): laws only 121, tests only 1, both 486, neither 26. The one tests-only mutant is a harness numbering error, and corrected it is 0. So on those files the laws catch everything the tests catch, and 120 more [measured, reported by that pilot].
+
+**What this means:** on logic-level code, well-aimed laws match or exceed the unit tests. The slow suites that set CI time (anvil, contract evidence) are a different question and are not measured here. Before any test file retires, a leave-one-file-out replay must show it adds no surviving mutant (the five-part rule, Recommendation).
 
 ## What was built
 
