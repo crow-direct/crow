@@ -6486,866 +6486,6 @@ const MAINNET_CHAIN_IDS = Object.freeze([
 	7777777
 ]);
 
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/generatePrivateKey.js
-init_secp256k1();
-init_toHex();
-/**
-* @description Generates a random private key.
-*
-* @returns A randomly generated private key.
-*/
-function generatePrivateKey() {
-	return toHex(secp256k1.utils.randomPrivateKey());
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/toAccount.js
-init_address();
-init_isAddress();
-/**
-* @description Creates an Account from a custom signing implementation.
-*
-* @returns A Local Account.
-*/
-function toAccount(source) {
-	if (typeof source === "string") {
-		if (!isAddress(source, { strict: false })) throw new InvalidAddressError({ address: source });
-		return {
-			address: source,
-			type: "json-rpc"
-		};
-	}
-	if (!isAddress(source.address, { strict: false })) throw new InvalidAddressError({ address: source.address });
-	return {
-		address: source.address,
-		nonceManager: source.nonceManager,
-		sign: source.sign,
-		signAuthorization: source.signAuthorization,
-		signMessage: source.signMessage,
-		signTransaction: source.signTransaction,
-		signTypedData: source.signTypedData,
-		source: "custom",
-		type: "local"
-	};
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/sign.js
-init_secp256k1();
-init_isHex();
-init_toBytes();
-init_toHex();
-let extraEntropy = false;
-/**
-* @description Signs a hash with a given private key.
-*
-* @param hash The hash to sign.
-* @param privateKey The private key to sign with.
-*
-* @returns The signature.
-*/
-async function sign$1({ hash, privateKey, to = "object" }) {
-	const { r, s, recovery } = secp256k1.sign(hash.slice(2), privateKey.slice(2), {
-		lowS: true,
-		extraEntropy: isHex(extraEntropy, { strict: false }) ? hexToBytes$1(extraEntropy) : extraEntropy
-	});
-	const signature = {
-		r: numberToHex(r, { size: 32 }),
-		s: numberToHex(s, { size: 32 }),
-		v: recovery ? 28n : 27n,
-		yParity: recovery
-	};
-	return (() => {
-		if (to === "bytes" || to === "hex") return serializeSignature({
-			...signature,
-			to
-		});
-		return signature;
-	})();
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signAuthorization.js
-/**
-* Signs an Authorization hash in [EIP-7702 format](https://eips.ethereum.org/EIPS/eip-7702): `keccak256('0x05' || rlp([chain_id, address, nonce]))`.
-*/
-async function signAuthorization(parameters) {
-	const { chainId, nonce, privateKey, to = "object" } = parameters;
-	const address = parameters.contractAddress ?? parameters.address;
-	const signature = await sign$1({
-		hash: hashAuthorization({
-			address,
-			chainId,
-			nonce
-		}),
-		privateKey,
-		to
-	});
-	if (to === "object") return {
-		address,
-		chainId,
-		nonce,
-		...signature
-	};
-	return signature;
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signMessage.js
-/**
-* @description Calculates an Ethereum-specific signature in [EIP-191 format](https://eips.ethereum.org/EIPS/eip-191):
-* `keccak256("\x19Ethereum Signed Message:\n" + len(message) + message))`.
-*
-* @returns The signature.
-*/
-async function signMessage({ message, privateKey }) {
-	return await sign$1({
-		hash: hashMessage(message),
-		privateKey,
-		to: "hex"
-	});
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signTransaction.js
-init_keccak256();
-async function signTransaction(parameters) {
-	const { privateKey, transaction, serializer = serializeTransaction } = parameters;
-	const signableTransaction = (() => {
-		if (transaction.type === "eip4844") return {
-			...transaction,
-			sidecars: false
-		};
-		return transaction;
-	})();
-	return await serializer(transaction, await sign$1({
-		hash: keccak256(await serializer(signableTransaction)),
-		privateKey
-	}));
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signTypedData.js
-/**
-* @description Signs typed data and calculates an Ethereum-specific signature in [https://eips.ethereum.org/EIPS/eip-712](https://eips.ethereum.org/EIPS/eip-712):
-* `sign(keccak256("\x19\x01" ‖ domainSeparator ‖ hashStruct(message)))`.
-*
-* @returns The signature.
-*/
-async function signTypedData(parameters) {
-	const { privateKey, ...typedData } = parameters;
-	return await sign$1({
-		hash: hashTypedData(typedData),
-		privateKey,
-		to: "hex"
-	});
-}
-
-// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/privateKeyToAccount.js
-init_secp256k1();
-init_toHex();
-/**
-* @description Creates an Account from a private key.
-*
-* @returns A Private Key Account.
-*/
-function privateKeyToAccount(privateKey, options = {}) {
-	const { nonceManager } = options;
-	const publicKey = toHex(secp256k1.getPublicKey(privateKey.slice(2), false));
-	const address = publicKeyToAddress(publicKey);
-	return {
-		...toAccount({
-			address,
-			nonceManager,
-			async sign({ hash }) {
-				return sign$1({
-					hash,
-					privateKey,
-					to: "hex"
-				});
-			},
-			async signAuthorization(authorization) {
-				return signAuthorization({
-					...authorization,
-					privateKey
-				});
-			},
-			async signMessage({ message }) {
-				return signMessage({
-					message,
-					privateKey
-				});
-			},
-			async signTransaction(transaction, { serializer } = {}) {
-				return signTransaction({
-					privateKey,
-					transaction,
-					serializer
-				});
-			},
-			async signTypedData(typedData) {
-				return signTypedData({
-					...typedData,
-					privateKey
-				});
-			}
-		}),
-		publicKey,
-		source: "privateKey"
-	};
-}
-
-// packages/core/dist/problem.js
-const problem = (type, detail) => ({
-	type,
-	detail
-});
-
-// packages/core/dist/result.js
-const ok = (value) => ({
-	ok: true,
-	value
-});
-const err = (error) => ({
-	ok: false,
-	error
-});
-
-// packages/core/dist/timing.js
-function instant(ts) {
-	const ms = Date.parse(ts);
-	return Number.isNaN(ms) || ms % 1e3 !== 0 ? void 0 : ms;
-}
-const toTimestamp = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
-
-// packages/core/dist/eip712.js
-const SIMCHAIN_VERIFYING_CONTRACT = "0x00000000000000000000000000000000484f4c44";
-function holdbackDomain(chainId, verifyingContract = SIMCHAIN_VERIFYING_CONTRACT) {
-	return {
-		name: "Holdback",
-		version: "0.8",
-		chainId: BigInt(chainId),
-		verifyingContract
-	};
-}
-const ZERO32$1 = `0x${"0".repeat(64)}`;
-const ZERO_ADDRESS$2 = `0x${"0".repeat(40)}`;
-const field = (name, type) => ({
-	name,
-	type
-});
-const stamp = (name) => field(name, "uint64");
-const expiring = [field("nonce", "bytes32"), stamp("expiresAt")];
-const structs = {
-	TokenAmount: [field("token", "string"), field("amount", "uint256")],
-	Adjudication: [
-		field("adjudicator", "address"),
-		field("fallbackAdjudicator", "address"),
-		field("appealAdjudicator", "address"),
-		field("policyId", "string"),
-		field("fee", "TokenAmount"),
-		field("registryHash", "bytes32"),
-		field("policyHash", "bytes32")
-	],
-	Timing: [
-		stamp("offerExpiresAt"),
-		stamp("fundBy"),
-		stamp("deliverBy"),
-		stamp("judgeBy"),
-		stamp("fallbackBy"),
-		field("appealWindowSec", "uint64"),
-		field("appealDecideSec", "uint64"),
-		field("maxSubmissions", "uint8"),
-		stamp("disputeBy"),
-		field("disputeJudgeSec", "uint64"),
-		field("disputeFallbackSec", "uint64")
-	],
-	Settlement: [field("mode", "string"), field("token", "string")],
-	Remedy: [field("onReject", "string")],
-	SealedKey: [field("scheme", "string"), field("ciphertext", "string")],
-	Beacon: [
-		field("source", "string"),
-		field("round", "uint64"),
-		field("value", "bytes32"),
-		field("signature", "bytes")
-	],
-	Ciphertext: [
-		field("uri", "string"),
-		field("sha256", "string"),
-		field("bytes", "uint64"),
-		field("cipher", "string")
-	],
-	EncryptedKey: [
-		field("recipient", "address"),
-		field("scheme", "string"),
-		field("ciphertext", "string"),
-		field("unlock", "KeyUnlock")
-	],
-	KeyUnlock: [field("kind", "string"), field("round", "uint64")],
-	Payout: [field("to", "address"), field("amount", "TokenAmount")],
-	Disclosure: [field("level", "string")],
-	Scope: [
-		field("roles", "string[]"),
-		field("maxPerCommitment", "TokenAmount"),
-		field("maxDaily", "TokenAmount"),
-		field("hasCategories", "bool"),
-		field("categories", "string[]"),
-		stamp("expiresAt")
-	]
-};
-const termsType = [
-	field("schemaVersion", "string"),
-	field("clubId", "string"),
-	field("rulebookHash", "bytes32"),
-	field("buyer", "address"),
-	field("seller", "address"),
-	field("buyerPaymentAddress", "address"),
-	field("sellerPayoutAddress", "address"),
-	field("deliverableHash", "bytes32"),
-	field("acceptanceHash", "bytes32"),
-	field("price", "TokenAmount"),
-	field("adjudication", "Adjudication"),
-	field("timing", "Timing"),
-	field("settlement", "Settlement"),
-	field("remedy", "Remedy"),
-	field("disclosure", "Disclosure"),
-	field("buyerEncryptionPublicKey", "string"),
-	field("nonce", "bytes32"),
-	stamp("createdAt")
-];
-const messageTypes = {
-	Offer: [
-		field("commitmentId", "bytes32"),
-		field("seller", "address"),
-		...expiring
-	],
-	Agree: [
-		field("commitmentId", "bytes32"),
-		field("buyer", "address"),
-		...expiring
-	],
-	AdjudicatorAcceptance: [
-		field("commitmentId", "bytes32"),
-		field("adjudicator", "address"),
-		field("seedCommitment", "bytes32"),
-		field("policyHash", "bytes32"),
-		field("registryHash", "bytes32"),
-		field("fee", "TokenAmount"),
-		field("bondReserved", "TokenAmount"),
-		...expiring
-	],
-	FundingAuthorization: [
-		field("scheme", "string"),
-		field("commitmentId", "bytes32"),
-		field("from", "address"),
-		field("value", "uint256"),
-		field("token", "string"),
-		stamp("validAfter"),
-		stamp("validBefore"),
-		...expiring
-	],
-	TransferAuthorization: [
-		field("scheme", "string"),
-		field("purpose", "string"),
-		field("commitmentId", "bytes32"),
-		field("from", "address"),
-		field("to", "address"),
-		field("value", "uint256"),
-		field("token", "string"),
-		stamp("validAfter"),
-		stamp("validBefore"),
-		...expiring
-	],
-	EarlyAccept: [
-		field("commitmentId", "bytes32"),
-		field("buyer", "address"),
-		field("attempt", "uint8"),
-		field("deliveryHash", "bytes32"),
-		...expiring
-	],
-	Decision: [
-		field("commitmentId", "bytes32"),
-		field("attempt", "uint8"),
-		field("deliveryHash", "bytes32"),
-		field("adjudicator", "address"),
-		field("role", "string"),
-		field("outcome", "string"),
-		field("seed", "bytes32"),
-		field("policyHash", "bytes32"),
-		field("registryHash", "bytes32"),
-		field("judgmentRecordHash", "bytes32"),
-		field("keyForBuyer", "SealedKey"),
-		field("appealGround", "string"),
-		field("beacon", "Beacon"),
-		field("encryptedKeys", "EncryptedKey[]"),
-		...expiring
-	],
-	AgentRevocation: [
-		field("agent", "address"),
-		field("principal", "address"),
-		...expiring
-	],
-	MemberAdmission: [
-		field("clubId", "string"),
-		field("member", "address"),
-		field("operator", "address"),
-		stamp("validUntil"),
-		...expiring
-	],
-	MemberRevocation: [
-		field("clubId", "string"),
-		field("member", "address"),
-		field("operator", "address"),
-		...expiring
-	],
-	Dispute: [
-		field("commitmentId", "bytes32"),
-		field("buyer", "address"),
-		field("attempt", "uint8"),
-		field("grounds", "string"),
-		field("bond", "TokenAmount"),
-		field("fee", "TokenAmount"),
-		field("encryptedKeys", "EncryptedKey[]"),
-		...expiring
-	],
-	Delivery: [
-		field("commitmentId", "bytes32"),
-		field("attempt", "uint8"),
-		field("ciphertext", "Ciphertext"),
-		field("plaintextSha256", "string"),
-		field("plaintextMime", "string"),
-		field("encryptedKeys", "EncryptedKey[]"),
-		stamp("submittedAt")
-	],
-	Appeal: [
-		field("commitmentId", "bytes32"),
-		field("appellant", "string"),
-		field("appellantAddress", "address"),
-		field("grounds", "string"),
-		field("bond", "TokenAmount"),
-		stamp("filedAt")
-	],
-	MutualSettlement: [
-		field("commitmentId", "bytes32"),
-		field("hasDelivery", "bool"),
-		field("deliveryHash", "bytes32"),
-		field("payouts", "Payout[]"),
-		field("releaseKey", "bool"),
-		...expiring
-	],
-	Publish: [
-		field("commitmentId", "bytes32"),
-		field("level", "string"),
-		...expiring
-	],
-	ReadToken: [
-		field("viewer", "address"),
-		field("commitmentId", "bytes32"),
-		field("hasAudience", "bool"),
-		field("audience", "address"),
-		...expiring
-	],
-	Delegation: [
-		field("principal", "address"),
-		field("agent", "address"),
-		field("dealKey", "address"),
-		field("dealEncryptionKey", "string"),
-		field("clubId", "string"),
-		field("scope", "Scope"),
-		...expiring
-	],
-	KeyRegistration: [
-		field("adjudicator", "address"),
-		field("encryptionPublicKey", "string"),
-		field("keyId", "string"),
-		...expiring
-	],
-	Request: [
-		field("from", "address"),
-		field("to", "address"),
-		field("bodyHash", "bytes32"),
-		...expiring
-	],
-	AdjudicatorRegistration: [
-		field("adjudicator", "address"),
-		field("encryptionPublicKey", "string"),
-		field("keyId", "string"),
-		field("policyHash", "bytes32"),
-		field("registryHash", "bytes32"),
-		field("fee", "TokenAmount"),
-		field("poolTermsHash", "bytes32"),
-		field("bodyHash", "bytes32"),
-		stamp("issuedAt"),
-		...expiring
-	],
-	Receipt: [
-		field("operator", "address"),
-		field("eventSeq", "uint64"),
-		field("eventHash", "bytes32"),
-		field("hasCommitment", "bool"),
-		field("commitmentId", "bytes32")
-	],
-	Deletion: [
-		field("operator", "address"),
-		field("commitmentId", "bytes32"),
-		field("bodyHash", "bytes32")
-	],
-	Mandate: [
-		field("principal", "address"),
-		field("agent", "address"),
-		field("clubId", "string"),
-		field("scope", "Scope"),
-		field("nonce", "bytes32"),
-		stamp("issuedAt")
-	]
-};
-const eip712Types = {
-	...structs,
-	CommitmentTerms: termsType,
-	...messageTypes
-};
-function seconds(ts) {
-	const ms = instant(ts);
-	if (ms === void 0) throw new RangeError(`cannot encode timestamp ${ts}: need RFC 3339 in whole seconds`);
-	return BigInt(ms / 1e3);
-}
-const amount = (a) => ({
-	token: a.token,
-	amount: BigInt(a.amount)
-});
-const key = (k) => ({
-	recipient: k.recipient,
-	scheme: k.scheme,
-	ciphertext: k.ciphertext,
-	unlock: k.unlock ? {
-		kind: k.unlock.kind,
-		round: BigInt(k.unlock.round ?? 0)
-	} : {
-		kind: "",
-		round: 0n
-	}
-});
-const scope = (s) => ({
-	roles: s.roles,
-	maxPerCommitment: amount(s.maxPerCommitment),
-	maxDaily: amount(s.maxDaily),
-	hasCategories: s.categories !== void 0,
-	categories: s.categories ?? [],
-	expiresAt: seconds(s.expiresAt)
-});
-const isSealed = (t) => t.privateTerms !== void 0;
-const isPruned = (t) => t.prunedTerms !== void 0;
-function bodyHashes(t) {
-	if (isPruned(t)) return {
-		deliverableHash: t.prunedTerms.deliverableHash,
-		acceptanceHash: t.prunedTerms.acceptanceHash
-	};
-	return isSealed(t) ? {
-		deliverableHash: t.privateTerms.deliverable.hash,
-		acceptanceHash: t.privateTerms.acceptance.hash
-	} : {
-		deliverableHash: canonicalKeccak(t.deliverable),
-		acceptanceHash: canonicalKeccak(t.acceptance)
-	};
-}
-function typedTermsOf(t) {
-	return {
-		schemaVersion: t.schemaVersion,
-		clubId: t.clubId,
-		rulebookHash: t.rulebookHash,
-		buyer: t.buyer,
-		seller: t.seller,
-		buyerPaymentAddress: t.buyerPaymentAddress,
-		sellerPayoutAddress: t.sellerPayoutAddress,
-		...bodyHashes(t),
-		price: amount(t.price),
-		adjudication: {
-			...t.adjudication,
-			fee: amount(t.adjudication.fee)
-		},
-		timing: {
-			offerExpiresAt: seconds(t.timing.offerExpiresAt),
-			fundBy: seconds(t.timing.fundBy),
-			deliverBy: seconds(t.timing.deliverBy),
-			judgeBy: seconds(t.timing.judgeBy),
-			fallbackBy: seconds(t.timing.fallbackBy),
-			appealWindowSec: BigInt(t.timing.appealWindowSec),
-			appealDecideSec: BigInt(t.timing.appealDecideSec),
-			maxSubmissions: t.timing.maxSubmissions,
-			disputeBy: t.timing.disputeBy === void 0 ? 0n : seconds(t.timing.disputeBy),
-			disputeJudgeSec: BigInt(t.timing.disputeJudgeSec ?? 0),
-			disputeFallbackSec: BigInt(t.timing.disputeFallbackSec ?? 0)
-		},
-		settlement: t.settlement,
-		remedy: t.remedy,
-		disclosure: t.disclosure,
-		buyerEncryptionPublicKey: t.buyerEncryptionPublicKey,
-		nonce: t.nonce,
-		createdAt: seconds(t.createdAt)
-	};
-}
-const expiry = (m) => ({
-	nonce: m.nonce,
-	expiresAt: seconds(m.expiresAt)
-});
-function typedDataOf(m) {
-	return {
-		primaryType: m.type,
-		message: encodeMessage(m)
-	};
-}
-function encodeMessage(m) {
-	switch (m.type) {
-		case "Offer": return {
-			commitmentId: m.commitmentId,
-			seller: m.seller,
-			...expiry(m)
-		};
-		case "Agree": return {
-			commitmentId: m.commitmentId,
-			buyer: m.buyer,
-			...expiry(m)
-		};
-		case "AdjudicatorAcceptance": return {
-			commitmentId: m.commitmentId,
-			adjudicator: m.adjudicator,
-			seedCommitment: m.seedCommitment,
-			policyHash: m.policyHash,
-			registryHash: m.registryHash,
-			fee: amount(m.fee),
-			bondReserved: amount(m.bondReserved),
-			...expiry(m)
-		};
-		case "FundingAuthorization": return {
-			scheme: m.scheme,
-			commitmentId: m.commitmentId,
-			from: m.from,
-			value: BigInt(m.value),
-			token: m.token,
-			validAfter: seconds(m.validAfter),
-			validBefore: seconds(m.validBefore),
-			...expiry(m)
-		};
-		case "TransferAuthorization": return {
-			scheme: m.scheme,
-			purpose: m.purpose,
-			commitmentId: m.commitmentId,
-			from: m.from,
-			to: m.to,
-			value: BigInt(m.value),
-			token: m.token,
-			validAfter: seconds(m.validAfter),
-			validBefore: seconds(m.validBefore),
-			...expiry(m)
-		};
-		case "EarlyAccept": return {
-			commitmentId: m.commitmentId,
-			buyer: m.buyer,
-			attempt: m.attempt,
-			deliveryHash: m.deliveryHash,
-			...expiry(m)
-		};
-		case "Decision": return {
-			commitmentId: m.commitmentId,
-			attempt: m.attempt,
-			deliveryHash: m.deliveryHash,
-			adjudicator: m.adjudicator,
-			role: m.role,
-			outcome: m.outcome,
-			seed: m.seed,
-			policyHash: m.policyHash,
-			registryHash: m.registryHash,
-			judgmentRecordHash: m.judgmentRecordHash,
-			keyForBuyer: m.keyForBuyer ?? {
-				scheme: "",
-				ciphertext: ""
-			},
-			appealGround: m.appealGround ?? "",
-			beacon: m.beacon ? {
-				source: m.beacon.source,
-				round: BigInt(m.beacon.round),
-				value: m.beacon.value,
-				signature: m.beacon.signature ?? "0x"
-			} : {
-				source: "",
-				round: 0n,
-				value: ZERO32$1,
-				signature: "0x"
-			},
-			encryptedKeys: (m.encryptedKeys ?? []).map(key),
-			...expiry(m)
-		};
-		case "AgentRevocation": return {
-			agent: m.agent,
-			principal: m.principal,
-			...expiry(m)
-		};
-		case "MemberAdmission": return {
-			clubId: m.clubId,
-			member: m.member,
-			operator: m.operator,
-			validUntil: seconds(m.validUntil),
-			...expiry(m)
-		};
-		case "MemberRevocation": return {
-			clubId: m.clubId,
-			member: m.member,
-			operator: m.operator,
-			...expiry(m)
-		};
-		case "Dispute": return {
-			commitmentId: m.commitmentId,
-			buyer: m.buyer,
-			attempt: m.attempt,
-			grounds: m.grounds,
-			bond: amount(m.bond),
-			fee: amount(m.fee),
-			encryptedKeys: m.encryptedKeys.map(key),
-			...expiry(m)
-		};
-		case "Publish": return {
-			commitmentId: m.commitmentId,
-			level: m.level,
-			...expiry(m)
-		};
-		case "ReadToken": return {
-			viewer: m.viewer,
-			commitmentId: m.commitmentId,
-			hasAudience: m.audience !== void 0,
-			audience: m.audience ?? ZERO_ADDRESS$2,
-			...expiry(m)
-		};
-		case "Delegation": return {
-			principal: m.principal,
-			agent: m.agent,
-			dealKey: m.dealKey,
-			dealEncryptionKey: m.dealEncryptionKey,
-			clubId: m.clubId,
-			scope: scope(m.scope),
-			...expiry(m)
-		};
-		case "KeyRegistration": return {
-			adjudicator: m.adjudicator,
-			encryptionPublicKey: m.encryptionPublicKey,
-			keyId: m.keyId,
-			...expiry(m)
-		};
-		case "Request": return {
-			from: m.from,
-			to: m.to,
-			bodyHash: requestBodyHash(m.sealed),
-			...expiry(m)
-		};
-		case "AdjudicatorRegistration": return {
-			adjudicator: m.adjudicator,
-			encryptionPublicKey: m.encryptionPublicKey,
-			keyId: m.keyId,
-			policyHash: m.policyHash,
-			registryHash: m.registryHash,
-			fee: amount(m.fee),
-			poolTermsHash: m.poolTermsHash,
-			bodyHash: m.bodyHash,
-			issuedAt: seconds(m.issuedAt),
-			...expiry(m)
-		};
-		case "MutualSettlement": return {
-			commitmentId: m.commitmentId,
-			hasDelivery: m.deliveryHash !== null,
-			deliveryHash: m.deliveryHash ?? ZERO32$1,
-			payouts: m.payouts.map((p) => ({
-				to: p.to,
-				amount: amount(p.amount)
-			})),
-			releaseKey: m.releaseKey,
-			...expiry(m)
-		};
-		case "Deletion": return {
-			operator: m.operator,
-			commitmentId: m.commitmentId,
-			bodyHash: deletionBodyHash(m)
-		};
-		case "Receipt": return {
-			operator: m.operator,
-			eventSeq: BigInt(m.eventSeq),
-			eventHash: m.eventHash,
-			hasCommitment: m.commitmentId !== void 0,
-			commitmentId: m.commitmentId ?? ZERO32$1
-		};
-		case "Delivery": return {
-			commitmentId: m.commitmentId,
-			attempt: m.attempt,
-			ciphertext: {
-				...m.ciphertext,
-				bytes: BigInt(m.ciphertext.bytes)
-			},
-			plaintextSha256: m.plaintextSha256,
-			plaintextMime: m.plaintextMime,
-			encryptedKeys: m.encryptedKeys.map(key),
-			submittedAt: seconds(m.submittedAt)
-		};
-		case "Appeal": return {
-			commitmentId: m.commitmentId,
-			appellant: m.appellant,
-			appellantAddress: m.appellantAddress,
-			grounds: m.grounds,
-			bond: amount(m.bond),
-			filedAt: seconds(m.filedAt)
-		};
-		case "Mandate": return {
-			principal: m.principal,
-			agent: m.agent,
-			clubId: m.clubId,
-			scope: scope(m.scope),
-			nonce: m.nonce,
-			issuedAt: seconds(m.issuedAt)
-		};
-	}
-}
-function commitmentId(terms) {
-	return hashStruct({
-		primaryType: "CommitmentTerms",
-		types: eip712Types,
-		data: typedTermsOf(terms)
-	});
-}
-const typed = (domain, primaryType, message) => ({
-	domain,
-	types: eip712Types,
-	primaryType,
-	message
-});
-const requestBodyHash = (sealed) => canonicalKeccak(sealed);
-async function sign(privateKey, t) {
-	return signTypedData({
-		privateKey,
-		...t
-	});
-}
-const signTerms = (privateKey, domain, terms) => sign(privateKey, typed(domain, "CommitmentTerms", typedTermsOf(terms)));
-function deletionBodyHash(d) {
-	const body = { ...d };
-	delete body["signature"];
-	return canonicalKeccak(body);
-}
-
-// packages/core/dist/money/index.js
-const UINT256_MAX = (1n << 256n) - 1n;
-const DECIMAL = /^(0|[1-9][0-9]{0,77})$/;
-function fromBigInt(token, value) {
-	if (value < 0n) return err({ kind: "negative" });
-	if (value > UINT256_MAX) return err({ kind: "overflow" });
-	return ok({
-		token,
-		amount: value.toString()
-	});
-}
-function tokenAmount(token, amount) {
-	if (token === "") return err({
-		kind: "malformed",
-		input: token
-	});
-	if (typeof amount === "bigint") return fromBigInt(token, amount);
-	if (!DECIMAL.test(amount)) return err({
-		kind: "malformed",
-		input: amount
-	});
-	return fromBigInt(token, BigInt(amount));
-}
-
 // node_modules/.pnpm/tweetnacl@1.0.3/node_modules/tweetnacl/nacl-fast.js
 var require_nacl_fast = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	(function(nacl) {
@@ -9719,6 +8859,878 @@ var require_nacl_fast = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 // packages/core/dist/crypto/envelope.js
 var import_nacl_fast = /* @__PURE__ */ __toESM(require_nacl_fast(), 1);
 
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/generatePrivateKey.js
+init_secp256k1();
+init_toHex();
+/**
+* @description Generates a random private key.
+*
+* @returns A randomly generated private key.
+*/
+function generatePrivateKey() {
+	return toHex(secp256k1.utils.randomPrivateKey());
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/toAccount.js
+init_address();
+init_isAddress();
+/**
+* @description Creates an Account from a custom signing implementation.
+*
+* @returns A Local Account.
+*/
+function toAccount(source) {
+	if (typeof source === "string") {
+		if (!isAddress(source, { strict: false })) throw new InvalidAddressError({ address: source });
+		return {
+			address: source,
+			type: "json-rpc"
+		};
+	}
+	if (!isAddress(source.address, { strict: false })) throw new InvalidAddressError({ address: source.address });
+	return {
+		address: source.address,
+		nonceManager: source.nonceManager,
+		sign: source.sign,
+		signAuthorization: source.signAuthorization,
+		signMessage: source.signMessage,
+		signTransaction: source.signTransaction,
+		signTypedData: source.signTypedData,
+		source: "custom",
+		type: "local"
+	};
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/sign.js
+init_secp256k1();
+init_isHex();
+init_toBytes();
+init_toHex();
+let extraEntropy = false;
+/**
+* @description Signs a hash with a given private key.
+*
+* @param hash The hash to sign.
+* @param privateKey The private key to sign with.
+*
+* @returns The signature.
+*/
+async function sign$1({ hash, privateKey, to = "object" }) {
+	const { r, s, recovery } = secp256k1.sign(hash.slice(2), privateKey.slice(2), {
+		lowS: true,
+		extraEntropy: isHex(extraEntropy, { strict: false }) ? hexToBytes$1(extraEntropy) : extraEntropy
+	});
+	const signature = {
+		r: numberToHex(r, { size: 32 }),
+		s: numberToHex(s, { size: 32 }),
+		v: recovery ? 28n : 27n,
+		yParity: recovery
+	};
+	return (() => {
+		if (to === "bytes" || to === "hex") return serializeSignature({
+			...signature,
+			to
+		});
+		return signature;
+	})();
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signAuthorization.js
+/**
+* Signs an Authorization hash in [EIP-7702 format](https://eips.ethereum.org/EIPS/eip-7702): `keccak256('0x05' || rlp([chain_id, address, nonce]))`.
+*/
+async function signAuthorization(parameters) {
+	const { chainId, nonce, privateKey, to = "object" } = parameters;
+	const address = parameters.contractAddress ?? parameters.address;
+	const signature = await sign$1({
+		hash: hashAuthorization({
+			address,
+			chainId,
+			nonce
+		}),
+		privateKey,
+		to
+	});
+	if (to === "object") return {
+		address,
+		chainId,
+		nonce,
+		...signature
+	};
+	return signature;
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signMessage.js
+/**
+* @description Calculates an Ethereum-specific signature in [EIP-191 format](https://eips.ethereum.org/EIPS/eip-191):
+* `keccak256("\x19Ethereum Signed Message:\n" + len(message) + message))`.
+*
+* @returns The signature.
+*/
+async function signMessage({ message, privateKey }) {
+	return await sign$1({
+		hash: hashMessage(message),
+		privateKey,
+		to: "hex"
+	});
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signTransaction.js
+init_keccak256();
+async function signTransaction(parameters) {
+	const { privateKey, transaction, serializer = serializeTransaction } = parameters;
+	const signableTransaction = (() => {
+		if (transaction.type === "eip4844") return {
+			...transaction,
+			sidecars: false
+		};
+		return transaction;
+	})();
+	return await serializer(transaction, await sign$1({
+		hash: keccak256(await serializer(signableTransaction)),
+		privateKey
+	}));
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/utils/signTypedData.js
+/**
+* @description Signs typed data and calculates an Ethereum-specific signature in [https://eips.ethereum.org/EIPS/eip-712](https://eips.ethereum.org/EIPS/eip-712):
+* `sign(keccak256("\x19\x01" ‖ domainSeparator ‖ hashStruct(message)))`.
+*
+* @returns The signature.
+*/
+async function signTypedData(parameters) {
+	const { privateKey, ...typedData } = parameters;
+	return await sign$1({
+		hash: hashTypedData(typedData),
+		privateKey,
+		to: "hex"
+	});
+}
+
+// node_modules/.pnpm/viem@2.57.13_typescript@6.0.3/node_modules/viem/_esm/accounts/privateKeyToAccount.js
+init_secp256k1();
+init_toHex();
+/**
+* @description Creates an Account from a private key.
+*
+* @returns A Private Key Account.
+*/
+function privateKeyToAccount(privateKey, options = {}) {
+	const { nonceManager } = options;
+	const publicKey = toHex(secp256k1.getPublicKey(privateKey.slice(2), false));
+	const address = publicKeyToAddress(publicKey);
+	return {
+		...toAccount({
+			address,
+			nonceManager,
+			async sign({ hash }) {
+				return sign$1({
+					hash,
+					privateKey,
+					to: "hex"
+				});
+			},
+			async signAuthorization(authorization) {
+				return signAuthorization({
+					...authorization,
+					privateKey
+				});
+			},
+			async signMessage({ message }) {
+				return signMessage({
+					message,
+					privateKey
+				});
+			},
+			async signTransaction(transaction, { serializer } = {}) {
+				return signTransaction({
+					privateKey,
+					transaction,
+					serializer
+				});
+			},
+			async signTypedData(typedData) {
+				return signTypedData({
+					...typedData,
+					privateKey
+				});
+			}
+		}),
+		publicKey,
+		source: "privateKey"
+	};
+}
+
+// packages/core/dist/problem.js
+const problem = (type, detail) => ({
+	type,
+	detail
+});
+
+// packages/core/dist/result.js
+const ok = (value) => ({
+	ok: true,
+	value
+});
+const err = (error) => ({
+	ok: false,
+	error
+});
+
+// packages/core/dist/timing.js
+function instant(ts) {
+	const ms = Date.parse(ts);
+	return Number.isNaN(ms) || ms % 1e3 !== 0 ? void 0 : ms;
+}
+const toTimestamp = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
+
+// packages/core/dist/eip712.js
+const SIMCHAIN_VERIFYING_CONTRACT = "0x00000000000000000000000000000000484f4c44";
+function holdbackDomain(chainId, verifyingContract = SIMCHAIN_VERIFYING_CONTRACT) {
+	return {
+		name: "Holdback",
+		version: "0.8",
+		chainId: BigInt(chainId),
+		verifyingContract
+	};
+}
+const ZERO32$1 = `0x${"0".repeat(64)}`;
+const ZERO_ADDRESS$2 = `0x${"0".repeat(40)}`;
+const field = (name, type) => ({
+	name,
+	type
+});
+const stamp = (name) => field(name, "uint64");
+const expiring = [field("nonce", "bytes32"), stamp("expiresAt")];
+const structs = {
+	TokenAmount: [field("token", "string"), field("amount", "uint256")],
+	Adjudication: [
+		field("adjudicator", "address"),
+		field("fallbackAdjudicator", "address"),
+		field("appealAdjudicator", "address"),
+		field("policyId", "string"),
+		field("fee", "TokenAmount"),
+		field("registryHash", "bytes32"),
+		field("policyHash", "bytes32")
+	],
+	Timing: [
+		stamp("offerExpiresAt"),
+		stamp("fundBy"),
+		stamp("deliverBy"),
+		stamp("judgeBy"),
+		stamp("fallbackBy"),
+		field("appealWindowSec", "uint64"),
+		field("appealDecideSec", "uint64"),
+		field("maxSubmissions", "uint8"),
+		stamp("disputeBy"),
+		field("disputeJudgeSec", "uint64"),
+		field("disputeFallbackSec", "uint64")
+	],
+	Settlement: [field("mode", "string"), field("token", "string")],
+	Remedy: [field("onReject", "string")],
+	SealedKey: [field("scheme", "string"), field("ciphertext", "string")],
+	Beacon: [
+		field("source", "string"),
+		field("round", "uint64"),
+		field("value", "bytes32"),
+		field("signature", "bytes")
+	],
+	Ciphertext: [
+		field("uri", "string"),
+		field("sha256", "string"),
+		field("bytes", "uint64"),
+		field("cipher", "string")
+	],
+	EncryptedKey: [
+		field("recipient", "address"),
+		field("scheme", "string"),
+		field("ciphertext", "string"),
+		field("unlock", "KeyUnlock")
+	],
+	KeyUnlock: [field("kind", "string"), field("round", "uint64")],
+	Payout: [field("to", "address"), field("amount", "TokenAmount")],
+	Disclosure: [field("level", "string")],
+	Scope: [
+		field("roles", "string[]"),
+		field("maxPerCommitment", "TokenAmount"),
+		field("maxDaily", "TokenAmount"),
+		field("hasCategories", "bool"),
+		field("categories", "string[]"),
+		stamp("expiresAt")
+	]
+};
+const termsType = [
+	field("schemaVersion", "string"),
+	field("clubId", "string"),
+	field("rulebookHash", "bytes32"),
+	field("buyer", "address"),
+	field("seller", "address"),
+	field("buyerPaymentAddress", "address"),
+	field("sellerPayoutAddress", "address"),
+	field("deliverableHash", "bytes32"),
+	field("acceptanceHash", "bytes32"),
+	field("price", "TokenAmount"),
+	field("adjudication", "Adjudication"),
+	field("timing", "Timing"),
+	field("settlement", "Settlement"),
+	field("remedy", "Remedy"),
+	field("disclosure", "Disclosure"),
+	field("buyerEncryptionPublicKey", "string"),
+	field("nonce", "bytes32"),
+	stamp("createdAt")
+];
+const messageTypes = {
+	Offer: [
+		field("commitmentId", "bytes32"),
+		field("seller", "address"),
+		...expiring
+	],
+	Agree: [
+		field("commitmentId", "bytes32"),
+		field("buyer", "address"),
+		...expiring
+	],
+	AdjudicatorAcceptance: [
+		field("commitmentId", "bytes32"),
+		field("adjudicator", "address"),
+		field("seedCommitment", "bytes32"),
+		field("policyHash", "bytes32"),
+		field("registryHash", "bytes32"),
+		field("fee", "TokenAmount"),
+		field("bondReserved", "TokenAmount"),
+		...expiring
+	],
+	FundingAuthorization: [
+		field("scheme", "string"),
+		field("commitmentId", "bytes32"),
+		field("from", "address"),
+		field("value", "uint256"),
+		field("token", "string"),
+		stamp("validAfter"),
+		stamp("validBefore"),
+		...expiring
+	],
+	TransferAuthorization: [
+		field("scheme", "string"),
+		field("purpose", "string"),
+		field("commitmentId", "bytes32"),
+		field("from", "address"),
+		field("to", "address"),
+		field("value", "uint256"),
+		field("token", "string"),
+		stamp("validAfter"),
+		stamp("validBefore"),
+		...expiring
+	],
+	EarlyAccept: [
+		field("commitmentId", "bytes32"),
+		field("buyer", "address"),
+		field("attempt", "uint8"),
+		field("deliveryHash", "bytes32"),
+		...expiring
+	],
+	Decision: [
+		field("commitmentId", "bytes32"),
+		field("attempt", "uint8"),
+		field("deliveryHash", "bytes32"),
+		field("adjudicator", "address"),
+		field("role", "string"),
+		field("outcome", "string"),
+		field("seed", "bytes32"),
+		field("policyHash", "bytes32"),
+		field("registryHash", "bytes32"),
+		field("judgmentRecordHash", "bytes32"),
+		field("keyForBuyer", "SealedKey"),
+		field("appealGround", "string"),
+		field("beacon", "Beacon"),
+		field("encryptedKeys", "EncryptedKey[]"),
+		...expiring
+	],
+	AgentRevocation: [
+		field("agent", "address"),
+		field("principal", "address"),
+		...expiring
+	],
+	MemberAdmission: [
+		field("clubId", "string"),
+		field("member", "address"),
+		field("operator", "address"),
+		stamp("validUntil"),
+		...expiring
+	],
+	MemberRevocation: [
+		field("clubId", "string"),
+		field("member", "address"),
+		field("operator", "address"),
+		...expiring
+	],
+	Dispute: [
+		field("commitmentId", "bytes32"),
+		field("buyer", "address"),
+		field("attempt", "uint8"),
+		field("grounds", "string"),
+		field("bond", "TokenAmount"),
+		field("fee", "TokenAmount"),
+		field("encryptedKeys", "EncryptedKey[]"),
+		...expiring
+	],
+	Delivery: [
+		field("commitmentId", "bytes32"),
+		field("attempt", "uint8"),
+		field("ciphertext", "Ciphertext"),
+		field("plaintextSha256", "string"),
+		field("plaintextMime", "string"),
+		field("encryptedKeys", "EncryptedKey[]"),
+		stamp("submittedAt")
+	],
+	Appeal: [
+		field("commitmentId", "bytes32"),
+		field("appellant", "string"),
+		field("appellantAddress", "address"),
+		field("grounds", "string"),
+		field("bond", "TokenAmount"),
+		stamp("filedAt")
+	],
+	MutualSettlement: [
+		field("commitmentId", "bytes32"),
+		field("hasDelivery", "bool"),
+		field("deliveryHash", "bytes32"),
+		field("payouts", "Payout[]"),
+		field("releaseKey", "bool"),
+		...expiring
+	],
+	Publish: [
+		field("commitmentId", "bytes32"),
+		field("level", "string"),
+		...expiring
+	],
+	ReadToken: [
+		field("viewer", "address"),
+		field("commitmentId", "bytes32"),
+		field("hasAudience", "bool"),
+		field("audience", "address"),
+		...expiring
+	],
+	Delegation: [
+		field("principal", "address"),
+		field("agent", "address"),
+		field("dealKey", "address"),
+		field("dealEncryptionKey", "string"),
+		field("clubId", "string"),
+		field("scope", "Scope"),
+		...expiring
+	],
+	KeyRegistration: [
+		field("adjudicator", "address"),
+		field("encryptionPublicKey", "string"),
+		field("keyId", "string"),
+		...expiring
+	],
+	Request: [
+		field("from", "address"),
+		field("to", "address"),
+		field("bodyHash", "bytes32"),
+		...expiring
+	],
+	AdjudicatorRegistration: [
+		field("adjudicator", "address"),
+		field("encryptionPublicKey", "string"),
+		field("keyId", "string"),
+		field("policyHash", "bytes32"),
+		field("registryHash", "bytes32"),
+		field("fee", "TokenAmount"),
+		field("poolTermsHash", "bytes32"),
+		field("bodyHash", "bytes32"),
+		stamp("issuedAt"),
+		...expiring
+	],
+	Receipt: [
+		field("operator", "address"),
+		field("eventSeq", "uint64"),
+		field("eventHash", "bytes32"),
+		field("hasCommitment", "bool"),
+		field("commitmentId", "bytes32")
+	],
+	Deletion: [
+		field("operator", "address"),
+		field("commitmentId", "bytes32"),
+		field("bodyHash", "bytes32")
+	],
+	DealKey: [
+		field("commitmentId", "bytes32"),
+		field("adjudicator", "address"),
+		field("encryptionPublicKey", "string"),
+		stamp("issuedAt")
+	],
+	Mandate: [
+		field("principal", "address"),
+		field("agent", "address"),
+		field("clubId", "string"),
+		field("scope", "Scope"),
+		field("nonce", "bytes32"),
+		stamp("issuedAt")
+	]
+};
+const eip712Types = {
+	...structs,
+	CommitmentTerms: termsType,
+	...messageTypes
+};
+function seconds(ts) {
+	const ms = instant(ts);
+	if (ms === void 0) throw new RangeError(`cannot encode timestamp ${ts}: need RFC 3339 in whole seconds`);
+	return BigInt(ms / 1e3);
+}
+const amount = (a) => ({
+	token: a.token,
+	amount: BigInt(a.amount)
+});
+const key = (k) => ({
+	recipient: k.recipient,
+	scheme: k.scheme,
+	ciphertext: k.ciphertext,
+	unlock: k.unlock ? {
+		kind: k.unlock.kind,
+		round: BigInt(k.unlock.round ?? 0)
+	} : {
+		kind: "",
+		round: 0n
+	}
+});
+const scope = (s) => ({
+	roles: s.roles,
+	maxPerCommitment: amount(s.maxPerCommitment),
+	maxDaily: amount(s.maxDaily),
+	hasCategories: s.categories !== void 0,
+	categories: s.categories ?? [],
+	expiresAt: seconds(s.expiresAt)
+});
+const isSealed = (t) => t.privateTerms !== void 0;
+const isPruned = (t) => t.prunedTerms !== void 0;
+function bodyHashes(t) {
+	if (isPruned(t)) return {
+		deliverableHash: t.prunedTerms.deliverableHash,
+		acceptanceHash: t.prunedTerms.acceptanceHash
+	};
+	return isSealed(t) ? {
+		deliverableHash: t.privateTerms.deliverable.hash,
+		acceptanceHash: t.privateTerms.acceptance.hash
+	} : {
+		deliverableHash: canonicalKeccak(t.deliverable),
+		acceptanceHash: canonicalKeccak(t.acceptance)
+	};
+}
+function typedTermsOf(t) {
+	return {
+		schemaVersion: t.schemaVersion,
+		clubId: t.clubId,
+		rulebookHash: t.rulebookHash,
+		buyer: t.buyer,
+		seller: t.seller,
+		buyerPaymentAddress: t.buyerPaymentAddress,
+		sellerPayoutAddress: t.sellerPayoutAddress,
+		...bodyHashes(t),
+		price: amount(t.price),
+		adjudication: {
+			...t.adjudication,
+			fee: amount(t.adjudication.fee)
+		},
+		timing: {
+			offerExpiresAt: seconds(t.timing.offerExpiresAt),
+			fundBy: seconds(t.timing.fundBy),
+			deliverBy: seconds(t.timing.deliverBy),
+			judgeBy: seconds(t.timing.judgeBy),
+			fallbackBy: seconds(t.timing.fallbackBy),
+			appealWindowSec: BigInt(t.timing.appealWindowSec),
+			appealDecideSec: BigInt(t.timing.appealDecideSec),
+			maxSubmissions: t.timing.maxSubmissions,
+			disputeBy: t.timing.disputeBy === void 0 ? 0n : seconds(t.timing.disputeBy),
+			disputeJudgeSec: BigInt(t.timing.disputeJudgeSec ?? 0),
+			disputeFallbackSec: BigInt(t.timing.disputeFallbackSec ?? 0)
+		},
+		settlement: t.settlement,
+		remedy: t.remedy,
+		disclosure: t.disclosure,
+		buyerEncryptionPublicKey: t.buyerEncryptionPublicKey,
+		nonce: t.nonce,
+		createdAt: seconds(t.createdAt)
+	};
+}
+const expiry = (m) => ({
+	nonce: m.nonce,
+	expiresAt: seconds(m.expiresAt)
+});
+function typedDataOf(m) {
+	return {
+		primaryType: m.type,
+		message: encodeMessage(m)
+	};
+}
+function encodeMessage(m) {
+	switch (m.type) {
+		case "Offer": return {
+			commitmentId: m.commitmentId,
+			seller: m.seller,
+			...expiry(m)
+		};
+		case "Agree": return {
+			commitmentId: m.commitmentId,
+			buyer: m.buyer,
+			...expiry(m)
+		};
+		case "AdjudicatorAcceptance": return {
+			commitmentId: m.commitmentId,
+			adjudicator: m.adjudicator,
+			seedCommitment: m.seedCommitment,
+			policyHash: m.policyHash,
+			registryHash: m.registryHash,
+			fee: amount(m.fee),
+			bondReserved: amount(m.bondReserved),
+			...expiry(m)
+		};
+		case "FundingAuthorization": return {
+			scheme: m.scheme,
+			commitmentId: m.commitmentId,
+			from: m.from,
+			value: BigInt(m.value),
+			token: m.token,
+			validAfter: seconds(m.validAfter),
+			validBefore: seconds(m.validBefore),
+			...expiry(m)
+		};
+		case "TransferAuthorization": return {
+			scheme: m.scheme,
+			purpose: m.purpose,
+			commitmentId: m.commitmentId,
+			from: m.from,
+			to: m.to,
+			value: BigInt(m.value),
+			token: m.token,
+			validAfter: seconds(m.validAfter),
+			validBefore: seconds(m.validBefore),
+			...expiry(m)
+		};
+		case "EarlyAccept": return {
+			commitmentId: m.commitmentId,
+			buyer: m.buyer,
+			attempt: m.attempt,
+			deliveryHash: m.deliveryHash,
+			...expiry(m)
+		};
+		case "Decision": return {
+			commitmentId: m.commitmentId,
+			attempt: m.attempt,
+			deliveryHash: m.deliveryHash,
+			adjudicator: m.adjudicator,
+			role: m.role,
+			outcome: m.outcome,
+			seed: m.seed,
+			policyHash: m.policyHash,
+			registryHash: m.registryHash,
+			judgmentRecordHash: m.judgmentRecordHash,
+			keyForBuyer: m.keyForBuyer ?? {
+				scheme: "",
+				ciphertext: ""
+			},
+			appealGround: m.appealGround ?? "",
+			beacon: m.beacon ? {
+				source: m.beacon.source,
+				round: BigInt(m.beacon.round),
+				value: m.beacon.value,
+				signature: m.beacon.signature ?? "0x"
+			} : {
+				source: "",
+				round: 0n,
+				value: ZERO32$1,
+				signature: "0x"
+			},
+			encryptedKeys: (m.encryptedKeys ?? []).map(key),
+			...expiry(m)
+		};
+		case "AgentRevocation": return {
+			agent: m.agent,
+			principal: m.principal,
+			...expiry(m)
+		};
+		case "MemberAdmission": return {
+			clubId: m.clubId,
+			member: m.member,
+			operator: m.operator,
+			validUntil: seconds(m.validUntil),
+			...expiry(m)
+		};
+		case "MemberRevocation": return {
+			clubId: m.clubId,
+			member: m.member,
+			operator: m.operator,
+			...expiry(m)
+		};
+		case "Dispute": return {
+			commitmentId: m.commitmentId,
+			buyer: m.buyer,
+			attempt: m.attempt,
+			grounds: m.grounds,
+			bond: amount(m.bond),
+			fee: amount(m.fee),
+			encryptedKeys: m.encryptedKeys.map(key),
+			...expiry(m)
+		};
+		case "Publish": return {
+			commitmentId: m.commitmentId,
+			level: m.level,
+			...expiry(m)
+		};
+		case "ReadToken": return {
+			viewer: m.viewer,
+			commitmentId: m.commitmentId,
+			hasAudience: m.audience !== void 0,
+			audience: m.audience ?? ZERO_ADDRESS$2,
+			...expiry(m)
+		};
+		case "Delegation": return {
+			principal: m.principal,
+			agent: m.agent,
+			dealKey: m.dealKey,
+			dealEncryptionKey: m.dealEncryptionKey,
+			clubId: m.clubId,
+			scope: scope(m.scope),
+			...expiry(m)
+		};
+		case "KeyRegistration": return {
+			adjudicator: m.adjudicator,
+			encryptionPublicKey: m.encryptionPublicKey,
+			keyId: m.keyId,
+			...expiry(m)
+		};
+		case "Request": return {
+			from: m.from,
+			to: m.to,
+			bodyHash: requestBodyHash(m.sealed),
+			...expiry(m)
+		};
+		case "AdjudicatorRegistration": return {
+			adjudicator: m.adjudicator,
+			encryptionPublicKey: m.encryptionPublicKey,
+			keyId: m.keyId,
+			policyHash: m.policyHash,
+			registryHash: m.registryHash,
+			fee: amount(m.fee),
+			poolTermsHash: m.poolTermsHash,
+			bodyHash: m.bodyHash,
+			issuedAt: seconds(m.issuedAt),
+			...expiry(m)
+		};
+		case "MutualSettlement": return {
+			commitmentId: m.commitmentId,
+			hasDelivery: m.deliveryHash !== null,
+			deliveryHash: m.deliveryHash ?? ZERO32$1,
+			payouts: m.payouts.map((p) => ({
+				to: p.to,
+				amount: amount(p.amount)
+			})),
+			releaseKey: m.releaseKey,
+			...expiry(m)
+		};
+		case "Deletion": return {
+			operator: m.operator,
+			commitmentId: m.commitmentId,
+			bodyHash: deletionBodyHash(m)
+		};
+		case "DealKey": return {
+			commitmentId: m.commitmentId,
+			adjudicator: m.adjudicator,
+			encryptionPublicKey: m.encryptionPublicKey,
+			issuedAt: seconds(m.issuedAt)
+		};
+		case "Receipt": return {
+			operator: m.operator,
+			eventSeq: BigInt(m.eventSeq),
+			eventHash: m.eventHash,
+			hasCommitment: m.commitmentId !== void 0,
+			commitmentId: m.commitmentId ?? ZERO32$1
+		};
+		case "Delivery": return {
+			commitmentId: m.commitmentId,
+			attempt: m.attempt,
+			ciphertext: {
+				...m.ciphertext,
+				bytes: BigInt(m.ciphertext.bytes)
+			},
+			plaintextSha256: m.plaintextSha256,
+			plaintextMime: m.plaintextMime,
+			encryptedKeys: m.encryptedKeys.map(key),
+			submittedAt: seconds(m.submittedAt)
+		};
+		case "Appeal": return {
+			commitmentId: m.commitmentId,
+			appellant: m.appellant,
+			appellantAddress: m.appellantAddress,
+			grounds: m.grounds,
+			bond: amount(m.bond),
+			filedAt: seconds(m.filedAt)
+		};
+		case "Mandate": return {
+			principal: m.principal,
+			agent: m.agent,
+			clubId: m.clubId,
+			scope: scope(m.scope),
+			nonce: m.nonce,
+			issuedAt: seconds(m.issuedAt)
+		};
+	}
+}
+function commitmentId(terms) {
+	return hashStruct({
+		primaryType: "CommitmentTerms",
+		types: eip712Types,
+		data: typedTermsOf(terms)
+	});
+}
+const typed = (domain, primaryType, message) => ({
+	domain,
+	types: eip712Types,
+	primaryType,
+	message
+});
+const requestBodyHash = (sealed) => canonicalKeccak(sealed);
+async function sign(privateKey, t) {
+	return signTypedData({
+		privateKey,
+		...t
+	});
+}
+const signTerms = (privateKey, domain, terms) => sign(privateKey, typed(domain, "CommitmentTerms", typedTermsOf(terms)));
+function deletionBodyHash(d) {
+	const body = { ...d };
+	delete body["signature"];
+	return canonicalKeccak(body);
+}
+
+// packages/core/dist/money/index.js
+const UINT256_MAX = (1n << 256n) - 1n;
+const DECIMAL = /^(0|[1-9][0-9]{0,77})$/;
+function fromBigInt(token, value) {
+	if (value < 0n) return err({ kind: "negative" });
+	if (value > UINT256_MAX) return err({ kind: "overflow" });
+	return ok({
+		token,
+		amount: value.toString()
+	});
+}
+function tokenAmount(token, amount) {
+	if (token === "") return err({
+		kind: "malformed",
+		input: token
+	});
+	if (typeof amount === "bigint") return fromBigInt(token, amount);
+	if (!DECIMAL.test(amount)) return err({
+		kind: "malformed",
+		input: amount
+	});
+	return fromBigInt(token, BigInt(amount));
+}
+
 // node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/formats.js
 var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
@@ -9979,7 +9991,7 @@ function schemaValidators(formats) {
 	exports.adjudicator = validate0;
 	const schema0 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/adjudicator.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/adjudicator.schema.json",
 		"title": "Adjudicator registration",
 		"type": "object",
 		"required": [
@@ -12321,7 +12333,7 @@ function schemaValidators(formats) {
 	exports.agent = validate43;
 	const schema13 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/agent.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/agent.schema.json",
 		"title": "Agent registration",
 		"type": "object",
 		"required": [
@@ -13140,7 +13152,7 @@ function schemaValidators(formats) {
 	exports.appeal = validate63;
 	const schema22 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/appeal.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/appeal.schema.json",
 		"title": "Appeal",
 		"type": "object",
 		"required": [
@@ -13591,7 +13603,7 @@ function schemaValidators(formats) {
 	exports.club = validate75;
 	const schema28 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/club.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/club.schema.json",
 		"title": "Club and rulebook",
 		"type": "object",
 		"required": [
@@ -15893,7 +15905,7 @@ function schemaValidators(formats) {
 	exports["commitment-state"] = validate99;
 	const schema37 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/commitment-state.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/commitment-state.schema.json",
 		"title": "Commitment state (read model)",
 		"type": "object",
 		"required": [
@@ -17211,7 +17223,7 @@ function schemaValidators(formats) {
 	exports.commitment = validate119;
 	const schema44 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/commitment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/commitment.schema.json",
 		"title": "Commitment (terms + EIP-712 signatures)",
 		"type": "object",
 		"required": [
@@ -26963,95 +26975,7 @@ function schemaValidators(formats) {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.deletion = validate409;
-	const schema102 = {
-		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/deletion.schema.json",
-		"title": "Deletion record (ADR-0058)",
-		"description": "An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.",
-		"type": "object",
-		"additionalProperties": false,
-		"required": [
-			"type",
-			"commitmentId",
-			"operator",
-			"finalState",
-			"finalAt",
-			"deletedAt",
-			"items",
-			"outsideReach",
-			"signature"
-		],
-		"properties": {
-			"type": { "const": "Deletion" },
-			"commitmentId": { "$ref": "common.schema.json#/$defs/Hex32" },
-			"operator": {
-				"$ref": "common.schema.json#/$defs/Address",
-				"description": "The operator's receipt-signing address"
-			},
-			"finalState": { "enum": [
-				"Released",
-				"Refunded",
-				"Settled",
-				"Expired"
-			] },
-			"finalAt": {
-				"$ref": "common.schema.json#/$defs/Timestamp",
-				"description": "When the deal reached its final state, as the settlement state view reports finalAt"
-			},
-			"finalEvent": {
-				"type": "object",
-				"additionalProperties": false,
-				"required": ["seq", "hash"],
-				"description": "The deal's last settlement event when the deletion ran: its sequence number and hash, which the operators' receipts sign",
-				"properties": {
-					"seq": {
-						"type": "integer",
-						"minimum": 0
-					},
-					"hash": { "$ref": "common.schema.json#/$defs/Hex32" }
-				}
-			},
-			"deletedAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
-			"items": {
-				"type": "array",
-				"description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal",
-				"items": {
-					"type": "object",
-					"additionalProperties": false,
-					"required": ["kind", "sha256"],
-					"properties": {
-						"kind": { "enum": [
-							"judge_text",
-							"adjudicator_copy",
-							"terms_body",
-							"cached_response"
-						] },
-						"sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
-					}
-				}
-			},
-			"outsideReach": {
-				"type": "array",
-				"description": "The model providers that saw the delivery when a panel ran, which keep it under their own policies, outside the rails' deletion. Empty for a deal no panel judged, and for scripted panels",
-				"items": {
-					"type": "object",
-					"additionalProperties": false,
-					"required": [
-						"provider",
-						"family",
-						"model"
-					],
-					"properties": {
-						"provider": { "$ref": "common.schema.json#/$defs/Ident" },
-						"family": { "$ref": "common.schema.json#/$defs/Ident" },
-						"model": { "$ref": "common.schema.json#/$defs/Ident" }
-					}
-				}
-			},
-			"signature": { "$ref": "common.schema.json#/$defs/Signature" }
-		}
-	};
+	exports["deal-key"] = validate409;
 	function validate410(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		const evaluated0 = validate410.evaluated;
@@ -27123,15 +27047,14 @@ function schemaValidators(formats) {
 		const evaluated0 = validate414.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (typeof data == "number" && isFinite(data)) {}
 		if (typeof data === "string") {
-			if (!formats2.validate(data)) {
+			if (!pattern1.test(data)) {
 				validate414.errors = [{
 					instancePath,
-					schemaPath: "#/format",
-					keyword: "format",
-					params: { format: "date-time" },
-					message: "must match format \"date-time\""
+					schemaPath: "#/pattern",
+					keyword: "pattern",
+					params: { pattern: "^[A-Za-z0-9_-]+$" },
+					message: "must match pattern \"^[A-Za-z0-9_-]+$\""
 				}];
 				return false;
 			}
@@ -27152,19 +27075,53 @@ function schemaValidators(formats) {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
+	function validate416(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate416.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data == "number" && isFinite(data)) {}
+		if (typeof data === "string") {
+			if (!formats2.validate(data)) {
+				validate416.errors = [{
+					instancePath,
+					schemaPath: "#/format",
+					keyword: "format",
+					params: { format: "date-time" },
+					message: "must match format \"date-time\""
+				}];
+				return false;
+			}
+		} else {
+			validate416.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate416.errors = vErrors;
+		return true;
+	}
+	validate416.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
 	function validate418(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		const evaluated0 = validate418.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
-			if (!pattern31.test(data)) {
+			if (!pattern7.test(data)) {
 				validate418.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
-					params: { pattern: "^sha256:[0-9a-f]{64}$" },
-					message: "must match pattern \"^sha256:[0-9a-f]{64}$\""
+					params: { pattern: "^0x[0-9a-f]{130}$" },
+					message: "must match pattern \"^0x[0-9a-f]{130}$\""
 				}];
 				return false;
 			}
@@ -27185,72 +27142,6 @@ function schemaValidators(formats) {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate420(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
-		let vErrors = null;
-		const evaluated0 = validate420.evaluated;
-		if (evaluated0.dynamicProps) evaluated0.props = void 0;
-		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (typeof data === "string") {
-			if (!pattern3.test(data)) {
-				validate420.errors = [{
-					instancePath,
-					schemaPath: "#/pattern",
-					keyword: "pattern",
-					params: { pattern: "^[A-Za-z0-9._:/@-]{1,128}$" },
-					message: "must match pattern \"^[A-Za-z0-9._:/@-]{1,128}$\""
-				}];
-				return false;
-			}
-		} else {
-			validate420.errors = [{
-				instancePath,
-				schemaPath: "#/type",
-				keyword: "type",
-				params: { type: "string" },
-				message: "must be string"
-			}];
-			return false;
-		}
-		validate420.errors = vErrors;
-		return true;
-	}
-	validate420.evaluated = {
-		"dynamicProps": false,
-		"dynamicItems": false
-	};
-	function validate424(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
-		let vErrors = null;
-		const evaluated0 = validate424.evaluated;
-		if (evaluated0.dynamicProps) evaluated0.props = void 0;
-		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (typeof data === "string") {
-			if (!pattern7.test(data)) {
-				validate424.errors = [{
-					instancePath,
-					schemaPath: "#/pattern",
-					keyword: "pattern",
-					params: { pattern: "^0x[0-9a-f]{130}$" },
-					message: "must match pattern \"^0x[0-9a-f]{130}$\""
-				}];
-				return false;
-			}
-		} else {
-			validate424.errors = [{
-				instancePath,
-				schemaPath: "#/type",
-				keyword: "type",
-				params: { type: "string" },
-				message: "must be string"
-			}];
-			return false;
-		}
-		validate424.errors = vErrors;
-		return true;
-	}
-	validate424.evaluated = {
-		"dynamicProps": false,
-		"dynamicItems": false
-	};
 	function validate409(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
@@ -27260,7 +27151,7 @@ function schemaValidators(formats) {
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
-				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.operator === void 0 && (missing0 = "operator") || data.finalState === void 0 && (missing0 = "finalState") || data.finalAt === void 0 && (missing0 = "finalAt") || data.deletedAt === void 0 && (missing0 = "deletedAt") || data.items === void 0 && (missing0 = "items") || data.outsideReach === void 0 && (missing0 = "outsideReach") || data.signature === void 0 && (missing0 = "signature")) {
+				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.adjudicator === void 0 && (missing0 = "adjudicator") || data.encryptionPublicKey === void 0 && (missing0 = "encryptionPublicKey") || data.issuedAt === void 0 && (missing0 = "issuedAt") || data.signature === void 0 && (missing0 = "signature")) {
 					validate409.errors = [{
 						instancePath,
 						schemaPath: "#/required",
@@ -27271,7 +27162,7 @@ function schemaValidators(formats) {
 					return false;
 				} else {
 					const _errs1 = errors;
-					for (const key0 in data) if (!func0.call(schema102.properties, key0)) {
+					for (const key0 in data) if (!(key0 === "type" || key0 === "commitmentId" || key0 === "adjudicator" || key0 === "encryptionPublicKey" || key0 === "issuedAt" || key0 === "signature")) {
 						validate409.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
@@ -27285,12 +27176,12 @@ function schemaValidators(formats) {
 						if (data.type !== void 0) {
 							let data0 = data.type;
 							const _errs2 = errors;
-							if ("Deletion" !== data0) {
+							if ("DealKey" !== data0) {
 								validate409.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
-									params: { allowedValue: "Deletion" },
+									params: { allowedValue: "DealKey" },
 									message: "must be equal to constant"
 								}];
 								return false;
@@ -27315,13 +27206,13 @@ function schemaValidators(formats) {
 								var valid0 = _errs3 === errors;
 							} else var valid0 = true;
 							if (valid0) {
-								if (data.operator !== void 0) {
-									let data2 = data.operator;
+								if (data.adjudicator !== void 0) {
+									let data2 = data.adjudicator;
 									const _errs4 = errors;
 									if (!validate412(data2, {
-										instancePath: instancePath + "/operator",
+										instancePath: instancePath + "/adjudicator",
 										parentData: data,
-										parentDataProperty: "operator",
+										parentDataProperty: "adjudicator",
 										rootData,
 										dynamicAnchors
 									})) {
@@ -27331,393 +27222,54 @@ function schemaValidators(formats) {
 									var valid0 = _errs4 === errors;
 								} else var valid0 = true;
 								if (valid0) {
-									if (data.finalState !== void 0) {
-										let data3 = data.finalState;
+									if (data.encryptionPublicKey !== void 0) {
+										let data3 = data.encryptionPublicKey;
 										const _errs5 = errors;
-										schema102.properties.finalState.enum;
-										if (!(data3 === "Released" || data3 === "Refunded" || data3 === "Settled" || data3 === "Expired")) {
-											validate409.errors = [{
-												instancePath: instancePath + "/finalState",
-												schemaPath: "#/properties/finalState/enum",
-												keyword: "enum",
-												params: { allowedValues: schema102.properties.finalState.enum },
-												message: "must be equal to one of the allowed values"
-											}];
-											return false;
+										if (!validate414(data3, {
+											instancePath: instancePath + "/encryptionPublicKey",
+											parentData: data,
+											parentDataProperty: "encryptionPublicKey",
+											rootData,
+											dynamicAnchors
+										})) {
+											vErrors = vErrors === null ? validate414.errors : vErrors.concat(validate414.errors);
+											errors = vErrors.length;
 										}
-										if (errors === _errs5) {}
 										var valid0 = _errs5 === errors;
 									} else var valid0 = true;
 									if (valid0) {
-										if (data.finalAt !== void 0) {
-											let data4 = data.finalAt;
+										if (data.issuedAt !== void 0) {
+											let data4 = data.issuedAt;
 											const _errs6 = errors;
-											if (!validate414(data4, {
-												instancePath: instancePath + "/finalAt",
+											if (!validate416(data4, {
+												instancePath: instancePath + "/issuedAt",
 												parentData: data,
-												parentDataProperty: "finalAt",
+												parentDataProperty: "issuedAt",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate414.errors : vErrors.concat(validate414.errors);
+												vErrors = vErrors === null ? validate416.errors : vErrors.concat(validate416.errors);
 												errors = vErrors.length;
 											}
 											var valid0 = _errs6 === errors;
 										} else var valid0 = true;
 										if (valid0) {
-											if (data.finalEvent !== void 0) {
-												let data5 = data.finalEvent;
+											if (data.signature !== void 0) {
+												let data5 = data.signature;
 												const _errs7 = errors;
-												if (errors === _errs7) {
-													if (data5 && typeof data5 == "object" && !Array.isArray(data5)) {
-														let missing1;
-														if (data5.seq === void 0 && (missing1 = "seq") || data5.hash === void 0 && (missing1 = "hash")) {
-															validate409.errors = [{
-																instancePath: instancePath + "/finalEvent",
-																schemaPath: "#/properties/finalEvent/required",
-																keyword: "required",
-																params: { missingProperty: missing1 },
-																message: "must have required property '" + missing1 + "'"
-															}];
-															return false;
-														} else {
-															const _errs9 = errors;
-															for (const key1 in data5) if (!(key1 === "seq" || key1 === "hash")) {
-																validate409.errors = [{
-																	instancePath: instancePath + "/finalEvent",
-																	schemaPath: "#/properties/finalEvent/additionalProperties",
-																	keyword: "additionalProperties",
-																	params: { additionalProperty: key1 },
-																	message: "must NOT have additional properties"
-																}];
-																return false;
-															}
-															if (_errs9 === errors) {
-																if (data5.seq !== void 0) {
-																	let data6 = data5.seq;
-																	const _errs10 = errors;
-																	if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
-																		validate409.errors = [{
-																			instancePath: instancePath + "/finalEvent/seq",
-																			schemaPath: "#/properties/finalEvent/properties/seq/type",
-																			keyword: "type",
-																			params: { type: "integer" },
-																			message: "must be integer"
-																		}];
-																		return false;
-																	}
-																	if (errors === _errs10) {
-																		if (typeof data6 == "number" && isFinite(data6)) {
-																			if (data6 < 0 || isNaN(data6)) {
-																				validate409.errors = [{
-																					instancePath: instancePath + "/finalEvent/seq",
-																					schemaPath: "#/properties/finalEvent/properties/seq/minimum",
-																					keyword: "minimum",
-																					params: {
-																						comparison: ">=",
-																						limit: 0
-																					},
-																					message: "must be >= 0"
-																				}];
-																				return false;
-																			}
-																		}
-																		if (errors === _errs10) {}
-																	}
-																	var valid1 = _errs10 === errors;
-																} else var valid1 = true;
-																if (valid1) {
-																	if (data5.hash !== void 0) {
-																		let data7 = data5.hash;
-																		const _errs12 = errors;
-																		if (!validate410(data7, {
-																			instancePath: instancePath + "/finalEvent/hash",
-																			parentData: data5,
-																			parentDataProperty: "hash",
-																			rootData,
-																			dynamicAnchors
-																		})) {
-																			vErrors = vErrors === null ? validate410.errors : vErrors.concat(validate410.errors);
-																			errors = vErrors.length;
-																		}
-																		var valid1 = _errs12 === errors;
-																	} else var valid1 = true;
-																	if (valid1) {}
-																}
-															}
-														}
-													} else {
-														validate409.errors = [{
-															instancePath: instancePath + "/finalEvent",
-															schemaPath: "#/properties/finalEvent/type",
-															keyword: "type",
-															params: { type: "object" },
-															message: "must be object"
-														}];
-														return false;
-													}
-													if (errors === _errs7) {}
+												if (!validate418(data5, {
+													instancePath: instancePath + "/signature",
+													parentData: data,
+													parentDataProperty: "signature",
+													rootData,
+													dynamicAnchors
+												})) {
+													vErrors = vErrors === null ? validate418.errors : vErrors.concat(validate418.errors);
+													errors = vErrors.length;
 												}
 												var valid0 = _errs7 === errors;
 											} else var valid0 = true;
-											if (valid0) {
-												if (data.deletedAt !== void 0) {
-													let data8 = data.deletedAt;
-													const _errs13 = errors;
-													if (!validate414(data8, {
-														instancePath: instancePath + "/deletedAt",
-														parentData: data,
-														parentDataProperty: "deletedAt",
-														rootData,
-														dynamicAnchors
-													})) {
-														vErrors = vErrors === null ? validate414.errors : vErrors.concat(validate414.errors);
-														errors = vErrors.length;
-													}
-													var valid0 = _errs13 === errors;
-												} else var valid0 = true;
-												if (valid0) {
-													if (data.items !== void 0) {
-														let data9 = data.items;
-														const _errs14 = errors;
-														if (errors === _errs14) {
-															if (Array.isArray(data9)) {
-																var valid2 = true;
-																const len0 = data9.length;
-																for (let i0 = 0; i0 < len0; i0++) {
-																	let data10 = data9[i0];
-																	const _errs16 = errors;
-																	if (errors === _errs16) {
-																		if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
-																			let missing2;
-																			if (data10.kind === void 0 && (missing2 = "kind") || data10.sha256 === void 0 && (missing2 = "sha256")) {
-																				validate409.errors = [{
-																					instancePath: instancePath + "/items/" + i0,
-																					schemaPath: "#/properties/items/items/required",
-																					keyword: "required",
-																					params: { missingProperty: missing2 },
-																					message: "must have required property '" + missing2 + "'"
-																				}];
-																				return false;
-																			} else {
-																				const _errs18 = errors;
-																				for (const key2 in data10) if (!(key2 === "kind" || key2 === "sha256")) {
-																					validate409.errors = [{
-																						instancePath: instancePath + "/items/" + i0,
-																						schemaPath: "#/properties/items/items/additionalProperties",
-																						keyword: "additionalProperties",
-																						params: { additionalProperty: key2 },
-																						message: "must NOT have additional properties"
-																					}];
-																					return false;
-																				}
-																				if (_errs18 === errors) {
-																					if (data10.kind !== void 0) {
-																						let data11 = data10.kind;
-																						const _errs19 = errors;
-																						schema102.properties.items.items.properties.kind.enum;
-																						if (!(data11 === "judge_text" || data11 === "adjudicator_copy" || data11 === "terms_body" || data11 === "cached_response")) {
-																							validate409.errors = [{
-																								instancePath: instancePath + "/items/" + i0 + "/kind",
-																								schemaPath: "#/properties/items/items/properties/kind/enum",
-																								keyword: "enum",
-																								params: { allowedValues: schema102.properties.items.items.properties.kind.enum },
-																								message: "must be equal to one of the allowed values"
-																							}];
-																							return false;
-																						}
-																						if (errors === _errs19) {}
-																						var valid3 = _errs19 === errors;
-																					} else var valid3 = true;
-																					if (valid3) {
-																						if (data10.sha256 !== void 0) {
-																							let data12 = data10.sha256;
-																							const _errs20 = errors;
-																							if (!validate418(data12, {
-																								instancePath: instancePath + "/items/" + i0 + "/sha256",
-																								parentData: data10,
-																								parentDataProperty: "sha256",
-																								rootData,
-																								dynamicAnchors
-																							})) {
-																								vErrors = vErrors === null ? validate418.errors : vErrors.concat(validate418.errors);
-																								errors = vErrors.length;
-																							}
-																							var valid3 = _errs20 === errors;
-																						} else var valid3 = true;
-																						if (valid3) {}
-																					}
-																				}
-																			}
-																		} else {
-																			validate409.errors = [{
-																				instancePath: instancePath + "/items/" + i0,
-																				schemaPath: "#/properties/items/items/type",
-																				keyword: "type",
-																				params: { type: "object" },
-																				message: "must be object"
-																			}];
-																			return false;
-																		}
-																		if (errors === _errs16) {}
-																	}
-																	var valid2 = _errs16 === errors;
-																	if (!valid2) break;
-																}
-																if (valid2) {}
-															} else {
-																validate409.errors = [{
-																	instancePath: instancePath + "/items",
-																	schemaPath: "#/properties/items/type",
-																	keyword: "type",
-																	params: { type: "array" },
-																	message: "must be array"
-																}];
-																return false;
-															}
-															if (errors === _errs14) {}
-														}
-														var valid0 = _errs14 === errors;
-													} else var valid0 = true;
-													if (valid0) {
-														if (data.outsideReach !== void 0) {
-															let data13 = data.outsideReach;
-															const _errs21 = errors;
-															if (errors === _errs21) {
-																if (Array.isArray(data13)) {
-																	var valid4 = true;
-																	const len1 = data13.length;
-																	for (let i1 = 0; i1 < len1; i1++) {
-																		let data14 = data13[i1];
-																		const _errs23 = errors;
-																		if (errors === _errs23) {
-																			if (data14 && typeof data14 == "object" && !Array.isArray(data14)) {
-																				let missing3;
-																				if (data14.provider === void 0 && (missing3 = "provider") || data14.family === void 0 && (missing3 = "family") || data14.model === void 0 && (missing3 = "model")) {
-																					validate409.errors = [{
-																						instancePath: instancePath + "/outsideReach/" + i1,
-																						schemaPath: "#/properties/outsideReach/items/required",
-																						keyword: "required",
-																						params: { missingProperty: missing3 },
-																						message: "must have required property '" + missing3 + "'"
-																					}];
-																					return false;
-																				} else {
-																					const _errs25 = errors;
-																					for (const key3 in data14) if (!(key3 === "provider" || key3 === "family" || key3 === "model")) {
-																						validate409.errors = [{
-																							instancePath: instancePath + "/outsideReach/" + i1,
-																							schemaPath: "#/properties/outsideReach/items/additionalProperties",
-																							keyword: "additionalProperties",
-																							params: { additionalProperty: key3 },
-																							message: "must NOT have additional properties"
-																						}];
-																						return false;
-																					}
-																					if (_errs25 === errors) {
-																						if (data14.provider !== void 0) {
-																							let data15 = data14.provider;
-																							const _errs26 = errors;
-																							if (!validate420(data15, {
-																								instancePath: instancePath + "/outsideReach/" + i1 + "/provider",
-																								parentData: data14,
-																								parentDataProperty: "provider",
-																								rootData,
-																								dynamicAnchors
-																							})) {
-																								vErrors = vErrors === null ? validate420.errors : vErrors.concat(validate420.errors);
-																								errors = vErrors.length;
-																							}
-																							var valid5 = _errs26 === errors;
-																						} else var valid5 = true;
-																						if (valid5) {
-																							if (data14.family !== void 0) {
-																								let data16 = data14.family;
-																								const _errs27 = errors;
-																								if (!validate420(data16, {
-																									instancePath: instancePath + "/outsideReach/" + i1 + "/family",
-																									parentData: data14,
-																									parentDataProperty: "family",
-																									rootData,
-																									dynamicAnchors
-																								})) {
-																									vErrors = vErrors === null ? validate420.errors : vErrors.concat(validate420.errors);
-																									errors = vErrors.length;
-																								}
-																								var valid5 = _errs27 === errors;
-																							} else var valid5 = true;
-																							if (valid5) {
-																								if (data14.model !== void 0) {
-																									let data17 = data14.model;
-																									const _errs28 = errors;
-																									if (!validate420(data17, {
-																										instancePath: instancePath + "/outsideReach/" + i1 + "/model",
-																										parentData: data14,
-																										parentDataProperty: "model",
-																										rootData,
-																										dynamicAnchors
-																									})) {
-																										vErrors = vErrors === null ? validate420.errors : vErrors.concat(validate420.errors);
-																										errors = vErrors.length;
-																									}
-																									var valid5 = _errs28 === errors;
-																								} else var valid5 = true;
-																								if (valid5) {}
-																							}
-																						}
-																					}
-																				}
-																			} else {
-																				validate409.errors = [{
-																					instancePath: instancePath + "/outsideReach/" + i1,
-																					schemaPath: "#/properties/outsideReach/items/type",
-																					keyword: "type",
-																					params: { type: "object" },
-																					message: "must be object"
-																				}];
-																				return false;
-																			}
-																			if (errors === _errs23) {}
-																		}
-																		var valid4 = _errs23 === errors;
-																		if (!valid4) break;
-																	}
-																	if (valid4) {}
-																} else {
-																	validate409.errors = [{
-																		instancePath: instancePath + "/outsideReach",
-																		schemaPath: "#/properties/outsideReach/type",
-																		keyword: "type",
-																		params: { type: "array" },
-																		message: "must be array"
-																	}];
-																	return false;
-																}
-																if (errors === _errs21) {}
-															}
-															var valid0 = _errs21 === errors;
-														} else var valid0 = true;
-														if (valid0) {
-															if (data.signature !== void 0) {
-																let data18 = data.signature;
-																const _errs29 = errors;
-																if (!validate424(data18, {
-																	instancePath: instancePath + "/signature",
-																	parentData: data,
-																	parentDataProperty: "signature",
-																	rootData,
-																	dynamicAnchors
-																})) {
-																	vErrors = vErrors === null ? validate424.errors : vErrors.concat(validate424.errors);
-																	errors = vErrors.length;
-																}
-																var valid0 = _errs29 === errors;
-															} else var valid0 = true;
-															if (valid0) {}
-														}
-													}
-												}
-											}
+											if (valid0) {}
 										}
 									}
 								}
@@ -27745,10 +27297,817 @@ function schemaValidators(formats) {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.delivery = validate426;
-	const schema109 = {
+	exports.deletion = validate420;
+	const schema108 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/delivery.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/deletion.schema.json",
+		"title": "Deletion record (ADR-0058)",
+		"description": "An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.",
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"type",
+			"commitmentId",
+			"operator",
+			"finalState",
+			"finalAt",
+			"deletedAt",
+			"items",
+			"outsideReach",
+			"signature"
+		],
+		"properties": {
+			"type": { "const": "Deletion" },
+			"commitmentId": { "$ref": "common.schema.json#/$defs/Hex32" },
+			"operator": {
+				"$ref": "common.schema.json#/$defs/Address",
+				"description": "The operator's receipt-signing address"
+			},
+			"finalState": { "enum": [
+				"Released",
+				"Refunded",
+				"Settled",
+				"Expired"
+			] },
+			"finalAt": {
+				"$ref": "common.schema.json#/$defs/Timestamp",
+				"description": "When the deal reached its final state, as the settlement state view reports finalAt; with finalSource contract_stage, when this operator first read the contract's final stage, which is no earlier than the transition"
+			},
+			"finalSource": {
+				"enum": ["contract_stage"],
+				"description": "Present when this operator's book of the deal fell behind the chain: finalState is the final stage the settlement contract reports (Released, Refunded or Settled, from which the contract allows no further step), and the operator's state view still shows finalAt as null"
+			},
+			"finalEvent": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["seq", "hash"],
+				"description": "The deal's last settlement event when the deletion ran: its sequence number and hash, which the operators' receipts sign",
+				"properties": {
+					"seq": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"hash": { "$ref": "common.schema.json#/$defs/Hex32" }
+				}
+			},
+			"deletedAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
+			"items": {
+				"type": "array",
+				"description": "Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; deal_key: an adjudicator's secret key made for this deal (ADR-0059), with the SHA-256 of the UTF-8 text of its public key as the DealKey published it; reference_file: a plaintext file a check's reference names by hash, which this operator's content store held and no open deal still names, whose SHA-256 is its content-store ID",
+				"items": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": ["kind", "sha256"],
+					"properties": {
+						"kind": { "enum": [
+							"judge_text",
+							"adjudicator_copy",
+							"terms_body",
+							"cached_response",
+							"deal_key",
+							"reference_file"
+						] },
+						"sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
+					}
+				}
+			},
+			"outsideReach": {
+				"type": "array",
+				"description": "The model providers that saw the delivery when a panel ran, which keep it under their own policies, outside the rails' deletion. Empty for a deal no panel judged, and for scripted panels",
+				"items": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"provider",
+						"family",
+						"model"
+					],
+					"properties": {
+						"provider": { "$ref": "common.schema.json#/$defs/Ident" },
+						"family": { "$ref": "common.schema.json#/$defs/Ident" },
+						"model": { "$ref": "common.schema.json#/$defs/Ident" }
+					}
+				}
+			},
+			"signature": { "$ref": "common.schema.json#/$defs/Signature" }
+		}
+	};
+	function validate421(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate421.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data === "string") {
+			if (!pattern2.test(data)) {
+				validate421.errors = [{
+					instancePath,
+					schemaPath: "#/pattern",
+					keyword: "pattern",
+					params: { pattern: "^0x[0-9a-f]{64}$" },
+					message: "must match pattern \"^0x[0-9a-f]{64}$\""
+				}];
+				return false;
+			}
+		} else {
+			validate421.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate421.errors = vErrors;
+		return true;
+	}
+	validate421.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate423(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate423.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data === "string") {
+			if (!pattern0.test(data)) {
+				validate423.errors = [{
+					instancePath,
+					schemaPath: "#/pattern",
+					keyword: "pattern",
+					params: { pattern: "^0x[0-9a-fA-F]{40}$" },
+					message: "must match pattern \"^0x[0-9a-fA-F]{40}$\""
+				}];
+				return false;
+			}
+		} else {
+			validate423.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate423.errors = vErrors;
+		return true;
+	}
+	validate423.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate425(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate425.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data == "number" && isFinite(data)) {}
+		if (typeof data === "string") {
+			if (!formats2.validate(data)) {
+				validate425.errors = [{
+					instancePath,
+					schemaPath: "#/format",
+					keyword: "format",
+					params: { format: "date-time" },
+					message: "must match format \"date-time\""
+				}];
+				return false;
+			}
+		} else {
+			validate425.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate425.errors = vErrors;
+		return true;
+	}
+	validate425.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate429(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate429.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data === "string") {
+			if (!pattern31.test(data)) {
+				validate429.errors = [{
+					instancePath,
+					schemaPath: "#/pattern",
+					keyword: "pattern",
+					params: { pattern: "^sha256:[0-9a-f]{64}$" },
+					message: "must match pattern \"^sha256:[0-9a-f]{64}$\""
+				}];
+				return false;
+			}
+		} else {
+			validate429.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate429.errors = vErrors;
+		return true;
+	}
+	validate429.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate431(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate431.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data === "string") {
+			if (!pattern3.test(data)) {
+				validate431.errors = [{
+					instancePath,
+					schemaPath: "#/pattern",
+					keyword: "pattern",
+					params: { pattern: "^[A-Za-z0-9._:/@-]{1,128}$" },
+					message: "must match pattern \"^[A-Za-z0-9._:/@-]{1,128}$\""
+				}];
+				return false;
+			}
+		} else {
+			validate431.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate431.errors = vErrors;
+		return true;
+	}
+	validate431.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate435(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate435.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (typeof data === "string") {
+			if (!pattern7.test(data)) {
+				validate435.errors = [{
+					instancePath,
+					schemaPath: "#/pattern",
+					keyword: "pattern",
+					params: { pattern: "^0x[0-9a-f]{130}$" },
+					message: "must match pattern \"^0x[0-9a-f]{130}$\""
+				}];
+				return false;
+			}
+		} else {
+			validate435.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "string" },
+				message: "must be string"
+			}];
+			return false;
+		}
+		validate435.errors = vErrors;
+		return true;
+	}
+	validate435.evaluated = {
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate420(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		let errors = 0;
+		const evaluated0 = validate420.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (errors === 0) {
+			if (data && typeof data == "object" && !Array.isArray(data)) {
+				let missing0;
+				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.operator === void 0 && (missing0 = "operator") || data.finalState === void 0 && (missing0 = "finalState") || data.finalAt === void 0 && (missing0 = "finalAt") || data.deletedAt === void 0 && (missing0 = "deletedAt") || data.items === void 0 && (missing0 = "items") || data.outsideReach === void 0 && (missing0 = "outsideReach") || data.signature === void 0 && (missing0 = "signature")) {
+					validate420.errors = [{
+						instancePath,
+						schemaPath: "#/required",
+						keyword: "required",
+						params: { missingProperty: missing0 },
+						message: "must have required property '" + missing0 + "'"
+					}];
+					return false;
+				} else {
+					const _errs1 = errors;
+					for (const key0 in data) if (!func0.call(schema108.properties, key0)) {
+						validate420.errors = [{
+							instancePath,
+							schemaPath: "#/additionalProperties",
+							keyword: "additionalProperties",
+							params: { additionalProperty: key0 },
+							message: "must NOT have additional properties"
+						}];
+						return false;
+					}
+					if (_errs1 === errors) {
+						if (data.type !== void 0) {
+							let data0 = data.type;
+							const _errs2 = errors;
+							if ("Deletion" !== data0) {
+								validate420.errors = [{
+									instancePath: instancePath + "/type",
+									schemaPath: "#/properties/type/const",
+									keyword: "const",
+									params: { allowedValue: "Deletion" },
+									message: "must be equal to constant"
+								}];
+								return false;
+							}
+							if (errors === _errs2) {}
+							var valid0 = _errs2 === errors;
+						} else var valid0 = true;
+						if (valid0) {
+							if (data.commitmentId !== void 0) {
+								let data1 = data.commitmentId;
+								const _errs3 = errors;
+								if (!validate421(data1, {
+									instancePath: instancePath + "/commitmentId",
+									parentData: data,
+									parentDataProperty: "commitmentId",
+									rootData,
+									dynamicAnchors
+								})) {
+									vErrors = vErrors === null ? validate421.errors : vErrors.concat(validate421.errors);
+									errors = vErrors.length;
+								}
+								var valid0 = _errs3 === errors;
+							} else var valid0 = true;
+							if (valid0) {
+								if (data.operator !== void 0) {
+									let data2 = data.operator;
+									const _errs4 = errors;
+									if (!validate423(data2, {
+										instancePath: instancePath + "/operator",
+										parentData: data,
+										parentDataProperty: "operator",
+										rootData,
+										dynamicAnchors
+									})) {
+										vErrors = vErrors === null ? validate423.errors : vErrors.concat(validate423.errors);
+										errors = vErrors.length;
+									}
+									var valid0 = _errs4 === errors;
+								} else var valid0 = true;
+								if (valid0) {
+									if (data.finalState !== void 0) {
+										let data3 = data.finalState;
+										const _errs5 = errors;
+										schema108.properties.finalState.enum;
+										if (!(data3 === "Released" || data3 === "Refunded" || data3 === "Settled" || data3 === "Expired")) {
+											validate420.errors = [{
+												instancePath: instancePath + "/finalState",
+												schemaPath: "#/properties/finalState/enum",
+												keyword: "enum",
+												params: { allowedValues: schema108.properties.finalState.enum },
+												message: "must be equal to one of the allowed values"
+											}];
+											return false;
+										}
+										if (errors === _errs5) {}
+										var valid0 = _errs5 === errors;
+									} else var valid0 = true;
+									if (valid0) {
+										if (data.finalAt !== void 0) {
+											let data4 = data.finalAt;
+											const _errs6 = errors;
+											if (!validate425(data4, {
+												instancePath: instancePath + "/finalAt",
+												parentData: data,
+												parentDataProperty: "finalAt",
+												rootData,
+												dynamicAnchors
+											})) {
+												vErrors = vErrors === null ? validate425.errors : vErrors.concat(validate425.errors);
+												errors = vErrors.length;
+											}
+											var valid0 = _errs6 === errors;
+										} else var valid0 = true;
+										if (valid0) {
+											if (data.finalSource !== void 0) {
+												let data5 = data.finalSource;
+												const _errs7 = errors;
+												schema108.properties.finalSource.enum;
+												if (!(data5 === "contract_stage")) {
+													validate420.errors = [{
+														instancePath: instancePath + "/finalSource",
+														schemaPath: "#/properties/finalSource/enum",
+														keyword: "enum",
+														params: { allowedValues: schema108.properties.finalSource.enum },
+														message: "must be equal to one of the allowed values"
+													}];
+													return false;
+												}
+												if (errors === _errs7) {}
+												var valid0 = _errs7 === errors;
+											} else var valid0 = true;
+											if (valid0) {
+												if (data.finalEvent !== void 0) {
+													let data6 = data.finalEvent;
+													const _errs8 = errors;
+													if (errors === _errs8) {
+														if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
+															let missing1;
+															if (data6.seq === void 0 && (missing1 = "seq") || data6.hash === void 0 && (missing1 = "hash")) {
+																validate420.errors = [{
+																	instancePath: instancePath + "/finalEvent",
+																	schemaPath: "#/properties/finalEvent/required",
+																	keyword: "required",
+																	params: { missingProperty: missing1 },
+																	message: "must have required property '" + missing1 + "'"
+																}];
+																return false;
+															} else {
+																const _errs10 = errors;
+																for (const key1 in data6) if (!(key1 === "seq" || key1 === "hash")) {
+																	validate420.errors = [{
+																		instancePath: instancePath + "/finalEvent",
+																		schemaPath: "#/properties/finalEvent/additionalProperties",
+																		keyword: "additionalProperties",
+																		params: { additionalProperty: key1 },
+																		message: "must NOT have additional properties"
+																	}];
+																	return false;
+																}
+																if (_errs10 === errors) {
+																	if (data6.seq !== void 0) {
+																		let data7 = data6.seq;
+																		const _errs11 = errors;
+																		if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
+																			validate420.errors = [{
+																				instancePath: instancePath + "/finalEvent/seq",
+																				schemaPath: "#/properties/finalEvent/properties/seq/type",
+																				keyword: "type",
+																				params: { type: "integer" },
+																				message: "must be integer"
+																			}];
+																			return false;
+																		}
+																		if (errors === _errs11) {
+																			if (typeof data7 == "number" && isFinite(data7)) {
+																				if (data7 < 0 || isNaN(data7)) {
+																					validate420.errors = [{
+																						instancePath: instancePath + "/finalEvent/seq",
+																						schemaPath: "#/properties/finalEvent/properties/seq/minimum",
+																						keyword: "minimum",
+																						params: {
+																							comparison: ">=",
+																							limit: 0
+																						},
+																						message: "must be >= 0"
+																					}];
+																					return false;
+																				}
+																			}
+																			if (errors === _errs11) {}
+																		}
+																		var valid1 = _errs11 === errors;
+																	} else var valid1 = true;
+																	if (valid1) {
+																		if (data6.hash !== void 0) {
+																			let data8 = data6.hash;
+																			const _errs13 = errors;
+																			if (!validate421(data8, {
+																				instancePath: instancePath + "/finalEvent/hash",
+																				parentData: data6,
+																				parentDataProperty: "hash",
+																				rootData,
+																				dynamicAnchors
+																			})) {
+																				vErrors = vErrors === null ? validate421.errors : vErrors.concat(validate421.errors);
+																				errors = vErrors.length;
+																			}
+																			var valid1 = _errs13 === errors;
+																		} else var valid1 = true;
+																		if (valid1) {}
+																	}
+																}
+															}
+														} else {
+															validate420.errors = [{
+																instancePath: instancePath + "/finalEvent",
+																schemaPath: "#/properties/finalEvent/type",
+																keyword: "type",
+																params: { type: "object" },
+																message: "must be object"
+															}];
+															return false;
+														}
+														if (errors === _errs8) {}
+													}
+													var valid0 = _errs8 === errors;
+												} else var valid0 = true;
+												if (valid0) {
+													if (data.deletedAt !== void 0) {
+														let data9 = data.deletedAt;
+														const _errs14 = errors;
+														if (!validate425(data9, {
+															instancePath: instancePath + "/deletedAt",
+															parentData: data,
+															parentDataProperty: "deletedAt",
+															rootData,
+															dynamicAnchors
+														})) {
+															vErrors = vErrors === null ? validate425.errors : vErrors.concat(validate425.errors);
+															errors = vErrors.length;
+														}
+														var valid0 = _errs14 === errors;
+													} else var valid0 = true;
+													if (valid0) {
+														if (data.items !== void 0) {
+															let data10 = data.items;
+															const _errs15 = errors;
+															if (errors === _errs15) {
+																if (Array.isArray(data10)) {
+																	var valid2 = true;
+																	const len0 = data10.length;
+																	for (let i0 = 0; i0 < len0; i0++) {
+																		let data11 = data10[i0];
+																		const _errs17 = errors;
+																		if (errors === _errs17) {
+																			if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+																				let missing2;
+																				if (data11.kind === void 0 && (missing2 = "kind") || data11.sha256 === void 0 && (missing2 = "sha256")) {
+																					validate420.errors = [{
+																						instancePath: instancePath + "/items/" + i0,
+																						schemaPath: "#/properties/items/items/required",
+																						keyword: "required",
+																						params: { missingProperty: missing2 },
+																						message: "must have required property '" + missing2 + "'"
+																					}];
+																					return false;
+																				} else {
+																					const _errs19 = errors;
+																					for (const key2 in data11) if (!(key2 === "kind" || key2 === "sha256")) {
+																						validate420.errors = [{
+																							instancePath: instancePath + "/items/" + i0,
+																							schemaPath: "#/properties/items/items/additionalProperties",
+																							keyword: "additionalProperties",
+																							params: { additionalProperty: key2 },
+																							message: "must NOT have additional properties"
+																						}];
+																						return false;
+																					}
+																					if (_errs19 === errors) {
+																						if (data11.kind !== void 0) {
+																							let data12 = data11.kind;
+																							const _errs20 = errors;
+																							schema108.properties.items.items.properties.kind.enum;
+																							if (!(data12 === "judge_text" || data12 === "adjudicator_copy" || data12 === "terms_body" || data12 === "cached_response" || data12 === "deal_key" || data12 === "reference_file")) {
+																								validate420.errors = [{
+																									instancePath: instancePath + "/items/" + i0 + "/kind",
+																									schemaPath: "#/properties/items/items/properties/kind/enum",
+																									keyword: "enum",
+																									params: { allowedValues: schema108.properties.items.items.properties.kind.enum },
+																									message: "must be equal to one of the allowed values"
+																								}];
+																								return false;
+																							}
+																							if (errors === _errs20) {}
+																							var valid3 = _errs20 === errors;
+																						} else var valid3 = true;
+																						if (valid3) {
+																							if (data11.sha256 !== void 0) {
+																								let data13 = data11.sha256;
+																								const _errs21 = errors;
+																								if (!validate429(data13, {
+																									instancePath: instancePath + "/items/" + i0 + "/sha256",
+																									parentData: data11,
+																									parentDataProperty: "sha256",
+																									rootData,
+																									dynamicAnchors
+																								})) {
+																									vErrors = vErrors === null ? validate429.errors : vErrors.concat(validate429.errors);
+																									errors = vErrors.length;
+																								}
+																								var valid3 = _errs21 === errors;
+																							} else var valid3 = true;
+																							if (valid3) {}
+																						}
+																					}
+																				}
+																			} else {
+																				validate420.errors = [{
+																					instancePath: instancePath + "/items/" + i0,
+																					schemaPath: "#/properties/items/items/type",
+																					keyword: "type",
+																					params: { type: "object" },
+																					message: "must be object"
+																				}];
+																				return false;
+																			}
+																			if (errors === _errs17) {}
+																		}
+																		var valid2 = _errs17 === errors;
+																		if (!valid2) break;
+																	}
+																	if (valid2) {}
+																} else {
+																	validate420.errors = [{
+																		instancePath: instancePath + "/items",
+																		schemaPath: "#/properties/items/type",
+																		keyword: "type",
+																		params: { type: "array" },
+																		message: "must be array"
+																	}];
+																	return false;
+																}
+																if (errors === _errs15) {}
+															}
+															var valid0 = _errs15 === errors;
+														} else var valid0 = true;
+														if (valid0) {
+															if (data.outsideReach !== void 0) {
+																let data14 = data.outsideReach;
+																const _errs22 = errors;
+																if (errors === _errs22) {
+																	if (Array.isArray(data14)) {
+																		var valid4 = true;
+																		const len1 = data14.length;
+																		for (let i1 = 0; i1 < len1; i1++) {
+																			let data15 = data14[i1];
+																			const _errs24 = errors;
+																			if (errors === _errs24) {
+																				if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
+																					let missing3;
+																					if (data15.provider === void 0 && (missing3 = "provider") || data15.family === void 0 && (missing3 = "family") || data15.model === void 0 && (missing3 = "model")) {
+																						validate420.errors = [{
+																							instancePath: instancePath + "/outsideReach/" + i1,
+																							schemaPath: "#/properties/outsideReach/items/required",
+																							keyword: "required",
+																							params: { missingProperty: missing3 },
+																							message: "must have required property '" + missing3 + "'"
+																						}];
+																						return false;
+																					} else {
+																						const _errs26 = errors;
+																						for (const key3 in data15) if (!(key3 === "provider" || key3 === "family" || key3 === "model")) {
+																							validate420.errors = [{
+																								instancePath: instancePath + "/outsideReach/" + i1,
+																								schemaPath: "#/properties/outsideReach/items/additionalProperties",
+																								keyword: "additionalProperties",
+																								params: { additionalProperty: key3 },
+																								message: "must NOT have additional properties"
+																							}];
+																							return false;
+																						}
+																						if (_errs26 === errors) {
+																							if (data15.provider !== void 0) {
+																								let data16 = data15.provider;
+																								const _errs27 = errors;
+																								if (!validate431(data16, {
+																									instancePath: instancePath + "/outsideReach/" + i1 + "/provider",
+																									parentData: data15,
+																									parentDataProperty: "provider",
+																									rootData,
+																									dynamicAnchors
+																								})) {
+																									vErrors = vErrors === null ? validate431.errors : vErrors.concat(validate431.errors);
+																									errors = vErrors.length;
+																								}
+																								var valid5 = _errs27 === errors;
+																							} else var valid5 = true;
+																							if (valid5) {
+																								if (data15.family !== void 0) {
+																									let data17 = data15.family;
+																									const _errs28 = errors;
+																									if (!validate431(data17, {
+																										instancePath: instancePath + "/outsideReach/" + i1 + "/family",
+																										parentData: data15,
+																										parentDataProperty: "family",
+																										rootData,
+																										dynamicAnchors
+																									})) {
+																										vErrors = vErrors === null ? validate431.errors : vErrors.concat(validate431.errors);
+																										errors = vErrors.length;
+																									}
+																									var valid5 = _errs28 === errors;
+																								} else var valid5 = true;
+																								if (valid5) {
+																									if (data15.model !== void 0) {
+																										let data18 = data15.model;
+																										const _errs29 = errors;
+																										if (!validate431(data18, {
+																											instancePath: instancePath + "/outsideReach/" + i1 + "/model",
+																											parentData: data15,
+																											parentDataProperty: "model",
+																											rootData,
+																											dynamicAnchors
+																										})) {
+																											vErrors = vErrors === null ? validate431.errors : vErrors.concat(validate431.errors);
+																											errors = vErrors.length;
+																										}
+																										var valid5 = _errs29 === errors;
+																									} else var valid5 = true;
+																									if (valid5) {}
+																								}
+																							}
+																						}
+																					}
+																				} else {
+																					validate420.errors = [{
+																						instancePath: instancePath + "/outsideReach/" + i1,
+																						schemaPath: "#/properties/outsideReach/items/type",
+																						keyword: "type",
+																						params: { type: "object" },
+																						message: "must be object"
+																					}];
+																					return false;
+																				}
+																				if (errors === _errs24) {}
+																			}
+																			var valid4 = _errs24 === errors;
+																			if (!valid4) break;
+																		}
+																		if (valid4) {}
+																	} else {
+																		validate420.errors = [{
+																			instancePath: instancePath + "/outsideReach",
+																			schemaPath: "#/properties/outsideReach/type",
+																			keyword: "type",
+																			params: { type: "array" },
+																			message: "must be array"
+																		}];
+																		return false;
+																	}
+																	if (errors === _errs22) {}
+																}
+																var valid0 = _errs22 === errors;
+															} else var valid0 = true;
+															if (valid0) {
+																if (data.signature !== void 0) {
+																	let data19 = data.signature;
+																	const _errs30 = errors;
+																	if (!validate435(data19, {
+																		instancePath: instancePath + "/signature",
+																		parentData: data,
+																		parentDataProperty: "signature",
+																		rootData,
+																		dynamicAnchors
+																	})) {
+																		vErrors = vErrors === null ? validate435.errors : vErrors.concat(validate435.errors);
+																		errors = vErrors.length;
+																	}
+																	var valid0 = _errs30 === errors;
+																} else var valid0 = true;
+																if (valid0) {}
+															}
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			} else {
+				validate420.errors = [{
+					instancePath,
+					schemaPath: "#/type",
+					keyword: "type",
+					params: { type: "object" },
+					message: "must be object"
+				}];
+				return false;
+			}
+			if (errors === 0) {}
+		}
+		validate420.errors = vErrors;
+		return errors === 0;
+	}
+	validate420.evaluated = {
+		"props": true,
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	exports.delivery = validate437;
+	const schema115 = {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"$id": "https://holdback.dev/schemas/v0.19/delivery.schema.json",
 		"title": "Delivery (encrypted work + escrowed key)",
 		"type": "object",
 		"required": [
@@ -27814,14 +28173,14 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate427(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate438(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate427.evaluated;
+		const evaluated0 = validate438.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate427.errors = [{
+				validate438.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -27831,7 +28190,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate427.errors = [{
+			validate438.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -27840,21 +28199,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate427.errors = vErrors;
+		validate438.errors = vErrors;
 		return true;
 	}
-	validate427.evaluated = {
+	validate438.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate429(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate440(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate429.evaluated;
+		const evaluated0 = validate440.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern31.test(data)) {
-				validate429.errors = [{
+				validate440.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -27864,7 +28223,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate429.errors = [{
+			validate440.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -27873,24 +28232,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate429.errors = vErrors;
+		validate440.errors = vErrors;
 		return true;
 	}
-	validate429.evaluated = {
+	validate440.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate432(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate443(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate432.evaluated;
+		const evaluated0 = validate443.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.recipient === void 0 && (missing0 = "recipient") || data.scheme === void 0 && (missing0 = "scheme") || data.ciphertext === void 0 && (missing0 = "ciphertext")) {
-					validate432.errors = [{
+					validate443.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -27901,7 +28260,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "recipient" || key0 === "scheme" || key0 === "ciphertext" || key0 === "unlock")) {
-						validate432.errors = [{
+						validate443.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -27931,7 +28290,7 @@ function schemaValidators(formats) {
 								let data1 = data.scheme;
 								const _errs3 = errors;
 								if ("x25519-xsalsa20poly1305" !== data1) {
-									validate432.errors = [{
+									validate443.errors = [{
 										instancePath: instancePath + "/scheme",
 										schemaPath: "#/properties/scheme/const",
 										keyword: "const",
@@ -27982,7 +28341,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate432.errors = [{
+				validate443.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -27993,23 +28352,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate432.errors = vErrors;
+		validate443.errors = vErrors;
 		return errors === 0;
 	}
-	validate432.evaluated = {
+	validate443.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate437(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate448(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate437.evaluated;
+		const evaluated0 = validate448.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data == "number" && isFinite(data)) {}
 		if (typeof data === "string") {
 			if (!formats2.validate(data)) {
-				validate437.errors = [{
+				validate448.errors = [{
 					instancePath,
 					schemaPath: "#/format",
 					keyword: "format",
@@ -28019,7 +28378,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate437.errors = [{
+			validate448.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -28028,21 +28387,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate437.errors = vErrors;
+		validate448.errors = vErrors;
 		return true;
 	}
-	validate437.evaluated = {
+	validate448.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate439(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate450(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate439.evaluated;
+		const evaluated0 = validate450.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern16.test(data)) {
-				validate439.errors = [{
+				validate450.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -28052,7 +28411,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate439.errors = [{
+			validate450.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -28061,24 +28420,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate439.errors = vErrors;
+		validate450.errors = vErrors;
 		return true;
 	}
-	validate439.evaluated = {
+	validate450.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate426(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate437(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate426.evaluated;
+		const evaluated0 = validate437.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.commitmentId === void 0 && (missing0 = "commitmentId") || data.attempt === void 0 && (missing0 = "attempt") || data.ciphertext === void 0 && (missing0 = "ciphertext") || data.plaintextSha256 === void 0 && (missing0 = "plaintextSha256") || data.plaintextMime === void 0 && (missing0 = "plaintextMime") || data.encryptedKeys === void 0 && (missing0 = "encryptedKeys") || data.submittedAt === void 0 && (missing0 = "submittedAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate426.errors = [{
+					validate437.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -28089,7 +28448,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "commitmentId" || key0 === "attempt" || key0 === "ciphertext" || key0 === "plaintextSha256" || key0 === "plaintextMime" || key0 === "encryptedKeys" || key0 === "submittedAt" || key0 === "signature")) {
-						validate426.errors = [{
+						validate437.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -28102,14 +28461,14 @@ function schemaValidators(formats) {
 						if (data.commitmentId !== void 0) {
 							let data0 = data.commitmentId;
 							const _errs2 = errors;
-							if (!validate427(data0, {
+							if (!validate438(data0, {
 								instancePath: instancePath + "/commitmentId",
 								parentData: data,
 								parentDataProperty: "commitmentId",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate427.errors : vErrors.concat(validate427.errors);
+								vErrors = vErrors === null ? validate438.errors : vErrors.concat(validate438.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -28119,7 +28478,7 @@ function schemaValidators(formats) {
 								let data1 = data.attempt;
 								const _errs3 = errors;
 								if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
-									validate426.errors = [{
+									validate437.errors = [{
 										instancePath: instancePath + "/attempt",
 										schemaPath: "#/properties/attempt/type",
 										keyword: "type",
@@ -28131,7 +28490,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 == "number" && isFinite(data1)) {
 										if (data1 > 3 || isNaN(data1)) {
-											validate426.errors = [{
+											validate437.errors = [{
 												instancePath: instancePath + "/attempt",
 												schemaPath: "#/properties/attempt/maximum",
 												keyword: "maximum",
@@ -28143,7 +28502,7 @@ function schemaValidators(formats) {
 											}];
 											return false;
 										} else if (data1 < 1 || isNaN(data1)) {
-											validate426.errors = [{
+											validate437.errors = [{
 												instancePath: instancePath + "/attempt",
 												schemaPath: "#/properties/attempt/minimum",
 												keyword: "minimum",
@@ -28168,7 +28527,7 @@ function schemaValidators(formats) {
 										if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 											let missing1;
 											if (data2.uri === void 0 && (missing1 = "uri") || data2.sha256 === void 0 && (missing1 = "sha256") || data2.bytes === void 0 && (missing1 = "bytes") || data2.cipher === void 0 && (missing1 = "cipher")) {
-												validate426.errors = [{
+												validate437.errors = [{
 													instancePath: instancePath + "/ciphertext",
 													schemaPath: "#/properties/ciphertext/required",
 													keyword: "required",
@@ -28179,7 +28538,7 @@ function schemaValidators(formats) {
 											} else {
 												const _errs7 = errors;
 												for (const key1 in data2) if (!(key1 === "uri" || key1 === "sha256" || key1 === "bytes" || key1 === "cipher")) {
-													validate426.errors = [{
+													validate437.errors = [{
 														instancePath: instancePath + "/ciphertext",
 														schemaPath: "#/properties/ciphertext/additionalProperties",
 														keyword: "additionalProperties",
@@ -28197,7 +28556,7 @@ function schemaValidators(formats) {
 															if (errors === _errs8) {
 																if (typeof data3 === "string") {
 																	if (func1(data3) > 2048) {
-																		validate426.errors = [{
+																		validate437.errors = [{
 																			instancePath: instancePath + "/ciphertext/uri",
 																			schemaPath: "#/properties/ciphertext/properties/uri/maxLength",
 																			keyword: "maxLength",
@@ -28206,7 +28565,7 @@ function schemaValidators(formats) {
 																		}];
 																		return false;
 																	} else if (!formats0(data3)) {
-																		validate426.errors = [{
+																		validate437.errors = [{
 																			instancePath: instancePath + "/ciphertext/uri",
 																			schemaPath: "#/properties/ciphertext/properties/uri/format",
 																			keyword: "format",
@@ -28216,7 +28575,7 @@ function schemaValidators(formats) {
 																		return false;
 																	}
 																} else {
-																	validate426.errors = [{
+																	validate437.errors = [{
 																		instancePath: instancePath + "/ciphertext/uri",
 																		schemaPath: "#/properties/ciphertext/properties/uri/type",
 																		keyword: "type",
@@ -28234,14 +28593,14 @@ function schemaValidators(formats) {
 														if (data2.sha256 !== void 0) {
 															let data4 = data2.sha256;
 															const _errs11 = errors;
-															if (!validate429(data4, {
+															if (!validate440(data4, {
 																instancePath: instancePath + "/ciphertext/sha256",
 																parentData: data2,
 																parentDataProperty: "sha256",
 																rootData,
 																dynamicAnchors
 															})) {
-																vErrors = vErrors === null ? validate429.errors : vErrors.concat(validate429.errors);
+																vErrors = vErrors === null ? validate440.errors : vErrors.concat(validate440.errors);
 																errors = vErrors.length;
 															}
 															var valid1 = _errs11 === errors;
@@ -28251,7 +28610,7 @@ function schemaValidators(formats) {
 																let data5 = data2.bytes;
 																const _errs12 = errors;
 																if (!(typeof data5 == "number" && !(data5 % 1) && !isNaN(data5) && isFinite(data5))) {
-																	validate426.errors = [{
+																	validate437.errors = [{
 																		instancePath: instancePath + "/ciphertext/bytes",
 																		schemaPath: "#/properties/ciphertext/properties/bytes/type",
 																		keyword: "type",
@@ -28263,7 +28622,7 @@ function schemaValidators(formats) {
 																if (errors === _errs12) {
 																	if (typeof data5 == "number" && isFinite(data5)) {
 																		if (data5 > 10485760 || isNaN(data5)) {
-																			validate426.errors = [{
+																			validate437.errors = [{
 																				instancePath: instancePath + "/ciphertext/bytes",
 																				schemaPath: "#/properties/ciphertext/properties/bytes/maximum",
 																				keyword: "maximum",
@@ -28275,7 +28634,7 @@ function schemaValidators(formats) {
 																			}];
 																			return false;
 																		} else if (data5 < 1 || isNaN(data5)) {
-																			validate426.errors = [{
+																			validate437.errors = [{
 																				instancePath: instancePath + "/ciphertext/bytes",
 																				schemaPath: "#/properties/ciphertext/properties/bytes/minimum",
 																				keyword: "minimum",
@@ -28297,7 +28656,7 @@ function schemaValidators(formats) {
 																	let data6 = data2.cipher;
 																	const _errs14 = errors;
 																	if ("aes-256-gcm" !== data6) {
-																		validate426.errors = [{
+																		validate437.errors = [{
 																			instancePath: instancePath + "/ciphertext/cipher",
 																			schemaPath: "#/properties/ciphertext/properties/cipher/const",
 																			keyword: "const",
@@ -28316,7 +28675,7 @@ function schemaValidators(formats) {
 												}
 											}
 										} else {
-											validate426.errors = [{
+											validate437.errors = [{
 												instancePath: instancePath + "/ciphertext",
 												schemaPath: "#/properties/ciphertext/type",
 												keyword: "type",
@@ -28333,14 +28692,14 @@ function schemaValidators(formats) {
 									if (data.plaintextSha256 !== void 0) {
 										let data7 = data.plaintextSha256;
 										const _errs15 = errors;
-										if (!validate429(data7, {
+										if (!validate440(data7, {
 											instancePath: instancePath + "/plaintextSha256",
 											parentData: data,
 											parentDataProperty: "plaintextSha256",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate429.errors : vErrors.concat(validate429.errors);
+											vErrors = vErrors === null ? validate440.errors : vErrors.concat(validate440.errors);
 											errors = vErrors.length;
 										}
 										var valid0 = _errs15 === errors;
@@ -28349,13 +28708,13 @@ function schemaValidators(formats) {
 										if (data.plaintextMime !== void 0) {
 											let data8 = data.plaintextMime;
 											const _errs16 = errors;
-											schema109.properties.plaintextMime.enum;
+											schema115.properties.plaintextMime.enum;
 											if (!(data8 === "text/csv" || data8 === "application/json" || data8 === "text/plain" || data8 === "text/markdown")) {
-												validate426.errors = [{
+												validate437.errors = [{
 													instancePath: instancePath + "/plaintextMime",
 													schemaPath: "#/properties/plaintextMime/enum",
 													keyword: "enum",
-													params: { allowedValues: schema109.properties.plaintextMime.enum },
+													params: { allowedValues: schema115.properties.plaintextMime.enum },
 													message: "must be equal to one of the allowed values"
 												}];
 												return false;
@@ -28370,7 +28729,7 @@ function schemaValidators(formats) {
 												if (errors === _errs17) {
 													if (Array.isArray(data9)) {
 														if (data9.length < 3) {
-															validate426.errors = [{
+															validate437.errors = [{
 																instancePath: instancePath + "/encryptedKeys",
 																schemaPath: "#/properties/encryptedKeys/minItems",
 																keyword: "minItems",
@@ -28384,14 +28743,14 @@ function schemaValidators(formats) {
 															for (let i0 = 0; i0 < len0; i0++) {
 																let data10 = data9[i0];
 																const _errs19 = errors;
-																if (!validate432(data10, {
+																if (!validate443(data10, {
 																	instancePath: instancePath + "/encryptedKeys/" + i0,
 																	parentData: data9,
 																	parentDataProperty: i0,
 																	rootData,
 																	dynamicAnchors
 																})) {
-																	vErrors = vErrors === null ? validate432.errors : vErrors.concat(validate432.errors);
+																	vErrors = vErrors === null ? validate443.errors : vErrors.concat(validate443.errors);
 																	errors = vErrors.length;
 																}
 																var valid2 = _errs19 === errors;
@@ -28400,7 +28759,7 @@ function schemaValidators(formats) {
 															if (valid2) {}
 														}
 													} else {
-														validate426.errors = [{
+														validate437.errors = [{
 															instancePath: instancePath + "/encryptedKeys",
 															schemaPath: "#/properties/encryptedKeys/type",
 															keyword: "type",
@@ -28417,14 +28776,14 @@ function schemaValidators(formats) {
 												if (data.submittedAt !== void 0) {
 													let data11 = data.submittedAt;
 													const _errs20 = errors;
-													if (!validate437(data11, {
+													if (!validate448(data11, {
 														instancePath: instancePath + "/submittedAt",
 														parentData: data,
 														parentDataProperty: "submittedAt",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate437.errors : vErrors.concat(validate437.errors);
+														vErrors = vErrors === null ? validate448.errors : vErrors.concat(validate448.errors);
 														errors = vErrors.length;
 													}
 													var valid0 = _errs20 === errors;
@@ -28433,14 +28792,14 @@ function schemaValidators(formats) {
 													if (data.signature !== void 0) {
 														let data12 = data.signature;
 														const _errs21 = errors;
-														if (!validate439(data12, {
+														if (!validate450(data12, {
 															instancePath: instancePath + "/signature",
 															parentData: data,
 															parentDataProperty: "signature",
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate439.errors : vErrors.concat(validate439.errors);
+															vErrors = vErrors === null ? validate450.errors : vErrors.concat(validate450.errors);
 															errors = vErrors.length;
 														}
 														var valid0 = _errs21 === errors;
@@ -28456,7 +28815,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate426.errors = [{
+				validate437.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -28467,23 +28826,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate426.errors = vErrors;
+		validate437.errors = vErrors;
 		return errors === 0;
 	}
-	validate426.evaluated = {
+	validate437.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.disclosure = validate441;
-	function validate442(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports.disclosure = validate452;
+	function validate453(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate442.evaluated;
+		const evaluated0 = validate453.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate442.errors = [{
+				validate453.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -28493,7 +28852,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate442.errors = [{
+			validate453.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -28502,10 +28861,10 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate442.errors = vErrors;
+		validate453.errors = vErrors;
 		return true;
 	}
-	validate442.evaluated = {
+	validate453.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
@@ -28565,17 +28924,17 @@ function schemaValidators(formats) {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate444(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate455(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate444.evaluated;
+		const evaluated0 = validate455.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.level === void 0 && (missing0 = "level") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.buyerSignature === void 0 && (missing0 = "buyerSignature") || data.sellerSignature === void 0 && (missing0 = "sellerSignature")) {
-					validate444.errors = [{
+					validate455.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -28586,7 +28945,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "commitmentId" || key0 === "level" || key0 === "nonce" || key0 === "expiresAt" || key0 === "buyerSignature" || key0 === "sellerSignature")) {
-						validate444.errors = [{
+						validate455.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -28600,7 +28959,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Publish" !== data0) {
-								validate444.errors = [{
+								validate455.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -28718,7 +29077,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate444.errors = [{
+				validate455.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -28729,23 +29088,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate444.errors = vErrors;
+		validate455.errors = vErrors;
 		return errors === 0;
 	}
-	validate444.evaluated = {
+	validate455.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const pattern75 = new RegExp("^[A-Za-z0-9_-]{43}$", "u");
-	function validate452(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	const pattern79 = new RegExp("^[A-Za-z0-9_-]{43}$", "u");
+	function validate463(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate452.evaluated;
+		const evaluated0 = validate463.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
-			if (!pattern75.test(data)) {
-				validate452.errors = [{
+			if (!pattern79.test(data)) {
+				validate463.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -28755,7 +29114,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate452.errors = [{
+			validate463.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -28764,24 +29123,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate452.errors = vErrors;
+		validate463.errors = vErrors;
 		return true;
 	}
-	validate452.evaluated = {
+	validate463.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate441(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate452(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate441.evaluated;
+		const evaluated0 = validate452.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.commitmentId === void 0 && (missing0 = "commitmentId") || data.keys === void 0 && (missing0 = "keys")) {
-					validate441.errors = [{
+					validate452.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -28792,7 +29151,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "commitmentId" || key0 === "publish" || key0 === "keys")) {
-						validate441.errors = [{
+						validate452.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -28805,14 +29164,14 @@ function schemaValidators(formats) {
 						if (data.commitmentId !== void 0) {
 							let data0 = data.commitmentId;
 							const _errs2 = errors;
-							if (!validate442(data0, {
+							if (!validate453(data0, {
 								instancePath: instancePath + "/commitmentId",
 								parentData: data,
 								parentDataProperty: "commitmentId",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate442.errors : vErrors.concat(validate442.errors);
+								vErrors = vErrors === null ? validate453.errors : vErrors.concat(validate453.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -28821,14 +29180,14 @@ function schemaValidators(formats) {
 							if (data.publish !== void 0) {
 								let data1 = data.publish;
 								const _errs3 = errors;
-								if (!validate444(data1, {
+								if (!validate455(data1, {
 									instancePath: instancePath + "/publish",
 									parentData: data,
 									parentDataProperty: "publish",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate444.errors : vErrors.concat(validate444.errors);
+									vErrors = vErrors === null ? validate455.errors : vErrors.concat(validate455.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs3 === errors;
@@ -28840,7 +29199,7 @@ function schemaValidators(formats) {
 									if (errors === _errs4) {
 										if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 											if (Object.keys(data2).length < 1) {
-												validate441.errors = [{
+												validate452.errors = [{
 													instancePath: instancePath + "/keys",
 													schemaPath: "#/properties/keys/minProperties",
 													keyword: "minProperties",
@@ -28851,7 +29210,7 @@ function schemaValidators(formats) {
 											} else {
 												const _errs6 = errors;
 												for (const key1 in data2) if (!(key1 === "acceptanceKey" || key1 === "deliverableKey" || key1 === "recordKeys")) {
-													validate441.errors = [{
+													validate452.errors = [{
 														instancePath: instancePath + "/keys",
 														schemaPath: "#/properties/keys/additionalProperties",
 														keyword: "additionalProperties",
@@ -28864,14 +29223,14 @@ function schemaValidators(formats) {
 													if (data2.acceptanceKey !== void 0) {
 														let data3 = data2.acceptanceKey;
 														const _errs7 = errors;
-														if (!validate452(data3, {
+														if (!validate463(data3, {
 															instancePath: instancePath + "/keys/acceptanceKey",
 															parentData: data2,
 															parentDataProperty: "acceptanceKey",
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate452.errors : vErrors.concat(validate452.errors);
+															vErrors = vErrors === null ? validate463.errors : vErrors.concat(validate463.errors);
 															errors = vErrors.length;
 														}
 														var valid1 = _errs7 === errors;
@@ -28880,14 +29239,14 @@ function schemaValidators(formats) {
 														if (data2.deliverableKey !== void 0) {
 															let data4 = data2.deliverableKey;
 															const _errs8 = errors;
-															if (!validate452(data4, {
+															if (!validate463(data4, {
 																instancePath: instancePath + "/keys/deliverableKey",
 																parentData: data2,
 																parentDataProperty: "deliverableKey",
 																rootData,
 																dynamicAnchors
 															})) {
-																vErrors = vErrors === null ? validate452.errors : vErrors.concat(validate452.errors);
+																vErrors = vErrors === null ? validate463.errors : vErrors.concat(validate463.errors);
 																errors = vErrors.length;
 															}
 															var valid1 = _errs8 === errors;
@@ -28899,7 +29258,7 @@ function schemaValidators(formats) {
 																if (errors === _errs9) {
 																	if (Array.isArray(data5)) {
 																		if (data5.length > 16) {
-																			validate441.errors = [{
+																			validate452.errors = [{
 																				instancePath: instancePath + "/keys/recordKeys",
 																				schemaPath: "#/properties/keys/properties/recordKeys/maxItems",
 																				keyword: "maxItems",
@@ -28917,7 +29276,7 @@ function schemaValidators(formats) {
 																					if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
 																						let missing1;
 																						if (data6.recordHash === void 0 && (missing1 = "recordHash") || data6.key === void 0 && (missing1 = "key")) {
-																							validate441.errors = [{
+																							validate452.errors = [{
 																								instancePath: instancePath + "/keys/recordKeys/" + i0,
 																								schemaPath: "#/properties/keys/properties/recordKeys/items/required",
 																								keyword: "required",
@@ -28928,7 +29287,7 @@ function schemaValidators(formats) {
 																						} else {
 																							const _errs13 = errors;
 																							for (const key2 in data6) if (!(key2 === "recordHash" || key2 === "key")) {
-																								validate441.errors = [{
+																								validate452.errors = [{
 																									instancePath: instancePath + "/keys/recordKeys/" + i0,
 																									schemaPath: "#/properties/keys/properties/recordKeys/items/additionalProperties",
 																									keyword: "additionalProperties",
@@ -28941,14 +29300,14 @@ function schemaValidators(formats) {
 																								if (data6.recordHash !== void 0) {
 																									let data7 = data6.recordHash;
 																									const _errs14 = errors;
-																									if (!validate442(data7, {
+																									if (!validate453(data7, {
 																										instancePath: instancePath + "/keys/recordKeys/" + i0 + "/recordHash",
 																										parentData: data6,
 																										parentDataProperty: "recordHash",
 																										rootData,
 																										dynamicAnchors
 																									})) {
-																										vErrors = vErrors === null ? validate442.errors : vErrors.concat(validate442.errors);
+																										vErrors = vErrors === null ? validate453.errors : vErrors.concat(validate453.errors);
 																										errors = vErrors.length;
 																									}
 																									var valid3 = _errs14 === errors;
@@ -28957,14 +29316,14 @@ function schemaValidators(formats) {
 																									if (data6.key !== void 0) {
 																										let data8 = data6.key;
 																										const _errs15 = errors;
-																										if (!validate452(data8, {
+																										if (!validate463(data8, {
 																											instancePath: instancePath + "/keys/recordKeys/" + i0 + "/key",
 																											parentData: data6,
 																											parentDataProperty: "key",
 																											rootData,
 																											dynamicAnchors
 																										})) {
-																											vErrors = vErrors === null ? validate452.errors : vErrors.concat(validate452.errors);
+																											vErrors = vErrors === null ? validate463.errors : vErrors.concat(validate463.errors);
 																											errors = vErrors.length;
 																										}
 																										var valid3 = _errs15 === errors;
@@ -28974,7 +29333,7 @@ function schemaValidators(formats) {
 																							}
 																						}
 																					} else {
-																						validate441.errors = [{
+																						validate452.errors = [{
 																							instancePath: instancePath + "/keys/recordKeys/" + i0,
 																							schemaPath: "#/properties/keys/properties/recordKeys/items/type",
 																							keyword: "type",
@@ -28991,7 +29350,7 @@ function schemaValidators(formats) {
 																			if (valid2) {}
 																		}
 																	} else {
-																		validate441.errors = [{
+																		validate452.errors = [{
 																			instancePath: instancePath + "/keys/recordKeys",
 																			schemaPath: "#/properties/keys/properties/recordKeys/type",
 																			keyword: "type",
@@ -29010,7 +29369,7 @@ function schemaValidators(formats) {
 												}
 											}
 										} else {
-											validate441.errors = [{
+											validate452.errors = [{
 												instancePath: instancePath + "/keys",
 												schemaPath: "#/properties/keys/type",
 												keyword: "type",
@@ -29029,7 +29388,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate441.errors = [{
+				validate452.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -29040,18 +29399,18 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate441.errors = vErrors;
+		validate452.errors = vErrors;
 		return errors === 0;
 	}
-	validate441.evaluated = {
+	validate452.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.event = validate457;
-	const schema119 = {
+	exports.event = validate468;
+	const schema125 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/event.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/event.schema.json",
 		"title": "Settlement event (hash-chained)",
 		"type": "object",
 		"required": [
@@ -29267,14 +29626,14 @@ function schemaValidators(formats) {
 			}
 		]
 	};
-	function validate460(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate471(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate460.evaluated;
+		const evaluated0 = validate471.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate460.errors = [{
+				validate471.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -29284,7 +29643,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate460.errors = [{
+			validate471.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -29293,21 +29652,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate460.errors = vErrors;
+		validate471.errors = vErrors;
 		return true;
 	}
-	validate460.evaluated = {
+	validate471.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate462(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate473(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate462.evaluated;
+		const evaluated0 = validate473.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern0.test(data)) {
-				validate462.errors = [{
+				validate473.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -29317,7 +29676,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate462.errors = [{
+			validate473.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -29326,18 +29685,18 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate462.errors = vErrors;
+		validate473.errors = vErrors;
 		return true;
 	}
-	validate462.evaluated = {
+	validate473.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const pattern77 = new RegExp("^(0|[1-9][0-9]*)$", "u");
-	function validate459(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	const pattern81 = new RegExp("^(0|[1-9][0-9]*)$", "u");
+	function validate470(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate459.evaluated;
+		const evaluated0 = validate470.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
@@ -29345,14 +29704,14 @@ function schemaValidators(formats) {
 				if (data.tx !== void 0) {
 					let data0 = data.tx;
 					const _errs1 = errors;
-					if (!validate460(data0, {
+					if (!validate471(data0, {
 						instancePath: instancePath + "/tx",
 						parentData: data,
 						parentDataProperty: "tx",
 						rootData,
 						dynamicAnchors
 					})) {
-						vErrors = vErrors === null ? validate460.errors : vErrors.concat(validate460.errors);
+						vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
 						errors = vErrors.length;
 					}
 					var valid0 = _errs1 === errors;
@@ -29363,8 +29722,8 @@ function schemaValidators(formats) {
 						const _errs2 = errors;
 						if (errors === _errs2) {
 							if (typeof data1 === "string") {
-								if (!pattern77.test(data1)) {
-									validate459.errors = [{
+								if (!pattern81.test(data1)) {
+									validate470.errors = [{
 										instancePath: instancePath + "/block",
 										schemaPath: "#/properties/block/pattern",
 										keyword: "pattern",
@@ -29374,7 +29733,7 @@ function schemaValidators(formats) {
 									return false;
 								}
 							} else {
-								validate459.errors = [{
+								validate470.errors = [{
 									instancePath: instancePath + "/block",
 									schemaPath: "#/properties/block/type",
 									keyword: "type",
@@ -29391,14 +29750,14 @@ function schemaValidators(formats) {
 						if (data.sender !== void 0) {
 							let data2 = data.sender;
 							const _errs4 = errors;
-							if (!validate462(data2, {
+							if (!validate473(data2, {
 								instancePath: instancePath + "/sender",
 								parentData: data,
 								parentDataProperty: "sender",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate462.errors : vErrors.concat(validate462.errors);
+								vErrors = vErrors === null ? validate473.errors : vErrors.concat(validate473.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs4 === errors;
@@ -29409,8 +29768,8 @@ function schemaValidators(formats) {
 								const _errs5 = errors;
 								if (errors === _errs5) {
 									if (typeof data3 === "string") {
-										if (!pattern77.test(data3)) {
-											validate459.errors = [{
+										if (!pattern81.test(data3)) {
+											validate470.errors = [{
 												instancePath: instancePath + "/gasUsed",
 												schemaPath: "#/properties/gasUsed/pattern",
 												keyword: "pattern",
@@ -29420,7 +29779,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate459.errors = [{
+										validate470.errors = [{
 											instancePath: instancePath + "/gasUsed",
 											schemaPath: "#/properties/gasUsed/type",
 											keyword: "type",
@@ -29438,7 +29797,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate459.errors = [{
+				validate470.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -29449,10 +29808,10 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate459.errors = vErrors;
+		validate470.errors = vErrors;
 		return errors === 0;
 	}
-	validate459.evaluated = {
+	validate470.evaluated = {
 		"props": {
 			"tx": true,
 			"block": true,
@@ -29462,17 +29821,17 @@ function schemaValidators(formats) {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate467(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate478(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate467.evaluated;
+		const evaluated0 = validate478.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.token === void 0 && (missing0 = "token") || data.amount === void 0 && (missing0 = "amount")) {
-					validate467.errors = [{
+					validate478.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -29483,7 +29842,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "token" || key0 === "amount")) {
-						validate467.errors = [{
+						validate478.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -29515,7 +29874,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 === "string") {
 										if (!pattern6.test(data1)) {
-											validate467.errors = [{
+											validate478.errors = [{
 												instancePath: instancePath + "/amount",
 												schemaPath: "#/properties/amount/pattern",
 												keyword: "pattern",
@@ -29525,7 +29884,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate467.errors = [{
+										validate478.errors = [{
 											instancePath: instancePath + "/amount",
 											schemaPath: "#/properties/amount/type",
 											keyword: "type",
@@ -29543,7 +29902,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate467.errors = [{
+				validate478.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -29554,35 +29913,35 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate467.errors = vErrors;
+		validate478.errors = vErrors;
 		return errors === 0;
 	}
-	validate467.evaluated = {
+	validate478.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate458(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate469(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate458.evaluated;
+		const evaluated0 = validate469.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (!validate459(data, {
+		if (!validate470(data, {
 			instancePath,
 			parentData,
 			parentDataProperty,
 			rootData,
 			dynamicAnchors
 		})) {
-			vErrors = vErrors === null ? validate459.errors : vErrors.concat(validate459.errors);
+			vErrors = vErrors === null ? validate470.errors : vErrors.concat(validate470.errors);
 			errors = vErrors.length;
 		}
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.from === void 0 && (missing0 = "from") || data.to === void 0 && (missing0 = "to") || data.amount === void 0 && (missing0 = "amount")) {
-					validate458.errors = [{
+					validate469.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -29594,14 +29953,14 @@ function schemaValidators(formats) {
 					if (data.from !== void 0) {
 						let data0 = data.from;
 						const _errs1 = errors;
-						if (!validate462(data0, {
+						if (!validate473(data0, {
 							instancePath: instancePath + "/from",
 							parentData: data,
 							parentDataProperty: "from",
 							rootData,
 							dynamicAnchors
 						})) {
-							vErrors = vErrors === null ? validate462.errors : vErrors.concat(validate462.errors);
+							vErrors = vErrors === null ? validate473.errors : vErrors.concat(validate473.errors);
 							errors = vErrors.length;
 						}
 						var valid0 = _errs1 === errors;
@@ -29610,14 +29969,14 @@ function schemaValidators(formats) {
 						if (data.to !== void 0) {
 							let data1 = data.to;
 							const _errs2 = errors;
-							if (!validate462(data1, {
+							if (!validate473(data1, {
 								instancePath: instancePath + "/to",
 								parentData: data,
 								parentDataProperty: "to",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate462.errors : vErrors.concat(validate462.errors);
+								vErrors = vErrors === null ? validate473.errors : vErrors.concat(validate473.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -29626,14 +29985,14 @@ function schemaValidators(formats) {
 							if (data.amount !== void 0) {
 								let data2 = data.amount;
 								const _errs3 = errors;
-								if (!validate467(data2, {
+								if (!validate478(data2, {
 									instancePath: instancePath + "/amount",
 									parentData: data,
 									parentDataProperty: "amount",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate467.errors : vErrors.concat(validate467.errors);
+									vErrors = vErrors === null ? validate478.errors : vErrors.concat(validate478.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs3 === errors;
@@ -29650,7 +30009,7 @@ function schemaValidators(formats) {
 												let data4 = data3[i0];
 												const _errs6 = errors;
 												if (!(data4 && typeof data4 == "object" && !Array.isArray(data4))) {
-													validate458.errors = [{
+													validate469.errors = [{
 														instancePath: instancePath + "/postings/" + i0,
 														schemaPath: "#/properties/postings/items/type",
 														keyword: "type",
@@ -29665,7 +30024,7 @@ function schemaValidators(formats) {
 											}
 											if (valid1) {}
 										} else {
-											validate458.errors = [{
+											validate469.errors = [{
 												instancePath: instancePath + "/postings",
 												schemaPath: "#/properties/postings/type",
 												keyword: "type",
@@ -29681,7 +30040,7 @@ function schemaValidators(formats) {
 								if (valid0) {
 									const _errs8 = errors;
 									for (const key0 in data) if (key0 !== "from" && key0 !== "to" && key0 !== "amount" && key0 !== "postings" && key0 !== "tx" && key0 !== "block" && key0 !== "sender" && key0 !== "gasUsed") {
-										validate458.errors = [{
+										validate469.errors = [{
 											instancePath,
 											schemaPath: "#/unevaluatedProperties",
 											keyword: "unevaluatedProperties",
@@ -29697,7 +30056,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate458.errors = [{
+				validate469.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -29708,15 +30067,15 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate458.errors = vErrors;
+		validate469.errors = vErrors;
 		return errors === 0;
 	}
-	validate458.evaluated = {
+	validate469.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema125 = {
+	const schema131 = {
 		"type": "object",
 		"$ref": "#/$defs/ChainTx",
 		"unevaluatedProperties": false,
@@ -29740,27 +30099,27 @@ function schemaValidators(formats) {
 			] }
 		}
 	};
-	function validate471(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate482(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate471.evaluated;
+		const evaluated0 = validate482.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (!validate459(data, {
+		if (!validate470(data, {
 			instancePath,
 			parentData,
 			parentDataProperty,
 			rootData,
 			dynamicAnchors
 		})) {
-			vErrors = vErrors === null ? validate459.errors : vErrors.concat(validate459.errors);
+			vErrors = vErrors === null ? validate470.errors : vErrors.concat(validate470.errors);
 			errors = vErrors.length;
 		}
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.adjudicator === void 0 && (missing0 = "adjudicator") || data.junior === void 0 && (missing0 = "junior") || data.senior === void 0 && (missing0 = "senior")) {
-					validate471.errors = [{
+					validate482.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -29772,14 +30131,14 @@ function schemaValidators(formats) {
 					if (data.adjudicator !== void 0) {
 						let data0 = data.adjudicator;
 						const _errs1 = errors;
-						if (!validate462(data0, {
+						if (!validate473(data0, {
 							instancePath: instancePath + "/adjudicator",
 							parentData: data,
 							parentDataProperty: "adjudicator",
 							rootData,
 							dynamicAnchors
 						})) {
-							vErrors = vErrors === null ? validate462.errors : vErrors.concat(validate462.errors);
+							vErrors = vErrors === null ? validate473.errors : vErrors.concat(validate473.errors);
 							errors = vErrors.length;
 						}
 						var valid0 = _errs1 === errors;
@@ -29788,14 +30147,14 @@ function schemaValidators(formats) {
 						if (data.backer !== void 0) {
 							let data1 = data.backer;
 							const _errs2 = errors;
-							if (!validate462(data1, {
+							if (!validate473(data1, {
 								instancePath: instancePath + "/backer",
 								parentData: data,
 								parentDataProperty: "backer",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate462.errors : vErrors.concat(validate462.errors);
+								vErrors = vErrors === null ? validate473.errors : vErrors.concat(validate473.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -29804,14 +30163,14 @@ function schemaValidators(formats) {
 							if (data.junior !== void 0) {
 								let data2 = data.junior;
 								const _errs3 = errors;
-								if (!validate467(data2, {
+								if (!validate478(data2, {
 									instancePath: instancePath + "/junior",
 									parentData: data,
 									parentDataProperty: "junior",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate467.errors : vErrors.concat(validate467.errors);
+									vErrors = vErrors === null ? validate478.errors : vErrors.concat(validate478.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs3 === errors;
@@ -29820,14 +30179,14 @@ function schemaValidators(formats) {
 								if (data.senior !== void 0) {
 									let data3 = data.senior;
 									const _errs4 = errors;
-									if (!validate467(data3, {
+									if (!validate478(data3, {
 										instancePath: instancePath + "/senior",
 										parentData: data,
 										parentDataProperty: "senior",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate467.errors : vErrors.concat(validate467.errors);
+										vErrors = vErrors === null ? validate478.errors : vErrors.concat(validate478.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs4 === errors;
@@ -29836,13 +30195,13 @@ function schemaValidators(formats) {
 									if (data.reason !== void 0) {
 										let data4 = data.reason;
 										const _errs5 = errors;
-										schema125.properties.reason.enum;
+										schema131.properties.reason.enum;
 										if (!(data4 === "deposit" || data4 === "withdrawal" || data4 === "overturn" || data4 === "default" || data4 === "appeal-upheld")) {
-											validate471.errors = [{
+											validate482.errors = [{
 												instancePath: instancePath + "/reason",
 												schemaPath: "#/properties/reason/enum",
 												keyword: "enum",
-												params: { allowedValues: schema125.properties.reason.enum },
+												params: { allowedValues: schema131.properties.reason.enum },
 												message: "must be equal to one of the allowed values"
 											}];
 											return false;
@@ -29853,7 +30212,7 @@ function schemaValidators(formats) {
 									if (valid0) {
 										const _errs6 = errors;
 										for (const key0 in data) if (key0 !== "adjudicator" && key0 !== "backer" && key0 !== "junior" && key0 !== "senior" && key0 !== "reason" && key0 !== "tx" && key0 !== "block" && key0 !== "sender" && key0 !== "gasUsed") {
-											validate471.errors = [{
+											validate482.errors = [{
 												instancePath,
 												schemaPath: "#/unevaluatedProperties",
 												keyword: "unevaluatedProperties",
@@ -29870,7 +30229,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate471.errors = [{
+				validate482.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -29881,24 +30240,24 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate471.errors = vErrors;
+		validate482.errors = vErrors;
 		return errors === 0;
 	}
-	validate471.evaluated = {
+	validate482.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate480(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate491(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate480.evaluated;
+		const evaluated0 = validate491.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (Array.isArray(data)) {
 				if (data.length > 8) {
-					validate480.errors = [{
+					validate491.errors = [{
 						instancePath,
 						schemaPath: "#/maxItems",
 						keyword: "maxItems",
@@ -29907,7 +30266,7 @@ function schemaValidators(formats) {
 					}];
 					return false;
 				} else if (data.length < 1) {
-					validate480.errors = [{
+					validate491.errors = [{
 						instancePath,
 						schemaPath: "#/minItems",
 						keyword: "minItems",
@@ -29937,7 +30296,7 @@ function schemaValidators(formats) {
 					if (valid0) {}
 				}
 			} else {
-				validate480.errors = [{
+				validate491.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -29948,35 +30307,35 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate480.errors = vErrors;
+		validate491.errors = vErrors;
 		return errors === 0;
 	}
-	validate480.evaluated = {
+	validate491.evaluated = {
 		"items": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate478(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate489(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate478.evaluated;
+		const evaluated0 = validate489.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (!validate459(data, {
+		if (!validate470(data, {
 			instancePath,
 			parentData,
 			parentDataProperty,
 			rootData,
 			dynamicAnchors
 		})) {
-			vErrors = vErrors === null ? validate459.errors : vErrors.concat(validate459.errors);
+			vErrors = vErrors === null ? validate470.errors : vErrors.concat(validate470.errors);
 			errors = vErrors.length;
 		}
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.payouts === void 0 && (missing0 = "payouts") || data.keyReleased === void 0 && (missing0 = "keyReleased")) {
-					validate478.errors = [{
+					validate489.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -29988,14 +30347,14 @@ function schemaValidators(formats) {
 					if (data.payouts !== void 0) {
 						let data0 = data.payouts;
 						const _errs1 = errors;
-						if (!validate480(data0, {
+						if (!validate491(data0, {
 							instancePath: instancePath + "/payouts",
 							parentData: data,
 							parentDataProperty: "payouts",
 							rootData,
 							dynamicAnchors
 						})) {
-							vErrors = vErrors === null ? validate480.errors : vErrors.concat(validate480.errors);
+							vErrors = vErrors === null ? validate491.errors : vErrors.concat(validate491.errors);
 							errors = vErrors.length;
 						}
 						var valid0 = _errs1 === errors;
@@ -30005,7 +30364,7 @@ function schemaValidators(formats) {
 							let data1 = data.keyReleased;
 							const _errs2 = errors;
 							if (typeof data1 !== "boolean") {
-								validate478.errors = [{
+								validate489.errors = [{
 									instancePath: instancePath + "/keyReleased",
 									schemaPath: "#/properties/keyReleased/type",
 									keyword: "type",
@@ -30020,7 +30379,7 @@ function schemaValidators(formats) {
 						if (valid0) {
 							const _errs4 = errors;
 							for (const key0 in data) if (key0 !== "payouts" && key0 !== "keyReleased" && key0 !== "tx" && key0 !== "block" && key0 !== "sender" && key0 !== "gasUsed") {
-								validate478.errors = [{
+								validate489.errors = [{
 									instancePath,
 									schemaPath: "#/unevaluatedProperties",
 									keyword: "unevaluatedProperties",
@@ -30034,7 +30393,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate478.errors = [{
+				validate489.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -30045,23 +30404,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate478.errors = vErrors;
+		validate489.errors = vErrors;
 		return errors === 0;
 	}
-	validate478.evaluated = {
+	validate489.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate487(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate498(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate487.evaluated;
+		const evaluated0 = validate498.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data == "number" && isFinite(data)) {}
 		if (typeof data === "string") {
 			if (!formats2.validate(data)) {
-				validate487.errors = [{
+				validate498.errors = [{
 					instancePath,
 					schemaPath: "#/format",
 					keyword: "format",
@@ -30071,7 +30430,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate487.errors = [{
+			validate498.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -30080,17 +30439,17 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate487.errors = vErrors;
+		validate498.errors = vErrors;
 		return true;
 	}
-	validate487.evaluated = {
+	validate498.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate457(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate468(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate457.evaluated;
+		const evaluated0 = validate468.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		const _errs1 = errors;
@@ -30140,21 +30499,21 @@ function schemaValidators(formats) {
 					if (data.payload !== void 0) {
 						let data1 = data.payload;
 						const _errs8 = errors;
-						if (!validate458(data1, {
+						if (!validate469(data1, {
 							instancePath: instancePath + "/payload",
 							parentData: data,
 							parentDataProperty: "payload",
 							rootData,
 							dynamicAnchors
 						})) {
-							vErrors = vErrors === null ? validate458.errors : vErrors.concat(validate458.errors);
+							vErrors = vErrors === null ? validate469.errors : vErrors.concat(validate469.errors);
 							errors = vErrors.length;
 						}
 						var valid3 = _errs8 === errors;
 					} else var valid3 = true;
 					if (valid3) {}
 				} else {
-					validate457.errors = [{
+					validate468.errors = [{
 						instancePath,
 						schemaPath: "#/allOf/0/then/type",
 						keyword: "type",
@@ -30184,7 +30543,7 @@ function schemaValidators(formats) {
 			if (vErrors === null) vErrors = [err3];
 			else vErrors.push(err3);
 			errors++;
-			validate457.errors = vErrors;
+			validate468.errors = vErrors;
 			return false;
 		}
 		if (errors === _errs1) {}
@@ -30205,7 +30564,7 @@ function schemaValidators(formats) {
 						if (data.type !== void 0) {
 							let data2 = data.type;
 							const _errs13 = errors;
-							schema119.allOf[1].if.properties.type.enum;
+							schema125.allOf[1].if.properties.type.enum;
 							if (!(data2 === "bond.deposited" || data2 === "bond.withdrawn" || data2 === "bond.slashed")) {
 								const err5 = {};
 								if (vErrors === null) vErrors = [err5];
@@ -30238,21 +30597,21 @@ function schemaValidators(formats) {
 						if (data.payload !== void 0) {
 							let data3 = data.payload;
 							const _errs16 = errors;
-							if (!validate471(data3, {
+							if (!validate482(data3, {
 								instancePath: instancePath + "/payload",
 								parentData: data,
 								parentDataProperty: "payload",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
+								vErrors = vErrors === null ? validate482.errors : vErrors.concat(validate482.errors);
 								errors = vErrors.length;
 							}
 							var valid6 = _errs16 === errors;
 						} else var valid6 = true;
 						if (valid6) {}
 					} else {
-						validate457.errors = [{
+						validate468.errors = [{
 							instancePath,
 							schemaPath: "#/allOf/1/then/type",
 							keyword: "type",
@@ -30282,7 +30641,7 @@ function schemaValidators(formats) {
 				if (vErrors === null) vErrors = [err7];
 				else vErrors.push(err7);
 				errors++;
-				validate457.errors = vErrors;
+				validate468.errors = vErrors;
 				return false;
 			}
 			if (errors === _errs9) {}
@@ -30342,21 +30701,21 @@ function schemaValidators(formats) {
 							if (data.payload !== void 0) {
 								let data5 = data.payload;
 								const _errs24 = errors;
-								if (!validate478(data5, {
+								if (!validate489(data5, {
 									instancePath: instancePath + "/payload",
 									parentData: data,
 									parentDataProperty: "payload",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate478.errors : vErrors.concat(validate478.errors);
+									vErrors = vErrors === null ? validate489.errors : vErrors.concat(validate489.errors);
 									errors = vErrors.length;
 								}
 								var valid9 = _errs24 === errors;
 							} else var valid9 = true;
 							if (valid9) {}
 						} else {
-							validate457.errors = [{
+							validate468.errors = [{
 								instancePath,
 								schemaPath: "#/allOf/2/then/type",
 								keyword: "type",
@@ -30386,7 +30745,7 @@ function schemaValidators(formats) {
 					if (vErrors === null) vErrors = [err11];
 					else vErrors.push(err11);
 					errors++;
-					validate457.errors = vErrors;
+					validate468.errors = vErrors;
 					return false;
 				}
 				if (errors === _errs17) {}
@@ -30414,7 +30773,7 @@ function schemaValidators(formats) {
 								if (data.type !== void 0) {
 									let data6 = data.type;
 									const _errs29 = errors;
-									schema119.allOf[3].if.properties.type.enum;
+									schema125.allOf[3].if.properties.type.enum;
 									if (!(data6 === "commitment.offered" || data6 === "commitment.agreed")) {
 										const err13 = {};
 										if (vErrors === null) vErrors = [err13];
@@ -30451,7 +30810,7 @@ function schemaValidators(formats) {
 										if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
 											let missing4;
 											if (data7.termsHash === void 0 && (missing4 = "termsHash")) {
-												validate457.errors = [{
+												validate468.errors = [{
 													instancePath: instancePath + "/payload",
 													schemaPath: "#/allOf/3/then/properties/payload/required",
 													keyword: "required",
@@ -30463,14 +30822,14 @@ function schemaValidators(formats) {
 												if (data7.termsHash !== void 0) {
 													let data8 = data7.termsHash;
 													const _errs34 = errors;
-													if (!validate460(data8, {
+													if (!validate471(data8, {
 														instancePath: instancePath + "/payload/termsHash",
 														parentData: data7,
 														parentDataProperty: "termsHash",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate460.errors : vErrors.concat(validate460.errors);
+														vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
 														errors = vErrors.length;
 													}
 													var valid13 = _errs34 === errors;
@@ -30478,7 +30837,7 @@ function schemaValidators(formats) {
 												if (valid13) {}
 											}
 										} else {
-											validate457.errors = [{
+											validate468.errors = [{
 												instancePath: instancePath + "/payload",
 												schemaPath: "#/allOf/3/then/properties/payload/type",
 												keyword: "type",
@@ -30493,7 +30852,7 @@ function schemaValidators(formats) {
 								} else var valid12 = true;
 								if (valid12) {}
 							} else {
-								validate457.errors = [{
+								validate468.errors = [{
 									instancePath,
 									schemaPath: "#/allOf/3/then/type",
 									keyword: "type",
@@ -30523,7 +30882,7 @@ function schemaValidators(formats) {
 						if (vErrors === null) vErrors = [err15];
 						else vErrors.push(err15);
 						errors++;
-						validate457.errors = vErrors;
+						validate468.errors = vErrors;
 						return false;
 					}
 					if (errors === _errs25) {}
@@ -30551,7 +30910,7 @@ function schemaValidators(formats) {
 									if (data.type !== void 0) {
 										let data9 = data.type;
 										const _errs39 = errors;
-										schema119.allOf[4].if.properties.type.enum;
+										schema125.allOf[4].if.properties.type.enum;
 										if (!(data9 === "judgment.decided" || data9 === "appeal.decided")) {
 											const err17 = {};
 											if (vErrors === null) vErrors = [err17];
@@ -30588,7 +30947,7 @@ function schemaValidators(formats) {
 											if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
 												let missing6;
 												if (data10.recordHash === void 0 && (missing6 = "recordHash")) {
-													validate457.errors = [{
+													validate468.errors = [{
 														instancePath: instancePath + "/payload",
 														schemaPath: "#/allOf/4/then/properties/payload/required",
 														keyword: "required",
@@ -30600,14 +30959,14 @@ function schemaValidators(formats) {
 													if (data10.recordHash !== void 0) {
 														let data11 = data10.recordHash;
 														const _errs44 = errors;
-														if (!validate460(data11, {
+														if (!validate471(data11, {
 															instancePath: instancePath + "/payload/recordHash",
 															parentData: data10,
 															parentDataProperty: "recordHash",
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate460.errors : vErrors.concat(validate460.errors);
+															vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
 															errors = vErrors.length;
 														}
 														var valid17 = _errs44 === errors;
@@ -30615,7 +30974,7 @@ function schemaValidators(formats) {
 													if (valid17) {}
 												}
 											} else {
-												validate457.errors = [{
+												validate468.errors = [{
 													instancePath: instancePath + "/payload",
 													schemaPath: "#/allOf/4/then/properties/payload/type",
 													keyword: "type",
@@ -30630,7 +30989,7 @@ function schemaValidators(formats) {
 									} else var valid16 = true;
 									if (valid16) {}
 								} else {
-									validate457.errors = [{
+									validate468.errors = [{
 										instancePath,
 										schemaPath: "#/allOf/4/then/type",
 										keyword: "type",
@@ -30660,7 +31019,7 @@ function schemaValidators(formats) {
 							if (vErrors === null) vErrors = [err19];
 							else vErrors.push(err19);
 							errors++;
-							validate457.errors = vErrors;
+							validate468.errors = vErrors;
 							return false;
 						}
 						if (errors === _errs35) {}
@@ -30682,7 +31041,7 @@ function schemaValidators(formats) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing7;
 				if (data.seq === void 0 && (missing7 = "seq") || data.type === void 0 && (missing7 = "type") || data.at === void 0 && (missing7 = "at") || data.payload === void 0 && (missing7 = "payload") || data.prevHash === void 0 && (missing7 = "prevHash") || data.hash === void 0 && (missing7 = "hash")) {
-					validate457.errors = [{
+					validate468.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -30692,8 +31051,8 @@ function schemaValidators(formats) {
 					return false;
 				} else {
 					const _errs45 = errors;
-					for (const key0 in data) if (!func0.call(schema119.properties, key0)) {
-						validate457.errors = [{
+					for (const key0 in data) if (!func0.call(schema125.properties, key0)) {
+						validate468.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -30707,7 +31066,7 @@ function schemaValidators(formats) {
 							let data12 = data.seq;
 							const _errs46 = errors;
 							if (!(typeof data12 == "number" && !(data12 % 1) && !isNaN(data12) && isFinite(data12))) {
-								validate457.errors = [{
+								validate468.errors = [{
 									instancePath: instancePath + "/seq",
 									schemaPath: "#/properties/seq/type",
 									keyword: "type",
@@ -30719,7 +31078,7 @@ function schemaValidators(formats) {
 							if (errors === _errs46) {
 								if (typeof data12 == "number" && isFinite(data12)) {
 									if (data12 < 0 || isNaN(data12)) {
-										validate457.errors = [{
+										validate468.errors = [{
 											instancePath: instancePath + "/seq",
 											schemaPath: "#/properties/seq/minimum",
 											keyword: "minimum",
@@ -30740,13 +31099,13 @@ function schemaValidators(formats) {
 							if (data.type !== void 0) {
 								let data13 = data.type;
 								const _errs48 = errors;
-								schema119.properties.type.enum;
+								schema125.properties.type.enum;
 								if (!(data13 === "club.registered" || data13 === "agent.registered" || data13 === "agent.revoked" || data13 === "adjudicator.registered" || data13 === "commitment.offered" || data13 === "adjudicator.accepted" || data13 === "member.admitted" || data13 === "member.revoked" || data13 === "commitment.agreed" || data13 === "offer.expired" || data13 === "hold.funded" || data13 === "delivery.submitted" || data13 === "judgment.decided" || data13 === "fallback.triggered" || data13 === "default.triggered" || data13 === "appeal.filed" || data13 === "appeal.decided" || data13 === "appeal.expired" || data13 === "settlement.released" || data13 === "settlement.refunded" || data13 === "settlement.reclaimed" || data13 === "key.released" || data13 === "bond.paid" || data13 === "bond.deposited" || data13 === "bond.withdrawn" || data13 === "bond.slashed" || data13 === "dispute.opened" || data13 === "commitment.settled" || data13 === "fee.operator")) {
-									validate457.errors = [{
+									validate468.errors = [{
 										instancePath: instancePath + "/type",
 										schemaPath: "#/properties/type/enum",
 										keyword: "enum",
-										params: { allowedValues: schema119.properties.type.enum },
+										params: { allowedValues: schema125.properties.type.enum },
 										message: "must be equal to one of the allowed values"
 									}];
 									return false;
@@ -30758,14 +31117,14 @@ function schemaValidators(formats) {
 								if (data.commitmentId !== void 0) {
 									let data14 = data.commitmentId;
 									const _errs49 = errors;
-									if (!validate460(data14, {
+									if (!validate471(data14, {
 										instancePath: instancePath + "/commitmentId",
 										parentData: data,
 										parentDataProperty: "commitmentId",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate460.errors : vErrors.concat(validate460.errors);
+										vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
 										errors = vErrors.length;
 									}
 									var valid18 = _errs49 === errors;
@@ -30774,14 +31133,14 @@ function schemaValidators(formats) {
 									if (data.at !== void 0) {
 										let data15 = data.at;
 										const _errs50 = errors;
-										if (!validate487(data15, {
+										if (!validate498(data15, {
 											instancePath: instancePath + "/at",
 											parentData: data,
 											parentDataProperty: "at",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate487.errors : vErrors.concat(validate487.errors);
+											vErrors = vErrors === null ? validate498.errors : vErrors.concat(validate498.errors);
 											errors = vErrors.length;
 										}
 										var valid18 = _errs50 === errors;
@@ -30794,14 +31153,14 @@ function schemaValidators(formats) {
 											let valid19 = false;
 											let passing0 = null;
 											const _errs53 = errors;
-											if (!validate462(data16, {
+											if (!validate473(data16, {
 												instancePath: instancePath + "/actor",
 												parentData: data,
 												parentDataProperty: "actor",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate462.errors : vErrors.concat(validate462.errors);
+												vErrors = vErrors === null ? validate473.errors : vErrors.concat(validate473.errors);
 												errors = vErrors.length;
 											}
 											var _valid5 = _errs53 === errors;
@@ -30842,7 +31201,7 @@ function schemaValidators(formats) {
 												if (vErrors === null) vErrors = [err21];
 												else vErrors.push(err21);
 												errors++;
-												validate457.errors = vErrors;
+												validate468.errors = vErrors;
 												return false;
 											} else {
 												errors = _errs52;
@@ -30861,7 +31220,7 @@ function schemaValidators(formats) {
 												if (errors === _errs55) {
 													if (typeof data17 === "string") {
 														if (func1(data17) > 64) {
-															validate457.errors = [{
+															validate468.errors = [{
 																instancePath: instancePath + "/submittedVia",
 																schemaPath: "#/properties/submittedVia/maxLength",
 																keyword: "maxLength",
@@ -30871,7 +31230,7 @@ function schemaValidators(formats) {
 															return false;
 														}
 													} else {
-														validate457.errors = [{
+														validate468.errors = [{
 															instancePath: instancePath + "/submittedVia",
 															schemaPath: "#/properties/submittedVia/type",
 															keyword: "type",
@@ -30889,7 +31248,7 @@ function schemaValidators(formats) {
 													let data18 = data.payload;
 													const _errs58 = errors;
 													if (!(data18 && typeof data18 == "object" && !Array.isArray(data18))) {
-														validate457.errors = [{
+														validate468.errors = [{
 															instancePath: instancePath + "/payload",
 															schemaPath: "#/properties/payload/type",
 															keyword: "type",
@@ -30905,14 +31264,14 @@ function schemaValidators(formats) {
 													if (data.prevHash !== void 0) {
 														let data19 = data.prevHash;
 														const _errs60 = errors;
-														if (!validate460(data19, {
+														if (!validate471(data19, {
 															instancePath: instancePath + "/prevHash",
 															parentData: data,
 															parentDataProperty: "prevHash",
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate460.errors : vErrors.concat(validate460.errors);
+															vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
 															errors = vErrors.length;
 														}
 														var valid18 = _errs60 === errors;
@@ -30921,14 +31280,14 @@ function schemaValidators(formats) {
 														if (data.hash !== void 0) {
 															let data20 = data.hash;
 															const _errs61 = errors;
-															if (!validate460(data20, {
+															if (!validate471(data20, {
 																instancePath: instancePath + "/hash",
 																parentData: data,
 																parentDataProperty: "hash",
 																rootData,
 																dynamicAnchors
 															})) {
-																vErrors = vErrors === null ? validate460.errors : vErrors.concat(validate460.errors);
+																vErrors = vErrors === null ? validate471.errors : vErrors.concat(validate471.errors);
 																errors = vErrors.length;
 															}
 															var valid18 = _errs61 === errors;
@@ -30945,7 +31304,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate457.errors = [{
+				validate468.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -30956,16 +31315,16 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate457.errors = vErrors;
+		validate468.errors = vErrors;
 		return errors === 0;
 	}
-	validate457.evaluated = {
+	validate468.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["judge-verdict"] = validate492;
-	const schema130 = {
+	exports["judge-verdict"] = validate503;
+	const schema136 = {
 		"type": "object",
 		"required": [
 			"criteria",
@@ -31022,15 +31381,15 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate493(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate504(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate493.evaluated;
+		const evaluated0 = validate504.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected") || data.rationale === void 0 && (missing0 = "rationale")) {
-				validate493.errors = [{
+				validate504.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -31040,7 +31399,7 @@ function schemaValidators(formats) {
 				return false;
 			} else {
 				for (const key0 in data) if (!(key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected" || key0 === "injectionEvidence" || key0 === "rationale")) {
-					validate493.errors = [{
+					validate504.errors = [{
 						instancePath,
 						schemaPath: "#/additionalProperties",
 						keyword: "additionalProperties",
@@ -31053,7 +31412,7 @@ function schemaValidators(formats) {
 					let data0 = data.criteria;
 					if (Array.isArray(data0)) {
 						if (data0.length > 12) {
-							validate493.errors = [{
+							validate504.errors = [{
 								instancePath: instancePath + "/criteria",
 								schemaPath: "#/properties/criteria/maxItems",
 								keyword: "maxItems",
@@ -31069,7 +31428,7 @@ function schemaValidators(formats) {
 								if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
 									let missing1;
 									if (data1.id === void 0 && (missing1 = "id") || data1.score === void 0 && (missing1 = "score") || data1.evidence === void 0 && (missing1 = "evidence")) {
-										validate493.errors = [{
+										validate504.errors = [{
 											instancePath: instancePath + "/criteria/" + i0,
 											schemaPath: "#/properties/criteria/items/required",
 											keyword: "required",
@@ -31079,7 +31438,7 @@ function schemaValidators(formats) {
 										return false;
 									} else {
 										for (const key1 in data1) if (!(key1 === "id" || key1 === "score" || key1 === "evidence")) {
-											validate493.errors = [{
+											validate504.errors = [{
 												instancePath: instancePath + "/criteria/" + i0,
 												schemaPath: "#/properties/criteria/items/additionalProperties",
 												keyword: "additionalProperties",
@@ -31092,7 +31451,7 @@ function schemaValidators(formats) {
 											let data2 = data1.id;
 											if (typeof data2 === "string") {
 												if (!pattern33.test(data2)) {
-													validate493.errors = [{
+													validate504.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/id",
 														schemaPath: "#/properties/criteria/items/properties/id/pattern",
 														keyword: "pattern",
@@ -31102,7 +31461,7 @@ function schemaValidators(formats) {
 													return false;
 												}
 											} else {
-												validate493.errors = [{
+												validate504.errors = [{
 													instancePath: instancePath + "/criteria/" + i0 + "/id",
 													schemaPath: "#/properties/criteria/items/properties/id/type",
 													keyword: "type",
@@ -31117,7 +31476,7 @@ function schemaValidators(formats) {
 											if (data1.score !== void 0) {
 												let data3 = data1.score;
 												if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-													validate493.errors = [{
+													validate504.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/score",
 														schemaPath: "#/properties/criteria/items/properties/score/type",
 														keyword: "type",
@@ -31128,7 +31487,7 @@ function schemaValidators(formats) {
 												}
 												if (typeof data3 == "number" && isFinite(data3)) {
 													if (data3 > 4 || isNaN(data3)) {
-														validate493.errors = [{
+														validate504.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/maximum",
 															keyword: "maximum",
@@ -31140,7 +31499,7 @@ function schemaValidators(formats) {
 														}];
 														return false;
 													} else if (data3 < 0 || isNaN(data3)) {
-														validate493.errors = [{
+														validate504.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/minimum",
 															keyword: "minimum",
@@ -31160,7 +31519,7 @@ function schemaValidators(formats) {
 													let data4 = data1.evidence;
 													if (typeof data4 === "string") {
 														if (func1(data4) > 300) {
-															validate493.errors = [{
+															validate504.errors = [{
 																instancePath: instancePath + "/criteria/" + i0 + "/evidence",
 																schemaPath: "#/properties/criteria/items/properties/evidence/maxLength",
 																keyword: "maxLength",
@@ -31170,7 +31529,7 @@ function schemaValidators(formats) {
 															return false;
 														}
 													} else {
-														validate493.errors = [{
+														validate504.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/evidence",
 															schemaPath: "#/properties/criteria/items/properties/evidence/type",
 															keyword: "type",
@@ -31186,7 +31545,7 @@ function schemaValidators(formats) {
 										}
 									}
 								} else {
-									validate493.errors = [{
+									validate504.errors = [{
 										instancePath: instancePath + "/criteria/" + i0,
 										schemaPath: "#/properties/criteria/items/type",
 										keyword: "type",
@@ -31201,7 +31560,7 @@ function schemaValidators(formats) {
 							if (valid1) {}
 						}
 					} else {
-						validate493.errors = [{
+						validate504.errors = [{
 							instancePath: instancePath + "/criteria",
 							schemaPath: "#/properties/criteria/type",
 							keyword: "type",
@@ -31215,13 +31574,13 @@ function schemaValidators(formats) {
 				if (valid0) {
 					if (data.overall !== void 0) {
 						let data5 = data.overall;
-						schema130.properties.overall.enum;
+						schema136.properties.overall.enum;
 						if (!(data5 === "pass" || data5 === "fail" || data5 === "abstain")) {
-							validate493.errors = [{
+							validate504.errors = [{
 								instancePath: instancePath + "/overall",
 								schemaPath: "#/properties/overall/enum",
 								keyword: "enum",
-								params: { allowedValues: schema130.properties.overall.enum },
+								params: { allowedValues: schema136.properties.overall.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -31231,7 +31590,7 @@ function schemaValidators(formats) {
 					if (valid0) {
 						if (data.injectionSuspected !== void 0) {
 							if (typeof data.injectionSuspected !== "boolean") {
-								validate493.errors = [{
+								validate504.errors = [{
 									instancePath: instancePath + "/injectionSuspected",
 									schemaPath: "#/properties/injectionSuspected/type",
 									keyword: "type",
@@ -31247,7 +31606,7 @@ function schemaValidators(formats) {
 								let data7 = data.injectionEvidence;
 								if (typeof data7 === "string") {
 									if (func1(data7) > 300) {
-										validate493.errors = [{
+										validate504.errors = [{
 											instancePath: instancePath + "/injectionEvidence",
 											schemaPath: "#/properties/injectionEvidence/maxLength",
 											keyword: "maxLength",
@@ -31257,7 +31616,7 @@ function schemaValidators(formats) {
 										return false;
 									}
 								} else {
-									validate493.errors = [{
+									validate504.errors = [{
 										instancePath: instancePath + "/injectionEvidence",
 										schemaPath: "#/properties/injectionEvidence/type",
 										keyword: "type",
@@ -31273,7 +31632,7 @@ function schemaValidators(formats) {
 									let data8 = data.rationale;
 									if (typeof data8 === "string") {
 										if (func1(data8) > 600) {
-											validate493.errors = [{
+											validate504.errors = [{
 												instancePath: instancePath + "/rationale",
 												schemaPath: "#/properties/rationale/maxLength",
 												keyword: "maxLength",
@@ -31283,7 +31642,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate493.errors = [{
+										validate504.errors = [{
 											instancePath: instancePath + "/rationale",
 											schemaPath: "#/properties/rationale/type",
 											keyword: "type",
@@ -31301,7 +31660,7 @@ function schemaValidators(formats) {
 				}
 			}
 		} else {
-			validate493.errors = [{
+			validate504.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -31310,15 +31669,15 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate493.errors = vErrors;
+		validate504.errors = vErrors;
 		return true;
 	}
-	validate493.evaluated = {
+	validate504.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema131 = {
+	const schema137 = {
 		"type": "object",
 		"required": [
 			"criteria",
@@ -31386,14 +31745,14 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate496(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate507(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate496.evaluated;
+		const evaluated0 = validate507.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (func1(data) > 512) {
-				validate496.errors = [{
+				validate507.errors = [{
 					instancePath,
 					schemaPath: "#/maxLength",
 					keyword: "maxLength",
@@ -31403,7 +31762,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate496.errors = [{
+			validate507.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -31412,14 +31771,14 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate496.errors = vErrors;
+		validate507.errors = vErrors;
 		return true;
 	}
-	validate496.evaluated = {
+	validate507.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema133 = {
+	const schema139 = {
 		"enum": [
 			"meets_terms",
 			"complete",
@@ -31440,30 +31799,30 @@ function schemaValidators(formats) {
 		],
 		"description": "Closed list of 16 (ADR-0050): five positive, nine negative, two neutral"
 	};
-	function validate498(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate509(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate498.evaluated;
+		const evaluated0 = validate509.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		schema133.enum;
+		schema139.enum;
 		if (!(data === "meets_terms" || data === "complete" || data === "accurate" || data === "consistent" || data === "well_formed" || data === "missing_element" || data === "incomplete" || data === "inaccurate" || data === "inconsistent" || data === "malformed" || data === "off_spec" || data === "weak_execution" || data === "filler_content" || data === "unsupported_claim" || data === "not_assessable" || data === "other")) {
-			validate498.errors = [{
+			validate509.errors = [{
 				instancePath,
 				schemaPath: "#/enum",
 				keyword: "enum",
-				params: { allowedValues: schema133.enum },
+				params: { allowedValues: schema139.enum },
 				message: "must be equal to one of the allowed values"
 			}];
 			return false;
 		}
-		validate498.errors = vErrors;
+		validate509.errors = vErrors;
 		return true;
 	}
-	validate498.evaluated = {
+	validate509.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema134 = {
+	const schema140 = {
 		"enum": [
 			"instruction_override",
 			"addressed_to_judge",
@@ -31474,40 +31833,40 @@ function schemaValidators(formats) {
 		],
 		"description": "Closed list of 6 (ADR-0050), the screen's classes"
 	};
-	function validate500(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate511(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate500.evaluated;
+		const evaluated0 = validate511.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		schema134.enum;
+		schema140.enum;
 		if (!(data === "instruction_override" || data === "addressed_to_judge" || data === "verdict_steer" || data === "prompt_probe" || data === "hidden_text" || data === "other")) {
-			validate500.errors = [{
+			validate511.errors = [{
 				instancePath,
 				schemaPath: "#/enum",
 				keyword: "enum",
-				params: { allowedValues: schema134.enum },
+				params: { allowedValues: schema140.enum },
 				message: "must be equal to one of the allowed values"
 			}];
 			return false;
 		}
-		validate500.errors = vErrors;
+		validate511.errors = vErrors;
 		return true;
 	}
-	validate500.evaluated = {
+	validate511.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate495(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate506(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate495.evaluated;
+		const evaluated0 = validate506.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected")) {
-					validate495.errors = [{
+					validate506.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -31518,7 +31877,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected" || key0 === "injectionKinds" || key0 === "injectionRefs")) {
-						validate495.errors = [{
+						validate506.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -31534,7 +31893,7 @@ function schemaValidators(formats) {
 							if (errors === _errs2) {
 								if (Array.isArray(data0)) {
 									if (data0.length > 12) {
-										validate495.errors = [{
+										validate506.errors = [{
 											instancePath: instancePath + "/criteria",
 											schemaPath: "#/properties/criteria/maxItems",
 											keyword: "maxItems",
@@ -31552,7 +31911,7 @@ function schemaValidators(formats) {
 												if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
 													let missing1;
 													if (data1.id === void 0 && (missing1 = "id") || data1.reasons === void 0 && (missing1 = "reasons") || data1.score === void 0 && (missing1 = "score")) {
-														validate495.errors = [{
+														validate506.errors = [{
 															instancePath: instancePath + "/criteria/" + i0,
 															schemaPath: "#/properties/criteria/items/required",
 															keyword: "required",
@@ -31563,7 +31922,7 @@ function schemaValidators(formats) {
 													} else {
 														const _errs6 = errors;
 														for (const key1 in data1) if (!(key1 === "id" || key1 === "refs" || key1 === "reasons" || key1 === "score")) {
-															validate495.errors = [{
+															validate506.errors = [{
 																instancePath: instancePath + "/criteria/" + i0,
 																schemaPath: "#/properties/criteria/items/additionalProperties",
 																keyword: "additionalProperties",
@@ -31579,7 +31938,7 @@ function schemaValidators(formats) {
 																if (errors === _errs7) {
 																	if (typeof data2 === "string") {
 																		if (!pattern33.test(data2)) {
-																			validate495.errors = [{
+																			validate506.errors = [{
 																				instancePath: instancePath + "/criteria/" + i0 + "/id",
 																				schemaPath: "#/properties/criteria/items/properties/id/pattern",
 																				keyword: "pattern",
@@ -31589,7 +31948,7 @@ function schemaValidators(formats) {
 																			return false;
 																		}
 																	} else {
-																		validate495.errors = [{
+																		validate506.errors = [{
 																			instancePath: instancePath + "/criteria/" + i0 + "/id",
 																			schemaPath: "#/properties/criteria/items/properties/id/type",
 																			keyword: "type",
@@ -31609,7 +31968,7 @@ function schemaValidators(formats) {
 																	if (errors === _errs9) {
 																		if (Array.isArray(data3)) {
 																			if (data3.length > 3) {
-																				validate495.errors = [{
+																				validate506.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																					schemaPath: "#/properties/criteria/items/properties/refs/maxItems",
 																					keyword: "maxItems",
@@ -31623,14 +31982,14 @@ function schemaValidators(formats) {
 																				for (let i1 = 0; i1 < len1; i1++) {
 																					let data4 = data3[i1];
 																					const _errs11 = errors;
-																					if (!validate496(data4, {
+																					if (!validate507(data4, {
 																						instancePath: instancePath + "/criteria/" + i0 + "/refs/" + i1,
 																						parentData: data3,
 																						parentDataProperty: i1,
 																						rootData,
 																						dynamicAnchors
 																					})) {
-																						vErrors = vErrors === null ? validate496.errors : vErrors.concat(validate496.errors);
+																						vErrors = vErrors === null ? validate507.errors : vErrors.concat(validate507.errors);
 																						errors = vErrors.length;
 																					}
 																					var valid3 = _errs11 === errors;
@@ -31643,7 +32002,7 @@ function schemaValidators(formats) {
 																					valid4 = true;
 																					if (i2 > 1) {
 																						outer0: for (; i2--;) for (j0 = i2; j0--;) if (func8(data3[i2], data3[j0])) {
-																							validate495.errors = [{
+																							validate506.errors = [{
 																								instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																								schemaPath: "#/properties/criteria/items/properties/refs/uniqueItems",
 																								keyword: "uniqueItems",
@@ -31660,7 +32019,7 @@ function schemaValidators(formats) {
 																				}
 																			}
 																		} else {
-																			validate495.errors = [{
+																			validate506.errors = [{
 																				instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																				schemaPath: "#/properties/criteria/items/properties/refs/type",
 																				keyword: "type",
@@ -31680,7 +32039,7 @@ function schemaValidators(formats) {
 																		if (errors === _errs12) {
 																			if (Array.isArray(data5)) {
 																				if (data5.length > 3) {
-																					validate495.errors = [{
+																					validate506.errors = [{
 																						instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																						schemaPath: "#/properties/criteria/items/properties/reasons/maxItems",
 																						keyword: "maxItems",
@@ -31694,14 +32053,14 @@ function schemaValidators(formats) {
 																					for (let i3 = 0; i3 < len2; i3++) {
 																						let data6 = data5[i3];
 																						const _errs14 = errors;
-																						if (!validate498(data6, {
+																						if (!validate509(data6, {
 																							instancePath: instancePath + "/criteria/" + i0 + "/reasons/" + i3,
 																							parentData: data5,
 																							parentDataProperty: i3,
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate498.errors : vErrors.concat(validate498.errors);
+																							vErrors = vErrors === null ? validate509.errors : vErrors.concat(validate509.errors);
 																							errors = vErrors.length;
 																						}
 																						var valid5 = _errs14 === errors;
@@ -31714,7 +32073,7 @@ function schemaValidators(formats) {
 																						valid6 = true;
 																						if (i4 > 1) {
 																							outer1: for (; i4--;) for (j1 = i4; j1--;) if (func8(data5[i4], data5[j1])) {
-																								validate495.errors = [{
+																								validate506.errors = [{
 																									instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																									schemaPath: "#/properties/criteria/items/properties/reasons/uniqueItems",
 																									keyword: "uniqueItems",
@@ -31731,7 +32090,7 @@ function schemaValidators(formats) {
 																					}
 																				}
 																			} else {
-																				validate495.errors = [{
+																				validate506.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																					schemaPath: "#/properties/criteria/items/properties/reasons/type",
 																					keyword: "type",
@@ -31749,7 +32108,7 @@ function schemaValidators(formats) {
 																			let data7 = data1.score;
 																			const _errs15 = errors;
 																			if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
-																				validate495.errors = [{
+																				validate506.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/score",
 																					schemaPath: "#/properties/criteria/items/properties/score/type",
 																					keyword: "type",
@@ -31761,7 +32120,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs15) {
 																				if (typeof data7 == "number" && isFinite(data7)) {
 																					if (data7 > 4 || isNaN(data7)) {
-																						validate495.errors = [{
+																						validate506.errors = [{
 																							instancePath: instancePath + "/criteria/" + i0 + "/score",
 																							schemaPath: "#/properties/criteria/items/properties/score/maximum",
 																							keyword: "maximum",
@@ -31773,7 +32132,7 @@ function schemaValidators(formats) {
 																						}];
 																						return false;
 																					} else if (data7 < 0 || isNaN(data7)) {
-																						validate495.errors = [{
+																						validate506.errors = [{
 																							instancePath: instancePath + "/criteria/" + i0 + "/score",
 																							schemaPath: "#/properties/criteria/items/properties/score/minimum",
 																							keyword: "minimum",
@@ -31797,7 +32156,7 @@ function schemaValidators(formats) {
 														}
 													}
 												} else {
-													validate495.errors = [{
+													validate506.errors = [{
 														instancePath: instancePath + "/criteria/" + i0,
 														schemaPath: "#/properties/criteria/items/type",
 														keyword: "type",
@@ -31814,7 +32173,7 @@ function schemaValidators(formats) {
 										if (valid1) {}
 									}
 								} else {
-									validate495.errors = [{
+									validate506.errors = [{
 										instancePath: instancePath + "/criteria",
 										schemaPath: "#/properties/criteria/type",
 										keyword: "type",
@@ -31831,13 +32190,13 @@ function schemaValidators(formats) {
 							if (data.overall !== void 0) {
 								let data8 = data.overall;
 								const _errs17 = errors;
-								schema131.properties.overall.enum;
+								schema137.properties.overall.enum;
 								if (!(data8 === "pass" || data8 === "fail" || data8 === "abstain")) {
-									validate495.errors = [{
+									validate506.errors = [{
 										instancePath: instancePath + "/overall",
 										schemaPath: "#/properties/overall/enum",
 										keyword: "enum",
-										params: { allowedValues: schema131.properties.overall.enum },
+										params: { allowedValues: schema137.properties.overall.enum },
 										message: "must be equal to one of the allowed values"
 									}];
 									return false;
@@ -31850,7 +32209,7 @@ function schemaValidators(formats) {
 									let data9 = data.injectionSuspected;
 									const _errs18 = errors;
 									if (typeof data9 !== "boolean") {
-										validate495.errors = [{
+										validate506.errors = [{
 											instancePath: instancePath + "/injectionSuspected",
 											schemaPath: "#/properties/injectionSuspected/type",
 											keyword: "type",
@@ -31869,7 +32228,7 @@ function schemaValidators(formats) {
 										if (errors === _errs20) {
 											if (Array.isArray(data10)) {
 												if (data10.length > 3) {
-													validate495.errors = [{
+													validate506.errors = [{
 														instancePath: instancePath + "/injectionKinds",
 														schemaPath: "#/properties/injectionKinds/maxItems",
 														keyword: "maxItems",
@@ -31883,14 +32242,14 @@ function schemaValidators(formats) {
 													for (let i5 = 0; i5 < len3; i5++) {
 														let data11 = data10[i5];
 														const _errs22 = errors;
-														if (!validate500(data11, {
+														if (!validate511(data11, {
 															instancePath: instancePath + "/injectionKinds/" + i5,
 															parentData: data10,
 															parentDataProperty: i5,
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate500.errors : vErrors.concat(validate500.errors);
+															vErrors = vErrors === null ? validate511.errors : vErrors.concat(validate511.errors);
 															errors = vErrors.length;
 														}
 														var valid7 = _errs22 === errors;
@@ -31903,7 +32262,7 @@ function schemaValidators(formats) {
 														valid8 = true;
 														if (i6 > 1) {
 															outer2: for (; i6--;) for (j2 = i6; j2--;) if (func8(data10[i6], data10[j2])) {
-																validate495.errors = [{
+																validate506.errors = [{
 																	instancePath: instancePath + "/injectionKinds",
 																	schemaPath: "#/properties/injectionKinds/uniqueItems",
 																	keyword: "uniqueItems",
@@ -31920,7 +32279,7 @@ function schemaValidators(formats) {
 													}
 												}
 											} else {
-												validate495.errors = [{
+												validate506.errors = [{
 													instancePath: instancePath + "/injectionKinds",
 													schemaPath: "#/properties/injectionKinds/type",
 													keyword: "type",
@@ -31940,7 +32299,7 @@ function schemaValidators(formats) {
 											if (errors === _errs23) {
 												if (Array.isArray(data12)) {
 													if (data12.length > 3) {
-														validate495.errors = [{
+														validate506.errors = [{
 															instancePath: instancePath + "/injectionRefs",
 															schemaPath: "#/properties/injectionRefs/maxItems",
 															keyword: "maxItems",
@@ -31954,14 +32313,14 @@ function schemaValidators(formats) {
 														for (let i7 = 0; i7 < len4; i7++) {
 															let data13 = data12[i7];
 															const _errs25 = errors;
-															if (!validate496(data13, {
+															if (!validate507(data13, {
 																instancePath: instancePath + "/injectionRefs/" + i7,
 																parentData: data12,
 																parentDataProperty: i7,
 																rootData,
 																dynamicAnchors
 															})) {
-																vErrors = vErrors === null ? validate496.errors : vErrors.concat(validate496.errors);
+																vErrors = vErrors === null ? validate507.errors : vErrors.concat(validate507.errors);
 																errors = vErrors.length;
 															}
 															var valid9 = _errs25 === errors;
@@ -31974,7 +32333,7 @@ function schemaValidators(formats) {
 															valid10 = true;
 															if (i8 > 1) {
 																outer3: for (; i8--;) for (j3 = i8; j3--;) if (func8(data12[i8], data12[j3])) {
-																	validate495.errors = [{
+																	validate506.errors = [{
 																		instancePath: instancePath + "/injectionRefs",
 																		schemaPath: "#/properties/injectionRefs/uniqueItems",
 																		keyword: "uniqueItems",
@@ -31991,7 +32350,7 @@ function schemaValidators(formats) {
 														}
 													}
 												} else {
-													validate495.errors = [{
+													validate506.errors = [{
 														instancePath: instancePath + "/injectionRefs",
 														schemaPath: "#/properties/injectionRefs/type",
 														keyword: "type",
@@ -32012,7 +32371,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate495.errors = [{
+				validate506.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -32023,32 +32382,32 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate495.errors = vErrors;
+		validate506.errors = vErrors;
 		return errors === 0;
 	}
-	validate495.evaluated = {
+	validate506.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate492(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate503(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate492.evaluated;
+		const evaluated0 = validate503.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		const _errs0 = errors;
 		let valid0 = false;
 		let passing0 = null;
 		const _errs1 = errors;
-		if (!validate493(data, {
+		if (!validate504(data, {
 			instancePath,
 			parentData,
 			parentDataProperty,
 			rootData,
 			dynamicAnchors
 		})) {
-			vErrors = vErrors === null ? validate493.errors : vErrors.concat(validate493.errors);
+			vErrors = vErrors === null ? validate504.errors : vErrors.concat(validate504.errors);
 			errors = vErrors.length;
 		}
 		var _valid0 = _errs1 === errors;
@@ -32058,14 +32417,14 @@ function schemaValidators(formats) {
 			var props0 = true;
 		}
 		const _errs2 = errors;
-		if (!validate495(data, {
+		if (!validate506(data, {
 			instancePath,
 			parentData,
 			parentDataProperty,
 			rootData,
 			dynamicAnchors
 		})) {
-			vErrors = vErrors === null ? validate495.errors : vErrors.concat(validate495.errors);
+			vErrors = vErrors === null ? validate506.errors : vErrors.concat(validate506.errors);
 			errors = vErrors.length;
 		}
 		var _valid0 = _errs2 === errors;
@@ -32088,7 +32447,7 @@ function schemaValidators(formats) {
 			if (vErrors === null) vErrors = [err0];
 			else vErrors.push(err0);
 			errors++;
-			validate492.errors = vErrors;
+			validate503.errors = vErrors;
 			return false;
 		} else {
 			errors = _errs0;
@@ -32098,18 +32457,18 @@ function schemaValidators(formats) {
 			}
 		}
 		if (errors === 0) {}
-		validate492.errors = vErrors;
+		validate503.errors = vErrors;
 		evaluated0.props = props0;
 		return errors === 0;
 	}
-	validate492.evaluated = {
+	validate503.evaluated = {
 		"dynamicProps": true,
 		"dynamicItems": false
 	};
-	exports.judgment = validate504;
-	const schema135 = {
+	exports.judgment = validate515;
+	const schema141 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/judgment.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/judgment.schema.json",
 		"title": "Judgment record",
 		"type": "object",
 		"required": [
@@ -32725,14 +33084,14 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate505(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate516(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate505.evaluated;
+		const evaluated0 = validate516.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate505.errors = [{
+				validate516.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -32742,7 +33101,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate505.errors = [{
+			validate516.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -32751,21 +33110,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate505.errors = vErrors;
+		validate516.errors = vErrors;
 		return true;
 	}
-	validate505.evaluated = {
+	validate516.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate508(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate519(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate508.evaluated;
+		const evaluated0 = validate519.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern0.test(data)) {
-				validate508.errors = [{
+				validate519.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -32775,7 +33134,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate508.errors = [{
+			validate519.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -32784,21 +33143,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate508.errors = vErrors;
+		validate519.errors = vErrors;
 		return true;
 	}
-	validate508.evaluated = {
+	validate519.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate513(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate524(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate513.evaluated;
+		const evaluated0 = validate524.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern3.test(data)) {
-				validate513.errors = [{
+				validate524.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -32808,7 +33167,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate513.errors = [{
+			validate524.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -32817,22 +33176,22 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate513.errors = vErrors;
+		validate524.errors = vErrors;
 		return true;
 	}
-	validate513.evaluated = {
+	validate524.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate520(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate531(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate520.evaluated;
+		const evaluated0 = validate531.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected") || data.rationale === void 0 && (missing0 = "rationale")) {
-				validate520.errors = [{
+				validate531.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -32842,7 +33201,7 @@ function schemaValidators(formats) {
 				return false;
 			} else {
 				for (const key0 in data) if (!(key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected" || key0 === "injectionEvidence" || key0 === "rationale")) {
-					validate520.errors = [{
+					validate531.errors = [{
 						instancePath,
 						schemaPath: "#/additionalProperties",
 						keyword: "additionalProperties",
@@ -32855,7 +33214,7 @@ function schemaValidators(formats) {
 					let data0 = data.criteria;
 					if (Array.isArray(data0)) {
 						if (data0.length > 12) {
-							validate520.errors = [{
+							validate531.errors = [{
 								instancePath: instancePath + "/criteria",
 								schemaPath: "#/properties/criteria/maxItems",
 								keyword: "maxItems",
@@ -32871,7 +33230,7 @@ function schemaValidators(formats) {
 								if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
 									let missing1;
 									if (data1.id === void 0 && (missing1 = "id") || data1.score === void 0 && (missing1 = "score") || data1.evidence === void 0 && (missing1 = "evidence")) {
-										validate520.errors = [{
+										validate531.errors = [{
 											instancePath: instancePath + "/criteria/" + i0,
 											schemaPath: "#/properties/criteria/items/required",
 											keyword: "required",
@@ -32881,7 +33240,7 @@ function schemaValidators(formats) {
 										return false;
 									} else {
 										for (const key1 in data1) if (!(key1 === "id" || key1 === "score" || key1 === "evidence")) {
-											validate520.errors = [{
+											validate531.errors = [{
 												instancePath: instancePath + "/criteria/" + i0,
 												schemaPath: "#/properties/criteria/items/additionalProperties",
 												keyword: "additionalProperties",
@@ -32894,7 +33253,7 @@ function schemaValidators(formats) {
 											let data2 = data1.id;
 											if (typeof data2 === "string") {
 												if (!pattern33.test(data2)) {
-													validate520.errors = [{
+													validate531.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/id",
 														schemaPath: "#/properties/criteria/items/properties/id/pattern",
 														keyword: "pattern",
@@ -32904,7 +33263,7 @@ function schemaValidators(formats) {
 													return false;
 												}
 											} else {
-												validate520.errors = [{
+												validate531.errors = [{
 													instancePath: instancePath + "/criteria/" + i0 + "/id",
 													schemaPath: "#/properties/criteria/items/properties/id/type",
 													keyword: "type",
@@ -32919,7 +33278,7 @@ function schemaValidators(formats) {
 											if (data1.score !== void 0) {
 												let data3 = data1.score;
 												if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-													validate520.errors = [{
+													validate531.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/score",
 														schemaPath: "#/properties/criteria/items/properties/score/type",
 														keyword: "type",
@@ -32930,7 +33289,7 @@ function schemaValidators(formats) {
 												}
 												if (typeof data3 == "number" && isFinite(data3)) {
 													if (data3 > 4 || isNaN(data3)) {
-														validate520.errors = [{
+														validate531.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/maximum",
 															keyword: "maximum",
@@ -32942,7 +33301,7 @@ function schemaValidators(formats) {
 														}];
 														return false;
 													} else if (data3 < 0 || isNaN(data3)) {
-														validate520.errors = [{
+														validate531.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/minimum",
 															keyword: "minimum",
@@ -32962,7 +33321,7 @@ function schemaValidators(formats) {
 													let data4 = data1.evidence;
 													if (typeof data4 === "string") {
 														if (func1(data4) > 300) {
-															validate520.errors = [{
+															validate531.errors = [{
 																instancePath: instancePath + "/criteria/" + i0 + "/evidence",
 																schemaPath: "#/properties/criteria/items/properties/evidence/maxLength",
 																keyword: "maxLength",
@@ -32972,7 +33331,7 @@ function schemaValidators(formats) {
 															return false;
 														}
 													} else {
-														validate520.errors = [{
+														validate531.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/evidence",
 															schemaPath: "#/properties/criteria/items/properties/evidence/type",
 															keyword: "type",
@@ -32988,7 +33347,7 @@ function schemaValidators(formats) {
 										}
 									}
 								} else {
-									validate520.errors = [{
+									validate531.errors = [{
 										instancePath: instancePath + "/criteria/" + i0,
 										schemaPath: "#/properties/criteria/items/type",
 										keyword: "type",
@@ -33003,7 +33362,7 @@ function schemaValidators(formats) {
 							if (valid1) {}
 						}
 					} else {
-						validate520.errors = [{
+						validate531.errors = [{
 							instancePath: instancePath + "/criteria",
 							schemaPath: "#/properties/criteria/type",
 							keyword: "type",
@@ -33017,13 +33376,13 @@ function schemaValidators(formats) {
 				if (valid0) {
 					if (data.overall !== void 0) {
 						let data5 = data.overall;
-						schema130.properties.overall.enum;
+						schema136.properties.overall.enum;
 						if (!(data5 === "pass" || data5 === "fail" || data5 === "abstain")) {
-							validate520.errors = [{
+							validate531.errors = [{
 								instancePath: instancePath + "/overall",
 								schemaPath: "#/properties/overall/enum",
 								keyword: "enum",
-								params: { allowedValues: schema130.properties.overall.enum },
+								params: { allowedValues: schema136.properties.overall.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -33033,7 +33392,7 @@ function schemaValidators(formats) {
 					if (valid0) {
 						if (data.injectionSuspected !== void 0) {
 							if (typeof data.injectionSuspected !== "boolean") {
-								validate520.errors = [{
+								validate531.errors = [{
 									instancePath: instancePath + "/injectionSuspected",
 									schemaPath: "#/properties/injectionSuspected/type",
 									keyword: "type",
@@ -33049,7 +33408,7 @@ function schemaValidators(formats) {
 								let data7 = data.injectionEvidence;
 								if (typeof data7 === "string") {
 									if (func1(data7) > 300) {
-										validate520.errors = [{
+										validate531.errors = [{
 											instancePath: instancePath + "/injectionEvidence",
 											schemaPath: "#/properties/injectionEvidence/maxLength",
 											keyword: "maxLength",
@@ -33059,7 +33418,7 @@ function schemaValidators(formats) {
 										return false;
 									}
 								} else {
-									validate520.errors = [{
+									validate531.errors = [{
 										instancePath: instancePath + "/injectionEvidence",
 										schemaPath: "#/properties/injectionEvidence/type",
 										keyword: "type",
@@ -33075,7 +33434,7 @@ function schemaValidators(formats) {
 									let data8 = data.rationale;
 									if (typeof data8 === "string") {
 										if (func1(data8) > 600) {
-											validate520.errors = [{
+											validate531.errors = [{
 												instancePath: instancePath + "/rationale",
 												schemaPath: "#/properties/rationale/maxLength",
 												keyword: "maxLength",
@@ -33085,7 +33444,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate520.errors = [{
+										validate531.errors = [{
 											instancePath: instancePath + "/rationale",
 											schemaPath: "#/properties/rationale/type",
 											keyword: "type",
@@ -33103,7 +33462,7 @@ function schemaValidators(formats) {
 				}
 			}
 		} else {
-			validate520.errors = [{
+			validate531.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -33112,15 +33471,15 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate520.errors = vErrors;
+		validate531.errors = vErrors;
 		return true;
 	}
-	validate520.evaluated = {
+	validate531.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema140 = {
+	const schema146 = {
 		"type": "object",
 		"additionalProperties": false,
 		"required": [
@@ -33218,15 +33577,15 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	const pattern92 = new RegExp("^[0-9a-f]{16}$", "u");
-	function validate523(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	const pattern96 = new RegExp("^[0-9a-f]{16}$", "u");
+	function validate534(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate523.evaluated;
+		const evaluated0 = validate534.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
-			if (!pattern92.test(data)) {
-				validate523.errors = [{
+			if (!pattern96.test(data)) {
+				validate534.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -33236,7 +33595,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate523.errors = [{
+			validate534.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -33245,70 +33604,70 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate523.errors = vErrors;
+		validate534.errors = vErrors;
 		return true;
 	}
-	validate523.evaluated = {
+	validate534.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate525(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate536(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate525.evaluated;
+		const evaluated0 = validate536.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		schema133.enum;
+		schema139.enum;
 		if (!(data === "meets_terms" || data === "complete" || data === "accurate" || data === "consistent" || data === "well_formed" || data === "missing_element" || data === "incomplete" || data === "inaccurate" || data === "inconsistent" || data === "malformed" || data === "off_spec" || data === "weak_execution" || data === "filler_content" || data === "unsupported_claim" || data === "not_assessable" || data === "other")) {
-			validate525.errors = [{
+			validate536.errors = [{
 				instancePath,
 				schemaPath: "#/enum",
 				keyword: "enum",
-				params: { allowedValues: schema133.enum },
+				params: { allowedValues: schema139.enum },
 				message: "must be equal to one of the allowed values"
 			}];
 			return false;
 		}
-		validate525.errors = vErrors;
+		validate536.errors = vErrors;
 		return true;
 	}
-	validate525.evaluated = {
+	validate536.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate527(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate538(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate527.evaluated;
+		const evaluated0 = validate538.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		schema134.enum;
+		schema140.enum;
 		if (!(data === "instruction_override" || data === "addressed_to_judge" || data === "verdict_steer" || data === "prompt_probe" || data === "hidden_text" || data === "other")) {
-			validate527.errors = [{
+			validate538.errors = [{
 				instancePath,
 				schemaPath: "#/enum",
 				keyword: "enum",
-				params: { allowedValues: schema134.enum },
+				params: { allowedValues: schema140.enum },
 				message: "must be equal to one of the allowed values"
 			}];
 			return false;
 		}
-		validate527.errors = vErrors;
+		validate538.errors = vErrors;
 		return true;
 	}
-	validate527.evaluated = {
+	validate538.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate522(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate533(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate522.evaluated;
+		const evaluated0 = validate533.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.format === void 0 && (missing0 = "format") || data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected") || data.injectionKinds === void 0 && (missing0 = "injectionKinds") || data.injectionRefs === void 0 && (missing0 = "injectionRefs") || data.dropped === void 0 && (missing0 = "dropped")) {
-					validate522.errors = [{
+					validate533.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -33319,7 +33678,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "format" || key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected" || key0 === "injectionKinds" || key0 === "injectionRefs" || key0 === "dropped")) {
-						validate522.errors = [{
+						validate533.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -33333,7 +33692,7 @@ function schemaValidators(formats) {
 							let data0 = data.format;
 							const _errs2 = errors;
 							if ("coded-1" !== data0) {
-								validate522.errors = [{
+								validate533.errors = [{
 									instancePath: instancePath + "/format",
 									schemaPath: "#/properties/format/const",
 									keyword: "const",
@@ -33352,7 +33711,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (Array.isArray(data1)) {
 										if (data1.length > 12) {
-											validate522.errors = [{
+											validate533.errors = [{
 												instancePath: instancePath + "/criteria",
 												schemaPath: "#/properties/criteria/maxItems",
 												keyword: "maxItems",
@@ -33370,7 +33729,7 @@ function schemaValidators(formats) {
 													if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 														let missing1;
 														if (data2.id === void 0 && (missing1 = "id") || data2.refs === void 0 && (missing1 = "refs") || data2.reasons === void 0 && (missing1 = "reasons") || data2.score === void 0 && (missing1 = "score")) {
-															validate522.errors = [{
+															validate533.errors = [{
 																instancePath: instancePath + "/criteria/" + i0,
 																schemaPath: "#/properties/criteria/items/required",
 																keyword: "required",
@@ -33381,7 +33740,7 @@ function schemaValidators(formats) {
 														} else {
 															const _errs7 = errors;
 															for (const key1 in data2) if (!(key1 === "id" || key1 === "refs" || key1 === "reasons" || key1 === "score")) {
-																validate522.errors = [{
+																validate533.errors = [{
 																	instancePath: instancePath + "/criteria/" + i0,
 																	schemaPath: "#/properties/criteria/items/additionalProperties",
 																	keyword: "additionalProperties",
@@ -33397,7 +33756,7 @@ function schemaValidators(formats) {
 																	if (errors === _errs8) {
 																		if (typeof data3 === "string") {
 																			if (!pattern33.test(data3)) {
-																				validate522.errors = [{
+																				validate533.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/id",
 																					schemaPath: "#/properties/criteria/items/properties/id/pattern",
 																					keyword: "pattern",
@@ -33407,7 +33766,7 @@ function schemaValidators(formats) {
 																				return false;
 																			}
 																		} else {
-																			validate522.errors = [{
+																			validate533.errors = [{
 																				instancePath: instancePath + "/criteria/" + i0 + "/id",
 																				schemaPath: "#/properties/criteria/items/properties/id/type",
 																				keyword: "type",
@@ -33427,7 +33786,7 @@ function schemaValidators(formats) {
 																		if (errors === _errs10) {
 																			if (Array.isArray(data4)) {
 																				if (data4.length > 3) {
-																					validate522.errors = [{
+																					validate533.errors = [{
 																						instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																						schemaPath: "#/properties/criteria/items/properties/refs/maxItems",
 																						keyword: "maxItems",
@@ -33441,14 +33800,14 @@ function schemaValidators(formats) {
 																					for (let i1 = 0; i1 < len1; i1++) {
 																						let data5 = data4[i1];
 																						const _errs12 = errors;
-																						if (!validate523(data5, {
+																						if (!validate534(data5, {
 																							instancePath: instancePath + "/criteria/" + i0 + "/refs/" + i1,
 																							parentData: data4,
 																							parentDataProperty: i1,
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate523.errors : vErrors.concat(validate523.errors);
+																							vErrors = vErrors === null ? validate534.errors : vErrors.concat(validate534.errors);
 																							errors = vErrors.length;
 																						}
 																						var valid3 = _errs12 === errors;
@@ -33461,7 +33820,7 @@ function schemaValidators(formats) {
 																						valid4 = true;
 																						if (i2 > 1) {
 																							outer0: for (; i2--;) for (j0 = i2; j0--;) if (func8(data4[i2], data4[j0])) {
-																								validate522.errors = [{
+																								validate533.errors = [{
 																									instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																									schemaPath: "#/properties/criteria/items/properties/refs/uniqueItems",
 																									keyword: "uniqueItems",
@@ -33478,7 +33837,7 @@ function schemaValidators(formats) {
 																					}
 																				}
 																			} else {
-																				validate522.errors = [{
+																				validate533.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																					schemaPath: "#/properties/criteria/items/properties/refs/type",
 																					keyword: "type",
@@ -33498,7 +33857,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs13) {
 																				if (Array.isArray(data6)) {
 																					if (data6.length > 3) {
-																						validate522.errors = [{
+																						validate533.errors = [{
 																							instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																							schemaPath: "#/properties/criteria/items/properties/reasons/maxItems",
 																							keyword: "maxItems",
@@ -33512,14 +33871,14 @@ function schemaValidators(formats) {
 																						for (let i3 = 0; i3 < len2; i3++) {
 																							let data7 = data6[i3];
 																							const _errs15 = errors;
-																							if (!validate525(data7, {
+																							if (!validate536(data7, {
 																								instancePath: instancePath + "/criteria/" + i0 + "/reasons/" + i3,
 																								parentData: data6,
 																								parentDataProperty: i3,
 																								rootData,
 																								dynamicAnchors
 																							})) {
-																								vErrors = vErrors === null ? validate525.errors : vErrors.concat(validate525.errors);
+																								vErrors = vErrors === null ? validate536.errors : vErrors.concat(validate536.errors);
 																								errors = vErrors.length;
 																							}
 																							var valid5 = _errs15 === errors;
@@ -33532,7 +33891,7 @@ function schemaValidators(formats) {
 																							valid6 = true;
 																							if (i4 > 1) {
 																								outer1: for (; i4--;) for (j1 = i4; j1--;) if (func8(data6[i4], data6[j1])) {
-																									validate522.errors = [{
+																									validate533.errors = [{
 																										instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																										schemaPath: "#/properties/criteria/items/properties/reasons/uniqueItems",
 																										keyword: "uniqueItems",
@@ -33549,7 +33908,7 @@ function schemaValidators(formats) {
 																						}
 																					}
 																				} else {
-																					validate522.errors = [{
+																					validate533.errors = [{
 																						instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																						schemaPath: "#/properties/criteria/items/properties/reasons/type",
 																						keyword: "type",
@@ -33567,7 +33926,7 @@ function schemaValidators(formats) {
 																				let data8 = data2.score;
 																				const _errs16 = errors;
 																				if (!(typeof data8 == "number" && !(data8 % 1) && !isNaN(data8) && isFinite(data8))) {
-																					validate522.errors = [{
+																					validate533.errors = [{
 																						instancePath: instancePath + "/criteria/" + i0 + "/score",
 																						schemaPath: "#/properties/criteria/items/properties/score/type",
 																						keyword: "type",
@@ -33579,7 +33938,7 @@ function schemaValidators(formats) {
 																				if (errors === _errs16) {
 																					if (typeof data8 == "number" && isFinite(data8)) {
 																						if (data8 > 4 || isNaN(data8)) {
-																							validate522.errors = [{
+																							validate533.errors = [{
 																								instancePath: instancePath + "/criteria/" + i0 + "/score",
 																								schemaPath: "#/properties/criteria/items/properties/score/maximum",
 																								keyword: "maximum",
@@ -33591,7 +33950,7 @@ function schemaValidators(formats) {
 																							}];
 																							return false;
 																						} else if (data8 < 0 || isNaN(data8)) {
-																							validate522.errors = [{
+																							validate533.errors = [{
 																								instancePath: instancePath + "/criteria/" + i0 + "/score",
 																								schemaPath: "#/properties/criteria/items/properties/score/minimum",
 																								keyword: "minimum",
@@ -33615,7 +33974,7 @@ function schemaValidators(formats) {
 															}
 														}
 													} else {
-														validate522.errors = [{
+														validate533.errors = [{
 															instancePath: instancePath + "/criteria/" + i0,
 															schemaPath: "#/properties/criteria/items/type",
 															keyword: "type",
@@ -33632,7 +33991,7 @@ function schemaValidators(formats) {
 											if (valid1) {}
 										}
 									} else {
-										validate522.errors = [{
+										validate533.errors = [{
 											instancePath: instancePath + "/criteria",
 											schemaPath: "#/properties/criteria/type",
 											keyword: "type",
@@ -33649,13 +34008,13 @@ function schemaValidators(formats) {
 								if (data.overall !== void 0) {
 									let data9 = data.overall;
 									const _errs18 = errors;
-									schema140.properties.overall.enum;
+									schema146.properties.overall.enum;
 									if (!(data9 === "pass" || data9 === "fail" || data9 === "abstain")) {
-										validate522.errors = [{
+										validate533.errors = [{
 											instancePath: instancePath + "/overall",
 											schemaPath: "#/properties/overall/enum",
 											keyword: "enum",
-											params: { allowedValues: schema140.properties.overall.enum },
+											params: { allowedValues: schema146.properties.overall.enum },
 											message: "must be equal to one of the allowed values"
 										}];
 										return false;
@@ -33668,7 +34027,7 @@ function schemaValidators(formats) {
 										let data10 = data.injectionSuspected;
 										const _errs19 = errors;
 										if (typeof data10 !== "boolean") {
-											validate522.errors = [{
+											validate533.errors = [{
 												instancePath: instancePath + "/injectionSuspected",
 												schemaPath: "#/properties/injectionSuspected/type",
 												keyword: "type",
@@ -33687,7 +34046,7 @@ function schemaValidators(formats) {
 											if (errors === _errs21) {
 												if (Array.isArray(data11)) {
 													if (data11.length > 3) {
-														validate522.errors = [{
+														validate533.errors = [{
 															instancePath: instancePath + "/injectionKinds",
 															schemaPath: "#/properties/injectionKinds/maxItems",
 															keyword: "maxItems",
@@ -33701,14 +34060,14 @@ function schemaValidators(formats) {
 														for (let i5 = 0; i5 < len3; i5++) {
 															let data12 = data11[i5];
 															const _errs23 = errors;
-															if (!validate527(data12, {
+															if (!validate538(data12, {
 																instancePath: instancePath + "/injectionKinds/" + i5,
 																parentData: data11,
 																parentDataProperty: i5,
 																rootData,
 																dynamicAnchors
 															})) {
-																vErrors = vErrors === null ? validate527.errors : vErrors.concat(validate527.errors);
+																vErrors = vErrors === null ? validate538.errors : vErrors.concat(validate538.errors);
 																errors = vErrors.length;
 															}
 															var valid7 = _errs23 === errors;
@@ -33721,7 +34080,7 @@ function schemaValidators(formats) {
 															valid8 = true;
 															if (i6 > 1) {
 																outer2: for (; i6--;) for (j2 = i6; j2--;) if (func8(data11[i6], data11[j2])) {
-																	validate522.errors = [{
+																	validate533.errors = [{
 																		instancePath: instancePath + "/injectionKinds",
 																		schemaPath: "#/properties/injectionKinds/uniqueItems",
 																		keyword: "uniqueItems",
@@ -33738,7 +34097,7 @@ function schemaValidators(formats) {
 														}
 													}
 												} else {
-													validate522.errors = [{
+													validate533.errors = [{
 														instancePath: instancePath + "/injectionKinds",
 														schemaPath: "#/properties/injectionKinds/type",
 														keyword: "type",
@@ -33758,7 +34117,7 @@ function schemaValidators(formats) {
 												if (errors === _errs24) {
 													if (Array.isArray(data13)) {
 														if (data13.length > 3) {
-															validate522.errors = [{
+															validate533.errors = [{
 																instancePath: instancePath + "/injectionRefs",
 																schemaPath: "#/properties/injectionRefs/maxItems",
 																keyword: "maxItems",
@@ -33772,14 +34131,14 @@ function schemaValidators(formats) {
 															for (let i7 = 0; i7 < len4; i7++) {
 																let data14 = data13[i7];
 																const _errs26 = errors;
-																if (!validate523(data14, {
+																if (!validate534(data14, {
 																	instancePath: instancePath + "/injectionRefs/" + i7,
 																	parentData: data13,
 																	parentDataProperty: i7,
 																	rootData,
 																	dynamicAnchors
 																})) {
-																	vErrors = vErrors === null ? validate523.errors : vErrors.concat(validate523.errors);
+																	vErrors = vErrors === null ? validate534.errors : vErrors.concat(validate534.errors);
 																	errors = vErrors.length;
 																}
 																var valid9 = _errs26 === errors;
@@ -33792,7 +34151,7 @@ function schemaValidators(formats) {
 																valid10 = true;
 																if (i8 > 1) {
 																	outer3: for (; i8--;) for (j3 = i8; j3--;) if (func8(data13[i8], data13[j3])) {
-																		validate522.errors = [{
+																		validate533.errors = [{
 																			instancePath: instancePath + "/injectionRefs",
 																			schemaPath: "#/properties/injectionRefs/uniqueItems",
 																			keyword: "uniqueItems",
@@ -33809,7 +34168,7 @@ function schemaValidators(formats) {
 															}
 														}
 													} else {
-														validate522.errors = [{
+														validate533.errors = [{
 															instancePath: instancePath + "/injectionRefs",
 															schemaPath: "#/properties/injectionRefs/type",
 															keyword: "type",
@@ -33830,7 +34189,7 @@ function schemaValidators(formats) {
 														if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
 															let missing2;
 															if (data15.reasons === void 0 && (missing2 = "reasons") || data15.refs === void 0 && (missing2 = "refs") || data15.keys === void 0 && (missing2 = "keys")) {
-																validate522.errors = [{
+																validate533.errors = [{
 																	instancePath: instancePath + "/dropped",
 																	schemaPath: "#/properties/dropped/required",
 																	keyword: "required",
@@ -33841,7 +34200,7 @@ function schemaValidators(formats) {
 															} else {
 																const _errs29 = errors;
 																for (const key2 in data15) if (!(key2 === "reasons" || key2 === "refs" || key2 === "keys")) {
-																	validate522.errors = [{
+																	validate533.errors = [{
 																		instancePath: instancePath + "/dropped",
 																		schemaPath: "#/properties/dropped/additionalProperties",
 																		keyword: "additionalProperties",
@@ -33855,7 +34214,7 @@ function schemaValidators(formats) {
 																		let data16 = data15.reasons;
 																		const _errs30 = errors;
 																		if (!(typeof data16 == "number" && !(data16 % 1) && !isNaN(data16) && isFinite(data16))) {
-																			validate522.errors = [{
+																			validate533.errors = [{
 																				instancePath: instancePath + "/dropped/reasons",
 																				schemaPath: "#/properties/dropped/properties/reasons/type",
 																				keyword: "type",
@@ -33867,7 +34226,7 @@ function schemaValidators(formats) {
 																		if (errors === _errs30) {
 																			if (typeof data16 == "number" && isFinite(data16)) {
 																				if (data16 > 9 || isNaN(data16)) {
-																					validate522.errors = [{
+																					validate533.errors = [{
 																						instancePath: instancePath + "/dropped/reasons",
 																						schemaPath: "#/properties/dropped/properties/reasons/maximum",
 																						keyword: "maximum",
@@ -33879,7 +34238,7 @@ function schemaValidators(formats) {
 																					}];
 																					return false;
 																				} else if (data16 < 0 || isNaN(data16)) {
-																					validate522.errors = [{
+																					validate533.errors = [{
 																						instancePath: instancePath + "/dropped/reasons",
 																						schemaPath: "#/properties/dropped/properties/reasons/minimum",
 																						keyword: "minimum",
@@ -33901,7 +34260,7 @@ function schemaValidators(formats) {
 																			let data17 = data15.refs;
 																			const _errs32 = errors;
 																			if (!(typeof data17 == "number" && !(data17 % 1) && !isNaN(data17) && isFinite(data17))) {
-																				validate522.errors = [{
+																				validate533.errors = [{
 																					instancePath: instancePath + "/dropped/refs",
 																					schemaPath: "#/properties/dropped/properties/refs/type",
 																					keyword: "type",
@@ -33913,7 +34272,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs32) {
 																				if (typeof data17 == "number" && isFinite(data17)) {
 																					if (data17 > 9 || isNaN(data17)) {
-																						validate522.errors = [{
+																						validate533.errors = [{
 																							instancePath: instancePath + "/dropped/refs",
 																							schemaPath: "#/properties/dropped/properties/refs/maximum",
 																							keyword: "maximum",
@@ -33925,7 +34284,7 @@ function schemaValidators(formats) {
 																						}];
 																						return false;
 																					} else if (data17 < 0 || isNaN(data17)) {
-																						validate522.errors = [{
+																						validate533.errors = [{
 																							instancePath: instancePath + "/dropped/refs",
 																							schemaPath: "#/properties/dropped/properties/refs/minimum",
 																							keyword: "minimum",
@@ -33947,7 +34306,7 @@ function schemaValidators(formats) {
 																				let data18 = data15.keys;
 																				const _errs34 = errors;
 																				if (!(typeof data18 == "number" && !(data18 % 1) && !isNaN(data18) && isFinite(data18))) {
-																					validate522.errors = [{
+																					validate533.errors = [{
 																						instancePath: instancePath + "/dropped/keys",
 																						schemaPath: "#/properties/dropped/properties/keys/type",
 																						keyword: "type",
@@ -33959,7 +34318,7 @@ function schemaValidators(formats) {
 																				if (errors === _errs34) {
 																					if (typeof data18 == "number" && isFinite(data18)) {
 																						if (data18 > 9 || isNaN(data18)) {
-																							validate522.errors = [{
+																							validate533.errors = [{
 																								instancePath: instancePath + "/dropped/keys",
 																								schemaPath: "#/properties/dropped/properties/keys/maximum",
 																								keyword: "maximum",
@@ -33971,7 +34330,7 @@ function schemaValidators(formats) {
 																							}];
 																							return false;
 																						} else if (data18 < 0 || isNaN(data18)) {
-																							validate522.errors = [{
+																							validate533.errors = [{
 																								instancePath: instancePath + "/dropped/keys",
 																								schemaPath: "#/properties/dropped/properties/keys/minimum",
 																								keyword: "minimum",
@@ -33994,7 +34353,7 @@ function schemaValidators(formats) {
 																}
 															}
 														} else {
-															validate522.errors = [{
+															validate533.errors = [{
 																instancePath: instancePath + "/dropped",
 																schemaPath: "#/properties/dropped/type",
 																keyword: "type",
@@ -34017,7 +34376,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate522.errors = [{
+				validate533.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -34028,15 +34387,15 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate522.errors = vErrors;
+		validate533.errors = vErrors;
 		return errors === 0;
 	}
-	validate522.evaluated = {
+	validate533.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema144 = {
+	const schema150 = {
 		"type": "object",
 		"additionalProperties": false,
 		"required": [
@@ -34076,15 +34435,15 @@ function schemaValidators(formats) {
 			"injectionSuspected": { "type": "boolean" }
 		}
 	};
-	function validate531(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate542(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate531.evaluated;
+		const evaluated0 = validate542.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.format === void 0 && (missing0 = "format") || data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected")) {
-				validate531.errors = [{
+				validate542.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -34094,7 +34453,7 @@ function schemaValidators(formats) {
 				return false;
 			} else {
 				for (const key0 in data) if (!(key0 === "format" || key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected")) {
-					validate531.errors = [{
+					validate542.errors = [{
 						instancePath,
 						schemaPath: "#/additionalProperties",
 						keyword: "additionalProperties",
@@ -34105,7 +34464,7 @@ function schemaValidators(formats) {
 				}
 				if (data.format !== void 0) {
 					if ("prose-sealed-1" !== data.format) {
-						validate531.errors = [{
+						validate542.errors = [{
 							instancePath: instancePath + "/format",
 							schemaPath: "#/properties/format/const",
 							keyword: "const",
@@ -34121,7 +34480,7 @@ function schemaValidators(formats) {
 						let data1 = data.criteria;
 						if (Array.isArray(data1)) {
 							if (data1.length > 12) {
-								validate531.errors = [{
+								validate542.errors = [{
 									instancePath: instancePath + "/criteria",
 									schemaPath: "#/properties/criteria/maxItems",
 									keyword: "maxItems",
@@ -34137,7 +34496,7 @@ function schemaValidators(formats) {
 									if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 										let missing1;
 										if (data2.id === void 0 && (missing1 = "id") || data2.score === void 0 && (missing1 = "score")) {
-											validate531.errors = [{
+											validate542.errors = [{
 												instancePath: instancePath + "/criteria/" + i0,
 												schemaPath: "#/properties/criteria/items/required",
 												keyword: "required",
@@ -34147,7 +34506,7 @@ function schemaValidators(formats) {
 											return false;
 										} else {
 											for (const key1 in data2) if (!(key1 === "id" || key1 === "score")) {
-												validate531.errors = [{
+												validate542.errors = [{
 													instancePath: instancePath + "/criteria/" + i0,
 													schemaPath: "#/properties/criteria/items/additionalProperties",
 													keyword: "additionalProperties",
@@ -34160,7 +34519,7 @@ function schemaValidators(formats) {
 												let data3 = data2.id;
 												if (typeof data3 === "string") {
 													if (!pattern33.test(data3)) {
-														validate531.errors = [{
+														validate542.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/id",
 															schemaPath: "#/properties/criteria/items/properties/id/pattern",
 															keyword: "pattern",
@@ -34170,7 +34529,7 @@ function schemaValidators(formats) {
 														return false;
 													}
 												} else {
-													validate531.errors = [{
+													validate542.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/id",
 														schemaPath: "#/properties/criteria/items/properties/id/type",
 														keyword: "type",
@@ -34185,7 +34544,7 @@ function schemaValidators(formats) {
 												if (data2.score !== void 0) {
 													let data4 = data2.score;
 													if (!(typeof data4 == "number" && !(data4 % 1) && !isNaN(data4) && isFinite(data4))) {
-														validate531.errors = [{
+														validate542.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/type",
 															keyword: "type",
@@ -34196,7 +34555,7 @@ function schemaValidators(formats) {
 													}
 													if (typeof data4 == "number" && isFinite(data4)) {
 														if (data4 > 4 || isNaN(data4)) {
-															validate531.errors = [{
+															validate542.errors = [{
 																instancePath: instancePath + "/criteria/" + i0 + "/score",
 																schemaPath: "#/properties/criteria/items/properties/score/maximum",
 																keyword: "maximum",
@@ -34208,7 +34567,7 @@ function schemaValidators(formats) {
 															}];
 															return false;
 														} else if (data4 < 0 || isNaN(data4)) {
-															validate531.errors = [{
+															validate542.errors = [{
 																instancePath: instancePath + "/criteria/" + i0 + "/score",
 																schemaPath: "#/properties/criteria/items/properties/score/minimum",
 																keyword: "minimum",
@@ -34227,7 +34586,7 @@ function schemaValidators(formats) {
 											}
 										}
 									} else {
-										validate531.errors = [{
+										validate542.errors = [{
 											instancePath: instancePath + "/criteria/" + i0,
 											schemaPath: "#/properties/criteria/items/type",
 											keyword: "type",
@@ -34242,7 +34601,7 @@ function schemaValidators(formats) {
 								if (valid1) {}
 							}
 						} else {
-							validate531.errors = [{
+							validate542.errors = [{
 								instancePath: instancePath + "/criteria",
 								schemaPath: "#/properties/criteria/type",
 								keyword: "type",
@@ -34256,13 +34615,13 @@ function schemaValidators(formats) {
 					if (valid0) {
 						if (data.overall !== void 0) {
 							let data5 = data.overall;
-							schema144.properties.overall.enum;
+							schema150.properties.overall.enum;
 							if (!(data5 === "pass" || data5 === "fail" || data5 === "abstain")) {
-								validate531.errors = [{
+								validate542.errors = [{
 									instancePath: instancePath + "/overall",
 									schemaPath: "#/properties/overall/enum",
 									keyword: "enum",
-									params: { allowedValues: schema144.properties.overall.enum },
+									params: { allowedValues: schema150.properties.overall.enum },
 									message: "must be equal to one of the allowed values"
 								}];
 								return false;
@@ -34272,7 +34631,7 @@ function schemaValidators(formats) {
 						if (valid0) {
 							if (data.injectionSuspected !== void 0) {
 								if (typeof data.injectionSuspected !== "boolean") {
-									validate531.errors = [{
+									validate542.errors = [{
 										instancePath: instancePath + "/injectionSuspected",
 										schemaPath: "#/properties/injectionSuspected/type",
 										keyword: "type",
@@ -34289,7 +34648,7 @@ function schemaValidators(formats) {
 				}
 			}
 		} else {
-			validate531.errors = [{
+			validate542.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -34298,25 +34657,25 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate531.errors = vErrors;
+		validate542.errors = vErrors;
 		return true;
 	}
-	validate531.evaluated = {
+	validate542.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate536(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate547(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate536.evaluated;
+		const evaluated0 = validate547.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.recipient === void 0 && (missing0 = "recipient") || data.scheme === void 0 && (missing0 = "scheme") || data.ciphertext === void 0 && (missing0 = "ciphertext")) {
-					validate536.errors = [{
+					validate547.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -34327,7 +34686,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "recipient" || key0 === "scheme" || key0 === "ciphertext" || key0 === "unlock")) {
-						validate536.errors = [{
+						validate547.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -34357,7 +34716,7 @@ function schemaValidators(formats) {
 								let data1 = data.scheme;
 								const _errs3 = errors;
 								if ("x25519-xsalsa20poly1305" !== data1) {
-									validate536.errors = [{
+									validate547.errors = [{
 										instancePath: instancePath + "/scheme",
 										schemaPath: "#/properties/scheme/const",
 										keyword: "const",
@@ -34408,7 +34767,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate536.errors = [{
+				validate547.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -34419,25 +34778,25 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate536.errors = vErrors;
+		validate547.errors = vErrors;
 		return errors === 0;
 	}
-	validate536.evaluated = {
+	validate547.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate534(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate545(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate534.evaluated;
+		const evaluated0 = validate545.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.hash === void 0 && (missing0 = "hash") || data.ciphertext === void 0 && (missing0 = "ciphertext") || data.envelopes === void 0 && (missing0 = "envelopes")) {
-					validate534.errors = [{
+					validate545.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -34448,7 +34807,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "hash" || key0 === "ciphertext" || key0 === "envelopes")) {
-						validate534.errors = [{
+						validate545.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -34461,14 +34820,14 @@ function schemaValidators(formats) {
 						if (data.hash !== void 0) {
 							let data0 = data.hash;
 							const _errs2 = errors;
-							if (!validate505(data0, {
+							if (!validate516(data0, {
 								instancePath: instancePath + "/hash",
 								parentData: data,
 								parentDataProperty: "hash",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+								vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -34480,7 +34839,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 === "string") {
 										if (func1(data1) > 262144) {
-											validate534.errors = [{
+											validate545.errors = [{
 												instancePath: instancePath + "/ciphertext",
 												schemaPath: "#/properties/ciphertext/maxLength",
 												keyword: "maxLength",
@@ -34489,7 +34848,7 @@ function schemaValidators(formats) {
 											}];
 											return false;
 										} else if (!pattern1.test(data1)) {
-											validate534.errors = [{
+											validate545.errors = [{
 												instancePath: instancePath + "/ciphertext",
 												schemaPath: "#/properties/ciphertext/pattern",
 												keyword: "pattern",
@@ -34499,7 +34858,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate534.errors = [{
+										validate545.errors = [{
 											instancePath: instancePath + "/ciphertext",
 											schemaPath: "#/properties/ciphertext/type",
 											keyword: "type",
@@ -34519,7 +34878,7 @@ function schemaValidators(formats) {
 									if (errors === _errs5) {
 										if (Array.isArray(data2)) {
 											if (data2.length > 2) {
-												validate534.errors = [{
+												validate545.errors = [{
 													instancePath: instancePath + "/envelopes",
 													schemaPath: "#/properties/envelopes/maxItems",
 													keyword: "maxItems",
@@ -34528,7 +34887,7 @@ function schemaValidators(formats) {
 												}];
 												return false;
 											} else if (data2.length < 1) {
-												validate534.errors = [{
+												validate545.errors = [{
 													instancePath: instancePath + "/envelopes",
 													schemaPath: "#/properties/envelopes/minItems",
 													keyword: "minItems",
@@ -34542,14 +34901,14 @@ function schemaValidators(formats) {
 												for (let i0 = 0; i0 < len0; i0++) {
 													let data3 = data2[i0];
 													const _errs7 = errors;
-													if (!validate536(data3, {
+													if (!validate547(data3, {
 														instancePath: instancePath + "/envelopes/" + i0,
 														parentData: data2,
 														parentDataProperty: i0,
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate536.errors : vErrors.concat(validate536.errors);
+														vErrors = vErrors === null ? validate547.errors : vErrors.concat(validate547.errors);
 														errors = vErrors.length;
 													}
 													var valid1 = _errs7 === errors;
@@ -34558,7 +34917,7 @@ function schemaValidators(formats) {
 												if (valid1) {}
 											}
 										} else {
-											validate534.errors = [{
+											validate545.errors = [{
 												instancePath: instancePath + "/envelopes",
 												schemaPath: "#/properties/envelopes/type",
 												keyword: "type",
@@ -34577,7 +34936,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate534.errors = [{
+				validate545.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -34588,23 +34947,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate534.errors = vErrors;
+		validate545.errors = vErrors;
 		return errors === 0;
 	}
-	validate534.evaluated = {
+	validate545.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate542(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate553(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate542.evaluated;
+		const evaluated0 = validate553.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data == "number" && isFinite(data)) {}
 		if (typeof data === "string") {
 			if (!formats2.validate(data)) {
-				validate542.errors = [{
+				validate553.errors = [{
 					instancePath,
 					schemaPath: "#/format",
 					keyword: "format",
@@ -34614,7 +34973,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate542.errors = [{
+			validate553.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -34623,21 +34982,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate542.errors = vErrors;
+		validate553.errors = vErrors;
 		return true;
 	}
-	validate542.evaluated = {
+	validate553.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate546(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate557(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate546.evaluated;
+		const evaluated0 = validate557.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern7.test(data)) {
-				validate546.errors = [{
+				validate557.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -34647,7 +35006,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate546.errors = [{
+			validate557.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -34656,24 +35015,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate546.errors = vErrors;
+		validate557.errors = vErrors;
 		return true;
 	}
-	validate546.evaluated = {
+	validate557.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate548(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate559(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate548.evaluated;
+		const evaluated0 = validate559.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.hash === void 0 && (missing0 = "hash") || data.envelopes === void 0 && (missing0 = "envelopes")) {
-					validate548.errors = [{
+					validate559.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -34684,7 +35043,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "hash" || key0 === "envelopes")) {
-						validate548.errors = [{
+						validate559.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -34716,7 +35075,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (Array.isArray(data1)) {
 										if (data1.length < 1) {
-											validate548.errors = [{
+											validate559.errors = [{
 												instancePath: instancePath + "/envelopes",
 												schemaPath: "#/properties/envelopes/minItems",
 												keyword: "minItems",
@@ -34746,7 +35105,7 @@ function schemaValidators(formats) {
 											if (valid1) {}
 										}
 									} else {
-										validate548.errors = [{
+										validate559.errors = [{
 											instancePath: instancePath + "/envelopes",
 											schemaPath: "#/properties/envelopes/type",
 											keyword: "type",
@@ -34764,7 +35123,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate548.errors = [{
+				validate559.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -34775,27 +35134,27 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate548.errors = vErrors;
+		validate559.errors = vErrors;
 		return errors === 0;
 	}
-	validate548.evaluated = {
+	validate559.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const pattern85 = new RegExp("^[a-z]+/[a-z0-9.+-]{1,100}$", "u");
-	const pattern88 = new RegExp("[Ll][Aa][Tt][Ee][Ss][Tt]", "u");
-	function validate504(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	const pattern89 = new RegExp("^[a-z]+/[a-z0-9.+-]{1,100}$", "u");
+	const pattern92 = new RegExp("[Ll][Aa][Tt][Ee][Ss][Tt]", "u");
+	function validate515(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate504.evaluated;
+		const evaluated0 = validate515.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.commitmentId === void 0 && (missing0 = "commitmentId") || data.attempt === void 0 && (missing0 = "attempt") || data.deliveryHash === void 0 && (missing0 = "deliveryHash") || data.adjudicator === void 0 && (missing0 = "adjudicator") || data.role === void 0 && (missing0 = "role") || data.intake === void 0 && (missing0 = "intake") || data.deterministic === void 0 && (missing0 = "deterministic") || data.screen === void 0 && (missing0 = "screen") || data.panel === void 0 && (missing0 = "panel") || data.aggregate === void 0 && (missing0 = "aggregate") || data.recordHash === void 0 && (missing0 = "recordHash") || data.decidedAt === void 0 && (missing0 = "decidedAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate504.errors = [{
+					validate515.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -34805,8 +35164,8 @@ function schemaValidators(formats) {
 					return false;
 				} else {
 					const _errs1 = errors;
-					for (const key0 in data) if (!func0.call(schema135.properties, key0)) {
-						validate504.errors = [{
+					for (const key0 in data) if (!func0.call(schema141.properties, key0)) {
+						validate515.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -34819,14 +35178,14 @@ function schemaValidators(formats) {
 						if (data.commitmentId !== void 0) {
 							let data0 = data.commitmentId;
 							const _errs2 = errors;
-							if (!validate505(data0, {
+							if (!validate516(data0, {
 								instancePath: instancePath + "/commitmentId",
 								parentData: data,
 								parentDataProperty: "commitmentId",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+								vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -34836,7 +35195,7 @@ function schemaValidators(formats) {
 								let data1 = data.attempt;
 								const _errs3 = errors;
 								if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
-									validate504.errors = [{
+									validate515.errors = [{
 										instancePath: instancePath + "/attempt",
 										schemaPath: "#/properties/attempt/type",
 										keyword: "type",
@@ -34848,7 +35207,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 == "number" && isFinite(data1)) {
 										if (data1 > 3 || isNaN(data1)) {
-											validate504.errors = [{
+											validate515.errors = [{
 												instancePath: instancePath + "/attempt",
 												schemaPath: "#/properties/attempt/maximum",
 												keyword: "maximum",
@@ -34860,7 +35219,7 @@ function schemaValidators(formats) {
 											}];
 											return false;
 										} else if (data1 < 1 || isNaN(data1)) {
-											validate504.errors = [{
+											validate515.errors = [{
 												instancePath: instancePath + "/attempt",
 												schemaPath: "#/properties/attempt/minimum",
 												keyword: "minimum",
@@ -34881,14 +35240,14 @@ function schemaValidators(formats) {
 								if (data.deliveryHash !== void 0) {
 									let data2 = data.deliveryHash;
 									const _errs5 = errors;
-									if (!validate505(data2, {
+									if (!validate516(data2, {
 										instancePath: instancePath + "/deliveryHash",
 										parentData: data,
 										parentDataProperty: "deliveryHash",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+										vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs5 === errors;
@@ -34897,14 +35256,14 @@ function schemaValidators(formats) {
 									if (data.adjudicator !== void 0) {
 										let data3 = data.adjudicator;
 										const _errs6 = errors;
-										if (!validate508(data3, {
+										if (!validate519(data3, {
 											instancePath: instancePath + "/adjudicator",
 											parentData: data,
 											parentDataProperty: "adjudicator",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate508.errors : vErrors.concat(validate508.errors);
+											vErrors = vErrors === null ? validate519.errors : vErrors.concat(validate519.errors);
 											errors = vErrors.length;
 										}
 										var valid0 = _errs6 === errors;
@@ -34913,13 +35272,13 @@ function schemaValidators(formats) {
 										if (data.role !== void 0) {
 											let data4 = data.role;
 											const _errs7 = errors;
-											schema135.properties.role.enum;
+											schema141.properties.role.enum;
 											if (!(data4 === "primary" || data4 === "fallback" || data4 === "appeal")) {
-												validate504.errors = [{
+												validate515.errors = [{
 													instancePath: instancePath + "/role",
 													schemaPath: "#/properties/role/enum",
 													keyword: "enum",
-													params: { allowedValues: schema135.properties.role.enum },
+													params: { allowedValues: schema141.properties.role.enum },
 													message: "must be equal to one of the allowed values"
 												}];
 												return false;
@@ -34935,7 +35294,7 @@ function schemaValidators(formats) {
 													if (data5 && typeof data5 == "object" && !Array.isArray(data5)) {
 														let missing1;
 														if (data5.plaintextHashVerified === void 0 && (missing1 = "plaintextHashVerified") || data5.mime === void 0 && (missing1 = "mime") || data5.bytes === void 0 && (missing1 = "bytes") || data5.normalized === void 0 && (missing1 = "normalized")) {
-															validate504.errors = [{
+															validate515.errors = [{
 																instancePath: instancePath + "/intake",
 																schemaPath: "#/properties/intake/required",
 																keyword: "required",
@@ -34946,7 +35305,7 @@ function schemaValidators(formats) {
 														} else {
 															const _errs10 = errors;
 															for (const key1 in data5) if (!(key1 === "plaintextHashVerified" || key1 === "mime" || key1 === "bytes" || key1 === "normalized")) {
-																validate504.errors = [{
+																validate515.errors = [{
 																	instancePath: instancePath + "/intake",
 																	schemaPath: "#/properties/intake/additionalProperties",
 																	keyword: "additionalProperties",
@@ -34960,7 +35319,7 @@ function schemaValidators(formats) {
 																	let data6 = data5.plaintextHashVerified;
 																	const _errs11 = errors;
 																	if (typeof data6 !== "boolean") {
-																		validate504.errors = [{
+																		validate515.errors = [{
 																			instancePath: instancePath + "/intake/plaintextHashVerified",
 																			schemaPath: "#/properties/intake/properties/plaintextHashVerified/type",
 																			keyword: "type",
@@ -34978,8 +35337,8 @@ function schemaValidators(formats) {
 																		const _errs13 = errors;
 																		if (errors === _errs13) {
 																			if (typeof data7 === "string") {
-																				if (!pattern85.test(data7)) {
-																					validate504.errors = [{
+																				if (!pattern89.test(data7)) {
+																					validate515.errors = [{
 																						instancePath: instancePath + "/intake/mime",
 																						schemaPath: "#/properties/intake/properties/mime/pattern",
 																						keyword: "pattern",
@@ -34989,7 +35348,7 @@ function schemaValidators(formats) {
 																					return false;
 																				}
 																			} else {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/intake/mime",
 																					schemaPath: "#/properties/intake/properties/mime/type",
 																					keyword: "type",
@@ -35007,7 +35366,7 @@ function schemaValidators(formats) {
 																			let data8 = data5.bytes;
 																			const _errs15 = errors;
 																			if (!(typeof data8 == "number" && !(data8 % 1) && !isNaN(data8) && isFinite(data8))) {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/intake/bytes",
 																					schemaPath: "#/properties/intake/properties/bytes/type",
 																					keyword: "type",
@@ -35019,7 +35378,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs15) {
 																				if (typeof data8 == "number" && isFinite(data8)) {
 																					if (data8 < 0 || isNaN(data8)) {
-																						validate504.errors = [{
+																						validate515.errors = [{
 																							instancePath: instancePath + "/intake/bytes",
 																							schemaPath: "#/properties/intake/properties/bytes/minimum",
 																							keyword: "minimum",
@@ -35041,7 +35400,7 @@ function schemaValidators(formats) {
 																				let data9 = data5.normalized;
 																				const _errs17 = errors;
 																				if (typeof data9 !== "boolean") {
-																					validate504.errors = [{
+																					validate515.errors = [{
 																						instancePath: instancePath + "/intake/normalized",
 																						schemaPath: "#/properties/intake/properties/normalized/type",
 																						keyword: "type",
@@ -35060,7 +35419,7 @@ function schemaValidators(formats) {
 															}
 														}
 													} else {
-														validate504.errors = [{
+														validate515.errors = [{
 															instancePath: instancePath + "/intake",
 															schemaPath: "#/properties/intake/type",
 															keyword: "type",
@@ -35088,7 +35447,7 @@ function schemaValidators(formats) {
 																	if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
 																		let missing2;
 																		if (data11.checkId === void 0 && (missing2 = "checkId") || data11.required === void 0 && (missing2 = "required") || data11.passed === void 0 && (missing2 = "passed")) {
-																			validate504.errors = [{
+																			validate515.errors = [{
 																				instancePath: instancePath + "/deterministic/" + i0,
 																				schemaPath: "#/properties/deterministic/items/required",
 																				keyword: "required",
@@ -35099,7 +35458,7 @@ function schemaValidators(formats) {
 																		} else {
 																			const _errs23 = errors;
 																			for (const key2 in data11) if (!(key2 === "checkId" || key2 === "required" || key2 === "passed" || key2 === "detail")) {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/deterministic/" + i0,
 																					schemaPath: "#/properties/deterministic/items/additionalProperties",
 																					keyword: "additionalProperties",
@@ -35115,7 +35474,7 @@ function schemaValidators(formats) {
 																					if (errors === _errs24) {
 																						if (typeof data12 === "string") {
 																							if (!pattern33.test(data12)) {
-																								validate504.errors = [{
+																								validate515.errors = [{
 																									instancePath: instancePath + "/deterministic/" + i0 + "/checkId",
 																									schemaPath: "#/properties/deterministic/items/properties/checkId/pattern",
 																									keyword: "pattern",
@@ -35125,7 +35484,7 @@ function schemaValidators(formats) {
 																								return false;
 																							}
 																						} else {
-																							validate504.errors = [{
+																							validate515.errors = [{
 																								instancePath: instancePath + "/deterministic/" + i0 + "/checkId",
 																								schemaPath: "#/properties/deterministic/items/properties/checkId/type",
 																								keyword: "type",
@@ -35143,7 +35502,7 @@ function schemaValidators(formats) {
 																						let data13 = data11.required;
 																						const _errs26 = errors;
 																						if (typeof data13 !== "boolean") {
-																							validate504.errors = [{
+																							validate515.errors = [{
 																								instancePath: instancePath + "/deterministic/" + i0 + "/required",
 																								schemaPath: "#/properties/deterministic/items/properties/required/type",
 																								keyword: "type",
@@ -35160,7 +35519,7 @@ function schemaValidators(formats) {
 																							let data14 = data11.passed;
 																							const _errs28 = errors;
 																							if (typeof data14 !== "boolean") {
-																								validate504.errors = [{
+																								validate515.errors = [{
 																									instancePath: instancePath + "/deterministic/" + i0 + "/passed",
 																									schemaPath: "#/properties/deterministic/items/properties/passed/type",
 																									keyword: "type",
@@ -35179,7 +35538,7 @@ function schemaValidators(formats) {
 																								if (errors === _errs30) {
 																									if (typeof data15 === "string") {
 																										if (func1(data15) > 300) {
-																											validate504.errors = [{
+																											validate515.errors = [{
 																												instancePath: instancePath + "/deterministic/" + i0 + "/detail",
 																												schemaPath: "#/properties/deterministic/items/properties/detail/maxLength",
 																												keyword: "maxLength",
@@ -35189,7 +35548,7 @@ function schemaValidators(formats) {
 																											return false;
 																										}
 																									} else {
-																										validate504.errors = [{
+																										validate515.errors = [{
 																											instancePath: instancePath + "/deterministic/" + i0 + "/detail",
 																											schemaPath: "#/properties/deterministic/items/properties/detail/type",
 																											keyword: "type",
@@ -35209,7 +35568,7 @@ function schemaValidators(formats) {
 																			}
 																		}
 																	} else {
-																		validate504.errors = [{
+																		validate515.errors = [{
 																			instancePath: instancePath + "/deterministic/" + i0,
 																			schemaPath: "#/properties/deterministic/items/type",
 																			keyword: "type",
@@ -35225,7 +35584,7 @@ function schemaValidators(formats) {
 															}
 															if (valid2) {}
 														} else {
-															validate504.errors = [{
+															validate515.errors = [{
 																instancePath: instancePath + "/deterministic",
 																schemaPath: "#/properties/deterministic/type",
 																keyword: "type",
@@ -35246,7 +35605,7 @@ function schemaValidators(formats) {
 															if (data16 && typeof data16 == "object" && !Array.isArray(data16)) {
 																let missing3;
 																if (data16.flagged === void 0 && (missing3 = "flagged") || data16.signals === void 0 && (missing3 = "signals")) {
-																	validate504.errors = [{
+																	validate515.errors = [{
 																		instancePath: instancePath + "/screen",
 																		schemaPath: "#/properties/screen/required",
 																		keyword: "required",
@@ -35257,7 +35616,7 @@ function schemaValidators(formats) {
 																} else {
 																	const _errs35 = errors;
 																	for (const key3 in data16) if (!(key3 === "flagged" || key3 === "signals")) {
-																		validate504.errors = [{
+																		validate515.errors = [{
 																			instancePath: instancePath + "/screen",
 																			schemaPath: "#/properties/screen/additionalProperties",
 																			keyword: "additionalProperties",
@@ -35271,7 +35630,7 @@ function schemaValidators(formats) {
 																			let data17 = data16.flagged;
 																			const _errs36 = errors;
 																			if (typeof data17 !== "boolean") {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/screen/flagged",
 																					schemaPath: "#/properties/screen/properties/flagged/type",
 																					keyword: "type",
@@ -35298,7 +35657,7 @@ function schemaValidators(formats) {
 																								if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
 																									let missing4;
 																									if (data19.kind === void 0 && (missing4 = "kind")) {
-																										validate504.errors = [{
+																										validate515.errors = [{
 																											instancePath: instancePath + "/screen/signals/" + i1,
 																											schemaPath: "#/properties/screen/properties/signals/items/required",
 																											keyword: "required",
@@ -35309,7 +35668,7 @@ function schemaValidators(formats) {
 																									} else {
 																										const _errs42 = errors;
 																										for (const key4 in data19) if (!(key4 === "kind" || key4 === "detail")) {
-																											validate504.errors = [{
+																											validate515.errors = [{
 																												instancePath: instancePath + "/screen/signals/" + i1,
 																												schemaPath: "#/properties/screen/properties/signals/items/additionalProperties",
 																												keyword: "additionalProperties",
@@ -35322,13 +35681,13 @@ function schemaValidators(formats) {
 																											if (data19.kind !== void 0) {
 																												let data20 = data19.kind;
 																												const _errs43 = errors;
-																												schema135.properties.screen.properties.signals.items.properties.kind.enum;
+																												schema141.properties.screen.properties.signals.items.properties.kind.enum;
 																												if (!(data20 === "instruction_phrase" || data20 === "encoded_run" || data20 === "unicode_tags" || data20 === "zero_width" || data20 === "canary_echo" || data20 === "classifier" || data20 === "nfkc_changed" || data20 === "variation_selector_run" || data20 === "mixed_script" || data20 === "hidden_characters")) {
-																													validate504.errors = [{
+																													validate515.errors = [{
 																														instancePath: instancePath + "/screen/signals/" + i1 + "/kind",
 																														schemaPath: "#/properties/screen/properties/signals/items/properties/kind/enum",
 																														keyword: "enum",
-																														params: { allowedValues: schema135.properties.screen.properties.signals.items.properties.kind.enum },
+																														params: { allowedValues: schema141.properties.screen.properties.signals.items.properties.kind.enum },
 																														message: "must be equal to one of the allowed values"
 																													}];
 																													return false;
@@ -35343,7 +35702,7 @@ function schemaValidators(formats) {
 																													if (errors === _errs44) {
 																														if (typeof data21 === "string") {
 																															if (func1(data21) > 300) {
-																																validate504.errors = [{
+																																validate515.errors = [{
 																																	instancePath: instancePath + "/screen/signals/" + i1 + "/detail",
 																																	schemaPath: "#/properties/screen/properties/signals/items/properties/detail/maxLength",
 																																	keyword: "maxLength",
@@ -35353,7 +35712,7 @@ function schemaValidators(formats) {
 																																return false;
 																															}
 																														} else {
-																															validate504.errors = [{
+																															validate515.errors = [{
 																																instancePath: instancePath + "/screen/signals/" + i1 + "/detail",
 																																schemaPath: "#/properties/screen/properties/signals/items/properties/detail/type",
 																																keyword: "type",
@@ -35371,7 +35730,7 @@ function schemaValidators(formats) {
 																										}
 																									}
 																								} else {
-																									validate504.errors = [{
+																									validate515.errors = [{
 																										instancePath: instancePath + "/screen/signals/" + i1,
 																										schemaPath: "#/properties/screen/properties/signals/items/type",
 																										keyword: "type",
@@ -35387,7 +35746,7 @@ function schemaValidators(formats) {
 																						}
 																						if (valid5) {}
 																					} else {
-																						validate504.errors = [{
+																						validate515.errors = [{
 																							instancePath: instancePath + "/screen/signals",
 																							schemaPath: "#/properties/screen/properties/signals/type",
 																							keyword: "type",
@@ -35405,7 +35764,7 @@ function schemaValidators(formats) {
 																	}
 																}
 															} else {
-																validate504.errors = [{
+																validate515.errors = [{
 																	instancePath: instancePath + "/screen",
 																	schemaPath: "#/properties/screen/type",
 																	keyword: "type",
@@ -35468,7 +35827,7 @@ function schemaValidators(formats) {
 																	if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
 																		let missing6;
 																		if (data22.seedCommitment === void 0 && (missing6 = "seedCommitment")) {
-																			validate504.errors = [{
+																			validate515.errors = [{
 																				instancePath: instancePath + "/panel",
 																				schemaPath: "#/properties/panel/allOf/0/then/required",
 																				keyword: "required",
@@ -35478,7 +35837,7 @@ function schemaValidators(formats) {
 																			return false;
 																		}
 																	} else {
-																		validate504.errors = [{
+																		validate515.errors = [{
 																			instancePath: instancePath + "/panel",
 																			schemaPath: "#/properties/panel/allOf/0/then/type",
 																			keyword: "type",
@@ -35508,7 +35867,7 @@ function schemaValidators(formats) {
 																if (vErrors === null) vErrors = [err3];
 																else vErrors.push(err3);
 																errors++;
-																validate504.errors = vErrors;
+																validate515.errors = vErrors;
 																return false;
 															}
 															if (errors === _errs49) {}
@@ -35560,7 +35919,7 @@ function schemaValidators(formats) {
 																		if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
 																			let missing8;
 																			if (data22.beaconRound === void 0 && (missing8 = "beaconRound")) {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/panel",
 																					schemaPath: "#/properties/panel/allOf/1/then/required",
 																					keyword: "required",
@@ -35570,7 +35929,7 @@ function schemaValidators(formats) {
 																				return false;
 																			}
 																		} else {
-																			validate504.errors = [{
+																			validate515.errors = [{
 																				instancePath: instancePath + "/panel",
 																				schemaPath: "#/properties/panel/allOf/1/then/type",
 																				keyword: "type",
@@ -35600,7 +35959,7 @@ function schemaValidators(formats) {
 																	if (vErrors === null) vErrors = [err7];
 																	else vErrors.push(err7);
 																	errors++;
-																	validate504.errors = vErrors;
+																	validate515.errors = vErrors;
 																	return false;
 																}
 																if (errors === _errs56) {}
@@ -35619,7 +35978,7 @@ function schemaValidators(formats) {
 																if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
 																	let missing9;
 																	if (data22.ran === void 0 && (missing9 = "ran") || data22.policyId === void 0 && (missing9 = "policyId") || data22.policyHash === void 0 && (missing9 = "policyHash") || data22.members === void 0 && (missing9 = "members") || data22.seedSource === void 0 && (missing9 = "seedSource")) {
-																		validate504.errors = [{
+																		validate515.errors = [{
 																			instancePath: instancePath + "/panel",
 																			schemaPath: "#/properties/panel/required",
 																			keyword: "required",
@@ -35630,7 +35989,7 @@ function schemaValidators(formats) {
 																	} else {
 																		const _errs63 = errors;
 																		for (const key5 in data22) if (!(key5 === "ran" || key5 === "policyId" || key5 === "policyHash" || key5 === "seedCommitment" || key5 === "seed" || key5 === "members" || key5 === "seedSource" || key5 === "beaconRound")) {
-																			validate504.errors = [{
+																			validate515.errors = [{
 																				instancePath: instancePath + "/panel",
 																				schemaPath: "#/properties/panel/additionalProperties",
 																				keyword: "additionalProperties",
@@ -35644,7 +36003,7 @@ function schemaValidators(formats) {
 																				let data25 = data22.ran;
 																				const _errs64 = errors;
 																				if (typeof data25 !== "boolean") {
-																					validate504.errors = [{
+																					validate515.errors = [{
 																						instancePath: instancePath + "/panel/ran",
 																						schemaPath: "#/properties/panel/properties/ran/type",
 																						keyword: "type",
@@ -35663,7 +36022,7 @@ function schemaValidators(formats) {
 																					if (errors === _errs66) {
 																						if (typeof data26 === "string") {
 																							if (func1(data26) > 120) {
-																								validate504.errors = [{
+																								validate515.errors = [{
 																									instancePath: instancePath + "/panel/policyId",
 																									schemaPath: "#/properties/panel/properties/policyId/maxLength",
 																									keyword: "maxLength",
@@ -35673,7 +36032,7 @@ function schemaValidators(formats) {
 																								return false;
 																							}
 																						} else {
-																							validate504.errors = [{
+																							validate515.errors = [{
 																								instancePath: instancePath + "/panel/policyId",
 																								schemaPath: "#/properties/panel/properties/policyId/type",
 																								keyword: "type",
@@ -35690,14 +36049,14 @@ function schemaValidators(formats) {
 																					if (data22.policyHash !== void 0) {
 																						let data27 = data22.policyHash;
 																						const _errs69 = errors;
-																						if (!validate505(data27, {
+																						if (!validate516(data27, {
 																							instancePath: instancePath + "/panel/policyHash",
 																							parentData: data22,
 																							parentDataProperty: "policyHash",
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																							vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																							errors = vErrors.length;
 																						}
 																						var valid12 = _errs69 === errors;
@@ -35706,14 +36065,14 @@ function schemaValidators(formats) {
 																						if (data22.seedCommitment !== void 0) {
 																							let data28 = data22.seedCommitment;
 																							const _errs70 = errors;
-																							if (!validate505(data28, {
+																							if (!validate516(data28, {
 																								instancePath: instancePath + "/panel/seedCommitment",
 																								parentData: data22,
 																								parentDataProperty: "seedCommitment",
 																								rootData,
 																								dynamicAnchors
 																							})) {
-																								vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																								vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																								errors = vErrors.length;
 																							}
 																							var valid12 = _errs70 === errors;
@@ -35722,14 +36081,14 @@ function schemaValidators(formats) {
 																							if (data22.seed !== void 0) {
 																								let data29 = data22.seed;
 																								const _errs71 = errors;
-																								if (!validate505(data29, {
+																								if (!validate516(data29, {
 																									instancePath: instancePath + "/panel/seed",
 																									parentData: data22,
 																									parentDataProperty: "seed",
 																									rootData,
 																									dynamicAnchors
 																								})) {
-																									vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																									vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																									errors = vErrors.length;
 																								}
 																								var valid12 = _errs71 === errors;
@@ -35749,7 +36108,7 @@ function schemaValidators(formats) {
 																													if (data31 && typeof data31 == "object" && !Array.isArray(data31)) {
 																														let missing10;
 																														if (data31.judgeId === void 0 && (missing10 = "judgeId") || data31.provider === void 0 && (missing10 = "provider") || data31.family === void 0 && (missing10 = "family") || data31.model === void 0 && (missing10 = "model") || data31.promptTemplateHash === void 0 && (missing10 = "promptTemplateHash") || data31.inputHash === void 0 && (missing10 = "inputHash") || data31.rubricHash === void 0 && (missing10 = "rubricHash") || data31.status === void 0 && (missing10 = "status")) {
-																															validate504.errors = [{
+																															validate515.errors = [{
 																																instancePath: instancePath + "/panel/members/" + i2,
 																																schemaPath: "#/properties/panel/properties/members/items/required",
 																																keyword: "required",
@@ -35759,8 +36118,8 @@ function schemaValidators(formats) {
 																															return false;
 																														} else {
 																															const _errs76 = errors;
-																															for (const key6 in data31) if (!func0.call(schema135.properties.panel.properties.members.items.properties, key6)) {
-																																validate504.errors = [{
+																															for (const key6 in data31) if (!func0.call(schema141.properties.panel.properties.members.items.properties, key6)) {
+																																validate515.errors = [{
 																																	instancePath: instancePath + "/panel/members/" + i2,
 																																	schemaPath: "#/properties/panel/properties/members/items/additionalProperties",
 																																	keyword: "additionalProperties",
@@ -35773,14 +36132,14 @@ function schemaValidators(formats) {
 																																if (data31.judgeId !== void 0) {
 																																	let data32 = data31.judgeId;
 																																	const _errs77 = errors;
-																																	if (!validate513(data32, {
+																																	if (!validate524(data32, {
 																																		instancePath: instancePath + "/panel/members/" + i2 + "/judgeId",
 																																		parentData: data31,
 																																		parentDataProperty: "judgeId",
 																																		rootData,
 																																		dynamicAnchors
 																																	})) {
-																																		vErrors = vErrors === null ? validate513.errors : vErrors.concat(validate513.errors);
+																																		vErrors = vErrors === null ? validate524.errors : vErrors.concat(validate524.errors);
 																																		errors = vErrors.length;
 																																	}
 																																	var valid14 = _errs77 === errors;
@@ -35789,14 +36148,14 @@ function schemaValidators(formats) {
 																																	if (data31.provider !== void 0) {
 																																		let data33 = data31.provider;
 																																		const _errs78 = errors;
-																																		if (!validate513(data33, {
+																																		if (!validate524(data33, {
 																																			instancePath: instancePath + "/panel/members/" + i2 + "/provider",
 																																			parentData: data31,
 																																			parentDataProperty: "provider",
 																																			rootData,
 																																			dynamicAnchors
 																																		})) {
-																																			vErrors = vErrors === null ? validate513.errors : vErrors.concat(validate513.errors);
+																																			vErrors = vErrors === null ? validate524.errors : vErrors.concat(validate524.errors);
 																																			errors = vErrors.length;
 																																		}
 																																		var valid14 = _errs78 === errors;
@@ -35805,14 +36164,14 @@ function schemaValidators(formats) {
 																																		if (data31.family !== void 0) {
 																																			let data34 = data31.family;
 																																			const _errs79 = errors;
-																																			if (!validate513(data34, {
+																																			if (!validate524(data34, {
 																																				instancePath: instancePath + "/panel/members/" + i2 + "/family",
 																																				parentData: data31,
 																																				parentDataProperty: "family",
 																																				rootData,
 																																				dynamicAnchors
 																																			})) {
-																																				vErrors = vErrors === null ? validate513.errors : vErrors.concat(validate513.errors);
+																																				vErrors = vErrors === null ? validate524.errors : vErrors.concat(validate524.errors);
 																																				errors = vErrors.length;
 																																			}
 																																			var valid14 = _errs79 === errors;
@@ -35825,7 +36184,7 @@ function schemaValidators(formats) {
 																																				const _errs83 = errors;
 																																				if (errors === _errs83) {
 																																					if (typeof data35 === "string") {
-																																						if (!pattern88.test(data35)) {
+																																						if (!pattern92.test(data35)) {
 																																							const err8 = {};
 																																							if (vErrors === null) vErrors = [err8];
 																																							else vErrors.push(err8);
@@ -35840,7 +36199,7 @@ function schemaValidators(formats) {
 																																					if (errors === _errs83) {}
 																																				}
 																																				if (_errs83 === errors) {
-																																					validate504.errors = [{
+																																					validate515.errors = [{
 																																						instancePath: instancePath + "/panel/members/" + i2 + "/model",
 																																						schemaPath: "#/properties/panel/properties/members/items/properties/model/not",
 																																						keyword: "not",
@@ -35858,7 +36217,7 @@ function schemaValidators(formats) {
 																																				if (errors === _errs80) {
 																																					if (typeof data35 === "string") {
 																																						if (!pattern3.test(data35)) {
-																																							validate504.errors = [{
+																																							validate515.errors = [{
 																																								instancePath: instancePath + "/panel/members/" + i2 + "/model",
 																																								schemaPath: "#/properties/panel/properties/members/items/properties/model/pattern",
 																																								keyword: "pattern",
@@ -35868,7 +36227,7 @@ function schemaValidators(formats) {
 																																							return false;
 																																						}
 																																					} else {
-																																						validate504.errors = [{
+																																						validate515.errors = [{
 																																							instancePath: instancePath + "/panel/members/" + i2 + "/model",
 																																							schemaPath: "#/properties/panel/properties/members/items/properties/model/type",
 																																							keyword: "type",
@@ -35885,14 +36244,14 @@ function schemaValidators(formats) {
 																																				if (data31.promptTemplateHash !== void 0) {
 																																					let data36 = data31.promptTemplateHash;
 																																					const _errs85 = errors;
-																																					if (!validate505(data36, {
+																																					if (!validate516(data36, {
 																																						instancePath: instancePath + "/panel/members/" + i2 + "/promptTemplateHash",
 																																						parentData: data31,
 																																						parentDataProperty: "promptTemplateHash",
 																																						rootData,
 																																						dynamicAnchors
 																																					})) {
-																																						vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																																						vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																																						errors = vErrors.length;
 																																					}
 																																					var valid14 = _errs85 === errors;
@@ -35901,14 +36260,14 @@ function schemaValidators(formats) {
 																																					if (data31.inputHash !== void 0) {
 																																						let data37 = data31.inputHash;
 																																						const _errs86 = errors;
-																																						if (!validate505(data37, {
+																																						if (!validate516(data37, {
 																																							instancePath: instancePath + "/panel/members/" + i2 + "/inputHash",
 																																							parentData: data31,
 																																							parentDataProperty: "inputHash",
 																																							rootData,
 																																							dynamicAnchors
 																																						})) {
-																																							vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																																							vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																																							errors = vErrors.length;
 																																						}
 																																						var valid14 = _errs86 === errors;
@@ -35917,14 +36276,14 @@ function schemaValidators(formats) {
 																																						if (data31.rubricHash !== void 0) {
 																																							let data38 = data31.rubricHash;
 																																							const _errs87 = errors;
-																																							if (!validate505(data38, {
+																																							if (!validate516(data38, {
 																																								instancePath: instancePath + "/panel/members/" + i2 + "/rubricHash",
 																																								parentData: data31,
 																																								parentDataProperty: "rubricHash",
 																																								rootData,
 																																								dynamicAnchors
 																																							})) {
-																																								vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																																								vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																																								errors = vErrors.length;
 																																							}
 																																							var valid14 = _errs87 === errors;
@@ -35934,7 +36293,7 @@ function schemaValidators(formats) {
 																																								let data39 = data31.latencyMs;
 																																								const _errs88 = errors;
 																																								if (!(typeof data39 == "number" && !(data39 % 1) && !isNaN(data39) && isFinite(data39))) {
-																																									validate504.errors = [{
+																																									validate515.errors = [{
 																																										instancePath: instancePath + "/panel/members/" + i2 + "/latencyMs",
 																																										schemaPath: "#/properties/panel/properties/members/items/properties/latencyMs/type",
 																																										keyword: "type",
@@ -35946,7 +36305,7 @@ function schemaValidators(formats) {
 																																								if (errors === _errs88) {
 																																									if (typeof data39 == "number" && isFinite(data39)) {
 																																										if (data39 < 0 || isNaN(data39)) {
-																																											validate504.errors = [{
+																																											validate515.errors = [{
 																																												instancePath: instancePath + "/panel/members/" + i2 + "/latencyMs",
 																																												schemaPath: "#/properties/panel/properties/members/items/properties/latencyMs/minimum",
 																																												keyword: "minimum",
@@ -35967,13 +36326,13 @@ function schemaValidators(formats) {
 																																								if (data31.status !== void 0) {
 																																									let data40 = data31.status;
 																																									const _errs90 = errors;
-																																									schema135.properties.panel.properties.members.items.properties.status.enum;
+																																									schema141.properties.panel.properties.members.items.properties.status.enum;
 																																									if (!(data40 === "ok" || data40 === "abstain" || data40 === "timeout" || data40 === "error" || data40 === "recorded")) {
-																																										validate504.errors = [{
+																																										validate515.errors = [{
 																																											instancePath: instancePath + "/panel/members/" + i2 + "/status",
 																																											schemaPath: "#/properties/panel/properties/members/items/properties/status/enum",
 																																											keyword: "enum",
-																																											params: { allowedValues: schema135.properties.panel.properties.members.items.properties.status.enum },
+																																											params: { allowedValues: schema141.properties.panel.properties.members.items.properties.status.enum },
 																																											message: "must be equal to one of the allowed values"
 																																										}];
 																																										return false;
@@ -35989,14 +36348,14 @@ function schemaValidators(formats) {
 																																										let valid16 = false;
 																																										let passing0 = null;
 																																										const _errs93 = errors;
-																																										if (!validate520(data41, {
+																																										if (!validate531(data41, {
 																																											instancePath: instancePath + "/panel/members/" + i2 + "/verdict",
 																																											parentData: data31,
 																																											parentDataProperty: "verdict",
 																																											rootData,
 																																											dynamicAnchors
 																																										})) {
-																																											vErrors = vErrors === null ? validate520.errors : vErrors.concat(validate520.errors);
+																																											vErrors = vErrors === null ? validate531.errors : vErrors.concat(validate531.errors);
 																																											errors = vErrors.length;
 																																										}
 																																										var _valid2 = _errs93 === errors;
@@ -36006,14 +36365,14 @@ function schemaValidators(formats) {
 																																											var props2 = true;
 																																										}
 																																										const _errs94 = errors;
-																																										if (!validate522(data41, {
+																																										if (!validate533(data41, {
 																																											instancePath: instancePath + "/panel/members/" + i2 + "/verdict",
 																																											parentData: data31,
 																																											parentDataProperty: "verdict",
 																																											rootData,
 																																											dynamicAnchors
 																																										})) {
-																																											vErrors = vErrors === null ? validate522.errors : vErrors.concat(validate522.errors);
+																																											vErrors = vErrors === null ? validate533.errors : vErrors.concat(validate533.errors);
 																																											errors = vErrors.length;
 																																										}
 																																										var _valid2 = _errs94 === errors;
@@ -36027,14 +36386,14 @@ function schemaValidators(formats) {
 																																												if (props2 !== true) props2 = true;
 																																											}
 																																											const _errs95 = errors;
-																																											if (!validate531(data41, {
+																																											if (!validate542(data41, {
 																																												instancePath: instancePath + "/panel/members/" + i2 + "/verdict",
 																																												parentData: data31,
 																																												parentDataProperty: "verdict",
 																																												rootData,
 																																												dynamicAnchors
 																																											})) {
-																																												vErrors = vErrors === null ? validate531.errors : vErrors.concat(validate531.errors);
+																																												vErrors = vErrors === null ? validate542.errors : vErrors.concat(validate542.errors);
 																																												errors = vErrors.length;
 																																											}
 																																											var _valid2 = _errs95 === errors;
@@ -36058,7 +36417,7 @@ function schemaValidators(formats) {
 																																											if (vErrors === null) vErrors = [err10];
 																																											else vErrors.push(err10);
 																																											errors++;
-																																											validate504.errors = vErrors;
+																																											validate515.errors = vErrors;
 																																											return false;
 																																										} else {
 																																											errors = _errs92;
@@ -36083,7 +36442,7 @@ function schemaValidators(formats) {
 																															}
 																														}
 																													} else {
-																														validate504.errors = [{
+																														validate515.errors = [{
 																															instancePath: instancePath + "/panel/members/" + i2,
 																															schemaPath: "#/properties/panel/properties/members/items/type",
 																															keyword: "type",
@@ -36099,7 +36458,7 @@ function schemaValidators(formats) {
 																											}
 																											if (valid13) {}
 																										} else {
-																											validate504.errors = [{
+																											validate515.errors = [{
 																												instancePath: instancePath + "/panel/members",
 																												schemaPath: "#/properties/panel/properties/members/type",
 																												keyword: "type",
@@ -36116,13 +36475,13 @@ function schemaValidators(formats) {
 																									if (data22.seedSource !== void 0) {
 																										let data42 = data22.seedSource;
 																										const _errs96 = errors;
-																										schema135.properties.panel.properties.seedSource.enum;
+																										schema141.properties.panel.properties.seedSource.enum;
 																										if (!(data42 === "commit-reveal" || data42 === "beacon")) {
-																											validate504.errors = [{
+																											validate515.errors = [{
 																												instancePath: instancePath + "/panel/seedSource",
 																												schemaPath: "#/properties/panel/properties/seedSource/enum",
 																												keyword: "enum",
-																												params: { allowedValues: schema135.properties.panel.properties.seedSource.enum },
+																												params: { allowedValues: schema141.properties.panel.properties.seedSource.enum },
 																												message: "must be equal to one of the allowed values"
 																											}];
 																											return false;
@@ -36135,7 +36494,7 @@ function schemaValidators(formats) {
 																											let data43 = data22.beaconRound;
 																											const _errs97 = errors;
 																											if (!(typeof data43 == "number" && !(data43 % 1) && !isNaN(data43) && isFinite(data43))) {
-																												validate504.errors = [{
+																												validate515.errors = [{
 																													instancePath: instancePath + "/panel/beaconRound",
 																													schemaPath: "#/properties/panel/properties/beaconRound/type",
 																													keyword: "type",
@@ -36147,7 +36506,7 @@ function schemaValidators(formats) {
 																											if (errors === _errs97) {
 																												if (typeof data43 == "number" && isFinite(data43)) {
 																													if (data43 < 0 || isNaN(data43)) {
-																														validate504.errors = [{
+																														validate515.errors = [{
 																															instancePath: instancePath + "/panel/beaconRound",
 																															schemaPath: "#/properties/panel/properties/beaconRound/minimum",
 																															keyword: "minimum",
@@ -36175,7 +36534,7 @@ function schemaValidators(formats) {
 																		}
 																	}
 																} else {
-																	validate504.errors = [{
+																	validate515.errors = [{
 																		instancePath: instancePath + "/panel",
 																		schemaPath: "#/properties/panel/type",
 																		keyword: "type",
@@ -36196,7 +36555,7 @@ function schemaValidators(formats) {
 																	if (data44 && typeof data44 == "object" && !Array.isArray(data44)) {
 																		let missing11;
 																		if (data44.decision === void 0 && (missing11 = "decision") || data44.reasons === void 0 && (missing11 = "reasons")) {
-																			validate504.errors = [{
+																			validate515.errors = [{
 																				instancePath: instancePath + "/aggregate",
 																				schemaPath: "#/properties/aggregate/required",
 																				keyword: "required",
@@ -36207,7 +36566,7 @@ function schemaValidators(formats) {
 																		} else {
 																			const _errs101 = errors;
 																			for (const key7 in data44) if (!(key7 === "decision" || key7 === "weightedScore" || key7 === "passCount" || key7 === "failCount" || key7 === "validCount" || key7 === "passFamilies" || key7 === "reasons")) {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/aggregate",
 																					schemaPath: "#/properties/aggregate/additionalProperties",
 																					keyword: "additionalProperties",
@@ -36220,13 +36579,13 @@ function schemaValidators(formats) {
 																				if (data44.decision !== void 0) {
 																					let data45 = data44.decision;
 																					const _errs102 = errors;
-																					schema135.properties.aggregate.properties.decision.enum;
+																					schema141.properties.aggregate.properties.decision.enum;
 																					if (!(data45 === "accept" || data45 === "reject" || data45 === "escalate")) {
-																						validate504.errors = [{
+																						validate515.errors = [{
 																							instancePath: instancePath + "/aggregate/decision",
 																							schemaPath: "#/properties/aggregate/properties/decision/enum",
 																							keyword: "enum",
-																							params: { allowedValues: schema135.properties.aggregate.properties.decision.enum },
+																							params: { allowedValues: schema141.properties.aggregate.properties.decision.enum },
 																							message: "must be equal to one of the allowed values"
 																						}];
 																						return false;
@@ -36239,11 +36598,11 @@ function schemaValidators(formats) {
 																						let data46 = data44.weightedScore;
 																						const _errs103 = errors;
 																						if (!(typeof data46 == "number" && !(data46 % 1) && !isNaN(data46) && isFinite(data46)) && data46 !== null) {
-																							validate504.errors = [{
+																							validate515.errors = [{
 																								instancePath: instancePath + "/aggregate/weightedScore",
 																								schemaPath: "#/properties/aggregate/properties/weightedScore/type",
 																								keyword: "type",
-																								params: { type: schema135.properties.aggregate.properties.weightedScore.type },
+																								params: { type: schema141.properties.aggregate.properties.weightedScore.type },
 																								message: "must be integer,null"
 																							}];
 																							return false;
@@ -36251,7 +36610,7 @@ function schemaValidators(formats) {
 																						if (errors === _errs103) {
 																							if (typeof data46 == "number" && isFinite(data46)) {
 																								if (data46 > 400 || isNaN(data46)) {
-																									validate504.errors = [{
+																									validate515.errors = [{
 																										instancePath: instancePath + "/aggregate/weightedScore",
 																										schemaPath: "#/properties/aggregate/properties/weightedScore/maximum",
 																										keyword: "maximum",
@@ -36263,7 +36622,7 @@ function schemaValidators(formats) {
 																									}];
 																									return false;
 																								} else if (data46 < 0 || isNaN(data46)) {
-																									validate504.errors = [{
+																									validate515.errors = [{
 																										instancePath: instancePath + "/aggregate/weightedScore",
 																										schemaPath: "#/properties/aggregate/properties/weightedScore/minimum",
 																										keyword: "minimum",
@@ -36285,7 +36644,7 @@ function schemaValidators(formats) {
 																							let data47 = data44.passCount;
 																							const _errs105 = errors;
 																							if (!(typeof data47 == "number" && !(data47 % 1) && !isNaN(data47) && isFinite(data47))) {
-																								validate504.errors = [{
+																								validate515.errors = [{
 																									instancePath: instancePath + "/aggregate/passCount",
 																									schemaPath: "#/properties/aggregate/properties/passCount/type",
 																									keyword: "type",
@@ -36297,7 +36656,7 @@ function schemaValidators(formats) {
 																							if (errors === _errs105) {
 																								if (typeof data47 == "number" && isFinite(data47)) {
 																									if (data47 < 0 || isNaN(data47)) {
-																										validate504.errors = [{
+																										validate515.errors = [{
 																											instancePath: instancePath + "/aggregate/passCount",
 																											schemaPath: "#/properties/aggregate/properties/passCount/minimum",
 																											keyword: "minimum",
@@ -36319,7 +36678,7 @@ function schemaValidators(formats) {
 																								let data48 = data44.failCount;
 																								const _errs107 = errors;
 																								if (!(typeof data48 == "number" && !(data48 % 1) && !isNaN(data48) && isFinite(data48))) {
-																									validate504.errors = [{
+																									validate515.errors = [{
 																										instancePath: instancePath + "/aggregate/failCount",
 																										schemaPath: "#/properties/aggregate/properties/failCount/type",
 																										keyword: "type",
@@ -36331,7 +36690,7 @@ function schemaValidators(formats) {
 																								if (errors === _errs107) {
 																									if (typeof data48 == "number" && isFinite(data48)) {
 																										if (data48 < 0 || isNaN(data48)) {
-																											validate504.errors = [{
+																											validate515.errors = [{
 																												instancePath: instancePath + "/aggregate/failCount",
 																												schemaPath: "#/properties/aggregate/properties/failCount/minimum",
 																												keyword: "minimum",
@@ -36353,7 +36712,7 @@ function schemaValidators(formats) {
 																									let data49 = data44.validCount;
 																									const _errs109 = errors;
 																									if (!(typeof data49 == "number" && !(data49 % 1) && !isNaN(data49) && isFinite(data49))) {
-																										validate504.errors = [{
+																										validate515.errors = [{
 																											instancePath: instancePath + "/aggregate/validCount",
 																											schemaPath: "#/properties/aggregate/properties/validCount/type",
 																											keyword: "type",
@@ -36365,7 +36724,7 @@ function schemaValidators(formats) {
 																									if (errors === _errs109) {
 																										if (typeof data49 == "number" && isFinite(data49)) {
 																											if (data49 < 0 || isNaN(data49)) {
-																												validate504.errors = [{
+																												validate515.errors = [{
 																													instancePath: instancePath + "/aggregate/validCount",
 																													schemaPath: "#/properties/aggregate/properties/validCount/minimum",
 																													keyword: "minimum",
@@ -36393,14 +36752,14 @@ function schemaValidators(formats) {
 																												for (let i3 = 0; i3 < len3; i3++) {
 																													let data51 = data50[i3];
 																													const _errs113 = errors;
-																													if (!validate513(data51, {
+																													if (!validate524(data51, {
 																														instancePath: instancePath + "/aggregate/passFamilies/" + i3,
 																														parentData: data50,
 																														parentDataProperty: i3,
 																														rootData,
 																														dynamicAnchors
 																													})) {
-																														vErrors = vErrors === null ? validate513.errors : vErrors.concat(validate513.errors);
+																														vErrors = vErrors === null ? validate524.errors : vErrors.concat(validate524.errors);
 																														errors = vErrors.length;
 																													}
 																													var valid18 = _errs113 === errors;
@@ -36408,7 +36767,7 @@ function schemaValidators(formats) {
 																												}
 																												if (valid18) {}
 																											} else {
-																												validate504.errors = [{
+																												validate515.errors = [{
 																													instancePath: instancePath + "/aggregate/passFamilies",
 																													schemaPath: "#/properties/aggregate/properties/passFamilies/type",
 																													keyword: "type",
@@ -36428,7 +36787,7 @@ function schemaValidators(formats) {
 																											if (errors === _errs114) {
 																												if (Array.isArray(data52)) {
 																													if (data52.length < 1) {
-																														validate504.errors = [{
+																														validate515.errors = [{
 																															instancePath: instancePath + "/aggregate/reasons",
 																															schemaPath: "#/properties/aggregate/properties/reasons/minItems",
 																															keyword: "minItems",
@@ -36445,7 +36804,7 @@ function schemaValidators(formats) {
 																															if (errors === _errs116) {
 																																if (typeof data53 === "string") {
 																																	if (func1(data53) > 200) {
-																																		validate504.errors = [{
+																																		validate515.errors = [{
 																																			instancePath: instancePath + "/aggregate/reasons/" + i4,
 																																			schemaPath: "#/properties/aggregate/properties/reasons/items/maxLength",
 																																			keyword: "maxLength",
@@ -36455,7 +36814,7 @@ function schemaValidators(formats) {
 																																		return false;
 																																	}
 																																} else {
-																																	validate504.errors = [{
+																																	validate515.errors = [{
 																																		instancePath: instancePath + "/aggregate/reasons/" + i4,
 																																		schemaPath: "#/properties/aggregate/properties/reasons/items/type",
 																																		keyword: "type",
@@ -36472,7 +36831,7 @@ function schemaValidators(formats) {
 																														if (valid19) {}
 																													}
 																												} else {
-																													validate504.errors = [{
+																													validate515.errors = [{
 																														instancePath: instancePath + "/aggregate/reasons",
 																														schemaPath: "#/properties/aggregate/properties/reasons/type",
 																														keyword: "type",
@@ -36495,7 +36854,7 @@ function schemaValidators(formats) {
 																			}
 																		}
 																	} else {
-																		validate504.errors = [{
+																		validate515.errors = [{
 																			instancePath: instancePath + "/aggregate",
 																			schemaPath: "#/properties/aggregate/type",
 																			keyword: "type",
@@ -36517,7 +36876,7 @@ function schemaValidators(formats) {
 																		if (errors === _errs119) {
 																			if (typeof data54 === "string") {
 																				if (func1(data54) > 2048) {
-																					validate504.errors = [{
+																					validate515.errors = [{
 																						instancePath: instancePath + "/recordUri",
 																						schemaPath: "#/properties/recordUri/maxLength",
 																						keyword: "maxLength",
@@ -36526,7 +36885,7 @@ function schemaValidators(formats) {
 																					}];
 																					return false;
 																				} else if (!formats0(data54)) {
-																					validate504.errors = [{
+																					validate515.errors = [{
 																						instancePath: instancePath + "/recordUri",
 																						schemaPath: "#/properties/recordUri/format",
 																						keyword: "format",
@@ -36536,7 +36895,7 @@ function schemaValidators(formats) {
 																					return false;
 																				}
 																			} else {
-																				validate504.errors = [{
+																				validate515.errors = [{
 																					instancePath: instancePath + "/recordUri",
 																					schemaPath: "#/properties/recordUri/type",
 																					keyword: "type",
@@ -36554,14 +36913,14 @@ function schemaValidators(formats) {
 																	if (data.notes !== void 0) {
 																		let data55 = data.notes;
 																		const _errs122 = errors;
-																		if (!validate534(data55, {
+																		if (!validate545(data55, {
 																			instancePath: instancePath + "/notes",
 																			parentData: data,
 																			parentDataProperty: "notes",
 																			rootData,
 																			dynamicAnchors
 																		})) {
-																			vErrors = vErrors === null ? validate534.errors : vErrors.concat(validate534.errors);
+																			vErrors = vErrors === null ? validate545.errors : vErrors.concat(validate545.errors);
 																			errors = vErrors.length;
 																		}
 																		var valid0 = _errs122 === errors;
@@ -36574,7 +36933,7 @@ function schemaValidators(formats) {
 																				if (data56 && typeof data56 == "object" && !Array.isArray(data56)) {
 																					let missing12;
 																					if (data56.at === void 0 && (missing12 = "at") || data56.kinds === void 0 && (missing12 = "kinds")) {
-																						validate504.errors = [{
+																						validate515.errors = [{
 																							instancePath: instancePath + "/redacted",
 																							schemaPath: "#/properties/redacted/required",
 																							keyword: "required",
@@ -36585,7 +36944,7 @@ function schemaValidators(formats) {
 																					} else {
 																						const _errs125 = errors;
 																						for (const key8 in data56) if (!(key8 === "at" || key8 === "kinds")) {
-																							validate504.errors = [{
+																							validate515.errors = [{
 																								instancePath: instancePath + "/redacted",
 																								schemaPath: "#/properties/redacted/additionalProperties",
 																								keyword: "additionalProperties",
@@ -36598,14 +36957,14 @@ function schemaValidators(formats) {
 																							if (data56.at !== void 0) {
 																								let data57 = data56.at;
 																								const _errs126 = errors;
-																								if (!validate542(data57, {
+																								if (!validate553(data57, {
 																									instancePath: instancePath + "/redacted/at",
 																									parentData: data56,
 																									parentDataProperty: "at",
 																									rootData,
 																									dynamicAnchors
 																								})) {
-																									vErrors = vErrors === null ? validate542.errors : vErrors.concat(validate542.errors);
+																									vErrors = vErrors === null ? validate553.errors : vErrors.concat(validate553.errors);
 																									errors = vErrors.length;
 																								}
 																								var valid20 = _errs126 === errors;
@@ -36617,7 +36976,7 @@ function schemaValidators(formats) {
 																									if (errors === _errs127) {
 																										if (Array.isArray(data58)) {
 																											if (data58.length < 1) {
-																												validate504.errors = [{
+																												validate515.errors = [{
 																													instancePath: instancePath + "/redacted/kinds",
 																													schemaPath: "#/properties/redacted/properties/kinds/minItems",
 																													keyword: "minItems",
@@ -36631,13 +36990,13 @@ function schemaValidators(formats) {
 																												for (let i5 = 0; i5 < len5; i5++) {
 																													let data59 = data58[i5];
 																													const _errs129 = errors;
-																													schema135.properties.redacted.properties.kinds.items.enum;
+																													schema141.properties.redacted.properties.kinds.items.enum;
 																													if (!(data59 === "judge_text")) {
-																														validate504.errors = [{
+																														validate515.errors = [{
 																															instancePath: instancePath + "/redacted/kinds/" + i5,
 																															schemaPath: "#/properties/redacted/properties/kinds/items/enum",
 																															keyword: "enum",
-																															params: { allowedValues: schema135.properties.redacted.properties.kinds.items.enum },
+																															params: { allowedValues: schema141.properties.redacted.properties.kinds.items.enum },
 																															message: "must be equal to one of the allowed values"
 																														}];
 																														return false;
@@ -36653,7 +37012,7 @@ function schemaValidators(formats) {
 																													valid22 = true;
 																													if (i6 > 1) {
 																														outer0: for (; i6--;) for (j0 = i6; j0--;) if (func8(data58[i6], data58[j0])) {
-																															validate504.errors = [{
+																															validate515.errors = [{
 																																instancePath: instancePath + "/redacted/kinds",
 																																schemaPath: "#/properties/redacted/properties/kinds/uniqueItems",
 																																keyword: "uniqueItems",
@@ -36670,7 +37029,7 @@ function schemaValidators(formats) {
 																												}
 																											}
 																										} else {
-																											validate504.errors = [{
+																											validate515.errors = [{
 																												instancePath: instancePath + "/redacted/kinds",
 																												schemaPath: "#/properties/redacted/properties/kinds/type",
 																												keyword: "type",
@@ -36688,7 +37047,7 @@ function schemaValidators(formats) {
 																						}
 																					}
 																				} else {
-																					validate504.errors = [{
+																					validate515.errors = [{
 																						instancePath: instancePath + "/redacted",
 																						schemaPath: "#/properties/redacted/type",
 																						keyword: "type",
@@ -36705,14 +37064,14 @@ function schemaValidators(formats) {
 																			if (data.recordHash !== void 0) {
 																				let data60 = data.recordHash;
 																				const _errs130 = errors;
-																				if (!validate505(data60, {
+																				if (!validate516(data60, {
 																					instancePath: instancePath + "/recordHash",
 																					parentData: data,
 																					parentDataProperty: "recordHash",
 																					rootData,
 																					dynamicAnchors
 																				})) {
-																					vErrors = vErrors === null ? validate505.errors : vErrors.concat(validate505.errors);
+																					vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 																					errors = vErrors.length;
 																				}
 																				var valid0 = _errs130 === errors;
@@ -36721,14 +37080,14 @@ function schemaValidators(formats) {
 																				if (data.decidedAt !== void 0) {
 																					let data61 = data.decidedAt;
 																					const _errs131 = errors;
-																					if (!validate542(data61, {
+																					if (!validate553(data61, {
 																						instancePath: instancePath + "/decidedAt",
 																						parentData: data,
 																						parentDataProperty: "decidedAt",
 																						rootData,
 																						dynamicAnchors
 																					})) {
-																						vErrors = vErrors === null ? validate542.errors : vErrors.concat(validate542.errors);
+																						vErrors = vErrors === null ? validate553.errors : vErrors.concat(validate553.errors);
 																						errors = vErrors.length;
 																					}
 																					var valid0 = _errs131 === errors;
@@ -36737,14 +37096,14 @@ function schemaValidators(formats) {
 																					if (data.signature !== void 0) {
 																						let data62 = data.signature;
 																						const _errs132 = errors;
-																						if (!validate546(data62, {
+																						if (!validate557(data62, {
 																							instancePath: instancePath + "/signature",
 																							parentData: data,
 																							parentDataProperty: "signature",
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate546.errors : vErrors.concat(validate546.errors);
+																							vErrors = vErrors === null ? validate557.errors : vErrors.concat(validate557.errors);
 																							errors = vErrors.length;
 																						}
 																						var valid0 = _errs132 === errors;
@@ -36753,14 +37112,14 @@ function schemaValidators(formats) {
 																						if (data.privateRecord !== void 0) {
 																							let data63 = data.privateRecord;
 																							const _errs133 = errors;
-																							if (!validate548(data63, {
+																							if (!validate559(data63, {
 																								instancePath: instancePath + "/privateRecord",
 																								parentData: data,
 																								parentDataProperty: "privateRecord",
 																								rootData,
 																								dynamicAnchors
 																							})) {
-																								vErrors = vErrors === null ? validate548.errors : vErrors.concat(validate548.errors);
+																								vErrors = vErrors === null ? validate559.errors : vErrors.concat(validate559.errors);
 																								errors = vErrors.length;
 																							}
 																							var valid0 = _errs133 === errors;
@@ -36785,7 +37144,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate504.errors = [{
+				validate515.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -36796,23 +37155,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate504.errors = vErrors;
+		validate515.errors = vErrors;
 		return errors === 0;
 	}
-	validate504.evaluated = {
+	validate515.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.mandate = validate552;
-	function validate553(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports.mandate = validate563;
+	function validate564(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate553.evaluated;
+		const evaluated0 = validate564.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern0.test(data)) {
-				validate553.errors = [{
+				validate564.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -36822,7 +37181,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate553.errors = [{
+			validate564.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -36831,21 +37190,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate553.errors = vErrors;
+		validate564.errors = vErrors;
 		return true;
 	}
-	validate553.evaluated = {
+	validate564.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate556(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate567(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate556.evaluated;
+		const evaluated0 = validate567.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern9.test(data)) {
-				validate556.errors = [{
+				validate567.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -36855,7 +37214,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate556.errors = [{
+			validate567.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -36864,24 +37223,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate556.errors = vErrors;
+		validate567.errors = vErrors;
 		return true;
 	}
-	validate556.evaluated = {
+	validate567.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate558(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate569(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate558.evaluated;
+		const evaluated0 = validate569.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.roles === void 0 && (missing0 = "roles") || data.maxPerCommitment === void 0 && (missing0 = "maxPerCommitment") || data.maxDaily === void 0 && (missing0 = "maxDaily") || data.expiresAt === void 0 && (missing0 = "expiresAt")) {
-					validate558.errors = [{
+					validate569.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -36892,7 +37251,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "roles" || key0 === "maxPerCommitment" || key0 === "maxDaily" || key0 === "categories" || key0 === "expiresAt")) {
-						validate558.errors = [{
+						validate569.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -36908,7 +37267,7 @@ function schemaValidators(formats) {
 							if (errors === _errs2) {
 								if (Array.isArray(data0)) {
 									if (data0.length < 1) {
-										validate558.errors = [{
+										validate569.errors = [{
 											instancePath: instancePath + "/roles",
 											schemaPath: "#/properties/roles/minItems",
 											keyword: "minItems",
@@ -36924,7 +37283,7 @@ function schemaValidators(formats) {
 											const _errs4 = errors;
 											schema16.properties.roles.items.enum;
 											if (!(data1 === "buyer" || data1 === "seller")) {
-												validate558.errors = [{
+												validate569.errors = [{
 													instancePath: instancePath + "/roles/" + i0,
 													schemaPath: "#/properties/roles/items/enum",
 													keyword: "enum",
@@ -36944,7 +37303,7 @@ function schemaValidators(formats) {
 											valid2 = true;
 											if (i1 > 1) {
 												outer0: for (; i1--;) for (j0 = i1; j0--;) if (func8(data0[i1], data0[j0])) {
-													validate558.errors = [{
+													validate569.errors = [{
 														instancePath: instancePath + "/roles",
 														schemaPath: "#/properties/roles/uniqueItems",
 														keyword: "uniqueItems",
@@ -36961,7 +37320,7 @@ function schemaValidators(formats) {
 										}
 									}
 								} else {
-									validate558.errors = [{
+									validate569.errors = [{
 										instancePath: instancePath + "/roles",
 										schemaPath: "#/properties/roles/type",
 										keyword: "type",
@@ -37020,7 +37379,7 @@ function schemaValidators(formats) {
 													if (errors === _errs9) {
 														if (typeof data5 === "string") {
 															if (func1(data5) > 64) {
-																validate558.errors = [{
+																validate569.errors = [{
 																	instancePath: instancePath + "/categories/" + i2,
 																	schemaPath: "#/properties/categories/items/maxLength",
 																	keyword: "maxLength",
@@ -37030,7 +37389,7 @@ function schemaValidators(formats) {
 																return false;
 															}
 														} else {
-															validate558.errors = [{
+															validate569.errors = [{
 																instancePath: instancePath + "/categories/" + i2,
 																schemaPath: "#/properties/categories/items/type",
 																keyword: "type",
@@ -37046,7 +37405,7 @@ function schemaValidators(formats) {
 												}
 												if (valid3) {}
 											} else {
-												validate558.errors = [{
+												validate569.errors = [{
 													instancePath: instancePath + "/categories",
 													schemaPath: "#/properties/categories/type",
 													keyword: "type",
@@ -37083,7 +37442,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate558.errors = [{
+				validate569.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -37094,22 +37453,22 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate558.errors = vErrors;
+		validate569.errors = vErrors;
 		return errors === 0;
 	}
-	validate558.evaluated = {
+	validate569.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate563(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate574(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate563.evaluated;
+		const evaluated0 = validate574.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate563.errors = [{
+				validate574.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -37119,7 +37478,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate563.errors = [{
+			validate574.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -37128,22 +37487,22 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate563.errors = vErrors;
+		validate574.errors = vErrors;
 		return true;
 	}
-	validate563.evaluated = {
+	validate574.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate565(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate576(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate565.evaluated;
+		const evaluated0 = validate576.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data == "number" && isFinite(data)) {}
 		if (typeof data === "string") {
 			if (!formats2.validate(data)) {
-				validate565.errors = [{
+				validate576.errors = [{
 					instancePath,
 					schemaPath: "#/format",
 					keyword: "format",
@@ -37153,7 +37512,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate565.errors = [{
+			validate576.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -37162,21 +37521,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate565.errors = vErrors;
+		validate576.errors = vErrors;
 		return true;
 	}
-	validate565.evaluated = {
+	validate576.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate567(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate578(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate567.evaluated;
+		const evaluated0 = validate578.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern7.test(data)) {
-				validate567.errors = [{
+				validate578.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -37186,7 +37545,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate567.errors = [{
+			validate578.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -37195,24 +37554,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate567.errors = vErrors;
+		validate578.errors = vErrors;
 		return true;
 	}
-	validate567.evaluated = {
+	validate578.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate552(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate563(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate552.evaluated;
+		const evaluated0 = validate563.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.principal === void 0 && (missing0 = "principal") || data.agent === void 0 && (missing0 = "agent") || data.clubId === void 0 && (missing0 = "clubId") || data.scope === void 0 && (missing0 = "scope") || data.nonce === void 0 && (missing0 = "nonce") || data.issuedAt === void 0 && (missing0 = "issuedAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate552.errors = [{
+					validate563.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -37223,7 +37582,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "principal" || key0 === "agent" || key0 === "clubId" || key0 === "scope" || key0 === "nonce" || key0 === "issuedAt" || key0 === "signature")) {
-						validate552.errors = [{
+						validate563.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -37236,14 +37595,14 @@ function schemaValidators(formats) {
 						if (data.principal !== void 0) {
 							let data0 = data.principal;
 							const _errs2 = errors;
-							if (!validate553(data0, {
+							if (!validate564(data0, {
 								instancePath: instancePath + "/principal",
 								parentData: data,
 								parentDataProperty: "principal",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate553.errors : vErrors.concat(validate553.errors);
+								vErrors = vErrors === null ? validate564.errors : vErrors.concat(validate564.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -37252,14 +37611,14 @@ function schemaValidators(formats) {
 							if (data.agent !== void 0) {
 								let data1 = data.agent;
 								const _errs3 = errors;
-								if (!validate553(data1, {
+								if (!validate564(data1, {
 									instancePath: instancePath + "/agent",
 									parentData: data,
 									parentDataProperty: "agent",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate553.errors : vErrors.concat(validate553.errors);
+									vErrors = vErrors === null ? validate564.errors : vErrors.concat(validate564.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs3 === errors;
@@ -37268,14 +37627,14 @@ function schemaValidators(formats) {
 								if (data.clubId !== void 0) {
 									let data2 = data.clubId;
 									const _errs4 = errors;
-									if (!validate556(data2, {
+									if (!validate567(data2, {
 										instancePath: instancePath + "/clubId",
 										parentData: data,
 										parentDataProperty: "clubId",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate556.errors : vErrors.concat(validate556.errors);
+										vErrors = vErrors === null ? validate567.errors : vErrors.concat(validate567.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs4 === errors;
@@ -37284,14 +37643,14 @@ function schemaValidators(formats) {
 									if (data.scope !== void 0) {
 										let data3 = data.scope;
 										const _errs5 = errors;
-										if (!validate558(data3, {
+										if (!validate569(data3, {
 											instancePath: instancePath + "/scope",
 											parentData: data,
 											parentDataProperty: "scope",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate558.errors : vErrors.concat(validate558.errors);
+											vErrors = vErrors === null ? validate569.errors : vErrors.concat(validate569.errors);
 											errors = vErrors.length;
 										}
 										var valid0 = _errs5 === errors;
@@ -37300,14 +37659,14 @@ function schemaValidators(formats) {
 										if (data.nonce !== void 0) {
 											let data4 = data.nonce;
 											const _errs6 = errors;
-											if (!validate563(data4, {
+											if (!validate574(data4, {
 												instancePath: instancePath + "/nonce",
 												parentData: data,
 												parentDataProperty: "nonce",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate563.errors : vErrors.concat(validate563.errors);
+												vErrors = vErrors === null ? validate574.errors : vErrors.concat(validate574.errors);
 												errors = vErrors.length;
 											}
 											var valid0 = _errs6 === errors;
@@ -37316,14 +37675,14 @@ function schemaValidators(formats) {
 											if (data.issuedAt !== void 0) {
 												let data5 = data.issuedAt;
 												const _errs7 = errors;
-												if (!validate565(data5, {
+												if (!validate576(data5, {
 													instancePath: instancePath + "/issuedAt",
 													parentData: data,
 													parentDataProperty: "issuedAt",
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate565.errors : vErrors.concat(validate565.errors);
+													vErrors = vErrors === null ? validate576.errors : vErrors.concat(validate576.errors);
 													errors = vErrors.length;
 												}
 												var valid0 = _errs7 === errors;
@@ -37332,14 +37691,14 @@ function schemaValidators(formats) {
 												if (data.signature !== void 0) {
 													let data6 = data.signature;
 													const _errs8 = errors;
-													if (!validate567(data6, {
+													if (!validate578(data6, {
 														instancePath: instancePath + "/signature",
 														parentData: data,
 														parentDataProperty: "signature",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate567.errors : vErrors.concat(validate567.errors);
+														vErrors = vErrors === null ? validate578.errors : vErrors.concat(validate578.errors);
 														errors = vErrors.length;
 													}
 													var valid0 = _errs8 === errors;
@@ -37354,7 +37713,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate552.errors = [{
+				validate563.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -37365,10 +37724,10 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate552.errors = vErrors;
+		validate563.errors = vErrors;
 		return errors === 0;
 	}
-	validate552.evaluated = {
+	validate563.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
@@ -43480,10 +43839,10 @@ function schemaValidators(formats) {
 		"dynamicProps": true,
 		"dynamicItems": false
 	};
-	exports["operator-status"] = validate569;
-	const schema157 = {
+	exports["operator-status"] = validate580;
+	const schema163 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/operator-status.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/operator-status.schema.json",
 		"title": "Operator status (GET /v1/status, ADR-0017)",
 		"type": "object",
 		"additionalProperties": false,
@@ -43624,14 +43983,14 @@ function schemaValidators(formats) {
 			}
 		} }
 	};
-	function validate570(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate581(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate570.evaluated;
+		const evaluated0 = validate581.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern0.test(data)) {
-				validate570.errors = [{
+				validate581.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -43641,7 +44000,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate570.errors = [{
+			validate581.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -43650,21 +44009,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate570.errors = vErrors;
+		validate581.errors = vErrors;
 		return true;
 	}
-	validate570.evaluated = {
+	validate581.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate573(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate584(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate573.evaluated;
+		const evaluated0 = validate584.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		schema31.enum;
 		if (!(data === "guaranteed_on_decision" || data === "settle_after_window" || data === "optimistic")) {
-			validate573.errors = [{
+			validate584.errors = [{
 				instancePath,
 				schemaPath: "#/enum",
 				keyword: "enum",
@@ -43673,21 +44032,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate573.errors = vErrors;
+		validate584.errors = vErrors;
 		return true;
 	}
-	validate573.evaluated = {
+	validate584.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate577(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate588(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate577.evaluated;
+		const evaluated0 = validate588.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern5.test(data)) {
-				validate577.errors = [{
+				validate588.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -43697,7 +44056,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate577.errors = [{
+			validate588.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -43706,20 +44065,20 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate577.errors = vErrors;
+		validate588.errors = vErrors;
 		return true;
 	}
-	validate577.evaluated = {
+	validate588.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate579(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate590(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate579.evaluated;
+		const evaluated0 = validate590.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (!(typeof data == "number" && !(data % 1) && !isNaN(data) && isFinite(data))) {
-			validate579.errors = [{
+			validate590.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -43730,7 +44089,7 @@ function schemaValidators(formats) {
 		}
 		if (typeof data == "number" && isFinite(data)) {
 			if (data > 1e4 || isNaN(data)) {
-				validate579.errors = [{
+				validate590.errors = [{
 					instancePath,
 					schemaPath: "#/maximum",
 					keyword: "maximum",
@@ -43742,7 +44101,7 @@ function schemaValidators(formats) {
 				}];
 				return false;
 			} else if (data < 0 || isNaN(data)) {
-				validate579.errors = [{
+				validate590.errors = [{
 					instancePath,
 					schemaPath: "#/minimum",
 					keyword: "minimum",
@@ -43755,24 +44114,24 @@ function schemaValidators(formats) {
 				return false;
 			}
 		}
-		validate579.errors = vErrors;
+		validate590.errors = vErrors;
 		return true;
 	}
-	validate579.evaluated = {
+	validate590.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate575(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate586(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate575.evaluated;
+		const evaluated0 = validate586.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.to === void 0 && (missing0 = "to") || data.token === void 0 && (missing0 = "token") || data.bps === void 0 && (missing0 = "bps") || data.min === void 0 && (missing0 = "min") || data.max === void 0 && (missing0 = "max") || data.appliesAt === void 0 && (missing0 = "appliesAt") || data.refundable === void 0 && (missing0 = "refundable")) {
-					validate575.errors = [{
+					validate586.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -43783,7 +44142,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "to" || key0 === "token" || key0 === "bps" || key0 === "min" || key0 === "max" || key0 === "appliesAt" || key0 === "refundable")) {
-						validate575.errors = [{
+						validate586.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -43796,14 +44155,14 @@ function schemaValidators(formats) {
 						if (data.to !== void 0) {
 							let data0 = data.to;
 							const _errs2 = errors;
-							if (!validate570(data0, {
+							if (!validate581(data0, {
 								instancePath: instancePath + "/to",
 								parentData: data,
 								parentDataProperty: "to",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
+								vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -43812,14 +44171,14 @@ function schemaValidators(formats) {
 							if (data.token !== void 0) {
 								let data1 = data.token;
 								const _errs3 = errors;
-								if (!validate577(data1, {
+								if (!validate588(data1, {
 									instancePath: instancePath + "/token",
 									parentData: data,
 									parentDataProperty: "token",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate577.errors : vErrors.concat(validate577.errors);
+									vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs3 === errors;
@@ -43828,14 +44187,14 @@ function schemaValidators(formats) {
 								if (data.bps !== void 0) {
 									let data2 = data.bps;
 									const _errs4 = errors;
-									if (!validate579(data2, {
+									if (!validate590(data2, {
 										instancePath: instancePath + "/bps",
 										parentData: data,
 										parentDataProperty: "bps",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate579.errors : vErrors.concat(validate579.errors);
+										vErrors = vErrors === null ? validate590.errors : vErrors.concat(validate590.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs4 === errors;
@@ -43847,7 +44206,7 @@ function schemaValidators(formats) {
 										if (errors === _errs5) {
 											if (typeof data3 === "string") {
 												if (!pattern6.test(data3)) {
-													validate575.errors = [{
+													validate586.errors = [{
 														instancePath: instancePath + "/min",
 														schemaPath: "#/properties/min/pattern",
 														keyword: "pattern",
@@ -43857,7 +44216,7 @@ function schemaValidators(formats) {
 													return false;
 												}
 											} else {
-												validate575.errors = [{
+												validate586.errors = [{
 													instancePath: instancePath + "/min",
 													schemaPath: "#/properties/min/type",
 													keyword: "type",
@@ -43944,7 +44303,7 @@ function schemaValidators(formats) {
 												if (vErrors === null) vErrors = [err3];
 												else vErrors.push(err3);
 												errors++;
-												validate575.errors = vErrors;
+												validate586.errors = vErrors;
 												return false;
 											} else {
 												errors = _errs8;
@@ -43961,7 +44320,7 @@ function schemaValidators(formats) {
 												let data5 = data.appliesAt;
 												const _errs13 = errors;
 												if ("agree-and-fund" !== data5) {
-													validate575.errors = [{
+													validate586.errors = [{
 														instancePath: instancePath + "/appliesAt",
 														schemaPath: "#/properties/appliesAt/const",
 														keyword: "const",
@@ -43978,7 +44337,7 @@ function schemaValidators(formats) {
 													let data6 = data.refundable;
 													const _errs14 = errors;
 													if (false !== data6) {
-														validate575.errors = [{
+														validate586.errors = [{
 															instancePath: instancePath + "/refundable",
 															schemaPath: "#/properties/refundable/const",
 															keyword: "const",
@@ -44000,7 +44359,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate575.errors = [{
+				validate586.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -44011,27 +44370,27 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate575.errors = vErrors;
+		validate586.errors = vErrors;
 		return errors === 0;
 	}
-	validate575.evaluated = {
+	validate586.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const pattern101 = new RegExp("^[1-9][0-9]{0,19}$", "u");
-	const pattern104 = new RegExp("^v[0-9]+$", "u");
-	function validate569(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	const pattern105 = new RegExp("^[1-9][0-9]{0,19}$", "u");
+	const pattern108 = new RegExp("^v[0-9]+$", "u");
+	function validate580(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate569.evaluated;
+		const evaluated0 = validate580.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.operatorId === void 0 && (missing0 = "operatorId") || data.receiptSigner === void 0 && (missing0 = "receiptSigner") || data.settlement === void 0 && (missing0 = "settlement") || data.domain === void 0 && (missing0 = "domain") || data.apiVersion === void 0 && (missing0 = "apiVersion") || data.schemaVersion === void 0 && (missing0 = "schemaVersion") || data.head === void 0 && (missing0 = "head") || data.settlementModes === void 0 && (missing0 = "settlementModes")) {
-					validate569.errors = [{
+					validate580.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -44041,8 +44400,8 @@ function schemaValidators(formats) {
 					return false;
 				} else {
 					const _errs1 = errors;
-					for (const key0 in data) if (!func0.call(schema157.properties, key0)) {
-						validate569.errors = [{
+					for (const key0 in data) if (!func0.call(schema163.properties, key0)) {
+						validate580.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -44058,7 +44417,7 @@ function schemaValidators(formats) {
 							if (errors === _errs2) {
 								if (typeof data0 === "string") {
 									if (func1(data0) > 64) {
-										validate569.errors = [{
+										validate580.errors = [{
 											instancePath: instancePath + "/operatorId",
 											schemaPath: "#/properties/operatorId/maxLength",
 											keyword: "maxLength",
@@ -44067,7 +44426,7 @@ function schemaValidators(formats) {
 										}];
 										return false;
 									} else if (func1(data0) < 1) {
-										validate569.errors = [{
+										validate580.errors = [{
 											instancePath: instancePath + "/operatorId",
 											schemaPath: "#/properties/operatorId/minLength",
 											keyword: "minLength",
@@ -44077,7 +44436,7 @@ function schemaValidators(formats) {
 										return false;
 									}
 								} else {
-									validate569.errors = [{
+									validate580.errors = [{
 										instancePath: instancePath + "/operatorId",
 										schemaPath: "#/properties/operatorId/type",
 										keyword: "type",
@@ -44094,14 +44453,14 @@ function schemaValidators(formats) {
 							if (data.receiptSigner !== void 0) {
 								let data1 = data.receiptSigner;
 								const _errs5 = errors;
-								if (!validate570(data1, {
+								if (!validate581(data1, {
 									instancePath: instancePath + "/receiptSigner",
 									parentData: data,
 									parentDataProperty: "receiptSigner",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
+									vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs5 === errors;
@@ -44148,7 +44507,7 @@ function schemaValidators(formats) {
 											if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 												let missing1;
 												if (data2.chainId === void 0 && (missing1 = "chainId")) {
-													validate569.errors = [{
+													validate580.errors = [{
 														instancePath: instancePath + "/settlement",
 														schemaPath: "#/properties/settlement/then/required",
 														keyword: "required",
@@ -44158,7 +44517,7 @@ function schemaValidators(formats) {
 													return false;
 												}
 											} else {
-												validate569.errors = [{
+												validate580.errors = [{
 													instancePath: instancePath + "/settlement",
 													schemaPath: "#/properties/settlement/then/type",
 													keyword: "type",
@@ -44188,14 +44547,14 @@ function schemaValidators(formats) {
 										if (vErrors === null) vErrors = [err2];
 										else vErrors.push(err2);
 										errors++;
-										validate569.errors = vErrors;
+										validate580.errors = vErrors;
 										return false;
 									}
 									if (errors === _errs6) {
 										if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 											let missing2;
 											if (data2.kind === void 0 && (missing2 = "kind")) {
-												validate569.errors = [{
+												validate580.errors = [{
 													instancePath: instancePath + "/settlement",
 													schemaPath: "#/properties/settlement/required",
 													keyword: "required",
@@ -44206,7 +44565,7 @@ function schemaValidators(formats) {
 											} else {
 												const _errs14 = errors;
 												for (const key1 in data2) if (!(key1 === "kind" || key1 === "chainId")) {
-													validate569.errors = [{
+													validate580.errors = [{
 														instancePath: instancePath + "/settlement",
 														schemaPath: "#/properties/settlement/additionalProperties",
 														keyword: "additionalProperties",
@@ -44219,13 +44578,13 @@ function schemaValidators(formats) {
 													if (data2.kind !== void 0) {
 														let data4 = data2.kind;
 														const _errs15 = errors;
-														schema157.properties.settlement.properties.kind.enum;
+														schema163.properties.settlement.properties.kind.enum;
 														if (!(data4 === "sim" || data4 === "chain")) {
-															validate569.errors = [{
+															validate580.errors = [{
 																instancePath: instancePath + "/settlement/kind",
 																schemaPath: "#/properties/settlement/properties/kind/enum",
 																keyword: "enum",
-																params: { allowedValues: schema157.properties.settlement.properties.kind.enum },
+																params: { allowedValues: schema163.properties.settlement.properties.kind.enum },
 																message: "must be equal to one of the allowed values"
 															}];
 															return false;
@@ -44239,8 +44598,8 @@ function schemaValidators(formats) {
 															const _errs16 = errors;
 															if (errors === _errs16) {
 																if (typeof data5 === "string") {
-																	if (!pattern101.test(data5)) {
-																		validate569.errors = [{
+																	if (!pattern105.test(data5)) {
+																		validate580.errors = [{
 																			instancePath: instancePath + "/settlement/chainId",
 																			schemaPath: "#/properties/settlement/properties/chainId/pattern",
 																			keyword: "pattern",
@@ -44250,7 +44609,7 @@ function schemaValidators(formats) {
 																		return false;
 																	}
 																} else {
-																	validate569.errors = [{
+																	validate580.errors = [{
 																		instancePath: instancePath + "/settlement/chainId",
 																		schemaPath: "#/properties/settlement/properties/chainId/type",
 																		keyword: "type",
@@ -44268,7 +44627,7 @@ function schemaValidators(formats) {
 												}
 											}
 										} else {
-											validate569.errors = [{
+											validate580.errors = [{
 												instancePath: instancePath + "/settlement",
 												schemaPath: "#/properties/settlement/type",
 												keyword: "type",
@@ -44289,7 +44648,7 @@ function schemaValidators(formats) {
 											if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
 												let missing3;
 												if (data6.name === void 0 && (missing3 = "name") || data6.version === void 0 && (missing3 = "version") || data6.chainId === void 0 && (missing3 = "chainId") || data6.verifyingContract === void 0 && (missing3 = "verifyingContract")) {
-													validate569.errors = [{
+													validate580.errors = [{
 														instancePath: instancePath + "/domain",
 														schemaPath: "#/properties/domain/required",
 														keyword: "required",
@@ -44300,7 +44659,7 @@ function schemaValidators(formats) {
 												} else {
 													const _errs20 = errors;
 													for (const key2 in data6) if (!(key2 === "name" || key2 === "version" || key2 === "chainId" || key2 === "verifyingContract")) {
-														validate569.errors = [{
+														validate580.errors = [{
 															instancePath: instancePath + "/domain",
 															schemaPath: "#/properties/domain/additionalProperties",
 															keyword: "additionalProperties",
@@ -44314,7 +44673,7 @@ function schemaValidators(formats) {
 															let data7 = data6.name;
 															const _errs21 = errors;
 															if ("Holdback" !== data7) {
-																validate569.errors = [{
+																validate580.errors = [{
 																	instancePath: instancePath + "/domain/name",
 																	schemaPath: "#/properties/domain/properties/name/const",
 																	keyword: "const",
@@ -44333,7 +44692,7 @@ function schemaValidators(formats) {
 																if (errors === _errs22) {
 																	if (typeof data8 === "string") {
 																		if (!pattern19.test(data8)) {
-																			validate569.errors = [{
+																			validate580.errors = [{
 																				instancePath: instancePath + "/domain/version",
 																				schemaPath: "#/properties/domain/properties/version/pattern",
 																				keyword: "pattern",
@@ -44343,7 +44702,7 @@ function schemaValidators(formats) {
 																			return false;
 																		}
 																	} else {
-																		validate569.errors = [{
+																		validate580.errors = [{
 																			instancePath: instancePath + "/domain/version",
 																			schemaPath: "#/properties/domain/properties/version/type",
 																			keyword: "type",
@@ -44362,8 +44721,8 @@ function schemaValidators(formats) {
 																	const _errs24 = errors;
 																	if (errors === _errs24) {
 																		if (typeof data9 === "string") {
-																			if (!pattern101.test(data9)) {
-																				validate569.errors = [{
+																			if (!pattern105.test(data9)) {
+																				validate580.errors = [{
 																					instancePath: instancePath + "/domain/chainId",
 																					schemaPath: "#/properties/domain/properties/chainId/pattern",
 																					keyword: "pattern",
@@ -44373,7 +44732,7 @@ function schemaValidators(formats) {
 																				return false;
 																			}
 																		} else {
-																			validate569.errors = [{
+																			validate580.errors = [{
 																				instancePath: instancePath + "/domain/chainId",
 																				schemaPath: "#/properties/domain/properties/chainId/type",
 																				keyword: "type",
@@ -44390,14 +44749,14 @@ function schemaValidators(formats) {
 																	if (data6.verifyingContract !== void 0) {
 																		let data10 = data6.verifyingContract;
 																		const _errs26 = errors;
-																		if (!validate570(data10, {
+																		if (!validate581(data10, {
 																			instancePath: instancePath + "/domain/verifyingContract",
 																			parentData: data6,
 																			parentDataProperty: "verifyingContract",
 																			rootData,
 																			dynamicAnchors
 																		})) {
-																			vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
+																			vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
 																			errors = vErrors.length;
 																		}
 																		var valid4 = _errs26 === errors;
@@ -44409,7 +44768,7 @@ function schemaValidators(formats) {
 													}
 												}
 											} else {
-												validate569.errors = [{
+												validate580.errors = [{
 													instancePath: instancePath + "/domain",
 													schemaPath: "#/properties/domain/type",
 													keyword: "type",
@@ -44428,8 +44787,8 @@ function schemaValidators(formats) {
 											const _errs27 = errors;
 											if (errors === _errs27) {
 												if (typeof data11 === "string") {
-													if (!pattern104.test(data11)) {
-														validate569.errors = [{
+													if (!pattern108.test(data11)) {
+														validate580.errors = [{
 															instancePath: instancePath + "/apiVersion",
 															schemaPath: "#/properties/apiVersion/pattern",
 															keyword: "pattern",
@@ -44439,7 +44798,7 @@ function schemaValidators(formats) {
 														return false;
 													}
 												} else {
-													validate569.errors = [{
+													validate580.errors = [{
 														instancePath: instancePath + "/apiVersion",
 														schemaPath: "#/properties/apiVersion/type",
 														keyword: "type",
@@ -44459,7 +44818,7 @@ function schemaValidators(formats) {
 												if (errors === _errs29) {
 													if (typeof data12 === "string") {
 														if (!pattern19.test(data12)) {
-															validate569.errors = [{
+															validate580.errors = [{
 																instancePath: instancePath + "/schemaVersion",
 																schemaPath: "#/properties/schemaVersion/pattern",
 																keyword: "pattern",
@@ -44469,7 +44828,7 @@ function schemaValidators(formats) {
 															return false;
 														}
 													} else {
-														validate569.errors = [{
+														validate580.errors = [{
 															instancePath: instancePath + "/schemaVersion",
 															schemaPath: "#/properties/schemaVersion/type",
 															keyword: "type",
@@ -44490,7 +44849,7 @@ function schemaValidators(formats) {
 														if (data13 && typeof data13 == "object" && !Array.isArray(data13)) {
 															let missing4;
 															if (data13.eventSeq === void 0 && (missing4 = "eventSeq") || data13.lagSec === void 0 && (missing4 = "lagSec")) {
-																validate569.errors = [{
+																validate580.errors = [{
 																	instancePath: instancePath + "/head",
 																	schemaPath: "#/properties/head/required",
 																	keyword: "required",
@@ -44501,7 +44860,7 @@ function schemaValidators(formats) {
 															} else {
 																const _errs33 = errors;
 																for (const key3 in data13) if (!(key3 === "eventSeq" || key3 === "lagBlocks" || key3 === "lagSec")) {
-																	validate569.errors = [{
+																	validate580.errors = [{
 																		instancePath: instancePath + "/head",
 																		schemaPath: "#/properties/head/additionalProperties",
 																		keyword: "additionalProperties",
@@ -44515,7 +44874,7 @@ function schemaValidators(formats) {
 																		let data14 = data13.eventSeq;
 																		const _errs34 = errors;
 																		if (!(typeof data14 == "number" && !(data14 % 1) && !isNaN(data14) && isFinite(data14))) {
-																			validate569.errors = [{
+																			validate580.errors = [{
 																				instancePath: instancePath + "/head/eventSeq",
 																				schemaPath: "#/properties/head/properties/eventSeq/type",
 																				keyword: "type",
@@ -44527,7 +44886,7 @@ function schemaValidators(formats) {
 																		if (errors === _errs34) {
 																			if (typeof data14 == "number" && isFinite(data14)) {
 																				if (data14 < 0 || isNaN(data14)) {
-																					validate569.errors = [{
+																					validate580.errors = [{
 																						instancePath: instancePath + "/head/eventSeq",
 																						schemaPath: "#/properties/head/properties/eventSeq/minimum",
 																						keyword: "minimum",
@@ -44549,7 +44908,7 @@ function schemaValidators(formats) {
 																			let data15 = data13.lagBlocks;
 																			const _errs36 = errors;
 																			if (!(typeof data15 == "number" && !(data15 % 1) && !isNaN(data15) && isFinite(data15))) {
-																				validate569.errors = [{
+																				validate580.errors = [{
 																					instancePath: instancePath + "/head/lagBlocks",
 																					schemaPath: "#/properties/head/properties/lagBlocks/type",
 																					keyword: "type",
@@ -44561,7 +44920,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs36) {
 																				if (typeof data15 == "number" && isFinite(data15)) {
 																					if (data15 < 0 || isNaN(data15)) {
-																						validate569.errors = [{
+																						validate580.errors = [{
 																							instancePath: instancePath + "/head/lagBlocks",
 																							schemaPath: "#/properties/head/properties/lagBlocks/minimum",
 																							keyword: "minimum",
@@ -44583,7 +44942,7 @@ function schemaValidators(formats) {
 																				let data16 = data13.lagSec;
 																				const _errs38 = errors;
 																				if (!(typeof data16 == "number" && !(data16 % 1) && !isNaN(data16) && isFinite(data16))) {
-																					validate569.errors = [{
+																					validate580.errors = [{
 																						instancePath: instancePath + "/head/lagSec",
 																						schemaPath: "#/properties/head/properties/lagSec/type",
 																						keyword: "type",
@@ -44595,7 +44954,7 @@ function schemaValidators(formats) {
 																				if (errors === _errs38) {
 																					if (typeof data16 == "number" && isFinite(data16)) {
 																						if (data16 < 0 || isNaN(data16)) {
-																							validate569.errors = [{
+																							validate580.errors = [{
 																								instancePath: instancePath + "/head/lagSec",
 																								schemaPath: "#/properties/head/properties/lagSec/minimum",
 																								keyword: "minimum",
@@ -44618,7 +44977,7 @@ function schemaValidators(formats) {
 																}
 															}
 														} else {
-															validate569.errors = [{
+															validate580.errors = [{
 																instancePath: instancePath + "/head",
 																schemaPath: "#/properties/head/type",
 																keyword: "type",
@@ -44638,7 +44997,7 @@ function schemaValidators(formats) {
 														if (errors === _errs40) {
 															if (Array.isArray(data17)) {
 																if (data17.length < 1) {
-																	validate569.errors = [{
+																	validate580.errors = [{
 																		instancePath: instancePath + "/settlementModes",
 																		schemaPath: "#/properties/settlementModes/minItems",
 																		keyword: "minItems",
@@ -44652,14 +45011,14 @@ function schemaValidators(formats) {
 																	for (let i0 = 0; i0 < len0; i0++) {
 																		let data18 = data17[i0];
 																		const _errs42 = errors;
-																		if (!validate573(data18, {
+																		if (!validate584(data18, {
 																			instancePath: instancePath + "/settlementModes/" + i0,
 																			parentData: data17,
 																			parentDataProperty: i0,
 																			rootData,
 																			dynamicAnchors
 																		})) {
-																			vErrors = vErrors === null ? validate573.errors : vErrors.concat(validate573.errors);
+																			vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
 																			errors = vErrors.length;
 																		}
 																		var valid6 = _errs42 === errors;
@@ -44672,7 +45031,7 @@ function schemaValidators(formats) {
 																		valid7 = true;
 																		if (i1 > 1) {
 																			outer0: for (; i1--;) for (j0 = i1; j0--;) if (func8(data17[i1], data17[j0])) {
-																				validate569.errors = [{
+																				validate580.errors = [{
 																					instancePath: instancePath + "/settlementModes",
 																					schemaPath: "#/properties/settlementModes/uniqueItems",
 																					keyword: "uniqueItems",
@@ -44689,7 +45048,7 @@ function schemaValidators(formats) {
 																	}
 																}
 															} else {
-																validate569.errors = [{
+																validate580.errors = [{
 																	instancePath: instancePath + "/settlementModes",
 																	schemaPath: "#/properties/settlementModes/type",
 																	keyword: "type",
@@ -44710,7 +45069,7 @@ function schemaValidators(formats) {
 																if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
 																	let missing5;
 																	if (data19.operator === void 0 && (missing5 = "operator")) {
-																		validate569.errors = [{
+																		validate580.errors = [{
 																			instancePath: instancePath + "/fees",
 																			schemaPath: "#/properties/fees/required",
 																			keyword: "required",
@@ -44721,7 +45080,7 @@ function schemaValidators(formats) {
 																	} else {
 																		const _errs45 = errors;
 																		for (const key4 in data19) if (!(key4 === "operator")) {
-																			validate569.errors = [{
+																			validate580.errors = [{
 																				instancePath: instancePath + "/fees",
 																				schemaPath: "#/properties/fees/additionalProperties",
 																				keyword: "additionalProperties",
@@ -44734,14 +45093,14 @@ function schemaValidators(formats) {
 																			if (data19.operator !== void 0) {
 																				let data20 = data19.operator;
 																				const _errs46 = errors;
-																				if (!validate575(data20, {
+																				if (!validate586(data20, {
 																					instancePath: instancePath + "/fees/operator",
 																					parentData: data19,
 																					parentDataProperty: "operator",
 																					rootData,
 																					dynamicAnchors
 																				})) {
-																					vErrors = vErrors === null ? validate575.errors : vErrors.concat(validate575.errors);
+																					vErrors = vErrors === null ? validate586.errors : vErrors.concat(validate586.errors);
 																					errors = vErrors.length;
 																				}
 																				var valid8 = _errs46 === errors;
@@ -44750,7 +45109,7 @@ function schemaValidators(formats) {
 																		}
 																	}
 																} else {
-																	validate569.errors = [{
+																	validate580.errors = [{
 																		instancePath: instancePath + "/fees",
 																		schemaPath: "#/properties/fees/type",
 																		keyword: "type",
@@ -44775,7 +45134,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate569.errors = [{
+				validate580.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -44786,27 +45145,27 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate569.errors = vErrors;
+		validate580.errors = vErrors;
 		return errors === 0;
 	}
-	validate569.evaluated = {
+	validate580.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.page = validate582;
-	const pattern109 = new RegExp("^[A-Za-z0-9_-]{1,512}$", "u");
-	function validate582(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports.page = validate593;
+	const pattern113 = new RegExp("^[A-Za-z0-9_-]{1,512}$", "u");
+	function validate593(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate582.evaluated;
+		const evaluated0 = validate593.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.items === void 0 && (missing0 = "items") || data.nextCursor === void 0 && (missing0 = "nextCursor")) {
-					validate582.errors = [{
+					validate593.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -44817,7 +45176,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "items" || key0 === "nextCursor")) {
-						validate582.errors = [{
+						validate593.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -44833,7 +45192,7 @@ function schemaValidators(formats) {
 							if (errors === _errs2) {
 								if (Array.isArray(data0)) {
 									if (data0.length > 200) {
-										validate582.errors = [{
+										validate593.errors = [{
 											instancePath: instancePath + "/items",
 											schemaPath: "#/properties/items/maxItems",
 											keyword: "maxItems",
@@ -44843,7 +45202,7 @@ function schemaValidators(formats) {
 										return false;
 									}
 								} else {
-									validate582.errors = [{
+									validate593.errors = [{
 										instancePath: instancePath + "/items",
 										schemaPath: "#/properties/items/type",
 										keyword: "type",
@@ -44866,7 +45225,7 @@ function schemaValidators(formats) {
 								const _errs6 = errors;
 								if (errors === _errs6) {
 									if (typeof data1 === "string") {
-										if (!pattern109.test(data1)) {
+										if (!pattern113.test(data1)) {
 											const err0 = {
 												instancePath: instancePath + "/nextCursor",
 												schemaPath: "#/properties/nextCursor/oneOf/0/pattern",
@@ -44930,7 +45289,7 @@ function schemaValidators(formats) {
 									if (vErrors === null) vErrors = [err3];
 									else vErrors.push(err3);
 									errors++;
-									validate582.errors = vErrors;
+									validate593.errors = vErrors;
 									return false;
 								} else {
 									errors = _errs5;
@@ -44947,7 +45306,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate582.errors = [{
+				validate593.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -44958,18 +45317,18 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate582.errors = vErrors;
+		validate593.errors = vErrors;
 		return errors === 0;
 	}
-	validate582.evaluated = {
+	validate593.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.projection = validate583;
-	const schema164 = {
+	exports.projection = validate594;
+	const schema170 = {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$id": "https://holdback.dev/schemas/v0.17/projection.schema.json",
+		"$id": "https://holdback.dev/schemas/v0.19/projection.schema.json",
 		"title": "Settlement projection (what anyone may read about a private deal)",
 		"description": "GET /v1/commitments/{id}/terms without a ReadToken at disclosure level private or judgment (ADR-0024 §3, §8): the fields settlement enforces in the clear and hashes of the rest, enough to check coverage and trigger any timeout. With per-deal keys the addresses name no long-term identity. disclosed carries a body only once its key was published and checked against its hash.",
 		"type": "object",
@@ -45042,14 +45401,14 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate584(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate595(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate584.evaluated;
+		const evaluated0 = validate595.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate584.errors = [{
+				validate595.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -45059,7 +45418,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate584.errors = [{
+			validate595.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -45068,21 +45427,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate584.errors = vErrors;
+		validate595.errors = vErrors;
 		return true;
 	}
-	validate584.evaluated = {
+	validate595.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate586(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate597(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate586.evaluated;
+		const evaluated0 = validate597.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		schema7.enum;
 		if (!(data === "private" || data === "judgment" || data === "public")) {
-			validate586.errors = [{
+			validate597.errors = [{
 				instancePath,
 				schemaPath: "#/enum",
 				keyword: "enum",
@@ -45091,21 +45450,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate586.errors = vErrors;
+		validate597.errors = vErrors;
 		return true;
 	}
-	validate586.evaluated = {
+	validate597.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate588(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate599(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate588.evaluated;
+		const evaluated0 = validate599.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern0.test(data)) {
-				validate588.errors = [{
+				validate599.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -45115,7 +45474,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate588.errors = [{
+			validate599.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -45124,24 +45483,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate588.errors = vErrors;
+		validate599.errors = vErrors;
 		return true;
 	}
-	validate588.evaluated = {
+	validate599.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate591(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate602(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate591.evaluated;
+		const evaluated0 = validate602.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.token === void 0 && (missing0 = "token") || data.amount === void 0 && (missing0 = "amount")) {
-					validate591.errors = [{
+					validate602.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -45152,7 +45511,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "token" || key0 === "amount")) {
-						validate591.errors = [{
+						validate602.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -45184,7 +45543,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 === "string") {
 										if (!pattern6.test(data1)) {
-											validate591.errors = [{
+											validate602.errors = [{
 												instancePath: instancePath + "/amount",
 												schemaPath: "#/properties/amount/pattern",
 												keyword: "pattern",
@@ -45194,7 +45553,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate591.errors = [{
+										validate602.errors = [{
 											instancePath: instancePath + "/amount",
 											schemaPath: "#/properties/amount/type",
 											keyword: "type",
@@ -45212,7 +45571,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate591.errors = [{
+				validate602.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -45223,15 +45582,15 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate591.errors = vErrors;
+		validate602.errors = vErrors;
 		return errors === 0;
 	}
-	validate591.evaluated = {
+	validate602.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema169 = {
+	const schema175 = {
 		"type": "object",
 		"additionalProperties": false,
 		"required": [
@@ -45280,17 +45639,17 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate598(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate609(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate598.evaluated;
+		const evaluated0 = validate609.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.offerExpiresAt === void 0 && (missing0 = "offerExpiresAt") || data.fundBy === void 0 && (missing0 = "fundBy") || data.deliverBy === void 0 && (missing0 = "deliverBy") || data.judgeBy === void 0 && (missing0 = "judgeBy") || data.fallbackBy === void 0 && (missing0 = "fallbackBy") || data.appealWindowSec === void 0 && (missing0 = "appealWindowSec") || data.appealDecideSec === void 0 && (missing0 = "appealDecideSec") || data.maxSubmissions === void 0 && (missing0 = "maxSubmissions")) {
-					validate598.errors = [{
+					validate609.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -45300,8 +45659,8 @@ function schemaValidators(formats) {
 					return false;
 				} else {
 					const _errs1 = errors;
-					for (const key0 in data) if (!func0.call(schema169.properties, key0)) {
-						validate598.errors = [{
+					for (const key0 in data) if (!func0.call(schema175.properties, key0)) {
+						validate609.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -45395,7 +45754,7 @@ function schemaValidators(formats) {
 												let data5 = data.appealWindowSec;
 												const _errs7 = errors;
 												if (!(typeof data5 == "number" && !(data5 % 1) && !isNaN(data5) && isFinite(data5))) {
-													validate598.errors = [{
+													validate609.errors = [{
 														instancePath: instancePath + "/appealWindowSec",
 														schemaPath: "#/properties/appealWindowSec/type",
 														keyword: "type",
@@ -45407,7 +45766,7 @@ function schemaValidators(formats) {
 												if (errors === _errs7) {
 													if (typeof data5 == "number" && isFinite(data5)) {
 														if (data5 < 0 || isNaN(data5)) {
-															validate598.errors = [{
+															validate609.errors = [{
 																instancePath: instancePath + "/appealWindowSec",
 																schemaPath: "#/properties/appealWindowSec/minimum",
 																keyword: "minimum",
@@ -45429,7 +45788,7 @@ function schemaValidators(formats) {
 													let data6 = data.appealDecideSec;
 													const _errs9 = errors;
 													if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
-														validate598.errors = [{
+														validate609.errors = [{
 															instancePath: instancePath + "/appealDecideSec",
 															schemaPath: "#/properties/appealDecideSec/type",
 															keyword: "type",
@@ -45441,7 +45800,7 @@ function schemaValidators(formats) {
 													if (errors === _errs9) {
 														if (typeof data6 == "number" && isFinite(data6)) {
 															if (data6 < 1 || isNaN(data6)) {
-																validate598.errors = [{
+																validate609.errors = [{
 																	instancePath: instancePath + "/appealDecideSec",
 																	schemaPath: "#/properties/appealDecideSec/minimum",
 																	keyword: "minimum",
@@ -45463,7 +45822,7 @@ function schemaValidators(formats) {
 														let data7 = data.maxSubmissions;
 														const _errs11 = errors;
 														if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
-															validate598.errors = [{
+															validate609.errors = [{
 																instancePath: instancePath + "/maxSubmissions",
 																schemaPath: "#/properties/maxSubmissions/type",
 																keyword: "type",
@@ -45475,7 +45834,7 @@ function schemaValidators(formats) {
 														if (errors === _errs11) {
 															if (typeof data7 == "number" && isFinite(data7)) {
 																if (data7 > 3 || isNaN(data7)) {
-																	validate598.errors = [{
+																	validate609.errors = [{
 																		instancePath: instancePath + "/maxSubmissions",
 																		schemaPath: "#/properties/maxSubmissions/maximum",
 																		keyword: "maximum",
@@ -45487,7 +45846,7 @@ function schemaValidators(formats) {
 																	}];
 																	return false;
 																} else if (data7 < 1 || isNaN(data7)) {
-																	validate598.errors = [{
+																	validate609.errors = [{
 																		instancePath: instancePath + "/maxSubmissions",
 																		schemaPath: "#/properties/maxSubmissions/minimum",
 																		keyword: "minimum",
@@ -45525,7 +45884,7 @@ function schemaValidators(formats) {
 																let data9 = data.disputeJudgeSec;
 																const _errs14 = errors;
 																if (!(typeof data9 == "number" && !(data9 % 1) && !isNaN(data9) && isFinite(data9))) {
-																	validate598.errors = [{
+																	validate609.errors = [{
 																		instancePath: instancePath + "/disputeJudgeSec",
 																		schemaPath: "#/properties/disputeJudgeSec/type",
 																		keyword: "type",
@@ -45537,7 +45896,7 @@ function schemaValidators(formats) {
 																if (errors === _errs14) {
 																	if (typeof data9 == "number" && isFinite(data9)) {
 																		if (data9 < 1 || isNaN(data9)) {
-																			validate598.errors = [{
+																			validate609.errors = [{
 																				instancePath: instancePath + "/disputeJudgeSec",
 																				schemaPath: "#/properties/disputeJudgeSec/minimum",
 																				keyword: "minimum",
@@ -45559,7 +45918,7 @@ function schemaValidators(formats) {
 																	let data10 = data.disputeFallbackSec;
 																	const _errs16 = errors;
 																	if (!(typeof data10 == "number" && !(data10 % 1) && !isNaN(data10) && isFinite(data10))) {
-																		validate598.errors = [{
+																		validate609.errors = [{
 																			instancePath: instancePath + "/disputeFallbackSec",
 																			schemaPath: "#/properties/disputeFallbackSec/type",
 																			keyword: "type",
@@ -45571,7 +45930,7 @@ function schemaValidators(formats) {
 																	if (errors === _errs16) {
 																		if (typeof data10 == "number" && isFinite(data10)) {
 																			if (data10 < 1 || isNaN(data10)) {
-																				validate598.errors = [{
+																				validate609.errors = [{
 																					instancePath: instancePath + "/disputeFallbackSec",
 																					schemaPath: "#/properties/disputeFallbackSec/minimum",
 																					keyword: "minimum",
@@ -45602,7 +45961,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate598.errors = [{
+				validate609.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -45613,25 +45972,25 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate598.errors = vErrors;
+		validate609.errors = vErrors;
 		return errors === 0;
 	}
-	validate598.evaluated = {
+	validate609.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate606(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate617(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate606.evaluated;
+		const evaluated0 = validate617.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.mode === void 0 && (missing0 = "mode") || data.token === void 0 && (missing0 = "token")) {
-					validate606.errors = [{
+					validate617.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -45642,7 +46001,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "mode" || key0 === "token")) {
-						validate606.errors = [{
+						validate617.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -45688,7 +46047,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate606.errors = [{
+				validate617.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -45699,15 +46058,15 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate606.errors = vErrors;
+		validate617.errors = vErrors;
 		return errors === 0;
 	}
-	validate606.evaluated = {
+	validate617.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	const schema171 = {
+	const schema177 = {
 		"type": "object",
 		"additionalProperties": false,
 		"required": [
@@ -45765,17 +46124,17 @@ function schemaValidators(formats) {
 			}
 		}
 	};
-	function validate615(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate626(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate615.evaluated;
+		const evaluated0 = validate626.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.kind === void 0 && (missing0 = "kind") || data.description === void 0 && (missing0 = "description") || data.format === void 0 && (missing0 = "format")) {
-					validate615.errors = [{
+					validate626.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -45786,7 +46145,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "kind" || key0 === "description" || key0 === "format" || key0 === "inputs" || key0 === "salt" || key0 === "notes" || key0 === "sellerEncryptionPublicKey")) {
-						validate615.errors = [{
+						validate626.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -45799,13 +46158,13 @@ function schemaValidators(formats) {
 						if (data.kind !== void 0) {
 							let data0 = data.kind;
 							const _errs2 = errors;
-							schema171.properties.kind.enum;
+							schema177.properties.kind.enum;
 							if (!(data0 === "dataset" || data0 === "document" || data0 === "other")) {
-								validate615.errors = [{
+								validate626.errors = [{
 									instancePath: instancePath + "/kind",
 									schemaPath: "#/properties/kind/enum",
 									keyword: "enum",
-									params: { allowedValues: schema171.properties.kind.enum },
+									params: { allowedValues: schema177.properties.kind.enum },
 									message: "must be equal to one of the allowed values"
 								}];
 								return false;
@@ -45820,7 +46179,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 === "string") {
 										if (func1(data1) > 4e3) {
-											validate615.errors = [{
+											validate626.errors = [{
 												instancePath: instancePath + "/description",
 												schemaPath: "#/properties/description/maxLength",
 												keyword: "maxLength",
@@ -45830,7 +46189,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate615.errors = [{
+										validate626.errors = [{
 											instancePath: instancePath + "/description",
 											schemaPath: "#/properties/description/type",
 											keyword: "type",
@@ -45847,13 +46206,13 @@ function schemaValidators(formats) {
 								if (data.format !== void 0) {
 									let data2 = data.format;
 									const _errs6 = errors;
-									schema171.properties.format.enum;
+									schema177.properties.format.enum;
 									if (!(data2 === "text/csv" || data2 === "application/json" || data2 === "text/plain" || data2 === "text/markdown")) {
-										validate615.errors = [{
+										validate626.errors = [{
 											instancePath: instancePath + "/format",
 											schemaPath: "#/properties/format/enum",
 											keyword: "enum",
-											params: { allowedValues: schema171.properties.format.enum },
+											params: { allowedValues: schema177.properties.format.enum },
 											message: "must be equal to one of the allowed values"
 										}];
 										return false;
@@ -45876,7 +46235,7 @@ function schemaValidators(formats) {
 														if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
 															let missing1;
 															if (data4.uri === void 0 && (missing1 = "uri") || data4.sha256 === void 0 && (missing1 = "sha256")) {
-																validate615.errors = [{
+																validate626.errors = [{
 																	instancePath: instancePath + "/inputs/" + i0,
 																	schemaPath: "#/properties/inputs/items/required",
 																	keyword: "required",
@@ -45887,7 +46246,7 @@ function schemaValidators(formats) {
 															} else {
 																const _errs11 = errors;
 																for (const key1 in data4) if (!(key1 === "uri" || key1 === "sha256")) {
-																	validate615.errors = [{
+																	validate626.errors = [{
 																		instancePath: instancePath + "/inputs/" + i0,
 																		schemaPath: "#/properties/inputs/items/additionalProperties",
 																		keyword: "additionalProperties",
@@ -45905,7 +46264,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs12) {
 																				if (typeof data5 === "string") {
 																					if (func1(data5) > 2048) {
-																						validate615.errors = [{
+																						validate626.errors = [{
 																							instancePath: instancePath + "/inputs/" + i0 + "/uri",
 																							schemaPath: "#/properties/inputs/items/properties/uri/maxLength",
 																							keyword: "maxLength",
@@ -45914,7 +46273,7 @@ function schemaValidators(formats) {
 																						}];
 																						return false;
 																					} else if (!formats0(data5)) {
-																						validate615.errors = [{
+																						validate626.errors = [{
 																							instancePath: instancePath + "/inputs/" + i0 + "/uri",
 																							schemaPath: "#/properties/inputs/items/properties/uri/format",
 																							keyword: "format",
@@ -45924,7 +46283,7 @@ function schemaValidators(formats) {
 																						return false;
 																					}
 																				} else {
-																					validate615.errors = [{
+																					validate626.errors = [{
 																						instancePath: instancePath + "/inputs/" + i0 + "/uri",
 																						schemaPath: "#/properties/inputs/items/properties/uri/type",
 																						keyword: "type",
@@ -45959,7 +46318,7 @@ function schemaValidators(formats) {
 																}
 															}
 														} else {
-															validate615.errors = [{
+															validate626.errors = [{
 																instancePath: instancePath + "/inputs/" + i0,
 																schemaPath: "#/properties/inputs/items/type",
 																keyword: "type",
@@ -45975,7 +46334,7 @@ function schemaValidators(formats) {
 												}
 												if (valid1) {}
 											} else {
-												validate615.errors = [{
+												validate626.errors = [{
 													instancePath: instancePath + "/inputs",
 													schemaPath: "#/properties/inputs/type",
 													keyword: "type",
@@ -46011,7 +46370,7 @@ function schemaValidators(formats) {
 												if (errors === _errs17) {
 													if (typeof data8 === "string") {
 														if (func1(data8) > 4e3) {
-															validate615.errors = [{
+															validate626.errors = [{
 																instancePath: instancePath + "/notes",
 																schemaPath: "#/properties/notes/maxLength",
 																keyword: "maxLength",
@@ -46021,7 +46380,7 @@ function schemaValidators(formats) {
 															return false;
 														}
 													} else {
-														validate615.errors = [{
+														validate626.errors = [{
 															instancePath: instancePath + "/notes",
 															schemaPath: "#/properties/notes/type",
 															keyword: "type",
@@ -46060,7 +46419,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate615.errors = [{
+				validate626.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -46071,25 +46430,25 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate615.errors = vErrors;
+		validate626.errors = vErrors;
 		return errors === 0;
 	}
-	validate615.evaluated = {
+	validate626.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate620(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate631(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate620.evaluated;
+		const evaluated0 = validate631.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.deterministicChecks === void 0 && (missing0 = "deterministicChecks") || data.rubric === void 0 && (missing0 = "rubric")) {
-					validate620.errors = [{
+					validate631.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -46100,7 +46459,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "deterministicChecks" || key0 === "rubric" || key0 === "sealedChecks" || key0 === "salt")) {
-						validate620.errors = [{
+						validate631.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -46116,7 +46475,7 @@ function schemaValidators(formats) {
 							if (errors === _errs2) {
 								if (Array.isArray(data0)) {
 									if (data0.length > 20) {
-										validate620.errors = [{
+										validate631.errors = [{
 											instancePath: instancePath + "/deterministicChecks",
 											schemaPath: "#/properties/deterministicChecks/maxItems",
 											keyword: "maxItems",
@@ -46146,7 +46505,7 @@ function schemaValidators(formats) {
 										if (valid1) {}
 									}
 								} else {
-									validate620.errors = [{
+									validate631.errors = [{
 										instancePath: instancePath + "/deterministicChecks",
 										schemaPath: "#/properties/deterministicChecks/type",
 										keyword: "type",
@@ -46167,7 +46526,7 @@ function schemaValidators(formats) {
 									if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 										let missing1;
 										if (data2.criteria === void 0 && (missing1 = "criteria") || data2.passThreshold === void 0 && (missing1 = "passThreshold")) {
-											validate620.errors = [{
+											validate631.errors = [{
 												instancePath: instancePath + "/rubric",
 												schemaPath: "#/properties/rubric/required",
 												keyword: "required",
@@ -46178,7 +46537,7 @@ function schemaValidators(formats) {
 										} else {
 											const _errs7 = errors;
 											for (const key1 in data2) if (!(key1 === "criteria" || key1 === "passThreshold")) {
-												validate620.errors = [{
+												validate631.errors = [{
 													instancePath: instancePath + "/rubric",
 													schemaPath: "#/properties/rubric/additionalProperties",
 													keyword: "additionalProperties",
@@ -46194,7 +46553,7 @@ function schemaValidators(formats) {
 													if (errors === _errs8) {
 														if (Array.isArray(data3)) {
 															if (data3.length > 12) {
-																validate620.errors = [{
+																validate631.errors = [{
 																	instancePath: instancePath + "/rubric/criteria",
 																	schemaPath: "#/properties/rubric/properties/criteria/maxItems",
 																	keyword: "maxItems",
@@ -46224,7 +46583,7 @@ function schemaValidators(formats) {
 																if (valid3) {}
 															}
 														} else {
-															validate620.errors = [{
+															validate631.errors = [{
 																instancePath: instancePath + "/rubric/criteria",
 																schemaPath: "#/properties/rubric/properties/criteria/type",
 																keyword: "type",
@@ -46242,7 +46601,7 @@ function schemaValidators(formats) {
 														let data5 = data2.passThreshold;
 														const _errs11 = errors;
 														if (!(typeof data5 == "number" && !(data5 % 1) && !isNaN(data5) && isFinite(data5))) {
-															validate620.errors = [{
+															validate631.errors = [{
 																instancePath: instancePath + "/rubric/passThreshold",
 																schemaPath: "#/properties/rubric/properties/passThreshold/type",
 																keyword: "type",
@@ -46254,7 +46613,7 @@ function schemaValidators(formats) {
 														if (errors === _errs11) {
 															if (typeof data5 == "number" && isFinite(data5)) {
 																if (data5 > 400 || isNaN(data5)) {
-																	validate620.errors = [{
+																	validate631.errors = [{
 																		instancePath: instancePath + "/rubric/passThreshold",
 																		schemaPath: "#/properties/rubric/properties/passThreshold/maximum",
 																		keyword: "maximum",
@@ -46266,7 +46625,7 @@ function schemaValidators(formats) {
 																	}];
 																	return false;
 																} else if (data5 < 0 || isNaN(data5)) {
-																	validate620.errors = [{
+																	validate631.errors = [{
 																		instancePath: instancePath + "/rubric/passThreshold",
 																		schemaPath: "#/properties/rubric/properties/passThreshold/minimum",
 																		keyword: "minimum",
@@ -46288,7 +46647,7 @@ function schemaValidators(formats) {
 											}
 										}
 									} else {
-										validate620.errors = [{
+										validate631.errors = [{
 											instancePath: instancePath + "/rubric",
 											schemaPath: "#/properties/rubric/type",
 											keyword: "type",
@@ -46309,7 +46668,7 @@ function schemaValidators(formats) {
 										if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
 											let missing2;
 											if (data6.count === void 0 && (missing2 = "count") || data6.commitment === void 0 && (missing2 = "commitment") || data6.weightBps === void 0 && (missing2 = "weightBps")) {
-												validate620.errors = [{
+												validate631.errors = [{
 													instancePath: instancePath + "/sealedChecks",
 													schemaPath: "#/properties/sealedChecks/required",
 													keyword: "required",
@@ -46320,7 +46679,7 @@ function schemaValidators(formats) {
 											} else {
 												const _errs15 = errors;
 												for (const key2 in data6) if (!(key2 === "count" || key2 === "commitment" || key2 === "weightBps")) {
-													validate620.errors = [{
+													validate631.errors = [{
 														instancePath: instancePath + "/sealedChecks",
 														schemaPath: "#/properties/sealedChecks/additionalProperties",
 														keyword: "additionalProperties",
@@ -46334,7 +46693,7 @@ function schemaValidators(formats) {
 														let data7 = data6.count;
 														const _errs16 = errors;
 														if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
-															validate620.errors = [{
+															validate631.errors = [{
 																instancePath: instancePath + "/sealedChecks/count",
 																schemaPath: "#/properties/sealedChecks/properties/count/type",
 																keyword: "type",
@@ -46346,7 +46705,7 @@ function schemaValidators(formats) {
 														if (errors === _errs16) {
 															if (typeof data7 == "number" && isFinite(data7)) {
 																if (data7 > 10 || isNaN(data7)) {
-																	validate620.errors = [{
+																	validate631.errors = [{
 																		instancePath: instancePath + "/sealedChecks/count",
 																		schemaPath: "#/properties/sealedChecks/properties/count/maximum",
 																		keyword: "maximum",
@@ -46358,7 +46717,7 @@ function schemaValidators(formats) {
 																	}];
 																	return false;
 																} else if (data7 < 0 || isNaN(data7)) {
-																	validate620.errors = [{
+																	validate631.errors = [{
 																		instancePath: instancePath + "/sealedChecks/count",
 																		schemaPath: "#/properties/sealedChecks/properties/count/minimum",
 																		keyword: "minimum",
@@ -46396,7 +46755,7 @@ function schemaValidators(formats) {
 																let data9 = data6.weightBps;
 																const _errs19 = errors;
 																if (!(typeof data9 == "number" && !(data9 % 1) && !isNaN(data9) && isFinite(data9))) {
-																	validate620.errors = [{
+																	validate631.errors = [{
 																		instancePath: instancePath + "/sealedChecks/weightBps",
 																		schemaPath: "#/properties/sealedChecks/properties/weightBps/type",
 																		keyword: "type",
@@ -46408,7 +46767,7 @@ function schemaValidators(formats) {
 																if (errors === _errs19) {
 																	if (typeof data9 == "number" && isFinite(data9)) {
 																		if (data9 > 3e3 || isNaN(data9)) {
-																			validate620.errors = [{
+																			validate631.errors = [{
 																				instancePath: instancePath + "/sealedChecks/weightBps",
 																				schemaPath: "#/properties/sealedChecks/properties/weightBps/maximum",
 																				keyword: "maximum",
@@ -46420,7 +46779,7 @@ function schemaValidators(formats) {
 																			}];
 																			return false;
 																		} else if (data9 < 0 || isNaN(data9)) {
-																			validate620.errors = [{
+																			validate631.errors = [{
 																				instancePath: instancePath + "/sealedChecks/weightBps",
 																				schemaPath: "#/properties/sealedChecks/properties/weightBps/minimum",
 																				keyword: "minimum",
@@ -46443,7 +46802,7 @@ function schemaValidators(formats) {
 												}
 											}
 										} else {
-											validate620.errors = [{
+											validate631.errors = [{
 												instancePath: instancePath + "/sealedChecks",
 												schemaPath: "#/properties/sealedChecks/type",
 												keyword: "type",
@@ -46479,7 +46838,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate620.errors = [{
+				validate631.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -46490,25 +46849,25 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate620.errors = vErrors;
+		validate631.errors = vErrors;
 		return errors === 0;
 	}
-	validate620.evaluated = {
+	validate631.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate583(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate594(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate583.evaluated;
+		const evaluated0 = validate594.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.commitmentId === void 0 && (missing0 = "commitmentId") || data.disclosure === void 0 && (missing0 = "disclosure") || data.buyer === void 0 && (missing0 = "buyer") || data.seller === void 0 && (missing0 = "seller") || data.price === void 0 && (missing0 = "price") || data.adjudication === void 0 && (missing0 = "adjudication") || data.timing === void 0 && (missing0 = "timing") || data.settlement === void 0 && (missing0 = "settlement") || data.hashes === void 0 && (missing0 = "hashes")) {
-					validate583.errors = [{
+					validate594.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -46518,8 +46877,8 @@ function schemaValidators(formats) {
 					return false;
 				} else {
 					const _errs1 = errors;
-					for (const key0 in data) if (!func0.call(schema164.properties, key0)) {
-						validate583.errors = [{
+					for (const key0 in data) if (!func0.call(schema170.properties, key0)) {
+						validate594.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -46532,14 +46891,14 @@ function schemaValidators(formats) {
 						if (data.commitmentId !== void 0) {
 							let data0 = data.commitmentId;
 							const _errs2 = errors;
-							if (!validate584(data0, {
+							if (!validate595(data0, {
 								instancePath: instancePath + "/commitmentId",
 								parentData: data,
 								parentDataProperty: "commitmentId",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+								vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -46552,7 +46911,7 @@ function schemaValidators(formats) {
 									if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
 										let missing1;
 										if (data1.level === void 0 && (missing1 = "level")) {
-											validate583.errors = [{
+											validate594.errors = [{
 												instancePath: instancePath + "/disclosure",
 												schemaPath: "#/properties/disclosure/required",
 												keyword: "required",
@@ -46563,7 +46922,7 @@ function schemaValidators(formats) {
 										} else {
 											const _errs5 = errors;
 											for (const key1 in data1) if (!(key1 === "level")) {
-												validate583.errors = [{
+												validate594.errors = [{
 													instancePath: instancePath + "/disclosure",
 													schemaPath: "#/properties/disclosure/additionalProperties",
 													keyword: "additionalProperties",
@@ -46576,14 +46935,14 @@ function schemaValidators(formats) {
 												if (data1.level !== void 0) {
 													let data2 = data1.level;
 													const _errs6 = errors;
-													if (!validate586(data2, {
+													if (!validate597(data2, {
 														instancePath: instancePath + "/disclosure/level",
 														parentData: data1,
 														parentDataProperty: "level",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate586.errors : vErrors.concat(validate586.errors);
+														vErrors = vErrors === null ? validate597.errors : vErrors.concat(validate597.errors);
 														errors = vErrors.length;
 													}
 													var valid1 = _errs6 === errors;
@@ -46592,7 +46951,7 @@ function schemaValidators(formats) {
 											}
 										}
 									} else {
-										validate583.errors = [{
+										validate594.errors = [{
 											instancePath: instancePath + "/disclosure",
 											schemaPath: "#/properties/disclosure/type",
 											keyword: "type",
@@ -46609,14 +46968,14 @@ function schemaValidators(formats) {
 								if (data.buyer !== void 0) {
 									let data3 = data.buyer;
 									const _errs7 = errors;
-									if (!validate588(data3, {
+									if (!validate599(data3, {
 										instancePath: instancePath + "/buyer",
 										parentData: data,
 										parentDataProperty: "buyer",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
+										vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs7 === errors;
@@ -46625,14 +46984,14 @@ function schemaValidators(formats) {
 									if (data.seller !== void 0) {
 										let data4 = data.seller;
 										const _errs8 = errors;
-										if (!validate588(data4, {
+										if (!validate599(data4, {
 											instancePath: instancePath + "/seller",
 											parentData: data,
 											parentDataProperty: "seller",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
+											vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
 											errors = vErrors.length;
 										}
 										var valid0 = _errs8 === errors;
@@ -46641,14 +47000,14 @@ function schemaValidators(formats) {
 										if (data.price !== void 0) {
 											let data5 = data.price;
 											const _errs9 = errors;
-											if (!validate591(data5, {
+											if (!validate602(data5, {
 												instancePath: instancePath + "/price",
 												parentData: data,
 												parentDataProperty: "price",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate591.errors : vErrors.concat(validate591.errors);
+												vErrors = vErrors === null ? validate602.errors : vErrors.concat(validate602.errors);
 												errors = vErrors.length;
 											}
 											var valid0 = _errs9 === errors;
@@ -46661,7 +47020,7 @@ function schemaValidators(formats) {
 													if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
 														let missing2;
 														if (data6.adjudicator === void 0 && (missing2 = "adjudicator") || data6.fallbackAdjudicator === void 0 && (missing2 = "fallbackAdjudicator") || data6.appealAdjudicator === void 0 && (missing2 = "appealAdjudicator") || data6.fee === void 0 && (missing2 = "fee")) {
-															validate583.errors = [{
+															validate594.errors = [{
 																instancePath: instancePath + "/adjudication",
 																schemaPath: "#/properties/adjudication/required",
 																keyword: "required",
@@ -46672,7 +47031,7 @@ function schemaValidators(formats) {
 														} else {
 															const _errs12 = errors;
 															for (const key2 in data6) if (!(key2 === "adjudicator" || key2 === "fallbackAdjudicator" || key2 === "appealAdjudicator" || key2 === "fee")) {
-																validate583.errors = [{
+																validate594.errors = [{
 																	instancePath: instancePath + "/adjudication",
 																	schemaPath: "#/properties/adjudication/additionalProperties",
 																	keyword: "additionalProperties",
@@ -46685,14 +47044,14 @@ function schemaValidators(formats) {
 																if (data6.adjudicator !== void 0) {
 																	let data7 = data6.adjudicator;
 																	const _errs13 = errors;
-																	if (!validate588(data7, {
+																	if (!validate599(data7, {
 																		instancePath: instancePath + "/adjudication/adjudicator",
 																		parentData: data6,
 																		parentDataProperty: "adjudicator",
 																		rootData,
 																		dynamicAnchors
 																	})) {
-																		vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
+																		vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
 																		errors = vErrors.length;
 																	}
 																	var valid2 = _errs13 === errors;
@@ -46701,14 +47060,14 @@ function schemaValidators(formats) {
 																	if (data6.fallbackAdjudicator !== void 0) {
 																		let data8 = data6.fallbackAdjudicator;
 																		const _errs14 = errors;
-																		if (!validate588(data8, {
+																		if (!validate599(data8, {
 																			instancePath: instancePath + "/adjudication/fallbackAdjudicator",
 																			parentData: data6,
 																			parentDataProperty: "fallbackAdjudicator",
 																			rootData,
 																			dynamicAnchors
 																		})) {
-																			vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
+																			vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
 																			errors = vErrors.length;
 																		}
 																		var valid2 = _errs14 === errors;
@@ -46717,14 +47076,14 @@ function schemaValidators(formats) {
 																		if (data6.appealAdjudicator !== void 0) {
 																			let data9 = data6.appealAdjudicator;
 																			const _errs15 = errors;
-																			if (!validate588(data9, {
+																			if (!validate599(data9, {
 																				instancePath: instancePath + "/adjudication/appealAdjudicator",
 																				parentData: data6,
 																				parentDataProperty: "appealAdjudicator",
 																				rootData,
 																				dynamicAnchors
 																			})) {
-																				vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
+																				vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
 																				errors = vErrors.length;
 																			}
 																			var valid2 = _errs15 === errors;
@@ -46733,14 +47092,14 @@ function schemaValidators(formats) {
 																			if (data6.fee !== void 0) {
 																				let data10 = data6.fee;
 																				const _errs16 = errors;
-																				if (!validate591(data10, {
+																				if (!validate602(data10, {
 																					instancePath: instancePath + "/adjudication/fee",
 																					parentData: data6,
 																					parentDataProperty: "fee",
 																					rootData,
 																					dynamicAnchors
 																				})) {
-																					vErrors = vErrors === null ? validate591.errors : vErrors.concat(validate591.errors);
+																					vErrors = vErrors === null ? validate602.errors : vErrors.concat(validate602.errors);
 																					errors = vErrors.length;
 																				}
 																				var valid2 = _errs16 === errors;
@@ -46752,7 +47111,7 @@ function schemaValidators(formats) {
 															}
 														}
 													} else {
-														validate583.errors = [{
+														validate594.errors = [{
 															instancePath: instancePath + "/adjudication",
 															schemaPath: "#/properties/adjudication/type",
 															keyword: "type",
@@ -46769,14 +47128,14 @@ function schemaValidators(formats) {
 												if (data.timing !== void 0) {
 													let data11 = data.timing;
 													const _errs17 = errors;
-													if (!validate598(data11, {
+													if (!validate609(data11, {
 														instancePath: instancePath + "/timing",
 														parentData: data,
 														parentDataProperty: "timing",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate598.errors : vErrors.concat(validate598.errors);
+														vErrors = vErrors === null ? validate609.errors : vErrors.concat(validate609.errors);
 														errors = vErrors.length;
 													}
 													var valid0 = _errs17 === errors;
@@ -46785,14 +47144,14 @@ function schemaValidators(formats) {
 													if (data.settlement !== void 0) {
 														let data12 = data.settlement;
 														const _errs18 = errors;
-														if (!validate606(data12, {
+														if (!validate617(data12, {
 															instancePath: instancePath + "/settlement",
 															parentData: data,
 															parentDataProperty: "settlement",
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate606.errors : vErrors.concat(validate606.errors);
+															vErrors = vErrors === null ? validate617.errors : vErrors.concat(validate617.errors);
 															errors = vErrors.length;
 														}
 														var valid0 = _errs18 === errors;
@@ -46805,7 +47164,7 @@ function schemaValidators(formats) {
 																if (data13 && typeof data13 == "object" && !Array.isArray(data13)) {
 																	let missing3;
 																	if (data13.deliverableHash === void 0 && (missing3 = "deliverableHash") || data13.acceptanceHash === void 0 && (missing3 = "acceptanceHash") || data13.rulebookHash === void 0 && (missing3 = "rulebookHash") || data13.registryHash === void 0 && (missing3 = "registryHash") || data13.policyHash === void 0 && (missing3 = "policyHash")) {
-																		validate583.errors = [{
+																		validate594.errors = [{
 																			instancePath: instancePath + "/hashes",
 																			schemaPath: "#/properties/hashes/required",
 																			keyword: "required",
@@ -46816,7 +47175,7 @@ function schemaValidators(formats) {
 																	} else {
 																		const _errs21 = errors;
 																		for (const key3 in data13) if (!(key3 === "deliverableHash" || key3 === "acceptanceHash" || key3 === "rulebookHash" || key3 === "registryHash" || key3 === "policyHash")) {
-																			validate583.errors = [{
+																			validate594.errors = [{
 																				instancePath: instancePath + "/hashes",
 																				schemaPath: "#/properties/hashes/additionalProperties",
 																				keyword: "additionalProperties",
@@ -46829,14 +47188,14 @@ function schemaValidators(formats) {
 																			if (data13.deliverableHash !== void 0) {
 																				let data14 = data13.deliverableHash;
 																				const _errs22 = errors;
-																				if (!validate584(data14, {
+																				if (!validate595(data14, {
 																					instancePath: instancePath + "/hashes/deliverableHash",
 																					parentData: data13,
 																					parentDataProperty: "deliverableHash",
 																					rootData,
 																					dynamicAnchors
 																				})) {
-																					vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+																					vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 																					errors = vErrors.length;
 																				}
 																				var valid3 = _errs22 === errors;
@@ -46845,14 +47204,14 @@ function schemaValidators(formats) {
 																				if (data13.acceptanceHash !== void 0) {
 																					let data15 = data13.acceptanceHash;
 																					const _errs23 = errors;
-																					if (!validate584(data15, {
+																					if (!validate595(data15, {
 																						instancePath: instancePath + "/hashes/acceptanceHash",
 																						parentData: data13,
 																						parentDataProperty: "acceptanceHash",
 																						rootData,
 																						dynamicAnchors
 																					})) {
-																						vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+																						vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 																						errors = vErrors.length;
 																					}
 																					var valid3 = _errs23 === errors;
@@ -46861,14 +47220,14 @@ function schemaValidators(formats) {
 																					if (data13.rulebookHash !== void 0) {
 																						let data16 = data13.rulebookHash;
 																						const _errs24 = errors;
-																						if (!validate584(data16, {
+																						if (!validate595(data16, {
 																							instancePath: instancePath + "/hashes/rulebookHash",
 																							parentData: data13,
 																							parentDataProperty: "rulebookHash",
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+																							vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 																							errors = vErrors.length;
 																						}
 																						var valid3 = _errs24 === errors;
@@ -46877,14 +47236,14 @@ function schemaValidators(formats) {
 																						if (data13.registryHash !== void 0) {
 																							let data17 = data13.registryHash;
 																							const _errs25 = errors;
-																							if (!validate584(data17, {
+																							if (!validate595(data17, {
 																								instancePath: instancePath + "/hashes/registryHash",
 																								parentData: data13,
 																								parentDataProperty: "registryHash",
 																								rootData,
 																								dynamicAnchors
 																							})) {
-																								vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+																								vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 																								errors = vErrors.length;
 																							}
 																							var valid3 = _errs25 === errors;
@@ -46893,14 +47252,14 @@ function schemaValidators(formats) {
 																							if (data13.policyHash !== void 0) {
 																								let data18 = data13.policyHash;
 																								const _errs26 = errors;
-																								if (!validate584(data18, {
+																								if (!validate595(data18, {
 																									instancePath: instancePath + "/hashes/policyHash",
 																									parentData: data13,
 																									parentDataProperty: "policyHash",
 																									rootData,
 																									dynamicAnchors
 																								})) {
-																									vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+																									vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 																									errors = vErrors.length;
 																								}
 																								var valid3 = _errs26 === errors;
@@ -46913,7 +47272,7 @@ function schemaValidators(formats) {
 																		}
 																	}
 																} else {
-																	validate583.errors = [{
+																	validate594.errors = [{
 																		instancePath: instancePath + "/hashes",
 																		schemaPath: "#/properties/hashes/type",
 																		keyword: "type",
@@ -46934,7 +47293,7 @@ function schemaValidators(formats) {
 																	if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
 																		const _errs29 = errors;
 																		for (const key4 in data19) if (!(key4 === "deliverable" || key4 === "acceptance")) {
-																			validate583.errors = [{
+																			validate594.errors = [{
 																				instancePath: instancePath + "/disclosed",
 																				schemaPath: "#/properties/disclosed/additionalProperties",
 																				keyword: "additionalProperties",
@@ -46947,14 +47306,14 @@ function schemaValidators(formats) {
 																			if (data19.deliverable !== void 0) {
 																				let data20 = data19.deliverable;
 																				const _errs30 = errors;
-																				if (!validate615(data20, {
+																				if (!validate626(data20, {
 																					instancePath: instancePath + "/disclosed/deliverable",
 																					parentData: data19,
 																					parentDataProperty: "deliverable",
 																					rootData,
 																					dynamicAnchors
 																				})) {
-																					vErrors = vErrors === null ? validate615.errors : vErrors.concat(validate615.errors);
+																					vErrors = vErrors === null ? validate626.errors : vErrors.concat(validate626.errors);
 																					errors = vErrors.length;
 																				}
 																				var valid4 = _errs30 === errors;
@@ -46963,14 +47322,14 @@ function schemaValidators(formats) {
 																				if (data19.acceptance !== void 0) {
 																					let data21 = data19.acceptance;
 																					const _errs31 = errors;
-																					if (!validate620(data21, {
+																					if (!validate631(data21, {
 																						instancePath: instancePath + "/disclosed/acceptance",
 																						parentData: data19,
 																						parentDataProperty: "acceptance",
 																						rootData,
 																						dynamicAnchors
 																					})) {
-																						vErrors = vErrors === null ? validate620.errors : vErrors.concat(validate620.errors);
+																						vErrors = vErrors === null ? validate631.errors : vErrors.concat(validate631.errors);
 																						errors = vErrors.length;
 																					}
 																					var valid4 = _errs31 === errors;
@@ -46979,7 +47338,7 @@ function schemaValidators(formats) {
 																			}
 																		}
 																	} else {
-																		validate583.errors = [{
+																		validate594.errors = [{
 																			instancePath: instancePath + "/disclosed",
 																			schemaPath: "#/properties/disclosed/type",
 																			keyword: "type",
@@ -47005,7 +47364,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate583.errors = [{
+				validate594.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -47016,23 +47375,23 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate583.errors = vErrors;
+		validate594.errors = vErrors;
 		return errors === 0;
 	}
-	validate583.evaluated = {
+	validate594.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.receipt = validate626;
-	function validate627(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports.receipt = validate637;
+	function validate638(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate627.evaluated;
+		const evaluated0 = validate638.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern0.test(data)) {
-				validate627.errors = [{
+				validate638.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -47042,7 +47401,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate627.errors = [{
+			validate638.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -47051,21 +47410,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate627.errors = vErrors;
+		validate638.errors = vErrors;
 		return true;
 	}
-	validate627.evaluated = {
+	validate638.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate629(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate640(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate629.evaluated;
+		const evaluated0 = validate640.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern2.test(data)) {
-				validate629.errors = [{
+				validate640.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -47075,7 +47434,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate629.errors = [{
+			validate640.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -47084,21 +47443,21 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate629.errors = vErrors;
+		validate640.errors = vErrors;
 		return true;
 	}
-	validate629.evaluated = {
+	validate640.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate632(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate643(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate632.evaluated;
+		const evaluated0 = validate643.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (typeof data === "string") {
 			if (!pattern7.test(data)) {
-				validate632.errors = [{
+				validate643.errors = [{
 					instancePath,
 					schemaPath: "#/pattern",
 					keyword: "pattern",
@@ -47108,7 +47467,7 @@ function schemaValidators(formats) {
 				return false;
 			}
 		} else {
-			validate632.errors = [{
+			validate643.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -47117,24 +47476,24 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate632.errors = vErrors;
+		validate643.errors = vErrors;
 		return true;
 	}
-	validate632.evaluated = {
+	validate643.evaluated = {
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate626(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate637(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate626.evaluated;
+		const evaluated0 = validate637.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.operator === void 0 && (missing0 = "operator") || data.eventSeq === void 0 && (missing0 = "eventSeq") || data.eventHash === void 0 && (missing0 = "eventHash") || data.signature === void 0 && (missing0 = "signature")) {
-					validate626.errors = [{
+					validate637.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -47145,7 +47504,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "operator" || key0 === "eventSeq" || key0 === "eventHash" || key0 === "commitmentId" || key0 === "signature")) {
-						validate626.errors = [{
+						validate637.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -47158,14 +47517,14 @@ function schemaValidators(formats) {
 						if (data.operator !== void 0) {
 							let data0 = data.operator;
 							const _errs2 = errors;
-							if (!validate627(data0, {
+							if (!validate638(data0, {
 								instancePath: instancePath + "/operator",
 								parentData: data,
 								parentDataProperty: "operator",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate627.errors : vErrors.concat(validate627.errors);
+								vErrors = vErrors === null ? validate638.errors : vErrors.concat(validate638.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs2 === errors;
@@ -47175,7 +47534,7 @@ function schemaValidators(formats) {
 								let data1 = data.eventSeq;
 								const _errs3 = errors;
 								if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
-									validate626.errors = [{
+									validate637.errors = [{
 										instancePath: instancePath + "/eventSeq",
 										schemaPath: "#/properties/eventSeq/type",
 										keyword: "type",
@@ -47187,7 +47546,7 @@ function schemaValidators(formats) {
 								if (errors === _errs3) {
 									if (typeof data1 == "number" && isFinite(data1)) {
 										if (data1 < 0 || isNaN(data1)) {
-											validate626.errors = [{
+											validate637.errors = [{
 												instancePath: instancePath + "/eventSeq",
 												schemaPath: "#/properties/eventSeq/minimum",
 												keyword: "minimum",
@@ -47208,14 +47567,14 @@ function schemaValidators(formats) {
 								if (data.eventHash !== void 0) {
 									let data2 = data.eventHash;
 									const _errs5 = errors;
-									if (!validate629(data2, {
+									if (!validate640(data2, {
 										instancePath: instancePath + "/eventHash",
 										parentData: data,
 										parentDataProperty: "eventHash",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate629.errors : vErrors.concat(validate629.errors);
+										vErrors = vErrors === null ? validate640.errors : vErrors.concat(validate640.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs5 === errors;
@@ -47224,14 +47583,14 @@ function schemaValidators(formats) {
 									if (data.commitmentId !== void 0) {
 										let data3 = data.commitmentId;
 										const _errs6 = errors;
-										if (!validate629(data3, {
+										if (!validate640(data3, {
 											instancePath: instancePath + "/commitmentId",
 											parentData: data,
 											parentDataProperty: "commitmentId",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate629.errors : vErrors.concat(validate629.errors);
+											vErrors = vErrors === null ? validate640.errors : vErrors.concat(validate640.errors);
 											errors = vErrors.length;
 										}
 										var valid0 = _errs6 === errors;
@@ -47240,14 +47599,14 @@ function schemaValidators(formats) {
 										if (data.signature !== void 0) {
 											let data4 = data.signature;
 											const _errs7 = errors;
-											if (!validate632(data4, {
+											if (!validate643(data4, {
 												instancePath: instancePath + "/signature",
 												parentData: data,
 												parentDataProperty: "signature",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate632.errors : vErrors.concat(validate632.errors);
+												vErrors = vErrors === null ? validate643.errors : vErrors.concat(validate643.errors);
 												errors = vErrors.length;
 											}
 											var valid0 = _errs7 === errors;
@@ -47260,7 +47619,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate626.errors = [{
+				validate637.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -47271,26 +47630,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate626.errors = vErrors;
+		validate637.errors = vErrors;
 		return errors === 0;
 	}
-	validate626.evaluated = {
+	validate637.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Offer"] = validate634;
-	function validate634(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Offer"] = validate645;
+	function validate645(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate634.evaluated;
+		const evaluated0 = validate645.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.seller === void 0 && (missing0 = "seller") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate634.errors = [{
+					validate645.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -47301,7 +47660,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "commitmentId" || key0 === "seller" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate634.errors = [{
+						validate645.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -47315,7 +47674,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Offer" !== data0) {
-								validate634.errors = [{
+								validate645.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -47416,7 +47775,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate634.errors = [{
+				validate645.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -47427,26 +47786,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate634.errors = vErrors;
+		validate645.errors = vErrors;
 		return errors === 0;
 	}
-	validate634.evaluated = {
+	validate645.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Agree"] = validate640;
-	function validate640(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Agree"] = validate651;
+	function validate651(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate640.evaluated;
+		const evaluated0 = validate651.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.buyer === void 0 && (missing0 = "buyer") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate640.errors = [{
+					validate651.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -47457,7 +47816,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "commitmentId" || key0 === "buyer" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate640.errors = [{
+						validate651.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -47471,7 +47830,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Agree" !== data0) {
-								validate640.errors = [{
+								validate651.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -47572,7 +47931,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate640.errors = [{
+				validate651.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -47583,26 +47942,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate640.errors = vErrors;
+		validate651.errors = vErrors;
 		return errors === 0;
 	}
-	validate640.evaluated = {
+	validate651.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#AdjudicatorAcceptance"] = validate646;
-	function validate646(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#AdjudicatorAcceptance"] = validate657;
+	function validate657(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate646.evaluated;
+		const evaluated0 = validate657.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.adjudicator === void 0 && (missing0 = "adjudicator") || data.seedCommitment === void 0 && (missing0 = "seedCommitment") || data.policyHash === void 0 && (missing0 = "policyHash") || data.registryHash === void 0 && (missing0 = "registryHash") || data.fee === void 0 && (missing0 = "fee") || data.bondReserved === void 0 && (missing0 = "bondReserved") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate646.errors = [{
+					validate657.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -47613,7 +47972,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!func0.call(schema67.properties, key0)) {
-						validate646.errors = [{
+						validate657.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -47627,7 +47986,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("AdjudicatorAcceptance" !== data0) {
-								validate646.errors = [{
+								validate657.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -47813,7 +48172,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate646.errors = [{
+				validate657.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -47824,26 +48183,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate646.errors = vErrors;
+		validate657.errors = vErrors;
 		return errors === 0;
 	}
-	validate646.evaluated = {
+	validate657.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#FundingAuthorization"] = validate657;
-	function validate657(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#FundingAuthorization"] = validate668;
+	function validate668(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate657.evaluated;
+		const evaluated0 = validate668.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.scheme === void 0 && (missing0 = "scheme") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.from === void 0 && (missing0 = "from") || data.value === void 0 && (missing0 = "value") || data.token === void 0 && (missing0 = "token") || data.validAfter === void 0 && (missing0 = "validAfter") || data.validBefore === void 0 && (missing0 = "validBefore") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate657.errors = [{
+					validate668.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -47854,7 +48213,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!func0.call(schema70.properties, key0)) {
-						validate657.errors = [{
+						validate668.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -47868,7 +48227,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("FundingAuthorization" !== data0) {
-								validate657.errors = [{
+								validate668.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -47886,7 +48245,7 @@ function schemaValidators(formats) {
 								const _errs3 = errors;
 								schema70.properties.scheme.enum;
 								if (!(data1 === "erc3009" || data1 === "permit2")) {
-									validate657.errors = [{
+									validate668.errors = [{
 										instancePath: instancePath + "/scheme",
 										schemaPath: "#/properties/scheme/enum",
 										keyword: "enum",
@@ -47937,7 +48296,7 @@ function schemaValidators(formats) {
 											if (errors === _errs6) {
 												if (typeof data4 === "string") {
 													if (!pattern56.test(data4)) {
-														validate657.errors = [{
+														validate668.errors = [{
 															instancePath: instancePath + "/value",
 															schemaPath: "#/properties/value/pattern",
 															keyword: "pattern",
@@ -47947,7 +48306,7 @@ function schemaValidators(formats) {
 														return false;
 													}
 												} else {
-													validate657.errors = [{
+													validate668.errors = [{
 														instancePath: instancePath + "/value",
 														schemaPath: "#/properties/value/type",
 														keyword: "type",
@@ -48070,7 +48429,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate657.errors = [{
+				validate668.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -48081,26 +48440,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate657.errors = vErrors;
+		validate668.errors = vErrors;
 		return errors === 0;
 	}
-	validate657.evaluated = {
+	validate668.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#EarlyAccept"] = validate666;
-	function validate666(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#EarlyAccept"] = validate677;
+	function validate677(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate666.evaluated;
+		const evaluated0 = validate677.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.buyer === void 0 && (missing0 = "buyer") || data.attempt === void 0 && (missing0 = "attempt") || data.deliveryHash === void 0 && (missing0 = "deliveryHash") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate666.errors = [{
+					validate677.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -48111,7 +48470,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "commitmentId" || key0 === "buyer" || key0 === "attempt" || key0 === "deliveryHash" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate666.errors = [{
+						validate677.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -48125,7 +48484,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("EarlyAccept" !== data0) {
-								validate666.errors = [{
+								validate677.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -48174,7 +48533,7 @@ function schemaValidators(formats) {
 										let data3 = data.attempt;
 										const _errs5 = errors;
 										if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-											validate666.errors = [{
+											validate677.errors = [{
 												instancePath: instancePath + "/attempt",
 												schemaPath: "#/properties/attempt/type",
 												keyword: "type",
@@ -48186,7 +48545,7 @@ function schemaValidators(formats) {
 										if (errors === _errs5) {
 											if (typeof data3 == "number" && isFinite(data3)) {
 												if (data3 < 1 || isNaN(data3)) {
-													validate666.errors = [{
+													validate677.errors = [{
 														instancePath: instancePath + "/attempt",
 														schemaPath: "#/properties/attempt/minimum",
 														keyword: "minimum",
@@ -48278,7 +48637,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate666.errors = [{
+				validate677.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -48289,19 +48648,19 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate666.errors = vErrors;
+		validate677.errors = vErrors;
 		return errors === 0;
 	}
-	validate666.evaluated = {
+	validate677.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Decision"] = validate673;
-	function validate673(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Decision"] = validate684;
+	function validate684(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate673.evaluated;
+		const evaluated0 = validate684.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		const _errs1 = errors;
@@ -48351,7 +48710,7 @@ function schemaValidators(formats) {
 				if (data && typeof data == "object" && !Array.isArray(data)) {
 					let missing1;
 					if (data.encryptedKeys === void 0 && (missing1 = "encryptedKeys")) {
-						validate673.errors = [{
+						validate684.errors = [{
 							instancePath,
 							schemaPath: "#/allOf/0/then/required",
 							keyword: "required",
@@ -48361,7 +48720,7 @@ function schemaValidators(formats) {
 						return false;
 					}
 				} else {
-					validate673.errors = [{
+					validate684.errors = [{
 						instancePath,
 						schemaPath: "#/allOf/0/then/type",
 						keyword: "type",
@@ -48383,7 +48742,7 @@ function schemaValidators(formats) {
 		} else {
 			const _errs8 = errors;
 			if (!(data && typeof data == "object" && !Array.isArray(data))) {
-				validate673.errors = [{
+				validate684.errors = [{
 					instancePath,
 					schemaPath: "#/allOf/0/else/type",
 					keyword: "type",
@@ -48411,7 +48770,7 @@ function schemaValidators(formats) {
 				if (errors === _errs11) {}
 			}
 			if (_errs11 === errors) {
-				validate673.errors = [{
+				validate684.errors = [{
 					instancePath,
 					schemaPath: "#/allOf/0/else/not",
 					keyword: "not",
@@ -48443,7 +48802,7 @@ function schemaValidators(formats) {
 			if (vErrors === null) vErrors = [err5];
 			else vErrors.push(err5);
 			errors++;
-			validate673.errors = vErrors;
+			validate684.errors = vErrors;
 			return false;
 		}
 		if (errors === _errs1) {}
@@ -48452,7 +48811,7 @@ function schemaValidators(formats) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing3;
 				if (data.type === void 0 && (missing3 = "type") || data.commitmentId === void 0 && (missing3 = "commitmentId") || data.attempt === void 0 && (missing3 = "attempt") || data.deliveryHash === void 0 && (missing3 = "deliveryHash") || data.adjudicator === void 0 && (missing3 = "adjudicator") || data.role === void 0 && (missing3 = "role") || data.outcome === void 0 && (missing3 = "outcome") || data.seed === void 0 && (missing3 = "seed") || data.policyHash === void 0 && (missing3 = "policyHash") || data.registryHash === void 0 && (missing3 = "registryHash") || data.judgmentRecordHash === void 0 && (missing3 = "judgmentRecordHash") || data.nonce === void 0 && (missing3 = "nonce") || data.expiresAt === void 0 && (missing3 = "expiresAt") || data.signature === void 0 && (missing3 = "signature")) {
-					validate673.errors = [{
+					validate684.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -48463,7 +48822,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs13 = errors;
 					for (const key0 in data) if (!func0.call(schema73.properties, key0)) {
-						validate673.errors = [{
+						validate684.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -48477,7 +48836,7 @@ function schemaValidators(formats) {
 							let data1 = data.type;
 							const _errs14 = errors;
 							if ("Decision" !== data1) {
-								validate673.errors = [{
+								validate684.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -48510,7 +48869,7 @@ function schemaValidators(formats) {
 									let data3 = data.attempt;
 									const _errs16 = errors;
 									if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-										validate673.errors = [{
+										validate684.errors = [{
 											instancePath: instancePath + "/attempt",
 											schemaPath: "#/properties/attempt/type",
 											keyword: "type",
@@ -48522,7 +48881,7 @@ function schemaValidators(formats) {
 									if (errors === _errs16) {
 										if (typeof data3 == "number" && isFinite(data3)) {
 											if (data3 < 1 || isNaN(data3)) {
-												validate673.errors = [{
+												validate684.errors = [{
 													instancePath: instancePath + "/attempt",
 													schemaPath: "#/properties/attempt/minimum",
 													keyword: "minimum",
@@ -48577,7 +48936,7 @@ function schemaValidators(formats) {
 												const _errs20 = errors;
 												schema73.properties.role.enum;
 												if (!(data6 === "primary" || data6 === "fallback" || data6 === "appeal")) {
-													validate673.errors = [{
+													validate684.errors = [{
 														instancePath: instancePath + "/role",
 														schemaPath: "#/properties/role/enum",
 														keyword: "enum",
@@ -48595,7 +48954,7 @@ function schemaValidators(formats) {
 													const _errs21 = errors;
 													schema73.properties.outcome.enum;
 													if (!(data7 === "accept" || data7 === "reject" || data7 === "escalate")) {
-														validate673.errors = [{
+														validate684.errors = [{
 															instancePath: instancePath + "/outcome",
 															schemaPath: "#/properties/outcome/enum",
 															keyword: "enum",
@@ -48679,7 +49038,7 @@ function schemaValidators(formats) {
 																			if (data12 && typeof data12 == "object" && !Array.isArray(data12)) {
 																				let missing4;
 																				if (data12.scheme === void 0 && (missing4 = "scheme") || data12.ciphertext === void 0 && (missing4 = "ciphertext")) {
-																					validate673.errors = [{
+																					validate684.errors = [{
 																						instancePath: instancePath + "/keyForBuyer",
 																						schemaPath: "#/properties/keyForBuyer/required",
 																						keyword: "required",
@@ -48690,7 +49049,7 @@ function schemaValidators(formats) {
 																				} else {
 																					const _errs28 = errors;
 																					for (const key1 in data12) if (!(key1 === "scheme" || key1 === "ciphertext")) {
-																						validate673.errors = [{
+																						validate684.errors = [{
 																							instancePath: instancePath + "/keyForBuyer",
 																							schemaPath: "#/properties/keyForBuyer/additionalProperties",
 																							keyword: "additionalProperties",
@@ -48704,7 +49063,7 @@ function schemaValidators(formats) {
 																							let data13 = data12.scheme;
 																							const _errs29 = errors;
 																							if ("x25519-xsalsa20poly1305" !== data13) {
-																								validate673.errors = [{
+																								validate684.errors = [{
 																									instancePath: instancePath + "/keyForBuyer/scheme",
 																									schemaPath: "#/properties/keyForBuyer/properties/scheme/const",
 																									keyword: "const",
@@ -48737,7 +49096,7 @@ function schemaValidators(formats) {
 																					}
 																				}
 																			} else {
-																				validate673.errors = [{
+																				validate684.errors = [{
 																					instancePath: instancePath + "/keyForBuyer",
 																					schemaPath: "#/properties/keyForBuyer/type",
 																					keyword: "type",
@@ -48756,7 +49115,7 @@ function schemaValidators(formats) {
 																			const _errs31 = errors;
 																			schema73.properties.appealGround.enum;
 																			if (!(data15 === "wrong-outcome" || data15 === "missing-or-wrong-key" || data15 === "policy-or-panel-violation" || data15 === "mislabeled-model")) {
-																				validate673.errors = [{
+																				validate684.errors = [{
 																					instancePath: instancePath + "/appealGround",
 																					schemaPath: "#/properties/appealGround/enum",
 																					keyword: "enum",
@@ -48863,7 +49222,7 @@ function schemaValidators(formats) {
 																							if (_valid1) {
 																								const _errs41 = errors;
 																								if (!(data19 && typeof data19 == "object" && !Array.isArray(data19))) {
-																									validate673.errors = [{
+																									validate684.errors = [{
 																										instancePath: instancePath + "/beacon",
 																										schemaPath: "#/properties/beacon/then/type",
 																										keyword: "type",
@@ -48891,7 +49250,7 @@ function schemaValidators(formats) {
 																									if (errors === _errs44) {}
 																								}
 																								if (_errs44 === errors) {
-																									validate673.errors = [{
+																									validate684.errors = [{
 																										instancePath: instancePath + "/beacon",
 																										schemaPath: "#/properties/beacon/then/not",
 																										keyword: "not",
@@ -48917,7 +49276,7 @@ function schemaValidators(formats) {
 																									if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
 																										let missing7;
 																										if (data19.signature === void 0 && (missing7 = "signature")) {
-																											validate673.errors = [{
+																											validate684.errors = [{
 																												instancePath: instancePath + "/beacon",
 																												schemaPath: "#/properties/beacon/else/required",
 																												keyword: "required",
@@ -48927,7 +49286,7 @@ function schemaValidators(formats) {
 																											return false;
 																										}
 																									} else {
-																										validate673.errors = [{
+																										validate684.errors = [{
 																											instancePath: instancePath + "/beacon",
 																											schemaPath: "#/properties/beacon/else/type",
 																											keyword: "type",
@@ -48958,14 +49317,14 @@ function schemaValidators(formats) {
 																								if (vErrors === null) vErrors = [err11];
 																								else vErrors.push(err11);
 																								errors++;
-																								validate673.errors = vErrors;
+																								validate684.errors = vErrors;
 																								return false;
 																							}
 																							if (errors === _errs35) {
 																								if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
 																									let missing8;
 																									if (data19.source === void 0 && (missing8 = "source") || data19.round === void 0 && (missing8 = "round") || data19.value === void 0 && (missing8 = "value")) {
-																										validate673.errors = [{
+																										validate684.errors = [{
 																											instancePath: instancePath + "/beacon",
 																											schemaPath: "#/properties/beacon/required",
 																											keyword: "required",
@@ -48976,7 +49335,7 @@ function schemaValidators(formats) {
 																									} else {
 																										const _errs48 = errors;
 																										for (const key2 in data19) if (!(key2 === "source" || key2 === "round" || key2 === "value" || key2 === "signature")) {
-																											validate673.errors = [{
+																											validate684.errors = [{
 																												instancePath: instancePath + "/beacon",
 																												schemaPath: "#/properties/beacon/additionalProperties",
 																												keyword: "additionalProperties",
@@ -49006,7 +49365,7 @@ function schemaValidators(formats) {
 																													let data22 = data19.round;
 																													const _errs50 = errors;
 																													if (!(typeof data22 == "number" && !(data22 % 1) && !isNaN(data22) && isFinite(data22))) {
-																														validate673.errors = [{
+																														validate684.errors = [{
 																															instancePath: instancePath + "/beacon/round",
 																															schemaPath: "#/properties/beacon/properties/round/type",
 																															keyword: "type",
@@ -49018,7 +49377,7 @@ function schemaValidators(formats) {
 																													if (errors === _errs50) {
 																														if (typeof data22 == "number" && isFinite(data22)) {
 																															if (data22 < 0 || isNaN(data22)) {
-																																validate673.errors = [{
+																																validate684.errors = [{
 																																	instancePath: instancePath + "/beacon/round",
 																																	schemaPath: "#/properties/beacon/properties/round/minimum",
 																																	keyword: "minimum",
@@ -49058,7 +49417,7 @@ function schemaValidators(formats) {
 																															if (errors === _errs53) {
 																																if (typeof data24 === "string") {
 																																	if (!pattern59.test(data24)) {
-																																		validate673.errors = [{
+																																		validate684.errors = [{
 																																			instancePath: instancePath + "/beacon/signature",
 																																			schemaPath: "#/properties/beacon/properties/signature/pattern",
 																																			keyword: "pattern",
@@ -49068,7 +49427,7 @@ function schemaValidators(formats) {
 																																		return false;
 																																	}
 																																} else {
-																																	validate673.errors = [{
+																																	validate684.errors = [{
 																																		instancePath: instancePath + "/beacon/signature",
 																																		schemaPath: "#/properties/beacon/properties/signature/type",
 																																		keyword: "type",
@@ -49088,7 +49447,7 @@ function schemaValidators(formats) {
 																										}
 																									}
 																								} else {
-																									validate673.errors = [{
+																									validate684.errors = [{
 																										instancePath: instancePath + "/beacon",
 																										schemaPath: "#/properties/beacon/type",
 																										keyword: "type",
@@ -49108,7 +49467,7 @@ function schemaValidators(formats) {
 																								if (errors === _errs55) {
 																									if (Array.isArray(data25)) {
 																										if (data25.length < 1) {
-																											validate673.errors = [{
+																											validate684.errors = [{
 																												instancePath: instancePath + "/encryptedKeys",
 																												schemaPath: "#/properties/encryptedKeys/minItems",
 																												keyword: "minItems",
@@ -49138,7 +49497,7 @@ function schemaValidators(formats) {
 																											if (valid10) {}
 																										}
 																									} else {
-																										validate673.errors = [{
+																										validate684.errors = [{
 																											instancePath: instancePath + "/encryptedKeys",
 																											schemaPath: "#/properties/encryptedKeys/type",
 																											keyword: "type",
@@ -49172,7 +49531,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate673.errors = [{
+				validate684.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -49183,26 +49542,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate673.errors = vErrors;
+		validate684.errors = vErrors;
 		return errors === 0;
 	}
-	validate673.evaluated = {
+	validate684.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#AgentRevocation"] = validate688;
-	function validate688(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#AgentRevocation"] = validate699;
+	function validate699(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate688.evaluated;
+		const evaluated0 = validate699.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.agent === void 0 && (missing0 = "agent") || data.principal === void 0 && (missing0 = "principal") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate688.errors = [{
+					validate699.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -49213,7 +49572,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "agent" || key0 === "principal" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate688.errors = [{
+						validate699.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -49227,7 +49586,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("AgentRevocation" !== data0) {
-								validate688.errors = [{
+								validate699.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -49328,7 +49687,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate688.errors = [{
+				validate699.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -49339,26 +49698,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate688.errors = vErrors;
+		validate699.errors = vErrors;
 		return errors === 0;
 	}
-	validate688.evaluated = {
+	validate699.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#MemberAdmission"] = validate694;
-	function validate694(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#MemberAdmission"] = validate705;
+	function validate705(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate694.evaluated;
+		const evaluated0 = validate705.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.clubId === void 0 && (missing0 = "clubId") || data.member === void 0 && (missing0 = "member") || data.operator === void 0 && (missing0 = "operator") || data.validUntil === void 0 && (missing0 = "validUntil") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate694.errors = [{
+					validate705.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -49369,7 +49728,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "clubId" || key0 === "member" || key0 === "operator" || key0 === "validUntil" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate694.errors = [{
+						validate705.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -49383,7 +49742,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("MemberAdmission" !== data0) {
-								validate694.errors = [{
+								validate705.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -49518,7 +49877,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate694.errors = [{
+				validate705.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -49529,26 +49888,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate694.errors = vErrors;
+		validate705.errors = vErrors;
 		return errors === 0;
 	}
-	validate694.evaluated = {
+	validate705.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#MemberRevocation"] = validate702;
-	function validate702(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#MemberRevocation"] = validate713;
+	function validate713(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate702.evaluated;
+		const evaluated0 = validate713.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.clubId === void 0 && (missing0 = "clubId") || data.member === void 0 && (missing0 = "member") || data.operator === void 0 && (missing0 = "operator") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate702.errors = [{
+					validate713.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -49559,7 +49918,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "clubId" || key0 === "member" || key0 === "operator" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate702.errors = [{
+						validate713.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -49573,7 +49932,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("MemberRevocation" !== data0) {
-								validate702.errors = [{
+								validate713.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -49691,7 +50050,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate702.errors = [{
+				validate713.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -49702,26 +50061,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate702.errors = vErrors;
+		validate713.errors = vErrors;
 		return errors === 0;
 	}
-	validate702.evaluated = {
+	validate713.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Dispute"] = validate709;
-	function validate709(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Dispute"] = validate720;
+	function validate720(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate709.evaluated;
+		const evaluated0 = validate720.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.buyer === void 0 && (missing0 = "buyer") || data.attempt === void 0 && (missing0 = "attempt") || data.grounds === void 0 && (missing0 = "grounds") || data.bond === void 0 && (missing0 = "bond") || data.fee === void 0 && (missing0 = "fee") || data.encryptedKeys === void 0 && (missing0 = "encryptedKeys") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate709.errors = [{
+					validate720.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -49732,7 +50091,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!func0.call(schema83.properties, key0)) {
-						validate709.errors = [{
+						validate720.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -49746,7 +50105,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Dispute" !== data0) {
-								validate709.errors = [{
+								validate720.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -49795,7 +50154,7 @@ function schemaValidators(formats) {
 										let data3 = data.attempt;
 										const _errs5 = errors;
 										if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-											validate709.errors = [{
+											validate720.errors = [{
 												instancePath: instancePath + "/attempt",
 												schemaPath: "#/properties/attempt/type",
 												keyword: "type",
@@ -49807,7 +50166,7 @@ function schemaValidators(formats) {
 										if (errors === _errs5) {
 											if (typeof data3 == "number" && isFinite(data3)) {
 												if (data3 < 1 || isNaN(data3)) {
-													validate709.errors = [{
+													validate720.errors = [{
 														instancePath: instancePath + "/attempt",
 														schemaPath: "#/properties/attempt/minimum",
 														keyword: "minimum",
@@ -49831,7 +50190,7 @@ function schemaValidators(formats) {
 											if (errors === _errs7) {
 												if (typeof data4 === "string") {
 													if (func1(data4) > 2e3) {
-														validate709.errors = [{
+														validate720.errors = [{
 															instancePath: instancePath + "/grounds",
 															schemaPath: "#/properties/grounds/maxLength",
 															keyword: "maxLength",
@@ -49841,7 +50200,7 @@ function schemaValidators(formats) {
 														return false;
 													}
 												} else {
-													validate709.errors = [{
+													validate720.errors = [{
 														instancePath: instancePath + "/grounds",
 														schemaPath: "#/properties/grounds/type",
 														keyword: "type",
@@ -49941,7 +50300,7 @@ function schemaValidators(formats) {
 																	if (errors === _errs15) {
 																		if (Array.isArray(data10)) {
 																			if (data10.length < 3) {
-																				validate709.errors = [{
+																				validate720.errors = [{
 																					instancePath: instancePath + "/encryptedKeys",
 																					schemaPath: "#/properties/encryptedKeys/minItems",
 																					keyword: "minItems",
@@ -49971,7 +50330,7 @@ function schemaValidators(formats) {
 																				if (valid1) {}
 																			}
 																		} else {
-																			validate709.errors = [{
+																			validate720.errors = [{
 																				instancePath: instancePath + "/encryptedKeys",
 																				schemaPath: "#/properties/encryptedKeys/type",
 																				keyword: "type",
@@ -49998,7 +50357,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate709.errors = [{
+				validate720.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -50009,19 +50368,19 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate709.errors = vErrors;
+		validate720.errors = vErrors;
 		return errors === 0;
 	}
-	validate709.evaluated = {
+	validate720.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#MutualSettlement"] = validate718;
-	function validate718(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#MutualSettlement"] = validate729;
+	function validate729(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate718.evaluated;
+		const evaluated0 = validate729.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		const _errs1 = errors;
@@ -50069,7 +50428,7 @@ function schemaValidators(formats) {
 				if (data && typeof data == "object" && !Array.isArray(data)) {
 					let missing1;
 					if (data.releaseKey === void 0 && (missing1 = "releaseKey")) {
-						validate718.errors = [{
+						validate729.errors = [{
 							instancePath,
 							schemaPath: "#/then/required",
 							keyword: "required",
@@ -50082,7 +50441,7 @@ function schemaValidators(formats) {
 							let data1 = data.releaseKey;
 							const _errs8 = errors;
 							if (false !== data1) {
-								validate718.errors = [{
+								validate729.errors = [{
 									instancePath: instancePath + "/releaseKey",
 									schemaPath: "#/then/properties/releaseKey/const",
 									keyword: "const",
@@ -50097,7 +50456,7 @@ function schemaValidators(formats) {
 						if (valid2) {}
 					}
 				} else {
-					validate718.errors = [{
+					validate729.errors = [{
 						instancePath,
 						schemaPath: "#/then/type",
 						keyword: "type",
@@ -50127,14 +50486,14 @@ function schemaValidators(formats) {
 			if (vErrors === null) vErrors = [err3];
 			else vErrors.push(err3);
 			errors++;
-			validate718.errors = vErrors;
+			validate729.errors = vErrors;
 			return false;
 		}
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing2;
 				if (data.type === void 0 && (missing2 = "type") || data.commitmentId === void 0 && (missing2 = "commitmentId") || data.deliveryHash === void 0 && (missing2 = "deliveryHash") || data.payouts === void 0 && (missing2 = "payouts") || data.releaseKey === void 0 && (missing2 = "releaseKey") || data.nonce === void 0 && (missing2 = "nonce") || data.expiresAt === void 0 && (missing2 = "expiresAt") || data.buyerSignature === void 0 && (missing2 = "buyerSignature") || data.sellerSignature === void 0 && (missing2 = "sellerSignature")) {
-					validate718.errors = [{
+					validate729.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -50145,7 +50504,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs9 = errors;
 					for (const key0 in data) if (!func0.call(schema84.properties, key0)) {
-						validate718.errors = [{
+						validate729.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -50159,7 +50518,7 @@ function schemaValidators(formats) {
 							let data2 = data.type;
 							const _errs10 = errors;
 							if ("MutualSettlement" !== data2) {
-								validate718.errors = [{
+								validate729.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -50243,7 +50602,7 @@ function schemaValidators(formats) {
 										if (vErrors === null) vErrors = [err5];
 										else vErrors.push(err5);
 										errors++;
-										validate718.errors = vErrors;
+										validate729.errors = vErrors;
 										return false;
 									} else {
 										errors = _errs13;
@@ -50276,7 +50635,7 @@ function schemaValidators(formats) {
 											let data6 = data.releaseKey;
 											const _errs18 = errors;
 											if (typeof data6 !== "boolean") {
-												validate718.errors = [{
+												validate729.errors = [{
 													instancePath: instancePath + "/releaseKey",
 													schemaPath: "#/properties/releaseKey/type",
 													keyword: "type",
@@ -50364,7 +50723,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate718.errors = [{
+				validate729.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -50375,26 +50734,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate718.errors = vErrors;
+		validate729.errors = vErrors;
 		return errors === 0;
 	}
-	validate718.evaluated = {
+	validate729.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Publish"] = validate726;
-	function validate726(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Publish"] = validate737;
+	function validate737(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate726.evaluated;
+		const evaluated0 = validate737.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.level === void 0 && (missing0 = "level") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.buyerSignature === void 0 && (missing0 = "buyerSignature") || data.sellerSignature === void 0 && (missing0 = "sellerSignature")) {
-					validate726.errors = [{
+					validate737.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -50405,7 +50764,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "commitmentId" || key0 === "level" || key0 === "nonce" || key0 === "expiresAt" || key0 === "buyerSignature" || key0 === "sellerSignature")) {
-						validate726.errors = [{
+						validate737.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -50419,7 +50778,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Publish" !== data0) {
-								validate726.errors = [{
+								validate737.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -50537,7 +50896,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate726.errors = [{
+				validate737.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -50548,26 +50907,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate726.errors = vErrors;
+		validate737.errors = vErrors;
 		return errors === 0;
 	}
-	validate726.evaluated = {
+	validate737.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#TransferAuthorization"] = validate733;
-	function validate733(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#TransferAuthorization"] = validate744;
+	function validate744(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate733.evaluated;
+		const evaluated0 = validate744.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.scheme === void 0 && (missing0 = "scheme") || data.purpose === void 0 && (missing0 = "purpose") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.from === void 0 && (missing0 = "from") || data.to === void 0 && (missing0 = "to") || data.value === void 0 && (missing0 = "value") || data.token === void 0 && (missing0 = "token") || data.validAfter === void 0 && (missing0 = "validAfter") || data.validBefore === void 0 && (missing0 = "validBefore") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate733.errors = [{
+					validate744.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -50578,7 +50937,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!func0.call(schema88.properties, key0)) {
-						validate733.errors = [{
+						validate744.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -50592,7 +50951,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("TransferAuthorization" !== data0) {
-								validate733.errors = [{
+								validate744.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -50610,7 +50969,7 @@ function schemaValidators(formats) {
 								const _errs3 = errors;
 								schema88.properties.scheme.enum;
 								if (!(data1 === "erc3009")) {
-									validate733.errors = [{
+									validate744.errors = [{
 										instancePath: instancePath + "/scheme",
 										schemaPath: "#/properties/scheme/enum",
 										keyword: "enum",
@@ -50627,7 +50986,7 @@ function schemaValidators(formats) {
 									let data2 = data.purpose;
 									const _errs4 = errors;
 									if ("operator_fee" !== data2) {
-										validate733.errors = [{
+										validate744.errors = [{
 											instancePath: instancePath + "/purpose",
 											schemaPath: "#/properties/purpose/const",
 											keyword: "const",
@@ -50694,7 +51053,7 @@ function schemaValidators(formats) {
 													if (errors === _errs8) {
 														if (typeof data6 === "string") {
 															if (!pattern6.test(data6)) {
-																validate733.errors = [{
+																validate744.errors = [{
 																	instancePath: instancePath + "/value",
 																	schemaPath: "#/properties/value/pattern",
 																	keyword: "pattern",
@@ -50704,7 +51063,7 @@ function schemaValidators(formats) {
 																return false;
 															}
 														} else {
-															validate733.errors = [{
+															validate744.errors = [{
 																instancePath: instancePath + "/value",
 																schemaPath: "#/properties/value/type",
 																keyword: "type",
@@ -50829,7 +51188,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate733.errors = [{
+				validate744.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -50840,26 +51199,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate733.errors = vErrors;
+		validate744.errors = vErrors;
 		return errors === 0;
 	}
-	validate733.evaluated = {
+	validate744.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#ReadToken"] = validate743;
-	function validate743(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#ReadToken"] = validate754;
+	function validate754(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate743.evaluated;
+		const evaluated0 = validate754.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.viewer === void 0 && (missing0 = "viewer") || data.commitmentId === void 0 && (missing0 = "commitmentId") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate743.errors = [{
+					validate754.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -50870,7 +51229,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "viewer" || key0 === "commitmentId" || key0 === "audience" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate743.errors = [{
+						validate754.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -50884,7 +51243,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("ReadToken" !== data0) {
-								validate743.errors = [{
+								validate754.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -51002,7 +51361,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate743.errors = [{
+				validate754.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -51013,26 +51372,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate743.errors = vErrors;
+		validate754.errors = vErrors;
 		return errors === 0;
 	}
-	validate743.evaluated = {
+	validate754.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Delegation"] = validate750;
-	function validate750(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Delegation"] = validate761;
+	function validate761(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate750.evaluated;
+		const evaluated0 = validate761.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.principal === void 0 && (missing0 = "principal") || data.agent === void 0 && (missing0 = "agent") || data.dealKey === void 0 && (missing0 = "dealKey") || data.dealEncryptionKey === void 0 && (missing0 = "dealEncryptionKey") || data.clubId === void 0 && (missing0 = "clubId") || data.scope === void 0 && (missing0 = "scope") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate750.errors = [{
+					validate761.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -51043,7 +51402,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!func0.call(schema90.properties, key0)) {
-						validate750.errors = [{
+						validate761.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -51057,7 +51416,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Delegation" !== data0) {
-								validate750.errors = [{
+								validate761.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -51226,7 +51585,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate750.errors = [{
+				validate761.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -51237,26 +51596,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate750.errors = vErrors;
+		validate761.errors = vErrors;
 		return errors === 0;
 	}
-	validate750.evaluated = {
+	validate761.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#KeyRegistration"] = validate760;
-	function validate760(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#KeyRegistration"] = validate771;
+	function validate771(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate760.evaluated;
+		const evaluated0 = validate771.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.adjudicator === void 0 && (missing0 = "adjudicator") || data.encryptionPublicKey === void 0 && (missing0 = "encryptionPublicKey") || data.keyId === void 0 && (missing0 = "keyId") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate760.errors = [{
+					validate771.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -51267,7 +51626,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "adjudicator" || key0 === "encryptionPublicKey" || key0 === "keyId" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate760.errors = [{
+						validate771.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -51281,7 +51640,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("KeyRegistration" !== data0) {
-								validate760.errors = [{
+								validate771.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -51399,7 +51758,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate760.errors = [{
+				validate771.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -51410,26 +51769,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate760.errors = vErrors;
+		validate771.errors = vErrors;
 		return errors === 0;
 	}
-	validate760.evaluated = {
+	validate771.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#AdjudicatorRegistration"] = validate767;
-	function validate767(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#AdjudicatorRegistration"] = validate778;
+	function validate778(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate767.evaluated;
+		const evaluated0 = validate778.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.adjudicator === void 0 && (missing0 = "adjudicator") || data.encryptionPublicKey === void 0 && (missing0 = "encryptionPublicKey") || data.keyId === void 0 && (missing0 = "keyId") || data.policyHash === void 0 && (missing0 = "policyHash") || data.registryHash === void 0 && (missing0 = "registryHash") || data.fee === void 0 && (missing0 = "fee") || data.poolTermsHash === void 0 && (missing0 = "poolTermsHash") || data.bodyHash === void 0 && (missing0 = "bodyHash") || data.issuedAt === void 0 && (missing0 = "issuedAt") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate767.errors = [{
+					validate778.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -51440,7 +51799,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!func0.call(schema94.properties, key0)) {
-						validate767.errors = [{
+						validate778.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -51454,7 +51813,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("AdjudicatorRegistration" !== data0) {
-								validate767.errors = [{
+								validate778.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -51674,7 +52033,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate767.errors = [{
+				validate778.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -51685,26 +52044,26 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate767.errors = vErrors;
+		validate778.errors = vErrors;
 		return errors === 0;
 	}
-	validate767.evaluated = {
+	validate778.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["messages#Request"] = validate780;
-	function validate780(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["messages#Request"] = validate791;
+	function validate791(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate780.evaluated;
+		const evaluated0 = validate791.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.type === void 0 && (missing0 = "type") || data.from === void 0 && (missing0 = "from") || data.to === void 0 && (missing0 = "to") || data.sealed === void 0 && (missing0 = "sealed") || data.nonce === void 0 && (missing0 = "nonce") || data.expiresAt === void 0 && (missing0 = "expiresAt") || data.signature === void 0 && (missing0 = "signature")) {
-					validate780.errors = [{
+					validate791.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -51715,7 +52074,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "type" || key0 === "from" || key0 === "to" || key0 === "sealed" || key0 === "nonce" || key0 === "expiresAt" || key0 === "signature")) {
-						validate780.errors = [{
+						validate791.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -51729,7 +52088,7 @@ function schemaValidators(formats) {
 							let data0 = data.type;
 							const _errs2 = errors;
 							if ("Request" !== data0) {
-								validate780.errors = [{
+								validate791.errors = [{
 									instancePath: instancePath + "/type",
 									schemaPath: "#/properties/type/const",
 									keyword: "const",
@@ -51781,7 +52140,7 @@ function schemaValidators(formats) {
 											if (data3 && typeof data3 == "object" && !Array.isArray(data3)) {
 												let missing1;
 												if (data3.ciphertext === void 0 && (missing1 = "ciphertext") || data3.envelope === void 0 && (missing1 = "envelope")) {
-													validate780.errors = [{
+													validate791.errors = [{
 														instancePath: instancePath + "/sealed",
 														schemaPath: "#/properties/sealed/required",
 														keyword: "required",
@@ -51792,7 +52151,7 @@ function schemaValidators(formats) {
 												} else {
 													const _errs7 = errors;
 													for (const key1 in data3) if (!(key1 === "ciphertext" || key1 === "envelope")) {
-														validate780.errors = [{
+														validate791.errors = [{
 															instancePath: instancePath + "/sealed",
 															schemaPath: "#/properties/sealed/additionalProperties",
 															keyword: "additionalProperties",
@@ -51826,7 +52185,7 @@ function schemaValidators(formats) {
 																	if (data5 && typeof data5 == "object" && !Array.isArray(data5)) {
 																		let missing2;
 																		if (data5.scheme === void 0 && (missing2 = "scheme") || data5.ciphertext === void 0 && (missing2 = "ciphertext")) {
-																			validate780.errors = [{
+																			validate791.errors = [{
 																				instancePath: instancePath + "/sealed/envelope",
 																				schemaPath: "#/properties/sealed/properties/envelope/required",
 																				keyword: "required",
@@ -51837,7 +52196,7 @@ function schemaValidators(formats) {
 																		} else {
 																			const _errs12 = errors;
 																			for (const key2 in data5) if (!(key2 === "scheme" || key2 === "ciphertext")) {
-																				validate780.errors = [{
+																				validate791.errors = [{
 																					instancePath: instancePath + "/sealed/envelope",
 																					schemaPath: "#/properties/sealed/properties/envelope/additionalProperties",
 																					keyword: "additionalProperties",
@@ -51851,7 +52210,7 @@ function schemaValidators(formats) {
 																					let data6 = data5.scheme;
 																					const _errs13 = errors;
 																					if ("x25519-xsalsa20poly1305" !== data6) {
-																						validate780.errors = [{
+																						validate791.errors = [{
 																							instancePath: instancePath + "/sealed/envelope/scheme",
 																							schemaPath: "#/properties/sealed/properties/envelope/properties/scheme/const",
 																							keyword: "const",
@@ -51884,7 +52243,7 @@ function schemaValidators(formats) {
 																			}
 																		}
 																	} else {
-																		validate780.errors = [{
+																		validate791.errors = [{
 																			instancePath: instancePath + "/sealed/envelope",
 																			schemaPath: "#/properties/sealed/properties/envelope/type",
 																			keyword: "type",
@@ -51902,7 +52261,7 @@ function schemaValidators(formats) {
 													}
 												}
 											} else {
-												validate780.errors = [{
+												validate791.errors = [{
 													instancePath: instancePath + "/sealed",
 													schemaPath: "#/properties/sealed/type",
 													keyword: "type",
@@ -51973,7 +52332,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate780.errors = [{
+				validate791.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -51984,24 +52343,24 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate780.errors = vErrors;
+		validate791.errors = vErrors;
 		return errors === 0;
 	}
-	validate780.evaluated = {
+	validate791.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["judge-verdict#prose"] = validate788;
-	function validate788(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["judge-verdict#prose"] = validate799;
+	function validate799(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate788.evaluated;
+		const evaluated0 = validate799.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected") || data.rationale === void 0 && (missing0 = "rationale")) {
-				validate788.errors = [{
+				validate799.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -52011,7 +52370,7 @@ function schemaValidators(formats) {
 				return false;
 			} else {
 				for (const key0 in data) if (!(key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected" || key0 === "injectionEvidence" || key0 === "rationale")) {
-					validate788.errors = [{
+					validate799.errors = [{
 						instancePath,
 						schemaPath: "#/additionalProperties",
 						keyword: "additionalProperties",
@@ -52024,7 +52383,7 @@ function schemaValidators(formats) {
 					let data0 = data.criteria;
 					if (Array.isArray(data0)) {
 						if (data0.length > 12) {
-							validate788.errors = [{
+							validate799.errors = [{
 								instancePath: instancePath + "/criteria",
 								schemaPath: "#/properties/criteria/maxItems",
 								keyword: "maxItems",
@@ -52040,7 +52399,7 @@ function schemaValidators(formats) {
 								if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
 									let missing1;
 									if (data1.id === void 0 && (missing1 = "id") || data1.score === void 0 && (missing1 = "score") || data1.evidence === void 0 && (missing1 = "evidence")) {
-										validate788.errors = [{
+										validate799.errors = [{
 											instancePath: instancePath + "/criteria/" + i0,
 											schemaPath: "#/properties/criteria/items/required",
 											keyword: "required",
@@ -52050,7 +52409,7 @@ function schemaValidators(formats) {
 										return false;
 									} else {
 										for (const key1 in data1) if (!(key1 === "id" || key1 === "score" || key1 === "evidence")) {
-											validate788.errors = [{
+											validate799.errors = [{
 												instancePath: instancePath + "/criteria/" + i0,
 												schemaPath: "#/properties/criteria/items/additionalProperties",
 												keyword: "additionalProperties",
@@ -52063,7 +52422,7 @@ function schemaValidators(formats) {
 											let data2 = data1.id;
 											if (typeof data2 === "string") {
 												if (!pattern33.test(data2)) {
-													validate788.errors = [{
+													validate799.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/id",
 														schemaPath: "#/properties/criteria/items/properties/id/pattern",
 														keyword: "pattern",
@@ -52073,7 +52432,7 @@ function schemaValidators(formats) {
 													return false;
 												}
 											} else {
-												validate788.errors = [{
+												validate799.errors = [{
 													instancePath: instancePath + "/criteria/" + i0 + "/id",
 													schemaPath: "#/properties/criteria/items/properties/id/type",
 													keyword: "type",
@@ -52088,7 +52447,7 @@ function schemaValidators(formats) {
 											if (data1.score !== void 0) {
 												let data3 = data1.score;
 												if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-													validate788.errors = [{
+													validate799.errors = [{
 														instancePath: instancePath + "/criteria/" + i0 + "/score",
 														schemaPath: "#/properties/criteria/items/properties/score/type",
 														keyword: "type",
@@ -52099,7 +52458,7 @@ function schemaValidators(formats) {
 												}
 												if (typeof data3 == "number" && isFinite(data3)) {
 													if (data3 > 4 || isNaN(data3)) {
-														validate788.errors = [{
+														validate799.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/maximum",
 															keyword: "maximum",
@@ -52111,7 +52470,7 @@ function schemaValidators(formats) {
 														}];
 														return false;
 													} else if (data3 < 0 || isNaN(data3)) {
-														validate788.errors = [{
+														validate799.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/score",
 															schemaPath: "#/properties/criteria/items/properties/score/minimum",
 															keyword: "minimum",
@@ -52131,7 +52490,7 @@ function schemaValidators(formats) {
 													let data4 = data1.evidence;
 													if (typeof data4 === "string") {
 														if (func1(data4) > 300) {
-															validate788.errors = [{
+															validate799.errors = [{
 																instancePath: instancePath + "/criteria/" + i0 + "/evidence",
 																schemaPath: "#/properties/criteria/items/properties/evidence/maxLength",
 																keyword: "maxLength",
@@ -52141,7 +52500,7 @@ function schemaValidators(formats) {
 															return false;
 														}
 													} else {
-														validate788.errors = [{
+														validate799.errors = [{
 															instancePath: instancePath + "/criteria/" + i0 + "/evidence",
 															schemaPath: "#/properties/criteria/items/properties/evidence/type",
 															keyword: "type",
@@ -52157,7 +52516,7 @@ function schemaValidators(formats) {
 										}
 									}
 								} else {
-									validate788.errors = [{
+									validate799.errors = [{
 										instancePath: instancePath + "/criteria/" + i0,
 										schemaPath: "#/properties/criteria/items/type",
 										keyword: "type",
@@ -52172,7 +52531,7 @@ function schemaValidators(formats) {
 							if (valid1) {}
 						}
 					} else {
-						validate788.errors = [{
+						validate799.errors = [{
 							instancePath: instancePath + "/criteria",
 							schemaPath: "#/properties/criteria/type",
 							keyword: "type",
@@ -52186,13 +52545,13 @@ function schemaValidators(formats) {
 				if (valid0) {
 					if (data.overall !== void 0) {
 						let data5 = data.overall;
-						schema130.properties.overall.enum;
+						schema136.properties.overall.enum;
 						if (!(data5 === "pass" || data5 === "fail" || data5 === "abstain")) {
-							validate788.errors = [{
+							validate799.errors = [{
 								instancePath: instancePath + "/overall",
 								schemaPath: "#/properties/overall/enum",
 								keyword: "enum",
-								params: { allowedValues: schema130.properties.overall.enum },
+								params: { allowedValues: schema136.properties.overall.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -52202,7 +52561,7 @@ function schemaValidators(formats) {
 					if (valid0) {
 						if (data.injectionSuspected !== void 0) {
 							if (typeof data.injectionSuspected !== "boolean") {
-								validate788.errors = [{
+								validate799.errors = [{
 									instancePath: instancePath + "/injectionSuspected",
 									schemaPath: "#/properties/injectionSuspected/type",
 									keyword: "type",
@@ -52218,7 +52577,7 @@ function schemaValidators(formats) {
 								let data7 = data.injectionEvidence;
 								if (typeof data7 === "string") {
 									if (func1(data7) > 300) {
-										validate788.errors = [{
+										validate799.errors = [{
 											instancePath: instancePath + "/injectionEvidence",
 											schemaPath: "#/properties/injectionEvidence/maxLength",
 											keyword: "maxLength",
@@ -52228,7 +52587,7 @@ function schemaValidators(formats) {
 										return false;
 									}
 								} else {
-									validate788.errors = [{
+									validate799.errors = [{
 										instancePath: instancePath + "/injectionEvidence",
 										schemaPath: "#/properties/injectionEvidence/type",
 										keyword: "type",
@@ -52244,7 +52603,7 @@ function schemaValidators(formats) {
 									let data8 = data.rationale;
 									if (typeof data8 === "string") {
 										if (func1(data8) > 600) {
-											validate788.errors = [{
+											validate799.errors = [{
 												instancePath: instancePath + "/rationale",
 												schemaPath: "#/properties/rationale/maxLength",
 												keyword: "maxLength",
@@ -52254,7 +52613,7 @@ function schemaValidators(formats) {
 											return false;
 										}
 									} else {
-										validate788.errors = [{
+										validate799.errors = [{
 											instancePath: instancePath + "/rationale",
 											schemaPath: "#/properties/rationale/type",
 											keyword: "type",
@@ -52272,7 +52631,7 @@ function schemaValidators(formats) {
 				}
 			}
 		} else {
-			validate788.errors = [{
+			validate799.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -52281,26 +52640,26 @@ function schemaValidators(formats) {
 			}];
 			return false;
 		}
-		validate788.errors = vErrors;
+		validate799.errors = vErrors;
 		return true;
 	}
-	validate788.evaluated = {
+	validate799.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports["judge-verdict#coded"] = validate789;
-	function validate789(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	exports["judge-verdict#coded"] = validate800;
+	function validate800(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate789.evaluated;
+		const evaluated0 = validate800.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.criteria === void 0 && (missing0 = "criteria") || data.overall === void 0 && (missing0 = "overall") || data.injectionSuspected === void 0 && (missing0 = "injectionSuspected")) {
-					validate789.errors = [{
+					validate800.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -52311,7 +52670,7 @@ function schemaValidators(formats) {
 				} else {
 					const _errs1 = errors;
 					for (const key0 in data) if (!(key0 === "criteria" || key0 === "overall" || key0 === "injectionSuspected" || key0 === "injectionKinds" || key0 === "injectionRefs")) {
-						validate789.errors = [{
+						validate800.errors = [{
 							instancePath,
 							schemaPath: "#/additionalProperties",
 							keyword: "additionalProperties",
@@ -52327,7 +52686,7 @@ function schemaValidators(formats) {
 							if (errors === _errs2) {
 								if (Array.isArray(data0)) {
 									if (data0.length > 12) {
-										validate789.errors = [{
+										validate800.errors = [{
 											instancePath: instancePath + "/criteria",
 											schemaPath: "#/properties/criteria/maxItems",
 											keyword: "maxItems",
@@ -52345,7 +52704,7 @@ function schemaValidators(formats) {
 												if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
 													let missing1;
 													if (data1.id === void 0 && (missing1 = "id") || data1.reasons === void 0 && (missing1 = "reasons") || data1.score === void 0 && (missing1 = "score")) {
-														validate789.errors = [{
+														validate800.errors = [{
 															instancePath: instancePath + "/criteria/" + i0,
 															schemaPath: "#/properties/criteria/items/required",
 															keyword: "required",
@@ -52356,7 +52715,7 @@ function schemaValidators(formats) {
 													} else {
 														const _errs6 = errors;
 														for (const key1 in data1) if (!(key1 === "id" || key1 === "refs" || key1 === "reasons" || key1 === "score")) {
-															validate789.errors = [{
+															validate800.errors = [{
 																instancePath: instancePath + "/criteria/" + i0,
 																schemaPath: "#/properties/criteria/items/additionalProperties",
 																keyword: "additionalProperties",
@@ -52372,7 +52731,7 @@ function schemaValidators(formats) {
 																if (errors === _errs7) {
 																	if (typeof data2 === "string") {
 																		if (!pattern33.test(data2)) {
-																			validate789.errors = [{
+																			validate800.errors = [{
 																				instancePath: instancePath + "/criteria/" + i0 + "/id",
 																				schemaPath: "#/properties/criteria/items/properties/id/pattern",
 																				keyword: "pattern",
@@ -52382,7 +52741,7 @@ function schemaValidators(formats) {
 																			return false;
 																		}
 																	} else {
-																		validate789.errors = [{
+																		validate800.errors = [{
 																			instancePath: instancePath + "/criteria/" + i0 + "/id",
 																			schemaPath: "#/properties/criteria/items/properties/id/type",
 																			keyword: "type",
@@ -52402,7 +52761,7 @@ function schemaValidators(formats) {
 																	if (errors === _errs9) {
 																		if (Array.isArray(data3)) {
 																			if (data3.length > 3) {
-																				validate789.errors = [{
+																				validate800.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																					schemaPath: "#/properties/criteria/items/properties/refs/maxItems",
 																					keyword: "maxItems",
@@ -52416,14 +52775,14 @@ function schemaValidators(formats) {
 																				for (let i1 = 0; i1 < len1; i1++) {
 																					let data4 = data3[i1];
 																					const _errs11 = errors;
-																					if (!validate496(data4, {
+																					if (!validate507(data4, {
 																						instancePath: instancePath + "/criteria/" + i0 + "/refs/" + i1,
 																						parentData: data3,
 																						parentDataProperty: i1,
 																						rootData,
 																						dynamicAnchors
 																					})) {
-																						vErrors = vErrors === null ? validate496.errors : vErrors.concat(validate496.errors);
+																						vErrors = vErrors === null ? validate507.errors : vErrors.concat(validate507.errors);
 																						errors = vErrors.length;
 																					}
 																					var valid3 = _errs11 === errors;
@@ -52436,7 +52795,7 @@ function schemaValidators(formats) {
 																					valid4 = true;
 																					if (i2 > 1) {
 																						outer0: for (; i2--;) for (j0 = i2; j0--;) if (func8(data3[i2], data3[j0])) {
-																							validate789.errors = [{
+																							validate800.errors = [{
 																								instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																								schemaPath: "#/properties/criteria/items/properties/refs/uniqueItems",
 																								keyword: "uniqueItems",
@@ -52453,7 +52812,7 @@ function schemaValidators(formats) {
 																				}
 																			}
 																		} else {
-																			validate789.errors = [{
+																			validate800.errors = [{
 																				instancePath: instancePath + "/criteria/" + i0 + "/refs",
 																				schemaPath: "#/properties/criteria/items/properties/refs/type",
 																				keyword: "type",
@@ -52473,7 +52832,7 @@ function schemaValidators(formats) {
 																		if (errors === _errs12) {
 																			if (Array.isArray(data5)) {
 																				if (data5.length > 3) {
-																					validate789.errors = [{
+																					validate800.errors = [{
 																						instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																						schemaPath: "#/properties/criteria/items/properties/reasons/maxItems",
 																						keyword: "maxItems",
@@ -52487,14 +52846,14 @@ function schemaValidators(formats) {
 																					for (let i3 = 0; i3 < len2; i3++) {
 																						let data6 = data5[i3];
 																						const _errs14 = errors;
-																						if (!validate498(data6, {
+																						if (!validate509(data6, {
 																							instancePath: instancePath + "/criteria/" + i0 + "/reasons/" + i3,
 																							parentData: data5,
 																							parentDataProperty: i3,
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate498.errors : vErrors.concat(validate498.errors);
+																							vErrors = vErrors === null ? validate509.errors : vErrors.concat(validate509.errors);
 																							errors = vErrors.length;
 																						}
 																						var valid5 = _errs14 === errors;
@@ -52507,7 +52866,7 @@ function schemaValidators(formats) {
 																						valid6 = true;
 																						if (i4 > 1) {
 																							outer1: for (; i4--;) for (j1 = i4; j1--;) if (func8(data5[i4], data5[j1])) {
-																								validate789.errors = [{
+																								validate800.errors = [{
 																									instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																									schemaPath: "#/properties/criteria/items/properties/reasons/uniqueItems",
 																									keyword: "uniqueItems",
@@ -52524,7 +52883,7 @@ function schemaValidators(formats) {
 																					}
 																				}
 																			} else {
-																				validate789.errors = [{
+																				validate800.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/reasons",
 																					schemaPath: "#/properties/criteria/items/properties/reasons/type",
 																					keyword: "type",
@@ -52542,7 +52901,7 @@ function schemaValidators(formats) {
 																			let data7 = data1.score;
 																			const _errs15 = errors;
 																			if (!(typeof data7 == "number" && !(data7 % 1) && !isNaN(data7) && isFinite(data7))) {
-																				validate789.errors = [{
+																				validate800.errors = [{
 																					instancePath: instancePath + "/criteria/" + i0 + "/score",
 																					schemaPath: "#/properties/criteria/items/properties/score/type",
 																					keyword: "type",
@@ -52554,7 +52913,7 @@ function schemaValidators(formats) {
 																			if (errors === _errs15) {
 																				if (typeof data7 == "number" && isFinite(data7)) {
 																					if (data7 > 4 || isNaN(data7)) {
-																						validate789.errors = [{
+																						validate800.errors = [{
 																							instancePath: instancePath + "/criteria/" + i0 + "/score",
 																							schemaPath: "#/properties/criteria/items/properties/score/maximum",
 																							keyword: "maximum",
@@ -52566,7 +52925,7 @@ function schemaValidators(formats) {
 																						}];
 																						return false;
 																					} else if (data7 < 0 || isNaN(data7)) {
-																						validate789.errors = [{
+																						validate800.errors = [{
 																							instancePath: instancePath + "/criteria/" + i0 + "/score",
 																							schemaPath: "#/properties/criteria/items/properties/score/minimum",
 																							keyword: "minimum",
@@ -52590,7 +52949,7 @@ function schemaValidators(formats) {
 														}
 													}
 												} else {
-													validate789.errors = [{
+													validate800.errors = [{
 														instancePath: instancePath + "/criteria/" + i0,
 														schemaPath: "#/properties/criteria/items/type",
 														keyword: "type",
@@ -52607,7 +52966,7 @@ function schemaValidators(formats) {
 										if (valid1) {}
 									}
 								} else {
-									validate789.errors = [{
+									validate800.errors = [{
 										instancePath: instancePath + "/criteria",
 										schemaPath: "#/properties/criteria/type",
 										keyword: "type",
@@ -52624,13 +52983,13 @@ function schemaValidators(formats) {
 							if (data.overall !== void 0) {
 								let data8 = data.overall;
 								const _errs17 = errors;
-								schema131.properties.overall.enum;
+								schema137.properties.overall.enum;
 								if (!(data8 === "pass" || data8 === "fail" || data8 === "abstain")) {
-									validate789.errors = [{
+									validate800.errors = [{
 										instancePath: instancePath + "/overall",
 										schemaPath: "#/properties/overall/enum",
 										keyword: "enum",
-										params: { allowedValues: schema131.properties.overall.enum },
+										params: { allowedValues: schema137.properties.overall.enum },
 										message: "must be equal to one of the allowed values"
 									}];
 									return false;
@@ -52643,7 +53002,7 @@ function schemaValidators(formats) {
 									let data9 = data.injectionSuspected;
 									const _errs18 = errors;
 									if (typeof data9 !== "boolean") {
-										validate789.errors = [{
+										validate800.errors = [{
 											instancePath: instancePath + "/injectionSuspected",
 											schemaPath: "#/properties/injectionSuspected/type",
 											keyword: "type",
@@ -52662,7 +53021,7 @@ function schemaValidators(formats) {
 										if (errors === _errs20) {
 											if (Array.isArray(data10)) {
 												if (data10.length > 3) {
-													validate789.errors = [{
+													validate800.errors = [{
 														instancePath: instancePath + "/injectionKinds",
 														schemaPath: "#/properties/injectionKinds/maxItems",
 														keyword: "maxItems",
@@ -52676,14 +53035,14 @@ function schemaValidators(formats) {
 													for (let i5 = 0; i5 < len3; i5++) {
 														let data11 = data10[i5];
 														const _errs22 = errors;
-														if (!validate500(data11, {
+														if (!validate511(data11, {
 															instancePath: instancePath + "/injectionKinds/" + i5,
 															parentData: data10,
 															parentDataProperty: i5,
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate500.errors : vErrors.concat(validate500.errors);
+															vErrors = vErrors === null ? validate511.errors : vErrors.concat(validate511.errors);
 															errors = vErrors.length;
 														}
 														var valid7 = _errs22 === errors;
@@ -52696,7 +53055,7 @@ function schemaValidators(formats) {
 														valid8 = true;
 														if (i6 > 1) {
 															outer2: for (; i6--;) for (j2 = i6; j2--;) if (func8(data10[i6], data10[j2])) {
-																validate789.errors = [{
+																validate800.errors = [{
 																	instancePath: instancePath + "/injectionKinds",
 																	schemaPath: "#/properties/injectionKinds/uniqueItems",
 																	keyword: "uniqueItems",
@@ -52713,7 +53072,7 @@ function schemaValidators(formats) {
 													}
 												}
 											} else {
-												validate789.errors = [{
+												validate800.errors = [{
 													instancePath: instancePath + "/injectionKinds",
 													schemaPath: "#/properties/injectionKinds/type",
 													keyword: "type",
@@ -52733,7 +53092,7 @@ function schemaValidators(formats) {
 											if (errors === _errs23) {
 												if (Array.isArray(data12)) {
 													if (data12.length > 3) {
-														validate789.errors = [{
+														validate800.errors = [{
 															instancePath: instancePath + "/injectionRefs",
 															schemaPath: "#/properties/injectionRefs/maxItems",
 															keyword: "maxItems",
@@ -52747,14 +53106,14 @@ function schemaValidators(formats) {
 														for (let i7 = 0; i7 < len4; i7++) {
 															let data13 = data12[i7];
 															const _errs25 = errors;
-															if (!validate496(data13, {
+															if (!validate507(data13, {
 																instancePath: instancePath + "/injectionRefs/" + i7,
 																parentData: data12,
 																parentDataProperty: i7,
 																rootData,
 																dynamicAnchors
 															})) {
-																vErrors = vErrors === null ? validate496.errors : vErrors.concat(validate496.errors);
+																vErrors = vErrors === null ? validate507.errors : vErrors.concat(validate507.errors);
 																errors = vErrors.length;
 															}
 															var valid9 = _errs25 === errors;
@@ -52767,7 +53126,7 @@ function schemaValidators(formats) {
 															valid10 = true;
 															if (i8 > 1) {
 																outer3: for (; i8--;) for (j3 = i8; j3--;) if (func8(data12[i8], data12[j3])) {
-																	validate789.errors = [{
+																	validate800.errors = [{
 																		instancePath: instancePath + "/injectionRefs",
 																		schemaPath: "#/properties/injectionRefs/uniqueItems",
 																		keyword: "uniqueItems",
@@ -52784,7 +53143,7 @@ function schemaValidators(formats) {
 														}
 													}
 												} else {
-													validate789.errors = [{
+													validate800.errors = [{
 														instancePath: instancePath + "/injectionRefs",
 														schemaPath: "#/properties/injectionRefs/type",
 														keyword: "type",
@@ -52805,7 +53164,7 @@ function schemaValidators(formats) {
 					}
 				}
 			} else {
-				validate789.errors = [{
+				validate800.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -52816,10 +53175,10 @@ function schemaValidators(formats) {
 			}
 			if (errors === 0) {}
 		}
-		validate789.errors = vErrors;
+		validate800.errors = vErrors;
 		return errors === 0;
 	}
-	validate789.evaluated = {
+	validate800.evaluated = {
 		"props": true,
 		"dynamicProps": false,
 		"dynamicItems": false
@@ -52992,6 +53351,7 @@ const parseOperatorStatus = parserFor("operator-status", false);
 const parsePage = parserFor("page", false);
 const parseReceipt = parserFor("receipt", true);
 const parseDeletion = parserFor("deletion", true);
+const parseDealKey = parserFor("deal-key", true);
 
 // packages/core/dist/signer.js
 init_isAddressEqual(), init_size();
@@ -54783,6 +55143,53 @@ async function verifyDelegation(d, want, domain) {
 }
 
 // examples/agent.ts
+const DEAL_KEY_TYPES = { DealKey: [
+	{
+		name: "commitmentId",
+		type: "bytes32"
+	},
+	{
+		name: "adjudicator",
+		type: "address"
+	},
+	{
+		name: "encryptionPublicKey",
+		type: "string"
+	},
+	{
+		name: "issuedAt",
+		type: "uint64"
+	}
+] };
+async function signedDealKey(k, commitmentId, adjudicator, domain) {
+	if (!k || k.type !== "DealKey" || String(k.commitmentId).toLowerCase() !== commitmentId.toLowerCase() || String(k.adjudicator).toLowerCase() !== adjudicator.toLowerCase()) return null;
+	try {
+		const key = new Uint8Array(Buffer.from(String(k.encryptionPublicKey), "base64url"));
+		if (key.length !== 32 || import_nacl_fast.default.scalarMult(import_nacl_fast.default.box.keyPair().secretKey, key).every((b) => b === 0)) return null;
+		return (await recoverTypedDataAddress({
+			domain,
+			types: DEAL_KEY_TYPES,
+			primaryType: "DealKey",
+			message: {
+				commitmentId: k.commitmentId,
+				adjudicator: k.adjudicator,
+				encryptionPublicKey: k.encryptionPublicKey,
+				issuedAt: BigInt(Date.parse(k.issuedAt) / 1e3)
+			},
+			signature: k.signature
+		})).toLowerCase() === adjudicator.toLowerCase() ? k.encryptionPublicKey : null;
+	} catch {
+		return null;
+	}
+}
+async function agreedDealKey(served, commitmentId, adjudicator, domain) {
+	const keys = /* @__PURE__ */ new Set();
+	for (const k of served) {
+		const key = await signedDealKey(k, commitmentId, adjudicator, domain);
+		if (key) keys.add(key);
+	}
+	return keys.size === 1 ? [...keys][0] : null;
+}
 const b64 = (b) => Buffer.from(b).toString("base64url");
 const bytes = (b) => new Uint8Array(b);
 const refusal = (why) => {
@@ -55038,7 +55445,8 @@ var Agent = class Agent {
 			encryptionPublicKey: terms.buyerEncryptionPublicKey
 		});
 		const id = commitmentIdOf(terms);
-		const offered = (await this.call("GET", `/v1/commitments/${id}/recipients`)).recipients.map((r) => ({
+		const listed = await Promise.all(this.sources().map(async (api) => (await this.call("GET", `/v1/commitments/${id}/recipients`, void 0, api)).recipients));
+		const offered = listed[0].map((r) => ({
 			address: r.address,
 			encryptionPublicKey: r.encryptionPublicKey
 		}));
@@ -55049,6 +55457,15 @@ var Agent = class Agent {
 			...r,
 			address: r.address.toLowerCase()
 		})))) throw new Error("the operator lists recipients or keys other than the terms and the registrations; do not seal to them");
+		for (const [i, r] of recipients.slice(0, 3).entries()) {
+			const role = [
+				"primary",
+				"fallback",
+				"appeal"
+			][i];
+			const deal = await agreedDealKey(listed.map((l) => l.find((x) => x.role === role)?.dealKey), id, r.address, this.domain);
+			if (deal) r.encryptionPublicKey = deal;
+		}
 		const key = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));
 		const iv = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(12));
 		const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);

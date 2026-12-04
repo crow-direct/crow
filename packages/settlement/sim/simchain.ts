@@ -41,7 +41,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { encodePacked, keccak256 } from 'viem';
-import type { DryRunSubmission, Settlement, Submission, SubmitOptions, SubmitResult, TimeoutKind } from '../src/interface.js';
+import type { DryRunSubmission, Settlement, StateOptions, Submission, SubmitOptions, SubmitResult, TimeoutKind } from '../src/interface.js';
 import { oversizedPartySignature, Refusal, refuse, toJson } from '../src/util.js';
 
 export interface Genesis {
@@ -392,9 +392,9 @@ export class SimChain implements Settlement {
     return this.w.recs.get(id)?.state.terms ?? null;
   }
 
-  async state(id: Hex32): Promise<CommitmentStateView | null> {
+  async state(id: Hex32, options: StateOptions = {}): Promise<CommitmentStateView | null> {
     const r = this.w.recs.get(id);
-    return r ? this.view(id, r, (a) => this.w.ledger.get(a) ?? 0n) : null;
+    return r ? this.view(id, r, options.balances === false ? null : (a) => this.w.ledger.get(a) ?? 0n) : null;
   }
 
   async *events(fromSeq = 0): AsyncIterable<SettlementEvent> {
@@ -977,7 +977,7 @@ export class SimChain implements Settlement {
     return id;
   }
 
-  private view(id: Hex32, rec: Rec, bal: (account: string) => bigint): CommitmentStateView {
+  private view(id: Hex32, rec: Rec, bal: ((account: string) => bigint) | null): CommitmentStateView {
     const s = rec.state;
     const t = s.terms.timing;
     const deadlines: Record<string, Timestamp> = { offerExpiresAt: t.offerExpiresAt, fundBy: t.fundBy, deliverBy: t.deliverBy, judgeBy: t.judgeBy, fallbackBy: t.fallbackBy };
@@ -996,7 +996,7 @@ export class SimChain implements Settlement {
     const attempt = 'delivery' in s ? s.delivery.attempt : s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? 1 : 0;
     const posted = postedDeliveryHash(s);
     const token = this.genesis.token;
-    const amount = (a: Address): TokenAmount => ({ token, amount: bal(account.party(a)).toString() as TokenAmount['amount'] });
+    const amount = (read: (account: string) => bigint, a: Address): TokenAmount => ({ token, amount: read(account.party(a)).toString() as TokenAmount['amount'] });
     const view: CommitmentStateView = {
       commitmentId: id,
       escrowState: s.kind,
@@ -1005,7 +1005,7 @@ export class SimChain implements Settlement {
       ...(posted ? { deliveryHash: posted } : {}),
       ...hold,
       deadlines,
-      balances: { [s.terms.buyerPaymentAddress]: amount(s.terms.buyerPaymentAddress), [s.terms.sellerPayoutAddress]: amount(s.terms.sellerPayoutAddress) },
+      ...(bal ? { balances: { [s.terms.buyerPaymentAddress]: amount(bal, s.terms.buyerPaymentAddress), [s.terms.sellerPayoutAddress]: amount(bal, s.terms.sellerPayoutAddress) } } : {}),
       settledAt: s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? s.settledAt : null,
       finalAt: this.finalAt(rec),
       lastEventSeq: rec.lastEventSeq,

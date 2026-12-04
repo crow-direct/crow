@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.17/commitment-state.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.19/commitment-state.schema.json",
   "title": "Commitment state (read model)",
   "type": "object",
   "required": [

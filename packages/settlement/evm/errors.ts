@@ -92,3 +92,24 @@ export function revertData(e: unknown): Hex | undefined {
   };
   return walk(e);
 }
+
+const TRANSPORT_NAMES = new Set(['HttpRequestError', 'TimeoutError', 'BlockNotFoundError', 'ResourceNotFoundRpcError', 'ResourceUnavailableRpcError', 'LimitExceededRpcError', 'SocketClosedError', 'WebSocketRequestError', 'TransactionNotFoundError', 'TransactionReceiptNotFoundError']);
+const TRANSPORT_CODES = new Set([-32001, -32002, -32005, 429]);
+const TRANSPORT_TEXT = /header not found|block not found|unknown block|requested resource not found|resource unavailable|missing trie node|\btimed out\b|\btimeout\b|took too long to respond|too many requests|rate.?limit|status:?\s*(429|5\d\d)\b|service unavailable|bad gateway|gateway time|fetch failed|socket hang up|network ?error|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND/i;
+const ANSWERED = /execution reverted|revert|out of gas|invalid opcode|stack (under|over)flow/i;
+
+export function transportFailed(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  let transport = false;
+  const walk = (x: unknown): boolean => {
+    if (!x || typeof x !== 'object' || seen.has(x)) return true;
+    seen.add(x);
+    const o = x as Record<string, unknown>;
+    const texts = [o['message'], o['details'], o['shortMessage']].filter((m): m is string => typeof m === 'string');
+    if (o['name'] === 'ExecutionRevertedError' || o['name'] === 'ContractFunctionRevertedError' || o['code'] === 3 || texts.some((m) => ANSWERED.test(m))) return false;
+    const status = o['status'];
+    if (TRANSPORT_NAMES.has(String(o['name'])) || TRANSPORT_CODES.has(Number(o['code'])) || (typeof status === 'number' && (status === 429 || status >= 500)) || texts.some((m) => TRANSPORT_TEXT.test(m))) transport = true;
+    return [o['cause'], o['error']].every((v) => walk(v));
+  };
+  return walk(e) && (transport || missingBlock(e));
+}

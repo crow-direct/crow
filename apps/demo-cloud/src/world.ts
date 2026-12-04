@@ -1,4 +1,4 @@
-import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
+import { beaconClockOf, beaconRoundFor, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, problem, registrationBodyHash, trimTrailingSlashes, wholeSecond, type AdjudicatorPolicy, type AdjudicatorRegistration, type AdjudicatorRole, type Address, type DealKey, type DealSecret, type EscrowState, type HoldbackDomain, type Hex32, type Judgment, type Mandate, type OperatorFeeSchedule, type Problem, type RegisteredAdjudicator, type SettlementEvent, type Sha256, type Timestamp, type TokenAmount } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import { StoreError, type CiphertextStore } from '@holdback/core/store';
 import { declinesOf, drandQuicknet, testAdjudicator, type KeptJudgment, type RandomnessSource, type RunReport, type KeptPolicies, type TestAdjudicator } from '@holdback/adjudicator';
@@ -11,6 +11,7 @@ import {
   ReportLimiter,
   Retirement,
   awaitsAppealExpiry,
+  FileUses,
   signRegistration,
   testAccount,
   TUSD,
@@ -517,6 +518,18 @@ export function workAt(s: EscrowState, ours: (address: string) => boolean, now: 
   }
 }
 
+export function fileUses(chain: SimChain | EvmSettlement, unretired: (id: Hex32) => boolean): FileUses {
+  const evm = chain instanceof EvmSettlement ? chain : null;
+  const uses = new FileUses();
+  const ids = new Set<Hex32>();
+  for (const e of chain.log()) if (e.commitmentId) ids.add(e.commitmentId);
+  for (const id of ids) {
+    const s = chain.escrowState(id);
+    if (s) uses.add(id, s, unretired(id), evm?.carriedFiles(id));
+  }
+  return uses;
+}
+
 export class PublicWorld {
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
@@ -814,6 +827,7 @@ export class PublicWorld {
           { name: 'multicall3', address: lc(d.multicall) as Address },
         ]
       : undefined;
+    const dealKeysOf = async (id: Hex32): Promise<DealKey[]> => Object.values((await storage.get<Record<string, DealKey>>(`dkp:${id}`)) ?? {});
     for (const i of [0, 1]) {
       operators.push(
         new Operator({
@@ -836,6 +850,7 @@ export class PublicWorld {
           onInternal: (f) => o.onError?.(new Error(`internal on ${f.method} ${f.route} (Request-Id ${f.requestId}, node ${i + 1}${f.nothingSent ? ', nothing sent' : ''}): ${f.cause}`)),
           notices,
           ...(feedback ? { feedback } : {}),
+          dealKeys: dealKeysOf,
           log: (e) =>
             telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
         }),
@@ -877,6 +892,17 @@ export class PublicWorld {
             });
             return `${operators[0]!.baseUrl}/v1/commitments/${record.commitmentId}/judgment`;
           },
+          publishDealKey: async (k) => {
+            const by = (await storage.get<Record<string, DealKey>>(`dkp:${k.commitmentId}`)) ?? {};
+            const who = k.adjudicator.toLowerCase();
+            if (by[who]?.encryptionPublicKey === k.encryptionPublicKey) return;
+            await storage.put({ [`dkp:${k.commitmentId}`]: { ...by, [who]: k } });
+          },
+          dealKeys: dealKeysOf,
+        },
+        dealKeys: {
+          get: (id) => storage.get<DealSecret>(`dk:${a.keys.address.toLowerCase()}|${id}`),
+          put: (id, secret) => storage.put({ [`dk:${a.keys.address.toLowerCase()}|${id}`]: secret }),
         },
         registration,
         policy: async (hash) => (await registrations.policy(hash)) ?? null,
@@ -920,6 +946,12 @@ export class PublicWorld {
         return e ? { seq: e.seq, hash: e.hash } : null;
       },
       ...(live ? { settlement: { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) } } : {}),
+      references: {
+        uses: () => fileUses(chain, (id) => !deletions.log?.has(id)),
+        read: async (h) => (await storage.get<Uint8Array>(`ct:${h}`)) ?? null,
+        remove: async (h) => void (await storage.delete([`ct:${h}`])),
+      },
+      terms: (id) => chain.escrowState(id)?.terms ?? null,
       counted: (kinds) => telemetry.deletion(kinds),
     });
     deletions.log = retirement;
@@ -990,10 +1022,13 @@ export class PublicWorld {
     const now = this.now();
     this.due = false;
     this.wake = null;
+    const evm = this.chain instanceof EvmSettlement ? this.chain : null;
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
-      const at = s ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id)) : null;
+      const chainFinal = evm?.chainFinal(id) ?? null;
+      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id)) : null;
       if (at === null) {
+        if (!chainFinal && evm?.behindStage(id)) continue;
         this.commitments.delete(id);
         if (!this.retirement.has(id) || this.live?.evm.holdsBody(id)) this.toRetire.add(id);
         continue;
@@ -1204,7 +1239,10 @@ export class PublicWorld {
     }
   }
 
-  private async finalOf(id: Hex32): Promise<{ state: FinalState; finalAt: Timestamp } | null> {
+  private async finalOf(id: Hex32): Promise<{ state: FinalState; finalAt: Timestamp; source?: 'contract_stage' } | null> {
+    const onChain = this.chain instanceof EvmSettlement ? this.chain.chainFinal(id) : null;
+    if (onChain) return { state: onChain.state, finalAt: onChain.seenAt, source: 'contract_stage' };
+    if (this.chain instanceof EvmSettlement && this.chain.behindStage(id)) return null;
     const s = this.chain.escrowState(id);
     if (!s || (s.kind !== 'Released' && s.kind !== 'Refunded' && s.kind !== 'Settled' && s.kind !== 'Expired')) return null;
     if (awaitsAppealExpiry(s, this.chain instanceof SimChain ? this.chain.profile : undefined)) return null;
@@ -1214,6 +1252,13 @@ export class PublicWorld {
 
   private async retireDue(): Promise<boolean> {
     let retired = 0;
+    if (this.retirement.waitingFiles() > 0) {
+      try {
+        await this.retirement.sweepFiles();
+      } catch (e) {
+        this.o.onError?.(new Error(`the deletion of a shared reference file failed (${(e as Error).name}) and runs again on the next pass`));
+      }
+    }
     for (const id of [...this.toRetire]) {
       if (retired >= RETIRE_PER_PASS) return true;
       this.toRetire.delete(id);

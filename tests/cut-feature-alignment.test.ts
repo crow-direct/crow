@@ -176,6 +176,11 @@ export const ALLOWED: ReadonlyArray<{ path: string; name: string; reason: string
     reason: "the operators' clock record of an unfunded offer's expiry, which phase one keeps with no transaction (ADR-0031 §7; T-378)",
   },
   {
+    path: 'apps/demo-cloud/src/retire-files.redteam.test.ts',
+    name: 'expire-offer',
+    reason: "the operators' clock record of an unfunded offer's expiry, which phase one keeps with no transaction (ADR-0031 §7; T-378)",
+  },
+  {
     path: 'tests/contract/openapi.contract.test.ts',
     name: 'expire-offer',
     reason: "the operators' clock record of an unfunded offer's expiry, which phase one keeps with no transaction (ADR-0031 §7; T-378)",
