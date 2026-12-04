@@ -96,7 +96,7 @@ const RECORD_MUST_PASS = ['domain is pinned', 'commitment ID', "seller's terms s
 const RECORD_MAY_FAIL = new Set(['operator fee']);
 const REPLAY = 'https://evidence.invalid';
 
-async function recordOffline(b: J): Promise<Check[]> {
+async function recordOffline(b: J, workOmitted: boolean): Promise<Check[]> {
   const id = b.commitmentId as Hex;
   const sha = String(b.events.find((e: J) => e.type === 'delivery.submitted')?.payload?.ciphertext?.sha256);
   const closing = b.events.filter((e: J) => e.type === 'settlement.released' || e.type === 'settlement.refunded').at(-1);
@@ -109,7 +109,7 @@ async function recordOffline(b: J): Promise<Check[]> {
     [`/v1/commitments/${id}/events`, json({ items: b.events })],
     [`/v1/commitments/${id}/receipts`, json({ items: b.receipts })],
     [`/v1/commitments/${id}/judgment`, json(b.judgment)],
-    [`/v1/ciphertext/${sha}`, () => new Response(Buffer.from(String(b.ciphertext).slice(2), 'hex'), { status: 200 })],
+    ...(workOmitted ? [] : [[`/v1/ciphertext/${sha}`, () => new Response(Buffer.from(String(b.ciphertext).slice(2), 'hex'), { status: 200 })] as [string, () => Response]]),
   ]);
   const network = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -124,7 +124,7 @@ async function recordOffline(b: J): Promise<Check[]> {
   }
 }
 
-export type Result ={ ok: true; passed: string[]; lines: string[]; decideTx: Hex; rpcCommand: string; pin: Pin; pinned: boolean } | { ok: false; passed: string[]; failed: string; why: string; lines: string[] };
+export type Result ={ ok: true; passed: string[]; lines: string[]; decideTx: Hex; decisionSignature: Hex; rpcCommand: string; pin: Pin; pinned: boolean } | { ok: false; passed: string[]; failed: string; why: string; lines: string[] };
 
 const recover = async (hash: Hex, signature: unknown) => {
   try {
@@ -155,7 +155,8 @@ const exact = (v: J, s: Shape): boolean =>
   : v !== null && typeof v === 'object' && !Array.isArray(v) && keysOf(v) === Object.keys(s).sort().join(',') && Object.entries(s).every(([key, x]) => exact(v[key], x));
 const keysOf = (o: J) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).sort().join(',') : '');
 
-export async function checkBundle(b: J, o: { receipt?: J } = {}): Promise<Result> {
+export type CheckOptions = { receipt?: J; workOmitted?: boolean };
+export async function checkBundle(b: J, o: CheckOptions = {}): Promise<Result> {
   const passed: string[] = [];
   const must = (check: string, ok: unknown, why: string) => {
     if (!ok) throw new Failed(check, why);
@@ -170,10 +171,12 @@ export async function checkBundle(b: J, o: { receipt?: J } = {}): Promise<Result
 }
 
 type Must = (check: string, ok: unknown, why: string) => void;
-async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Promise<{ lines: string[]; decideTx: Hex; rpcCommand: string; pin: Pin; pinned: boolean }> {
+async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise<{ lines: string[]; decideTx: Hex; decisionSignature: Hex; rpcCommand: string; pin: Pin; pinned: boolean }> {
   must('bundle shape', keysOf(b) === 'bundle,ciphertext,commitmentId,events,judgment,operator,receipts,terms,transactions' && b.bundle === FORMAT, `not a ${FORMAT} file with exactly its fields`);
   const id = b.commitmentId as Hex;
   must('bundle shape', ID.test(String(id)) && keysOf(b.operator) === 'domain,receiptSigner' && Array.isArray(b.events) && Array.isArray(b.receipts) && HEX.test(String(b.ciphertext)), 'a field is malformed');
+  const omitted = o.workOmitted === true;
+  if (omitted) must('the work is left out', b.ciphertext === '0x', 'a bundle checked without the work carries ciphertext "0x"');
 
   const d = b.operator.domain;
   const pin = knownPins({ readOnly: true }).find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
@@ -201,8 +204,8 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
     must('receipts name this commitment', r.commitmentId === id && r.eventHash === e.hash && r.operator === signer, `the receipt for event ${e.seq} names another commitment, event or operator`);
   }
 
-  const record = await recordOffline(b);
-  for (const name of RECORD_MUST_PASS) {
+  const record = await recordOffline(b, omitted);
+  for (const name of RECORD_MUST_PASS.filter((x) => !omitted || x !== 'ciphertext sha256')) {
     const got = record.filter((x) => x.check === name);
     must(`deal record: ${name}`, got.length > 0 && got.every((x) => x.ok === true), plain(got.map((x) => x.why ?? x.how ?? 'failed').join('; ') || 'the record did not run this check').slice(0, 300));
   }
@@ -310,7 +313,7 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
     `- The seller ${lc(terms.seller)} signed these terms. They hash to the commitment ID, so no term can differ from what was signed.`,
     `- The buyer ${lc(terms.buyer)} signed its agreement to them, and its payment address ${lc(terms.buyerPaymentAddress)} signed the transfer of ${money(total, terms.price.token, pin!)} into the escrow: the price ${money(BigInt(terms.price.amount), terms.price.token, pin!)} and the adjudicator's fee.`,
     `- The primary adjudicator ${lc(terms.adjudication.adjudicator)} signed its acceptance of the case.`,
-    `- The seller signed delivery ${short(deliveryHash)}; its encrypted work (${bytes.length} bytes, ${short(sha)}) is in this file.`,
+    omitted ? `- The seller signed delivery ${short(deliveryHash)}, naming encrypted work ${short(sha)}; the work is left out of this file.` : `- The seller signed delivery ${short(deliveryHash)}; its encrypted work (${bytes.length} bytes, ${short(sha)}) is in this file.`,
     `- The ${role} adjudicator ${decider} signed the decision "${outcome}" on that delivery, citing judgment record ${short(recordHash)}, which it also signed.`,
     `- That record ran exactly the terms' ${det.length} deterministic checks: ${det.map((x) => `${plain(String(x.checkId))} ${x.passed ? 'passed' : 'FAILED'}`).join(', ')}${required.length === det.length ? ', all required' : ''}. ${r.panel?.ran ? 'A judge panel ran.' : criteria === 0 ? 'No judge panel ran: the terms have no rubric criteria.' : 'No judge panel ran.'} Its reasons: ${plain((r.aggregate?.reasons ?? []).join('; ')).slice(0, 300)}.`,
     `- These signed messages are in transactions ${named.map(short).join(', ')}, whose bytes are in this file and hash to those transaction hashes.`,
@@ -344,7 +347,7 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
       'What it does not prove:');
     lines[0] = `PASSED  ${passed.length} checks on commitment ${id}, chain ${c.tokenDomain.chainId}, rules contract ${lc(c.rules)}: offline, and the chain read you gave.`;
   }
-  return { lines, decideTx, rpcCommand, pin: pin!, pinned: !own };
+  return { lines, decideTx, decisionSignature: m.signature as Hex, rpcCommand, pin: pin!, pinned: !own };
 }
 
 export function withBodies(served: J, own: J): J {
