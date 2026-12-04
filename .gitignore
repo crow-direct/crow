@@ -47,3 +47,7 @@ site/status.json
 site/legal.html
 site/legal.txt
 site/pages.css
+
+# T-710 test ramp local state (mint records)
+test-ramp-state.json
+test-ramp-state.json.tmp
