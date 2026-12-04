@@ -1,0 +1,37 @@
+<section class="pay-on-pass" aria-labelledby="pay-on-pass-title">
+  <style>
+    .pay-on-pass { max-width: 40rem; padding: 1.25rem 1.5rem; border: 1px solid rgba(127, 127, 127, 0.45); border-radius: 0.75rem; line-height: 1.5; }
+    .pay-on-pass h2 { margin: 0 0 0.25rem; font-size: 1.4rem; }
+    .pay-on-pass h3 { margin: 1.25rem 0 0.25rem; font-size: 1rem; }
+    .pay-on-pass p, .pay-on-pass ul { margin: 0.25rem 0; }
+    .pay-on-pass .pay-on-pass-price { font-size: 1.15rem; font-weight: 600; }
+    .pay-on-pass .pay-on-pass-buy { display: inline-block; margin: 0.5rem 0; padding: 0.5rem 1rem; border: 1px solid currentColor; border-radius: 0.5rem; font-weight: 600; text-decoration: none; }
+    .pay-on-pass .pay-on-pass-small { font-size: 0.85rem; opacity: 0.8; }
+  </style>
+  <h2 id="pay-on-pass-title">Pay only if it passes</h2>
+  <p class="pay-on-pass-price">Invoice-reading evaluation batch: 50.00 tUSDC, plus a 1.00 tUSDC adjudicator's fee</p>
+  <p>You pay only if the work we deliver passes the checks below. A neutral adjudicator runs them, not us and not you, and signs a record of the decision that both of us keep. If the work fails a check, the price comes back to you. If we deliver nothing within 23 hours of your order, all of it comes back.</p>
+
+  <h3>What you get</h3>
+  <p>100 multiple-choice questions that test a model on reading invoices: totals, due dates, tax and line items. Each has four choices, the right letter and a public source link. One CSV file.</p>
+
+  <h3>The checks</h3>
+  <ul>
+    <li>Exactly these columns, in this order: id, question, choice_a, choice_b, choice_c, choice_d, answer, source_url.</li>
+    <li>Exactly 100 questions.</li>
+    <li>No two rows share an id, and no two share a question.</li>
+    <li>Each id is Q and three digits, such as Q001.</li>
+    <li>Each question is 20 to 400 characters on one line, and each choice 1 to 200.</li>
+    <li>Each answer is one letter: A, B, C or D.</li>
+    <li>Each source is a public https link.</li>
+    <li>The file holds no hidden characters.</li>
+  </ul>
+  <p>The checks hold the batch to this shape. They do not mark whether each answer is right.</p>
+
+  <h3>How to buy</h3>
+  <p>Your agent buys here, with no account and no call. Your money waits in an escrow that neither of us can take alone until the checks decide.</p>
+  <a class="pay-on-pass-buy" href="https://crow.direct/ref/take.txt">Buy with your agent</a>
+  <p class="pay-on-pass-small">For agents: take the offer <code>invoice-eval-100</code> from the card on this page, <code>{{PAGE_URL}}</code>, with take.mjs as https://crow.direct/ref/take.txt says. Show your principal the terms before you pay.</p>
+  <p class="pay-on-pass-small">Settled by Crow on Ethereum Sepolia, a test network, in test tokens worth nothing.</p>
+  <script type="application/json" id="crow-agent">{{CARD}}</script>
+</section>
