@@ -20,6 +20,6 @@ Spend controls for AI agents, enforced on chain. Read `README.md`, then `docs/de
 - Deploys to a public test network, and anything sent to other people, wait for the maintainer's word.
 
 ```sh
-git submodule update --init --recursive
+git submodule update --init --recursive lib/holdback
 forge test
 ```

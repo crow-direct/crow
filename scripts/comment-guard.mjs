@@ -5,7 +5,7 @@ import { keepReason } from './strip-comments.mjs';
 
 export const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs|sol)$/;
 
-export const OUT_OF_SCOPE = ['contracts/lib/', 'contracts/test/differential/old/', 'contracts/test/differential/parent/', 'contracts/test/differential/planted/', 'formal/', 'spec/', 'docs/', 'fixtures/', 'config/', 'node_modules/', 'reports/'];
+export const OUT_OF_SCOPE = ['contracts/lib/', 'contracts/test/differential/old/', 'contracts/test/differential/parent/', 'contracts/test/differential/planted/', 'formal/', 'spec/', 'docs/', 'fixtures/', 'config/', 'node_modules/', 'reports/', 'vault/'];
 
 export const SOL_SCOPE = 'contracts/';
 

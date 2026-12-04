@@ -69,6 +69,7 @@ export const HISTORY = [
   { path: 'examples/e2e-run.test.ts', why: 'a recorded Sepolia run' },
   { path: 'examples/e2e-adjudicator.test.ts', why: 'a fixed test vector: its hashes are computed over these values' },
   { path: 'examples/send-timeout.test.ts', why: 'a fixed test vector: its commitment ID is the hash of its terms' },
+  { path: 'vault/', why: "Crow Vault's own records: its deployed module is bound to the Holdback rules contract it names, and a Holdback redeploy needs a new module from the Vault's own deploy script" },
 ];
 
 const HEX = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/;

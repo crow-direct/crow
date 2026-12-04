@@ -2,7 +2,7 @@
 
 Spend controls for AI agents, enforced on chain.
 
-This repository is Crow Vault, formerly `crest`, at `github.com/rafaeldavid/crow-agent-vault`. It was renamed on 2026-11-21.
+Crow Vault, formerly `crest`, lives in the folder `vault/` of `github.com/rafaeldavid/crow`, with its history and its `vault-*` tags. It was its own repository, `crow-agent-vault`, until 2026-12-04. Commit IDs from that time, the deployments' included, are the same here. Run the commands below from `vault/`.
 
 A principal's vault holds the money. Each agent, and each agent's short-lived sub-agents, gets a grant with limits no wider than its parent's: the most per deal and per period, a total, how many deals may be open at once, approved merchants tied to their payout addresses, an expiry and a stop. Every payment is checked and counted at every level up to the principal, in the transaction that commits the money, so no agent can spend past any level above it. The principal takes back any money not yet committed and stops any agent at once.
 
@@ -25,7 +25,7 @@ Crow Vault knows how to pay; it knows nothing of what it pays for. A module per 
   - **Gas on Sepolia.** Contract creation costs about seven times what forge's local simulation estimates, and a fork rehearsal does not show it. The first deploy needed `--gas-estimate-multiplier 900` [measured, 2026-11-19].
 
 ```sh
-git submodule update --init --recursive
+git submodule update --init --recursive lib/holdback
 forge test
 CREST_FORK_URL=<sepolia-rpc-url> CREST_FORK_BLOCK=<a block behind the head> forge test --match-path 'test/fork/*'   # the deploy rehearsal on a fork of Sepolia
 CREST_CHAIN1_URL=<rpc-url-of-anvil---chain-id-1> forge test --match-contract DeployOnChainOneTest   # the mainnet refusal

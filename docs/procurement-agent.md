@@ -124,7 +124,7 @@ HOLDBACK_OPERATORS=$OP1,$OP2 node examples/procure.ts resume agent-1
 - **`run`** does one job, as above. `--ask` stops before each funding for the owner's yes; without it the run is unattended inside the rules.
 - **`resume`** follows every funded deal in the folder to its outcome, as `buy.mjs resume` does.
 
-It reuses: the buyer tools' quote, offer checks, record, resume and reclaim (`examples/buyer-signer.ts`); the expected-terms check (`examples/own-buyer.ts`); the model loop, providers, fences and record (`tools/duet/`); and the vault client's signing and funding (`client/vault-buy.ts` in `rafaeldavid/crow-agent-vault`, once row N233 lands). The new parts are the setup step, the rules file's added fields, the directory read, the five tools and the binding of the rules file to the grant.
+It reuses: the buyer tools' quote, offer checks, record, resume and reclaim (`examples/buyer-signer.ts`); the expected-terms check (`examples/own-buyer.ts`); the model loop, providers, fences and record (`tools/duet/`); and the vault client's signing and funding (`vault/client/vault-buy.ts`, once row N233 lands). The new parts are the setup step, the rules file's added fields, the directory read, the five tools and the binding of the rules file to the grant.
 
 ## Attack tests the build must pass
 
