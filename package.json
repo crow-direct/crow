@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p packages/core/oracles && tsc -p packages/settlement/oracles",
     "lint": "eslint .",
     "test": "vitest run",
     "validate:spec": "node scripts/validate-spec.mjs",

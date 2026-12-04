@@ -1,0 +1,16 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "types": ["node"],
+    "rootDir": "../../..",
+    "paths": {
+      "@holdback/core": ["../src/index.ts"],
+      "@holdback/core/*": ["../src/*/index.ts"]
+    }
+  },
+  "include": ["*.ts"]
+}

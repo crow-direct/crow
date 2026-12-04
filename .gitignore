@@ -28,3 +28,6 @@ seller-adapter.journal.json*
 .dev.vars.*
 *.pem
 *.key
+
+# The oracle gap check's session folder while it runs (T-679)
+.oracle-gaps-*/
