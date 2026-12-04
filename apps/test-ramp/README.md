@@ -26,6 +26,27 @@ Each guarantee has a test in `src/ramp.test.ts`.
 
 The ramp is a funding adapter before the hold. It never holds tUSDC: the mint lands in the vault. Card data stays on Stripe's page. The gas key only pays gas for an open mint, so it guards no value. Anyone can mint tUSDC directly, so the ramp going offline stops no deal. In production each party uses its own regulated ramp that delivers USDC to the vault's address; the vault needs no change for that.
 
+## The full demo: passkey owner, bank deposit, withdrawal
+
+`/demo` walks one organization through the onboarding Rafa set on 2026-12-04, with test money end to end:
+
+1. **Register.** The browser creates a passkey. The server makes a Coinbase Smart Wallet (MIT, audited; its factory `0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a` is already on Sepolia) whose only owner is that passkey, then a Crow Vault owned by the wallet. The relayer pays the gas.
+2. **Agent budget.** The server prepares the vault's `grant` as an ERC-4337 request from the wallet and shows it in words. The passkey signs its hash, and the relayer submits it to the EntryPoint (v0.6). The vault obeys the wallet only, so a request signed by any other passkey is refused before anything is sent.
+3. **Add money.** Stripe's hosted page in test mode, with US bank account first (ACH debit, verified through Stripe's test banks). A bank debit completes later: the ramp records it as pending, then mints when Stripe sends `checkout.session.async_payment_succeeded`.
+4. **Withdraw.** The passkey approves `withdraw` to a dead address, and the ramp sends a Stripe test refund to the account the money came from.
+
+The relayer never holds an owner key: it can pay gas and submit, never sign. It tops up each wallet with test ETH for gas (`RAMP_ACCOUNT_TOPUP_WEI`, default 0.02 ETH) from `RAMP_GAS_KEY`.
+
+**Rehearsal on a fork, no browser and no keys** [measured, 2026-12-04, Sepolia block 12,271,280]: `scripts/fork-rehearsal.ts` plays the passkey with a key made in Node. It registered a wallet and a vault, landed a $2,000 budget, saw a $2,500 test deposit, withdrew $300 (balance $2,200), and refused a stranger's passkey without sending a transaction.
+
+```bash
+anvil --fork-url <sepolia-rpc> --fork-block-number <a block behind the head> --port 8546
+```
+
+```bash
+node apps/test-ramp/scripts/fork-rehearsal.ts
+```
+
 ## Run it locally
 
 Needs a Stripe test account, the Stripe CLI and a Sepolia RPC. Secrets come from the environment only.
@@ -38,6 +59,6 @@ stripe listen --forward-to localhost:8790/webhook
 STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_… RAMP_RPC_URL=<sepolia-rpc> RAMP_GAS_KEY=<sepolia-only key> pnpm --filter @holdback/test-ramp start
 ```
 
-Then open `http://localhost:8790/?vault=0x…`: the Add funds page. Pick an amount, pay on Stripe's page (card, Apple Pay, Google Pay or Link, all in test mode), and the confirmation page shows "Funds added" with the amount in dollars and a link to the receipt on the network. The same steps by API: `POST /checkout` with `{"vault":"0x…","usd":"25"}`, then `GET /checkout/<session id>`.
+Then open `http://localhost:8790/demo` for the full demo, or `http://localhost:8790/?vault=0x…` for the Add funds page alone. Pick an amount, pay on Stripe's page (card, Apple Pay, Google Pay or Link, all in test mode), and the confirmation page shows "Funds added" with the amount in dollars and a link to the receipt on the network. The same steps by API: `POST /checkout` with `{"vault":"0x…","usd":"25"}`, then `GET /checkout/<session id>`.
 
 Optional: `RAMP_PORT` (default 8790), `RAMP_STATE_FILE` (default `test-ramp-state.json`), and `RAMP_FACTORY` and `RAMP_TOKEN` for a local chain.

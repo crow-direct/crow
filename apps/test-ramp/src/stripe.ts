@@ -12,6 +12,25 @@ export interface CompletedSession {
   currency: string;
   amountTotal: bigint;
   vault: string;
+  paymentIntent?: string;
+  bankFailed?: boolean;
+}
+
+const API = 'https://api.stripe.com/v1';
+
+function requireTestKey(secretKey: string): void {
+  if (!secretKey.startsWith('sk_test_')) throw new Error('refusing: not a Stripe test key');
+}
+
+async function post(fetchFn: typeof fetch, secretKey: string, path: string, body: URLSearchParams, idempotencyKey?: string): Promise<Record<string, unknown>> {
+  requireTestKey(secretKey);
+  const headers: Record<string, string> = { authorization: `Bearer ${secretKey}`, 'content-type': 'application/x-www-form-urlencoded' };
+  if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
+  const res = await fetchFn(`${API}${path}`, { method: 'POST', headers, body });
+  const json = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) throw new Error(`Stripe refused ${path}: HTTP ${res.status}`);
+  if (json['livemode'] === true) throw new Error('refusing: Stripe returned a live-mode object');
+  return json;
 }
 
 export async function createCheckoutSession(
@@ -19,12 +38,14 @@ export async function createCheckoutSession(
   secretKey: string,
   input: { vault: string; cents: bigint; successUrl: string; cancelUrl: string },
 ): Promise<CheckoutSession> {
-  if (!secretKey.startsWith('sk_test_')) throw new Error('refusing: not a Stripe test key');
   const body = new URLSearchParams({
     mode: 'payment',
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
     submit_type: 'pay',
+    'payment_method_types[0]': 'us_bank_account',
+    'payment_method_types[1]': 'card',
+    'payment_method_options[us_bank_account][verification_method]': 'instant',
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][unit_amount]': input.cents.toString(),
@@ -32,15 +53,14 @@ export async function createCheckoutSession(
     'metadata[vault]': input.vault,
     'payment_intent_data[metadata][vault]': input.vault,
   });
-  const res = await fetchFn('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${secretKey}`, 'content-type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  if (!res.ok) throw new Error(`Stripe refused the Checkout Session: HTTP ${res.status}`);
-  const json = (await res.json()) as { id: string; url: string; livemode: boolean };
-  if (json.livemode) throw new Error('refusing: Stripe returned a live-mode session');
-  return { id: json.id, url: json.url };
+  const json = await post(fetchFn, secretKey, '/checkout/sessions', body);
+  return { id: String(json['id']), url: String(json['url']) };
+}
+
+export async function refund(fetchFn: typeof fetch, secretKey: string, input: { paymentIntent: string; cents: bigint; key: string }): Promise<string> {
+  const body = new URLSearchParams({ payment_intent: input.paymentIntent, amount: input.cents.toString() });
+  const json = await post(fetchFn, secretKey, '/refunds', body, input.key);
+  return String(json['id']);
 }
 
 export function verifyWebhook(payload: string, header: string, secret: string, nowSec: number, toleranceSec = 300): unknown {
@@ -63,14 +83,16 @@ export function verifyWebhook(payload: string, header: string, secret: string, n
   return JSON.parse(payload);
 }
 
+const SESSION_EVENTS = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed']);
+
 export function completedSession(event: unknown): CompletedSession | null {
   const e = event as { type?: string; livemode?: boolean; data?: { object?: Record<string, unknown> } };
-  if (e.type !== 'checkout.session.completed') return null;
+  if (!e.type || !SESSION_EVENTS.has(e.type)) return null;
   const o = e.data?.object ?? {};
   const metadata = (o['metadata'] ?? {}) as Record<string, unknown>;
   const amount = o['amount_total'];
   if (typeof o['id'] !== 'string' || typeof amount !== 'number' || !Number.isSafeInteger(amount)) throw new Error('webhook: session is missing id or amount_total');
-  return {
+  const out: CompletedSession = {
     id: o['id'],
     livemode: e.livemode !== false || o['livemode'] !== false,
     paymentStatus: String(o['payment_status']),
@@ -78,4 +100,7 @@ export function completedSession(event: unknown): CompletedSession | null {
     amountTotal: BigInt(amount),
     vault: String(metadata['vault'] ?? ''),
   };
+  if (typeof o['payment_intent'] === 'string') out.paymentIntent = o['payment_intent'];
+  if (e.type === 'checkout.session.async_payment_failed') out.bankFailed = true;
+  return out;
 }

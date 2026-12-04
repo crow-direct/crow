@@ -1,0 +1,216 @@
+import { randomBytes } from 'node:crypto';
+import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, type Address, type Hex } from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
+import { chainGuard } from './guards.ts';
+import { baseUnitsToUsd, BASE_UNITS_PER_CENT, usdToCents } from './money.ts';
+import { ownerBytes, wrapSignature, type Assertion } from './webauthn.ts';
+
+export const COINBASE_WALLET_FACTORY: Address = '0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a';
+export const PAYOUT_SINK: Address = '0x000000000000000000000000000000000000dEaD';
+
+const WALLET_FACTORY_ABI = parseAbi([
+  'function createAccount(bytes[] owners, uint256 nonce) payable returns (address)',
+  'function getAddress(bytes[] owners, uint256 nonce) view returns (address)',
+]);
+const WALLET_ABI = parseAbi(['function execute(address target, uint256 value, bytes data) payable']);
+const VAULT_FACTORY_ABI = parseAbi([
+  'function create(address principal, address token, bytes32 salt) returns (address)',
+  'function addressOf(address principal, address token, bytes32 salt) view returns (address)',
+]);
+const VAULT_ABI = parseAbi([
+  'struct Caps { uint128 perSpend; uint128 perPeriod; uint128 lifetime; uint32 maxOpen; uint32 period; uint40 expiresAt; bool mayDelegate; address list; }',
+  'function grant(uint256 parentId, address controller, Caps caps, bytes32 salt, bytes note) returns (uint256)',
+  'function withdraw(address to, uint256 amount, bytes note)',
+  'function grantOf(address controller) view returns (uint256)',
+]);
+const TOKEN_ABI = parseAbi(['function balanceOf(address) view returns (uint256)']);
+
+const CALL_GAS = 400_000n;
+const VERIFICATION_GAS = 1_200_000n;
+const PRE_VERIFICATION_GAS = 100_000n;
+const DAY = 86_400;
+
+export type Action =
+  | { kind: 'grant'; perPurchase: string; perDay: string; total: string; days: string }
+  | { kind: 'withdraw'; usd: string };
+
+interface UserOp {
+  sender: Address;
+  nonce: bigint;
+  initCode: Hex;
+  callData: Hex;
+  callGasLimit: bigint;
+  verificationGasLimit: bigint;
+  preVerificationGas: bigint;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+  paymasterAndData: Hex;
+  signature: Hex;
+}
+
+interface Pending {
+  op: UserOp;
+  vault: Address;
+  action: Action;
+  display: string[];
+  agent?: Address;
+  baseUnits: bigint;
+  expires: number;
+}
+
+export interface OwnerConfig {
+  rpcUrl: string;
+  gasKey: Hex;
+  vaultFactory: Address;
+  token: Address;
+  topUpWei: bigint;
+}
+
+export interface Prepared {
+  hash: Hex;
+  display: string[];
+}
+
+export interface Submitted {
+  tx: Hex;
+  action: Action;
+  baseUnits: bigint;
+  agent?: Address;
+}
+
+export interface OwnerChain {
+  register(publicKey: { x: bigint; y: bigint }): Promise<{ account: Address; vault: Address }>;
+  prepare(account: Address, vault: Address, action: Action): Promise<Prepared>;
+  submit(hash: Hex, assertion: Assertion): Promise<Submitted>;
+  balance(vault: Address): Promise<bigint>;
+}
+
+function caps(a: Extract<Action, { kind: 'grant' }>) {
+  const units = (usd: string): bigint => usdToCents(usd) * BASE_UNITS_PER_CENT;
+  if (!/^[1-9][0-9]{0,4}$/.test(a.days)) throw new RangeError('Enter how many days the budget lasts, such as 90.');
+  const days = Number(a.days);
+  return {
+    perSpend: units(a.perPurchase),
+    perPeriod: units(a.perDay),
+    lifetime: units(a.total),
+    maxOpen: 10,
+    period: DAY,
+    expiresAt: Math.floor(Date.now() / 1000) + days * DAY,
+    mayDelegate: false,
+    list: '0x0000000000000000000000000000000000000000' as Address,
+  };
+}
+
+export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
+  const transport = http(cfg.rpcUrl);
+  const reader = createPublicClient({ transport });
+  const chainId = await reader.getChainId();
+  chainGuard(chainId);
+  for (const [name, address] of [['Coinbase Smart Wallet factory', COINBASE_WALLET_FACTORY], ['EntryPoint v0.6', entryPoint06Address]] as const) {
+    const code = await reader.getCode({ address });
+    if (!code || code === '0x') throw new Error(`refusing to start: no ${name} at ${address} on chain ${chainId}`);
+  }
+  const relayer = privateKeyToAccount(cfg.gasKey);
+  const writer = createWalletClient({ account: relayer, transport });
+  const pending = new Map<Hex, Pending>();
+
+  const send = async (to: Address, data: Hex, value = 0n): Promise<Hex> => {
+    const hash = await writer.sendTransaction({ to, data, value, chain: null });
+    const receipt = await reader.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') throw new Error(`transaction reverted: ${hash}`);
+    return hash;
+  };
+
+  const ensureFunded = async (account: Address, need: bigint): Promise<void> => {
+    const have = await reader.getBalance({ address: account });
+    if (have >= need) return;
+    const top = need - have > cfg.topUpWei ? need - have : cfg.topUpWei;
+    await send(account, '0x', top);
+  };
+
+  return {
+    async register(publicKey) {
+      const owners = [ownerBytes(publicKey)];
+      const account = await reader.readContract({ address: COINBASE_WALLET_FACTORY, abi: WALLET_FACTORY_ABI, functionName: 'getAddress', args: [owners, 0n] });
+      if ((await reader.getCode({ address: account })) === undefined) {
+        await send(COINBASE_WALLET_FACTORY, encodeFunctionData({ abi: WALLET_FACTORY_ABI, functionName: 'createAccount', args: [owners, 0n] }));
+      }
+      const salt = keccak256(account);
+      const vault = await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'addressOf', args: [account, cfg.token, salt] });
+      if ((await reader.getCode({ address: vault })) === undefined) {
+        await send(cfg.vaultFactory, encodeFunctionData({ abi: VAULT_FACTORY_ABI, functionName: 'create', args: [account, cfg.token, salt] }));
+      }
+      return { account, vault };
+    },
+
+    async prepare(account, vault, action) {
+      let inner: Hex;
+      let display: string[];
+      let agent: Address | undefined;
+      let baseUnits = 0n;
+      if (action.kind === 'grant') {
+        const c = caps(action);
+        agent = privateKeyToAccount(generatePrivateKey()).address;
+        const root = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [account] });
+        inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'grant', args: [root, agent, c, `0x${randomBytes(32).toString('hex')}`, '0x'] });
+        baseUnits = c.lifetime;
+        display = [
+          `Let Procurement agent (${agent.slice(0, 6)}…${agent.slice(-4)}) spend from your vault`,
+          `Most per purchase: ${baseUnitsToUsd(c.perSpend)}`,
+          `Most per day: ${baseUnitsToUsd(c.perPeriod)}`,
+          `Total budget: ${baseUnitsToUsd(c.lifetime)}`,
+          `Ends: ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,
+        ];
+      } else {
+        baseUnits = usdToCents(action.usd) * BASE_UNITS_PER_CENT;
+        const have = await reader.readContract({ address: cfg.token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [vault] });
+        if (baseUnits > have) throw new RangeError(`Only ${baseUnitsToUsd(have)} is in the vault.`);
+        inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'withdraw', args: [PAYOUT_SINK, baseUnits, '0x'] });
+        display = [`Withdraw ${baseUnitsToUsd(baseUnits)} from your vault to your bank (Stripe test refund)`];
+      }
+      const fees = await reader.estimateFeesPerGas();
+      const op: UserOp = {
+        sender: account,
+        nonce: await reader.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [account, 0n] }),
+        initCode: '0x',
+        callData: encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [vault, 0n, inner] }),
+        callGasLimit: CALL_GAS,
+        verificationGasLimit: VERIFICATION_GAS,
+        preVerificationGas: PRE_VERIFICATION_GAS,
+        maxFeePerGas: fees.maxFeePerGas * 2n,
+        maxPriorityFeePerGas: fees.maxPriorityFeePerGas * 2n,
+        paymasterAndData: '0x',
+        signature: '0x',
+      };
+      const hash = getUserOperationHash({ chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op });
+      const entry: Pending = { op, vault, action, display, baseUnits, expires: Date.now() + 15 * 60_000 };
+      if (agent) entry.agent = agent;
+      pending.set(hash, entry);
+      return { hash, display };
+    },
+
+    async submit(hash, assertion) {
+      const p = pending.get(hash);
+      if (!p) throw new RangeError('This approval is unknown or already used.');
+      pending.delete(hash);
+      if (Date.now() > p.expires) throw new RangeError('This approval expired. Start again.');
+      const op = { ...p.op, signature: wrapSignature(assertion, hash) };
+      await ensureFunded(op.sender, (op.callGasLimit + op.verificationGasLimit + op.preVerificationGas) * op.maxFeePerGas);
+      try {
+        await reader.simulateContract({ account: relayer, address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address] });
+      } catch {
+        throw new RangeError('Your passkey signature was not accepted. Nothing was sent.');
+      }
+      const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas: 3_000_000n });
+      const receipt = await reader.waitForTransactionReceipt({ hash: tx });
+      const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
+      if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
+      const out: Submitted = { tx, action: p.action, baseUnits: p.baseUnits };
+      if (p.agent) out.agent = p.agent;
+      return out;
+    },
+
+    balance: (vault) => reader.readContract({ address: cfg.token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [vault] }),
+  };
+}

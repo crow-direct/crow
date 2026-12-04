@@ -8,56 +8,90 @@ export interface Chain {
   mint(vault: `0x${string}`, baseUnits: bigint): Promise<`0x${string}`>;
 }
 
+interface Base {
+  vault: string;
+  baseUnits: string;
+  paymentIntent?: string;
+}
+
 export type MintRecord =
-  | { state: 'minting'; vault: string; baseUnits: string }
-  | { state: 'minted'; vault: string; baseUnits: string; tx: string }
-  | { state: 'failed'; vault: string; baseUnits: string; error: string };
+  | (Base & { state: 'pending' })
+  | (Base & { state: 'minting' })
+  | (Base & { state: 'minted'; tx: string })
+  | (Base & { state: 'failed'; error: string });
 
 export interface Store {
   get(sessionId: string): MintRecord | undefined;
   set(sessionId: string, record: MintRecord): void;
+  entries(): Array<[string, MintRecord]>;
 }
+
+export type Return = 'funded' | 'demo';
 
 export interface RampDeps {
   chain: Chain;
   store: Store;
-  openCheckout(input: { vault: string; cents: bigint }): Promise<CheckoutSession>;
+  openCheckout(input: { vault: string; cents: bigint; back: Return }): Promise<CheckoutSession>;
 }
 
-export async function startCheckout(deps: RampDeps, input: { vault: unknown; usd: unknown }): Promise<CheckoutSession> {
+export async function startCheckout(deps: RampDeps, input: { vault: unknown; usd: unknown; back?: unknown }): Promise<CheckoutSession> {
   if (typeof input.usd !== 'string') throw new RangeError('Enter a whole dollar amount, such as 25.');
   const cents = usdToCents(input.usd);
   if (typeof input.vault !== 'string' || !ADDRESS.test(input.vault)) throw new RangeError('Enter your vault address: 0x followed by 40 hexadecimal characters.');
   if (!(await deps.chain.isFundableVault(input.vault as `0x${string}`))) throw new RangeError('That address is not a Crow Vault on the test network.');
-  return deps.openCheckout({ vault: input.vault, cents });
+  return deps.openCheckout({ vault: input.vault, cents, back: input.back === 'demo' ? 'demo' : 'funded' });
 }
 
 export type FulfilResult =
   | { outcome: 'ignored' }
+  | { outcome: 'pending'; record: MintRecord }
   | { outcome: 'replayed'; record: MintRecord }
   | { outcome: 'minted'; record: MintRecord };
 
 export async function fulfil(deps: RampDeps, session: CompletedSession | null): Promise<FulfilResult> {
   if (session === null) return { outcome: 'ignored' };
   if (session.livemode) throw new Error('refusing a live-mode Stripe event; hard rule: no real money');
-  if (session.paymentStatus !== 'paid') return { outcome: 'ignored' };
   if (session.currency !== 'usd') throw new Error(`refusing currency ${session.currency}: the test ramp takes test USD only`);
   if (!ADDRESS.test(session.vault)) throw new Error('session metadata has no vault address');
 
   const prior = deps.store.get(session.id);
-  if (prior && prior.state !== 'failed') return { outcome: 'replayed', record: prior };
+  if (prior && (prior.state === 'minting' || prior.state === 'minted')) return { outcome: 'replayed', record: prior };
 
   const vault = session.vault as `0x${string}`;
   const baseUnits = centsToBaseUnits(session.amountTotal).toString();
-  deps.store.set(session.id, { state: 'minting', vault, baseUnits });
+  const paymentIntent = session.paymentIntent ?? prior?.paymentIntent;
+  const base: Base = paymentIntent ? { vault, baseUnits, paymentIntent } : { vault, baseUnits };
+
+  if (session.bankFailed) {
+    const record: MintRecord = { ...base, state: 'failed', error: 'the bank payment failed; nothing was added' };
+    deps.store.set(session.id, record);
+    return { outcome: 'pending', record };
+  }
+  if (session.paymentStatus !== 'paid') {
+    if (session.paymentStatus !== 'unpaid') return { outcome: 'ignored' };
+    const record: MintRecord = { ...base, state: 'pending' };
+    deps.store.set(session.id, record);
+    return { outcome: 'pending', record };
+  }
+
+  deps.store.set(session.id, { ...base, state: 'minting' });
   try {
     if (!(await deps.chain.isFundableVault(vault))) throw new Error('session vault is no longer a fundable Crow Vault');
     const tx = await deps.chain.mint(vault, BigInt(baseUnits));
-    const record: MintRecord = { state: 'minted', vault, baseUnits, tx };
+    const record: MintRecord = { ...base, state: 'minted', tx };
     deps.store.set(session.id, record);
     return { outcome: 'minted', record };
   } catch (err) {
-    deps.store.set(session.id, { state: 'failed', vault, baseUnits, error: err instanceof Error ? err.message : String(err) });
+    deps.store.set(session.id, { ...base, state: 'failed', error: err instanceof Error ? err.message : String(err) });
     throw err;
   }
+}
+
+export function refundable(store: Store, vault: string, baseUnits: bigint): { session: string; paymentIntent: string } | null {
+  for (const [session, r] of store.entries().reverse()) {
+    if (r.state === 'minted' && r.paymentIntent && r.vault.toLowerCase() === vault.toLowerCase() && BigInt(r.baseUnits) >= baseUnits) {
+      return { session, paymentIntent: r.paymentIntent };
+    }
+  }
+  return null;
 }

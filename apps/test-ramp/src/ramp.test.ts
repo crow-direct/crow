@@ -1,10 +1,12 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { decodeAbiParameters } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { chainGuard, envGuards } from './guards.ts';
 import { baseUnitsToUsd, centsToBaseUnits, usdToCents } from './money.ts';
-import { fulfil, startCheckout, type Chain, type RampDeps } from './ramp.ts';
+import { fulfil, refundable, startCheckout, type Chain, type RampDeps } from './ramp.ts';
 import { memoryStore } from './store.ts';
 import { completedSession, verifyWebhook } from './stripe.ts';
+import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
 
 const VAULT = '0x1111111111111111111111111111111111111111';
 const OTHER = '0x2222222222222222222222222222222222222222';
@@ -114,10 +116,78 @@ describe('fulfil', () => {
     expect(mints).toEqual([]);
   });
 
-  it('ignores unpaid sessions and other events', async () => {
+  it('ignores other events', async () => {
     const { chain } = fakeChain();
-    expect((await fulfil(deps(chain), completedSession(event({ payment_status: 'unpaid' })))).outcome).toBe('ignored');
     expect((await fulfil(deps(chain), completedSession({ type: 'charge.succeeded' }))).outcome).toBe('ignored');
+  });
+
+  it('holds a bank debit as pending, then mints once when Stripe says it succeeded', async () => {
+    const { chain, mints } = fakeChain();
+    const d = deps(chain);
+    const pending = await fulfil(d, completedSession(event({ payment_status: 'unpaid', payment_intent: 'pi_test_1' })));
+    expect(pending.outcome).toBe('pending');
+    expect(mints).toEqual([]);
+    const later = { ...event({ payment_intent: 'pi_test_1' }), type: 'checkout.session.async_payment_succeeded' };
+    expect((await fulfil(d, completedSession(later))).outcome).toBe('minted');
+    expect((await fulfil(d, completedSession(later))).outcome).toBe('replayed');
+    expect(mints).toEqual([[VAULT, 25_000_000n]]);
+    expect(refundable(d.store, VAULT, 25_000_000n)).toEqual({ session: 'cs_test_1', paymentIntent: 'pi_test_1' });
+    expect(refundable(d.store, VAULT, 25_000_001n)).toBeNull();
+  });
+
+  it('records a failed bank debit and mints nothing', async () => {
+    const { chain, mints } = fakeChain();
+    const d = deps(chain);
+    const failed = { ...event({ payment_status: 'unpaid' }), type: 'checkout.session.async_payment_failed' };
+    const r = await fulfil(d, completedSession(failed));
+    expect(r.outcome === 'pending' && r.record.state).toBe('failed');
+    expect(mints).toEqual([]);
+  });
+});
+
+describe('passkey signatures for the owner account', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const hash = `0x${'11'.repeat(32)}` as const;
+  const authenticatorData = new Uint8Array([...new Uint8Array(32).fill(7), 0x05, 0, 0, 0, 1]);
+  const clientDataJSON = JSON.stringify({ type: 'webauthn.get', challenge: challengeOf(hash), origin: 'http://localhost:8790', crossOrigin: false });
+  const signed = new Uint8Array([...authenticatorData, ...createHash('sha256').update(clientDataJSON).digest()]);
+
+  it('reads the passkey public key from its SPKI form', () => {
+    const key = publicKeyFromSpki(new Uint8Array(publicKey.export({ format: 'der', type: 'spki' })));
+    expect(key.x).toBe(BigInt(`0x${Buffer.from(jwk.x!, 'base64url').toString('hex')}`));
+    expect(key.y).toBe(BigInt(`0x${Buffer.from(jwk.y!, 'base64url').toString('hex')}`));
+  });
+
+  it('wraps an assertion as the wallet expects, with a low s that still verifies', () => {
+    const der = new Uint8Array(sign('sha256', signed, { key: privateKey, dsaEncoding: 'der' }));
+    const wrapped = wrapSignature({ authenticatorData, clientDataJSON, signature: der }, hash);
+    const [outer] = decodeAbiParameters([{ type: 'tuple', components: [{ name: 'ownerIndex', type: 'uint256' }, { name: 'signatureData', type: 'bytes' }] }], wrapped);
+    expect(outer.ownerIndex).toBe(0n);
+    const [auth] = decodeAbiParameters(
+      [{ type: 'tuple', components: [{ name: 'authenticatorData', type: 'bytes' }, { name: 'clientDataJSON', type: 'string' }, { name: 'challengeIndex', type: 'uint256' }, { name: 'typeIndex', type: 'uint256' }, { name: 'r', type: 'uint256' }, { name: 's', type: 'uint256' }] }],
+      outer.signatureData,
+    );
+    expect(auth.s <= P256_N / 2n).toBe(true);
+    expect(clientDataJSON.slice(Number(auth.typeIndex), Number(auth.typeIndex) + 21)).toBe('"type":"webauthn.get"');
+    expect(clientDataJSON.slice(Number(auth.challengeIndex)).startsWith(`"challenge":"${challengeOf(hash)}"`)).toBe(true);
+    const p1363 = Buffer.from(auth.r.toString(16).padStart(64, '0') + auth.s.toString(16).padStart(64, '0'), 'hex');
+    expect(verify('sha256', signed, { key: publicKey, dsaEncoding: 'ieee-p1363' }, p1363)).toBe(true);
+  });
+
+  it.each([
+    ['a different request', { clientDataJSON: clientDataJSON.replace(challengeOf(hash), challengeOf(`0x${'22'.repeat(32)}`)) }, /different request/],
+    ['a registration instead of an assertion', { clientDataJSON: clientDataJSON.replace('webauthn.get', 'webauthn.create') }, /not a webauthn.get/],
+    ['no user presence', { authenticatorData: new Uint8Array([...new Uint8Array(32), 0x00, 0, 0, 0, 1]) }, /user presence/],
+    ['a malformed signature', { signature: new Uint8Array([0x30, 0x02, 0x02, 0x00]) }, /DER/],
+  ])('refuses %s', (_name, over, msg) => {
+    const der = new Uint8Array(sign('sha256', signed, { key: privateKey, dsaEncoding: 'der' }));
+    expect(() => wrapSignature({ authenticatorData, clientDataJSON, signature: der, ...over }, hash)).toThrow(msg);
+  });
+
+  it('turns a high s into its low twin', () => {
+    expect(lowS(P256_N - 5n)).toBe(5n);
+    expect(lowS(5n)).toBe(5n);
   });
 });
 
