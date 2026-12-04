@@ -61,23 +61,11 @@ export function duplicateProblems(dir = TASKS) {
 }
 
 export const FIRST_TAGGED = 686;
-export const TAG_REMOTE = 'https://github.com/rafaeldavid/crow.git';
-export const tagMissing = (id) => `has no task/${id} tag on rafaeldavid/crow, so nobody reserved its number: take a number from a crow-private checkout with node roadmap/ids.mjs reserve "<short title>" --repo holdback --by <session>, which pushes the tag, then rename the file to it`;
-
-export function remoteTags(remote = TAG_REMOTE) {
-  const out = execFileSync('git', ['ls-remote', '--tags', '--refs', remote, 'refs/tags/task/*'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
-  return new Set(out.split('\n').map((l) => /\trefs\/tags\/task\/(T-\d{3,4})$/.exec(l)?.[1]).filter(Boolean));
-}
-
+export const remoteTags = () => new Set(execFileSync('git', ['ls-remote', '--refs', 'https://github.com/rafaeldavid/crow.git', 'refs/tags/task/*'], { encoding: 'utf8' }).match(/T-\d{3,4}$/gm));
 export function tagProblems(dir = TASKS, readTags = remoteTags) {
-  if (!existsSync(dir)) return [];
-  const files = readdirSync(dir).filter((f) => /\.md$/i.test(f)).map((f) => ({ f, id: FILE_ID.exec(f)?.[1]?.toUpperCase() })).filter((x) => x.id && Number(x.id.slice(2)) >= FIRST_TAGGED).sort((a, b) => a.f.localeCompare(b.f));
-  if (!files.length) return [];
-  let tags;
-  try { tags = readTags(); } catch (e) {
-    return [`could not read the task/ tags from ${TAG_REMOTE} (${String(e.stderr ?? e.message).split('\n').find((l) => l.trim()) ?? 'no reason given'}), so the check cannot tell whether ${files.map((x) => x.id).join(', ')} were reserved`];
-  }
-  return files.filter((x) => !tags.has(x.id)).map((x) => `docs/tasks/${x.f} ${tagMissing(x.id)}`);
+  const ids = [...taskIds(dir)].filter((id) => Number(id.slice(2)) >= FIRST_TAGGED).sort();
+  const tags = ids.length ? readTags() : new Set();
+  return ids.filter((id) => !tags.has(id)).map((id) => `${id} has no task/${id} tag on rafaeldavid/crow: reserve a number with node roadmap/ids.mjs reserve "<short title>" --repo holdback, which pushes the tag, and rename the file to it`);
 }
 
 export const uncommented = (text) => String(text ?? '').replace(/<!--[\s\S]*?-->/g, ' ');

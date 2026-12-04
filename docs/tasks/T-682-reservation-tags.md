@@ -22,6 +22,7 @@
 2. `ids.mjs` counts a number as used only when it has a `task/` tag, a reservation line, a task file in either repository, or a branch name. A T-number in prose (PR titles and bodies, docs) no longer counts. The fixture range rule stays.
 3. Both scripts read four-digit numbers. Allocation skips T-900 to T-999 and continues at T-1000.
 4. `scripts/id-check.mjs` fails a pull request when a task file from T-686 on has no `task/T-nnn` tag on rafaeldavid/crow. It reads the tags with `git ls-remote`, which needs no token.
+6. Simplify (Rafa, 2026-12-04, for the CI rehaul: cut as much code as possible). `ids.mjs` no longer lists PRs with `gh` at all; the tag is the only lock, so `reserve` always claims one. The tag check in `id-check.mjs` is a few lines.
 5. Tags for T-680 to T-685, reserved before this change, are pushed by hand.
 
 Non-goals: a ruleset on `task/*` (Rafa's); four-digit support in the console, tracking and roadmap scripts.
@@ -39,9 +40,9 @@ Non-goals: a ruleset on `task/*` (Rafa's); four-digit support in the console, tr
 Measured on this Mac, 2026-12-04:
 
 - holdback: `pnpm exec vitest run tests/id-check.test.ts tests/docs-tests.test.ts tests/design-map.test.ts`: 3 files, 284 tests passed. `eslint scripts/id-check.mjs`: no findings. The first run failed one test: the new `docs/team.md` line named an ID range, which standing docs may not hold. The line now names `RESERVED_T` instead.
-- crow-private, branch `t-682-reservation-tags`: `node --test control/test/*.test.mjs roadmap/test/*.test.mjs cohort/test/*.test.mjs`: 626 tests, 609 passed, 0 failed, 145 s. `control/test/reservations.test.mjs` grew from 12 to 19 tests and from 31 s to 85 s, since each new test pushes tags to local bare remotes.
+- crow-private, branch `t-682-reservation-tags`: `node --test control/test/*.test.mjs roadmap/test/*.test.mjs cohort/test/*.test.mjs`: 624 tests, 607 passed, 17 skipped, 0 failed, 57 s. `control/test/reservations.test.mjs` went from 12 to 18 tests; each new test pushes tags to local bare remotes.
 - `node roadmap/ids.mjs next T` against both live repositories printed T-686 in 13 s. The `ids.mjs` on main refuses every reservation, because a PR body names the last three-digit number.
-- Tags `task/T-680` to `task/T-685` are on rafaeldavid/crow (`git ls-remote --tags origin 'refs/tags/task/*'`), annotated, at main, message `<slug>` and `by ci-rehaul`.
+- After the simplification, `ids.mjs` reads no PR list: `next T` needs only `git` and no `gh` token. Tags `task/T-680` to `task/T-685` are on rafaeldavid/crow (`git ls-remote --tags origin 'refs/tags/task/*'`), annotated, at main, message `<slug>` and `by ci-rehaul`.
 
 Measured in CI on rafaeldavid/crow, test PR 936 (based on this branch, closed unmerged):
 
@@ -56,6 +57,6 @@ Inferred: the PR body named T-686 in prose, and `reserve` still handed out T-686
 - Merge the crow-private PR first, then this one. A session that reserves with the old `ids.mjs` between the two merges gets a number with no tag; push its tag by hand (`git tag -a task/T-nnn -m "<slug>" origin/main` and `git push origin refs/tags/task/T-nnn`) before its PR runs `id-check`.
 - Rafa: a tag ruleset on rafaeldavid/crow for `refs/tags/task/*` that blocks updates and deletions, so a claimed number stays claimed. Creation stays open: `reserve` creates the tags from each session's own push credentials. No `.github/` change was needed.
 - `id-check` checks every task file from T-686 on, not only the files new in the PR. An older file passed the same check when it merged, so the result is the same, and the job needs no fetch of the base commit. A deleted tag would fail every later PR until it is pushed again; the ruleset prevents that.
-- `id-check` fails closed when `git ls-remote` cannot reach GitHub; the message names the numbers it could not check.
+- `id-check` fails closed when `git ls-remote` cannot reach GitHub: the error stops the script with a non-zero exit.
 - `record` pushes no tag. A number recorded after the fact from T-686 on needs its tag pushed by hand.
 - Follow-up: four-digit numbers in crow-private's console, tracking, metrics, task-states and roadmap sync scripts, and holdback's `scripts/design-map.mjs`. They read three digits and would skip a T-1000 file. About two weeks of numbers remain below the fixture range.

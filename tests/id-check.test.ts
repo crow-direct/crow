@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, ROW_LINE, TAG_REMOTE, checkPr, duplicateProblems, rowLine, runCheck, tagMissing, tagProblems, taskIds } from '../scripts/id-check.mjs';
+import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, ROW_LINE, checkPr, duplicateProblems, rowLine, runCheck, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -163,25 +163,21 @@ describe('a task file from T-686 on has a task/ tag on rafaeldavid/crow (T-682)'
     'T-1000-four.md': head('T-1000', '- **Roadmap row:** N173\n'),
   });
 
-  it('refuses each file from T-686 on with no tag, and says how to reserve', () => {
+  it('refuses each number from T-686 on with no tag, and says how to reserve', () => {
     expect(FIRST_TAGGED).toBe(686);
-    expect(TAG_REMOTE).toBe('https://github.com/rafaeldavid/crow.git');
     const p = tagProblems(cut, tags('T-686'));
-    expect(p).toEqual([`docs/tasks/T-1000-four.md ${tagMissing('T-1000')}`, `docs/tasks/T-687-guessed.md ${tagMissing('T-687')}`]);
+    expect(p.map((x) => x.split(' ')[0])).toEqual(['T-1000', 'T-687']);
+    expect(p[1]).toContain('no task/T-687 tag');
     expect(p[1]).toContain('node roadmap/ids.mjs reserve');
-    expect(p[1]).toContain('task/T-687');
   });
 
-  it('passes once each file has its tag; files below T-686 need none', () => {
+  it('passes once each file has its tag; files below T-686 read no tags', () => {
     expect(tagProblems(cut, tags('T-686', 'T-687', 'T-1000'))).toEqual([]);
     expect(tagProblems(dir({ 'T-685-x.md': '# T-685\n' }), () => { throw new Error('no read below T-686'); })).toEqual([]);
   });
 
-  it('fails closed when the tags cannot be read, and names the numbers it could not check', () => {
-    const p = tagProblems(cut, () => { throw Object.assign(new Error('x'), { stderr: 'fatal: unable to access\nmore' }); });
-    expect(p).toHaveLength(1);
-    expect(p[0]).toContain('fatal: unable to access');
-    expect(p[0]).toContain('T-687');
+  it('fails closed: a tag read that fails throws, and the command exits non-zero', () => {
+    expect(() => tagProblems(cut, () => { throw new Error('fatal: unable to access'); })).toThrow('unable to access');
   });
 
   it('fails the whole check on a missing tag, even when the pull request names a sound task', () => {
