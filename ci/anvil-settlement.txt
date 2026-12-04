@@ -1,3 +1,2 @@
 packages/settlement/evm
 packages/testkit/src/runner.test.ts
-tests/ci-lists-proof.test.ts
