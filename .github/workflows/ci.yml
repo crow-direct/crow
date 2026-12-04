@@ -4,13 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 3 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -37,43 +39,23 @@ jobs:
           chain=true
           formal=true
           contracts=true
-          # T-504: the model check reads formal/ alone (formal/check.sh), so its answer changes only when formal/ or
-          # this workflow does. A pull request and a push to main that touch neither skip it. A push's file list comes
-          # from GitHub's compare of the push's two commits; a list that can't be read, or that may be cut off (the
-          # compare lists at most 300 files), runs the check. A renamed file counts under its old path too, so moving
-          # a file out of formal/ runs the check.
-          # T-504: a push to main whose commits touch only docs/ or root Markdown files (a merged docs or task-file
-          # pull request) also skips forge test and the anvil suites. It still runs the static job and the test
-          # shards at full counts, because tests there read docs (the phase-one cut scan, the decisions' status
-          # lines, the design map, the task-number check, the guides).
-          if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
-            && pushed=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') \
-            && [ -n "$pushed" ] && [ "$(printf '%s\n' "$pushed" | wc -l)" -lt 300 ]; then
-            if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
-            if [ -z "$(printf '%s\n' "$pushed" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ]; then chain=false; fi
-            echo "push: $(printf '%s\n' "$pushed" | wc -l) changed files"
-          fi
-          # A pull request's files with each rename's old path, from the pull request's file list (up to 3,000 files).
-          if [ "$EVENT" = pull_request ] \
-            && named=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') \
-            && [ -n "$named" ]; then
-            if [ -z "$(printf '%s\n' "$named" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
-            # T-504: forge test reads contracts/ (its sources, tests, scripts and submodules) and fixtures/beacon/
-            # (contracts/foundry.toml, fs_permissions). A pull request that touches none of them skips the contracts
-            # job; the anvil job still runs on the chain side. Push to main always runs it.
-            if [ -z "$(printf '%s\n' "$named" | grep -E '^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then contracts=false; fi
-          fi
-          if [ "$EVENT" = pull_request ] && files=$(gh pr diff "$PR" --repo "$REPO" --name-only) && [ -n "$files" ]; then
-            if [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ] \
+          FORMAL='^(formal/|\.github/workflows/ci\.yml$)'
+          CONTRACTS='^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)'
+          CHAIN='^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)'
+          files=
+          if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || files=
+            [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ] || files=
+          elif [ "$EVENT" = pull_request ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') || files=
+            if [ -n "$files" ] && [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ] \
               && ! printf '%s\n' "$files" | grep -Eq '^docs/audit/.+\.mjs$'; then code=false; fi
-            # The contracts and anvil jobs test the chain side: the contracts, and every package, app and example
-            # the anvil suites import, with the fixtures, schemas and settings they read. A pull request that
-            # touches none of them (the site, scripts, tools, brand) skips both jobs (T-313). Push to main runs
-            # them always, and so does a pull request whose file list can't be read.
-            # The deploy tools the anvil suite runs on a chain count too (T-410): sourcify-verify, deploy-rehearsal,
-            # record-copies.
-            if [ -z "$(printf '%s\n' "$files" | grep -E '^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)')" ]; then chain=false; fi
-            echo "$(printf '%s\n' "$files" | wc -l) changed files"
+          fi
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files" | grep -Eq "$FORMAL" || formal=false
+            printf '%s\n' "$files" | grep -Eq "$CONTRACTS" || contracts=false
+            printf '%s\n' "$files" | grep -Eq "$CHAIN" || chain=false
+            echo "$EVENT: $(printf '%s\n' "$files" | wc -l) changed files"
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
           echo "chain=$chain" | tee -a "$GITHUB_OUTPUT"
@@ -231,7 +213,7 @@ jobs:
         working-directory: contracts
         run: forge build
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
         with:
           path: |
             contracts/out
