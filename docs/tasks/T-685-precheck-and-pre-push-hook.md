@@ -33,6 +33,7 @@ Measured on this Mac, 2026-12-04, at load averages of 100 to 157:
 - `node scripts/precheck.mjs` on `main` plus this change: every step passes, 50 s in all (lint 36 s, guard tests 11 s, site build 2.6 s).
 - With a one-word edit to `site/llms.txt`: "FAIL committed site files match a fresh build", the other steps pass, exit 1.
 - `git config core.hooksPath .githooks` is set in `/Users/rafa/Documents/escrow/.git/config`, so every session's worktree on this Mac runs the hook on branches that carry `.githooks/`.
+- **Incident, 2026-12-04 11:09 to 11:10 local:** the first version passed git's hook environment to its children. Git gives a pre-push hook `GIT_DIR` (measured: `GIT_DIR=/Users/rafa/Documents/escrow/.git/worktrees/<name>`). `tests/record-copies.test.ts` runs `git -C <temp> init`, which with `GIT_DIR` set re-initialised the shared repository as bare (`core.bare=true` in `/Users/rafa/Documents/escrow/.git/config`). For about a minute, git commands in the main checkout and every worktree on this Mac failed with "this operation must be run in a work tree". The session set `core.bare` back to `false` at 11:10:16, and `git status` worked again in the main checkout and in this worktree. The fix: `scripts/precheck.mjs` drops every `GIT_*` variable before it runs anything. A dry-run push through the hook then passed every step, and `core.bare` stayed `false`.
 
 ## Handoff
 

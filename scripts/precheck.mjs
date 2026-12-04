@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const GUARDS = ['tests/cut-feature-alignment.test.ts', 'tests/ci-gated.test.ts', 'tests/docs-tests.test.ts', 'tests/id-check.test.ts', 'tests/no-comments.test.ts', 'tests/record-copies.test.ts'];
 
-const sh = (cmd, ...args) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+const sh = (cmd, ...args) => spawnSync(cmd, args, { cwd: root, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 const base = sh('git', 'merge-base', 'HEAD', 'origin/main').stdout.trim();
 
 const steps = [
