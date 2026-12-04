@@ -18,13 +18,14 @@ import {ICrestBuyerModule} from "../../ICrestVault.sol";
 ///         approves exactly that hold.
 ///
 ///         The vault as the buyer. A deal may name the vault as `buyer` too. The agent then signs the agreement for
-///         the vault: its signature is the vault's buyer signature, `abi.encode(module, message, ecdsa)`, where
-///         `message` is this module's `agreeMessage` call for the deal and `ecdsa` the agent's signature of the
-///         agreement's digest. The module charges the grant of the key that `ecdsa` recovers, and the rules contract
-///         then asks the vault through ERC-1271. The four message views below rebuild the digests of the buyer
-///         messages: the terms, the agreement, an early accept, and the buyer's half of a settlement. The terms and
-///         the agreement views refuse terms that name one party as both buyer and seller, since the terms digest is
-///         also the one Holdback asks its seller to sign.
+///         the vault: its signature is the vault's buyer signature, `abi.encode(module, message, signer, signature)`,
+///         where `message` is this module's `agreeMessage` call for the deal, `signer` the agent's address, a key or a
+///         contract, and `signature` the agent's signature of the agreement's digest. The module charges `signer`'s
+///         grant, and the rules contract then asks the vault through ERC-1271, which checks that `signer` signed the
+///         digest and signs for that grant, in the same call. The four message views below rebuild the digests of the
+///         buyer messages: the terms, the agreement, an early accept, and the buyer's half of a settlement. The terms
+///         and the agreement views refuse terms that name one party as both buyer and seller, since the terms digest
+///         is also the one Holdback asks its seller to sign.
 ///
 ///         Why an approved merchant holds through the escrow: Holdback pays a hold out only to the terms' payout
 ///         address or back to the payment address. So a vault that lists a payout address knows the money can reach
@@ -48,10 +49,11 @@ interface IHoldbackModule {
     function VAULT_IS_BUYER() external view returns (bool);
 
     /// @notice The rules contract's own funding call, forwarded after the vault has charged the agent's grant. When
-    ///         the terms name the payment address as the buyer too, the agent is the key that signed the agreement
-    ///         inside the vault's buyer signature; otherwise it is `buyer`. Refuses with `BadBuyerSignature` when that
-    ///         signature is 65 bytes or fewer, or holds no 65-byte ECDSA signature a key recovers from; one that does not
-    ///         decode reverts. With `VAULT_IS_BUYER`, refuses terms whose buyer is not the payment address with
+    ///         the terms name the payment address as the buyer too, the agent is the signer named inside the vault's
+    ///         buyer signature; otherwise it is `buyer`. Refuses with `BadBuyerSignature` when that signature is 65 bytes
+    ///         or fewer, or names no signer; one that does not decode reverts. A signer whose signature is not valid is
+    ///         refused by the rules contract (`BadSignature`), since the vault then says no, and the charge reverts
+    ///         with it. With `VAULT_IS_BUYER`, refuses terms whose buyer is not the payment address with
     ///         `BuyerNotTheVault`.
     /// @param f Its signature is passed on untouched and must be exactly 65 bytes; the vault's approval does not read
     ///        it. Any 65 bytes work, which keeps the call in the API's shape and keeps ERC-6492 hooks out.

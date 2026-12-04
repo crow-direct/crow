@@ -8,8 +8,9 @@ import {AuthCaptureEscrow} from "commerce-payments/AuthCaptureEscrow.sol";
 ///         enabled, each to the one payee the principal pinned for it. The principal is the person or company behind
 ///         the agents, as in Holdback's mandates.
 ///
-///         The tree. The principal controls the root grant. Each grant names a parent, one controller key and its
-///         limits. A payment charges the grant of the key that asks and every grant above it: each checks its state,
+///         The tree. The principal controls the root grant. Each grant names a parent, one controller (a key or a
+///         contract) and its limits. A payment charges the grant of the key that asks and every grant above it: each
+///         checks its state,
 ///         its expiry, its limits and the merchant list it names, and adds to its own counters. One refusal reverts the whole
 ///         payment and nothing is counted. A child granted wider limits than its parent is still bound by the parent at
 ///         payment time, so limits are never compared when a grant is made.
@@ -39,17 +40,31 @@ import {AuthCaptureEscrow} from "commerce-payments/AuthCaptureEscrow.sol";
 ///         The vault as the buyer. A deal may name the vault itself as its buyer as well as its payer, so that a
 ///         stop reaches the agent's signature on funded deals. The vault then answers ERC-1271 for the venue's buyer
 ///         messages, through a module it enabled that rebuilds each message's digest (`ICrestBuyerModule`). Its
-///         signature is `abi.encode(module, message, ecdsa)`: `message` is the calldata of one of that module's message
-///         views, and `ecdsa` a key's 65-byte signature of the digest. For a deal this vault paid through that module,
-///         the key must sign for the grant that paid it (`signsFor`). Before the deal is paid, for the terms and the
-///         agreement, the deal must name this vault as buyer and payer and the key's own grant must pass `checkPath`
-///         for it: a dry run, since only `charge` lets the vault's money move.
+///         signature is `abi.encode(module, message, signer, signature)`: `message` is the calldata of one of that
+///         module's message views, `signer` the address that signs for the vault, and `signature` the signer's
+///         signature of the digest, checked as "Signers" below says. For a deal this vault paid through that module,
+///         the signer must sign for the grant that paid it (`signsFor`). Before the deal is paid, for the terms and the
+///         agreement, the deal must name this vault as buyer and payer and the signer's own grant must pass
+///         `checkPath` for it: a dry run, since only `charge` lets the vault's money move. The vault checks a signer's
+///         standing before its signature, so it asks by ERC-1271 only a contract that holds standing here.
 ///
 ///         Signed grants. Whoever may grant under a parent may instead sign a `SignedGrant` under this vault's EIP-712
 ///         domain, which names the vault and the chain, and anyone may submit it with `grantBySig`. The vault checks it
 ///         as `grant` checks its caller, at submission, and it lands as an ordinary grant for the key it names, so the
 ///         submitter gains nothing and only that key can pay through it. It is used once: its grant ID stays taken.
-///         Before use, `cancelSignedGrant` voids it and its deadline ends it; after use, close the grant.
+///         Before use, `cancelSignedGrant` voids it and its deadline ends it; after use, close the grant. A slip names
+///         its signer inside what is signed, so a signature one account made is never another account's slip.
+///
+///         Signers. A principal, a controller or an agent may be a key or a contract: a multisig, a smart account.
+///         Every signature the vault checks is a yes in one of two ways. A 65-byte ECDSA signature with a low `s` that
+///         recovers the named signer, which also covers a key with code such as an EIP-7702 account. Otherwise, for a
+///         signer with code, the signer's own ERC-1271 answer, asked by a static call with the caller's gas: only
+///         exactly 32 bytes holding the magic value are a yes, and a revert, running out of gas or any other answer is a
+///         no. An account not yet deployed has no code, so it signs nothing until it is deployed; ERC-6492 wrappers
+///         are not unwrapped. The vault passes the digest as it is: an account that shares a key with another account
+///         should rehash for replay safety (ERC-7739, or a Safe's own message hash), since Holdback's digests name the
+///         vault but not its signer. A contract signer's answer can change; a slip's deadline and a cancel still end
+///         it. A contract still acts by transaction too, as any caller does.
 ///
 ///         Notes. Every change a principal or a controller makes takes a `note`, carried in its event as given: a
 ///         reason, a ticket, or the hash of a document kept elsewhere. It is public, so a principal that wants the
@@ -227,8 +242,8 @@ interface ICrestVault {
 
     /// @notice Lands `signed` as `grant` would for its signer, by anyone until its deadline, for a fresh key: one that
     ///         has never held a grant here, nor been this vault's principal. A key that held one is granted again, or
-    ///         moved, by transaction. `signature` is a 65-byte ECDSA signature with a low `s`: a contract controller
-    ///         grants by transaction.
+    ///         moved, by transaction. `signature` is `signed.signer`'s, checked as "Signers" above says; one that is not
+    ///         reverts with `BadGrantSignature`.
     /// @return id The new grant's ID.
     function grantBySig(SignedGrant calldata signed, bytes calldata signature) external returns (uint256 id);
 
@@ -301,10 +316,11 @@ interface ICrestVault {
     ///         signature. To anyone else: yes for a buyer message, as "The vault as the buyer" above describes, when
     ///         - the module named is enabled at the top vault and rebuilds exactly `hash` from `message`, naming this
     ///           vault as the buyer;
-    ///         - for a deal this vault paid through that module, the key that signed `hash` signs for the grant that paid
-    ///           it (`signsFor`);
-    ///         - for a deal not yet paid, the message comes before funding, names this vault as the payer, and the key's
-    ///           own grant passes `checkPath` for the amount, its fee included, and the counterparty.
+    ///         - for a deal this vault paid through that module, the signer named signs for the grant that paid it
+    ///           (`signsFor`) and signed `hash`;
+    ///         - for a deal not yet paid, the message comes before funding, names this vault as the payer, the signer's
+    ///           own grant passes `checkPath` for the amount, its fee included, and the counterparty, and the signer
+    ///           signed `hash`.
     ///         A signature of 65 bytes or fewer is a no. One that does not decode, or a message the module refuses,
     ///         makes the call revert, which a caller reads as a no.
     function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4);
