@@ -61,11 +61,12 @@ export function duplicateProblems(dir = TASKS) {
 }
 
 export const FIRST_TAGGED = 686;
-export const remoteTags = () => new Set(execFileSync('git', ['ls-remote', '--refs', 'https://github.com/rafaeldavid/crow.git', 'refs/tags/task/*'], { encoding: 'utf8' }).match(/T-\d{3,4}$/gm));
+export const TAG_REPO = process.env.GITHUB_REPOSITORY || 'crow-direct/crow';
+export const remoteTags = () => new Set(execFileSync('git', ['ls-remote', '--refs', `https://github.com/${TAG_REPO}.git`, 'refs/tags/task/*'], { encoding: 'utf8' }).match(/T-\d{3,4}$/gm));
 export function tagProblems(dir = TASKS, readTags = remoteTags) {
   const ids = [...taskIds(dir)].filter((id) => Number(id.slice(2)) >= FIRST_TAGGED).sort();
   const tags = ids.length ? readTags() : new Set();
-  return ids.filter((id) => !tags.has(id)).map((id) => `${id} has no task/${id} tag on rafaeldavid/crow: reserve a number with node roadmap/ids.mjs reserve "<short title>" --repo holdback, which pushes the tag, and rename the file to it`);
+  return ids.filter((id) => !tags.has(id)).map((id) => `${id} has no task/${id} tag on ${TAG_REPO}: reserve a number with node roadmap/ids.mjs reserve "<short title>" --repo holdback, which pushes the tag, and rename the file to it`);
 }
 
 export const uncommented = (text) => String(text ?? '').replace(/<!--[\s\S]*?-->/g, ' ');

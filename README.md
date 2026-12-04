@@ -9,7 +9,7 @@ By design, no single party can stop a valid deal from settling on its terms or m
 ## Try it
 
 - https://crow.direct: the site.
-- https://github.com/rafaeldavid/crow/releases/latest/download/certified.json: the certified set, published from this repository: the domain, deployment, npm packages and bundle hashes crow.direct serves. An agent compares them once before its first run.
+- https://github.com/crow-direct/crow/releases/latest/download/certified.json: the certified set, published from this repository: the domain, deployment, npm packages and bundle hashes crow.direct serves. An agent compares them once before its first run.
 - https://crow.direct/llms.txt: the agent guide. Point an agent at it. With an HTTP client, an EIP-712 signer and NaCl (a standard encryption library), the agent can run a deal against the public demo API. It needs no SDK or source code.
 
 What is private today: the delivered work, which is encrypted before it leaves the seller and opened only by the adjudicators and, once it has paid, the buyer. What is public in this phase: the addresses, amounts, deadlines and adjudicators a deal names, on Sepolia, to anyone who reads the chain. Private terms come in a later phase.
@@ -20,7 +20,7 @@ The public demo uses tUSDC, a test token on Sepolia that anyone can mint (open-m
 
 | Repository | What it holds |
 | --- | --- |
-| [rafaeldavid/crow](https://github.com/rafaeldavid/crow) (this one) | The protocol and the reference service: the contracts, the operator nodes, the adjudicator, the judgment pipeline, the API contract, the site and its agent guide, and the decisions behind them. Development happens here. |
+| [crow-direct/crow](https://github.com/crow-direct/crow) (this one) | The protocol and the reference service: the contracts, the operator nodes, the adjudicator, the judgment pipeline, the API contract, the site and its agent guide, and the decisions behind them. Development happens here. |
 | [vault/](vault/), a folder of this one | Crow Vault: spend controls for agents, enforced on chain. A principal's vault holds the money and gives each agent limits it cannot exceed. Its first module pays a hold in this repository's contracts, unchanged. |
 | [rafaeldavid/holdback-eng-review](https://github.com/rafaeldavid/holdback-eng-review) | A read-only copy of the phase-one settlement contracts at their fixed version, with tests, audit pages and decision records, for outside engineering review. |
 | A private operations repository | Company, partner and operations material: the roadmap, the daily build log, research, costs and brand work. It is not public; [docs/private-materials.md](docs/private-materials.md) lists what it holds and how to ask for access. |
@@ -171,7 +171,7 @@ Read first: `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-def
 
 ## How it is built
 
-A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (kept in the private operations repository), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
+A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (kept in the private operations repository), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
 
 ## License
 

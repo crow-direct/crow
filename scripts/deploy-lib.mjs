@@ -103,7 +103,7 @@ export function recordLine({ title, startedAt, commit, branch, failure, workers,
   return `**${title} ${when}, commit \`${commit.slice(0, 7) || 'unknown'}\`${on}: ${failure ? `FAIL, ${failure}` : 'pass'}.** ${versions.join(', ')}${after}.${note}`;
 }
 
-export const CONSOLE_BUILD = { repo: 'rafaeldavid/crow-ops-private', workflow: 'control-hourly.yml', ref: 'main' };
+export const CONSOLE_BUILD = { repo: 'crow-direct/crow-ops-private', workflow: 'control-hourly.yml', ref: 'main' };
 
 export async function refreshConsole(run = sh) {
   const args = ['workflow', 'run', CONSOLE_BUILD.workflow, '--repo', CONSOLE_BUILD.repo, '--ref', CONSOLE_BUILD.ref];

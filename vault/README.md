@@ -2,7 +2,7 @@
 
 Spend controls for AI agents, enforced on chain.
 
-Crow Vault, formerly `crest`, lives in the folder `vault/` of `github.com/rafaeldavid/crow`, with its history and its `vault-*` tags. It was its own repository, `crow-agent-vault`, until 2026-12-04. Commit IDs from that time, the deployments' included, are the same here. Run the commands below from `vault/`.
+Crow Vault, formerly `crest`, lives in the folder `vault/` of `github.com/crow-direct/crow`, with its history and its `vault-*` tags. It was its own repository, `crow-agent-vault`, until 2026-12-04. Commit IDs from that time, the deployments' included, are the same here. Run the commands below from `vault/`.
 
 A principal's vault holds the money. Each agent, and each agent's short-lived sub-agents, gets a grant with limits no wider than its parent's: the most per deal and per period, a total, how many deals may be open at once, approved merchants tied to their payout addresses, an expiry and a stop. Every payment is checked and counted at every level up to the principal, in the transaction that commits the money, so no agent can spend past any level above it. The principal takes back any money not yet committed and stops any agent at once.
 

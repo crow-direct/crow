@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export const CERTIFIED_FILE = 'certified.json';
-export const CERTIFIED_REPO = 'rafaeldavid/crow';
+export const CERTIFIED_REPO = 'crow-direct/crow';
 export const CERTIFIED_URL = `https://github.com/${CERTIFIED_REPO}/releases/latest/download/${CERTIFIED_FILE}`;
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');

@@ -172,7 +172,7 @@ export async function make(file: Buffer, o: { role: Role; facts?: Facts; receipt
     '',
     '## Check it yourself',
     '',
-    `The evidence file \`${md(o.fileName)}\` has SHA-256 \`${sha}\`. In a clone of the repository (https://github.com/rafaeldavid/holdback), after \`pnpm install\`, the first command checks it with no network; the second fetches the chain read from a node you trust, and the third checks the file and that answer together:`,
+    `The evidence file \`${md(o.fileName)}\` has SHA-256 \`${sha}\`. In a clone of the repository (https://github.com/crow-direct/crow), after \`pnpm install\`, the first command checks it with no network; the second fetches the chain read from a node you trust, and the third checks the file and that answer together:`,
     '',
     '```',
     `node examples/evidence.ts check ${plain(o.fileName)}`,

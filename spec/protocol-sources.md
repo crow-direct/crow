@@ -1,9 +1,9 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20013, the version `spec/protocol.pin.json` pins. The spec lives in https://github.com/rafaeldavid/crow-v0.2; this map lives here, beside the code it points to (ADR-0053, amendment of 2026-12-04).
+- **For:** `protocol.md` v0.20013, the version `spec/protocol.pin.json` pins. The spec lives in https://github.com/crow-direct/crow-spec; this map lives here, beside the code it points to (ADR-0053, amendment of 2026-12-04).
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
-All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record and Dnn an entry in the decision log, both in the spec repository's `decisions/` (https://github.com/rafaeldavid/crow-v0.2/tree/main/decisions).
+All paths are in the reference implementation's repository, https://github.com/crow-direct/crow. ADR-nnnn is a decision record and Dnn an entry in the decision log, both in the spec repository's `decisions/` (https://github.com/crow-direct/crow-spec/tree/main/decisions).
 
 ## 1. Sources by section
 
@@ -82,7 +82,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research note `2026-11-30-seller-retry.md` (kept privately, `docs/private-materials.md`); today ADR-0031 section 6 |
 | Protocol fees: every service declares one, fixed at deploy, which may be 0 with no recipient; settlement refuses terms that omit a non-zero one | Rafa, 2026-11-30 ("services MUST have a protocol fee and that fee MAY be 0"); the v0.2 reference contracts, branch `contracts-modular` (deployed fees 0) |
 | Verifier programs (simple and panel-draw), formerly judge programs; conformance levels reordered to L0 settle, L1 revisit, L2 judge | Rafa, 2026-11-30 ("Let's go with shape 2"; "switch in the protocol core adjudication to the L2 level"); `HoldbackSimpleVerifier` and `HoldbackPanelDrawVerifier` in the v0.2 reference contracts; Rafa, 2026-11-30 ("let's split deterministic from the judging panel into two diff modules"; "HoldbackSimpleVerifier and HoldbackPanelDrawVerifier") |
-| EVM funding by ERC-3009 or Permit2, through a funding adapter (in the v0.2 reference contracts, not in phase one); no authorization anyone could submit to the token directly | Rafa, 2026-11-30 ("Permit2 funding beside ERC-3009, so tokens without ERC-3009 work"); the v0.2 reference contracts in rafaeldavid/crow-v0.2 (`HoldbackFunding`); x402's exact scheme also lists Permit2 as its fallback |
+| EVM funding by ERC-3009 or Permit2, through a funding adapter (in the v0.2 reference contracts, not in phase one); no authorization anyone could submit to the token directly | Rafa, 2026-11-30 ("Permit2 funding beside ERC-3009, so tokens without ERC-3009 work"); the v0.2 reference contracts in crow-direct/crow-spec (`HoldbackFunding`); x402's exact scheme also lists Permit2 as its fallback |
 | Late work: a waiver in Held naming an unposted delivery | ADR-0031 section 6b (the settlement for late work, kept by Rafa on 2026-11-11); `HoldbackRules.mutualSettle`; Rafa, 2026-11-30 ("The core should allow for late-work settlement right?") |
 | Variation: new terms with the hold carried over, in Held | ADR-0039 section 9 (the in-place variation, designed and not built); Rafa, 2026-11-30 ("the core should allow for this, since buyer and seller can agree to change") |
 | No calendar limit on deadlines; the binding's integer sets it | D31; Rafa, 2026-11-30 ("I don't think the core protocol should have any artificial limitations on dates"); the old 9999 limit came from RFC 3339 timestamps in the API and the escrow's 48-bit expiry |

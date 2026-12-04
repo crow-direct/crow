@@ -46,7 +46,7 @@ export function routeOf(method: string, pathname: string): string {
 }
 
 export const AGENT_GUIDE = 'https://crow.direct/llms.txt';
-export const API_REFERENCE = 'https://raw.githubusercontent.com/rafaeldavid/crow/main/docs/api.md';
+export const API_REFERENCE = 'https://raw.githubusercontent.com/crow-direct/crow/main/docs/api.md';
 
 export function llmsTxt(baseUrl: string, notes: readonly string[] = []): string {
   const about = notes.length ? ['## About this node', '', ...notes.map((n) => `- ${n}`), ''] : [];
