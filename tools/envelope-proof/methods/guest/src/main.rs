@@ -28,7 +28,7 @@ fn keccak(parts: &[&[u8]]) -> [u8; 32] {
 }
 
 /// The envelope's EIP-712 struct hash, as examples/verify.ts TYPES define EncryptedKey and as a waiver offer shows it
-/// (tools/envelope-proof/waiver.ts, envelopeHash): recipient, scheme, the envelope as base64url text,
+/// (case study 3's waiver.ts, envelopeHash): recipient, scheme, the envelope as base64url text,
 /// and an empty unlock (kind "", round 0).
 fn envelope_struct_hash(recipient: &[u8; 20], scheme: &[u8], envelope: &[u8]) -> [u8; 32] {
     let unlock_type = keccak(&[b"KeyUnlock(string kind,uint64 round)"]);

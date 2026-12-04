@@ -8,7 +8,7 @@ The maintainers keep planning and business material in a private repository. Thi
 
 - **The roadmap and the plan for later phases.** `docs/plan.md` covers the current build only.
 - **The backlog:** work deferred until after the current build.
-- **Market and prior-art research,** and the notes behind it. The research notes and the reviews the audit docs do not cite moved there on 2026-12-04, from `docs/research/` and `docs/reviews/`. The reviews the audit docs cite stay in `docs/reviews/`; the report corpus's data and scripts stay in `tools/report-corpus/`, which a test reads.
+- **Market and prior-art research,** and the notes behind it. The research notes and the reviews the audit docs do not cite moved there on 2026-12-04, from `docs/research/` and `docs/reviews/`. The reviews the audit docs cite stay in `docs/reviews/`; the report corpus's data and scripts stay in `docs/report-corpus/`, which a test reads.
 - **The daily build log:** the coordinator's record of each day, with what waits on the maintainer, what is live and the next steps. The maintainers moved it on 2026-11-11. The entries from before the move stay in this repository's git history, under `docs/log/`.
 - **The team's process notes and budgets:** the update-flow table, which lists how a change to one area reaches the others, and the design of an agent pipeline, which is not active. The maintainers moved both on 2026-11-11; the versions from before the move stay in this repository's git history, as `docs/update-flow.md` and under `agent-ops/`. `docs/team.md` stays in this repository: it pairs each hard rule with its check and names the checks each kind of change runs.
 - **The cost model and operating costs.**
