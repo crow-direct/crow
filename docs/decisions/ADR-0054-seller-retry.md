@@ -30,7 +30,7 @@
 - **Signed types:** none for the retry. The domain moves anyway for ADR-0046's and ADR-0048's fields.
 - **Schema:** with ADR-0048's version bump. If open point 5 is yes, the cap of 3 becomes 255 for `maxSubmissions` and `attempt`. The state read gains the redelivery deadline.
 - **Core, SimChain, EVM adapter, operator API, adjudicator, formal model, fixtures:** listed in the research note, "What changes where". No new API route.
-- **The seed (`spec/protocol.md`):** section 7 states these rules marked "(proposed)" until Rafa accepts.
+- **The seed (`protocol.md` in the spec repository, pinned in `spec/protocol.pin.json`):** section 7 states these rules marked "(proposed)" until Rafa accepts.
 
 ## Open points for Rafa
 
