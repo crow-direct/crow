@@ -15,7 +15,7 @@ The guest also requires the envelope's scheme to be `x25519-xsalsa20poly1305`. T
 
 Everything the buyer compares, it already holds before it countersigns (`expect.json`):
 - the recipient address and encryption key, from its terms;
-- the envelope hash, the ciphertext hash and the plaintext hash, from the waiver offer (`docs/research/2026-11-18-case-study-3/waiver.ts`).
+- the envelope hash, the ciphertext hash and the plaintext hash, from the waiver offer (`tools/envelope-proof/waiver.ts`).
 
 The formats are today's, so there is no change to the contracts, to `spec/` or to the operators:
 - the envelope scheme is `x25519-xsalsa20poly1305`;

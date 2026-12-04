@@ -148,7 +148,7 @@ One file per run, `<runId>.json`, checked against `scripts/metrics/schemas/one-c
 
 **The summary** (`scripts/metrics/one-click-summary.mjs`, `crow.metrics.one-click-summary/1`) turns the records into the four headline numbers: approvals per deal, tokens per deal (with the uncached input apart), time without the user and cost per deal. Each is the median of the newest 10 live records that reached their end state. With none, it reads `"state": "missing"` and `null`, never 0. `headline` counts `prompt` records only; `sandboxAuto` holds the same four numbers from `sandbox-auto` records, so the two modes never share a median. Both take the six deal scenarios only, and so do `runs.live` and `runs.liveCompleted`. `setup` reports s7 and s8 each on its own, with the same four numbers in each mode plus the medians of `requestsBeforeFirstDeal` and `guideFilesFetched` over the runs whose counts are known, so adding a setup run moves no headline number.
 
-The headline's median is over every deal scenario's records together. On 2026-11-14 the two seller runs (s3, s6) were its median records, at 11 approvals; the four buyer runs alone give 20 (inferred from the records, `docs/research/2026-11-15-setup-baseline.md`). T-473 leaves that rule as it is.
+The headline's median is over every deal scenario's records together. On 2026-11-14 the two seller runs (s3, s6) were its median records, at 11 approvals; the four buyer runs alone give 20 (inferred from the records in the setup baseline research note, kept privately: `docs/private-materials.md`). T-473 leaves that rule as it is.
 
 ### Rerun a scenario
 

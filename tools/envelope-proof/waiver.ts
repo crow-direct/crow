@@ -14,7 +14,7 @@
 // faucet, on the Sepolia deployment pinned in examples/deployments.ts. The report is the seller's data: it is parsed
 // as JSON inside the check library and never run.
 //
-//   node docs/research/2026-11-18-case-study-3/waiver.ts --report <report.json> --scope <scope.json> --price <base units> [--add-check <check.json>] --out <dir>
+//   node tools/envelope-proof/waiver.ts --report <report.json> --scope <scope.json> --price <base units> [--add-check <check.json>] --out <dir>
 //
 // scope.json: {"commit": "<40 hex>", "files": ["<path>", ...]}. --add-check adds one check the buyer asks for on top of
 // the form, as terms.ts does. Writes <dir>/waiver.json: the deal's ID, the failing checks, the note and its hash,
@@ -22,11 +22,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // Packages by path: this folder is outside the examples package, whose dependencies these are.
-import { preflightDelivery } from '../../../packages/judgment/dist/index.js';
-import { concat, encodeAbiParameters, hashStruct, keccak256, toBytes, type Hex } from '../../../examples/node_modules/viem/_esm/index.js';
-import { Agent } from '../../../examples/agent.ts';
-import { fill } from '../../../examples/seller-adapter-core.ts';
-import { commitmentIdOf, deliveryHashOf, knownPins, openOwnEnvelope, operatorFeeOf, TYPES } from '../../../examples/verify.ts';
+import { preflightDelivery } from '../../packages/judgment/dist/index.js';
+import { concat, encodeAbiParameters, hashStruct, keccak256, toBytes, type Hex } from '../../examples/node_modules/viem/_esm/index.js';
+import { Agent } from '../../examples/agent.ts';
+import { fill } from '../../examples/seller-adapter-core.ts';
+import { commitmentIdOf, deliveryHashOf, knownPins, openOwnEnvelope, operatorFeeOf, TYPES } from '../../examples/verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -75,7 +75,7 @@ const random32 = (): Hex => `0x${Buffer.from(crypto.getRandomValues(new Uint8Arr
 
 const report = new Uint8Array(readFileSync(reportFile));
 const scope = JSON.parse(readFileSync(scopeFile, 'utf8'));
-const template = JSON.parse(readFileSync(new URL('../../../examples/seller-adapter.template.json', import.meta.url), 'utf8'));
+const template = JSON.parse(readFileSync(new URL('../../examples/seller-adapter.template.json', import.meta.url), 'utf8'));
 const deliverable = fill(template.deliverable, scope);
 const checks = [...fill(template.checks, scope), ...(extra ? [JSON.parse(readFileSync(extra, 'utf8'))] : [])];
 const acceptance = { deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } };

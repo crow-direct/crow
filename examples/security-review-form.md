@@ -9,18 +9,18 @@ The form is `examples/seller-adapter.template.json`: the deliverable's descripti
 **No change to the form lands without the pass rate measured before and after.** A change to `examples/seller-adapter.template.json`:
 
 1. raises `form.version` in the template by one;
-2. reruns the corpus script (below) on the change, which rewrites `docs/research/2026-11-18-report-corpus/results.json` with the template's SHA-256;
-3. keeps a byte copy of the template as `docs/research/2026-11-18-report-corpus/forms/v<version>.json`;
+2. reruns the corpus script (below) on the change, which rewrites `tools/report-corpus/results.json` with the template's SHA-256;
+3. keeps a byte copy of the template as `tools/report-corpus/forms/v<version>.json`;
 4. adds the new version's row to the table below, with the template's SHA-256 and the measured counts, and keeps the rows before it.
 
 `tests/security-review-form.test.ts` fails in CI in four cases:
 
 - the template's SHA-256 differs from the one in `results.json`;
 - the table has no row for the template's version, or no row for the version before it;
-- the template differs from its version's byte copy in `docs/research/2026-11-18-report-corpus/forms/v<version>.json`, or a row's SHA-256 differs from its version's copy, so a changed form must raise its version and keep the old copy;
+- the template differs from its version's byte copy in `tools/report-corpus/forms/v<version>.json`, or a row's SHA-256 differs from its version's copy, so a changed form must raise its version and keep the old copy;
 - the row's counts differ from `results.json`.
 
-The held-out reports stay unread. A change to the form or to the converter reports their numbers as they come and never tunes on them (`docs/research/2026-11-18-report-corpus/heldout.json`).
+The held-out reports stay unread. A change to the form or to the converter reports their numbers as they come and never tunes on them (`tools/report-corpus/heldout.json`).
 
 ## Versions
 
@@ -33,7 +33,7 @@ Each count is the reports the form accepts at first presentation on its default 
 
 ## What version 2 changed, and what each change answers
 
-The corpus is `docs/research/2026-11-18-report-corpus.md` (T-509). The pilot refusals are two deals of 2026-11-17 and 2026-11-18 whose finished reports the signed checks refused; their terms are private.
+The corpus is `tools/report-corpus/` (T-509); its research note is kept privately (`docs/private-materials.md`). The pilot refusals are two deals of 2026-11-17 and 2026-11-18 whose finished reports the signed checks refused; their terms are private.
 
 1. **A finding's text holds 8,000 characters, up from 2,000** (`rootCause`, `impact`, `recommendedFix`). It answers the corpus's text caps: 55 of 182 findings in 11 of 18 reports had a root cause over 2,000 characters; the longest was 6,775. A location's excerpt keeps its 2,000.
 2. **A location is optional.** It answers the corpus's 28 findings in 9 reports that name a function or a contract and no file, and a pilot report whose 28 set-aside findings named no affected code.
@@ -61,7 +61,7 @@ From `results.json`, measured:
 
 ## The held-out firms and their layouts
 
-The corpus script converts each report to the form's JSON by fixed rules written from the design set. A firm's own layout can add rules, as data in `docs/research/2026-11-18-report-corpus/layouts/<firm>.json`, written from that firm's older reports only and applied to that firm alone.
+The corpus script converts each report to the form's JSON by fixed rules written from the design set. A firm's own layout can add rules, as data in `tools/report-corpus/layouts/<firm>.json`, written from that firm's older reports only and applied to that firm alone.
 
 - **Text first.** The converter reads text. A PDF goes through `pdftotext -layout` and the script's page-furniture rules first. A Markdown report is read as published.
 - **The second held-out firm** publishes Markdown. Its layout file adds two section labels (`Location of Affected Code`, `Team Response`) and its scope table (a numbered `Scope` heading over a `File | nSLOC` table). It was written from its six reports before the held-out six; those six pass 6 of 6 as well. Its finding headings and commit row follow the same template as one design firm's. So this measures the form on a firm that did not shape it, not the converter's reach to an unlike layout.
@@ -71,8 +71,8 @@ The corpus script converts each report to the form's JSON by fixed rules written
 From a checkout, after `pnpm install --frozen-lockfile && pnpm build`, with `pdftotext` (Poppler) installed:
 
 ```
-node docs/research/2026-11-18-report-corpus/fetch.mjs /Users/rafa/Documents/escrow/reports/scratch/corpus/security
-node docs/research/2026-11-18-report-corpus/measure.mjs /Users/rafa/Documents/escrow/reports/scratch/corpus/security /Users/rafa/Documents/escrow/reports/scratch/corpus/converted
+node tools/report-corpus/fetch.mjs /Users/rafa/Documents/escrow/reports/scratch/corpus/security
+node tools/report-corpus/measure.mjs /Users/rafa/Documents/escrow/reports/scratch/corpus/security /Users/rafa/Documents/escrow/reports/scratch/corpus/converted
 pnpm vitest run tests/security-review-form.test.ts
 ```
 

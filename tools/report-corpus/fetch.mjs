@@ -2,7 +2,7 @@
 // manifest.json: address, firm, date, set, bytes and SHA-256 of the file fetched. It reads and runs nothing from the
 // files. For a PDF it also writes the text that `pdftotext -layout` gives, beside the file, for measure.mjs.
 //
-//   node docs/research/2026-11-18-report-corpus/fetch.mjs <corpus folder>
+//   node tools/report-corpus/fetch.mjs <corpus folder>
 //
 // The corpus folder holds copies of third-party reports: keep it out of git (reports/scratch/ is ignored).
 import { createHash } from 'node:crypto';
