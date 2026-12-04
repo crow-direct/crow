@@ -3,7 +3,7 @@
 - **Lane:** infra
 - **Phase:** 2
 - **Depends on:** T-687 (`ci/test-classes.txt`)
-- **Paths this task may touch:** `scripts/test-tokens.mjs`, `tests/test-tokens.test.ts`, `docs/testing.md` (one line), this file
+- **Paths this task may touch:** `scripts/test-tokens.mjs`, `tests/test-tokens.test.ts`, this file
 - **Human gate:** no
 - **Status:** in progress
 - **Agent/session:** test-burden, a side session of the coordinator
