@@ -96,7 +96,6 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'docs/decisions-today.md': 'the decision log is history',
   'docs/tasks/': 'task files are history',
   'docs/reviews/': 'reviews are history',
-  'docs/research/': 'research is history',
   'reports/': 'tracked reports are records of past runs',
   'examples/e2e-scenarios-appeal.ts': "the Sepolia round's party-appeal scenarios (3c, 6, 7) and their helpers, which run on SimChain only: on a chain each stops at simChainOnly (ADR-0031 §8; T-374). One chain path uses it: scenario 5b calls `appeal` to show the phase-one operators refuse it",
   'examples/e2e-scenarios-appeal.test.ts': 'the SimChain runs of those scenarios',

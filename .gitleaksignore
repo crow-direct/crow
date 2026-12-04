@@ -124,3 +124,28 @@ d7715672aa47ef45f33ac0878b076ed4b7e14189:tools/envelope-proof/methods/guest/Carg
 a01605a121c40f5a48fc66bbf17a4a0393b9c732:tools/procure/procure.test.ts:generic-api-key:17
 # False positive: the EIP-712 digest pin of the public DealKey struct in a binding test (T-675), named after the type, not a secret.
 840912b53879601f1bf707cc9ca32e7b8fac603d:packages/core/src/eip712.binding.test.ts:generic-api-key:262
+# False positives found by the first full-history scan with gitleaks 8.30.1 (T-700, 2026-12-04):
+# A twelve-digit test placeholder for the agent's Anthropic key, not a key.
+721d2615bcbd86c4386420ac37cc29799539bec6:tools/duet/approvals.test.ts:generic-api-key:189
+# A test placeholder secret a refusal test checks never leaks.
+9264834e0307f02e824ef81ce5feddc01e140e23:apps/hosted-sellers/src/refusal.test.ts:generic-api-key:20
+# A test file name under keys/, not a key.
+5f3827ba2ea59493d99b388c240e6ec90fea5f45:examples/setup-bundle.test.ts:generic-api-key:334
+# A 1Password item title in the operations doc, not a key.
+c181235395369353d4d99adcfd5f273924a89cc9:docs/operations.md:generic-api-key:33
+# A key scheme name and the base64 of a test text in a contract test vector.
+ef0cc929c5588d1589b873dc33234d811921d084:contracts/test/unit/RoleVectors.t.sol:generic-api-key:24
+ef0cc929c5588d1589b873dc33234d811921d084:contracts/test/unit/RoleVectors.t.sol:generic-api-key:25
+# The public tokenStoreImplementation contract address on Sepolia in the site's buyer script.
+735c02b597472f86b4dac6d1724bffbf928e44b7:site/buy.mjs:generic-api-key:90
+# A rehearsal placeholder in a deploy-script test.
+e6b79fa678cba124c60064f53de82636f359a515:packages/settlement/evm/deploy-script.test.ts:generic-api-key:268
+# The public tUSDC contract address on Sepolia in tests, named token.
+35a1b3993be3de94547a61084eb2a35b43b4d6cf:examples/send-timeout.test.ts:generic-api-key:40
+35a1b3993be3de94547a61084eb2a35b43b4d6cf:examples/send-timeout.test.ts:generic-api-key:46
+35a1b3993be3de94547a61084eb2a35b43b4d6cf:examples/send-timeout.test.ts:generic-api-key:51
+c6e2fb5036faa07f408174674b97d7f4c95e04c3:examples/seller-adapter.test.ts:generic-api-key:172
+# Test Idempotency-Keys in an attack test.
+2627938febd7031754ec11a5415a98453f92d4f0:packages/settlement/evm/attack-t230.test.ts:generic-api-key:252
+2627938febd7031754ec11a5415a98453f92d4f0:packages/settlement/evm/attack-t230.test.ts:generic-api-key:254
+2627938febd7031754ec11a5415a98453f92d4f0:packages/settlement/evm/attack-t230.test.ts:generic-api-key:472

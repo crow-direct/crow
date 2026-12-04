@@ -9,10 +9,10 @@ const templateBytes = readFileSync(at('examples/seller-adapter.template.json'));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const template: any = JSON.parse(templateBytes.toString('utf8'));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const results: any = JSON.parse(readFileSync(at('docs/research/2026-11-18-report-corpus/results.json'), 'utf8'));
+const results: any = JSON.parse(readFileSync(at('docs/report-corpus/results.json'), 'utf8'));
 const page = readFileSync(at('examples/security-review-form.md'), 'utf8');
 
-const RERUN = 'rerun docs/research/2026-11-18-report-corpus/measure.mjs (examples/security-review-form.md, "Measure a change") and record the numbers';
+const RERUN = 'rerun docs/report-corpus/measure.mjs (examples/security-review-form.md, "Measure a change") and record the numbers';
 
 describe('the security-review form is measured as it is', () => {
   it('has a name and a version, and points at its reference page', () => {
@@ -32,7 +32,7 @@ describe('the security-review form is measured as it is', () => {
     const row = rows.find((r) => Number(r[0]) === template.form.version);
     expect(row, `examples/security-review-form.md has no row for version ${template.form.version}: ${RERUN}`).toBeDefined();
     expect(row![1], 'the row names the template it measured').toBe(`\`${sha}\``);
-    const copy = (v: string) => readFileSync(at(`docs/research/2026-11-18-report-corpus/forms/v${v}.json`));
+    const copy = (v: string) => readFileSync(at(`docs/report-corpus/forms/v${v}.json`));
     expect(createHash('sha256').update(copy(String(template.form.version))).digest('hex'), `the template differs from forms/v${template.form.version}.json: raise form.version and keep a copy`).toBe(sha);
     for (const r of rows) expect(r[1], `the row for version ${r[0]} names its own template`).toBe(`\`${createHash('sha256').update(copy(r[0]!)).digest('hex')}\``);
     const count = (s: { acceptedOneCommit: number; acceptedOneCommitStripped: number; reports: number }, stripped = false) => `${stripped ? s.acceptedOneCommitStripped : s.acceptedOneCommit} of ${s.reports}`;
