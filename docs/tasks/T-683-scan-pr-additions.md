@@ -3,7 +3,7 @@
 - **Lane:** shipping (CI)
 - **Phase:** 2 (roadmap stage 2)
 - **Depends on:** none
-- **Paths this task may touch:** `.github/workflows/dependency-scan.yml`, `scripts/osv-diff.mjs`, `tests/osv-diff.test.ts`, this file; in rafaeldavid/gofer and rafaeldavid/crow-slack-app, their `.github/workflows/dependency-scan.yml` and a copy of the comparison script with its test. Not `ci.yml`, `package.json`, `site/` or `scripts/health.mjs`.
+- **Paths this task may touch:** `.github/workflows/dependency-scan.yml`, this file; in rafaeldavid/gofer and rafaeldavid/crow-slack-app, their `.github/workflows/dependency-scan.yml`. Not `ci.yml`, `package.json`, `site/` or `scripts/health.mjs`.
 - **Human gate:** yes, `.github/` (Rafa approved on 2026-12-04: "ok fix it across all github repos of this project")
 - **Status:** review
 - **Agent/session:** a side session of the CI rehaul plan, 2026-12-04
@@ -19,16 +19,15 @@
 ## Intent
 
 1. On a pull request, the job scans the base commit and the head commit with the same pinned OSV-Scanner (version and SHA-256 unchanged), JSON output, and fails only when the head has an advisory the base lacks. It prints both lists and the added one.
-2. A finding counts as added when no finding on the base for the same package (ecosystem and name) shares any of its IDs or aliases. A version bump that keeps an advisory passes; a new advisory on an existing package, or an existing advisory on a new package, fails.
+2. A finding is an advisory ID with its package's ecosystem and name. The head adds a finding when the base lacks that triple. A version bump that keeps an advisory passes; a new advisory on an existing package, or an existing advisory on a new package, fails.
 3. Each side uses its own `osv-scanner.toml` files. A pull request that removes an ignore entry fails; one that adds an entry passes.
 4. A daily schedule (06:17 UTC) scans `main` and fails on any advisory, so a new advisory on an existing package shows within 24 h. `workflow_dispatch` runs the same full scan.
-5. The comparison lives in `scripts/osv-diff.mjs` (Node built-ins only, no install needed), with a unit test.
+5. The comparison is inline in the workflow: `jq` lists each side's findings, `comm` lists the added ones, and the step fails when that list is not empty. No script, no test file (Rafa, 2026-12-04: simplify and cut as much code as possible).
 
 Non-goals: fixing the advisories on `main`; gitleaks and CodeQL; the sibling tasks' files.
 
 ## Acceptance criteria
 
-- [ ] `tests/osv-diff.test.ts` passes.
 - [ ] In CI, a test commit that adds a package version with a known advisory fails the scan.
 - [ ] In CI, a test commit that touches only `package.json` passes while `main` carries an advisory.
 - [ ] Both test commits are reverted; the run IDs are below.
