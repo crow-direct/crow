@@ -3,7 +3,7 @@
 - **Lane:** docs
 - **Phase:** 2
 - **Depends on:** none
-- **Paths this task may touch:** `docs/research/`, `docs/reviews/`, `docs/archive/`, `docs/PRD.md`, `docs/cutover-phase-one.md`, `docs/procurement-agent.md`, `docs/private-materials.md`, `tools/report-corpus/`, `tools/envelope-proof/README.md`, `tools/envelope-proof/waiver.ts`, `tools/envelope-proof/methods/guest/src/main.rs`, `tools/one-click/README.md`, `examples/security-review-form.md`, `spec/protocol-sources.md`, `eslint.config.js`, `scripts/record-copies.mjs`, `tests/security-review-form.test.ts`, `tests/install-rules.test.ts`, `tests/cut-feature-alignment.test.ts`, `README.md`, `docs/audit/`, this file
+- **Paths this task may touch:** `docs/research/`, `docs/reviews/`, `docs/archive/`, `docs/PRD.md`, `docs/cutover-phase-one.md`, `docs/procurement-agent.md`, `docs/private-materials.md`, `tools/report-corpus/`, `tools/envelope-proof/README.md`, `tools/envelope-proof/waiver.ts`, `tools/envelope-proof/methods/guest/src/main.rs`, `tools/one-click/README.md`, `examples/security-review-form.md`, `spec/protocol-sources.md`, `eslint.config.js`, `scripts/record-copies.mjs`, `tests/security-review-form.test.ts`, `tests/install-rules.test.ts`, `tests/cut-feature-alignment.test.ts`, `tests/design-map.test.ts`, `docs/operations.md`, `docs/redeploy-contracts.md`, `docs/demo.md`, `README.md`, `docs/audit/`, this file
 - **Human gate:** no
 - **Status:** review
 - **Agent/session:** code-repos-doc-trim, a side session of the coordinator
@@ -36,6 +36,8 @@ Rafa, 2026-12-04: the code repositories carry code, plus only the docs that code
 - `node_modules/.bin/eslint .`: no problems (measured).
 - `vitest run` on `security-review-form`, `install-rules`, `cut-feature-alignment`, `record-copies`, `secrets-refs`, `docs-tests`, `design-map`, `contract-stack`, `outside-scan`: 9 files passed, 117 tests passed, 2 skipped (measured).
 - `node site/build.mjs && node site/check.mjs`: PASS; `git status site` empty (measured).
+- **PR 2, archive, PRD, cutover record, procurement design.** Removes 8 files: the archive's 4 pages and `feature-map.md` (deleted: archived on 2026-11-25 as a repeat), `PRD.md`, `cutover-phase-one.md`, `procurement-agent.md`. All but `feature-map.md` are in crow-ops-private `from-crow/` (measured). Crow Control's strategy view names the PRD at `from-crow/`, and its render test derives the expected sources from `strategy.json` (crow-ops-private `d3b3062`; `node --test control/test/plain-sections.test.mjs`: 6 passed, measured).
+- `vitest run` on `design-map`, `record-copies`, `docs-tests`, `secrets-refs`, `cut-feature-alignment`, `install-rules`: 6 files passed, 79 tests passed (measured). Site build and check: PASS, `git status site` empty (measured). `eslint` on the changed script and test: no problems (measured).
 
 ## Decisions
 
@@ -44,4 +46,4 @@ Rafa, 2026-12-04: the code repositories carry code, plus only the docs that code
 
 ## Handoff
 
-PR 1 of wave A is open. Next: PR 2 removes the archive, the PRD, the cutover record and the procurement agent's design, and fixes their references (the PRD's in Crow Control's strategy view among them). Wave B waits for the coordinator.
+PR 1 (research and reviews) and PR 2 (archive, PRD, cutover record, procurement design) of wave A are open; PR 2 is stacked on PR 1. Left for wave B, because open PRs change these files: `CLAUDE.md` (PR 943) still lists `PRD.md` and says research is in `docs/research/`; `docs/team.md` (PR 938) names `docs/research/`; `site/check.mjs` (PR 937) names `docs/archive/site/` in one failure message; `tests/secrets-refs.test.ts` (PR 912) excludes paths that no longer exist, which is harmless. The deploy records stay in `docs/operations.md` until wave B: five deploy scripts print "the record line for docs/operations.md", and the contract-stack page reads its Sepolia gas figure from that section.

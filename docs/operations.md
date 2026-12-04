@@ -190,7 +190,7 @@ Each operator Worker has a variable `SETTLEMENT`, `sim` or `sepolia`, in its wra
 
 **What the Sepolia world needs before any Worker flips:** `contracts/deployments/sepolia.json` on main (T-206; the build embeds it), its copy in `examples/deployments.ts`, the relayer secret on holdback-op1 (above), and Sepolia ETH on the funding lane. On its first passes the world checks the RPC and the contract, then tops up the deal lanes. It bonds no one: the phase-one contracts have no bond vault (ADR-0031 §8).
 
-**A redeploy of the contracts** follows the runbook [`redeploy-contracts.md`](redeploy-contracts.md), drawn from the phase-one cutover of 2026-11-13, whose dated record is [`cutover-phase-one.md`](cutover-phase-one.md).
+**A redeploy of the contracts** follows the runbook [`redeploy-contracts.md`](redeploy-contracts.md), drawn from the phase-one cutover of 2026-11-13, whose dated record is kept privately (`docs/private-materials.md`).
 
 **A rollback to SimChain** follows the procedure of the 2026-11-03 cutover (the Deploy record, T-213, "Rollback"): set `SETTLEMENT` back to `sim` on both wrangler files and run `pnpm demo-cloud:deploy`, then deploy the previous site build.
 
