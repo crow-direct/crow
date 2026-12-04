@@ -28,16 +28,34 @@ Non-goals: a ruleset on `task/*` (Rafa's); four-digit support in the console, tr
 
 ## Acceptance criteria
 
-- [ ] `ids.mjs reserve` creates the tag, and a race for one number ends with two numbers and two tags.
-- [ ] A T-number only in a PR body or a doc does not move the next number.
-- [ ] `ids.mjs` hands out T-1000 after T-899; both scripts read T-1000.
-- [ ] A test PR with an unreserved task file fails `id-check`, then passes after `reserve`.
-- [ ] Tests pass in both repositories.
+- [x] `ids.mjs reserve` creates the tag, and a race for one number ends with two numbers and two tags.
+- [x] A T-number only in a PR body or a doc does not move the next number.
+- [x] `ids.mjs` hands out T-1000 after T-899; both scripts read T-1000.
+- [x] A test PR with an unreserved task file fails `id-check`, then passes after `reserve`.
+- [x] Tests pass in both repositories.
 
 ## Evidence
 
-To be filled before review.
+Measured on this Mac, 2026-12-04:
+
+- holdback: `pnpm exec vitest run tests/id-check.test.ts tests/docs-tests.test.ts tests/design-map.test.ts`: 3 files, 284 tests passed. `eslint scripts/id-check.mjs`: no findings. The first run failed one test: the new `docs/team.md` line named an ID range, which standing docs may not hold. The line now names `RESERVED_T` instead.
+- crow-private, branch `t-682-reservation-tags`: `node --test control/test/*.test.mjs roadmap/test/*.test.mjs cohort/test/*.test.mjs`: 626 tests, 609 passed, 0 failed, 145 s. `control/test/reservations.test.mjs` grew from 12 to 19 tests and from 31 s to 85 s, since each new test pushes tags to local bare remotes.
+- `node roadmap/ids.mjs next T` against both live repositories printed T-686 in 13 s. The `ids.mjs` on main refuses every reservation, because a PR body names the last three-digit number.
+- Tags `task/T-680` to `task/T-685` are on rafaeldavid/crow (`git ls-remote --tags origin 'refs/tags/task/*'`), annotated, at main, message `<slug>` and `by ci-rehaul`.
+
+Measured in CI on rafaeldavid/crow, test PR 936 (based on this branch, closed unmerged):
+
+- Commit 1 added `docs/tasks/T-686-proof-reservation-tags.md` with no tag. `id-check` failed and named the file and the missing `task/T-686` tag (run 47312154403).
+- `node roadmap/ids.mjs reserve "Proof of the reservation tag check (test PR 936, closed unmerged)" --repo holdback --by t-682-proof` printed T-686, pushed the tag `task/T-686` and the reservation line to crow-private main.
+- An empty commit started `id-check` again; it passed in 6 s (run 47312390658). No run was rerun.
+
+Inferred: the PR body named T-686 in prose, and `reserve` still handed out T-686, so prose no longer burns a number.
 
 ## Handoff
 
-To be filled before review.
+- Merge the crow-private PR first, then this one. A session that reserves with the old `ids.mjs` between the two merges gets a number with no tag; push its tag by hand (`git tag -a task/T-nnn -m "<slug>" origin/main` and `git push origin refs/tags/task/T-nnn`) before its PR runs `id-check`.
+- Rafa: a tag ruleset on rafaeldavid/crow for `refs/tags/task/*` that blocks updates and deletions, so a claimed number stays claimed. Creation stays open: `reserve` creates the tags from each session's own push credentials. No `.github/` change was needed.
+- `id-check` checks every task file from T-686 on, not only the files new in the PR. An older file passed the same check when it merged, so the result is the same, and the job needs no fetch of the base commit. A deleted tag would fail every later PR until it is pushed again; the ruleset prevents that.
+- `id-check` fails closed when `git ls-remote` cannot reach GitHub; the message names the numbers it could not check.
+- `record` pushes no tag. A number recorded after the fact from T-686 on needs its tag pushed by hand.
+- Follow-up: four-digit numbers in crow-private's console, tracking, metrics, task-states and roadmap sync scripts, and holdback's `scripts/design-map.mjs`. They read three digits and would skip a T-1000 file. About two weeks of numbers remain below the fixture range.
