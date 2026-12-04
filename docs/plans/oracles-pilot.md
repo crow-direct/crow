@@ -2,6 +2,25 @@
 
 State: a local pilot of TanStack Oracles (`@tanstack/oracles` 0.0.1) on Crow's riskiest TypeScript, run on 2026-12-03 and 2026-12-04 (T-679). Nothing runs in CI. The recommendation is at the end. Each result is labelled measured, documented, inferred or guessed.
 
+## Amendment (2026-12-04): the comparison measures our first laws, not the method
+
+Grouping the mutants the laws missed shows that most come from how we aimed and fed the laws [measured from the gap results; grouping by keyword on each mutant's line, so the split is inferred]:
+
+- **Scope.** On `state.ts`, 161 of the 1,014 misses are appeal and escalation code, which the phase-one laws leave out on purpose. On Gofer (rafaeldavid/gofer PR 12), about 100 of the 134 tests-only mutants sit in hand-off, Glob and Grep code no law covers.
+- **Honest-only inputs.** 417 of the 1,014 misses sit on refusal lines (`fail(...)`, `tooEarly(...)`), and 271 of those were never reached. The deal driver sends only valid, correctly signed messages, so the laws check what an accepted step does, never that a bad step is refused. Gofer's guard laws generate hostile paths and model refusals themselves, and there they beat the tests 62 to 0.
+- **Time.** The laws step the clock coarsely and do not use the package's fake clock, so beacon rounds, late delivery and deadlines are thinly covered. The beacon code leads the 56 mutants that survive both laws and tests.
+- **Unobserved outputs.** The laws observe money and stages, not record fields, error text or the EVM receipt-kind table.
+- **Environment.** 100 of 349 EVM tests varied across two unmutated runs. The 252 mutants that crashed production count as gaps in the tool's classes, though the unit tests kill every one.
+
+Revised conclusions:
+
+- **Not supported by this data:** "laws add little where tests are dense" and "laws cannot replace unit tests". Both describe these three laws.
+- **Still holds:**
+  - no test can be retired on these laws;
+  - the package's limits (TypeScript only, no per-test attribution, Vitest only) stand;
+  - CI friction is process, and Forge tests stay.
+- **Next:** a rematch on `state.ts` with refusal laws over hostile inputs and the fake clock, measured with the same gap check and replay. The results will be added below.
+
 ## What was built
 
 - **Supply chain.** One exact version, 0.0.1, was published on 2026-12-03, under pnpm's 14-day release-age rule. Rafa approved loading it early on 2026-12-04 ("Load now"), through a pinned exclude `@tanstack/oracles@0.0.1` in `pnpm-workspace.yaml` on this branch only. I read the tarball before installing. Findings [measured]:
