@@ -3,8 +3,8 @@
 // own first stage (examples/check-delivery.ts, unchanged). Writes results.json beside this file: counts, check
 // results and causes, and no report text. The converted reports and terms stay in <out folder>.
 //
-//   node docs/research/2026-11-18-report-corpus/fetch.mjs <corpus folder>
-//   node docs/research/2026-11-18-report-corpus/measure.mjs <corpus folder> <out folder>
+//   node docs/report-corpus/fetch.mjs <corpus folder>
+//   node docs/report-corpus/measure.mjs <corpus folder> <out folder>
 //
 // Run from a checkout after `pnpm install && pnpm build`: the check runner imports the built @holdback/judgment.
 // The converter reads report text as data. It runs nothing from a report and changes no word of what it carries:
@@ -21,7 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '../../..');
+const root = resolve(here, '../..');
 const [corpus, outDir] = process.argv.slice(2);
 // --only <set>: run one set and print it, writing no results.json (T-534: to check a layout on its layout set before
 // the held-out set is measured once).
