@@ -1,18 +1,20 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TASKS = join(root, 'docs', 'tasks');
-const T_ID = /(?<![A-Za-z0-9])T-(\d{3})(?![0-9])/gi;
+const T_ID = /(?<![A-Za-z0-9])T-(\d{3,4})(?![0-9])/gi;
+const FILE_ID = /^(T-\d{3,4})(?![0-9])/i;
 export const FIRST_WITH_ROW = 402;
 export const NO_TASK = 'names no task: put its ID in the branch (t-405-…), the title or a "Closes" line, or write "no ticket" in the body';
 export const ROW_LINE = /^- \*\*Roadmap rows?:\*\*[ \t]*(.*)$/im;
-export const ROW_SHAPE = /^(?:T-\d{3}|[A-Z]{1,2}\d{1,3}[a-z]?)$/;
+export const ROW_SHAPE = /^(?:T-\d{3,4}|[A-Z]{1,2}\d{1,3}[a-z]?)$/;
 const HOW = 'with the row\'s ID from the roadmap, several separated by commas, or "none" for work with no row';
 
 export function taskIds(dir = TASKS) {
-  return new Set(existsSync(dir) ? readdirSync(dir).map((f) => /^(T-\d{3})/.exec(f)?.[1]).filter(Boolean) : []);
+  return new Set(existsSync(dir) ? readdirSync(dir).map((f) => FILE_ID.exec(f)?.[1]?.toUpperCase()).filter(Boolean) : []);
 }
 
 export function rowLine(value) {
@@ -44,8 +46,8 @@ export const RESERVE = 'a task number has one task file: reserve a new number fr
 export function duplicateProblems(dir = TASKS) {
   if (!existsSync(dir)) return [];
   const by = new Map();
-  for (const f of readdirSync(dir).filter((x) => /^T-\d{3}(?:-.*)?\.md$/i.test(x)).sort()) {
-    const id = f.slice(0, 5).toUpperCase();
+  for (const f of readdirSync(dir).filter((x) => /^T-\d{3,4}(?:-.*)?\.md$/i.test(x)).sort()) {
+    const id = FILE_ID.exec(f)[1].toUpperCase();
     by.set(id, [...(by.get(id) ?? []), f]);
   }
   const out = [];
@@ -56,6 +58,14 @@ export function duplicateProblems(dir = TASKS) {
     out.push(`${id} has ${files.length} task files (${files.map((f) => `docs/tasks/${f}`).join(', ')}): ${RESERVE}`);
   }
   return out;
+}
+
+export const FIRST_TAGGED = 686;
+export const remoteTags = () => new Set(execFileSync('git', ['ls-remote', '--refs', 'https://github.com/rafaeldavid/crow.git', 'refs/tags/task/*'], { encoding: 'utf8' }).match(/T-\d{3,4}$/gm));
+export function tagProblems(dir = TASKS, readTags = remoteTags) {
+  const ids = [...taskIds(dir)].filter((id) => Number(id.slice(2)) >= FIRST_TAGGED).sort();
+  const tags = ids.length ? readTags() : new Set();
+  return ids.filter((id) => !tags.has(id)).map((id) => `${id} has no task/${id} tag on rafaeldavid/crow: reserve a number with node roadmap/ids.mjs reserve "<short title>" --repo holdback, which pushes the tag, and rename the file to it`);
 }
 
 export const uncommented = (text) => String(text ?? '').replace(/<!--[\s\S]*?-->/g, ' ');
@@ -70,11 +80,11 @@ export function checkPr({ title = '', branch = '', body: raw = '' } = {}, ids = 
   return { ok: false, ids: [], reason: NO_TASK };
 }
 
-export function runCheck(pr, dir = TASKS) {
-  const dups = duplicateProblems(dir);
+export function runCheck(pr, dir = TASKS, readTags = remoteTags) {
+  const found = [...duplicateProblems(dir), ...tagProblems(dir, readTags)];
   const r = checkPr(pr, taskIds(dir), dir);
-  if (!dups.length) return r;
-  return { ok: false, ids: r.ids, reason: [...dups, ...(r.ok ? [] : [r.reason])].join('; ') };
+  if (!found.length) return r;
+  return { ok: false, ids: r.ids, reason: [...found, ...(r.ok ? [] : [r.reason])].join('; ') };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

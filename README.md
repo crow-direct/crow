@@ -167,7 +167,7 @@ As of 2026-11-21:
 | `config/` | The judge registries and the templates for local settings |
 | `docs/` | Specs, decisions, ADRs, tasks, plan, reviews and research |
 
-Read first: `docs/PRD.md`, `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-defenses.md` and `docs/api.md`. Planning and business documents are kept in a private repository; [docs/private-materials.md](docs/private-materials.md) lists them and says how to ask for access.
+Read first: `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-defenses.md` and `docs/api.md`. Planning and business documents are kept in a private repository; [docs/private-materials.md](docs/private-materials.md) lists them and says how to ask for access.
 
 ## How it is built
 

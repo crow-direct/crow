@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20012.
+- **For:** `protocol.md` v0.20013, the version `spec/protocol.pin.json` pins. The spec lives in https://github.com/rafaeldavid/crow-v0.2; this map lives here, beside the code it points to (ADR-0053, amendment of 2026-12-04).
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.
@@ -79,7 +79,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | What the terms bind | `commitment.schema.json`; `HoldbackTypes.TERMS_TYPEHASH` |
 | Deadline order; escalation window above zero, its length the platform's to bound | ADR-0031 section 6; `agreeAndFund`; Rafa, 2026-11-30 ("This doesn't have to be 1 second, it's whatever the supporting technology supports"); the EVM field is `appealDecideSec`, in seconds |
 | `rejectGraceWindow` (EVM field `rejectGraceSec`) | ADR-0048 section 1 |
-| `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research `docs/research/2026-11-30-seller-retry.md`; today ADR-0031 section 6 |
+| `maxSubmissions`, redelivery, per-attempt windows and seeds, one fee | ADR-0054 (proposed); research note `2026-11-30-seller-retry.md` (kept privately, `docs/private-materials.md`); today ADR-0031 section 6 |
 | Protocol fees: every service declares one, fixed at deploy, which may be 0 with no recipient; settlement refuses terms that omit a non-zero one | Rafa, 2026-11-30 ("services MUST have a protocol fee and that fee MAY be 0"); the v0.2 reference contracts, branch `contracts-modular` (deployed fees 0) |
 | Verifier programs (simple and panel-draw), formerly judge programs; conformance levels reordered to L0 settle, L1 revisit, L2 judge | Rafa, 2026-11-30 ("Let's go with shape 2"; "switch in the protocol core adjudication to the L2 level"); `HoldbackSimpleVerifier` and `HoldbackPanelDrawVerifier` in the v0.2 reference contracts; Rafa, 2026-11-30 ("let's split deterministic from the judging panel into two diff modules"; "HoldbackSimpleVerifier and HoldbackPanelDrawVerifier") |
 | EVM funding by ERC-3009 or Permit2, through a funding adapter (in the v0.2 reference contracts, not in phase one); no authorization anyone could submit to the token directly | Rafa, 2026-11-30 ("Permit2 funding beside ERC-3009, so tokens without ERC-3009 work"); the v0.2 reference contracts in rafaeldavid/crow-v0.2 (`HoldbackFunding`); x402's exact scheme also lists Permit2 as its fallback |
@@ -101,7 +101,7 @@ All paths are in the reference implementation's repository, https://github.com/r
 | --- | --- |
 | The work's key released with the payment | D8; `HoldbackRules.decide` |
 | Authenticated encryption and key sealing secure by industry standard, named by the binding and recorded per delivery | Rafa, 2026-11-30 ("Yes, add it", on the gap `standards.md` named); today `delivery.schema.json` fixes `cipher` to `aes-256-gcm` and each envelope's `scheme` to `x25519-xsalsa20poly1305` |
-| The buyer's sealed key is deterministic and committed; the adjudicator establishes, by opening the work or by a proof its policy accepts, that the key opens the work; settlement releases only the committed key | ADR-0046 sections 1 to 5 (point 7 reserves a `proofs` list for proofs); ADR-0045 (proof checks); Rafa, 2026-11-30 ("that's not true if the adjudicator can check with other proof systems"); research `docs/research/2026-11-25-two-part-release.md`; today `HoldbackRules._requireKeyProof` checks only that a released envelope is in the delivery's key list |
+| The buyer's sealed key is deterministic and committed; the adjudicator establishes, by opening the work or by a proof its policy accepts, that the key opens the work; settlement releases only the committed key | ADR-0046 sections 1 to 5 (point 7 reserves a `proofs` list for proofs); ADR-0045 (proof checks); Rafa, 2026-11-30 ("that's not true if the adjudicator can check with other proof systems"); research note `2026-11-25-two-part-release.md` (kept privately, `docs/private-materials.md`); today `HoldbackRules._requireKeyProof` checks only that a released envelope is in the delivery's key list |
 | The buyer's evidence | D26 |
 | Checks first; no code execution | ADR-0006 |
 | Pinned models, two families, no one-family decision | ADR-0006; ADR-0043 |
@@ -174,6 +174,6 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 
 x402 answers "pay to access": a server answers HTTP 402 with payment requirements, and the client pays at once. Holdback answers "pay when the work is shown to meet the terms". The two compose:
 
-- **The same funding primitive.** x402's EVM "exact" scheme pays with an ERC-3009 authorization, the primitive the EVM binding uses to fund a hold (`docs/PRD.md`, comparison table; ADR-0017).
+- **The same funding primitive.** x402's EVM "exact" scheme pays with an ERC-3009 authorization, the primitive the EVM binding uses to fund a hold (the product requirements' comparison table, kept privately; ADR-0017).
 - **A sketch, not built:** a server that sells work worth checking answers a request with Holdback terms instead of a plain price. The client funds the hold with the same kind of authorization it would have sent for x402, and the deal runs under `protocol.md`. Cheap requests stay plain x402.
 - **Where it belongs:** around the seed, as an operator API feature or a binding note. It changes nothing in `protocol.md`.

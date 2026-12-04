@@ -12,7 +12,7 @@
 
 ## What exists
 
-- The CI review in `docs/plans/ci-rehaul.md` (draft PR 931, item 6) measured 10 of 29 `dependency-scan` runs on pull requests failing from 2026-11-26 to 2026-12-03. All 10 failed on one advisory, RUSTSEC-2026-0620 (curve25519-dalek in `tools/envelope-proof/methods/guest/Cargo.lock`), which none of those pull requests added. Every pull request that touched a manifest failed until PR 879 added an ignore entry.
+- The CI review in crow-ops-private `roadmap/plans/2026-12-04-ci-rehaul.md` (draft PR 931, item 6) measured 10 of 29 `dependency-scan` runs on pull requests failing from 2026-11-26 to 2026-12-03. All 10 failed on one advisory, RUSTSEC-2026-0620 (curve25519-dalek in `tools/envelope-proof/methods/guest/Cargo.lock`), which none of those pull requests added. Every pull request that touched a manifest failed until PR 879 added an ignore entry.
 - The scan ran OSV-Scanner v2.7.0 on the head and failed on any advisory. A weekly schedule (Mondays 06:17 UTC) scanned `main`, so a new advisory on an existing package could stay unseen for up to 7 days, and the next unrelated pull request found it instead.
 - rafaeldavid/gofer and rafaeldavid/crow-slack-app carry the same job, run on pull requests and on pushes to `main`, with no schedule.
 

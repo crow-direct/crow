@@ -62,7 +62,7 @@ export function installRuleProblems(yaml: string): string[] {
 function toolPins(): { file: string; tool: string; version: string }[] {
   const files = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
     .split('\n')
-    .filter((f) => f && !f.startsWith('docs/tasks/') && !f.startsWith('docs/research/') && !f.startsWith('docs/reviews/') && f !== 'pnpm-lock.yaml')
+    .filter((f) => f && !f.startsWith('docs/tasks/') && !f.startsWith('docs/reviews/') && f !== 'pnpm-lock.yaml')
     .filter((f) => /\.(m?js|ts|md|json|refs|sh)$/.test(f) && existsSync(join(root, f)));
   const pins: { file: string; tool: string; version: string }[] = [];
   for (const file of files) {

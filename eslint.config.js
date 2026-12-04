@@ -33,7 +33,7 @@ const holdback = {
 };
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'docs/research/**', '.worktrees/**', '.claude/worktrees/**', 'tools/sim/runs/**', 'apps/demo-cloud/.wrangler/**', 'apps/demo-cloud/reports/**', 'reports/**','apps/demo-cloud/worker/generated-files.js', 'packages/core/src/validators.generated.ts','site/try.mjs', 'site/buy.mjs', 'site/try-sell.mjs', 'site/try-judged.mjs', 'site/try-reclaim.mjs', 'site/preflight.mjs', 'site/setup.mjs', 'site/seller-worker.mjs', 'site/take.mjs', 'site/serve.mjs', 'contracts/lib/**', 'contracts/out/**', 'contracts/cache/**', 'vault/**'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', 'docs/report-corpus/**', '.worktrees/**', '.claude/worktrees/**', 'tools/sim/runs/**', 'apps/demo-cloud/.wrangler/**', 'apps/demo-cloud/reports/**', 'reports/**','apps/demo-cloud/worker/generated-files.js', 'packages/core/src/validators.generated.ts','site/try.mjs', 'site/buy.mjs', 'site/try-sell.mjs', 'site/try-judged.mjs', 'site/try-reclaim.mjs', 'site/preflight.mjs', 'site/setup.mjs', 'site/seller-worker.mjs', 'site/take.mjs', 'site/serve.mjs', 'contracts/lib/**', 'contracts/out/**', 'contracts/cache/**', 'vault/**'] },
   ...tseslint.configs.recommended,
   {
     rules: {
