@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   schedule:
     - cron: '0 3 * * *'
 
@@ -36,6 +37,8 @@ jobs:
           REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           code=true
           chain=true
@@ -52,8 +55,13 @@ jobs:
           if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
             files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || files=
             [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ] || files=
-          elif [ "$EVENT" = pull_request ]; then
-            files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') || files=
+          elif [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+            if [ "$EVENT" = merge_group ]; then
+              files=$(gh api "repos/$REPO/compare/$QUEUE_BASE...$QUEUE_HEAD" --jq '.files[] | .filename, (.previous_filename // empty)') || files=
+              [ -n "$QUEUE_BASE" ] && [ -n "$QUEUE_HEAD" ] && [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ] || files=
+            else
+              files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') || files=
+            fi
             if [ -n "$files" ] && [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ] \
               && ! printf '%s\n' "$files" | grep -Eq '^docs/audit/.+\.mjs$'; then code=false; fi
           fi
@@ -132,7 +140,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      HOLDBACK_PROPERTY_RUNS: ${{ github.event_name == 'pull_request' && '40' || '' }}
+      HOLDBACK_PROPERTY_RUNS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '40' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -223,7 +231,7 @@ jobs:
         working-directory: contracts
         run: forge build
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name != 'pull_request' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
         with:
           path: |
             contracts/out
@@ -267,7 +275,7 @@ jobs:
       - name: model check
         run: |
           if [ ! -f formal/check.sh ]; then echo "no formal/check.sh: nothing to check"; exit 0; fi
-          if [ "${{ github.event_name }}" = pull_request ]; then
+          if [ "${{ github.event_name }}" = pull_request ] || [ "${{ github.event_name }}" = merge_group ]; then
             bash formal/check.sh safety
             bash formal/check.sh broken/
           else
@@ -363,15 +371,19 @@ jobs:
           curl -fsSL --proto '=https' -o "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-      - name: Scan the commits this pull request or push adds
+      - name: Scan the commits this pull request, merge group or push adds
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             opts="--no-merges $BASE..$HEAD"
+          elif [ "$EVENT" = merge_group ]; then
+            opts="$QUEUE_BASE..$QUEUE_HEAD"
           else
             first=$(jq -r '.commits[0].id // empty' "$GITHUB_EVENT_PATH")
             last=$(jq -r '.commits[-1].id // empty' "$GITHUB_EVENT_PATH")
