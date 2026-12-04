@@ -9,13 +9,17 @@ import {ICrestVault} from "../../src/ICrestVault.sol";
 import {IHoldbackModule} from "../../src/modules/holdback/IHoldbackModule.sol";
 import {ContractSignersBase} from "../ContractSignersBase.sol";
 import {
+    Echo,
+    FailOpenWhenStarved,
     GasBurner,
     MultisigOwner,
     Reentrant,
     ReturnBomb,
+    ReturnSized,
     RevertSigner,
     SmartAccount,
     Switchable,
+    TunableGuardian,
     WrongMagic,
     YesSigner
 } from "../mocks/Signers.sol";
@@ -392,6 +396,150 @@ contract ContractSignersRedTeam is ContractSignersBase {
             abi.decode(a.signature, (address, bytes, address, bytes));
         a.signature = abi.encode(m, message, address(0), inner);
         _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
+    }
+
+    // 7. From the research pass (T-711): answer lengths, precompiles, starving, vaults as signers or tokens
+
+    /// An answer of 4 or 64 bytes that starts with the magic value is a no: only exactly 32 bytes count.
+    function test_attack_anAnswerThatIsNotExactly32BytesOfMagic_refused() public {
+        address four = address(new ReturnSized(4));
+        address sixtyFour = address(new ReturnSized(64));
+        address thirtyTwo = address(new ReturnSized(32));
+        _agent(four);
+        _agent(sixtyFour);
+        _agent(thirtyTwo);
+        H.Terms memory t = _bterms(vault);
+        bytes32 digest = rules.typedDataHash(hx.id(t));
+        bytes memory message = abi.encodeCall(module.termsMessage, (t));
+        assertEq(vault.isValidSignature(digest, _blob(message, digest, four)), NO);
+        assertEq(vault.isValidSignature(digest, _blob(message, digest, sixtyFour)), NO);
+        assertEq(vault.isValidSignature(digest, _blob(message, digest, thirtyTwo)), MAGIC_1271, "32 bytes of magic");
+    }
+
+    /// A precompile has no code, so it is never asked; a contract that echoes its calldata does not answer the magic
+    /// value. Each is a no as a vault's principal.
+    function test_attack_aPrecompileOrAnEchoAsSigner_refused() public {
+        address[3] memory signers = [address(4), address(1), address(new Echo())];
+        for (uint256 i; i < signers.length; i++) {
+            CrestVault v = CrestVault(factory.create(signers[i], address(usdc), bytes32(i)));
+            (ICrestVault.SignedGrant memory s,) = _slipBy(v, signers[i], ROOT, sub, "x");
+            bytes memory sig = _ecdsa(BUYER_PK, _slipDigest(v, s));
+            vm.expectRevert(ICrestVault.BadGrantSignature.selector);
+            v.grantBySig(s, sig);
+        }
+    }
+
+    /// A defective account that skips a veto when its guardian's call runs out of gas. With a veto that costs under a
+    /// million gas, no gas value the sender picks lands a slip it vetoed: the vault forwards all gas, and the call must
+    /// still finish on what is left.
+    function test_attack_starvingADefectiveSigner_landsNoSlip_whenItsCheckCostsUnderAMillionGas() public {
+        (FailOpenWhenStarved defective, TunableGuardian guardian) = _defective();
+        guardian.set(4_000);
+        vm.prank(principal);
+        uint256 parentId = vault.grant(ROOT, address(defective), _wide(), "defective", "");
+        (ICrestVault.SignedGrant memory s,) = _slipBy(vault, address(defective), parentId, sub, "slip");
+        bytes32 digest = _slipDigest(vault, s);
+        bytes memory sig = _ecdsa(AGENT_OWNER_PK, digest);
+        guardian.veto(digest, true);
+        uint256 landed;
+        for (uint256 g = 1_400_000; g > 60_000; g -= 4_000) {
+            try vault.grantBySig{gas: g}(s, sig) {
+                landed++;
+            } catch {}
+        }
+        assertEq(landed, 0);
+        guardian.veto(digest, false);
+        vault.grantBySig(s, sig);
+    }
+
+    /// The same for an early accept through Holdback.
+    function test_attack_starvingADefectiveSigner_landsNoEarlyAccept_whenItsCheckCostsUnderAMillionGas() public {
+        (FailOpenWhenStarved defective, TunableGuardian guardian) = _defective();
+        _register(address(defective), Kind.Key, _one(AGENT_OWNER_PK));
+        _agent(address(defective));
+        H.Terms memory t = _bterms(vault);
+        bytes32 id = _fundFor(t, address(defective));
+        Early memory e = _earlyFor(t, id, address(defective));
+        guardian.set(4_000);
+        guardian.veto(_earlyDigest(t, id, e.m), true);
+        _expectEarlyRefused(t, e);
+        uint256 landed;
+        for (uint256 g = 1_400_000; g > 60_000; g -= 4_000) {
+            try rules.earlyAccept{gas: g}(t, e.m, e.d, e.dsig, e.k) {
+                landed++;
+            } catch {}
+        }
+        assertEq(landed, 0);
+        guardian.veto(_earlyDigest(t, id, e.m), false);
+        _acceptEarly(t, e);
+    }
+
+    function _defective() internal returns (FailOpenWhenStarved defective, TunableGuardian guardian) {
+        guardian = new TunableGuardian();
+        defective = new FailOpenWhenStarved(vm.addr(AGENT_OWNER_PK), guardian);
+    }
+
+    /// On a slip the vault asks the named signer before it checks the signer's authority. A stranger's gas burner,
+    /// named in a slip sent with 3,000,000 gas, spends almost all of it, and only the sender pays.
+    function test_observe_onASlip_aSignerWithNoStandingIsAsked_andSpendsTheSendersGas() public {
+        GasBurner burner = new GasBurner();
+        (ICrestVault.SignedGrant memory s,) = _slipBy(vault, address(burner), ROOT, sub, "burn");
+        uint256 before = gasleft();
+        try vault.grantBySig{gas: 3_000_000}(s, hex"00") {
+            revert("landed");
+        } catch (bytes memory err) {
+            assertEq(bytes4(err), ICrestVault.BadGrantSignature.selector);
+        }
+        assertGt(before - gasleft(), 2_900_000);
+    }
+
+    /// The vault holds a grant in itself above an agent. After the agent is paused, a nested signature that names the
+    /// vault and carries the agent's yes is a no; the same nesting with the principal's yes lands.
+    function test_attack_theVaultAsAControllerAboveAStoppedAgent_doesNotSignForIt_refused() public {
+        vm.startPrank(principal);
+        uint256 own = vault.grant(ROOT, address(vault), _wide(), "the vault itself", "");
+        uint256 g = vault.grant(own, sub, _caps(HOLD, 3 * HOLD, type(uint128).max, 2, false, false), "under it", "");
+        vm.stopPrank();
+        _register(sub, Kind.Key, _one(SUB_PK));
+        H.Terms memory t = _bterms(vault);
+        bytes32 id = _fundFor(t, sub);
+        assertEq(vault.getOpen(id).grant, g);
+        vm.prank(principal);
+        vault.setPaused(g, true, "stop");
+        Early memory e = _earlyFor(t, id, sub);
+        _expectEarlyRefused(t, e);
+
+        bytes memory message = abi.encodeCall(module.earlyAcceptMessage, (id, t.buyer, e.m));
+        bytes32 digest = _earlyDigest(t, id, e.m);
+        bytes memory innerBlob = abi.encode(address(module), message, sub, _ecdsa(SUB_PK, digest));
+        e.m.signature = abi.encode(address(module), message, address(vault), innerBlob);
+        _expectEarlyRefused(t, e);
+
+        innerBlob = abi.encode(address(module), message, principal, _ecdsa(PRINCIPAL_PK, digest));
+        e.m.signature = abi.encode(address(module), message, address(vault), innerBlob);
+        _acceptEarly(t, e);
+        assertEq(uint8(_stage(id)), uint8(IHoldbackRules.Stage.Released));
+    }
+
+    /// A vault made with another vault as its token cannot charge, and answers that vault no as its token.
+    function test_attack_aVaultWhoseTokenIsAnotherVault_neverAnswersItAsItsToken_refused() public {
+        CrestVault fake = CrestVault(factory.create(principal, address(vault), bytes32("token is a vault")));
+        vm.prank(principal);
+        fake.setModule(address(this), address(0xBEEF), "");
+        vm.expectRevert();
+        fake.charge(principal, 1, bytes32(0), bytes32("c"), block.timestamp + 1, bytes32("n"));
+        vm.prank(address(vault));
+        assertEq(fake.isValidSignature(keccak256("anything"), ""), NO);
+    }
+
+    /// A principal that says yes to everything lets anyone grant anything in its vault: an owner account is the
+    /// owner's own choice, as a leaked key is.
+    function test_observe_anAlwaysYesPrincipal_isTheWholeVault() public {
+        YesSigner yes = new YesSigner();
+        CrestVault v = CrestVault(factory.create(address(yes), address(usdc), bytes32("yes")));
+        (ICrestVault.SignedGrant memory s,) = _slipBy(v, address(yes), ROOT, stranger, "anyone");
+        s.caps = _wide();
+        assertEq(v.grantBySig(s, ""), v.grantOf(stranger));
     }
 
     uint256 internal constant STRANGER_PK_RT = 0x57A;

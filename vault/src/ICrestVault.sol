@@ -45,8 +45,9 @@ import {AuthCaptureEscrow} from "commerce-payments/AuthCaptureEscrow.sol";
 ///         signature of the digest, checked as "Signers" below says. For a deal this vault paid through that module,
 ///         the signer must sign for the grant that paid it (`signsFor`). Before the deal is paid, for the terms and the
 ///         agreement, the deal must name this vault as buyer and payer and the signer's own grant must pass
-///         `checkPath` for it: a dry run, since only `charge` lets the vault's money move. The vault checks a signer's
-///         standing before its signature, so it asks by ERC-1271 only a contract that holds standing here.
+///         `checkPath` for it: a dry run, since only `charge` lets the vault's money move. For a buyer message the
+///         vault checks a signer's standing before its signature, so it asks by ERC-1271 only a contract that holds
+///         standing here. For a signed grant it asks the named signer first, at the sender's cost.
 ///
 ///         Signed grants. Whoever may grant under a parent may instead sign a `SignedGrant` under this vault's EIP-712
 ///         domain, which names the vault and the chain, and anyone may submit it with `grantBySig`. The vault checks it

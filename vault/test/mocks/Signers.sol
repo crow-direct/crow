@@ -152,3 +152,71 @@ contract Switchable {
         return on ? MAGIC : bytes4(0xffffffff);
     }
 }
+
+/// Answers with the magic value in a return of exactly `size` bytes.
+contract ReturnSized {
+    uint256 public immutable size;
+
+    constructor(uint256 size_) {
+        size = size_;
+    }
+
+    fallback() external {
+        uint256 n = size;
+        assembly {
+            mstore(0, 0x1626ba7e00000000000000000000000000000000000000000000000000000000)
+            return(0, n)
+        }
+    }
+}
+
+/// Returns its calldata, as the identity precompile does.
+contract Echo {
+    fallback() external {
+        assembly {
+            calldatacopy(0, 0, calldatasize())
+            return(0, calldatasize())
+        }
+    }
+}
+
+/// A guardian whose veto check costs `work` hashes.
+contract TunableGuardian {
+    uint256 public work;
+    mapping(bytes32 => bool) public vetoed;
+
+    function set(uint256 work_) external {
+        work = work_;
+    }
+
+    function veto(bytes32 h, bool on) external {
+        vetoed[h] = on;
+    }
+
+    function blocked(bytes32 hash) external view returns (bool) {
+        uint256 x = uint256(hash);
+        uint256 n = work;
+        for (uint256 i; i < n; i++) {
+            x = uint256(keccak256(abi.encode(x)));
+        }
+        return vetoed[hash] && x != type(uint256).max;
+    }
+}
+
+/// An account with a defect: it skips its guardian's veto when the guardian's call fails, so starving it can turn a
+/// no into a yes.
+contract FailOpenWhenStarved {
+    address public owner;
+    TunableGuardian public guardian;
+
+    constructor(address owner_, TunableGuardian guardian_) {
+        (owner, guardian) = (owner_, guardian_);
+    }
+
+    function isValidSignature(bytes32 hash, bytes calldata sig) external view returns (bytes4) {
+        try guardian.blocked(hash) returns (bool veto) {
+            if (veto) return 0xffffffff;
+        } catch {}
+        return ECDSA.tryRecoverCalldata(hash, sig) == owner ? MAGIC : bytes4(0xffffffff);
+    }
+}
