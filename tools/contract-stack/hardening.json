@@ -1,0 +1,41 @@
+{
+  "source": "docs/tasks/T-212-contract-hardening.md at crow 58de63ac, the hardening task (done); its file moved to crow-ops-private control/tasks/ (T-699)",
+  "items": {
+    "L-2": {
+      "item": 1,
+      "done": false
+    },
+    "L-4": {
+      "item": 2,
+      "done": false
+    },
+    "L-1": {
+      "item": 3,
+      "done": true
+    },
+    "L-6": {
+      "item": 4,
+      "done": false
+    },
+    "L-5": {
+      "item": 5,
+      "done": false
+    },
+    "I-2": {
+      "item": 6,
+      "done": false
+    },
+    "L-7": {
+      "item": 7,
+      "done": true
+    },
+    "I-8": {
+      "item": 9,
+      "done": true
+    },
+    "L-8": {
+      "item": 8,
+      "done": false
+    }
+  }
+}

@@ -17,7 +17,7 @@ const git = (args) => {
 const num = (s) => Number(String(s).replace(/,/g, ''));
 
 const REVIEW = 'docs/reviews/2026-11-03-contract-review.md';
-const HARDENING = 'docs/tasks/T-212-contract-hardening.md';
+const HARDENING = 'tools/contract-stack/hardening.json';
 // The audit's list of findings: a finding's state there (fixed, or not in phase one) wins over the review's and T-212's.
 const KNOWN = 'docs/audit/known-issues.md';
 const OPERATIONS = 'docs/operations.md';
@@ -121,9 +121,7 @@ export function contracts(live) {
 
 function hardeningItems() {
   const items = {};
-  for (const m of read(HARDENING).matchAll(/^(\d+)\. \*\*([HMLI]-\d+)\b[^\n]*$/gm)) {
-    items[m[2]] = { item: Number(m[1]), done: /\*\*Done/.test(m[0]) };
-  }
+  for (const [id, it] of Object.entries(JSON.parse(read(HARDENING)).items)) items[id] = { item: it.item, done: it.done };
   return items;
 }
 
@@ -206,9 +204,9 @@ export function gas() {
 const GAS_LINE = /Gas on Sepolia: fund ([\d,]+), deliver ([\d,]+), decide ([\d,]+), total ([\d,]+)/g;
 export function sepoliaGas() {
   const ops = read(OPERATIONS);
-  const fromOps = [...ops.slice(Math.max(0, ops.indexOf('\n## Deploy record'))).matchAll(GAS_LINE)][0];
-  const m = fromOps ?? [...read(HARDENING).matchAll(GAS_LINE)].at(-1);
-  return m ? { fund: num(m[1]), deliver: num(m[2]), decide: num(m[3]), total: num(m[4]), source: fromOps ? OPERATIONS : HARDENING } : null;
+  const fromOps = [...ops.matchAll(GAS_LINE)][0];
+  const m = fromOps;
+  return m ? { fund: num(m[1]), deliver: num(m[2]), decide: num(m[3]), total: num(m[4]), source: OPERATIONS } : null;
 }
 
 export function review() {

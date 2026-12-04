@@ -388,7 +388,7 @@ export function renderDifferential(rows: readonly DifferentialRow[]): string {
     'through `EvmSettlement` on anvil (chain id 31337). Lines are the normalised transcripts (`normalizedTranscript` in',
     '`packages/testkit/src/runner.ts`): timeline rows, states, balances, event types per step, final state and invariants.',
     '`-` is SimChain only, `+` is the contract only. Explanations and the decision on each difference: T-205 Decisions',
-    '(docs/tasks/T-205-evm-settlement.md). A difference fails the run unless `LOCAL_KNOWN_DIFFERENCES` pins its exact lines (D88).',
+    '(T-205; its task file is kept privately). A difference fails the run unless `LOCAL_KNOWN_DIFFERENCES` pins its exact lines (D88).',
     'All values measured.',
     '',
     `Fixtures: ${rows.length}; run on the contract: ${ran.length}; passing on the contract: ${ran.filter((r) => r.pass).length}; identical transcripts: ${ran.filter((r) => r.diff.length === 0).length}; excluded, not in phase one: ${rows.filter((r) => 'excluded' in r).length}; errors: ${rows.filter((r) => 'error' in r).length}.`,

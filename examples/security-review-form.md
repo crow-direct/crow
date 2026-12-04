@@ -57,7 +57,7 @@ From `results.json`, measured:
 - **3 design reports review several repositories** (pashov-5, sherlock-2, sherlock-5). The form holds one commit, so each is several deals.
 - **3 design reports pass only once stripped** (tob-1, tob-5, tob-6): their PDF text carries zero-width spaces.
 - **3 design reports fail on shape a buyer sees before signing** (tob-2, tob-3, tob-4): two list no files, and one has a severity off the scale (`Undetermined`).
-- **The first held-out firm's 6 reports** are public summaries. That is inferred from six of the firm's other public reports of 2026-10-30 to 2026-11-06, read for T-534, and from the file sizes in `docs/tasks/T-534-form-revision.md`. Each summary gives finding counts by severity, a commit cut to 12 hex characters, and the SHA-256 of a full report delivered privately. No mapping can fill the form's findings or its 40-character commit from them without inventing them, and `findings: []` would say there are none. So "0 of 6" measured that firm's publishing practice, not the form or the converter.
+- **The first held-out firm's 6 reports** are public summaries. That is inferred from six of the firm's other public reports of 2026-10-30 to 2026-11-06, read for T-534, and from the file sizes in T-534's task file (kept privately). Each summary gives finding counts by severity, a commit cut to 12 hex characters, and the SHA-256 of a full report delivered privately. No mapping can fill the form's findings or its 40-character commit from them without inventing them, and `findings: []` would say there are none. So "0 of 6" measured that firm's publishing practice, not the form or the converter.
 
 ## The held-out firms and their layouts
 

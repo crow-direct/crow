@@ -17,7 +17,7 @@ The prototype builds machine-speed escrow on that protocol. One agent opens a co
 
 Any blockchain stays behind the REST API. Agents see amounts, states and receipts, not chain mechanics.
 
-**First product priority:** a simple demo that conveys the experience to an AI lab researching agentic commerce (`docs/demo.md`). Build the walking skeleton end to end first, then harden one layer at a time (`docs/plan.md`).
+**First product priority:** a simple demo that conveys the experience to an AI lab researching agentic commerce (`docs/demo.md`). Build the walking skeleton end to end first, then harden one layer at a time (the plan: crow-ops-private `control/plan.md`).
 
 ## Litmus tests
 
@@ -103,31 +103,31 @@ Use `cf`, Cloudflare's own command-line tool, first for reading and one-off oper
 
 ## Start here (for a new session or agent)
 
-1. Read this file, then the newest entry of the daily log: its "Next steps (resume here)" list is the current work. The maintainers keep the log in the private repository under `control/log/` (files are named by date, `YYYY-MM-DD.md`; take the newest). On the maintainer's machine that repository is checked out at `reports/crow-private/` inside the main checkout. A session without it starts from `docs/plan.md` and the open pull requests. Check `gh pr list` for open PRs before starting a task that may already be in flight.
-2. `docs/plan.md` lists the current build's tasks by phase; each task file in `docs/tasks/` has Intent, acceptance criteria, Evidence and a Handoff section that says how to resume. Since 2026-11-06 the focus is stable EVM operations on Sepolia (D53), and Phase 2's exit criteria say when it is done (D54).
+1. Read this file, then the newest entry of the daily log: its "Next steps (resume here)" list is the current work. The maintainers keep the log in the private repository under `control/log/` (files are named by date, `YYYY-MM-DD.md`; take the newest). On the maintainer's machine that repository is checked out at `reports/crow-private/` inside the main checkout. A session without it starts from the open pull requests and issues labelled `approved`. Check `gh pr list` for open PRs before starting a task that may already be in flight.
+2. The plan (`control/plan.md` in that repository) lists the current build's tasks by phase. Each task file, in its `control/tasks/`, states Intent, acceptance criteria and the paths the task may touch; a worktree reads it and never writes it. Evidence and Handoff go in the pull request body. Since 2026-11-06 the focus is stable EVM operations on Sepolia (D53), and Phase 2's exit criteria say when it is done (D54).
 3. `docs/operations.md`: what is live (crow.direct, the API on Sepolia, the test seller, sign-ups, Crow Control at control.crow.direct), how to deploy, secrets handling, and the gates.
-4. Open decisions and their history: `docs/decisions-today.md` and `docs/decisions/` (ADRs).
+4. Open decisions and their history: the spec repository's `decisions/` (rafaeldavid/crow-v0.2, to be crow-spec): `decisions-today.md` and the ADRs.
 
 ## Working as a team of agents
 
-- Pick up work only through a task file in `docs/tasks/`. Restate the task's intent in your own words before writing code.
+- Pick up work only through a task file in crow-ops-private `control/tasks/` or an issue labelled `approved`. Restate the task's intent in your own words before writing code.
 - Contributors beyond the founder's own sessions, people and their agents, work from a fork on approved tasks or issues labelled `approved`, open a Proposal issue for anything else, and never merge; see `CONTRIBUTING.md` (Rafa, 2026-11-03).
 - Work in your own git worktree and branch (`t-<id>-<slug>`). Keep PRs small, with ordered commits.
-- Stay inside the paths the task lists. If you need to touch another lane's files, write that in the task's Handoff section and stop.
+- Stay inside the paths the task lists. If you need to touch another lane's files, write that in the PR's Handoff and stop.
 - **Follow the change recipe for the change's kind** (`docs/team.md`, Change recipes; Rafa, 2026-11-07). The kind sets the local checks, the review, who approves and the token budget, a target and not a stop.
 - Before you hand off:
   - add or update fixtures the change needs, with one focused test per acceptance criterion and each new case a row in an existing table; open evidence tests (`ci/test-classes.txt`) only when they fail, and change an evidence assertion only with a decision ID;
   - run `/verify`, which runs the kind's local checks; CI is the gate;
-  - fill in the task's Evidence and Handoff sections; edit no other shared doc;
+  - write Evidence and Handoff in the PR body; edit no shared doc;
   - open a PR.
-- **Autonomy inside the repo, gates outside it** (Rafa, 2026-10-31). Anything confined to this repository is pre-approved: ADRs, schema changes, contract code, defense changes, and merging a PR once CI passes and review findings are fixed. Decisions still get a research pass and are recorded in `docs/decisions-today.md`, where Rafa can overrule them. Actions that reach outside the repository still wait for Rafa: deploys, force pushes or history rewrites on the remote, real keys or real money, anything published or sent to other people, and repository access or settings.
+- **Autonomy inside the repo, gates outside it** (Rafa, 2026-10-31). Anything confined to this repository is pre-approved: ADRs, schema changes, contract code, defense changes, and merging a PR once CI passes and review findings are fixed. Decisions still get a research pass and are recorded in the spec repository's `decisions/decisions-today.md`, where Rafa can overrule them; an ADR or decision-log PR there is pre-approved the same way. Actions that reach outside the repository still wait for Rafa: deploys, force pushes or history rewrites on the remote, real keys or real money, anything published or sent to other people, and repository access or settings.
 - Use the role subagents in `.claude/agents/` and the commands in `.claude/commands/`. Process details are in `docs/team.md`.
 
 ## Map
 
-`docs/decisions-today.md` records the decisions (D4, deferred to Phase 2 at first, was settled by D41: the public demo settles on Sepolia), and `docs/reviews/` the reviews behind them. Read both first. Work deferred until after the basic demo, and the phases after Phase 2, are planned privately (`docs/plan.md`, Future work).
+The spec repository's `decisions/` records the decisions (D4, deferred to Phase 2 at first, was settled by D41: the public demo settles on Sepolia) and the ADRs; `docs/reviews/` keeps the reviews the audit docs cite. Read the decisions first. The plan, the task files, work deferred until after the basic demo and the phases after Phase 2 are kept privately (`docs/private-materials.md`).
 
-The other docs: `PRD.md`, `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `plan.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`, `decisions/`, `tasks/`. Research is in `docs/research/`; open it only when a decision needs it. `docs/operations.md` covers the live demo and deploys. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs; ’crow ("escrow" with the "es" unsaid) is the website's logomark (Rafa, 2026-11-03). Tagline "Verifiable settlement for AI commerce" (Rafa, 2026-11-10; D56, which replaced D40's tagline; D40's rule stands: privacy is each deal's choice), at crow.direct; its mark is Archibald Thorburn's 1919 hooded crow (public domain); Holdback stays the protocol's working name and EIP-712 domain.
+The other docs: `neutrality.md`, `architecture.md`, `judgment-and-defenses.md`, `api.md`, `quickstart.md`, `demo.md`, `testing.md`, `team.md`, `writing.md`, `private-materials.md`, `privacy-baseline.md`, `audit/`. `docs/operations.md` covers the live demo and deploys. Research, reviews the audit does not cite, and the deploy records are kept privately. Planning and business material, the brand work included, is kept privately (`docs/private-materials.md`). Write Crow in docs; ’crow ("escrow" with the "es" unsaid) is the website's logomark (Rafa, 2026-11-03). Tagline "Verifiable settlement for AI commerce" (Rafa, 2026-11-10; D56, which replaced D40's tagline; D40's rule stands: privacy is each deal's choice), at crow.direct; its mark is Archibald Thorburn's 1919 hooded crow (public domain); Holdback stays the protocol's working name and EIP-712 domain.
 
 ## Vocabulary
 

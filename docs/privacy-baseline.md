@@ -1,6 +1,6 @@
 # Privacy baseline: what one deal reveals to a stranger
 
-Measured on 2026-11-14 against the live service (operators `https://api.crow.direct` and `https://api2.crow.direct`, Ethereum Sepolia, the phase-one contracts), on the deals of the live rehearsal of 2026-11-13 (`docs/tasks/T-399-pilot-rehearsal-live.md`). This is a dated record: its numbers are measurements at that time. Task: `docs/tasks/T-416-privacy-baseline.md`; roadmap row N30.
+Measured on 2026-11-14 against the live service (operators `https://api.crow.direct` and `https://api2.crow.direct`, Ethereum Sepolia, the phase-one contracts), on the deals of the live rehearsal of 2026-11-13 (T-399's task file (kept privately)). This is a dated record: its numbers are measurements at that time. Task: T-416's task file (kept privately); roadmap row N30.
 
 ## The answer
 

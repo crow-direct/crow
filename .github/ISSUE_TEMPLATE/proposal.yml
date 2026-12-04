@@ -20,7 +20,7 @@ body:
     id: roadmap
     attributes:
       label: Roadmap link
-      description: The task, phase or decision in docs/plan.md this relates to, if any.
+      description: The task, phase, decision (D-number) or ADR this relates to, if any.
   - type: textarea
     id: litmus
     attributes:

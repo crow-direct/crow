@@ -13,6 +13,7 @@ export const SECURITY_POLICY = `${CODE_URL}/blob/main/SECURITY.md`;
 export const SECURITY_TXT_DAYS = 180;
 
 export const src = (path, anchor = '') => `${CODE_URL}/${path.endsWith('/') ? 'tree' : 'blob'}/main/${path.replace(/\/$/, '')}${anchor ? `#${anchor}` : ''}`;
+const specFile = (name) => [`crow-spec decisions/${name}`, `https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/${name}`];
 const etherscan = (address) => `https://sepolia.etherscan.io/address/${address}`;
 const CPP_ESCROW = 'https://github.com/base/commerce-payments/blob/6b0a5ef3f0df973857f558e2d6b5dd645b5e97f9/src/AuthCaptureEscrow.sol';
 
@@ -37,7 +38,7 @@ export function trustFaq(f = trustFacts()) {
   const telemetry = file('docs/operations.md', 'Telemetry (T-031)', 'telemetry-t-031');
   const feedback = file('docs/operations.md', 'Feedback triage (T-032)', 'feedback-triage-t-032');
   const phaseOne = file('docs/audit/scope.md', 'The phase-one scope', 'the-phase-one-scope');
-  const adr3 = file('docs/decisions/ADR-0003-escrow-contract-base.md');
+  const adr3 = specFile('ADR-0003-escrow-contract-base.md');
   const encryption = file('docs/privacy-baseline.md', 'What the encrypted delivery hides, and what it does not', 'what-the-encrypted-delivery-hides-and-what-it-does-not');
   const partner = file('docs/privacy-baseline.md', 'What a design partner should be told before its first deal', 'what-a-design-partner-should-be-told-before-its-first-deal');
   const policy = ['SECURITY.md', SECURITY_POLICY];
@@ -100,7 +101,7 @@ export function trustFaq(f = trustFacts()) {
         sources: [controls, phaseOne, file('contracts/src/HoldbackRules.sol', '_requireSigned')] },
       { id: 'who-signs-mandates', q: 'Who signs an agent’s mandate on the test service?',
         a: `Crow’s demo principal. A mandate is the standing approval of what an agent may sign; the principal is the company or person the agent acts for. On the test service, Crow’s demo principal signs every agent’s mandate, so the authority standing for your company there is a Crow key. A company that runs its own club signs its agents’ mandates itself.`,
-        sources: [file('docs/privacy-baseline.md', 'Level public', 'level-public-the-only-level-the-live-service-judges'), file('docs/decisions/ADR-0038-mandate-limits-and-revocation.md')] },
+        sources: [file('docs/privacy-baseline.md', 'Level public', 'level-public-the-only-level-the-live-service-judges'), specFile('ADR-0038-mandate-limits-and-revocation.md')] },
       { id: 'what-secrets-crow-keeps', q: 'What secrets does Crow keep?',
         a: `Cloudflare Worker secrets, never stored in the code repository: the operators’ gas key on Sepolia, the model providers’ keys for the adjudicators’ judges, and the test seller’s seed. The adjudicators’ and the operators’ signing keys, which sign the decisions that move payments, come from a random secret that the operators’ Durable Object keeps in its own storage. The key that deployed the contracts sits in an encrypted keystore outside the repository and only pays gas.`,
         sources: [file('docs/operations.md', 'Secrets', 'secrets'), file('apps/demo-cloud/src/world.ts'), sepolia] },

@@ -1,6 +1,5 @@
 tests/cut-feature-alignment.test.ts
-tests/decisions-status.test.ts
-tests/design-map.test.ts
+tests/standing-docs.test.ts
 tests/id-check.test.ts
 tests/site-guides.test.ts
 tests/docs-tests.test.ts

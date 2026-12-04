@@ -18,7 +18,7 @@ No single party can stop a valid commitment from settling according to its terms
 
 ## Control-point analysis
 
-The Fixture column names scenario fixtures in `fixtures/scenarios/` and named tests that exist today (measured 2026-11-03; all pass `pnpm snap` or `pnpm test`). **Planned** marks a fixture that does not exist yet; the scenario index in `docs/plan.md` says which task owns it.
+The Fixture column names scenario fixtures in `fixtures/scenarios/` and named tests that exist today (measured 2026-11-03; all pass `pnpm snap` or `pnpm test`). **Planned** marks a fixture that does not exist yet; the plan's scenario index, kept privately, says which task owns it.
 
 | Actor | Can | Cannot | How the transaction still completes if this actor refuses or disappears | Fixture |
 | --- | --- | --- | --- | --- |
