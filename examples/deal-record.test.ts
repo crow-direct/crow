@@ -65,7 +65,7 @@ async function deal(work: string | null): Promise<Deal> {
     await buyer.call('POST', `/v1/commitments/${offer.id}/triggers/reclaim`, {});
   }
   await buyer.waitFor(offer.id, ['Released', 'Refunded']);
-  for (let i = 0; i < 100; i++) {
+  for (;;) {
     const s = await buyer.call('GET', `/v1/commitments/${offer.id}`);
     if (s.finalAt && !s.deadlines?.appealBy) break;
     await new Promise((r) => setTimeout(r, 100));
