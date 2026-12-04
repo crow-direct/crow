@@ -9,7 +9,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node site/build.mjs --generated",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",

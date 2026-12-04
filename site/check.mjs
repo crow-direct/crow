@@ -5,10 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { OG_IMAGE } from './footer.ts';
 import { trustFacts } from './trust.mjs';
 import { ICON_FILES } from './brand/kit.mjs';
-import { certified, sellerWorkerBundle, sellerWorkerPin, sellerWorkerSha256 } from './build.mjs';
 import { CERTIFIED_FILE, CERTIFIED_URL } from './certified.mjs';
-import { GOALS, goalBundle, goalCommand, goalSha256, goalUrl, NODE_MIN, NODE_PERMISSION, PREFLIGHT, preflightCommand, REFERENCE_PATH, referenceText, SETUP_MJS_URL, setupBundle, setupCommand, setupSha256, TAKE_COMMANDS, TAKE_MJS_URL, takeBundle, takeInstall, takeSha256, serveBundle, serveInstall, serveInstallWindows, serveSha256, SERVE_MJS_URL, STANDING_CODE_FILE, standingCodeText } from './build.mjs';
-import { ASSETS, BASE, BUY_COMMANDS, CARD_SCHEMA, HOME_CSS, HOME_JS, notFoundPage, BUY_MJS_URL, BUY_URL, buyBundle, buyInstall, buySha256, filled, page, pins, problemPages, publishedGuides, SELL_URL, SITE_URL, sourceCommitOf, strip, TEST_SELLER_URL, tryBundle, tryCommand, trySha256, TRY_URL } from './build.mjs';
+import { GOALS, goalBundle, goalCommand, goalSha256, goalUrl, NODE_MIN, NODE_PERMISSION, PREFLIGHT, preflightCommand, REFERENCE_PATH, referenceText, SETUP_MJS_URL, setupCommand, setupSha256, TAKE_COMMANDS, TAKE_MJS_URL, takeInstall, takeSha256, serveInstall, serveInstallWindows, serveSha256, SERVE_MJS_URL, STANDING_CODE_FILE, standingCodeText } from './build.mjs';
+import { ASSETS, BASE, BUY_COMMANDS, CARD_SCHEMA, HOME_CSS, HOME_JS, BUY_MJS_URL, BUY_URL, buyBundle, buyInstall, buySha256, filled, page, pins, problemPages, publishedGuides, SELL_URL, SITE_URL, sourceCommitOf, strip, TEST_SELLER_URL, tryBundle, tryCommand, trySha256, TRY_URL } from './build.mjs';
 import { STATUS_PATH } from '../apps/site/status.js';
 import { apiRoutes, citedSections, duplicateSentences, hasSection, FIRST_DEAL_BUDGET, guideFiles, guideSource, measurePaths, namedCalls, namedReferences, referenceFiles, nonAscii, routeKnown, SETUP_MAX_BYTES } from './guides.mjs';
 
@@ -29,15 +28,12 @@ const jsonBlock = (src, after) => {
   return JSON.parse(src.slice(start, src.indexOf('\n```', start)));
 };
 
-expect(html === page(md), 'site/index.html is stale: run node site/build.mjs');
-expect(read('home.css') === HOME_CSS && read('home.js') === HOME_JS, 'site/home.css or site/home.js is stale: run node site/build.mjs');
 const HOME_MAX_BYTES = 8000, POINTER_WITHIN = 600;
 const head600 = Buffer.from(html).subarray(0, POINTER_WITHIN).toString('utf8');
 expect(Buffer.byteLength(html) <= HOME_MAX_BYTES, `site/index.html is ${Buffer.byteLength(html)} bytes: an agent reading the home page pays for every byte; keep it at or under ${HOME_MAX_BYTES} (styles in home.css, scripts in home.js)`);
 expect(head600.includes(`<link rel="alternate" type="text/plain" title="Agent docs (llms.txt)" href="${BASE}llms.txt">`) && /<!-- For AI agents: [^>]*llms\.txt[^>]*-->/.test(head600), `the first ${POINTER_WITHIN} bytes of index.html must carry the plain sentence for agents and the <link rel="alternate"> to llms.txt`);
 expect(!/<style|<script(?![^>]*\bsrc=)/i.test(html), 'index.html carries inline styles or an inline script: they belong in home.css and home.js');
 const notFound = read('404.html');
-expect(notFound === notFoundPage(), 'site/404.html is stale: run node site/build.mjs');
 const nfHead = Buffer.from(notFound).subarray(0, POINTER_WITHIN).toString('utf8');
 expect(Buffer.byteLength(notFound) <= 4000 && /<!-- Not found \(404\)\. For AI agents: [^>]*llms\.txt[^>]*buy\.txt[^>]*sell\.txt[^>]*-->/.test(nfHead) && nfHead.includes(`href="${BASE}llms.txt"`), `site/404.html must be at most 4,000 bytes and point to llms.txt, buy.txt and sell.txt in its first ${POINTER_WITHIN} bytes`);
 for (const path of ['', 'llms.txt', 'buy.txt', 'sell.txt']) expect(notFound.includes(` href="${BASE}${path}">`), `site/404.html does not link ${BASE}${path}`);
@@ -102,7 +98,6 @@ expect(JSON.stringify(Object.fromEntries(Object.keys(types).map((k) => [k, TYPES
 expect(JSON.stringify(jsonBlock(md, 'Pin this EIP-712 domain')) === JSON.stringify(sepolia?.domain), 'the pinned domain in llms.txt differs from the Sepolia pin in examples/verify.ts');
 expect(JSON.stringify(jsonBlock(md, 'Pin this deployment too')) === JSON.stringify(deployment), 'the pinned deployment in llms.txt differs from the Sepolia pin in examples/verify.ts');
 const certifiedSet = read(CERTIFIED_FILE);
-expect(certifiedSet === (await certified()), `site/${CERTIFIED_FILE} is stale against the bundles or examples/deployments.ts: run node site/build.mjs, then release it (node site/certified.mjs release)`);
 expect(JSON.stringify(JSON.parse(certifiedSet).domain) === JSON.stringify(jsonBlock(md, 'Pin this EIP-712 domain')) && JSON.stringify(JSON.parse(certifiedSet).deployment) === JSON.stringify(jsonBlock(md, 'Pin this deployment too')), `the certified set's domain or deployment differs from llms.txt's pins`);
 for (const [name, src] of [['llms.txt', md], ['setup.txt', read('setup.txt')]]) expect(src.includes(CERTIFIED_URL), `${name} does not name the certified set's second origin, ${CERTIFIED_URL}`);
 for (const [name, src] of [['llms.txt', md], ['setup.txt', read('setup.txt')]]) expect(src.includes('env -i PATH="$PATH" HOME="$HOME" node'), `${name} does not tell agents to run its bundle with an empty environment (env -i PATH="$PATH" HOME="$HOME" node ...)`);
@@ -515,11 +510,7 @@ expect(typeof trust.SECURITY_CONTACT === 'string' && read('../SECURITY.md').incl
   }
 }
 
-const sellerWorkerFile = read('seller-worker.mjs');
-expect(sellerWorkerFile === (await sellerWorkerBundle()), 'site/seller-worker.mjs is stale against apps/own-seller: run node site/build.mjs');
-expect(read('../examples/seller-worker-pin.ts') === sellerWorkerPin(sellerWorkerSha256()), 'examples/seller-worker-pin.ts does not carry the sha256 of site/seller-worker.mjs: run node site/build.mjs');
 const setupFile = read('setup.mjs');
-expect(setupFile === (await setupBundle()), 'site/setup.mjs is stale against examples/: run node site/build.mjs');
 const setupImports = [...new Set([...setupFile.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];
 expect(setupImports.every((m) => m.startsWith('node:')) && !/\bimport\(/.test(setupFile), `site/setup.mjs must import only Node's own modules, and nothing dynamically (it imports ${setupImports.join(', ')})`);
 for (const line of ["for (const name of Object.keys(process.env)) if (/^(HOLDBACK|CROW)_/.test(name) || name === 'NODE_TLS_REJECT_UNAUTHORIZED') delete process.env[name];", "Object.defineProperty(globalThis, 'crowEntry', { value: 'setup',"]) {
@@ -574,7 +565,6 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
 
 {
   const takeFile = read('take.mjs');
-  expect(takeFile === (await takeBundle()), 'site/take.mjs is stale against examples/: run node site/build.mjs');
   const takeImports = [...new Set([...takeFile.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];
   expect(takeImports.every((m) => m.startsWith('node:')) && !/\bimport\(/.test(takeFile), `site/take.mjs must import only Node's own modules, and nothing dynamically (it imports ${takeImports.join(', ')})`);
   for (const line of ['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;', "Object.defineProperty(globalThis, 'crowEntry', { value: 'take',", `Object.defineProperty(globalThis, 'crowCommands', { value: Object.freeze(${JSON.stringify(TAKE_COMMANDS)})`]) {
@@ -591,7 +581,6 @@ if (existsSync(here('../reports/site-out/llms.txt'))) expect(existsSync(here('..
 
 {
   const serveFile = read('serve.mjs');
-  expect(serveFile === (await serveBundle()), 'site/serve.mjs is stale against examples/: run node site/build.mjs');
   const serveImports = [...new Set([...serveFile.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]))];
   expect(serveImports.every((m) => m.startsWith('node:')) && !/\bimport\(/.test(serveFile), `site/serve.mjs must import only Node's own modules, and nothing dynamically (it imports ${serveImports.join(', ')})`);
   expect(JSON.stringify(serveFile.match(/delete (process\.)?env\b[^;\n]*/g)) === JSON.stringify(['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED']), 'site/serve.mjs must remove one variable only, NODE_TLS_REJECT_UNAUTHORIZED: a configuration may name any other for a credential');

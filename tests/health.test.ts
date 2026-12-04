@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ciAnvilPaths, duplicatedFacts, gatedOutsideCi, isSource, largeFiles, moduleState, report, swallowedErrors, table, testHooks, LARGE_LINES, SCHEMA_VERSION } from '../scripts/health.mjs';
+import { ciPaths, duplicatedFacts, gatedOutsideCi, isSource, largeFiles, moduleState, report, swallowedErrors, table, testHooks, LARGE_LINES, SCHEMA_VERSION } from '../scripts/health.mjs';
 
 const file = (path: string, text: string) => ({ path, text });
 
@@ -51,20 +51,17 @@ describe('health: the counters', () => {
     expect(largeFiles([small, big])).toEqual([{ path: 'big.ts', lines: LARGE_LINES + 6 }]);
   });
 
-  it('reads the must-not-skip paths from the workflow, and lists gated test files outside them', () => {
-    const workflow = '      - run: |\n          pnpm vitest run packages/settlement/evm packages/testkit/src/runner.test.ts --reporter=verbose | tee anvil-tests.log\n';
-    expect(ciAnvilPaths(workflow)).toEqual(['packages/settlement/evm', 'packages/testkit/src/runner.test.ts']);
-    const matrix = '          - name: world\n            paths: >-\n              apps/demo-cloud/src/live.test.ts examples/e2e-adjudicator.test.ts\n      - run: pnpm vitest run $SUITE_PATHS --reporter=verbose | tee anvil-tests.log\n';
-    expect(ciAnvilPaths(matrix)).toEqual(['apps/demo-cloud/src/live.test.ts', 'examples/e2e-adjudicator.test.ts']);
-    const jobs = `jobs:\n  docs-tests:\n    steps:\n      - run: pnpm vitest run tests/outside-scan.test.ts\n  anvil:\n${matrix}  formal:\n    steps:\n      - run: echo tests/x.test.ts\n`;
-    expect(ciAnvilPaths(jobs)).toEqual(['apps/demo-cloud/src/live.test.ts', 'examples/e2e-adjudicator.test.ts']);
+  it('reads the must-not-skip paths from the CI lists, and lists gated test files outside them', () => {
+    const anvil = ciPaths('packages/settlement/evm\n\n  packages/testkit/src/runner.test.ts  \npackages/settlement/evm\n');
+    expect(anvil).toEqual(['packages/settlement/evm', 'packages/testkit/src/runner.test.ts']);
+    expect(ciPaths('')).toEqual([]);
     const tests = [
       file('packages/settlement/evm/sync.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('packages/testkit/src/runner.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('apps/demo-cloud/src/live.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('apps/operator/src/operator.test.ts', 'describe("x", () => {});'),
     ];
-    expect(gatedOutsideCi(tests, ciAnvilPaths(workflow))).toEqual(['apps/demo-cloud/src/live.test.ts']);
+    expect(gatedOutsideCi(tests, anvil)).toEqual(['apps/demo-cloud/src/live.test.ts']);
   });
 });
 
@@ -73,7 +70,7 @@ describe('health: the report', () => {
     const r = report({
       sources: [file('a.ts', 'let n = 0;\nawait put().catch(() => null);\n')],
       tests: [],
-      workflow: '',
+      anvilPaths: [],
       commit: 'abc1234',
       generatedAt: '2026-11-11T00:00:00Z',
     });
