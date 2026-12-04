@@ -1,6 +1,6 @@
 # ADR-0053: The protocol's seed is a short normative spec
 
-- **Status:** Proposed, 2026-11-30. Adopted by T-638 under the repository's autonomy rule; Rafa may overrule any line. The change to `CLAUDE.md` in section 4 waits for his yes.
+- **Status:** Proposed, 2026-11-30. Adopted by T-638 under the repository's autonomy rule; Rafa may overrule any line. The change to `CLAUDE.md` in section 4 waits for his yes. Amended 2026-12-04 (T-703): the spec repository holds the one copy, and this repository pins it.
 - **Date:** 2026-11-30
 - **Raised by:** Rafa, 2026-11-30: "start a doc where we implement the foundational protocol spec in https://www.rfc-editor.org/info/rfc8174/ standard? So we'd have smart-contracts, and then this spec?" Then, on the first draft: "Can you further simplify this to only core protocol?" and "Like the minimum requirement for agent-to-agent commerce with work verification escrow to be possible? It should be the single seed that everything else wraps around, the non-negotiable pieces of the smart-contract and API and website implementation etc." He also asked whether the code rules fold into the spec or are something different, like global variable definitions.
 - **Builds on:** ADR-0001 (neutrality), ADR-0002 (the hold), ADR-0005 (signed messages and direct submission), ADR-0006 (defended judgment), ADR-0022 (integer rates), ADR-0031 (the phase-one scope); amends ADR-0004 (chain-agnostic EVM) at the protocol level; D28, D31, D35. The private research note of 2026-11-28 on another protocol's spec (kept privately, `docs/private-materials.md`), lessons 1 to 5.
@@ -102,3 +102,14 @@ Rafa's "global variable definitions" are the parameters: the spec names them, an
 - **Neutrality:** passes. Seed rules 3 and 9 and spec section 8 state it.
 - **The hold:** passes. Seed rules 3, 4 and 7.
 - **Defended judgment:** passes. Seed rule 7 and spec section 7, with phase one's cut of appeals stated.
+
+## Amendment, 2026-12-04: one copy, pinned (T-703)
+
+Section 2's "A home of its own" planned this step: replace the copy with a pinned version and a check that the two match.
+
+- **`rafaeldavid/crow-v0.2` holds the one copy of the prose:** `protocol.md` with the EVM binding's table (section 11.1), `lineage.md`, `standards.md` and the changelog. It is renamed `crow-spec` when it moves to the organization. Its v0.20013 names itself as the canonical copy, and its `CONTRIBUTING.md` takes comments by issue or Discussion and changes by pull request.
+- **This repository keeps no copy.** `spec/protocol.md`, `spec/protocol-lineage.md` and `spec/protocol-standards.md` are removed; all three were byte-identical to v0.20012 [measured, `diff`]. Where this record names those paths, read the file of the same name at the pinned tag.
+- **`spec/protocol.pin.json` pins the spec:** its repository, tag, commit and each file's SHA-256. `scripts/protocol-pin.mjs` checks that the tag names that commit and that each file fetched at that commit matches its hash; `node scripts/protocol-pin.mjs --update <tag>` moves the pin to a new tag. The check needs the network and `pnpm test` runs offline, so it runs in its own workflow, `.github/workflows/protocol-pin.yml`: on a pull request or push that changes the pin, the script or the workflow, daily, and on demand. It is not a required check.
+- **`sources.md` lives here**, as `spec/protocol-sources.md`: it maps each rule to this repository's ADRs and code and changes with them. The spec repository drops its copy and lists each implementation's map in its README, so the spec names no single implementation as its source.
+- **The machine-readable files stay here:** `spec/schemas/`, the OpenAPI document, `spec/test-vectors/` and `spec/examples/`. In the 30 days to 2026-12-04, 25 of the 26 changes to them shipped with code [measured]. Section 11.1 of the spec links to `spec/test-vectors/` at a tag of this repository; the vectors move to the spec repository when a second implementation appears.
+- **Changing the spec:** a pull request to the spec repository, a new `v0.2NNNN` tag after the merge, then a pull request here that moves the pin and updates `spec/protocol-sources.md` if a rule moved.

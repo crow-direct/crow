@@ -1,6 +1,6 @@
 # The Holdback Protocol: sources and open items
 
-- **For:** `protocol.md` v0.20012.
+- **For:** `protocol.md` v0.20013, the version `spec/protocol.pin.json` pins. The spec lives in https://github.com/rafaeldavid/crow-v0.2; this map lives here, beside the code it points to (ADR-0053, amendment of 2026-12-04).
 - **Status:** Informative. This document is not part of the protocol. It records where each rule came from in the reference implementation, what that implementation runs today, and where the two disagree.
 
 All paths are in the reference implementation's repository, https://github.com/rafaeldavid/crow. ADR-nnnn is a decision record in `docs/decisions/`; Dnn is an entry in `docs/decisions-today.md`.

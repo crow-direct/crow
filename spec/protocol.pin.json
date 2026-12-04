@@ -1,0 +1,10 @@
+{
+  "repository": "rafaeldavid/crow-v0.2",
+  "tag": "v0.20013",
+  "commit": "d080593afa538d6d5a4d6d769d09cfdd259b006a",
+  "files": {
+    "protocol.md": "cbafe8dafe41de92a9f0850844905820ec5a50c6a30de1770c50ab3b7e856dfd",
+    "lineage.md": "09cf28d51f2376ce05c495eb9ed7ea7259ea62a8b0b58acb84bd142e7fc22f8c",
+    "standards.md": "39308d5ef38bac2d2afe097a2dcb2013d327b543928912c68f2fe616cfce8e4e"
+  }
+}
