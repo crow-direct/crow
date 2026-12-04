@@ -174,6 +174,6 @@ Each is a place where the reference implementation and `protocol.md` disagree, o
 
 x402 answers "pay to access": a server answers HTTP 402 with payment requirements, and the client pays at once. Holdback answers "pay when the work is shown to meet the terms". The two compose:
 
-- **The same funding primitive.** x402's EVM "exact" scheme pays with an ERC-3009 authorization, the primitive the EVM binding uses to fund a hold (`docs/PRD.md`, comparison table; ADR-0017).
+- **The same funding primitive.** x402's EVM "exact" scheme pays with an ERC-3009 authorization, the primitive the EVM binding uses to fund a hold (the product requirements' comparison table, kept privately; ADR-0017).
 - **A sketch, not built:** a server that sells work worth checking answers a request with Holdback terms instead of a plain price. The client funds the hold with the same kind of authorization it would have sent for x402, and the deal runs under `protocol.md`. Cheap requests stay plain x402.
 - **Where it belongs:** around the seed, as an operator API feature or a binding note. It changes nothing in `protocol.md`.

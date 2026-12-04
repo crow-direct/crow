@@ -61,7 +61,6 @@ export const HISTORY = [
   { path: 'docs/tasks/', why: 'dated history: task files' },
   { path: 'docs/reviews/', why: 'dated history: reviews' },
   { path: 'docs/operations.md', why: 'the dated record of each deploy' },
-  { path: 'docs/cutover-phase-one.md', why: 'the dated record of the 2026-11-13 cutover, which names the old world on purpose' },
   { path: 'docs/audit/scope.md', why: 'rewritten for the frozen commit at cutover step 11.4' },
   { path: 'tests/metrics/fixtures/', why: 'recorded answers of past live runs' },
   { path: 'fixtures/evidence/', why: 'evidence bundles of past live deals and their chain receipts: their hashes cover these values' },
