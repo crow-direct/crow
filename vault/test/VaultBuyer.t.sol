@@ -213,7 +213,10 @@ contract VaultBuyerTest is VaultBuyerBase {
 
         H.Agree memory a2 = H.Agree({nonce: keccak256("agree"), expiresAt: t2.timing.offerExpiresAt, signature: ""});
         a2.signature = abi.encode(
-            address(module), abi.encodeCall(module.agreeMessage, (t1, a1)), buyer, _ecdsa(BUYER_PK, _agreeDigest(t2, a2))
+            address(module),
+            abi.encodeCall(module.agreeMessage, (t1, a1)),
+            buyer,
+            _ecdsa(BUYER_PK, _agreeDigest(t2, a2))
         );
         _expectFundRefused(t2, a2, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
         assertEq(_grantOf(vault, agentGrant).spent, HOLD, "one deal, one charge");
