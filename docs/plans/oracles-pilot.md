@@ -2,7 +2,7 @@
 
 State: a local pilot of TanStack Oracles (`@tanstack/oracles` 0.0.1) on Crow's riskiest TypeScript, run on 2026-12-03 and 2026-12-04 (T-679). Nothing runs in CI. The recommendation is at the end. Each result is labelled measured, documented, inferred or guessed.
 
-## Amendment (2026-12-04): the comparison measures our first laws, not the method
+## What the laws missed, and why: the comparison measures our first laws, not the method
 
 Grouping the mutants the laws missed shows that most come from how we aimed and fed the laws [measured from the gap results; grouping by keyword on each mutant's line, so the split is inferred]:
 
