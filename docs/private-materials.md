@@ -6,7 +6,8 @@ The maintainers keep planning and business material in a private repository. Thi
 
 ## What the private repository holds
 
-- **The roadmap and the plan for later phases.** `docs/plan.md` covers the current build only.
+- **The roadmap and the plans.** The plan of the current build (until 2026-12-04 `docs/plan.md`, now `control/plan.md` there) and the plan for later phases.
+- **The task files.** One per change (until 2026-12-04 in `docs/tasks/`, now in `control/tasks/` there). A pull request carries its own evidence and handoff; contributors outside the team work from issues labelled `approved` (`CONTRIBUTING.md`).
 - **The backlog:** work deferred until after the current build.
 - **Market and prior-art research,** and the notes behind it. The research notes and the reviews the audit docs do not cite moved there on 2026-12-04, from `docs/research/` and `docs/reviews/`. The reviews the audit docs cite stay in `docs/reviews/`; the report corpus's data and scripts stay in `docs/report-corpus/`, which a test reads.
 - **The daily build log:** the coordinator's record of each day, with what waits on the maintainer, what is live and the next steps. The maintainers moved it on 2026-11-11. The entries from before the move stay in this repository's git history, under `docs/log/`.

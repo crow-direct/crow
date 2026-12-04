@@ -104,7 +104,7 @@ describe('nothing loads or asks for a local .env', () => {
   });
 
   it('no standing doc or script tells anyone to load or fill .env', () => {
-    const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '--', ':(exclude,glob)**/.env*', ':(exclude)docs/tasks', ':(exclude)docs/reviews', ':(exclude)docs/research', ':(exclude)docs/decisions', ':(exclude)docs/audit', ':(exclude)docs/cutover-phase-one.md', ':(exclude)tests/secrets-refs.test.ts'], { encoding: 'utf8' })
+    const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '--', ':(exclude,glob)**/.env*', ':(exclude)docs/reviews', ':(exclude)docs/decisions', ':(exclude)docs/audit', ':(exclude)tests/secrets-refs.test.ts'], { encoding: 'utf8' })
       .split('\n').filter((f) => /\.(md|mjs|ts|js|json|sh|template|txt|refs)$/.test(f));
     const bad = /--env-file(-if-exists)?=\.env\b|in (the git-ignored )?`?\.env`?( at the repo(sitory)? root)? as |(cp|cat) config\/keys[^ ]* >*\s*\.env|appends it to \.env|in \.env as /;
     const hits = tracked.filter((f) => { try { return bad.test(readFileSync(join(ROOT, f), 'utf8')); } catch { return false; } });

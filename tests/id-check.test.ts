@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, ROW_LINE, checkPr, duplicateProblems, rowLine, runCheck, tagProblems, taskIds } from '../scripts/id-check.mjs';
+import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -92,18 +92,16 @@ describe('the ID check: the task file names its roadmap row (T-437)', () => {
   });
 });
 
-describe('every task file from T-402 on carries the line (the backfill, T-437)', () => {
-  const tasks = new URL('../docs/tasks/', import.meta.url);
-  const files = readdirSync(tasks).filter((f) => Number(/^T-(\d{3,4})(?![0-9])/.exec(f)?.[1] ?? 0) >= FIRST_WITH_ROW);
-  it('has files to check', () => expect(files.length).toBeGreaterThan(0));
-  for (const f of files) {
-    it(f, () => {
-      const text = readFileSync(new URL(f, tasks), 'utf8');
-      const m = ROW_LINE.exec(text.split(/^## /m)[0]);
-      expect(m, `${f} has no "- **Roadmap row:**" line in its header`).not.toBeNull();
-      expect(rowLine(m![1]).ok, `${f}: ${m![1]}`).toBe(true);
-    });
-  }
+describe('a task whose file lives in crow-ops-private (T-699)', () => {
+  const empty = dir({});
+  const tags = (...ids: string[]) => () => new Set(ids);
+  it('passes a pull request that names a tagged task, or one numbered before the tags', () => {
+    expect(runCheck({ branch: `t-${FIRST_TAGGED + 13}-x` }, empty, tags(`T-${FIRST_TAGGED + 13}`))).toMatchObject({ ok: true, ids: [`T-${FIRST_TAGGED + 13}`] });
+    expect(runCheck({ title: 'T-677: a fix' }, empty, tags())).toMatchObject({ ok: true, ids: ['T-677'] });
+  });
+  it('fails a pull request that names an untagged task from the first tagged number on', () => {
+    expect(runCheck({ branch: `t-${FIRST_TAGGED + 14}-x` }, empty, tags())).toMatchObject({ ok: false, reason: NO_TASK });
+  });
 });
 
 describe('a task number has one task file (T-464)', () => {

@@ -99,7 +99,7 @@ The state machine and the settlement interface are in [`docs/architecture.md`](.
 
 | Code | Where | Pinned at | Use |
 | --- | --- | --- | --- |
-| Commerce Payments Protocol: `AuthCaptureEscrow` v1.1.0 and `ERC3009PaymentCollector` (with its ERC-6492 handler) | git submodule `contracts/lib/commerce-payments` (`https://github.com/base/commerce-payments`, from `.gitmodules` [measured]) | `6b0a5ef3f0df973857f558e2d6b5dd645b5e97f9` [measured: `git ls-tree HEAD contracts/lib/commerce-payments`; the same commit is in `docs/tasks/T-201-cpp-spike.md` and both reviews] | Holds the buyer's funds. The deployment's copies: `escrow` and `erc3009Collector` in `sepolia.json` |
+| Commerce Payments Protocol: `AuthCaptureEscrow` v1.1.0 and `ERC3009PaymentCollector` (with its ERC-6492 handler) | git submodule `contracts/lib/commerce-payments` (`https://github.com/base/commerce-payments`, from `.gitmodules` [measured]) | `6b0a5ef3f0df973857f558e2d6b5dd645b5e97f9` [measured: `git ls-tree HEAD contracts/lib/commerce-payments`; the same commit is in T-201's task file (kept privately) and both reviews] | Holds the buyer's funds. The deployment's copies: `escrow` and `erc3009Collector` in `sepolia.json` |
 | Solady (`EIP712`, `SignatureCheckerLib`, `LibString`) | `lib/commerce-payments/lib/solady` | 0.1.1, `5ea5d9f` [documented: public-audit cross-check §2.1] | Imported by `HoldbackRules.sol` and `HoldbackTypes.sol` [measured: their import lines] |
 | Permit2 | `lib/commerce-payments/lib/permit2` | source at `cc56ad0` [documented: cross-check §2.1] | Not in phase one: the phase-one contracts fund by ERC-3009 only. `forge test` still imports it for test helpers (`contracts/test/unit/Base.sol`) |
 | OpenZeppelin Contracts | `lib/commerce-payments/lib/spend-permissions/lib/openzeppelin-contracts` | 5.0.2, `1edc2ae` [measured: its `package.json` and `git submodule status --recursive`, T-499] | Used by CPP (`IERC20`, `SafeERC20`) [measured: CPP's imports] |
@@ -145,7 +145,7 @@ The public-audit cross-check lists the published audits of CPP and Solady, and o
 
 ## Prior reviews
 
-Every review below was run by AI model sessions. T-206 names an external audit as a step before mainnet [documented: `docs/tasks/T-206-contract-review.md`, Status]. No external audit is recorded in `docs/reviews/` [inferred].
+Every review below was run by AI model sessions. T-206 names an external audit as a step before mainnet [documented: T-206's task file (kept privately), Status]. No external audit is recorded in `docs/reviews/` [inferred].
 
 | Review | Commit it read | File |
 | --- | --- | --- |

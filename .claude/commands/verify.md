@@ -11,4 +11,4 @@ Run the full `pnpm verify` only before a deploy, and only one at a time on the M
 Then:
 - read the output; do not mark anything as passing unless the output shows it passing;
 - explain every snapshot diff in one line;
-- copy the result into the active task file's Evidence section, labeled measured, and summarize it in 1 to 3 bullets in the PR's Verification section.
+- copy the result into the PR body's Evidence, labeled measured, and summarize it in 1 to 3 bullets in the PR's Verification section.
