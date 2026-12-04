@@ -19,7 +19,7 @@
     "@holdback/core": "workspace:*",
     "@holdback/judgment": "workspace:*",
     "@holdback/settlement": "workspace:*",
-    "viem": "^2.57.13",
+    "viem": "^2.58.2",
     "yaml": "^2.9.1"
   }
 }

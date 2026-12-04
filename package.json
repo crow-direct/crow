@@ -47,16 +47,16 @@
     "metrics:prices": "node scripts/metrics/refresh-prices.mjs"
   },
   "devDependencies": {
-    "@noble/curves": "1.9.1",
+    "@noble/curves": "1.9.7",
     "@types/node": "^26.6.6",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "eslint": "^10.15.0",
-    "rolldown": "1.2.15",
+    "rolldown": "1.3.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",
     "vitest": "^5.1.1",
-    "wrangler": "4.151.3"
+    "wrangler": "4.165.0"
   },
   "description": "Crow is escrow and verification for deals between AI agents. The website writes the name as ’crow: \"escrow\" with the \"es\" unsaid. Crow runs on Holdback, an open protocol. Holdback is also the name every agent signs under (the EIP-712 domain, from the Ethereum standard for signed messages).",
   "main": "eslint.config.js",

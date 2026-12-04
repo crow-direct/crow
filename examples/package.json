@@ -11,7 +11,7 @@
     "@holdback/judgment": "workspace:*",
     "@holdback/testkit": "workspace:*",
     "tweetnacl": "^1.0.3",
-    "viem": "^2.57.13"
+    "viem": "^2.58.2"
   },
   "devDependencies": {
     "@holdback/demo-cloud": "workspace:*",

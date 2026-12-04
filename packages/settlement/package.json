@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@holdback/core": "workspace:*",
-    "viem": "^2.57.13"
+    "viem": "^2.58.2"
   },
   "devDependencies": {
-    "fast-check": "^4.10.2"
+    "fast-check": "^4.10.3"
   }
 }

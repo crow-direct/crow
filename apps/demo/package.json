@@ -18,6 +18,6 @@
     "@holdback/sdk": "workspace:*",
     "@holdback/settlement": "workspace:*",
     "@holdback/testkit": "workspace:*",
-    "viem": "^2.57.13"
+    "viem": "^2.58.2"
   }
 }

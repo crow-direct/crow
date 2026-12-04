@@ -16,6 +16,6 @@
     "@holdback/operator": "workspace:*",
     "@holdback/settlement": "workspace:*",
     "tweetnacl": "^1.0.3",
-    "viem": "^2.57.13"
+    "viem": "^2.58.2"
   }
 }
