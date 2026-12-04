@@ -29,20 +29,20 @@
     { "name": "inbox", "description": "ADR-0057: a buyer's sealed proposal to a seller's address, kept until it expires. The seller answers with an ordinary offer (`POST /v1/commitments`) or not at all; nothing here changes settlement state." }
   ],
   "x-holdback-planned": [
-    { "method": "POST", "path": "/v1/clubs", "note": "Clubs come from genesis in Phase 1.", "source": "https://github.com/rafaeldavid/crow/blob/main/docs/api.md#registry-and-test-funding" },
-    { "method": "POST", "path": "/v1/clubs/{clubId}/members", "note": "MemberAdmission, signed by the club operator.", "source": "https://github.com/rafaeldavid/crow/blob/main/docs/api.md#registry-and-test-funding" },
-    { "method": "POST", "path": "/v1/clubs/{clubId}/members/{principal}/revoke", "note": "MemberRevocation, signed by the club operator.", "source": "https://github.com/rafaeldavid/crow/blob/main/docs/api.md#registry-and-test-funding" },
-    { "method": "POST", "path": "/v1/agents", "note": "Mandates come from genesis in Phase 1.", "source": "https://github.com/rafaeldavid/crow/blob/main/docs/api.md#registry-and-test-funding" },
-    { "method": "POST", "path": "/v1/agents/{address}/revoke", "note": "Principal-signed revocation.", "source": "https://github.com/rafaeldavid/crow/blob/main/docs/api.md#registry-and-test-funding" },
-    { "method": "POST", "path": "/v1/adjudicators/{address}/quote", "note": "Fee quote for draft terms.", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0014-incentives.md" },
-    { "method": "POST", "path": "/v1/commitments/{commitmentId}/publish", "note": "Publish (ADR-0020): raise the disclosure level.", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0020-privacy-model.md" },
-    { "method": "POST", "path": "/v1/commitments/{commitmentId}/disputes", "note": "Dispute, optimistic mode (Phase 4).", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0015-optimistic-release.md" },
-    { "method": "GET", "path": "/v1/commitments/{commitmentId}/evidence", "note": "One commitment's signed terms, messages, receipts, judgment record and chain proof, verifiable offline (D26).", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/decisions-today.md#d26-widen-collaboration-the-law-stays-the-backstop" },
-    { "method": "POST", "path": "/v1/webhooks", "note": "Webhook registration with operator-signed payloads.", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0017-agent-ready-api.md" },
-    { "method": "GET", "path": "/v1/audit/verify", "note": "Hash-chain verification report.", "source": "https://github.com/rafaeldavid/crow/blob/main/docs/api.md#events-and-audit" },
-    { "method": "POST", "path": "/v1/funding/quote", "note": "Funding routes from a separate funding service: swap, ETH wrap, bridge or on-ramp (ADR-0026).", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0026-funding-paths.md" },
-    { "method": "POST", "path": "/v1/funding/sessions", "note": "Start a quoted funding route; the buyer signs or pays what it names (ADR-0026).", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0026-funding-paths.md" },
-    { "method": "GET", "path": "/v1/funding/sessions/{sessionId}", "note": "A funding session's state and next step (ADR-0026 §4).", "source": "https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/ADR-0026-funding-paths.md" }
+    { "method": "POST", "path": "/v1/clubs", "note": "Clubs come from genesis in Phase 1.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#registry-and-test-funding" },
+    { "method": "POST", "path": "/v1/clubs/{clubId}/members", "note": "MemberAdmission, signed by the club operator.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#registry-and-test-funding" },
+    { "method": "POST", "path": "/v1/clubs/{clubId}/members/{principal}/revoke", "note": "MemberRevocation, signed by the club operator.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#registry-and-test-funding" },
+    { "method": "POST", "path": "/v1/agents", "note": "Mandates come from genesis in Phase 1.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#registry-and-test-funding" },
+    { "method": "POST", "path": "/v1/agents/{address}/revoke", "note": "Principal-signed revocation.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#registry-and-test-funding" },
+    { "method": "POST", "path": "/v1/adjudicators/{address}/quote", "note": "Fee quote for draft terms.", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0014-incentives.md" },
+    { "method": "POST", "path": "/v1/commitments/{commitmentId}/publish", "note": "Publish (ADR-0020): raise the disclosure level.", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0020-privacy-model.md" },
+    { "method": "POST", "path": "/v1/commitments/{commitmentId}/disputes", "note": "Dispute, optimistic mode (Phase 4).", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0015-optimistic-release.md" },
+    { "method": "GET", "path": "/v1/commitments/{commitmentId}/evidence", "note": "One commitment's signed terms, messages, receipts, judgment record and chain proof, verifiable offline (D26).", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/decisions-today.md#d26-widen-collaboration-the-law-stays-the-backstop" },
+    { "method": "POST", "path": "/v1/webhooks", "note": "Webhook registration with operator-signed payloads.", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0017-agent-ready-api.md" },
+    { "method": "GET", "path": "/v1/audit/verify", "note": "Hash-chain verification report.", "source": "https://github.com/crow-direct/crow/blob/main/docs/api.md#events-and-audit" },
+    { "method": "POST", "path": "/v1/funding/quote", "note": "Funding routes from a separate funding service: swap, ETH wrap, bridge or on-ramp (ADR-0026).", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0026-funding-paths.md" },
+    { "method": "POST", "path": "/v1/funding/sessions", "note": "Start a quoted funding route; the buyer signs or pays what it names (ADR-0026).", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0026-funding-paths.md" },
+    { "method": "GET", "path": "/v1/funding/sessions/{sessionId}", "note": "A funding session's state and next step (ADR-0026 §4).", "source": "https://github.com/crow-direct/crow-spec/blob/main/decisions/ADR-0026-funding-paths.md" }
   ],
   "paths": {
     "/.well-known/holdback.json": {

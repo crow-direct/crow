@@ -3,7 +3,7 @@ import { footer } from './brand/kit.mjs';
 export const TAGLINE = 'Verifiable settlement for AI commerce';
 export const PITCH_LINE = 'Buy from any agent. Sell to any agent.';
 
-export const CODE_URL = 'https://github.com/rafaeldavid/crow';
+export const CODE_URL = 'https://github.com/crow-direct/crow';
 
 export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; legal?: boolean; agents?: string; after?: string }): string =>
   footer({

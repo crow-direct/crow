@@ -115,7 +115,7 @@ The full glossary is in [`docs/architecture.md`](../architecture.md), "Glossary"
 Prerequisites: Foundry v1.0.0, the version CI installs (`.github/workflows/ci.yml`, job `contracts`). `foundry.toml` pins the compiler and its settings but not Foundry itself.
 
 ```bash
-git clone https://github.com/rafaeldavid/crow
+git clone https://github.com/crow-direct/crow
 ```
 
 ```bash
@@ -144,7 +144,7 @@ git -C holdback submodule update --init --recursive
 
 ## Contact
 
-- **The audit engagement:** the repository owner, `rafaeldavid` on GitHub.
+- **The audit engagement:** the maintainer, `rafaeldavid` on GitHub.
 - **A vulnerability:** GitHub's private vulnerability reporting, as [`SECURITY.md`](../../SECURITY.md) describes. Do not open a public issue.
 
 ## Figures as of 2026-11-19 (T-563): the fixed version

@@ -13,7 +13,7 @@ export const SECURITY_POLICY = `${CODE_URL}/blob/main/SECURITY.md`;
 export const SECURITY_TXT_DAYS = 180;
 
 export const src = (path, anchor = '') => `${CODE_URL}/${path.endsWith('/') ? 'tree' : 'blob'}/main/${path.replace(/\/$/, '')}${anchor ? `#${anchor}` : ''}`;
-const specFile = (name) => [`crow-spec decisions/${name}`, `https://github.com/rafaeldavid/crow-v0.2/blob/main/decisions/${name}`];
+const specFile = (name) => [`crow-spec decisions/${name}`, `https://github.com/crow-direct/crow-spec/blob/main/decisions/${name}`];
 const etherscan = (address) => `https://sepolia.etherscan.io/address/${address}`;
 const CPP_ESCROW = 'https://github.com/base/commerce-payments/blob/6b0a5ef3f0df973857f558e2d6b5dd645b5e97f9/src/AuthCaptureEscrow.sol';
 

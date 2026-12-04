@@ -45,7 +45,7 @@ const tryIt = md.slice(md.indexOf('## Try it'), md.indexOf('\n## ', md.indexOf('
 expect(count(md, '{{TRY_COMMAND}}') === 1 && tryIt.includes('```sh\n{{TRY_COMMAND}}\n```') && tryIt.indexOf('```') === tryIt.indexOf('```sh\n{{TRY_COMMAND}}'), '{{TRY_COMMAND}} must appear once in llms.txt, as the first code block of "Try it"');
 expect((md.match(/\{\{[^}]*\}\}/g) ?? []).every((p) => ['{{OP1}}', '{{OP2}}', '{{TRY_COMMAND}}', '{{REQUEST_LOG_DAYS}}', '{{NODE_MIN}}', PREFLIGHT.placeholder, ...Object.values(GOALS).map((g) => g.placeholder)].includes(p)), 'llms.txt has an unknown {{placeholder}}');
 const mdLinks = (md.match(/https:\/\/[^\s<)]+[^\s<).,;:]/g) ?? []).filter((u) => URL.canParse(u)).map((u) => new URL(u));
-expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/rafaeldavid/crow'), 'llms.txt links the public repo (optional reading)');
+expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-direct/crow'), 'llms.txt links the public repo (optional reading)');
 expect(!/\{\{/.test(html) && /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span>Crow<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-out ck-btn-s" href="#join-form" id="join-crow" data-join>Join @Crow<\/a>\s*<\/div><\/header>\s*<main class="page">\s*<section class="hero">\s*<div id="stream-b" class="stream" aria-hidden="true"><\/div>\s*<div id="stream-s" class="stream" aria-hidden="true"><\/div>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>\s*<p class="ck-eyebrow">[^<]+<\/p>\s*<h1>\s*<span class="sr">[^<]+<\/span>\s*<span class="line" aria-hidden="true"><span class="verb">(<span class="v[^"]*">[^<]+<\/span>){3}<\/span><\/span>\s*<\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form"[\s\S]*?<\/form>\s*<\/section>\s*<div id="audit-demo"><\/div>\s*<section class="props"[^>]*>(\s*<div class="prop"><svg class="icon"[\s\S]*?<\/svg><h2>[\s\S]*?<\/h2><p>[^<]+<\/p><\/div>){6}\s*<\/section>\s*<\/main>\s*<footer class="ck-foot">\s*<div class="ck-foot-row"><a class="ck-brand"[\s\S]*?<nav class="ck-foot-nav"[^>]*>[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<\/nav><\/div>\s*<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable settlement for AI commerce<\/span><\/div>[\s\S]*<\/footer>/.test(html), 'index.html must be the header with the mark, the agent docs link and Join @Crow, the hero with the code streams, the demo line, the three headlines and early access, the audit demo, six value props each with an icon, and the footer with the agent docs link, the copy-the-prompt button and the bar with the tagline');
 expect(!html.includes(`href="${BASE}demo/"`) && HOME_JS.includes('join-drawer'), 'index.html must use the shared early-access drawer and on-page audit demo');
 expect(!/%%|CONFIRM/.test(html) && !/^%% /m.test(strip(md)), 'an editor note reached index.html');
@@ -167,7 +167,7 @@ const visible = html.replace(span?.[0] ?? '', '');
 expect(!visible.includes('try.mjs.part') && !visible.includes(trySha256()), 'index.html shows the try command outside the hidden prompt: the page shows only the Try line');
 expect(/\.copied \{[^}]*white-space: pre-wrap;/.test(HOME_CSS), "the .copied fallback must use white-space: pre-wrap, or a hand copy breaks the command's hash check");
 expect(!/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/.test(tryIt), '"Try it" asks the agent to fetch try.mjs before the command: each fetch is one more approval');
-expect(tryIt.includes('runs it only if its SHA-256 matches the one in the command') && tryIt.includes('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/rafaeldavid/crow'), '"Try it" lost a trust anchor: the SHA-256 pin or the source on GitHub');
+expect(tryIt.includes('runs it only if its SHA-256 matches the one in the command') && tryIt.includes('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/crow-direct/crow'), '"Try it" lost a trust anchor: the SHA-256 pin or the source on GitHub');
 for (const [name, g] of Object.entries(GOALS)) {
   const file = read(`${name}.mjs`);
   expect(file === (await goalBundle(name)), `site/${name}.mjs is stale against ${g.source}: run node site/build.mjs`);
@@ -243,7 +243,7 @@ for (const [file, src, title] of [['sell.txt', sell, '# Crow for sellers\n'], ['
   expect(src.startsWith(title) && sections(src).includes('First hour'), `site/${file} must open with its title and have a "## First hour"`);
   const steps = sectionOf(src, 'First hour').split(/\n(?=\d+\. \*\*)/).slice(1);
   expect(steps.length >= 5 && steps.every((l, i) => l.startsWith(`${i + 1}. `) && l.includes('Worked')), `each "First hour" step in ${file} is numbered in order and says what you see when it Worked`);
-  expect(links(src).some((u) => u.href === `${SITE_URL}llms.txt`) && links(src).some((u) => u.host === 'github.com' && u.pathname === '/rafaeldavid/crow'), `${file} links the front door and the public repo`);
+  expect(links(src).some((u) => u.href === `${SITE_URL}llms.txt`) && links(src).some((u) => u.host === 'github.com' && u.pathname === '/crow-direct/crow'), `${file} links the front door and the public repo`);
 }
 expect(!/127\.0\.0\.1|localhost/.test(sell.replace(firstHour, '')), 'sell.txt has a local address outside "First hour"');
 const roles = sectionOf(md, 'Read one page for your role');
@@ -393,9 +393,9 @@ if (existsSync(here('trust.html'))) {
   const t = read('trust.html');
   faq('trust.html', t);
   for (const w of ['Coming soon', 'outside audit', 'SOC 2', 'test network']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
-  const repo = 'https://github.com/rafaeldavid/crow/';
+  const repo = 'https://github.com/crow-direct/crow/';
   const submodules = [...read('../.gitmodules').matchAll(/^\s*path = (.+)$/gm)].map((m) => m[1].trim());
-  for (const m of t.matchAll(/href="https:\/\/github\.com\/rafaeldavid\/holdback\/(blob|tree)\/main\/([^"#]+)/g)) expect(existsSync(here(`../${m[2]}`)) || submodules.includes(m[2]), `site/trust.html links ${repo}${m[1]}/main/${m[2]}, which is not in this checkout`);
+  for (const m of t.matchAll(/href="https:\/\/github\.com\/crow-direct\/crow\/(blob|tree)\/main\/([^"#]+)/g)) expect(existsSync(here(`../${m[2]}`)) || submodules.includes(m[2]), `site/trust.html links ${repo}${m[1]}/main/${m[2]}, which is not in this checkout`);
   const tree = spawnSync('git', ['-C', fileURLToPath(here('..')), 'ls-tree', 'HEAD', 'contracts/lib/commerce-payments'], { encoding: 'utf8' });
   const pin = tree.status === 0 ? (tree.stdout.split(/\s+/)[2] ?? '') : null;
   if (pin !== null) expect(/^[0-9a-f]{40}$/.test(pin) && t.includes(`commerce-payments/blob/${pin}/`), `site/trust.html does not link Coinbase's escrow at the pinned commit ${pin || '(unread)'}`);
@@ -531,7 +531,7 @@ const SETUP_SAYS = [
   ['that every deal on the live service is public', '**Every deal on the live service is public.**'],
   ['the ways the setup leans on Crow-run hosts', '## What leans on Crow-run hosts'],
   ['what the hash does not protect', 'It does not protect against whoever controls crow.direct'],
-  ['the command that fetches the certified set from a second origin', 'curl -fsSL https://github.com/rafaeldavid/crow/releases/latest/download/certified.json'],
+  ['the command that fetches the certified set from a second origin', 'curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json'],
   ['the preview the person sees before the first deal', '`node ~/.crow/setup.mjs first-deal --preview`'],
   ['what this version sends before the marker', 'Before the marker, this version sends nothing to a Crow-run host'],
   ['that this version registers nothing but the website', 'This version registers nothing at Crow but the website `list` sends'],

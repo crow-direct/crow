@@ -67,12 +67,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rafaeldavid/crow.git"
+    "url": "git+https://github.com/crow-direct/crow.git"
   },
   "keywords": [],
   "author": "",
   "bugs": {
-    "url": "https://github.com/rafaeldavid/crow/issues"
+    "url": "https://github.com/crow-direct/crow/issues"
   },
-  "homepage": "https://github.com/rafaeldavid/crow#readme"
+  "homepage": "https://github.com/crow-direct/crow#readme"
 }
