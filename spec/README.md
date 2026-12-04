@@ -4,7 +4,7 @@ The JSON Schemas in `schemas/` (draft 2020-12) are the API contract. Change them
 
 - **`schemas/common.schema.json`:** shared definitions: address, 32-byte hex value, signature, SHA-256 artifact hash, token amount (base units as a decimal string), scope, settlement mode.
 - **`examples/*.example.json`:** one instance per schema. CI validates each example against the schema of the same name.
-- **`protocol.pin.json`:** the protocol's prose (`protocol.md`, `lineage.md`, `standards.md`) lives in https://github.com/rafaeldavid/crow-v0.2. This file pins its tag, commit and each file's SHA-256; `node scripts/protocol-pin.mjs` checks them and `--update <tag>` moves the pin (ADR-0053, amendment of 2026-12-04).
+- **`protocol.pin.json`:** the protocol's prose (`protocol.md`, `lineage.md`, `standards.md`) lives in https://github.com/crow-direct/crow-spec. This file pins its tag, commit and each file's SHA-256; `node scripts/protocol-pin.mjs` checks them and `--update <tag>` moves the pin (ADR-0053, amendment of 2026-12-04).
 - **`protocol-sources.md`:** where each rule of `protocol.md` comes from in this repository, what runs today, and the open items.
 
 The examples are illustrative. Their hashes and signatures are placeholders and will not verify cryptographically. The model IDs in the judgment example are placeholders, to be replaced with pinned IDs from `config/judges.yaml`.

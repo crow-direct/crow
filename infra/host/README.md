@@ -1,6 +1,6 @@
 # The base of Crow's always-on machines
 
-State: used by the procurement runner's machine (`infra/runner`, T-659). Gofer's machine (row N272, repository `rafaeldavid/gofer`) is planned on the same base. Each machine is separate: neither can reach the other's keys.
+State: used by the procurement runner's machine (`infra/runner`, T-659). Gofer's machine (row N272, repository `crow-direct/gofer`) is planned on the same base. Each machine is separate: neither can reach the other's keys.
 
 A machine is this base plus its own install script, units and files. The base fixes the choices below, so every machine is set up, secured, watched and updated the same way. Rafa creates the machines and the 1Password service accounts; the sessions never do.
 

@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 022
 
-REPO=https://github.com/rafaeldavid/crow
-VAULT_REPO=https://github.com/rafaeldavid/crow-agent-vault
+REPO=https://github.com/crow-direct/crow
+VAULT_REPO=https://github.com/crow-direct/crow
 
 main() {
 holdback=""

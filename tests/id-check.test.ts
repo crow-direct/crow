@@ -152,7 +152,7 @@ describe('a task number has one task file (T-464)', () => {
   });
 });
 
-describe('a task file from T-686 on has a task/ tag on rafaeldavid/crow (T-682)', () => {
+describe('a task file from T-686 on has a task/ tag on crow-direct/crow (T-682)', () => {
   const tags = (...ids: string[]) => () => new Set(ids);
   const cut = dir({
     'T-685-before.md': head('T-685', '- **Roadmap row:** N173\n'),

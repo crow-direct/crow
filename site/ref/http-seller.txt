@@ -48,7 +48,7 @@ Sign, submit, and read `escrowState`: `"Offered"`. The adjudicator accepts it wi
 
 The work is encrypted before it leaves you. No operator sees the plaintext or the key.
 
-**Check the file first.** The contract takes one delivery, and a failed required check refunds the buyer. Before you encrypt, run the terms' checks on the exact file. In a clone of [the repository](https://github.com/rafaeldavid/crow), after `pnpm install && pnpm build`, `node examples/check-delivery.ts terms.json work.csv` runs the adjudicator's own check code offline and prints each check's result, where `terms.json` is the body of `GET /v1/commitments/<id>/terms`. It exits 0 when the checks do not refuse the file, 1 when the adjudicator would reject it, and 2 when a check cannot be decided. It does not run the screen or the judges.
+**Check the file first.** The contract takes one delivery, and a failed required check refunds the buyer. Before you encrypt, run the terms' checks on the exact file. In a clone of [the repository](https://github.com/crow-direct/crow), after `pnpm install && pnpm build`, `node examples/check-delivery.ts terms.json work.csv` runs the adjudicator's own check code offline and prints each check's result, where `terms.json` is the body of `GET /v1/commitments/<id>/terms`. It exits 0 when the checks do not refuse the file, 1 when the adjudicator would reject it, and 2 when a check cannot be decided. It does not run the screen or the judges.
 
 **Recipients**, in this order: the primary, fallback and appeal adjudicators, then the buyer. `GET /v1/commitments/<id>/recipients` lists them as `{"recipients": [{"role", "address", "encryptionPublicKey", "dealKey"?}], "envelope": ...}`. Take the buyer's key from the terms you signed.
 
