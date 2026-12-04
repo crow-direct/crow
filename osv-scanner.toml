@@ -9,3 +9,8 @@
 id = "GHSA-ghv9-86vm-4v8m"
 ignoreUntil = 2026-12-13
 reason = "2026-12-02: cross-spawn 7.0.6; fixed version 7.1.0 is under the 14-day install rule until 2026-12-12 18:48 UTC; already on main; bump on 2026-12-13. A dev dependency only: eslint 10.13.0, a root devDependency, is its one dependent in pnpm-lock.yaml, so nothing built or deployed includes it."
+
+[[IgnoredVulns]]
+id = "GHSA-m6qr-m48x-3xhh"
+ignoreUntil = 2026-12-13
+reason = "2026-12-04: cross-spawn 7.0.6, argument injection on Windows when it runs a command through cmd.exe (CVE-2026-137198, published 2026-12-04); fixed version 7.1.0 is under the 14-day install rule until 2026-12-12 18:48 UTC; bump on 2026-12-13 with GHSA-ghv9-86vm-4v8m. A dev dependency only: eslint, a root devDependency, is its one dependent in pnpm-lock.yaml, and CI runs on Linux, so nothing built or deployed includes it."

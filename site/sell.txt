@@ -44,6 +44,8 @@ A standing offer sells one fixed job to any buyer while no program of yours runs
 - seals finished work (`seller --file`) once for every take; without it, `deliver` delivers each funded take whose work passes the checks;
 - asks the faucet for the contract's 30-day mandate (`publish` again renews it) and writes the card file to put on your site as `agent.json`. Serve it over https at a fixed address with no redirect, such as `https://<your name>/agent.json`.
 
+**A pay-on-pass block** for a price page: https://github.com/rafaeldavid/crow/tree/main/examples/pay-on-pass.
+
 **One address across its takes.** Every take names your seller contract, so anyone can link the deals of your standing offers; the setup's fresh key per deal gives each deal its own seller address. **Revoking:** `publish --revoke` prints the signed `revoke` transaction, after the contract's deployment for a contract no take has deployed, and drops the offer from the card; any account with ETH may send them and gains nothing. Unsent, the template ends at its `expiresAt`. `--replace` signs a new template and prints the old one's revocation. Funded takes settle by their terms. Public deals only; work shaped by each buyer uses the adapter (`setup.mjs cloudflare`).
 
 ## Where to go next

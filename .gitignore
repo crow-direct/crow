@@ -28,3 +28,22 @@ seller-adapter.journal.json*
 .dev.vars.*
 *.pem
 *.key
+
+# Built by pnpm build (node site/build.mjs --generated) and by the site deploy, never committed (T-680)
+examples/seller-worker-pin.mjs
+site/seller-worker.mjs
+site/setup.mjs
+site/take.mjs
+site/serve.mjs
+site/certified.json
+site/index.html
+site/home.css
+site/home.js
+site/404.html
+site/trust.html
+site/trust.txt
+site/status.html
+site/status.json
+site/legal.html
+site/legal.txt
+site/pages.css

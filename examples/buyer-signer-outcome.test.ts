@@ -25,6 +25,7 @@ const stores: string[] = [];
 const realFetch = globalThis.fetch;
 const reclaims: Array<{ url: string; idempotencyKey: string | null }> = [];
 let loseNextAnswer = false;
+let onRefusedReclaim: ((url: string) => void) | null = null;
 
 beforeAll(async () => {
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -32,6 +33,7 @@ beforeAll(async () => {
     const reclaim = init?.method === 'POST' && url.endsWith('/triggers/reclaim');
     if (reclaim) reclaims.push({ url, idempotencyKey: new Headers(init?.headers).get('idempotency-key') });
     const res = await realFetch(input, init);
+    if (reclaim && !res.ok) onRefusedReclaim?.(url);
     if (reclaim && loseNextAnswer) {
       loseNextAnswer = false;
       throw new TypeError('fetch failed: the answer was lost');
@@ -310,7 +312,12 @@ describe('buyer-signer.ts against operators that lie, stall or swallow the recla
       await new Promise((r) => setTimeout(r, 4 * POLL_MS));
       expect(reports).toEqual([]);
       expect(await stateOn(world.info.operators[0]!, d.id)).toBe('Held');
-      world.advance(DELIVER_WITHIN_SEC + 1);
+      await new Promise<void>((advanced) => (onRefusedReclaim = (url) => {
+        if (!url.startsWith(`${b.url}/`)) return;
+        onRefusedReclaim = null;
+        world.advance(DELIVER_WITHIN_SEC + 1);
+        advanced();
+      }));
       const outcome = await watching;
       expect(outcome).toMatchObject({ outcome: 'Refunded', reclaimed: true });
       expect(kinds(reports)).toEqual(['deliverBy-passed', 'refunded']);

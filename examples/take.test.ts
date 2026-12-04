@@ -190,8 +190,6 @@ describe.skipIf(!anvilReady)(`site/take.mjs on anvil, against a deployed seller 
   let card: J = null;
 
   beforeAll(async () => {
-    const { takeBundle } = await import(join(root, 'site/build.mjs'));
-    expect(readFileSync(join(root, 'site/take.mjs'), 'utf8') === (await takeBundle()), 'site/take.mjs is stale: run node site/build.mjs').toBe(true);
     a = await anvilWorld();
     const op = a.urls[0];
     env = { HOLDBACK_OPERATORS: a.urls.join(','), HOLDBACK_DEPLOYMENT: JSON.stringify(a.deployment) };
