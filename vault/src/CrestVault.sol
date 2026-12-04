@@ -24,7 +24,7 @@ contract CrestVault is ICrestVault, EIP712 {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     /// The gas a grant's merchant list may use to answer, measured against the default list and a registry-reading one.
     uint256 internal constant LIST_GAS = 30_000;
@@ -147,7 +147,6 @@ contract CrestVault is ICrestVault, EIP712 {
     /// @inheritdoc ICrestVault
     function grantBySig(SignedGrant calldata signed, bytes calldata signature) external returns (uint256 id) {
         if (block.timestamp > signed.deadline) revert SignedGrantExpired();
-        if (signature.length != 65 || uint256(bytes32(signature[32:64])) > HALF_N) revert BadGrantSignature();
         bytes32 structHash = keccak256(
             abi.encode(
                 SIGNED_GRANT_TYPEHASH,
@@ -156,13 +155,13 @@ contract CrestVault is ICrestVault, EIP712 {
                 keccak256(abi.encode(CAPS_TYPEHASH, signed.caps)),
                 signed.salt,
                 signed.deadline,
-                keccak256(signed.note)
+                keccak256(signed.note),
+                signed.signer
             )
         );
-        address signer = ECDSA.tryRecoverCalldata(_hashTypedData(structHash), signature);
-        if (signer == address(0)) revert BadGrantSignature();
+        if (!_signedBy(signed.signer, _hashTypedData(structHash), signature)) revert BadGrantSignature();
         if (grantOf[signed.controller] != 0 || _retired[signed.controller]) revert KeyNotFresh();
-        id = _grant(signer, signed.parent, signed.controller, signed.caps, signed.salt, signed.note);
+        id = _grant(signed.signer, signed.parent, signed.controller, signed.caps, signed.salt, signed.note);
     }
 
     /// @inheritdoc ICrestVault
@@ -465,22 +464,44 @@ contract CrestVault is ICrestVault, EIP712 {
     }
 
     /// A venue's buyer message signed for this vault (`isValidSignature`): `signature` is `abi.encode(module, message,
-    /// ecdsa)`, and the module rebuilds the message's digest.
+    /// signer, inner)`, the module rebuilds the message's digest, and `inner` is `signer`'s signature of it. The signer's
+    /// standing is checked before its signature, so only a signer with standing here is ever asked by ERC-1271.
     function _signedAsBuyer(bytes32 hash, bytes calldata signature) internal view returns (bool) {
-        (address module, bytes memory message, bytes memory ecdsa) = abi.decode(signature, (address, bytes, bytes));
-        if (ecdsa.length != 65 || payeeOf(module) == address(0)) return false;
+        (address module, bytes memory message, address signer, bytes memory inner) =
+            abi.decode(signature, (address, bytes, address, bytes));
+        if (signer == address(0) || payeeOf(module) == address(0)) return false;
         ICrestBuyerModule.BuyerMessage memory m = ICrestBuyerModule(module).buyerMessage(message);
         if (m.digest != hash || m.buyer != address(this)) return false;
-        address signer = ECDSA.tryRecover(hash, ecdsa);
-        if (signer == address(0)) return false;
         Open storage o = _opens[m.commitment];
-        if (o.module != address(0)) return o.module == module && signsFor(signer, o.grant);
+        if (o.module != address(0)) {
+            return o.module == module && signsFor(signer, o.grant) && _signedBy(signer, hash, inner);
+        }
         uint256 leaf = grantOf[signer];
         if (!m.beforeFunding || m.payer != address(this) || leaf == 0) return false;
         try this.checkPath(leaf, m.amount + m.amount * FEE_BPS / 10_000, m.counterparty) {
-            return true;
+            return _signedBy(signer, hash, inner);
         } catch {
             return false;
+        }
+    }
+
+    /// Whether `signer` signed `hash`: a 65-byte ECDSA signature with a low `s` that recovers `signer`, or, for a signer
+    /// with code, its ERC-1271 answer. Only exactly 32 bytes holding the magic value are a yes; a revert, running out
+    /// of gas or any other answer is a no, and only 32 bytes of the answer are ever copied. The call is static.
+    function _signedBy(address signer, bytes32 hash, bytes memory sig) internal view returns (bool yes) {
+        if (signer == address(0)) return false;
+        if (sig.length == 65) {
+            bytes32 s;
+            assembly ("memory-safe") {
+                s := mload(add(sig, 0x40))
+            }
+            if (uint256(s) <= HALF_N && ECDSA.tryRecover(hash, sig) == signer) return true;
+        }
+        if (signer.code.length == 0) return false;
+        bytes memory ask = abi.encodeWithSelector(ERC1271_MAGIC, hash, sig);
+        assembly ("memory-safe") {
+            let ok := staticcall(gas(), signer, add(ask, 0x20), mload(ask), 0x00, 0x20)
+            yes := and(and(ok, eq(returndatasize(), 0x20)), eq(mload(0x00), shl(224, ERC1271_MAGIC)))
         }
     }
 

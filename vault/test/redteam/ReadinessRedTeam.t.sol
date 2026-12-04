@@ -27,7 +27,7 @@ contract ReadinessRedTeamTest is VaultBuyerBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
 
     // Invariant 1: nothing reaches an agent's key
@@ -495,7 +495,8 @@ contract ReadinessRedTeamTest is VaultBuyerBase {
             caps: _wide(),
             salt: s,
             deadline: uint40(vm.getBlockTimestamp() + 1 days),
-            note: "red team 2"
+            note: "red team 2",
+            signer: buyer
         });
     }
 
@@ -504,6 +505,7 @@ contract ReadinessRedTeamTest is VaultBuyerBase {
         view
         returns (bytes memory)
     {
+        s.signer = vm.addr(pk);
         bytes32 domain =
             keccak256(abi.encode(DOMAIN_TYPEHASH, keccak256("Crest"), keccak256("1"), block.chainid, address(v)));
         bytes32 structHash = keccak256(
@@ -514,7 +516,8 @@ contract ReadinessRedTeamTest is VaultBuyerBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         (uint8 sv, bytes32 r, bytes32 ss) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, structHash)));

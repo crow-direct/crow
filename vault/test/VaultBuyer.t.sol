@@ -197,9 +197,9 @@ contract VaultBuyerTest is VaultBuyerBase {
         assertEq(_grantOf(vault, agentGrant).spent, 0);
     }
 
-    /// An agreement opens one deal. The same deal again is refused by the vault; the agreement on other terms recovers a
-    /// key with no grant; and a signature over one deal's agreement inside a message naming another is refused by the
-    /// vault, so Holdback refuses the funding.
+    /// An agreement opens one deal. The same deal again is refused by the vault; on other terms the vault says no to the
+    /// agreement, since its signature is over another digest; and a signature over one deal's agreement inside a message
+    /// naming another is refused by the vault. Holdback then refuses the funding and nothing is counted.
     function test_attack_anAgreementOpensOneDealOnly() public {
         H.Terms memory t1 = _bterms(vault);
         H.Agree memory a1 = _agreeAs(t1, BUYER_PK);
@@ -209,25 +209,29 @@ contract VaultBuyerTest is VaultBuyerBase {
         _expectFundRefused(t1, a1, abi.encodeWithSelector(ICrestVault.CommitmentOpen.selector));
 
         H.Terms memory t2 = _bterms(vault);
-        _expectFundRefused(t2, a1, abi.encodeWithSelector(ICrestVault.NoGrant.selector));
+        _expectFundRefused(t2, a1, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
 
         H.Agree memory a2 = H.Agree({nonce: keccak256("agree"), expiresAt: t2.timing.offerExpiresAt, signature: ""});
         a2.signature = abi.encode(
-            address(module), abi.encodeCall(module.agreeMessage, (t1, a1)), _ecdsa(BUYER_PK, _agreeDigest(t2, a2))
+            address(module), abi.encodeCall(module.agreeMessage, (t1, a1)), buyer, _ecdsa(BUYER_PK, _agreeDigest(t2, a2))
         );
         _expectFundRefused(t2, a2, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
         assertEq(_grantOf(vault, agentGrant).spent, HOLD, "one deal, one charge");
     }
 
-    /// An agreement whose signature holds no ECDSA signature a key recovers from is refused by the module.
-    function test_attack_anAgreementWithoutARecoverableSignature_refused() public {
+    /// An agreement whose signature names no signer is refused by the module. One that names the agent with a signature
+    /// the agent did not make is refused by the rules contract, since the vault says no, and nothing is counted.
+    function test_attack_anAgreementWithoutTheNamedSignersSignature_refused() public {
         H.Terms memory t = _bterms(vault);
         H.Agree memory a = _agreeAs(t, BUYER_PK);
-        (address m, bytes memory message,) = abi.decode(a.signature, (address, bytes, bytes));
-        a.signature = abi.encode(m, message, new bytes(64));
+        (address m, bytes memory message,,) = abi.decode(a.signature, (address, bytes, address, bytes));
+        a.signature = abi.encode(m, message, address(0), new bytes(65));
         _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
-        a.signature = abi.encode(m, message, new bytes(65));
-        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
+        a.signature = abi.encode(m, message, buyer, new bytes(64));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        a.signature = abi.encode(m, message, buyer, new bytes(65));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        assertEq(_grantOf(vault, agentGrant).spent, 0, "nothing counted");
     }
 
     // 6. The principal's signature after a stop
@@ -235,7 +239,7 @@ contract VaultBuyerTest is VaultBuyerBase {
     /// After a close and a root pause, the principal settles one funded deal with the merchant and accepts another
     /// early. Money goes only to the deal's two fixed addresses, whoever signs: the seller's payout address and the
     /// vault. A settlement naming the principal is refused by Holdback. The principal's signatures open no deal: one
-    /// presented as an agreement recovers a key with no grant, and its own agreement is refused by the root's pause.
+    /// presented as an agreement names the principal, whose root is paused, and so does its own agreement.
     function test_thePrincipalsSignatureAfterAStop_paysOnlyTheDealsTwoAddresses_andOpensNoDeal() public {
         H.Terms memory t1 = _bterms(vault);
         bytes32 id1 = _fundAs(t1, BUYER_PK);
@@ -269,7 +273,7 @@ contract VaultBuyerTest is VaultBuyerBase {
         H.Terms memory t3 = _bterms(vault);
         H.Agree memory asAgree =
             H.Agree({nonce: keccak256("agree"), expiresAt: t3.timing.offerExpiresAt, signature: e.m.signature});
-        _expectFundRefused(t3, asAgree, abi.encodeWithSelector(ICrestVault.NoGrant.selector));
+        _expectFundRefused(t3, asAgree, abi.encodeWithSelector(ICrestVault.Paused.selector, ROOT));
         _expectFundRefused(t3, _agreeAs(t3, PRINCIPAL_PK), abi.encodeWithSelector(ICrestVault.Paused.selector, ROOT));
     }
 

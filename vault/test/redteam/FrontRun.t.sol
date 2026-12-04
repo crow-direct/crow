@@ -32,7 +32,7 @@ contract RedTeamFrontRunTest is RedTeamBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
 
     enum Stop {
@@ -482,11 +482,13 @@ contract RedTeamFrontRunTest is RedTeamBase {
             caps: _caps(HOLD, 2 * HOLD, type(uint128).max, 1, false, false),
             salt: salt,
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: ""
+            note: "",
+            signer: buyer
         });
     }
 
     function _signedBy(uint256 pk, ICrestVault.SignedGrant memory s) internal view returns (bytes memory) {
+        s.signer = vm.addr(pk);
         bytes32 domain = keccak256(
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
@@ -504,7 +506,8 @@ contract RedTeamFrontRunTest is RedTeamBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         (uint8 v, bytes32 r, bytes32 ss) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, structHash)));

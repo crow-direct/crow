@@ -70,7 +70,7 @@ contract DeployTest is CrestBase {
         H.Terms memory t = _vterms(address(v), address(v));
         H.Agree memory a = H.Agree({nonce: keccak256("agree"), expiresAt: t.timing.offerExpiresAt, signature: ""});
         (uint8 sv, bytes32 r, bytes32 s) = vm.sign(BUYER_PK, rules.typedDataHash(hx.agree(hx.id(t), t.buyer, a)));
-        a.signature = abi.encode(address(m), abi.encodeCall(m.agreeMessage, (t, a)), abi.encodePacked(r, s, sv));
+        a.signature = abi.encode(address(m), abi.encodeCall(m.agreeMessage, (t, a)), buyer, abi.encodePacked(r, s, sv));
         bytes32 id = m.agreeAndFund(
             t, _sellerSig(t, SELLER_PK), _acceptance(t, ADJ_PK), a, H.Funding({signature: new bytes(65)})
         );

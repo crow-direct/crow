@@ -294,7 +294,7 @@ contract RedTeamVaultBuyerTest is VaultBuyerBase {
         bytes memory message = abi.encodeCall(module.earlyAcceptMessage, (id, t.buyer, e.m));
 
         HoldbackModule second = new HoldbackModule(rules, true);
-        bytes memory viaSecond = abi.encode(address(second), message, _ecdsa(BUYER_PK, digest));
+        bytes memory viaSecond = abi.encode(address(second), message, buyer, _ecdsa(BUYER_PK, digest));
         assertEq(vault.isValidSignature(digest, viaSecond), NO_1271, "a module never enabled");
         address secondPayee = second.payee();
         vm.prank(principal);
@@ -408,9 +408,9 @@ contract RedTeamVaultBuyerTest is VaultBuyerBase {
         module.buyerMessage("");
     }
 
-    /// From review test R9. A high-`s` twin of a valid signature is also a yes. Neither Holdback nor the vault uses a
-    /// signature's bytes as an identity, so the twin gives nothing the original does not.
-    function test_observe_aHighSTwinOfAValidSignature_isAlsoAYes() public {
+    /// From review test R9, then known limit K-6. Since T-711 the vault checks every key signature with one rule, a
+    /// 65-byte signature with a low `s`, so a high-`s` twin of a valid signature is a no.
+    function test_attack_aHighSTwinOfAValidSignature_isANo_refused() public {
         H.Terms memory t = _bterms(vault);
         bytes32 id = _fundAs(t, BUYER_PK);
         Early memory e = _earlyAs(t, id, BUYER_PK);
@@ -419,8 +419,9 @@ contract RedTeamVaultBuyerTest is VaultBuyerBase {
         uint256 n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
         bytes memory high = abi.encodePacked(r, bytes32(n - uint256(sLow)), v == 27 ? uint8(28) : uint8(27));
         bytes memory blob =
-            abi.encode(address(module), abi.encodeCall(module.earlyAcceptMessage, (id, t.buyer, e.m)), high);
-        assertEq(vault.isValidSignature(digest, blob), MAGIC_1271);
+            abi.encode(address(module), abi.encodeCall(module.earlyAcceptMessage, (id, t.buyer, e.m)), buyer, high);
+        assertEq(vault.isValidSignature(digest, blob), bytes4(0xffffffff));
+        assertEq(vault.isValidSignature(digest, e.m.signature), MAGIC_1271);
     }
 
     /// From review test R12. After the escrow's expiry anyone may end the commitment through the module, and the vault

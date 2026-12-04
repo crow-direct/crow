@@ -28,7 +28,7 @@ contract SelectorsTest is CrestBase {
             "getGrant(uint256)",
             "getOpen(bytes32)",
             "grant(uint256,address,(uint128,uint128,uint128,uint32,uint32,uint40,bool,address),bytes32,bytes)",
-            "grantBySig((uint256,address,(uint128,uint128,uint128,uint32,uint32,uint40,bool,address),bytes32,uint40,bytes),bytes)",
+            "grantBySig((uint256,address,(uint128,uint128,uint128,uint32,uint32,uint40,bool,address),bytes32,uint40,bytes,address),bytes)",
             "grantOf(address)",
             "grantOfChild(address)",
             "initialize(address,address,address,uint256)",

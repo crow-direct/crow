@@ -9,7 +9,7 @@ import {HoldbackModule} from "../src/modules/holdback/HoldbackModule.sol";
 import {RedTeamBase} from "./redteam/RedTeamBase.sol";
 
 /// The vault as the deal's buyer (design record, section 12): helpers that build the vault's buyer signature,
-/// `abi.encode(module, message, ecdsa)`, where `message` is the calldata of one of the Holdback module's message views
+/// `abi.encode(module, message, signer, ecdsa)`, where `message` is the calldata of one of the Holdback module's message views
 /// and `ecdsa` is a key's 65-byte signature of the message's EIP-712 digest under Holdback's domain.
 abstract contract VaultBuyerBase is RedTeamBase {
     /// The base's module, which also takes the agent's key as the buyer. Disabled here; `_useLegacyModule` enables it.
@@ -55,7 +55,7 @@ abstract contract VaultBuyerBase is RedTeamBase {
 
     /// The vault's buyer signature for `message`, signed by `pk` over `digest`.
     function _wrap(bytes memory message, bytes32 digest, uint256 pk) internal view returns (bytes memory) {
-        return abi.encode(address(module), message, _ecdsa(pk, digest));
+        return abi.encode(address(module), message, vm.addr(pk), _ecdsa(pk, digest));
     }
 
     function _agreeDigest(H.Terms memory t, H.Agree memory a) internal view returns (bytes32) {

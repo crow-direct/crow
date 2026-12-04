@@ -39,7 +39,7 @@ contract RedTeamSignedGrantTest is RedTeamBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
@@ -66,7 +66,8 @@ contract RedTeamSignedGrantTest is RedTeamBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
     }
@@ -80,6 +81,7 @@ contract RedTeamSignedGrantTest is RedTeamBase {
         pure
         returns (bytes memory)
     {
+        s.signer = vm.addr(pk);
         (uint8 sv, bytes32 r, bytes32 ss) = vm.sign(pk, _digestOn(v, chainId, s));
         return abi.encodePacked(r, ss, sv);
     }
@@ -100,7 +102,8 @@ contract RedTeamSignedGrantTest is RedTeamBase {
             caps: caps,
             salt: salt,
             deadline: uint40(vm.getBlockTimestamp() + 30 days),
-            note: "red team"
+            note: "red team",
+            signer: buyer
         });
     }
 
@@ -382,9 +385,9 @@ contract RedTeamSignedGrantTest is RedTeamBase {
         ICrestVault.SignedGrant memory s = _slipFor(ROOT, sub, _wide(), "for one");
         bytes memory sig = _sig(BUYER_PK, address(one), s);
 
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         twin.grantBySig(s, sig);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, sig);
         one.grantBySig(s, sig);
         assertEq(twin.grantOf(sub), 0);
@@ -617,8 +620,8 @@ contract RedTeamSignedGrantTest is RedTeamBase {
 
     /// Wallets sign EIP-712 from the type description, not from Crest's code. This slip's signature was made by
     /// `cast wallet sign --data` (Foundry 1.0.0, alloy's EIP-712) with the test buyer key, for a vault at 0xC0FFEE on
-    /// chain 31337. The vault recovers that key, so its encoding is the standard one, with the counterparty array, the
-    /// nested limits and the note.
+    /// chain 31337, regenerated for T-711's `signer` field. The vault checks that key, so its encoding is the standard
+    /// one, with the nested limits, the note and the signer.
     function test_attack_aSlipSignedByAStandardWallet_recoversItsSigner() public {
         address at = address(uint160(0xC0FFEE));
         vm.etch(at, address(vault).code);
@@ -642,10 +645,11 @@ contract RedTeamSignedGrantTest is RedTeamBase {
             }),
             salt: bytes32("cast"),
             deadline: 1_790_003_600,
-            note: "signed by cast"
+            note: "signed by cast",
+            signer: buyer
         });
         bytes memory walletSig =
-            hex"158b09077210ec4eedcb756e61aa81fa704544504aead67d943bde068eb2e2fe343639c2b64c400d7d5b896b3a8eb4d750b6d8c07a3d20b9cca4ae48df2ea50e1c";
+            hex"d4daeb287a49e4886b2af71f6644193dff6b75a0076a9af52710d0e705300c2014e0c4687aabd9f14f25c0dcd55c912e1948bb1948c7095bef690730d1e6dbd21c";
 
         assertEq(v.grantBySig(s, walletSig), _idOf(s));
         assertEq(v.grantOf(sub), _idOf(s));
@@ -666,9 +670,9 @@ contract RedTeamSignedGrantTest is RedTeamBase {
         f.note = abi.encodePacked(address(allowList));
         bytes memory dSig = _sig(BUYER_PK, address(vault), d);
 
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(e, dSig);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(f, dSig);
         vault.grantBySig(d, dSig);
     }
@@ -708,7 +712,7 @@ contract RedTeamSignedGrantTest is RedTeamBase {
         ];
         for (uint256 i; i < 5; ++i) {
             (uint8 v, bytes32 r, bytes32 ss) = vm.sign(BUYER_PK, digests[i]);
-            vm.expectRevert(ICrestVault.NotAuthorized.selector);
+            vm.expectRevert(ICrestVault.BadGrantSignature.selector);
             vault.grantBySig(s, abi.encodePacked(r, ss, v));
         }
         vault.grantBySig(s, _sig(BUYER_PK, address(vault), s));
@@ -774,14 +778,14 @@ contract RedTeamSignedGrantTest is RedTeamBase {
         (,,, uint256 chainId, address verifying,,) = vault.eip712Domain();
         assertEq(chainId, 11_155_111);
         assertEq(verifying, address(vault));
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, here);
         uint256 snap = vm.snapshotState();
         vault.grantBySig(s, there);
         vm.revertToState(snap);
 
         vm.chainId(LOCAL_CHAIN);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, there);
         vault.grantBySig(s, here);
     }

@@ -205,7 +205,7 @@ contract ListReviewTest is CrestBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     uint256 internal constant LIST_GAS = 30_000;
 
@@ -241,6 +241,7 @@ contract ListReviewTest is CrestBase {
         view
         returns (bytes memory)
     {
+        s.signer = vm.addr(pk);
         bytes32 domain = keccak256(
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
@@ -258,7 +259,8 @@ contract ListReviewTest is CrestBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         (uint8 sv, bytes32 r, bytes32 ss) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, structHash)));
@@ -272,7 +274,8 @@ contract ListReviewTest is CrestBase {
             caps: _caps(HOLD, 3 * HOLD, type(uint128).max, 2, false, false),
             salt: bytes32("review"),
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: ""
+            note: "",
+            signer: buyer
         });
         s.caps.list = list;
     }

@@ -156,7 +156,8 @@ contract FeeTest is CrestBase {
             caps: _caps(HOLD, 2 * HOLD, type(uint128).max, 1, false, false),
             salt: 0,
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: ""
+            note: "",
+            signer: buyer
         });
         (uint8 v, bytes32 r, bytes32 ss) = vm.sign(BUYER_PK, _signedGrantDigest(fv, s));
         fv.grantBySig(s, abi.encodePacked(r, ss, v));
@@ -394,14 +395,15 @@ contract FeeTest is CrestBase {
         bytes32 structHash = keccak256(
             abi.encode(
                 keccak256(
-                    "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+                    "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
                 ),
                 s.parent,
                 s.controller,
                 capsHash,
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         bytes32 domain = keccak256(

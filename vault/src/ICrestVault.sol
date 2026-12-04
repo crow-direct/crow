@@ -117,6 +117,7 @@ interface ICrestVault {
         bytes32 salt;
         uint40 deadline;
         bytes note;
+        address signer;
     }
 
     /// @notice A commitment a module opened: which grant paid, how much, and which module may end it.

@@ -14,7 +14,7 @@ contract DelegationSwitchTest is CrestBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     address internal fresh;
     uint256 internal constant FRESH_PK = 0xF4E5;
@@ -44,11 +44,13 @@ contract DelegationSwitchTest is CrestBase {
             caps: _caps(HOLD, 2 * HOLD, type(uint128).max, 1, false, false),
             salt: bytes32("one task"),
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: "a sub-agent for one task"
+            note: "a sub-agent for one task",
+            signer: buyer
         });
     }
 
     function _signed(uint256 pk, ICrestVault.SignedGrant memory s) internal view returns (bytes memory) {
+        s.signer = vm.addr(pk);
         bytes32 structHash = keccak256(
             abi.encode(
                 SIGNED_GRANT_TYPEHASH,
@@ -57,7 +59,8 @@ contract DelegationSwitchTest is CrestBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         bytes32 domain = keccak256(

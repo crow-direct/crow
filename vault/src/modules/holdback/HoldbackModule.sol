@@ -2,7 +2,6 @@
 pragma solidity 0.8.28;
 
 import {AuthCaptureEscrow} from "commerce-payments/AuthCaptureEscrow.sol";
-import {ECDSA} from "solady/utils/ECDSA.sol";
 import {HoldbackRules} from "holdback/HoldbackRules.sol";
 import {IHoldbackRules} from "holdback/IHoldbackRules.sol";
 import {HoldbackTypes as H} from "holdback/HoldbackTypes.sol";
@@ -41,7 +40,7 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         if (f.signature.length != 65) revert FundingSignatureNot65Bytes();
         bytes32 commitment = H.commitmentId(t);
         address agent = t.buyer;
-        if (t.buyer == t.buyerPaymentAddress) agent = _agentOf(t, commitment, ag);
+        if (t.buyer == t.buyerPaymentAddress) agent = _agentOf(ag);
         else if (VAULT_IS_BUYER) revert BuyerNotTheVault();
         ICrestVault(t.buyerPaymentAddress).charge(
             agent,
@@ -142,11 +141,11 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
         });
     }
 
-    /// The key that signed the agreement inside a vault's buyer signature, whose grant the vault charges.
-    function _agentOf(H.Terms calldata t, bytes32 id, H.Agree calldata ag) internal view returns (address key) {
+    /// The signer named inside a vault's buyer signature on the agreement, whose grant the vault charges. The vault
+    /// checks that signer's signature when the rules contract asks it in the same call.
+    function _agentOf(H.Agree calldata ag) internal pure returns (address key) {
         if (ag.signature.length <= 65) revert BadBuyerSignature();
-        (,, bytes memory ecdsa) = abi.decode(ag.signature, (address, bytes, bytes));
-        if (ecdsa.length == 65) key = ECDSA.tryRecover(RULES.typedDataHash(H.agreeHash(id, t.buyer, ag)), ecdsa);
+        (,, key,) = abi.decode(ag.signature, (address, bytes, address, bytes));
         if (key == address(0)) revert BadBuyerSignature();
     }
 
