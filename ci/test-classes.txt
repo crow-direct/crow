@@ -1,4 +1,4 @@
-# Test classes (T-687; docs/plans/test-burden.md). `node scripts/test-classes.mjs <paths>` prints each path's class.
+# Test classes (T-687). `node scripts/test-classes.mjs <paths>` prints each path's class; `--summary` counts them.
 #
 # One rule per line: `<kind> <glob>`. `*` matches within one folder, `**` across folders.
 #   test <glob>        a file that is a test; anything else is source and has no class

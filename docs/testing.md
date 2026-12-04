@@ -119,19 +119,6 @@ An adversarial run only tests the protocol if no party can sign as another. A ru
 - Every new actor or timeout adds a `neutrality.` fixture.
 - Do not snapshot UI markup, provider SDK internals or log formatting.
 - Do not test model quality in CI. That belongs to the calibration harness, which is not built yet (T-301).
-- One focused test per acceptance criterion. A new case is a row in an existing table, not a new file or a new helper. Move a helper to the package's testkit when a third test file needs it.
-- Scratch checks stay in `reports/scratch/`, never in the repository.
-
-## Test classes (T-687)
-
-`ci/test-classes.txt` sorts every test into one of four classes by rule; `node scripts/test-classes.mjs <paths>` prints each file's class, and `--summary` counts them. A test no rule matches is working, so a new test needs no edit there. The plan behind the classes is `docs/plans/test-burden.md`.
-
-| Class | What | What an agent does with it |
-| --- | --- | --- |
-| Evidence | Contract tests, the formal model, attack, neutrality and error fixtures, red-team and attack tests, anvil suites, and every test a standing doc names by its path | Runs it and opens it only when it fails. Adds cases freely. Changes or deletes an assertion only with a decision ID. Never hand-edits a snapshot: `pnpm snap --update` writes them |
-| Spec | Laws, property tests, the API contract test, the other scenario fixtures | Reads it first; edits it only with a decision |
-| Working | Every other unit test | Reads and edits only the file beside the changed source |
-| Guard | Tests that check the repository itself, most of `tests/` | Adds no new hand-kept list; a guard prints the command that fixes it |
 
 ## CI layout (T-022)
 
