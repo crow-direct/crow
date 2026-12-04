@@ -93,7 +93,6 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'contracts/': "the lane's own gates check the contracts (plan section 6), and its side-by-side harness names the old contract on purpose; vendored code (contracts/lib) is here too, the only vendored code in the tree",
   'packages/settlement/sim/': 'SimChain keeps the full feature set as the full protocol\'s reference (ADR-0031 §8, open point 5)',
   'docs/decisions/': 'ADRs are history (ADR-0031 appendix: records do not change)',
-  'docs/decisions-today.md': 'the decision log is history',
   'docs/tasks/': 'task files are history',
   'docs/reviews/': 'reviews are history',
   'reports/': 'tracked reports are records of past runs',

@@ -39,7 +39,6 @@
     "precheck": "node scripts/precheck.mjs",
     "shadow": "tsc -b apps/adjudicator && node apps/adjudicator/scripts/shadow.mjs",
     "selection-bench": "node tools/selection-bench/bench.ts",
-    "map": "node scripts/design-map.mjs",
     "stack": "node scripts/contract-stack.mjs",
     "health": "node scripts/health.mjs",
     "metrics:deal-timing": "node scripts/metrics/deal-timing.mjs",

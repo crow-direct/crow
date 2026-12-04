@@ -9,7 +9,7 @@ The project is large enough to need parallel agents. Parallel agents only help w
 3. **Restate intent before code.** Each task starts with the agent restating its goal, inputs, outputs and non-goals in the task file.
 4. **Small PRs, ordered commits, one task per branch and worktree.**
 5. **Fix the environment, not just the bug.** When an agent repeats a mistake, add a type, lint rule, test or fixture that catches it, and record it in the Rules and checks table below.
-6. **Autonomy inside the repo, gates outside it.** Work confined to this repository (ADRs, schema changes, contract code, defense changes, merges after green CI and fixed review findings) proceeds without waiting. Decisions are researched, then recorded in `docs/decisions-today.md` for Rafa to overrule. Deploys, remote force pushes or history rewrites, real keys or money, anything published or sent to others, and repository access or settings wait for Rafa.
+6. **Autonomy inside the repo, gates outside it.** Work confined to this repository (ADRs, schema changes, contract code, defense changes, merges after green CI and fixed review findings) proceeds without waiting. Decisions are researched, then recorded in crow-spec's `decisions/decisions-today.md` for Rafa to overrule. Deploys, remote force pushes or history rewrites, real keys or money, anything published or sent to others, and repository access or settings wait for Rafa.
 
 ## Change recipes
 
@@ -157,4 +157,3 @@ Every hard rule in `CLAUDE.md` is enforced by a check, not just by instruction. 
 
 - **Daily:** each active lane posts a three-line catch-up (done, next, blocked) to the day's log entry. The architect consolidates decisions needing Rafa at the top. The maintainers keep the daily log in the private repository, as `control/log/YYYY-MM-DD.md` (`docs/private-materials.md`). A session without the private checkout skips the entry; its task's Handoff section already records where it stands.
 - **End of phase:** a demo of the phase's evidence, plan updates, and ADRs closed or deferred.
-- **At each milestone** (a merged task, decision or phase change): run `/map` to regenerate the design map and republish it to the same private link (the command holds it). The map is read-only; fix its sources (task files, plan, decisions, ADRs, API doc), never the page.
