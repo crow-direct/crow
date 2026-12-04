@@ -211,12 +211,16 @@ export interface MState {
   snap: Snap | null;
   buyerEnvelope: boolean;
   firstOutcome: Outcome | null;
+  label: string | null;
 }
 
 export interface Expected {
   fails: Code[];
   snap: Snap | null;
   offered: Snap | null;
+  posted: string | null;
+  rounds: [number | null, number | null];
+  foreign: [number | null, number | null];
 }
 
 export const FUNDED_KINDS = ['Held', 'Delivered', 'FallbackJudging', 'Escalated'] as const;
@@ -585,7 +589,7 @@ function nextOf(d: Deal, ms: MState, st: PlanStep): MState {
     case 'fund':
       return keep({ ...base(s), kind: 'Held', acceptance: s.acceptance!, hold: { amount: (d.price + d.fee).toString(), token: 'tUSD', funding: i, heldAt: at } });
     case 'deliver':
-      return keep({ ...funded('Delivered'), delivery: i, attempt: 1 }, { buyerEnvelope: st.fault !== 'no_key_buyer' });
+      return keep({ ...funded('Delivered'), delivery: i, attempt: 1 }, { buyerEnvelope: st.fault !== 'no_key_buyer', label: `delivery:${i}` });
     case 'early_accept':
       return keep(closed('Released', { kind: 'early_accept', earlyAccept: i }));
     case 'trigger_fallback':
@@ -625,17 +629,32 @@ function nextOf(d: Deal, ms: MState, st: PlanStep): MState {
   return ms;
 }
 
-export const INITIAL: MState = { snap: null, buyerEnvelope: true, firstOutcome: null };
+export const INITIAL: MState = { snap: null, buyerEnvelope: true, firstOutcome: null, label: null };
+
+export function postedOf(ms: MState): string | null {
+  const s = ms.snap;
+  if (!s) return null;
+  if (s.kind === 'Delivered' || s.kind === 'FallbackJudging' || s.kind === 'Escalated') return ms.label;
+  if (s.kind === 'Released' || s.kind === 'Refunded') return s.via?.kind === 'first_instance' || s.via?.kind === 'escalation' || s.via?.kind === 'early_accept' ? ms.label : null;
+  if (s.kind === 'Settled') return s.from === 'Held' ? null : ms.label;
+  return null;
+}
+
+const observed = (d: Deal, ms: MState) => ({
+  posted: postedOf(ms),
+  rounds: [settlementRound(d, ms.snap, 'fallback'), settlementRound(d, ms.snap, 'appeal')] as [number | null, number | null],
+  foreign: [null, null] as [null, null],
+});
 
 export function predict(d: Deal, ms: MState, st: PlanStep): { expected: Expected; next: MState } {
   const fails = [...new Set(failsOf(d, ms, st))].sort();
   if (st.ev === 'offer') {
     const offered = fails.length === 0 ? offeredSnap(d, st) : null;
     const next = offered && st.adopt && ms.snap === null ? { ...ms, snap: offered } : ms;
-    return { expected: { fails, snap: next.snap, offered: next === ms ? offered : null }, next };
+    return { expected: { fails, snap: next.snap, offered: next === ms ? offered : null, ...observed(d, next) }, next };
   }
   const next = fails.length === 0 ? nextOf(d, ms, st) : ms;
-  return { expected: { fails, snap: next.snap, offered: null }, next };
+  return { expected: { fails, snap: next.snap, offered: null, ...observed(d, next) }, next };
 }
 
 export function model(p: Plan): Expected[] {

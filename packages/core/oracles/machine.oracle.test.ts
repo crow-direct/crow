@@ -349,3 +349,80 @@ oracleProperty<History, Expected[], Plan>({
     { name: 'the settlement layer reads another beacon margin', law: 'time edges', history: { constructed: 'fallback decision refusals (full)' }, difference: 'seed_mismatch', driver: (p, observe) => drive(p, observe, 3) },
   ],
 });
+
+function sameRun(s: StepObservation, e: Expected): boolean {
+  return agrees(s, e) && !differs('', '', s.snap, e.snap);
+}
+
+function checkPosted(p: Plan, trace: ReadonlyArray<Observation>, expected: Expected[]): Verdict {
+  for (const s of steps(trace)) {
+    const e = expected[s.i]!;
+    if (!sameRun(s, e)) return pass;
+    const v = differs(where(p, s), 'posted delivery hash', s.posted, e.posted, 'postedDeliveryHash names another delivery than the state carries, or names one where the model owes none');
+    if (v) return v;
+  }
+  return pass;
+}
+
+function checkRounds(p: Plan, trace: ReadonlyArray<Observation>, expected: Expected[]): Verdict {
+  for (const s of steps(trace)) {
+    const e = expected[s.i]!;
+    if (!sameRun(s, e)) return pass;
+    const cp = where(p, s);
+    const v =
+      differs(cp, 'beacon round', s.rounds, e.rounds, 'beaconRoundFor gives another fallback or appeal round than roundAt(lastChoice + margin) + 1, or a round where the state gives that role no turn') ??
+      differs(cp, 'beacon round', s.foreign, e.foreign, 'beaconRoundFor gives something other than null for a state whose beacon source has no verifier');
+    if (v) return v;
+  }
+  return pass;
+}
+
+const POSTED_LAW = {
+  statement:
+    'After every step, postedDeliveryHash(state) is the hash of the delivery the state carries in Delivered, FallbackJudging and Escalated; after a release or refund by a first-instance or escalation decision, the deliveryHash that decision signed; after an early acceptance, the deliveryHash it signed; after a mutual settlement, the deliveryHash the settlement signed, or none when it settled from Held; and none in every other state.',
+  authority: 'docs/architecture.md (state machine; a decision, an early accept and a settlement name the posted delivery; in Held a settlement may name late work that nobody posted, ADR-0031 §6b); ADR-0019; ADR-0040 §2',
+  limits: `${PROFILE_LIMIT} A delivery hash is computed with core's deliveryHash, the canonical EIP-712 hash, and observed as the step that posted that delivery. An accepted decision, early accept or settlement always names the posted delivery, because one that names another is refused, so the model names the posted delivery for each.`,
+};
+
+const ROUND_LAW = {
+  statement:
+    "After every step, beaconRoundFor(state, 'fallback', margin) is roundAt(judgeBy − 1 s + margin) + 1 in Delivered and FallbackJudging and null elsewhere; beaconRoundFor(state, 'appeal', margin) is roundAt(escalation time + margin) + 1 in Escalated, roundAt(filing time + margin) + 1 while a party appeal is open, and null elsewhere; and both are null, exactly, for a state whose beacon source has no verifier.",
+  authority: 'ADR-0018 (fallback and appeal seeds from a beacon round); ADR-0032 (round = roundAt(lastChoice + margin) + 1, lastChoice judgeBy − 1 s for the fallback and the escalation time for the appeal); docs/architecture.md (Decide row: after a party appeal\'s filing, on SimChain only); the drand quicknet clock (genesis 1692803367, period 3 s) and the SimChain clock (genesis 1, period 1 s)',
+  limits: `${PROFILE_LIMIT} offer refuses a beacon source without a verifier (state.ts:207), so no generated state carries one; the law drives beaconRoundFor on a copy of each state with the source drand-mainnet, which a stored state could carry.`,
+};
+
+oracleProperty<History, Expected[], Plan>({
+  id: 'state.posted-delivery-hash',
+  law: POSTED_LAW,
+  owns: ['src/state.ts#postedDeliveryHash'],
+  histories,
+  resolve,
+  model: (p) => model(p),
+  driver: (p, observe) => drive(p, observe),
+  check: checkPosted,
+  timeout: 300_000,
+  calibrations: [
+    { name: 'a release forgets its delivery', law: 'posted delivery hash', history: { constructed: 'route release (phase one)' }, corrupt: (t) => edit(t, lastOk, (s) => ({ ...s, posted: null })) },
+    { name: 'an escalated case names no delivery', law: 'posted delivery hash', history: { constructed: 'route escalate-accept (full)' }, corrupt: (t) => edit(t, (s) => s.snap?.kind === 'Escalated', (s) => ({ ...s, posted: null })) },
+    { name: 'a settlement from Held names a delivery', law: 'posted delivery hash', history: { constructed: 'route mutual-held-late-key (phase one)' }, corrupt: (t) => edit(t, lastOk, (s) => ({ ...s, posted: 'delivery:0' })) },
+    { name: 'a reclaim names a delivery', law: 'posted delivery hash', history: { constructed: 'route reclaim (full)' }, corrupt: (t) => edit(t, lastOk, (s) => ({ ...s, posted: 'delivery:0' })) },
+  ],
+});
+
+oracleProperty<History, Expected[], Plan>({
+  id: 'state.beacon-round',
+  law: ROUND_LAW,
+  owns: ['src/state.ts#beaconRoundFor'],
+  histories,
+  resolve,
+  model: (p) => model(p),
+  driver: (p, observe) => drive(p, observe),
+  check: checkRounds,
+  timeout: 300_000,
+  calibrations: [
+    { name: 'the escalation round ignores the margin', law: 'beacon round', history: { constructed: 'route escalate-accept (full)' }, difference: 'roundAt', corrupt: (t) => edit(t, (s) => s.snap?.kind === 'Escalated', (s) => ({ ...s, rounds: [s.rounds[0], (s.rounds[1] as number) + 1] })) },
+    { name: 'a held deal reports a fallback round', law: 'beacon round', history: { constructed: 'route reclaim (phase one)' }, difference: 'roundAt', corrupt: (t) => edit(t, (s) => s.snap?.kind === 'Held', (s) => ({ ...s, rounds: [1, s.rounds[1]] })) },
+    { name: 'an open appeal reads the decision time', law: 'beacon round', history: { constructed: 'route appeal-upheld' }, difference: 'roundAt', corrupt: (t) => edit(t, (s) => s.snap?.via?.kind === 'first_instance' && s.snap.via.appeal.kind === 'open', (s) => ({ ...s, rounds: [s.rounds[0], (s.rounds[1] as number) - 1] })) },
+    { name: 'an unverified source gives undefined', law: 'beacon round', history: { constructed: 'route release (full)' }, difference: 'no verifier', corrupt: (t) => edit(t, lastOk, (s) => ({ ...s, foreign: [s.foreign[0], undefined] })) },
+  ],
+});

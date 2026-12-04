@@ -4,7 +4,7 @@ import { getAddress, keccak256, type Hex } from 'viem';
 import { rulebookHash } from '../src/canonical.js';
 import { commitmentId, deliveryHash, termsOf } from '../src/eip712.js';
 import type { TokenAmount } from '../src/money/index.js';
-import { offer, step, type EscrowEvent, type EscrowState } from '../src/state.js';
+import { beaconRoundFor, offer, postedDeliveryHash, step, type EscrowEvent, type EscrowState } from '../src/state.js';
 import type { AnyCommitment, AnyCommitmentTerms, Appeal, Commitment, Decision, Delivery, MutualSettlement, PrivateTerms, Rulebook } from '../src/types.js';
 import { beaconValue, BIG, GAS, numbers, offerShape, panelSeedOf, REQUIRED_BOND, REQUIRED_FEE, SPENT, type AppealSnap, type Deal, type HoldSnap, type Plan, type PlanStep, type Role, type Snap, type ViaSnap } from './machine-model.js';
 
@@ -35,6 +35,9 @@ export interface StepObservation {
   code: string | null;
   snap: Snap | null;
   offered: Snap | null;
+  posted: string | null;
+  rounds: unknown[];
+  foreign: unknown[];
 }
 
 function rulebookFor(d: Deal, fault: string): Rulebook {
@@ -99,6 +102,7 @@ interface Adopted {
 
 class Run {
   readonly sent = new Map<unknown, number>();
+  readonly labels = new Map<string, string>();
   adopted: Adopted | null = null;
   state: EscrowState | null = null;
   posted: Delivery | null = null;
@@ -219,7 +223,9 @@ class Run {
         } as EscrowEvent;
       case 'deliver': {
         const keys = [PRIMARY, FALLBACK, APPEAL, BUYER].filter((k) => !(f === 'no_key_primary' && k === PRIMARY) && !(f === 'no_key_fallback' && k === FALLBACK) && !(f === 'no_key_appeal' && k === APPEAL) && !(f === 'no_key_buyer' && k === BUYER));
-        return { type: 'deliver', at, delivery: reg(this.delivery(st, `posted-${st.i}`, f === 'key_case' ? keys.map(upper) : keys, commitmentIdOf)) };
+        const delivery = reg(this.delivery(st, `posted-${st.i}`, f === 'key_case' ? keys.map(upper) : keys, commitmentIdOf));
+        this.labels.set(deliveryHash(delivery), `delivery:${st.i}`);
+        return { type: 'deliver', at, delivery };
       }
       case 'early_accept':
         return {
@@ -292,6 +298,25 @@ class Run {
       default:
         return { type: st.ev, at } as EscrowEvent;
     }
+  }
+
+  derived(margin: number): Pick<StepObservation, 'posted' | 'rounds' | 'foreign'> {
+    const s = this.state;
+    if (!s) return { posted: null, rounds: [null, null], foreign: [null, null] };
+    const attempt = <T>(f: () => T): T | string => {
+      try {
+        return f();
+      } catch (e) {
+        return `threw: ${(e as Error).message}`;
+      }
+    };
+    const unverified = { ...s, beaconSource: 'drand-mainnet' } as unknown as EscrowState;
+    const hash = attempt(() => postedDeliveryHash(s));
+    return {
+      posted: hash === undefined ? null : (this.labels.get(hash) ?? `unknown ${hash}`),
+      rounds: [attempt(() => beaconRoundFor(s, 'fallback', margin)), attempt(() => beaconRoundFor(s, 'appeal', margin))],
+      foreign: [attempt(() => beaconRoundFor(unverified, 'fallback', margin)), attempt(() => beaconRoundFor(unverified, 'appeal', margin))],
+    };
   }
 
   offerOf(id: Hex, terms: AnyCommitmentTerms, adopted: Adopted | null): number {
@@ -410,6 +435,6 @@ export async function drive(p: Plan, observe: (checkpoint: string, value: unknow
       code = `threw: ${(e as Error).message}`;
     }
     if (!ok && code && !code.startsWith('threw')) observe('reach', `refused-${code}`);
-    observe('step', { i: st.i, ok, code, snap: run.state ? run.snap(run.state) : null, offered } satisfies StepObservation);
+    observe('step', { i: st.i, ok, code, snap: run.state ? run.snap(run.state) : null, offered, ...run.derived(p.deal.margin + marginShift) } satisfies StepObservation);
   }
 }
