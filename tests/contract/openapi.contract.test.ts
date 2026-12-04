@@ -241,7 +241,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const llms = await http('GET', `${api}/llms.txt`);
     expect(llms.body).toContain(`${api}/v1/openapi.json`);
     expect(llms.body).toContain('https://crow.direct/llms.txt');
-    expect(llms.body).toContain('https://raw.githubusercontent.com/rafaeldavid/crow/main/docs/api.md');
+    expect(llms.body).toContain('https://raw.githubusercontent.com/crow-direct/crow/main/docs/api.md');
 
     const a = await held();
     await a.seller.deliver(a.terms, new TextEncoder().encode(CSV));

@@ -106,7 +106,7 @@ Use `cf`, Cloudflare's own command-line tool, first for reading and one-off oper
 1. Read this file, then the newest entry of the daily log: its "Next steps (resume here)" list is the current work. The maintainers keep the log in the private repository under `control/log/` (files are named by date, `YYYY-MM-DD.md`; take the newest). On the maintainer's machine that repository is checked out at `reports/crow-private/` inside the main checkout. A session without it starts from the open pull requests and issues labelled `approved`. Check `gh pr list` for open PRs before starting a task that may already be in flight.
 2. The plan (`control/plan.md` in that repository) lists the current build's tasks by phase. Each task file, in its `control/tasks/`, states Intent, acceptance criteria and the paths the task may touch; a worktree reads it and never writes it. Evidence and Handoff go in the pull request body. Since 2026-11-06 the focus is stable EVM operations on Sepolia (D53), and Phase 2's exit criteria say when it is done (D54).
 3. `docs/operations.md`: what is live (crow.direct, the API on Sepolia, the test seller, sign-ups, Crow Control at control.crow.direct), how to deploy, secrets handling, and the gates.
-4. Open decisions and their history: the spec repository's `decisions/` (rafaeldavid/crow-v0.2, to be crow-spec): `decisions-today.md` and the ADRs.
+4. Open decisions and their history: the spec repository's `decisions/` (crow-direct/crow-spec): `decisions-today.md` and the ADRs.
 
 ## Working as a team of agents
 

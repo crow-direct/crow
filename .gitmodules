@@ -3,4 +3,4 @@
 	url = https://github.com/base/commerce-payments
 [submodule "vault/lib/holdback"]
 	path = vault/lib/holdback
-	url = https://github.com/rafaeldavid/crow.git
+	url = https://github.com/crow-direct/crow.git

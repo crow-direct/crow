@@ -214,7 +214,7 @@ describe('try.ts', () => {
     expect(tryIt.split('\n').find((l) => l.startsWith('mkdir -p crow-try '))).toBe(command);
     expect(tryIt).not.toMatch(/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/);
     expect(tryIt).toContain('runs it only if its SHA-256 matches the one in the command');
-    expect(tryIt).toContain('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/rafaeldavid/crow');
+    expect(tryIt).toContain('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/crow-direct/crow');
   });
 });
 

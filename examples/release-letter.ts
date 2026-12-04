@@ -18,7 +18,7 @@ const SEALED_KEYS: Record<string, { verdict: string; criterion: string }> = {
   'prose-sealed-1': { verdict: 'criteria,format,injectionSuspected,overall', criterion: 'id,score' },
 };
 const keysOf = (o: J) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).sort().join(',') : '');
-const REPO = 'https://github.com/rafaeldavid/crow';
+const REPO = 'https://github.com/crow-direct/crow';
 const SEPOLIA_CHAIN = 11155111;
 const lc = (s: unknown) => String(s).toLowerCase();
 

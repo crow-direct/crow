@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a vulnerability
-    url: https://github.com/rafaeldavid/holdback/security/advisories/new
+    url: https://github.com/crow-direct/crow/security/advisories/new
     about: Report security issues privately, never in a public issue.

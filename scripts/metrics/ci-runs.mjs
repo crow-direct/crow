@@ -6,7 +6,7 @@ import { cli, envelope, gitCommit, isMain, iso, quantile, ROOT, writeJson } from
 
 const run = promisify(execFile);
 const DAY_MS = 86_400_000;
-export const REPO = 'rafaeldavid/crow';
+export const REPO = 'crow-direct/crow';
 
 export const DOCS_ONLY = /^(docs\/.+|[^/]+\.md)$/;
 export const CHAIN_SIDE =
