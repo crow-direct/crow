@@ -11,7 +11,7 @@ export const SOL_SCOPE = 'contracts/';
 
 export const GENERATED = new Set([
   'packages/settlement/evm/standing-seller-code.ts',
-  'examples/seller-worker-pin.ts',
+  'examples/seller-worker-pin.mjs',
   'site/home.js',
   'site/try.mjs',
   'site/buy.mjs',

@@ -7,7 +7,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { configFrom } from './seller-adapter-core.ts';
 import { plain as plainLine } from './plain.ts';
 import { holdingKeyOf } from './seller-adapter.ts';
-import { SELLER_WORKER_SHA256 } from './seller-worker-pin.ts';
+import { SELLER_WORKER_SHA256 } from './seller-worker-pin.mjs';
 import { CARD_FILE, FILES, readState, writeState, writeWhole, type Call, type J, type State } from './setup-seller.ts';
 import { refuseEnvFile } from './setup-work-api.ts';
 import { jcs } from './verify.ts';
