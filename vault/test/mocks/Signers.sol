@@ -120,8 +120,8 @@ contract WrongMagic {
     }
 }
 
-/// Answers by asking `target` the same question, so a vault whose controller it is asks itself; or tries to write
-/// state, which a static call refuses.
+/// Answers whatever `target` answers to the same question, so a vault whose agent it is asks itself in a loop; with
+/// `write` set it also tries to write state first, which a static call refuses.
 contract Reentrant {
     address public target;
     bool public write;
@@ -135,7 +135,20 @@ contract Reentrant {
         if (write) writes += 1;
         (bool ok, bytes memory ret) =
             target.call(abi.encodeWithSelector(this.isValidSignature.selector, hash, signature));
-        if (ok && ret.length >= 32 && bytes4(ret) == MAGIC) return MAGIC;
-        return MAGIC;
+        if (ok && ret.length == 32) return bytes4(ret);
+        return 0xffffffff;
+    }
+}
+
+/// Signs only while `on`, standing for an account whose owners can revoke or restore a signature.
+contract Switchable {
+    bool public on = true;
+
+    function set(bool on_) external {
+        on = on_;
+    }
+
+    function isValidSignature(bytes32, bytes calldata) external view returns (bytes4) {
+        return on ? MAGIC : bytes4(0xffffffff);
     }
 }

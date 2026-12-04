@@ -499,9 +499,10 @@ contract CrestVault is ICrestVault, EIP712 {
         }
         if (signer.code.length == 0) return false;
         bytes memory ask = abi.encodeWithSelector(ERC1271_MAGIC, hash, sig);
+        bytes32 want = bytes32(ERC1271_MAGIC);
         assembly ("memory-safe") {
             let ok := staticcall(gas(), signer, add(ask, 0x20), mload(ask), 0x00, 0x20)
-            yes := and(and(ok, eq(returndatasize(), 0x20)), eq(mload(0x00), shl(224, ERC1271_MAGIC)))
+            yes := and(and(ok, eq(returndatasize(), 0x20)), eq(mload(0x00), want))
         }
     }
 
