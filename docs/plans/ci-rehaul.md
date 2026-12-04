@@ -1,6 +1,6 @@
 # CI rehaul plan, 2026-12-03
 
-**State: proposed, nothing changed.** This plan changes no CI file. Each `.github/` change and each repository setting below waits for Rafa (`docs/team.md`, change recipe 11).
+**State: approved, in progress.** Rafa approved carrying it out on 2026-12-04 ("ok fix it across all github repos of this project"). Recommendations 1 and 2 are T-680 (PR 937) and T-685 (PR 939); 3, 4, 6 and 7 are T-681, T-682, T-683 and T-684, each in its own session. Recommendation 5 (a ruleset setting) waits for PR 937 to merge.
 
 ## Summary
 
@@ -142,6 +142,7 @@ One recommendation per problem, cheapest first within each.
 - **Change:** the PR scan scans the base and the head lockfiles and fails only on advisory IDs the head adds. A daily scheduled scan of `main` fails on any advisory, so a new advisory on an existing package shows within 24 h.
 - **Measured need:** 10 of 29 PR scans failed on one advisory no PR introduced.
 - **Cost:** small. One `.github/` PR for Rafa.
+- **Keep in full:** any package new to the lockfile and any package listed in `minimumReleaseAgeExclude` is scanned in full, because the release-age rule is the control against a poisoned release (the oracles pilot, PR 933, citing GHSA-g7cv-rxg3-hmpx).
 - **Risk: medium.** A new advisory waits up to 24 h for the daily scan instead of failing the next PR. Gitleaks and CodeQL stay as they are.
 
 ### 7. Flaky tests: root-cause, no general quarantine
@@ -159,6 +160,16 @@ One recommendation per problem, cheapest first within each.
 - **Expected:** a PR run's p50 from 7 min 25 s to about 5 min [guessed].
 - **Cost:** one `.github/` PR. Do it after 1 to 6, once the failure rate is measured again.
 
+### 9. Later, off the PR path: one nightly workflow for slow checks
+
+From the oracles pilot (T-679, draft PR 933, `docs/plans/oracles-pilot.md`), reviewed independently there.
+
+- **Change:** one nightly workflow, never per PR: the laws on random seeds; `oracle-gaps` on owned files with a scrubbed environment; the existing `contracts` `mutate.mjs --quick`; and a run-twice determinism check of the EVM suite that files a task for each test whose result differs.
+- **Measured need:** `oracle-gaps` ran the 25-file EVM suite in `packages/settlement/evm` twice on unchanged code (349 tests, 579 s and 590 s) and marked 100 tests as differing between runs, in outcome or in traced coverage; the pilot did not split the two [measured by the pilot, 2026-12-04]. That is a larger flakiness signal than the 3 flaky tests CI showed this week.
+- **Measured cost:** `oracle-gaps` on `state.ts` took 2 h 18 min on 8 cores; laws only on `evm-settlement.ts` took 21 min.
+- **Gate later, with Rafa's yes and after 2026-12-17 (the pnpm release age):** the laws on fixed seeds as one step of the `static` job, about 20 s. Before that: give `packages/*/oracles/` a tsconfig so `tsc -b` checks them, and fix or exclude the two laws that fail on purpose today.
+- **Not done:** no unit test retires to save CI time. The world anvil suite sets the PR wait, and on `state.ts` the unit tests kill 948 planted bugs the laws miss [measured by the pilot]. Forge tests stay.
+
 ## Order of work
 
 Small PRs, each proven by a named CI run. "Rafa" marks a PR that needs his approval under change recipe 11.
@@ -174,6 +185,7 @@ Small PRs, each proven by a named CI run. "Rafa" marks a PR that needs his appro
 | 7 | Dependency scan on the PR's additions, daily scan of `main` (rec. 6), Rafa | CI | a test PR adding a package with a known advisory fails; a PR touching `package.json` only passes while an old advisory sits in `main` |
 | 8 | Two flaky-test tasks (rec. 7) | settlement, examples | each fix's run, plus 20 local repeats of the test passing |
 | 9 | Measure again a week after 1 to 7, with this plan's method; then decide on rec. 8 | metrics | the new failure table |
+| 10 | Nightly slow checks (rec. 9), Rafa; after PR 933 lands | CI | one nightly run with its determinism list and mutation scores |
 
 PRs 1, 4, 5 and 7 touch separate files and can run in parallel. PR 3 follows PR 2. PR 6 follows PR 3.
 
