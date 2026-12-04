@@ -54,5 +54,5 @@ The same change in the other repositories, the workflow file only:
 ## Handoff
 
 - The coordinator merges the three pull requests after CI, on Rafa's approval of 2026-12-04.
-- Once this merges, the first daily scan of `main` fails on GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6) unless a fix or an `osv-scanner.toml` entry lands first. That is the scan working; the advisory needs its own change. gofer's `main` carries the same advisory.
+- GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6) gets `osv-scanner.toml` entries until 2026-12-13 in rafaeldavid/crow PR 940 and rafaeldavid/gofer PR 15: the fix, 7.1.0, is under the 14-day install rule until 2026-12-12 18:48 UTC. Merge them before or with this change, or the first daily scan of `main` fails on it. Bump cross-spawn on 2026-12-13 for both advisories.
 - No `osv-scanner.toml` entry was dropped. None has expired, and the daily scan of `main` still fails on any advisory, so each entry still keeps that scan green. Entries now matter only for the daily scan; a pull request no longer fails on them.
