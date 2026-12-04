@@ -18,7 +18,7 @@ const SHELL = (title: string, body: string, script: string): string =>
 
 export const ADD_FUNDS_PAGE = SHELL(
   'Add funds',
-  `<h1>Add funds</h1><p>Top up your Crow Vault. Your agents spend from it within the limits you set.</p>
+  `<h1>Add funds</h1><p>Top up your Crow Vault. Your agents spend from it within the limits you set. Don't have a vault yet? <a href="/demo">Create one</a>.</p>
 <div class="note">Test network only. Pay with test card 4242 4242 4242 4242, any future date, any CVC.</div>
 <div class="amounts" role="group" aria-label="Amount"><button data-usd="25">$25</button><button data-usd="100">$100</button><button data-usd="500">$500</button><button data-usd="2500">$2,500</button></div>
 <label for="usd">Amount in USD</label><input id="usd" inputmode="numeric" placeholder="Other amount">

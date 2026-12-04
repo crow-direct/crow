@@ -42,7 +42,7 @@ $('reg').onclick=async()=>{
     busy(btn,true,'Creating your account and vault on the test network…');
     const r=await post('/demo/register',{publicKey:b64u(spki)});
     S={org,email,credentialId:b64u(cred.rawId),account:r.account,vault:r.vault};save(S);render();busy(btn,false,'Registered');btn.disabled=true;
-  }catch(e){$('regerr').textContent=e.message;busy(btn,false,'Register and create passkey')}
+  }catch(e){$('regerr').textContent=e.message;busy(btn,false,'Register and create your vault')}
 };
 async function approve(body,btn,out,idle){
   out.textContent='';busy(btn,true,'Preparing…');
@@ -73,10 +73,10 @@ render();poll();
 export const DEMO_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crow Vault demo</title><style>${STYLE}</style></head><body><main>
 <header><div class="brand">Crow Vault <span style="font-weight:400;color:var(--ink2)">· Set up</span></div><div class="pill">Test network only</div></header>
 
-<section id="s1"><div class="num">Step 1</div><h2>Register your organization</h2><p>You'll secure your account with Face ID, Touch ID or a security key. Only that passkey can approve budgets and withdrawals; Crow can't approve them for you.</p>
+<section id="s1"><div class="num">Step 1</div><h2>Register and create your vault</h2><p>No vault yet? This step makes one. You'll secure it with Face ID, Touch ID or a security key, and only that passkey can approve budgets and withdrawals; Crow can't approve them for you.</p>
 <label for="org">Organization name</label><input id="org" value="Acme Robotics, Inc.">
 <label for="email">Work email</label><input id="email" value="finance@acme.example">
-<button class="go" id="reg">Register and create passkey</button><div class="err" id="regerr"></div><div class="done" id="regdone"></div></section>
+<button class="go" id="reg">Register and create your vault</button><div class="err" id="regerr"></div><div class="done" id="regdone"></div></section>
 
 <section id="s2" class="off"><div class="num">Step 2</div><h2>Your vault</h2><p id="who"></p>
 <div class="stats"><div class="stat">Available<b id="bal">$0.00</b></div><div class="stat">Setup fee<b>$0.00</b></div></div>
