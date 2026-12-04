@@ -4,7 +4,7 @@
 - **Phase:** 2
 - **Depends on:** T-700 (the `gitleaks` job), for a clean merge of `.gitleaksignore`
 - **Paths this task may touch:** `vault/`, `.gitmodules`, `.github/workflows/ci.yml` (the `changes`, `vault` and `check` jobs), `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `eslint.config.js`, `scripts/comment-guard.mjs`, `scripts/record-copies.mjs`, `tests/cut-feature-alignment.test.ts`, `README.md`, `docs/procurement-agent.md`, `site/vault.txt`, this file
-- **Human gate:** yes. The merge waits until Rafa says he told the engineering partner about the fold (T-058, R6).
+- **Human gate:** cleared. Rafa, 2026-12-04: the engineering partner is not engaged yet, so no message is needed before the fold (T-058, R6).
 - **Status:** in progress
 - **Agent/session:** org-folds, a side session of the coordinator
 - **Roadmap row:** T-058
@@ -33,7 +33,7 @@ Non-goals: the procurement runner, which still clones the Vault's repository by 
 - [x] `vault/` at the fold commit has the same tree as the Vault's `main` (`0dc1e47…`).
 - [x] `git submodule status` lists `vault/lib/holdback` at `978aa38`.
 - [ ] The `vault (forge test)` job passes on the pull request.
-- [ ] Merged with a merge commit, never squashed, after Rafa's word.
+- [ ] Merged with a merge commit, never squashed.
 - [ ] After the merge: the tag `vault-stable-1` pushed to `crow`.
 
 ## Evidence
@@ -42,6 +42,6 @@ See the pull request body for the measured checks.
 
 ## Handoff
 
-1. Wait for Rafa's word that the engineering partner knows. Then merge with a merge commit (`gh pr merge --merge`), never squash or rebase: either drops the Vault's history.
+1. Merge with a merge commit (`gh pr merge --merge`), never squash or rebase: either drops the Vault's history.
 2. Push the tag: `git push origin refs/tags/vault-stable-1`.
 3. Follow-ups: the runner can read the Vault client from the `crow` checkout instead of a second clone; the Vault client's 5 ESLint findings (unused names, one `let`).
