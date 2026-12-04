@@ -3,8 +3,8 @@
 // own first stage (examples/check-delivery.ts, unchanged). Writes results.json beside this file: counts, check
 // results and causes, and no report text. The converted reports and terms stay in <out folder>.
 //
-//   node tools/report-corpus/fetch.mjs <corpus folder>
-//   node tools/report-corpus/measure.mjs <corpus folder> <out folder>
+//   node docs/report-corpus/fetch.mjs <corpus folder>
+//   node docs/report-corpus/measure.mjs <corpus folder> <out folder>
 //
 // Run from a checkout after `pnpm install && pnpm build`: the check runner imports the built @holdback/judgment.
 // The converter reads report text as data. It runs nothing from a report and changes no word of what it carries:

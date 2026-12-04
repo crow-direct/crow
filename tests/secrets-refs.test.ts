@@ -21,18 +21,22 @@ describe('config/secrets', () => {
     expect(entries.length).toBeGreaterThan(0);
   });
 
-  it('names each item once, in the crow vault, field credential, except the development host in its own vault', () => {
+  it('names each item once, in the crow vault, field credential, except the files mapped to their own vault', () => {
     const { entries } = loadRefs([DIR]);
     const refs = entries.filter((e: { ref?: unknown }) => e.ref) as { file: string; ref: { vault: string; item: string; field: string } }[];
     expect(new Set(refs.map((e) => `${e.ref.vault}/${e.ref.item}`)).size).toBe(refs.length);
-    for (const e of refs) expect([e.ref.vault, e.ref.field]).toEqual([e.file.endsWith('/dev-host.refs') ? 'crow-agents' : 'crow', 'credential']);
+    for (const e of refs) expect([e.ref.vault, e.ref.field]).toEqual([e.file.endsWith('/dev-host.refs') ? 'crow-agents' : e.file.endsWith('/selection-bench-openai.refs') ? 'Engineering' : 'crow', 'credential']);
   });
 
   it('keeps the development host to its one vault, and every other file out of it (T-485)', () => {
-    expect(VAULTS).toEqual({ 'dev-host.refs': 'crow-agents' });
+    expect(VAULTS).toEqual({ 'dev-host.refs': 'crow-agents', 'selection-bench-openai.refs': 'Engineering' });
     expect(parseRefs('A_KEY=op://crow/a/credential', 'config/secrets/dev-host.refs').errors.length).toBe(1);
     expect(parseRefs('A_KEY=op://crow-agents/a/credential', 'config/secrets/judges.refs').errors.length).toBe(1);
     expect(parseRefs('A_KEY=op://crow-agents/a/credential', 'config/secrets/dev-host.refs').errors).toEqual([]);
+    expect(parseRefs('A_KEY=op://Engineering/a/credential', 'config/secrets/judges.refs').errors.length).toBe(1);
+    expect(parseRefs('A_KEY=op://crow/a/credential', 'config/secrets/selection-bench-openai.refs').errors.length).toBe(1);
+    expect(parseRefs('A_KEY=op://engineering/a/credential', 'config/secrets/selection-bench-openai.refs').errors.length).toBe(1);
+    expect(parseRefs('A_KEY=op://crow/A/credential', 'config/secrets/judges.refs').errors.length).toBe(1);
     const names = loadRefs([join(DIR, 'dev-host.refs')]).entries.map((e: { name: string }) => e.name);
     expect(names).toEqual(['CROW_AGENTS_GITHUB_TOKEN', 'DIGITALOCEAN_ACCESS_TOKEN', 'HOLDBACK_PARTY_ANTHROPIC_API_KEY']);
   });

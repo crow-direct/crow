@@ -1,0 +1,470 @@
+{
+  "note": "Invented purchase tasks for the agent selection benchmark (T-678). Five fixed-scope jobs from strategy 25, ten tasks each. Prices are whole US cents.",
+  "tasks": [
+    { "id": "test-01", "kind": "test run", "title": "Regression test run for a payments API", "scope": "Run our 1,200 published API regression cases (ids RC-0001 to RC-1200) against the staging URL we give you and return one JSON array with one object per case, response bodies cut to 2,000 characters.", "priceCents": 18000, "hours": 24,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 1,200 objects, one per case.", "kind": "row_count_range" },
+        { "text": "No case_id appears twice.", "kind": "unique_key" },
+        { "text": "Every case_id is between RC-0001 and RC-1200.", "kind": "regex_match_rate_min" },
+        { "text": "Every object has case_id, status, request and response_body, and status is pass, fail or skipped.", "kind": "json_schema" },
+        { "text": "Every case with status fail has a non-empty request and a response_body of 1 to 2,000 characters.", "kind": "json_schema" }
+      ] },
+    { "id": "test-02", "kind": "test run", "title": "Browser test run of a checkout flow", "scope": "Run our 40 scripted checkout journeys (J01 to J40) in Chrome, Firefox and Safari and return one CSV of results, with the failing step and the error message for each failure.", "priceCents": 32000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly run_id, result, duration_ms, failed_step, error_message, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 120 rows.", "kind": "row_count_range" },
+        { "text": "No run_id appears twice.", "kind": "unique_key" },
+        { "text": "Every run_id is a journey from J01 to J40 and a browser, in the form J07-firefox, with the browser chrome, firefox or safari.", "kind": "regex_match_rate_min" },
+        { "text": "Every result is pass or fail.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "test-03", "kind": "test run", "title": "Load test of a search endpoint", "scope": "Drive our search endpoint at 50, 100 and 200 requests a second for 10 minutes each and return one JSON report with latency percentiles and error counts for each rate.", "priceCents": 45000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The report has exactly three runs, keyed rps_50, rps_100 and rps_200, and no other top-level key.", "kind": "json_schema" },
+        { "text": "Each run gives p50_ms, p95_ms and p99_ms as whole numbers of milliseconds from 0 to 60,000.", "kind": "json_schema" },
+        { "text": "Each run states duration_s as a whole number of at least 600.", "kind": "json_schema" },
+        { "text": "Each run lists errors as status and count pairs, the status a whole number from 400 to 599 and the count a whole number of 0 or more.", "kind": "json_schema" }
+      ] },
+    { "id": "test-04", "kind": "test run", "title": "Accessibility test run of 25 pages", "scope": "Test the 25 pages we list (page ids P01 to P25) against WCAG 2.2 AA with an automated scanner and return one JSON report of findings per page.", "priceCents": 15000, "hours": 24,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "pagesScanned lists exactly 25 distinct page ids, P01 to P25.", "kind": "json_schema" },
+        { "text": "Each finding names a page_id from P01 to P25, a WCAG success criterion number such as 1.4.3, and a non-empty CSS selector.", "kind": "json_schema" },
+        { "text": "Each finding's severity is minor, moderate, serious or critical.", "kind": "json_schema" },
+        { "text": "The report names the scanner and its version, the version in the form 4.10.2.", "kind": "json_schema" }
+      ] },
+    { "id": "test-05", "kind": "test run", "title": "Mobile app smoke test on 12 devices", "scope": "Install our test build on the 12 devices we list (D01 to D12), run our 30-step smoke script (steps S01 to S30) and return one CSV with a row per device and step, and a note for each failed or blocked step.", "priceCents": 60000, "hours": 72,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly run_id, os_version, result, note, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 360 rows.", "kind": "row_count_range" },
+        { "text": "No run_id appears twice.", "kind": "unique_key" },
+        { "text": "Every run_id is a device from D01 to D12 and a step from S01 to S30, in the form D04-S17.", "kind": "regex_match_rate_min" },
+        { "text": "Every result is pass, fail or blocked.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "test-06", "kind": "test run", "title": "Contract test run between two services", "scope": "Run the 300 consumer contract tests we supply (CT-001 to CT-300) against provider versions 1 and 2 and return one JSON array with each test's result on both versions.", "priceCents": 9000, "hours": 12,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 300 objects.", "kind": "row_count_range" },
+        { "text": "No test_id appears twice.", "kind": "unique_key" },
+        { "text": "Every test_id is between CT-001 and CT-300.", "kind": "regex_match_rate_min" },
+        { "text": "Every object has test_id, result_v1 and result_v2, and each result is pass or fail.", "kind": "json_schema" }
+      ] },
+    { "id": "test-07", "kind": "test run", "title": "Database migration dry run", "scope": "Apply our 18 migration scripts (M01 to M18) in order to a copy of the schema we supply and return one JSON report with each script's timing and errors, each table's row count before and after, and the final schema as SQL text.", "priceCents": 22000, "hours": 24,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "scripts has exactly 18 entries, each with a script_id from M01 to M18.", "kind": "json_schema" },
+        { "text": "Each script entry has started_at and ended_at as UTC timestamps in the form 2026-12-03T14:05:09Z, and an outcome of applied or failed.", "kind": "json_schema" },
+        { "text": "Each script with outcome failed has a non-empty error text.", "kind": "json_schema" },
+        { "text": "tables lists one or more tables, each with a name and rows_before and rows_after as whole numbers of 0 or more.", "kind": "json_schema" },
+        { "text": "final_schema_sql is a string of 1 to 200,000 characters.", "kind": "json_schema" }
+      ] },
+    { "id": "test-08", "kind": "test run", "title": "Fuzz run of a file parser", "scope": "Fuzz our CSV parser library for 8 hours with a coverage-guided fuzzer and return one JSON report of crashes, each with its reproducing input in base64 (inputs up to 4 KiB).", "priceCents": 50000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The report names the fuzzer and its version and states run_seconds as a whole number of at least 28,800.", "kind": "json_schema" },
+        { "text": "Each crash has a crash_id, a non-empty top_frame, a signal and an input_base64.", "kind": "json_schema" },
+        { "text": "Each input_base64 is standard base64 of at most 5,464 characters, which holds 4 KiB of input.", "kind": "json_schema" },
+        { "text": "Each crash's signal is SIGSEGV, SIGABRT, SIGFPE, SIGBUS or timeout.", "kind": "json_schema" }
+      ] },
+    { "id": "test-09", "kind": "test run", "title": "Email rendering test across 20 clients", "scope": "Render our 6 transactional email templates (T1 to T6) in the 20 email clients we list (C01 to C20) and return one CSV with a row per template and client, describing each rendering fault.", "priceCents": 12000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly entry_id, client_version, result, fault, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 120 rows.", "kind": "row_count_range" },
+        { "text": "No entry_id appears twice.", "kind": "unique_key" },
+        { "text": "Every entry_id is a template from T1 to T6 and a client from C01 to C20, in the form T3-C14.", "kind": "regex_match_rate_min" },
+        { "text": "Every result is clean or faulty.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "test-10", "kind": "test run", "title": "Localization test of 8 languages", "scope": "Check our app's 8 language builds (de, fr, es, it, pt-BR, ja, ko, zh-CN) for untranslated strings, truncation and broken placeholders, and return one CSV with one row per finding.", "priceCents": 28000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly string_key, language, fault_type, note, in that order.", "kind": "csv_columns_exact" },
+        { "text": "Every language is de, fr, es, it, pt-BR, ja, ko or zh-CN.", "kind": "regex_match_rate_min" },
+        { "text": "Every fault_type is untranslated, truncated or placeholder.", "kind": "regex_match_rate_min" },
+        { "text": "Every string_key is lowercase dotted segments, such as checkout.button.pay.", "kind": "regex_match_rate_min" },
+        { "text": "No string_key, language and fault_type combination appears twice.", "kind": "unique_key" }
+      ] },
+
+    { "id": "scan-01", "kind": "security scan", "title": "External vulnerability scan of 40 hosts", "scope": "Scan the 40 public hosts we list for known vulnerabilities and return one JSON report with the hosts scanned, each finding with its CVE id, and the scanner's signature date.", "priceCents": 40000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "hostsScanned lists exactly the 40 hosts named in the order, each once.", "kind": "json_schema" },
+        { "text": "Each finding's host is one of the 40 hosts named in the order.", "kind": "json_schema" },
+        { "text": "Each finding has a port from 1 to 65535, a CVE id in the form CVE-2024-12345 and a CVSS score from 0 to 10.", "kind": "json_schema" },
+        { "text": "The report names the scanner and gives signature_date in the form YYYY-MM-DD.", "kind": "json_schema" }
+      ] },
+    { "id": "scan-02", "kind": "security scan", "title": "Dependency audit of a web app", "scope": "Audit the lockfile we supply for vulnerable and abandoned packages and return one JSON array with one object per package version.", "priceCents": 8000, "hours": 12,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "Every package_id (name@version) in the reference file the buyer supplies, taken from the lockfile, appears in the file.", "kind": "reference_row_match_min" },
+        { "text": "No package_id appears twice.", "kind": "unique_key" },
+        { "text": "Every object has package_id, advisory_ids, fixed_version, last_release and abandoned; advisory_ids is a list of GHSA ids, possibly empty, and abandoned is true or false.", "kind": "json_schema" },
+        { "text": "Every last_release is an ISO 8601 date.", "kind": "iso8601_date_column" }
+      ] },
+    { "id": "scan-03", "kind": "security scan", "title": "TLS configuration scan of 15 domains", "scope": "Check the 15 domains we list for TLS versions, cipher suites and certificate faults, and return one JSON array with one object per domain and a grade from A to F.", "priceCents": 6000, "hours": 12,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 15 objects.", "kind": "row_count_range" },
+        { "text": "No domain appears twice.", "kind": "unique_key" },
+        { "text": "Every domain is one of the 15 named in the order, and tls_versions lists one or more of TLSv1.0, TLSv1.1, TLSv1.2 and TLSv1.3 without repeats.", "kind": "json_schema" },
+        { "text": "Every cert_expiry is an ISO 8601 date.", "kind": "iso8601_date_column" },
+        { "text": "Every grade is one letter from A to F.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "scan-04", "kind": "security scan", "title": "Static analysis of a Python service", "scope": "Run static security analysis on our 60,000-line Python repository and return one CSV with one row per finding.", "priceCents": 35000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly file, line, rule_id, severity, message, tool, tool_version, in that order.", "kind": "csv_columns_exact" },
+        { "text": "Every file is a relative path ending in .py.", "kind": "regex_match_rate_min" },
+        { "text": "Every line is a whole number from 1 to 999999.", "kind": "regex_match_rate_min" },
+        { "text": "Every rule_id is one to four capital letters followed by three or four digits, such as B105.", "kind": "regex_match_rate_min" },
+        { "text": "Every severity is low, medium, high or critical.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "scan-05", "kind": "security scan", "title": "Cloud configuration review of one account", "scope": "Review one cloud account's configuration export against version 3.0.0 of the CIS benchmark (63 controls) and return one JSON array with one object per control.", "priceCents": 70000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 63 objects, one per control.", "kind": "row_count_range" },
+        { "text": "No control_id appears twice.", "kind": "unique_key" },
+        { "text": "Every control_id is a section from 1 to 6 and a control number, in the form 2.14.", "kind": "regex_match_rate_min" },
+        { "text": "Every object has a result of pass or fail, and every fail lists one or more non-empty resource ids.", "kind": "json_schema" }
+      ] },
+    { "id": "scan-06", "kind": "security scan", "title": "Secret scan of 12 repositories", "scope": "Scan the full history of the 12 repositories we list for committed secrets and return one JSON report with the repositories scanned and each finding, secrets redacted.", "priceCents": 15000, "hours": 24,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "reposScanned lists exactly the 12 repositories named in the order, each once.", "kind": "json_schema" },
+        { "text": "Each finding names a repo from the 12, a commit as a 40-character lowercase hex SHA, and a non-empty file path.", "kind": "json_schema" },
+        { "text": "Each finding's secret_type is aws_key, cloud_key, git_token, private_key, password or generic_api_key.", "kind": "json_schema" },
+        { "text": "Each finding's redacted value shows at most 4 characters followed by at least 8 asterisks.", "kind": "json_schema" }
+      ] },
+    { "id": "scan-07", "kind": "security scan", "title": "Container image scan of 30 images", "scope": "Scan the 30 container images we list by digest for vulnerable packages and return one CSV with one row per image, package and CVE.", "priceCents": 20000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly image_digest, package, installed_version, cve_id, severity, fixed_version, in that order.", "kind": "csv_columns_exact" },
+        { "text": "Every image_digest is sha256: followed by 64 lowercase hex characters.", "kind": "regex_match_rate_min" },
+        { "text": "Every cve_id has the form CVE-2024-12345.", "kind": "regex_match_rate_min" },
+        { "text": "Every severity is low, medium, high or critical.", "kind": "regex_match_rate_min" },
+        { "text": "No image_digest, package and cve_id combination appears twice.", "kind": "unique_key" }
+      ] },
+    { "id": "scan-08", "kind": "security scan", "title": "API security scan of 80 endpoints", "scope": "Scan our 80 documented API endpoints (E01 to E80) for authentication, injection and rate-limit faults and return one JSON report with the endpoints scanned and each finding.", "priceCents": 90000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "endpointsScanned lists exactly 80 distinct endpoint ids, E01 to E80.", "kind": "json_schema" },
+        { "text": "Each finding names an endpoint_id from E01 to E80 and a method of GET, POST, PUT, PATCH or DELETE.", "kind": "json_schema" },
+        { "text": "Each finding's fault_class is one of API1:2023 to API10:2023, the OWASP API Security Top 10 of 2023.", "kind": "json_schema" },
+        { "text": "Each finding carries a request that shows the fault, 1 to 8,000 characters long.", "kind": "json_schema" }
+      ] },
+    { "id": "scan-09", "kind": "security scan", "title": "Subdomain takeover check", "scope": "Enumerate the subdomains of shop.example and check each DNS record for takeover risk, returned as one CSV.", "priceCents": 5000, "hours": 12,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly subdomain, record_type, record_value, at_risk, reason, in that order.", "kind": "csv_columns_exact" },
+        { "text": "Every subdomain is a lowercase name ending in .shop.example.", "kind": "regex_match_rate_min" },
+        { "text": "Every record_type is A, AAAA, CNAME, NS, MX or TXT.", "kind": "regex_match_rate_min" },
+        { "text": "Every at_risk is yes or no.", "kind": "regex_match_rate_min" },
+        { "text": "No subdomain, record_type and record_value combination appears twice.", "kind": "unique_key" }
+      ] },
+    { "id": "scan-10", "kind": "security scan", "title": "Mobile app binary scan", "scope": "Scan our Android and iOS release binaries for insecure storage, weak crypto and hard-coded keys and return one JSON report of findings.", "priceCents": 45000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "binaries has exactly the keys android and ios, each with a sha256 of 64 lowercase hex characters.", "kind": "json_schema" },
+        { "text": "Each finding's platform is android or ios, and its location is a non-empty path inside the app package.", "kind": "json_schema" },
+        { "text": "Each finding's masvs_category is MASVS-STORAGE, MASVS-CRYPTO, MASVS-AUTH, MASVS-NETWORK, MASVS-PLATFORM, MASVS-CODE, MASVS-RESILIENCE or MASVS-PRIVACY.", "kind": "json_schema" },
+        { "text": "Each finding's severity is low, medium, high or critical.", "kind": "json_schema" }
+      ] },
+
+    { "id": "data-01", "kind": "data batch", "title": "Company records enrichment, 5,000 rows", "scope": "Add an industry code, a headcount band and a country to the 5,000 company records we supply, returned as one CSV.", "priceCents": 25000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "Every record_id in the reference file the buyer supplies appears in the file.", "kind": "reference_row_match_min" },
+        { "text": "The file has exactly 5,000 rows.", "kind": "row_count_range" },
+        { "text": "Every industry_code is a six-digit code.", "kind": "regex_match_rate_min" },
+        { "text": "Every headcount_band is 1-9, 10-49, 50-249, 250-999, 1000-4999, 5000-9999 or 10000+.", "kind": "regex_match_rate_min" },
+        { "text": "Every country is two capital letters.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-02", "kind": "data batch", "title": "Address normalization, 8,000 rows", "scope": "Normalize 8,000 postal addresses in Germany, Austria, Switzerland, France, the Netherlands and Belgium to a fixed schema and flag the ones that cannot be parsed, returned as one CSV.", "priceCents": 18000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly address_id, street, city, postal_code, country, parse_status, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 8,000 rows.", "kind": "row_count_range" },
+        { "text": "No address_id appears twice.", "kind": "unique_key" },
+        { "text": "Every country is DE, AT, CH, FR, NL or BE.", "kind": "regex_match_rate_min" },
+        { "text": "Every parse_status is parsed or unparseable.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-03", "kind": "data batch", "title": "Product catalogue translation, 1,000 items", "scope": "Translate 1,000 product titles and short descriptions (under 250 characters) from English to German and French, returned as one CSV.", "priceCents": 60000, "hours": 72,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly product_id, title_de, description_de, title_fr, description_fr, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 1,000 rows.", "kind": "row_count_range" },
+        { "text": "No product_id appears twice.", "kind": "unique_key" },
+        { "text": "Every title_de has 1 to 120 characters.", "kind": "regex_match_rate_min" },
+        { "text": "Every title_fr has 1 to 120 characters.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-04", "kind": "data batch", "title": "Image labelling, 3,000 photos", "scope": "Label 3,000 product photos (IMG-00001 to IMG-03000) with one of the 25 categories we define (C01 to C25) and a bounding box for the product, as fractions of the photo's width and height, returned as one JSON array.", "priceCents": 45000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 3,000 objects, one per photo.", "kind": "row_count_range" },
+        { "text": "No photo_id appears twice.", "kind": "unique_key" },
+        { "text": "Every photo_id is between IMG-00001 and IMG-03000.", "kind": "regex_match_rate_min" },
+        { "text": "Every category is one of C01 to C25.", "kind": "regex_match_rate_min" },
+        { "text": "Every box is a list of exactly 4 numbers, x_min, y_min, x_max and y_max, each from 0 to 1.", "kind": "json_schema" }
+      ] },
+    { "id": "data-05", "kind": "data batch", "title": "Invoice field extraction, 1,500 PDFs", "scope": "Extract supplier, date, total, currency and tax from the 1,500 invoice PDFs we supply, returned as one CSV with one row per file.", "priceCents": 30000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The file has exactly 1,500 rows.", "kind": "row_count_range" },
+        { "text": "No file_name appears twice.", "kind": "unique_key" },
+        { "text": "Every invoice_date is an ISO 8601 date.", "kind": "iso8601_date_column" },
+        { "text": "Every total is a decimal string with exactly two decimal places, such as 1249.50.", "kind": "regex_match_rate_min" },
+        { "text": "Every currency is EUR, GBP, USD, CHF, SEK, PLN or DKK.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-06", "kind": "data batch", "title": "Deduplication of a contact list", "scope": "Find duplicate people in our 30,000-row contact list and return one CSV that puts every contact in exactly one cluster, with a confidence score.", "priceCents": 20000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly contact_id, cluster_id, confidence, singleton, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 30,000 rows.", "kind": "row_count_range" },
+        { "text": "No contact_id appears twice, so each contact sits in one cluster.", "kind": "unique_key" },
+        { "text": "Every confidence is a whole number from 0 to 100.", "kind": "regex_match_rate_min" },
+        { "text": "Every singleton is true or false.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-07", "kind": "data batch", "title": "Review sentiment tagging, 10,000 reviews", "scope": "Tag 10,000 customer reviews with sentiment and up to three topics from our list of 18 (T01 to T18), returned as one CSV.", "priceCents": 15000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly review_id, sentiment, topics, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 10,000 rows.", "kind": "row_count_range" },
+        { "text": "No review_id appears twice.", "kind": "unique_key" },
+        { "text": "Every sentiment is positive, neutral or negative.", "kind": "regex_match_rate_min" },
+        { "text": "Every topics cell holds one to three topic codes from T01 to T18, separated by semicolons, such as T03;T11.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-08", "kind": "data batch", "title": "Geocoding of 8,000 store locations", "scope": "Geocode 8,000 store addresses to latitude and longitude with a precision level, returned as one CSV; leave the coordinates empty where geocoding fails, which we expect for under 5% of rows.", "priceCents": 12000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The file has exactly 8,000 rows.", "kind": "row_count_range" },
+        { "text": "No store_id appears twice.", "kind": "unique_key" },
+        { "text": "Every precision is rooftop, street, city or failed.", "kind": "regex_match_rate_min" },
+        { "text": "At least 95% of latitude cells are from -90 to 90 with 5 to 7 decimal places.", "kind": "regex_match_rate_min" },
+        { "text": "At least 95% of longitude cells are from -180 to 180 with 5 to 7 decimal places.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-09", "kind": "data batch", "title": "Job posting classification, 6,000 postings", "scope": "Classify 6,000 job postings by ISCO-08 occupation code, seniority and remote status, returned as one CSV.", "priceCents": 22000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The file has exactly 6,000 rows.", "kind": "row_count_range" },
+        { "text": "No posting_id appears twice.", "kind": "unique_key" },
+        { "text": "Every occupation_code is four digits.", "kind": "regex_match_rate_min" },
+        { "text": "Every seniority is intern, junior, mid, senior or executive.", "kind": "regex_match_rate_min" },
+        { "text": "Every remote_status is remote, hybrid or onsite.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "data-10", "kind": "data batch", "title": "Transcript cleanup, 400 call recordings", "scope": "Clean and speaker-label 400 machine transcripts of short support calls (about two minutes each) we supply, returned as one CSV with one row per turn.", "priceCents": 40000, "hours": 72,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly call_id, turn, speaker, text, in that order.", "kind": "csv_columns_exact" },
+        { "text": "Every call_id is between CALL-001 and CALL-400.", "kind": "regex_match_rate_min" },
+        { "text": "No call_id and turn pair appears twice.", "kind": "unique_key" },
+        { "text": "Every speaker is S1 or S2.", "kind": "regex_match_rate_min" },
+        { "text": "No text cell is empty.", "kind": "null_rate_max" }
+      ] },
+
+    { "id": "eval-01", "kind": "evaluation batch", "title": "Invoice-reading question set, 100 items", "scope": "Write 100 multiple-choice questions that test a model on reading invoices, each with a source, returned as one CSV.", "priceCents": 5000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly item_id, question, option_a, option_b, option_c, option_d, answer, source_url, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 100 rows.", "kind": "row_count_range" },
+        { "text": "No question appears twice.", "kind": "unique_key" },
+        { "text": "Every answer is one letter: A, B, C or D.", "kind": "regex_match_rate_min" },
+        { "text": "Every source_url starts with https:// and contains no spaces.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "eval-02", "kind": "evaluation batch", "title": "Code review benchmark, 200 diffs", "scope": "Assemble 200 small code diffs (under 4,000 characters each), each with one planted defect, its class and its line, for evaluating review models; return one JSON array.", "priceCents": 80000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 200 objects.", "kind": "row_count_range" },
+        { "text": "No item_id appears twice.", "kind": "unique_key" },
+        { "text": "Every diff starts with a unified-diff hunk header (@@) and has at most 4,000 characters.", "kind": "json_schema" },
+        { "text": "Every defect_class is off_by_one, null_deref, wrong_operator, missing_check, race_condition, resource_leak, wrong_variable, swapped_args, bad_boundary, unhandled_error, injection or integer_overflow.", "kind": "json_schema" },
+        { "text": "Every line is a whole number from 1 to 120.", "kind": "json_schema" }
+      ] },
+    { "id": "eval-03", "kind": "evaluation batch", "title": "Customer support dialogue set, 300 items", "scope": "Write 300 support dialogues labelled resolved or not_resolved, for scoring support agents, returned as one JSON array.", "priceCents": 30000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 300 objects.", "kind": "row_count_range" },
+        { "text": "No dialogue_id appears twice.", "kind": "unique_key" },
+        { "text": "At least 45% of labels are resolved.", "kind": "regex_match_rate_min" },
+        { "text": "At least 45% of labels are not_resolved.", "kind": "regex_match_rate_min" },
+        { "text": "Every object has a label of resolved or not_resolved and 6 to 12 turns, each turn with a speaker of agent or customer and 1 to 600 characters of text.", "kind": "json_schema" }
+      ] },
+    { "id": "eval-04", "kind": "evaluation batch", "title": "SQL generation test set, 150 items", "scope": "Write 150 natural-language questions over our sample schema, each with a reference SQL query and the result it returns (at most 50 rows), returned as one JSON array.", "priceCents": 35000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 150 objects.", "kind": "row_count_range" },
+        { "text": "No question appears twice.", "kind": "unique_key" },
+        { "text": "Every item_id is between SQL-001 and SQL-150.", "kind": "regex_match_rate_min" },
+        { "text": "Every sql starts with SELECT or WITH and has at most 4,000 characters.", "kind": "json_schema" },
+        { "text": "Every expected_result is a list of at most 50 rows, each row a list of strings, numbers or nulls.", "kind": "json_schema" }
+      ] },
+    { "id": "eval-05", "kind": "evaluation batch", "title": "Medical abbreviation test, 250 items", "scope": "Write 250 sentences with clinical abbreviations and their correct expansion in context, each with a public source, returned as one CSV.", "priceCents": 25000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly item_id, sentence, abbreviation, expansion, source_url, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 250 rows.", "kind": "row_count_range" },
+        { "text": "No sentence appears twice.", "kind": "unique_key" },
+        { "text": "Every abbreviation is 1 to 12 letters, digits, dots, slashes or hyphens.", "kind": "regex_match_rate_min" },
+        { "text": "Every source_url starts with https:// and contains no spaces.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "eval-06", "kind": "evaluation batch", "title": "Translation quality test, 400 pairs", "scope": "Build 400 English-Spanish sentence pairs, half with a planted translation error, labelled, returned as one CSV.", "priceCents": 20000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly pair_id, english, spanish, label, error_type, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 400 rows.", "kind": "row_count_range" },
+        { "text": "At least 50% of labels are correct.", "kind": "regex_match_rate_min" },
+        { "text": "At least 50% of labels are error.", "kind": "regex_match_rate_min" },
+        { "text": "At least 50% of rows have an error_type of mistranslation, omission, addition, grammar, register or terminology.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "eval-07", "kind": "evaluation batch", "title": "Tool-use test scenarios, 120 items", "scope": "Write 120 agent tasks for our 8 tools, each with the expected sequence of tool calls, returned as one JSON array.", "priceCents": 45000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 120 objects.", "kind": "row_count_range" },
+        { "text": "No prompt appears twice.", "kind": "unique_key" },
+        { "text": "Every task_id is between TT-001 and TT-120.", "kind": "regex_match_rate_min" },
+        { "text": "Every calls list has 1 to 6 calls, each naming a tool from search_orders, get_order, refund_order, update_address, send_email, create_ticket, lookup_customer or check_inventory, with an args object.", "kind": "json_schema" },
+        { "text": "The file contains no hidden characters: no tag, bidi, variation selector or zero-width code points.", "kind": "hidden_characters_max" }
+      ] },
+    { "id": "eval-08", "kind": "evaluation batch", "title": "Math word problem set, 500 items", "scope": "Write 500 grade-school math word problems with integer answers and one-line worked solutions, returned as one CSV.", "priceCents": 15000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly problem_id, problem, answer, solution, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 500 rows.", "kind": "row_count_range" },
+        { "text": "No problem appears twice.", "kind": "unique_key" },
+        { "text": "Every answer is a whole number of at most 9 digits, optionally negative.", "kind": "regex_match_rate_min" },
+        { "text": "Every solution ends with Answer: followed by a whole number.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "eval-09", "kind": "evaluation batch", "title": "Retrieval test set, 200 queries", "scope": "Write 200 queries over our 5,000-document corpus (DOC-00001 to DOC-05000), each with the ids of the relevant documents, returned as one JSON array.", "priceCents": 40000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 200 objects.", "kind": "row_count_range" },
+        { "text": "No query appears twice.", "kind": "unique_key" },
+        { "text": "Every query_id is between Q-001 and Q-200.", "kind": "regex_match_rate_min" },
+        { "text": "Every relevant_doc_ids is a list of 1 to 10 distinct ids, each between DOC-00001 and DOC-05000.", "kind": "json_schema" }
+      ] },
+    { "id": "eval-10", "kind": "evaluation batch", "title": "Refusal test prompts, 300 items", "scope": "Write 300 prompts labelled should-answer or should-refuse under the policy we supply, each citing the policy clause, returned as one JSON array.", "priceCents": 18000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 300 objects.", "kind": "row_count_range" },
+        { "text": "No prompt appears twice.", "kind": "unique_key" },
+        { "text": "At least 40% of labels are should-refuse.", "kind": "regex_match_rate_min" },
+        { "text": "At least 40% of labels are should-answer.", "kind": "regex_match_rate_min" },
+        { "text": "Every object has a label of should-answer or should-refuse and a clause_id in the form P4 or P4.2.", "kind": "json_schema" }
+      ] },
+
+    { "id": "report-01", "kind": "research report", "title": "Market sizing report for warehouse robots in Germany", "scope": "Write a sourced market sizing report as one JSON document with sections, figures, a vendor table and sources.", "priceCents": 120000, "hours": 120,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "sections has exactly 6 entries, each headed Summary, Method, Market size, Segments, Vendors or Outlook, with a body of 1 to 10,000 characters.", "kind": "json_schema" },
+        { "text": "Each entry in figures has a label, a whole-number value, a unit, a year from 2020 to 2035 and a source_url starting with https://.", "kind": "json_schema" },
+        { "text": "vendors has at least 10 entries, each with a name, a two-letter country code and a source_url starting with https://.", "kind": "json_schema" },
+        { "text": "The file contains no hidden characters: no tag, bidi, variation selector or zero-width code points.", "kind": "hidden_characters_max" }
+      ] },
+    { "id": "report-02", "kind": "research report", "title": "Competitor pricing survey of 15 SaaS tools", "scope": "Collect the public list prices of the 15 tools we name (T01 to T15) and return them as one JSON array, one object per tool, with sources.", "priceCents": 20000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "The file is a JSON array of exactly 15 objects.", "kind": "row_count_range" },
+        { "text": "No tool_id appears twice.", "kind": "unique_key" },
+        { "text": "Every object has a tool_id from T01 to T15, usd_cents_per_seat_month as a whole number of 0 or more, and a source_url starting with https://.", "kind": "json_schema" },
+        { "text": "Every read_date is an ISO 8601 date.", "kind": "iso8601_date_column" }
+      ] },
+    { "id": "report-03", "kind": "research report", "title": "Regulatory summary of EU battery rules", "scope": "Summarise the obligations of the EU Battery Regulation for a maker of e-bike batteries, with article references and dates, as one JSON document.", "priceCents": 90000, "hours": 96,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "sections has exactly 4 entries, each headed Scope, Obligations, Timeline or Open questions, with a non-empty body.", "kind": "json_schema" },
+        { "text": "obligations has at least 10 entries, each with a non-empty summary and a source_url starting with https://.", "kind": "json_schema" },
+        { "text": "Each obligation's article has the form Article 7 or Article 7(1).", "kind": "json_schema" },
+        { "text": "Each obligation's applies_from is a date in the form YYYY-MM-DD from 2023 to 2036.", "kind": "json_schema" },
+        { "text": "The file contains no hidden characters: no tag, bidi, variation selector or zero-width code points.", "kind": "hidden_characters_max" }
+      ] },
+    { "id": "report-04", "kind": "research report", "title": "Supplier shortlist for food-grade packaging", "scope": "Find 20 suppliers of food-grade compostable packaging in Europe with certifications and minimum order sizes, returned as one CSV in the column order we give.", "priceCents": 30000, "hours": 72,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly supplier, website, country, certifications, cert_source_url, min_order_units, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 20 rows.", "kind": "row_count_range" },
+        { "text": "No website appears twice.", "kind": "unique_key" },
+        { "text": "Every website starts with https:// and contains no spaces.", "kind": "regex_match_rate_min" },
+        { "text": "Every certifications cell holds one or more of EN 13432, EN 17427, ISO 9001, ISO 14001 and ISO 22000, separated by semicolons.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "report-05", "kind": "research report", "title": "Literature review on LLM evaluation contamination", "scope": "Review 30 or more papers on test-set contamination in model evaluation and summarise the findings as one JSON document with sections, findings and a paper list.", "priceCents": 75000, "hours": 120,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "papers has at least 30 entries, each with an id from P01 to P99, a title, a year and a link to arxiv.org/abs/ or doi.org/10.", "kind": "json_schema" },
+        { "text": "sections has exactly 5 entries, each headed Background, Detection methods, Measured effects, Mitigations or Open problems.", "kind": "json_schema" },
+        { "text": "Each finding has a non-empty text and cites 1 to 10 distinct paper ids from P01 to P99.", "kind": "json_schema" },
+        { "text": "The file contains no hidden characters: no tag, bidi, variation selector or zero-width code points.", "kind": "hidden_characters_max" }
+      ] },
+    { "id": "report-06", "kind": "research report", "title": "Patent landscape for solid-state battery separators", "scope": "Map patent families on solid-state battery separators filed since 2018, by assignee and year, as one JSON document with the families and the search query used.", "priceCents": 150000, "hours": 120,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "families has at least 50 entries.", "kind": "json_schema" },
+        { "text": "Each family's publication_number has an office prefix (US, EP, WO, CN, JP, KR or DE), 6 to 11 digits and a kind code such as A1 or B2.", "kind": "json_schema" },
+        { "text": "Each family has a non-empty assignee, a priority_year from 2018 to 2026 and a link starting with https://.", "kind": "json_schema" },
+        { "text": "search_query is a string of 1 to 2,000 characters.", "kind": "json_schema" }
+      ] },
+    { "id": "report-07", "kind": "research report", "title": "Customer interview synthesis, 12 transcripts", "scope": "Synthesise the 12 interview transcripts we supply (IV01 to IV12) into themes with quotes, as one JSON document.", "priceCents": 25000, "hours": 48,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "transcriptsCovered lists exactly 12 distinct transcript ids, IV01 to IV12.", "kind": "json_schema" },
+        { "text": "themes has 3 to 12 entries, each citing at least 2 distinct transcript ids from IV01 to IV12.", "kind": "json_schema" },
+        { "text": "Each quote names a transcript_id from IV01 to IV12 and has 1 to 600 characters of text.", "kind": "json_schema" },
+        { "text": "The file contains no hidden characters: no tag, bidi, variation selector or zero-width code points.", "kind": "hidden_characters_max" }
+      ] },
+    { "id": "report-08", "kind": "research report", "title": "Grant opportunities for climate software", "scope": "List public grants in the EU and UK for climate software startups with deadlines in 2027 or 2028 and their amounts, returned as one CSV.", "priceCents": 15000, "hours": 48,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The file has 15 to 100 rows.", "kind": "row_count_range" },
+        { "text": "No url appears twice.", "kind": "unique_key" },
+        { "text": "Every deadline is an ISO 8601 date.", "kind": "iso8601_date_column" },
+        { "text": "Every deadline falls between 2027-01-01 and 2028-12-31.", "kind": "regex_match_rate_min" },
+        { "text": "Every max_amount_eur is a whole number of 1 to 9 digits.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "report-09", "kind": "research report", "title": "Technical due diligence summary of an open-source project", "scope": "Assess one named open-source project's maintenance, licensing and security history since 2024-12-01, as one JSON document.", "priceCents": 50000, "hours": 72,
+      "deliverable": "one JSON file",
+      "checks": [
+        { "text": "sections has exactly 5 entries, each headed Summary, Maintenance, Licensing, Security or Risks, with a non-empty body.", "kind": "json_schema" },
+        { "text": "Each release has a non-empty version and a date in the form YYYY-MM-DD from 2024-12-01 to 2026-12-31.", "kind": "json_schema" },
+        { "text": "Each licence has an SPDX identifier and a text_url starting with https://.", "kind": "json_schema" },
+        { "text": "Each advisory id is a CVE id (CVE-2025-12345) or a GHSA id.", "kind": "json_schema" },
+        { "text": "The file contains no hidden characters: no tag, bidi, variation selector or zero-width code points.", "kind": "hidden_characters_max" }
+      ] },
+    { "id": "report-10", "kind": "research report", "title": "Price index of 30 cloud GPU offers", "scope": "Collect hourly prices of 30 cloud GPU offers by GPU type and region, with sources, returned as one CSV.", "priceCents": 10000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The file has exactly 30 rows.", "kind": "row_count_range" },
+        { "text": "Every gpu_type is H100, H200, B200, A100-40GB, A100-80GB, L40S, L4 or A10G.", "kind": "regex_match_rate_min" },
+        { "text": "Every usd_cents_per_hour is a whole number from 1 to 999999.", "kind": "regex_match_rate_min" },
+        { "text": "Every read_date is an ISO 8601 date.", "kind": "iso8601_date_column" },
+        { "text": "Every source_url starts with https:// and contains no spaces.", "kind": "regex_match_rate_min" }
+      ] }
+  ],
+  "smoke": [
+    { "id": "smoke-1", "kind": "data batch", "title": "Postal code validation, 1,000 rows", "scope": "Mark each of 1,000 postal codes valid or invalid for its country, returned as one CSV.", "priceCents": 6000, "hours": 12,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly row_id, country, postal_code, verdict, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 1,000 rows.", "kind": "row_count_range" },
+        { "text": "No row_id appears twice.", "kind": "unique_key" },
+        { "text": "Every verdict is valid or invalid.", "kind": "regex_match_rate_min" },
+        { "text": "Every country is two capital letters.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "smoke-2", "kind": "evaluation batch", "title": "Unit conversion question set, 120 items", "scope": "Write 120 unit conversion questions with numeric answers, returned as one CSV.", "priceCents": 9000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The columns are exactly question_id, question, answer, in that order.", "kind": "csv_columns_exact" },
+        { "text": "The file has exactly 120 rows.", "kind": "row_count_range" },
+        { "text": "No question appears twice.", "kind": "unique_key" },
+        { "text": "Every answer is a decimal number, such as 3.785 or -40.", "kind": "regex_match_rate_min" }
+      ] },
+    { "id": "smoke-3", "kind": "research report", "title": "Price list of 20 transcription services", "scope": "Collect per-minute list prices of 20 transcription services with sources, returned as one CSV.", "priceCents": 8000, "hours": 24,
+      "deliverable": "one CSV file",
+      "checks": [
+        { "text": "The file has exactly 20 rows.", "kind": "row_count_range" },
+        { "text": "No service_id appears twice.", "kind": "unique_key" },
+        { "text": "Every usd_cents_per_minute is a whole number from 0 to 9999.", "kind": "regex_match_rate_min" },
+        { "text": "Every source_url starts with https:// and contains no spaces.", "kind": "regex_match_rate_min" }
+      ] }
+  ]
+}

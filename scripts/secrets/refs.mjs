@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const PART = '[a-z0-9][a-z0-9-]*';
-const REF = new RegExp(`^op://(${PART})/(${PART})/(${PART})$`);
+const VAULT_PART = '[A-Za-z0-9][A-Za-z0-9-]*';
+const REF = new RegExp(`^op://(${VAULT_PART})/(${PART})/(${PART})$`);
 const NAME = /^[A-Z][A-Z0-9_]*$/;
 export const isName = (n) => NAME.test(n);
 export const PLAIN = Object.freeze({
@@ -10,7 +11,7 @@ export const PLAIN = Object.freeze({
   HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL: 'https://api.deepseek.com',
 });
 export const VAULT = 'crow';
-export const VAULTS = Object.freeze({ 'dev-host.refs': 'crow-agents' });
+export const VAULTS = Object.freeze({ 'dev-host.refs': 'crow-agents', 'selection-bench-openai.refs': 'Engineering' });
 export const vaultFor = (file) => (Object.hasOwn(VAULTS, basename(String(file))) ? VAULTS[basename(String(file))] : VAULT);
 export const FIELD = 'credential';
 

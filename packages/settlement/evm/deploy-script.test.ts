@@ -446,6 +446,38 @@ describe.skipIf(!ready)(`the deploy script on a local chain (T-383)${ready ? '' 
       expect(c.code, c.stderr).toBe(0);
     }, 300_000);
 
+    it('a creation whose receipt still reads null after the failed send is taken from the chain once the receipt reads (T-684)', async () => {
+      const start = await chain.nonce();
+      let nulled = 0;
+      let since = 0;
+      const server = createHttpServer((req, res) => {
+        let b = '';
+        req.on('data', (d: Buffer) => (b += d.toString()));
+        req.on('end', async () => {
+          const call = JSON.parse(b) as { id: number; method: string; params: unknown[] };
+          if (call.method === 'eth_getTransactionReceipt' && (!since || Date.now() - since < 3_000) && Number(((await chain.rpcCall('eth_getTransactionByHash', call.params)) as { nonce: string }).nonce) === start + 2) {
+            since ||= Date.now();
+            nulled++;
+            return res.end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: null }));
+          }
+          res.end(await (await fetch(chain.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b })).text());
+        });
+      });
+      const port = await new Promise<number>((ok) => server.listen(0, '127.0.0.1', () => ok((server.address() as { port: number }).port)));
+      try {
+        const f = shim('lagged', 'DrandQuicknetBeacon', 'after');
+        const out = join(chain.dir, 'receipt-lagged.json');
+        const d = await chain.run([`http://127.0.0.1:${port}`, chain.keystore, chain.passwordFile], { DEPLOY_RECORD: out, DEPLOY_FINALITY: 'latest', DEPLOY_FORGE: f.file, DEPLOY_POLL_SEC: '0' });
+        expect(d.code, d.stderr).toBe(0);
+        expect(nulled).toBeGreaterThan(1);
+        expect(d.stderr).toMatch(/the chain holds DrandQuicknetBeacon at 0x[0-9a-fA-F]{40} from nonce \d+ \(0x[0-9a-f]{64}\), this build's code; nothing is sent again/);
+        expect(f.calls().filter((c) => c.includes(':DrandQuicknetBeacon '))).toHaveLength(1);
+        expect(await chain.nonce()).toBe(start + 5);
+      } finally {
+        server.close();
+      }
+    }, 300_000);
+
     it('every creation is signed for the chain the script checked, by --chain (red team of T-410, H1)', async () => {
       const f = shim('chain', 'none-such', 'after');
       const out = join(chain.dir, 'chain-flag.json');

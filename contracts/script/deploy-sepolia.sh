@@ -336,7 +336,7 @@ settle_send() {
         [ -z "$tx" ] || break
       done
       [ -n "$tx" ] || fail "the deployer's nonce $nonce is used, but no transaction from the deployer at that nonce is in blocks $from to $head"
-      receipt="$(cast receipt "$tx" --async --json --rpc-url "$RPC")" || fail "no receipt for $tx"
+      receipt="$(read_retry cast receipt "$tx" --async --json --rpc-url "$RPC")" || fail "no receipt for $tx"
       status_hex="$(jq -r .status <<<"$receipt")" || fail "no status for $tx"
       [ "$status_hex" = 0x1 ] || fail "the creation of $name at nonce $nonce, transaction $tx, failed on chain"
       created="$(jq -r '.contractAddress // "" | ascii_downcase' <<<"$receipt")" || fail "no created address for $tx"

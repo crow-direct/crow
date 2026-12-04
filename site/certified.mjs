@@ -35,13 +35,13 @@ export function releaseSteps(text, { commit, date = new Date().toISOString().sli
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv[2] !== 'release') {
-    console.error('usage: node site/certified.mjs release   (prints the steps; runs none)');
+    console.error('usage: node site/certified.mjs release   (builds the site, then prints the release steps; runs none of them)');
     process.exit(2);
   }
   const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+  if (git('status', '--porcelain')) throw new Error('the checkout has uncommitted changes: release from a clean checkout of main');
+  execFileSync('pnpm', ['build'], { stdio: ['ignore', 2, 2] });
   const text = readFileSync(new URL(CERTIFIED_FILE, import.meta.url), 'utf8');
   const commit = git('rev-parse', 'HEAD');
-  if (git('status', '--porcelain', '--', `site/${CERTIFIED_FILE}`)) throw new Error(`site/${CERTIFIED_FILE} has uncommitted changes: run node site/build.mjs, commit, merge, then release from main`);
-  if (git('show', `${commit}:site/${CERTIFIED_FILE}`) !== text.trim()) throw new Error(`site/${CERTIFIED_FILE} differs from the committed copy`);
   console.log(releaseSteps(text, { commit }));
 }
