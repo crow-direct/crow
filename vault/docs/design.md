@@ -754,6 +754,7 @@ A slip at the root costs 171,544 execution gas signed by a key, 181,198 by an ac
 - **The client** signs with a key only; a contract agent's signing goes with the onboarding build.
 - **Holdback's operators** read a contract buyer through `eth_call` already (`packages/settlement/evm/signer-reads.ts`); one test with a vault whose agent is a contract belongs in their contract-signer tests.
 - **The deploy.** A new factory and module at new addresses, the maintainer's to deploy. Vaults of the deployed factory keep the ECDSA rule.
+- **The review and the red team** of this auth change wait for next week: the maintainer said "Skip the review and red team this week, we will do those next week" (2026-12-04). This version is not reviewed.
 - **A second review from another model family** was not run: the maintainer said "No second family run at this time" (2026-12-04).
 
 ## Open, for the maintainer
