@@ -29,7 +29,7 @@ Non-goals: which tests run where; the other recommendations of the CI review.
 - [x] `scripts/health.mjs` (`readCiPaths`, which replaces `ciAnvilPaths` and its parser of the workflow), `tests/ci-gated.test.ts`, `tests/docs-tests.test.ts` and `tests/health.test.ts` read the list files.
 - [x] The guards fail when a gated or docs-reading test is missing from its list, and when a list names a path that does not exist.
 - [x] A pull request that changes a file under `ci/` runs the anvil job (the changes job's chain pattern names `ci/`).
-- [ ] CI on this PR: a test commit that adds a gated test listed only in a `ci/` file passes; a commit that leaves it out fails `ci-gated`.
+- [x] CI on this PR: a test commit that adds a gated test listed only in a `ci/` file passes; a commit that leaves it out fails `ci-gated`.
 
 ## Evidence
 
@@ -40,10 +40,17 @@ Measured on this Mac, 2026-12-04:
 - With `examples/nope.test.ts` added to `ci/anvil-world.txt`, `ci-gated` failed: "the anvil lists name test paths that exist" listed that path.
 - With `tests/outside-scan.test.ts` removed from `ci/docs-tests.txt`, `docs-tests` failed: "runs every test file that names a doc" listed that file.
 
-Measured in CI on this PR: filled in below once the proving runs finish.
+- `pnpm typecheck && pnpm test` at 84fee5cd: typecheck passed. 7,443 tests passed; 4 failed in files this change does not touch or import, with the Mac's load average at 100 to 131: `tests/infra-host.test.ts`, `examples/buyer-signer-outcome.test.ts` (fast-clock case), `packages/judgment/src/screen.test.ts` (9 MB spaced letters), `apps/adjudicator/src/hung-read.test.ts`. Run alone, the first three passed. `hung-read.test.ts` failed one case ("the pass did not return within 2000 ms") in 1 of 3 runs alone, so it is load-sensitive [measured]. These are defects for the flaky-test lane, not passes.
+
+Measured in CI on PR 934, 2026-12-04:
+
+- Green: run 47311183132 at fcc847f1, the final code plus `tests/ci-lists-proof.test.ts` (a `describe.runIf` suite) listed only in `ci/anvil-settlement.txt`. Every job passed; the settlement leg ran the proof test and 27 files with none skipped.
+- Red: run 47313395226 at 5abddde9, the same test in no list. Only `test (4/4)` failed, and `check` with it: `ci-gated`, "every gated test file is named in CI or exempt here with a reason", listed `tests/ci-lists-proof.test.ts`.
+- The commit after 5abddde9 removes the proof test; `ci/anvil-settlement.txt` again holds its two paths from main.
 
 ## Handoff
 
 - The coordinator merges after CI, on Rafa's approval of 2026-12-04.
+- Left for after T-680 merges: T-680 removes `examples/seller-worker-pin.ts`, which makes the `'examples/*-pin.ts'` path in the static job's "site bundles and pins match the source" step dead. On main the pin file still exists, so this PR keeps the path; the PR that lands second, or a one-line follow-up, drops it.
 - `scripts/metrics/ci-runs.mjs` mirrors the changes job's chain pattern, and `tests/metrics/ci-runs.test.ts` checks that the two match, so its pattern gained `ci/` too.
 - Out of date after the merge, in another lane's doc: `docs/team.md`, Rules and checks, the row for `tests/ci-gated.test.ts`, says the workflow's anvil job names each gated test. It should say `ci/anvil-settlement.txt` or `ci/anvil-world.txt`. The task files that tell a session to edit `ci.yml` for a gated test (T-365, T-439) are dated records and stay.
