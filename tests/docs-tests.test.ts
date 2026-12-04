@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CI_DOCS_LIST, ciListPaths, readCiList } from '../scripts/health.mjs';
+import { CI_DOCS_LIST, readCiPaths } from '../scripts/health.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 
@@ -24,7 +24,7 @@ const MENTIONS_ONLY: Record<string, string> = {
 
 const READS_DOCS = /docs\/|docs'|ls-files|[A-Z][A-Za-z_-]*\.md\b/;
 
-const named = ciListPaths(readCiList(CI_DOCS_LIST));
+const named = readCiPaths(CI_DOCS_LIST);
 
 const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples/', 'tools/', 'tests/'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   .split('\n')

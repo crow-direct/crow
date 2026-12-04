@@ -128,11 +128,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: docs tests, listed in ci/docs-tests.txt
-        run: |
-          mapfile -t paths < <(grep -E '\S' ci/docs-tests.txt)
-          test "${#paths[@]}" -gt 0
-          pnpm vitest run "${paths[@]}"
+      - run: pnpm vitest run $(cat ci/docs-tests.txt)
 
   test:
     name: test (${{ matrix.shard }}/4)
@@ -253,9 +249,7 @@ jobs:
           SUITE_LIST: ${{ matrix.suite.list }}
         run: |
           set -o pipefail
-          mapfile -t paths < <(grep -E '\S' "$SUITE_LIST")
-          test "${#paths[@]}" -gt 0
-          pnpm vitest run "${paths[@]}" --reporter=verbose | tee anvil-tests.log
+          pnpm vitest run $(cat "$SUITE_LIST") --reporter=verbose | tee anvil-tests.log
           # Any skipped test fails the job, whatever its name: vitest's summary prints "N skipped".
           if grep -Eq "[0-9]+ skipped" anvil-tests.log; then echo "anvil tests skipped: Foundry or contracts/out missing" >&2; exit 1; fi
 

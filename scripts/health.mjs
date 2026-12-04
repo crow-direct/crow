@@ -65,11 +65,9 @@ export function gatedOutsideCi(tests, ciPaths) {
 export const CI_ANVIL_LISTS = ['ci/anvil-settlement.txt', 'ci/anvil-world.txt'];
 export const CI_DOCS_LIST = 'ci/docs-tests.txt';
 
-export const ciListPaths = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
+export const ciPaths = (text) => [...new Set(text.split(/\s+/).filter(Boolean))];
 
-export const ciAnvilPaths = (lists) => [...new Set(lists.flatMap(ciListPaths))];
-
-export const readCiList = (path, root = ROOT) => readFileSync(new URL(path, `file://${root}`), 'utf8');
+export const readCiPaths = (...lists) => ciPaths(lists.map((path) => readFileSync(new URL(path, `file://${ROOT}`), 'utf8')).join('\n'));
 
 const median = (xs) => {
   if (xs.length === 0) return null;
@@ -77,13 +75,13 @@ const median = (xs) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : Math.round((s[s.length / 2 - 1] + s[s.length / 2]) / 2);
 };
 
-export function report({ sources, tests, anvilLists, gh = null, commit = 'unknown', generatedAt = new Date().toISOString() }) {
+export function report({ sources, tests, anvilPaths, gh = null, commit = 'unknown', generatedAt = new Date().toISOString() }) {
   const facts = duplicatedFacts(sources);
   const swallowed = swallowedErrors(sources);
   const state = moduleState(sources);
   const hooks = testHooks(sources);
   const large = largeFiles(sources);
-  const gated = gatedOutsideCi(tests, ciAnvilPaths(anvilLists));
+  const gated = gatedOutsideCi(tests, anvilPaths);
   return {
     schemaVersion: SCHEMA_VERSION,
     generatedAt,
@@ -158,8 +156,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const outAt = args.indexOf('--out');
   const { sources, tests } = readTracked();
-  const anvilLists = CI_ANVIL_LISTS.map((path) => readCiList(path));
-  const r = report({ sources, tests, anvilLists, gh: args.includes('--gh') ? github() : null, commit: git(['rev-parse', '--short', 'HEAD']).trim() });
+  const r = report({ sources, tests, anvilPaths: readCiPaths(...CI_ANVIL_LISTS), gh: args.includes('--gh') ? github() : null, commit: git(['rev-parse', '--short', 'HEAD']).trim() });
   if (outAt >= 0 && args[outAt + 1]) writeFileSync(args[outAt + 1], `${JSON.stringify(r, null, 2)}\n`);
   console.log(args.includes('--json') ? JSON.stringify(r, null, 2) : table(r));
 }

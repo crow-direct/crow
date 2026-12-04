@@ -24,9 +24,9 @@ Non-goals: which tests run where; the other recommendations of the CI review.
 
 ## Acceptance criteria
 
-- [x] The anvil matrix reads `ci/anvil-settlement.txt` and `ci/anvil-world.txt`; the `docs tests` job reads `ci/docs-tests.txt`. Both fail on an empty list. The anvil legs keep the "must not skip" check.
+- [x] The anvil matrix reads `ci/anvil-settlement.txt` and `ci/anvil-world.txt`; the `docs tests` job reads `ci/docs-tests.txt`. The anvil legs keep the "must not skip" check. The guards fail on an empty list, so the workflow carries no check of its own.
 - [x] `ci.yml` names no test path. `tests/ci-gated.test.ts` fails if it does, or if it stops naming a `ci/` list.
-- [x] `scripts/health.mjs` (`ciAnvilPaths`), `tests/ci-gated.test.ts`, `tests/docs-tests.test.ts` and `tests/health.test.ts` read the list files.
+- [x] `scripts/health.mjs` (`readCiPaths`, which replaces `ciAnvilPaths` and its parser of the workflow), `tests/ci-gated.test.ts`, `tests/docs-tests.test.ts` and `tests/health.test.ts` read the list files.
 - [x] The guards fail when a gated or docs-reading test is missing from its list, and when a list names a path that does not exist.
 - [x] A pull request that changes a file under `ci/` runs the anvil job (the changes job's chain pattern names `ci/`).
 - [ ] CI on this PR: a test commit that adds a gated test listed only in a `ci/` file passes; a commit that leaves it out fails `ci-gated`.

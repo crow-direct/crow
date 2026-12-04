@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ciAnvilPaths, ciListPaths, duplicatedFacts, gatedOutsideCi, isSource, largeFiles, moduleState, report, swallowedErrors, table, testHooks, LARGE_LINES, SCHEMA_VERSION } from '../scripts/health.mjs';
+import { ciPaths, duplicatedFacts, gatedOutsideCi, isSource, largeFiles, moduleState, report, swallowedErrors, table, testHooks, LARGE_LINES, SCHEMA_VERSION } from '../scripts/health.mjs';
 
 const file = (path: string, text: string) => ({ path, text });
 
@@ -52,17 +52,16 @@ describe('health: the counters', () => {
   });
 
   it('reads the must-not-skip paths from the CI lists, and lists gated test files outside them', () => {
-    const lists = ['packages/settlement/evm\npackages/testkit/src/runner.test.ts\n', '\n  apps/demo-cloud/src/x.test.ts  \n\npackages/testkit/src/runner.test.ts\n'];
-    expect(ciListPaths(lists[0])).toEqual(['packages/settlement/evm', 'packages/testkit/src/runner.test.ts']);
-    expect(ciAnvilPaths(lists)).toEqual(['packages/settlement/evm', 'packages/testkit/src/runner.test.ts', 'apps/demo-cloud/src/x.test.ts']);
-    expect(ciAnvilPaths([])).toEqual([]);
+    const anvil = ciPaths('packages/settlement/evm\n\n  packages/testkit/src/runner.test.ts  \npackages/settlement/evm\n');
+    expect(anvil).toEqual(['packages/settlement/evm', 'packages/testkit/src/runner.test.ts']);
+    expect(ciPaths('')).toEqual([]);
     const tests = [
       file('packages/settlement/evm/sync.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('packages/testkit/src/runner.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('apps/demo-cloud/src/live.test.ts', 'describe.skipIf(!ready)("x", () => {});'),
       file('apps/operator/src/operator.test.ts', 'describe("x", () => {});'),
     ];
-    expect(gatedOutsideCi(tests, ciAnvilPaths(lists.slice(0, 1)))).toEqual(['apps/demo-cloud/src/live.test.ts']);
+    expect(gatedOutsideCi(tests, anvil)).toEqual(['apps/demo-cloud/src/live.test.ts']);
   });
 });
 
@@ -71,7 +70,7 @@ describe('health: the report', () => {
     const r = report({
       sources: [file('a.ts', 'let n = 0;\nawait put().catch(() => null);\n')],
       tests: [],
-      anvilLists: [],
+      anvilPaths: [],
       commit: 'abc1234',
       generatedAt: '2026-11-11T00:00:00Z',
     });
