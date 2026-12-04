@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const cfg = { teamId: 'T1', channel: 'CSALES', owners: ['USELLER'], botUserId: 'UCROW', decimals: 6, symbol: 'tUSDC' };
 const req: QuoteRequest = { id: '0xreq1', buyer: { agent: '0x7660', name: 'Robot buyer', about: 'buys test data <!channel>' }, task: 'squares', scope: { rows: 6 }, budgetBaseUnits: '3000000', deliverBy: '2026-12-02T11:00:00Z' };

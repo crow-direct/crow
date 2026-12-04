@@ -1,4 +1,4 @@
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface SlackOptions {
   botToken: string;

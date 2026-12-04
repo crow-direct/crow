@@ -6,7 +6,7 @@ import type { Runner, RunnerResult } from '../src/runner.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const REQ = 'r-0123456789abcdef01234567';
 const TS = '1764669600.000100';

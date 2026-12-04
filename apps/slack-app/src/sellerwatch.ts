@@ -1,6 +1,6 @@
 import { alertText, type Alerts } from './alerts.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface WatchedSeller {
   address: string;

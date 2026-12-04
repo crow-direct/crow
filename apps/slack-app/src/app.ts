@@ -2,7 +2,7 @@ import { Alerts } from './alerts.ts';
 import type { Runner } from './runner.ts';
 import type { SlackApi } from './slack.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface Config {
   teamId: string;

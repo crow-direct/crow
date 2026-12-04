@@ -6,7 +6,7 @@ import { CrowSellerApp, readAnswer, toBaseUnits, type OfferSink, type QuoteReque
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const REQ = 'r-0123456789abcdef01234567';
 const REQ2 = 'r-fedcba9876543210fedcba98';

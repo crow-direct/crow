@@ -1,8 +1,10 @@
 # Crow for Slack
 
-Crow's Slack app connects a Slack channel to a procurement runner (`tools/procure` in the Crow repository). It has no model of its own. A person or any agent in the channel asks it to buy something; the runner decides whether the purchase fits the owner's rules and vault, and the app shows each step in the thread. Fork it to fit your own workspace or agent.
+Crow's Slack app connects a Slack channel to a procurement runner (`tools/procure` in this repository). It has no model of its own. A person or any agent in the channel asks it to buy something; the runner decides whether the purchase fits the owner's rules and vault, and the app shows each step in the thread. Fork it to fit your own workspace or agent.
 
 It needs Node 22.18 or later and no packages at run time. It talks to Slack through Socket Mode, so it needs no public web address.
+
+It lives in `apps/slack-app/` of Crow's repository, with its history; it was its own repository, `crow-slack-app`, until 2026-12-04. Run the commands below from `apps/slack-app/`.
 
 ## What it does
 
@@ -109,7 +111,7 @@ If the app runs on the always-on machine, the config lives there. Change it on t
 
 ## Tests
 
-`pnpm install && pnpm typecheck && pnpm test` runs the app against a local stand-in for Slack's Web API and Socket Mode (`test/standin.ts`), with no network and no tokens. `test/redteam.test.ts` holds the attack cases: bots approving, hedged replies, ambiguous threads, forged button values, rows injected into the card, and rounded amounts. Dependencies are for development only, and installs refuse any version published less than 14 days ago (`pnpm-workspace.yaml`).
+`pnpm install` at the repository root, then `pnpm typecheck && pnpm test` here, runs the app against a local stand-in for Slack's Web API and Socket Mode (`test/standin.ts`), with no network and no tokens. `test/redteam.test.ts` holds the attack cases: bots approving, hedged replies, ambiguous threads, forged button values, rows injected into the card, and rounded amounts. Dependencies are for development only, and installs refuse any version published less than 14 days ago (`pnpm-workspace.yaml`).
 
 ## Known limits
 

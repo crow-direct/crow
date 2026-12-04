@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface RunnerResult {
   code: number;

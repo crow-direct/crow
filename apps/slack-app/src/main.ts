@@ -7,7 +7,7 @@ import { SellerWatch, type WatchedSeller } from './sellerwatch.ts';
 import { SlackApi } from './slack.ts';
 import { runSocket } from './socket.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
 

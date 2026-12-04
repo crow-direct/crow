@@ -9,9 +9,8 @@ import { SellerWatch } from '../src/sellerwatch.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
-type J = any;
+type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const TS = '1764669600.000100';
 const NOW = Date.parse('2026-12-03T09:00:00Z');
 const REQ = 'r-0123456789abcdef01234567';
 const config = (o: Partial<Config> = {}): Config => ({ teamId: 'T1', channels: ['C1'], requesters: ['UOWNER'], approvers: ['UAPPROVER'], folder: '/agent', deliver: 'hash', maxFileBytes: 1_000_000, botUserId: 'UCROW', botId: 'BCROW', ...o });
