@@ -54,7 +54,7 @@ Inferred: the PR body named T-686 in prose, and `reserve` still handed out T-686
 
 ## Handoff
 
-- Merge the crow-private PR first, then this one. A session that reserves with the old `ids.mjs` between the two merges gets a number with no tag; push its tag by hand (`git tag -a task/T-nnn -m "<slug>" origin/main` and `git push origin refs/tags/task/T-nnn`) before its PR runs `id-check`.
+- crow-ops-private PR 97 merged on 2026-12-04, before this one. On main, every task file from T-686 on has its tag (`task/T-686` to `task/T-703` were on rafaeldavid/crow when this branch last merged main), so `id-check` passes. A number reserved without a tag needs it pushed by hand (`git tag -a task/T-nnn -m "<slug>" origin/main` and `git push origin refs/tags/task/T-nnn`) before its PR runs `id-check`.
 - Rafa: a tag ruleset on rafaeldavid/crow for `refs/tags/task/*` that blocks updates and deletions, so a claimed number stays claimed. Creation stays open: `reserve` creates the tags from each session's own push credentials. No `.github/` change was needed.
 - `id-check` checks every task file from T-686 on, not only the files new in the PR. An older file passed the same check when it merged, so the result is the same, and the job needs no fetch of the base commit. A deleted tag would fail every later PR until it is pushed again; the ruleset prevents that.
 - `id-check` fails closed when `git ls-remote` cannot reach GitHub: the error stops the script with a non-zero exit.
