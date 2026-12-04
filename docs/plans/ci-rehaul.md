@@ -1,6 +1,6 @@
 # CI rehaul plan, 2026-12-03
 
-**State: approved, in progress.** Rafa approved carrying it out on 2026-12-04 ("ok fix it across all github repos of this project"). Recommendations 1 and 2 are T-680 (PR 937) and T-685 (PR 939); 3, 4, 6 and 7 are T-681, T-682, T-683 and T-684, each in its own session. Recommendation 5 (a ruleset setting) waits for PR 937 to merge.
+**State: approved, in progress.** Rafa approved carrying it out on 2026-12-04 ("ok fix it across all github repos of this project"). Recommendations 1 and 2 are T-680 (PR 937) and T-685 (PR 939); 3, 4, 6 and 7 are T-681, T-682, T-683 and T-684, each in its own session. Recommendation 5 changed to leaving the setting off, on the coordinator's rule of 2026-12-04. Merged so far: PRs 940, 935, 934, 937 and 946.
 
 ## Summary
 
@@ -129,13 +129,13 @@ One recommendation per problem, cheapest first within each.
 - **Risk: low.** The tags are public and carry only the number and the branch slug, which branch names already show. Slugs must not name a customer (`customer-names-private`). The certified release uses `--latest`, so the extra tags do not change it [inferred].
 - **Rejected: a reservations file in the public repository.** Every reservation would need a PR, and two sessions reserving at once would conflict.
 
-### 5. Branches behind `main`: require them up to date
+### 5. Branches behind `main`: do not require them up to date
 
-- **Change:** set `strict_required_status_checks_policy: true` on the `main` ruleset and `allow_update_branch: true`, after recommendation 1 has landed. A PR behind `main` then cannot merge until `gh pr update-branch` and one more green run.
-- **Measured need:** none yet (0 of 82 push runs failed). It replaces the coordinator's manual rule.
-- **Cost:** two settings for Rafa.
-- **Risk: low after recommendation 1, high before it.** With committed bundles, each update would need a rebuild commit on every open package PR. Each merge makes every other green PR run again, 7 min 25 s at p50. At about 25 merges a day that is acceptable [inferred].
-- **Not available: GitHub's merge queue.** It needs a repository owned by an organization, and `rafaeldavid` is a user account [documented, GitHub docs; measured, `gh api users/rafaeldavid`]. Moving the repository to an organization is Rafa's decision and reaches outside the repository.
+- **Decision (coordinator, 2026-12-04):** leave `strict_required_status_checks_policy: false`. The coordinator merges a PR once it is green and mergeable, then watches `main`'s CI. A PR is not brought up to date before it merges.
+- **Why:** with the generated bundles out of git (recommendation 1), two green PRs rarely conflict in a way only a rebuild shows. Requiring up to date makes every merge re-run every other open PR's CI, 7 min 25 s at p50. On 2026-12-04, bringing six PRs up to date one at a time took most of a day, and two out-of-turn merges put one PR behind twice [measured].
+- **The safety net:** `main`'s push run. 0 of 82 push runs failed from 2026-11-26 to 2026-12-03 [measured]. A red `main` gets a fix PR first, before any other merge.
+- **Revisit when:** `main`'s push run fails twice in a week from merging a PR that was behind.
+- **Not available either way: GitHub's merge queue.** It needs a repository owned by an organization, and `rafaeldavid` is a user account [documented, GitHub docs; measured, `gh api users/rafaeldavid`].
 
 ### 6. Dependency scan: fail a PR only on what it adds
 
@@ -181,13 +181,13 @@ Small PRs, each proven by a named CI run. "Rafa" marks a PR that needs his appro
 | 3 | Fast-moving bundles and pages out of git; deploy and certified release build fresh (rec. 1, part b) | site | a test commit that changes `packages/settlement` only goes green; the deploy's `--out` build matches the live hashes, run locally |
 | 4 | CI test lists move to `ci/*.txt` (rec. 3), Rafa | CI | a test commit adding a gated test with only a list edit goes green; a commit leaving it out fails `ci-gated` |
 | 5 | Reservation tags, four-digit IDs (rec. 4), plus Rafa's tag ruleset | tooling, both repos | a test PR with an unreserved number fails `id-check`; it passes after `reserve` |
-| 6 | Require up to date and allow updates (rec. 5), Rafa, settings only | settings | a PR behind `main` shows "out of date" and cannot merge |
+| 6 | Dropped: no "require up to date" (rec. 5) | none | `main`'s push runs stay green |
 | 7 | Dependency scan on the PR's additions, daily scan of `main` (rec. 6), Rafa | CI | a test PR adding a package with a known advisory fails; a PR touching `package.json` only passes while an old advisory sits in `main` |
 | 8 | Two flaky-test tasks (rec. 7) | settlement, examples | each fix's run, plus 20 local repeats of the test passing |
 | 9 | Measure again a week after 1 to 7, with this plan's method; then decide on rec. 8 | metrics | the new failure table |
 | 10 | Nightly slow checks (rec. 9), Rafa; after PR 933 lands | CI | one nightly run with its determinism list and mutation scores |
 
-PRs 1, 4, 5 and 7 touch separate files and can run in parallel. PR 3 follows PR 2. PR 6 follows PR 3.
+PRs 1, 4, 5 and 7 touch separate files and can run in parallel. PR 3 follows PR 2.
 
 ## Appendix: every failed `ci` run on a pull request, 2026-11-26 to 2026-12-03
 
