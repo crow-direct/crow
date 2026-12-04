@@ -35,25 +35,24 @@ Non-goals: fixing the advisories on `main`; gitleaks and CodeQL; the sibling tas
 
 ## Evidence
 
-Measured on this Mac, 2026-12-04:
-
-- `pnpm vitest run tests/osv-diff.test.ts`: 1 file, 8 tests passed, 1.4 s.
-
 Measured in CI on PR 935, 2026-12-04:
 
 - `main` carries a live advisory: GHSA-m6qr-m48x-3xhh (CVE-2026-137198), cross-spawn 7.0.6, in `pnpm-lock.yaml` and `tools/one-click/package-lock.json`. The old scan failed another pull request on it (run 47289642370, 07:29 UTC).
-- The change itself, d50fc005: base and head each list GHSA-m6qr twice, the added list is empty, and the scan passes (run 47310961072).
-- Test commit 94cc4c72 changes only `package.json` (version 0.0.0 to 0.0.1). The scan passes with GHSA-m6qr on both sides (run 47311085967).
-- Test commit 1bf387ad adds `tools/osv-probe/package-lock.json` with lodash 4.17.20. The scan fails and names 4 added advisories: GHSA-29mw-wpgm-hmr9, GHSA-35jh-r3h4-6jhm, GHSA-r5fr-rjxr-66jc and GHSA-xxjr-mmjv-4gpg (run 47311167382).
-- Both test commits are reverted (b6120744, e5652335); the branch matches d50fc005 again.
+- The inline comparison, c71f2d41: base and head each list GHSA-m6qr, the added list is empty, and the scan passes (run 47311999709).
+- Test commit ce7f5a7e changes only `package.json` (version 0.0.0 to 0.0.1). The scan passes with GHSA-m6qr on both sides (run 47312017209).
+- Test commit c2d77622 adds `tools/osv-probe/package-lock.json` with lodash 4.17.20. The scan fails and names 4 added advisories: GHSA-29mw-wpgm-hmr9, GHSA-35jh-r3h4-6jhm, GHSA-r5fr-rjxr-66jc and GHSA-xxjr-mmjv-4gpg (run 47312039766).
+- Both test commits are reverted (4a32ebb5, 706a4d41); the branch matches c71f2d41 again.
 - A manual run on the branch takes the scheduled path: it scans every lockfile and fails on GHSA-m6qr, as the daily scan of `main` will until the advisory is fixed or ignored (run 47311511164).
+- A first version used a Node script with an 8-case unit test; the same two proofs passed and failed with it (runs 47311085967 and 47311167382). The coordinator asked to cut code, so the comparison moved inline and the script and test were deleted.
 
-The same change in the other repositories:
+The same change in the other repositories, the workflow file only:
 
-- rafaeldavid/gofer PR 14 and rafaeldavid/crow-slack-app PR 10. Their job ran on pull requests and on every push to `main`; the push trigger becomes the daily scan. Each carries a copy of `scripts/osv-diff.mjs` and a `node:test` file that runs it on fixture scans: 4 of 4 pass and `pnpm typecheck` passes in each, measured on this Mac.
+- rafaeldavid/gofer PR 14: the scan passes; base and head both list GHSA-m6qr, 0 added (run 47312096669).
+- rafaeldavid/crow-slack-app PR 10: the scan passes; no advisories on either side (run 47312108708).
+- Their job ran on pull requests and on every push to `main`; the push trigger becomes the daily scan.
 
 ## Handoff
 
 - The coordinator merges the three pull requests after CI, on Rafa's approval of 2026-12-04.
-- Once this merges, the first daily scan of `main` fails on GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6) unless a fix or an `osv-scanner.toml` entry lands first. That is the scan working; the advisory needs its own change.
-- The three copies of `osv-diff.mjs` must change together. If they drift, rafaeldavid/crow's copy is the reference.
+- Once this merges, the first daily scan of `main` fails on GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6) unless a fix or an `osv-scanner.toml` entry lands first. That is the scan working; the advisory needs its own change. gofer's `main` carries the same advisory.
+- No `osv-scanner.toml` entry was dropped. None has expired, and the daily scan of `main` still fails on any advisory, so each entry still keeps that scan green. Entries now matter only for the daily scan; a pull request no longer fails on them.
