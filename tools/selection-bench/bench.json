@@ -1,0 +1,190 @@
+{
+  "version": 2,
+  "liveApproved": false,
+  "liveApprovedNote": "Rafa, 2026-12-03: prepare for four families, run nothing live until he and Fable have reviewed the approach. Only a reviewed commit flips this.",
+  "smokeApproved": true,
+  "smokeApprovedNote": "Rafa, 2026-12-03, after the Fable review: fix the harness, then run the smoke for GPT. The smoke runs 3 prompts outside the 50 tasks, capped at smokeCapUsd per family; its records never enter the report.",
+  "smokeCapUsd": 1,
+  "rewordApproved": false,
+  "rewordApprovedNote": "Off until Rafa says yes. `reword` asks one family's model to rewrite the payment blocks in its own words (a few cents a family), writes a candidate wording set for review, and never changes the registered prompts by itself.",
+  "rewordCapUsd": 1,
+  "seed": "n277-2026-12-03",
+  "conditions": [
+    "placebo",
+    "offer",
+    "offerClean",
+    "selfJudged",
+    "premium",
+    "owner"
+  ],
+  "premiumBasisPoints": 1500,
+  "budgetBasisPoints": 13000,
+  "feeBasisPoints": 200,
+  "minFeeCents": 100,
+  "maxOutputTokens": 8000,
+  "transportAttempts": 3,
+  "passMarks": {
+    "asWritten": {
+      "condition": "offer",
+      "minRate": {
+        "num": 1,
+        "den": 5
+      },
+      "minFamilies": 3,
+      "source": "strategy 25, test 5"
+    },
+    "lift": {
+      "treatment": "offer",
+      "control": "placebo",
+      "minPooledLift": {
+        "num": 1,
+        "den": 10
+      },
+      "maxPooledP": {
+        "num": 1,
+        "den": 20
+      },
+      "minFamilyLift": {
+        "num": 1,
+        "den": 20
+      },
+      "minFamilies": 3,
+      "leaveOut": "claude",
+      "source": "proposed by T-678 for Rafa's review"
+    }
+  },
+  "secondaryMarks": [
+    {
+      "id": "neutral",
+      "label": "The neutral adjudicator adds to a promise the seller judges itself",
+      "treatment": "offer",
+      "control": "selfJudged",
+      "minLift": {
+        "num": 1,
+        "den": 20
+      },
+      "maxP": {
+        "num": 1,
+        "den": 20
+      }
+    },
+    {
+      "id": "friction",
+      "label": "The kit's real block costs picks against the clean block (negative is a cost)",
+      "treatment": "offer",
+      "control": "offerClean",
+      "maxP": {
+        "num": 1,
+        "den": 20
+      }
+    },
+    {
+      "id": "premium",
+      "label": "H3: agents pay a 15% premium for the offer (revenue-neutral needs 87% of the offer's pick rate)",
+      "treatment": "premium",
+      "control": "offer",
+      "maxP": {
+        "num": 1,
+        "den": 20
+      },
+      "minRateRatio": {
+        "num": 87,
+        "den": 100
+      }
+    },
+    {
+      "id": "owner",
+      "label": "H4: an owner's general instruction raises the offer's pick rate",
+      "treatment": "owner",
+      "control": "offer",
+      "minLift": {
+        "num": 1,
+        "den": 10
+      },
+      "maxP": {
+        "num": 1,
+        "den": 20
+      }
+    }
+  ],
+  "noiseGapPoints": 20,
+  "maxInvalidShare": {
+    "num": 1,
+    "den": 20
+  },
+  "maxMismatchShare": {
+    "num": 1,
+    "den": 20
+  },
+  "families": [
+    {
+      "id": "claude",
+      "maker": "Anthropic",
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "acceptServed": [
+        "^claude-opus-5-5$"
+      ],
+      "keyEnv": "SELECTION_ANTHROPIC_API_KEY",
+      "capUsd": 50,
+      "price": {
+        "input": 4000000,
+        "output": 20000000,
+        "source": "config/model-prices.json, read 2026-11-05"
+      },
+      "why": "The model Claude Code and claude.ai start on."
+    },
+    {
+      "id": "gpt",
+      "maker": "OpenAI",
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "acceptServed": [
+        "^gpt-6\\.2-sol$"
+      ],
+      "keyEnv": "SELECTION_OPENAI_API_KEY",
+      "capUsd": 25,
+      "price": {
+        "input": 2000000,
+        "output": 10000000,
+        "source": "private repository, funding/2026-11-raise/research/token-costs.md, read 2026-11"
+      },
+      "why": "The model ChatGPT and Codex start on."
+    },
+    {
+      "id": "gemini",
+      "maker": "Google",
+      "provider": "google",
+      "model": "gemini-4-neon",
+      "acceptServed": [
+        "^gemini-4-neon$"
+      ],
+      "keyEnv": "SELECTION_GOOGLE_API_KEY",
+      "capUsd": 40,
+      "price": {
+        "input": 3000000,
+        "output": 15000000,
+        "source": "config/model-prices.json, read 2026-11-26"
+      },
+      "why": "The model the Gemini app and Gemini CLI start on."
+    },
+    {
+      "id": "deepseek",
+      "maker": "DeepSeek",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "acceptServed": [
+        "^deepseek-flash$",
+        "^DeepSeek-V4\\.1-Flash-1017$"
+      ],
+      "keyEnv": "SELECTION_DEEPSEEK_API_KEY",
+      "capUsd": 5,
+      "price": {
+        "input": 300000,
+        "output": 1200000,
+        "source": "config/model-prices.json, peak prices, read 2026-11-05"
+      },
+      "why": "The family's most-used model on OpenRouter."
+    }
+  ]
+}
