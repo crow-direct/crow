@@ -122,3 +122,5 @@ d7715672aa47ef45f33ac0878b076ed4b7e14189:tools/envelope-proof/methods/guest/Carg
 864708110eaa2599d175f7bd20ac43efd883a168:site/seller-worker.mjs:generic-api-key:86388
 # False positive: the public tUSDC contract address on Sepolia in a test, named TOKEN; replaced by a runtime fake in bc082f02.
 a01605a121c40f5a48fc66bbf17a4a0393b9c732:tools/procure/procure.test.ts:generic-api-key:17
+# False positive: the EIP-712 digest pin of the public DealKey struct in a binding test (T-675), named after the type, not a secret.
+840912b53879601f1bf707cc9ca32e7b8fac603d:packages/core/src/eip712.binding.test.ts:generic-api-key:262

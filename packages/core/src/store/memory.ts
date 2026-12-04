@@ -17,6 +17,10 @@ export class MemoryCiphertextStore implements CiphertextStore {
     return id;
   }
 
+  async delete(id: Sha256): Promise<boolean> {
+    return this.#objects.delete(idHex(id));
+  }
+
   async get(id: Sha256): Promise<Uint8Array> {
     const bytes = this.#objects.get(idHex(id));
     if (!bytes) throw new StoreError('not_found');

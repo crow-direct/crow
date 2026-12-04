@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.17/judgment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.19/judgment.schema.json",
   "title": "Judgment record",
   "type": "object",
   "required": [

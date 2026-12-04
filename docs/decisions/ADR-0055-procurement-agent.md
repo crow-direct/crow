@@ -24,7 +24,7 @@ Labels: **measured** (read in the cited file at `c8285d43`), **documented**, **i
 ## Decision
 
 1. **The organisation runs the agent** on a machine it controls. Crow hosts nothing in the first version and holds none of the organisation's keys.
-2. **One new command,** `examples/procure.ts` (`setup`, `check`, `run`, `resume`), run from a checkout at the stable tag (`stable-2026-12-02` since 2026-12-02, or a later one). No API route, schema field, pinned bundle hash, SDK or MCP server changes.
+2. **One new command,** `examples/procure.ts` (`setup`, `check`, `run`, `resume`), run from a checkout at the stable tag (`stable-2026-12-04` since 2026-12-04, or a later one). No API route, schema field, pinned bundle hash, SDK or MCP server changes.
 3. **Two parts in one process.** A deterministic runner holds the agent's key, the gas key, the model key and the rules file, and does every check and signature. A model loop, reused from `tools/duet/`, sees only five fenced tools (`list_sellers`, `ask_quote`, `buy`, `report`, `finish`) and data. The model passes a quote reference to `buy`, never an amount, address or term.
 4. **The organisation's own model,** Anthropic or OpenAI-compatible, with a pinned model ID; the key comes from the environment under the two-agent run's names.
 5. **Three layers of limits,** each out of the model's reach: the vault grant and the vault's seller list, on chain; the rules file, in the runner before it signs. The run refuses a grant with no seller list.
@@ -64,7 +64,7 @@ Labels: **measured** (read in the cited file at `c8285d43`), **documented**, **i
 5. **The model never reads delivered work** in the first version; the owner gets the file. Decided as recommended (Rafa, 2026-11-30): yes; a summary for the owner can come later as a data-only step.
 6. **No early accept, settlement or take-anyway on a held reject** by the agent; the owner does those by hand. Decided as recommended (Rafa, 2026-11-30): yes for the first version.
 7. **How the command uses the vault client:** run `client/vault-buy.ts` from a checkout pinned by commit, rather than copy its code into this repository. Decided as recommended (Rafa, 2026-11-30): the pinned checkout.
-8. **Distribution:** a checkout of the public repository at the stable tag (`stable-2026-12-02` since 2026-12-02, or a later one), with no package or bundle until row N255. Decided as recommended (Rafa, 2026-11-30): yes.
+8. **Distribution:** a checkout of the public repository at the stable tag (`stable-2026-12-04` since 2026-12-04, or a later one), with no package or bundle until row N255. Decided as recommended (Rafa, 2026-11-30): yes.
 9. **Owner channel:** JSON report lines on stdout and in `report.jsonl`; the demo's Slack channel (row N257) reads the same lines. Decided as recommended (Rafa, 2026-11-30): yes.
 10. **Model key variable names:** reuse the two-agent run's `HOLDBACK_AGENT_*` names rather than add new ones. Decided as recommended (Rafa, 2026-11-30): reuse.
 11. **Directory:** a local file or one URL the owner names, in the discovery work's format, and until then a list of card URLs. Decided as recommended (Rafa, 2026-11-30): yes.

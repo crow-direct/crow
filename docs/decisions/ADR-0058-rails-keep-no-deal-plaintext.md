@@ -1,10 +1,10 @@
 # ADR-0058: Crow's servers keep no readable deal content once a deal settles
 
-- **Status:** Proposed, 2026-12-03 (T-667, roadmap row N278). Rafa set the rule on 2026-12-03 ("Nothing unencrypted"; "once deal is settled"; "the buyer and seller should be able to keep the information indefinitely") and said "Yes, start building".
+- **Status:** Proposed, 2026-12-03 (T-667, roadmap row N278). Amended 2026-12-03 for the three residuals (T-669). Rafa set the rule on 2026-12-03 ("Nothing unencrypted"; "once deal is settled"; "the buyer and seller should be able to keep the information indefinitely") and said "Yes, start building".
 - **Date:** 2026-12-03
 - **Research:** the investigation in crow-private `security/2026-12-03-deal-data-retention.md` at 76c52e4, which maps every holder with file and line; and a research pass by a Fable max-effort agent on 2026-12-03, given `CLAUDE.md`, ADR-0001, ADR-0020, ADR-0024, ADR-0031, ADR-0049, ADR-0050, ADR-0053, ADR-0057, `docs/neutrality.md`, the investigation and five questions, not a conclusion.
 - **Builds on:** ADR-0001 (neutrality), ADR-0020 (privacy model), ADR-0024 (sealed terms, the part cipher), ADR-0031 (phase one: no appeals or bonds on a chain), ADR-0050 (coded verdicts carry no judge-written string), D26 (the law is the backstop), D32 (parties carry responsibility), D35 (rails, not a record-keeper).
-- **Changes:** `spec/schemas` 0.16 to 0.17 (additive); the OpenAPI document 0.6 to 0.7 gains one route, `getDeletion`. The EIP-712 domain stays 0.8, no signed struct changes, and no signature or commitment ID moves. No contract change.
+- **Changes:** `spec/schemas` 0.16 to 0.17 (additive), then 0.19 in the amendment (additive; T-675 took 0.18); the OpenAPI document 0.6 to 0.7 gains one route, `getDeletion`. The EIP-712 domain stays 0.8, no signed struct changes, and no signature or commitment ID moves. No contract change.
 
 Labels: **measured** (read in the code or run on 2026-12-03), **inferred**, **guessed**.
 
@@ -90,8 +90,51 @@ For the deletion record: an operator-signed record at its own route (chosen) aga
 - **The API contract:** schema 0.17. `judgment.schema.json` gains `notes`, `redacted`, `SealedProseVerdict`, `SealedNotes` and `JudgmentNotes`; a new `deletion.schema.json`; `commitment.schema.json` admits pruned terms. The OpenAPI document gains `getDeletion`. Every document that passed 0.16 passes 0.17.
 - **Readers:** a record's reasons need the reader's key. `examples/` gains a reader that opens the notes. The pinned bundles embed core's validators and go stale until `node site/build.mjs` runs; that rebuild moves their pins and waits for the coordinator.
 - **SimChain worlds** delete their records and adjudicator copies at the final state like a chain world, but their journal (`j:`) keeps each submitted message, terms included, because replay re-verifies them. SimChain worlds run locally and in tests only; the live service settles on a chain.
-- **Residuals for the next PR:** a book left `behind` the chain keeps `finalAt` null while its view shows the contract's final stage, and an offer the primary never accepts gets no operator-sent expiry, so neither reaches a final state the deletion sees [measured: the research pass]. Reference files a check names sit in the public ciphertext store as plaintext the buyer uploaded; several deals may share one, so they need their own rule.
+- **Residuals:** a book left `behind` the chain, an offer the primary never accepts, and reference files in the public content store. The amendment below (T-669) closes each one.
 - **Not in this change:** the model providers' retention (E), and per-deal adjudicator keys (G): one World secret derives all three demo adjudicators' decryption keys, so the rails still hold a key that opens a delivery's ciphertext.
+
+## Amendment, 2026-12-03: the three residuals (T-669)
+
+The first build left three holders outside the deletion. Each one now reaches it. Schema 0.18 (T-675) moves to 0.19, additive: `deletion.schema.json` gains the item kind `reference_file` and the optional field `finalSource`. No signed struct changes.
+
+### A book left behind the chain counts as final when the contract's stage is final
+
+- **The gap** [measured]: when this node cannot rebuild a transaction for a deal, its book stops (`behind`) and its state view shows the contract's stage, read with `dealOf`, while `finalAt` stays null. Example on Sepolia: deal `0x53a891546e7795c930cd7fc09e605fe44cd6c9d956fc202307c5326f8352f3d9`, offered on 2026-11-30, reads Refunded on the contract after an `agreeAndFund` whose calldata carried no valid signatures. Its terms would stay on the rails for good.
+- **The rule:** for deletion only, a behind book whose last read contract stage is Released, Refunded or Settled is final. The contract allows no step out of those three stages, so the read cannot be overtaken [measured: `HoldbackRules.sol`; every function checks its stage first]. Settlement does not change: the view still reports `finalAt: null`, the book stays behind, and the operators' timeouts already read the contract for such a deal (T-228).
+- **The time:** the contract keeps no time for every final step, so the node notes when it first read the final stage (`Behind.finalSeenAt`, kept with the book). The deletion record carries `finalSource: "contract_stage"` and that time as `finalAt`, which is no earlier than the transition.
+- **After deletion:** a delivery sent later to rebuild such a book (`join`) is refused, because the terms body is gone and the book has nothing left to settle. The World keeps watching a behind book until its stage is final, instead of dropping it when its own work ends.
+
+### An offer the primary never accepts expires
+
+- **The gap** [measured]: the operators' timeouts sent the expiry only for an accepted offer, so an offer no adjudicator answered stayed Offered on a chain, with its terms.
+- **The rule:** the operators now expire an Offered deal once `offerExpiresAt` and the 60 s grace pass. Settlement already allowed it: core refuses an acceptance after `offerExpiresAt` and allows `expire` from Offered after it [measured: `state.ts`, `adjudicatorAccept`, `step`], and any party could already send the trigger. The step changes only the book: one block read and one `dealOf` read confirm the contract holds nothing for the deal, and no transaction or gas is spent. Expired is final, so the deletion removes its terms.
+
+### Reference files go when no open deal names them
+
+- **The gap** [measured]: a `reference_row_match_min` check names a file the buyer uploads to the public content store (`POST /v1/ciphertext`, `ct:`), in plaintext, readable by anyone with the hash. Several deals may name one file, so it is no single deal's content.
+- **The rule:** when a deal is retired, the operator collects the reference hashes its readable terms name (`reference_row_match_min` only). It deletes a file from its store, and lists it as `reference_file` in the deal's deletion record, when three things hold: the stored bytes are UTF-8 text (a reference is plaintext; every ciphertext the store holds is AES-GCM output, which is not), no deal it has not yet retired names that hash anywhere in its state, and no retired deal's delivery ciphertext is that hash. It checks again just before writing the pending row, after the settlement prune. Otherwise the hash waits in a row (`rfp:`), and each pass retries it. A file deleted on a later pass is listed in no record: the record of the deal that named it is already signed. The item's SHA-256 is the file's store ID.
+- **Why "not yet retired":** a deal stays a holder until its own deletion runs, so the last deal to close lists the file, and a pass between a deal's final state and its retirement cannot remove a file the deal will list.
+- **What a deal counts as naming:** for a deal not yet retired, any `sha256:` store ID in its state (terms, inputs, delivery, signed messages) or in this node's relay copy of its delivery. The operator reads each deal's IDs once and caches them by object, so a check costs one lookup. A deal whose terms are sealed counts as naming every file, since the operator cannot read them. For a retired deal, only its delivery's ciphertext counts, so naming another deal's delivery ciphertext as a reference never deletes it.
+- **Re-upload:** a later deal that names a deleted file needs the bytes again. Its primary declines the offer until the store holds them (T-327), and a party re-uploads with `POST /v1/ciphertext`. The store ID is the hash, so the same bytes return to the same ID.
+- **Left out:** a reference named only inside sealed terms or in `sealedChecks` is invisible to the operator, so its file stays. No adjudicator runs sealed checks today. A sealed open deal holds every file until it closes, so a far-future sealed offer keeps reference files on the rails (Low, privacy only). Files a deliverable's `inputs` name are not deleted.
+- **Residual (Low):** a stranger who knows a public reference's hash can name it in an offer of its own and let the offer expire, which deletes the file before a buyer's later offer names it. The buyer's primary declines until the buyer uploads it again; no funds move (`residual: a stranger who knows a public reference's hash…`, `apps/demo-cloud/src/retire-files.redteam.test.ts`). The file is public by design (D35).
+
+### The red team (2026-12-03)
+
+The red-teamer agent ran 9 attack tests against the first build (`apps/demo-cloud/src/retire-files.redteam.test.ts`, `apps/operator/src/retire-files.redteam.test.ts`). Payouts, the behind-book path and the unaccepted-offer expiry held [measured and inferred, per its report].
+
+- **Fixed, High:** a stranger named any store object, such as a standing seller's delivery ciphertext stored once at publish, as a deliverable input or a reference in an offer of its own, let the offer expire, and the operator deleted the object. Later takes of that standing offer could not deliver. Now only references are deleted, and only when their bytes are UTF-8 text (`attack.stranger-deletes-unnamed-file`).
+- **Fixed, High:** each waiting file serialized every deal before the first that named it, on every pass; 40 offers of 4,000 inputs each made one pass's sweep take 4.2 to 5.0 s with 120 waiting files [measured by the red team]. The operator now caches each deal's store IDs and looks a file up in one index; the same flood with 19 waiting files sweeps in 60 ms [measured] (`attack.inputs-flood-stalls-passes`).
+- **Fixed, Medium:** 128 or more shared files went into one storage write, past the Durable Object's 128-key limit, so the deletion failed for good. The rows are written in chunks (`attack.many-shared-files-block-deletion`).
+- **Fixed, Low:** a resumed deletion, or one that a new deal raced during the prune, removed a file an open deal had just named. The check runs again before the pending row (`attack.pending-reference-resumed-after-reuse`, `attack.reference-named-during-retire`).
+- **Left, Low:** each `expire_offer` makes two chain reads outside the per-pass read cap; offers Crow's primary accepted already had this path. Left for a follow-up.
+
+### Fixtures
+
+- `neutrality.reference-shared-by-open-deal` (`apps/demo-cloud/src/retire-files.test.ts`): a file two deals name stays while the second is open, the second still judges against it and settles, and its deletion record lists the file.
+- `neutrality.unaccepted-offer-expires` (`apps/demo-cloud/src/timeouts.anvil.test.ts`): an offer whose primary never answers expires with no transaction, its terms are deleted, and a funded deal beside it is Released.
+- `neutrality.behind-final-deletes` (`apps/demo-cloud/src/timeouts.anvil.test.ts`): a delivery sent straight to the contract leaves the book behind; the operators' fallback and default refund the buyer on the contract; the deletion runs on the contract's stage with `finalSource: "contract_stage"`, and the view keeps `finalAt: null`.
+- `packages/settlement/evm/timeouts.test.ts`: a behind book is not pruned before its contract stage is final, and its `finalSeenAt` survives a restart.
 
 ## Litmus tests
 

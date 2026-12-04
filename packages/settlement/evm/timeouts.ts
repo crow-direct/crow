@@ -55,6 +55,8 @@ const BACKOFF = {
 export function nextTimeout(s: EscrowState): DueTimeout | null {
   const t = s.terms.timing;
   switch (s.kind) {
+    case 'Offered':
+      return { kind: 'expire_offer', at: Date.parse(t.offerExpiresAt), rank: 1 };
     case 'AcceptedByAdjudicator':
     case 'Agreed':
       return { kind: 'expire_offer', at: Math.min(Date.parse(t.offerExpiresAt), Date.parse(t.fundBy)), rank: 1 };
