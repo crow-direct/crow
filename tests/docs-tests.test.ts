@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CI_DOCS_LIST, readCiPaths } from '../scripts/health.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 
@@ -23,9 +24,7 @@ const MENTIONS_ONLY: Record<string, string> = {
 
 const READS_DOCS = /docs\/|docs'|ls-files|[A-Z][A-Za-z_-]*\.md\b/;
 
-const ci = readFileSync(`${root}.github/workflows/ci.yml`, 'utf8');
-const job = ci.slice(ci.indexOf('\n  docs-tests:'), ci.indexOf('\n  test:'));
-const named = [...job.matchAll(/[\w./-]+\.test\.ts/g)].map((m) => m[0]);
+const named = readCiPaths(CI_DOCS_LIST);
 
 const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples/', 'tools/', 'tests/'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   .split('\n')
@@ -33,7 +32,7 @@ const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples
 const readers = tracked.filter((p) => READS_DOCS.test(readFileSync(`${root}${p}`, 'utf8')));
 
 describe('the docs tests job', () => {
-  it('names test paths that exist', () => {
+  it('lists test paths that exist in ci/docs-tests.txt', () => {
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((p) => !existsSync(`${root}${p}`))).toEqual([]);
   });
