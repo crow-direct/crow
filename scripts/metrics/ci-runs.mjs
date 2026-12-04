@@ -10,7 +10,7 @@ export const REPO = 'rafaeldavid/crow';
 
 export const DOCS_ONLY = /^(docs\/.+|[^/]+\.md)$/;
 export const CHAIN_SIDE =
-  /^(contracts\/|scripts\/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages\/|apps\/(operator|adjudicator|demo-cloud|test-agents)\/|examples\/|fixtures\/|spec\/|config\/|\.github\/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)/;
+  /^(contracts\/|ci\/|scripts\/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages\/|apps\/(operator|adjudicator|demo-cloud|test-agents)\/|examples\/|fixtures\/|spec\/|config\/|\.github\/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)/;
 
 export const FORMAL_INPUTS = /^(formal\/|\.github\/workflows\/ci\.yml$)/;
 export const CONTRACTS_INPUTS = /^(contracts\/|fixtures\/beacon\/|\.gitmodules$|\.github\/workflows\/ci\.yml$)/;
