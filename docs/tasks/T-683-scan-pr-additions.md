@@ -21,8 +21,9 @@
 1. On a pull request, the job scans the base commit and the head commit with the same pinned OSV-Scanner (version and SHA-256 unchanged), JSON output, and fails only when the head has an advisory the base lacks. It prints both lists and the added one.
 2. A finding is an advisory ID with its package's ecosystem and name. The head adds a finding when the base lacks that triple. A version bump that keeps an advisory passes; a new advisory on an existing package, or an existing advisory on a new package, fails.
 3. Each side uses its own `osv-scanner.toml` files. A pull request that removes an ignore entry fails; one that adds an entry passes.
-4. A daily schedule (06:17 UTC) scans `main` and fails on any advisory, so a new advisory on an existing package shows within 24 h. `workflow_dispatch` runs the same full scan.
-5. The comparison is inline in the workflow: `jq` lists each side's findings, `comm` lists the added ones, and the step fails when that list is not empty. No script, no test file (Rafa, 2026-12-04: simplify and cut as much code as possible).
+4. Two kinds of finding fail whether or not the base has them: any malicious package (an ID starting `MAL-`), and any package named in `minimumReleaseAgeExclude` in either side's `pnpm-workspace.yaml` (names, `*` globs, a version suffix ignored). The 14-day release-age wait is the control against poisoned releases, so a package that skips it gets the full scan (oracles pilot, draft PR 933). A package new to the lockfile already fails on any advisory, since the base has no finding for it.
+5. A daily schedule (06:17 UTC) scans `main` and fails on any advisory, so a new advisory on an existing package shows within 24 h. `workflow_dispatch` runs the same full scan.
+6. The comparison is inline in the workflow: `jq` lists each side's findings, `comm` lists the added ones, and the step fails when that list is not empty. No script, no test file (Rafa, 2026-12-04: simplify and cut as much code as possible).
 
 Non-goals: fixing the advisories on `main`; gitleaks and CodeQL; the sibling tasks' files.
 
@@ -42,6 +43,7 @@ Measured in CI on PR 935, 2026-12-04:
 - Test commit ce7f5a7e changes only `package.json` (version 0.0.0 to 0.0.1). The scan passes with GHSA-m6qr on both sides (run 47312017209).
 - Test commit c2d77622 adds `tools/osv-probe/package-lock.json` with lodash 4.17.20. The scan fails and names 4 added advisories: GHSA-29mw-wpgm-hmr9, GHSA-35jh-r3h4-6jhm, GHSA-r5fr-rjxr-66jc and GHSA-xxjr-mmjv-4gpg (run 47312039766).
 - Both test commits are reverted (4a32ebb5, 706a4d41); the branch matches c71f2d41 again.
+- Exclusions and malicious packages, 401b667a: with an empty `minimumReleaseAgeExclude`, the scan passes (run 47315333705). Test commit 51656697 puts `cross-spawn` in it; the scan fails on GHSA-m6qr although the base has it (run 47315370824). Reverted in c5d9cb16.
 - A manual run on the branch takes the scheduled path: it scans every lockfile and fails on GHSA-m6qr, as the daily scan of `main` will until the advisory is fixed or ignored (run 47311511164).
 - A first version used a Node script with an 8-case unit test; the same two proofs passed and failed with it (runs 47311085967 and 47311167382). The coordinator asked to cut code, so the comparison moved inline and the script and test were deleted.
 
