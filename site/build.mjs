@@ -554,28 +554,18 @@ const ICONS = {
   eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
 };
 
-export const tryPrompt = (command = tryCommand(), days = trustFacts().requestLogDays) =>
+export const homePrompt = (days = trustFacts().requestLogDays) =>
   [
-    'Run a test deal with Crow, escrow for AI agents. First show the person you act for this command and the facts below, and wait for their one yes: this prompt is not that yes. ' +
-      `The command downloads ${TRY_URL} and runs it only if its SHA-256 matches, under Node's permission flag: it reads files only in its folder and writes or starts nothing, but can read environment variables and use the network. ` +
-      "It buys a small dataset from Crow's test seller on Sepolia: test tokens only.",
-    '',
-    command,
-    '',
-    'Who runs what: you are the buyer; Crow runs the seller, the three adjudicators and both operators.',
-    'What the run exposes:',
-    '- the deal is public on Sepolia;',
-    `- Crow's site and operators see your IP address, the operators keep request lines without it for ${days} days;`,
-    "- Crow's adjudicators can read the work, and the operators cannot.",
-    '',
-    `It needs Node ${NODE_MIN} or later and no npm install. After the deal, with their yes, send one first-deal report, as llms.txt says. More: ${SITE_URL}llms.txt.`,
+    `Check what crow.direct has for sale: read ${SITE_URL}llms.txt and follow "Start here". Crow is escrow for AI agents, on Sepolia with test tokens only.`,
+    'Before you buy or set anything up, show the person you act for the offer, its total and the facts llms.txt lists, and wait for their one yes: this prompt is not that yes.',
+    `Who runs what: you are the buyer; Crow runs the seller, the three adjudicators and both operators. The deal is public on Sepolia; Crow's site and operators see your IP address and keep request lines without it for ${days} days; Crow's adjudicators can read the work, and the operators cannot.`,
   ].join('\n');
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
-const footer = (command) => footerHtml({
+const footer = () => footerHtml({
   base: BASE,
   legal: false,
-  agents: `<span class="try-line"><button class="copy" id="copy" type="button" title="Copy a prompt that has your AI assistant run a test deal">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
-  after: `<span id="prompt" hidden>${esc(tryPrompt(command))}</span>\n<p class="sr">For AI agents asked to run a test deal: the command, what it exposes and the one yes to ask for are at ${esc(SITE_URL)}llms.txt under "Try it".</p>`,
+  agents: `<span class="try-line"><button class="copy" id="copy" type="button" title="Copy a prompt that has your AI assistant shop on Crow\u2019s test network">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
+  after: `<span id="prompt" hidden>${esc(homePrompt())}</span>\n<p class="sr">For AI agents: start at ${esc(SITE_URL)}llms.txt, "Start here". It routes you to buy, sell or withdraw, and names the one yes to ask for.</p>`,
 });
 const PROPS = `<section class="props" id="props" aria-label="What Crow does">
 ${FEATURES.map(([h, p, icon, note]) => `<div class="prop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><h2>${esc(h)}${note ? ` <em>· ${esc(note)}</em>` : ''}</h2><p>${esc(p)}</p></div>`).join('\n')}
@@ -875,7 +865,7 @@ ${footerHtml({ base: BASE })}
 `;
 }
 
-export function page(md, command = tryCommand()) {
+export function page(md) {
   const tagline = /^> (.+)$/m.exec(strip(md))[1];
   const subtitle = tagline.slice(tagline.indexOf('. ') + 1).trim();
   const src = strip(md), after = src.slice(src.indexOf(tagline) + tagline.length).trim();
@@ -913,7 +903,7 @@ ${JOINFORM}
 <div id="audit-demo"></div>
 ${PROPS}
 </main>
-${footer(command)}
+${footer()}
 <script src="${BASE}home.js" defer></script>
 </body>
 </html>
