@@ -171,3 +171,125 @@ forked('attack: a withdrawal refunds someone else\'s deposit', () => {
     expect(String(out.json['detail'])).not.toMatch(/Nothing was approved, moved or charged/);
   }, 240_000);
 });
+
+forked('a restart between the confirm sheet and the passkey signature', () => {
+  it('a fresh app built from the stored approvals takes the signature for an approval the old app prepared', async () => {
+    const ops = new Map<Hex, unknown>();
+    const codes = new Map<string, string>();
+    const restartable = () => createApp({
+      env: { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
+      store: memoryStore(),
+      vaultIndex: { initial: [], save: () => {} },
+      requests: { initial: [], save: () => {} },
+      agentIndex: { initial: [], save: () => {} },
+      pendingOps: { initial: [...ops] as Array<[Hex, never]>, save: (h, e) => void (e ? ops.set(h, structuredClone(e)) : ops.delete(h)) },
+      opCodes: { initial: [...codes], save: (h, c) => void (c === null ? codes.delete(h) : codes.set(h, c)) },
+    });
+    const before = await restartable();
+    const pk = passkey();
+    const agent = privateKeyToAccount(generatePrivateKey()).address;
+    const prep = await before(new Request('https://approve.crow.direct/r/prepare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ publicKey: pk.spki, query: `agent=${agent}&total=10&perPurchase=2&perDay=4&days=30` }) }), '198.51.100.21');
+    const prepared = (await prep.json()) as Record<string, unknown>;
+    expect(prep.status, JSON.stringify(prepared)).toBe(201);
+    expect(ops.has(prepared['hash'] as Hex)).toBe(true);
+    const after = await restartable();
+    const done = await after(new Request('https://approve.crow.direct/demo/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pk.assert(prepared['hash'] as Hex)) }), '198.51.100.21');
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect(ops.size).toBe(0);
+    const again = await after(new Request('https://approve.crow.direct/demo/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pk.assert(prepared['hash'] as Hex)) }), '198.51.100.21');
+    expect(again.status).toBe(400);
+  }, 180_000);
+});
+
+forked('attack: a stranger lists a vault under the agent\'s own vault name', () => {
+  const SHOWN = ['vault', 'grant', 'balance', 'budget', 'links', 'state', 'canBuy', 'module'];
+  const identity = (v: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(v).filter(([k]) => !SHOWN.includes(k))));
+  beforeAll(async () => {
+    app = await createApp({
+      env: { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
+      store: memoryStore(),
+      vaultIndex: { initial: [], save: () => {} },
+      requests: { initial: [], save: () => {} },
+      agentIndex: { initial: [], save: () => {} },
+    });
+  }, 120_000);
+
+  async function signedSetup(agentKey: Hex, extra: string) {
+    const agent = privateKeyToAccount(agentKey).address;
+    const query = `agent=${agent}&total=100&perPurchase=10&perDay=20&days=30${extra}`;
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    const signature = await privateKeyToAccount(agentKey).signMessage({ message: requestMessage(query, expiresAt) });
+    const opened = await call('POST', '/requests', { query, agent, expiresAt, signature }, '198.51.100.31');
+    expect(opened.status, JSON.stringify(opened.json)).toBe(201);
+    const code = String(opened.json['url']).split('/a/')[1]!;
+    const pk = passkey();
+    const prep = await call('POST', '/r/prepare', { publicKey: pk.spki, code }, '198.51.100.31');
+    expect(prep.status, JSON.stringify(prep.json)).toBe(201);
+    const done = await call('POST', '/demo/submit', pk.assert(prep.json['hash'] as Hex), '198.51.100.31');
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    return done.json['vault'] as Address;
+  }
+
+  async function strangerSetup(agent: Address, extra: string) {
+    const pk = passkey();
+    const prep = await call('POST', '/r/prepare', { publicKey: pk.spki, query: `agent=${agent}&total=1&perPurchase=1&perDay=1&days=30${extra}` }, '203.0.113.66');
+    expect(prep.status, JSON.stringify(prep.json)).toBe(201);
+    const done = await call('POST', '/demo/submit', pk.assert(prep.json['hash'] as Hex), '203.0.113.66');
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    return done.json['vault'] as Address;
+  }
+
+  it.each([
+    ['the four words the page picks', ''],
+    ['a name the agent chose', '&vaultName=Acme%20main'],
+  ])('with %s, the agent\'s lookup cannot tell its principal\'s vault from the stranger\'s', async (_how, extra) => {
+    await rpc('anvil_setBalance', [RELAYER, `0x${parseEther('1').toString(16)}`]);
+    const agentKey = generatePrivateKey();
+    const agent = privateKeyToAccount(agentKey).address;
+    const mine = await signedSetup(agentKey, extra);
+    const theirs = await strangerSetup(agent, extra);
+    const look = await call('GET', `/agent/${agent}`);
+    expect(look.status, JSON.stringify(look.json)).toBe(200);
+    const vaults = look.json['vaults'] as Array<Record<string, unknown>>;
+    const a = vaults.find((v) => String(v['vault']).toLowerCase() === mine.toLowerCase());
+    const b = vaults.find((v) => String(v['vault']).toLowerCase() === theirs.toLowerCase());
+    console.log(`lookup for ${agent}: principal's vault ${identity(a ?? {})}, stranger's vault ${identity(b ?? {})}`);
+    expect(a, 'the principal\'s vault is listed').toBeDefined();
+    if (b) expect(identity(b), 'what tells the stranger\'s vault apart, besides its address').not.toBe(identity(a!));
+    expect(a!['requestedByYou']).toBe(true);
+    expect(b?.['requestedByYou'] ?? false).toBe(false);
+    expect(b?.['name']).toBeUndefined();
+  }, 240_000);
+});
+
+forked('attack: a seller the card no longer lists keeps the checked label', () => {
+  it('after the card changes its seller, a restart still names the old payout as Crow\'s test seller', async () => {
+    const { knownSellers, sellerLabel } = await import('./request.ts');
+    const adj = { primary: '0x' + '71'.repeat(20), fallback: '0x' + '72'.repeat(20), appeal: '0x' + '73'.repeat(20) };
+    const OLD = '0x' + '0a'.repeat(20);
+    const NEW = '0x' + '0b'.repeat(20);
+    let seller = OLD;
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === 'https://cards.example/agent.json') return new Response(JSON.stringify({ type: 'crow-agent', seller, name: "Crow's test seller" }));
+      if (url === 'https://ops.example/.well-known/holdback.json') return new Response(JSON.stringify({ demo: { adjudicators: Object.entries(adj).map(([role, address]) => ({ role, address })) } }));
+      return before(input as RequestInfo, init);
+    }) as typeof fetch;
+    const env = { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct', RAMP_SELLER_CARDS: 'https://cards.example/agent.json', RAMP_DISCOVERY: 'https://ops.example/.well-known/holdback.json' };
+    const boot = () => createApp({ env, store: memoryStore(), vaultIndex: { initial: [], save: () => {} }, requests: { initial: [], save: () => {} } });
+    try {
+      knownSellers.clear();
+      await boot();
+      const old = [OLD, adj.primary, adj.fallback, adj.appeal].join(',');
+      expect(sellerLabel(old)).toContain("Crow's test seller");
+      seller = NEW;
+      await boot();
+      expect(sellerLabel([NEW, adj.primary, adj.fallback, adj.appeal].join(','))).toContain("Crow's test seller");
+      expect(sellerLabel(old), 'the payout the card dropped').not.toContain("Crow's test seller");
+    } finally {
+      globalThis.fetch = before;
+      knownSellers.clear();
+    }
+  }, 120_000);
+});

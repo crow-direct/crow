@@ -100,7 +100,7 @@ $('go').onclick=async()=>{
     if(C.action==='fund'){btn.textContent='Opening the payment page…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'&&!SETUP){
       btn.textContent='Creating your passkey…';
-      const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.org||'Crow Vault',displayName:C.request.org||'Crow Vault'},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
+      const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.vaultName||'Crow Vault',displayName:(C.request.org?C.request.org+' \u00b7 ':'')+(C.request.vaultName||'Crow Vault')},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
       const spki=cred.response.getPublicKey&&cred.response.getPublicKey();
       if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');
       S={credentialId:b64u(cred.rawId)};save(S);

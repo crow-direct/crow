@@ -10,6 +10,9 @@ Before the first purchase, check GET ${origin}/agent/<your address>: "canBuy" mu
 
 1. Get the buying tool: one file, checked by its SHA-256 (Node 22.18 or later, nothing to install):
     cd ~/.crow && curl -fsSL ${origin}/vault-buy.mjs -o vault-buy.mjs.part && echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c && mv vault-buy.mjs.part vault-buy.mjs
+   Check that SHA-256 once against a second origin, Crow's signed GitHub release, before the file reads your key; stop if it differs or is missing:
+    curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json | grep -c '"https://approve.crow.direct/vault-buy.mjs": "${sha}"'
+   It prints 1 when the release pins this file.
 2. Write its settings once. Take <vault> and <module> from the lookup:
     cd ~/.crow && node -e "const fs=require('fs'),c=require('crypto'),h=process.cwd();const k=fs.readFileSync('agent-key','utf8').trim();const r=()=>c.randomBytes(32).toString('base64url');fs.writeFileSync('agent.json',JSON.stringify({privateKey:k,encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('deal-key.json',JSON.stringify({encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('buy.env',['HOLDBACK_OPERATORS=${OPERATORS}','CREST_RPC=${RPC}','CREST_VAULT='+process.argv[1],'CREST_MODULE='+process.argv[2],'CREST_BUYER=vault','CREST_STORE='+h+'/deals','CREST_KEY_FILE='+h+'/agent.json','CREST_DEAL_KEY_FILE='+h+'/deal-key.json','CREST_GAS_KEY='+k].join('\\n')+'\\n',{mode:0o600})" <vault> <module>
    The files are readable only by you and hold your key: never print or send them. deal-key.json opens each delivery; keep it.
@@ -55,7 +58,7 @@ The page names you in its headline ("Codex is asking for a budget") and on every
 ## Your key: make it yourself, keep it secret
 The budget is given to an address. The private key behind that address is how the buying agent spends, so it must stay with the agent that will buy.
 - Generate it where the buying agent runs, for example with Node and viem:
-    mkdir -p ~/.crow && cd ~/.crow && npm install --silent viem@2.57.13 && node -e "const {generatePrivateKey,privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const k=generatePrivateKey();fs.writeFileSync('agent-key',k+'\\n',{mode:0o600});console.log(privateKeyToAccount(k).address)"
+    mkdir -p ~/.crow && cd ~/.crow && npm install --silent --ignore-scripts viem@2.57.13 && node -e "const {generatePrivateKey,privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const k=generatePrivateKey();fs.writeFileSync('agent-key',k+'\\n',{mode:0o600});console.log(privateKeyToAccount(k).address)"
   It saves the key in ~/.crow/agent-key, readable only by you, and prints only the address. Any equivalent works (Foundry's cast wallet, your platform's secret store, a hosted agent wallet).
 - Store the private key in your secret store or that owner-only file. Never print it, paste it into chat, put it in a link, or send it to Crow.
 - If a private key was ever shown in a chat, treat it as exposed: make a new one.
@@ -63,6 +66,7 @@ The budget is given to an address. The private key behind that address is how th
 
 ## Questions to ask (defaults in brackets)
 - Organization name [leave out if they don't say]
+- A name for this vault [one you choose: short, unique and easy to recall, such as "Acme squares test"; or leave out and the page picks four words]. The passkey is saved under it, and the lookup below returns it, so you and the person can tell vaults apart. An organization may have many vaults.
 - Total budget in US dollars (required)
 - Most per purchase [500, or the total if smaller]
 - Most per day [twice the per-purchase limit, at most the total]
@@ -87,7 +91,7 @@ curl prints {"sentence":"…","url":"…","typeAt":"…","expiresAt":…}. Put t
 For changes after setup you must hold a budget in that vault. If you cannot sign, use the long links below instead and add expires=<unix time 30 minutes ahead>.
 
 ## The setup link (fallback)
-${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
+${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&vaultName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
 
 agent and total are required. URL-encode names (spaces as %20).
 
@@ -102,7 +106,7 @@ ${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics
 The person's page only shows status and asks for approval. Everything else goes through you: when they ask, prepare a link, tell them what it does in one sentence, and they approve it on the page.
 - Find your vaults and budgets from your own address (JSON, no login):
     GET ${origin}/agent/<your address>
-  It returns each vault, your budget number (grant), the balance, what is left, the state, and ready-made links.
+  It returns each vault and its name, your budget number (grant), the balance, what is left, the state, and ready-made links. Use only vaults with "requestedByYou": true, set up from a request you signed: anyone can give your key a budget in a vault they control, and money or earnings sent there would be theirs.
 - Links (vault and grant come from that lookup; amounts in whole dollars):
     Status:          ${origin}/r?action=status&vault=<vault>&grant=<grant>
     Add money:       ${origin}/r?action=fund&vault=<vault>&usd=<dollars>
@@ -133,18 +137,19 @@ End your message with exactly this block, and put nothing after it. One link per
     **Ready for your approval**
     <one plain sentence of what this does, amounts in bold, e.g. "Set up a Crow vault for Acme: **$2,000** budget (**$500** per purchase, **$1,000** per day, 30 days), then add **$2,500**.">
 
-    Your code: **<the sentence>**
+    Your code: \`<the sentence>\`
 
     ### [Approve on Crow → approve.crow.direct](<the short url>)
 
-    > The page shows the same sentence and my key starting **<first 6 characters>** and ending **<last 4>**. You can also type the sentence at approve.crow.direct/a. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
+    > The page shows the same sentence and my key starting \`<first 6 characters>\` and ending \`<last 4>\`. You can also type the sentence at \`approve.crow.direct/a\`. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
 
 Rules for the block:
 - The link text always names the domain ("→ approve.crow.direct"), so the person sees where it goes before clicking. Never shorten or disguise the link, and never put it in a code block.
-- For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card 4242 4242 4242 4242)."
+- For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card \`4242 4242 4242 4242\`)."
 - Without a sentence code (fallback long link), leave out the "Your code" line and the typing hint.
 - For adding money, say "You pay on Stripe's test page" instead of the passkey sentence.
 - If your interface does not render Markdown, send the same block as plain text: "Ready for your approval: …", then "Approve on Crow → <link>" on its own line, then the check.
+- The words the person checks or types (the sentence, your key's characters, the test card) go in backticks, as above, so they stand out. Amounts stay bold.
 - Keep any explanation above the block, short. Do not link these instructions in your message.
 
 ## After the person approves

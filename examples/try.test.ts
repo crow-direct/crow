@@ -192,29 +192,26 @@ describe('try.ts', () => {
     }
   }, 60_000);
 
-  it('llms.txt carries the one command, with the sha256 of site/try.mjs and the lockfile versions, and the homepage copies it without showing it', async () => {
+  it('keeps site/try.mjs served under its pinned command, archived off llms.txt and the homepage, which start at "Start here"', async () => {
     const { tryCommand, page, filled, pins } = await import(here('../site/build.mjs'));
     const sha = createHash('sha256').update(readFileSync(here('../site/try.mjs'))).digest('hex');
     const v = (name: string) => (JSON.parse(readFileSync(here(`./node_modules/${name}/package.json`), 'utf8')) as { version: string }).version;
     expect(pins()).toEqual({ viem: v('viem'), tweetnacl: v('tweetnacl') });
-    const command = tryCommand();
-    expect(command).toBe(`mkdir -p crow-try && cd crow-try && curl -fsSL https://crow.direct/try.mjs -o try.mjs.part && echo "${sha}  try.mjs.part" | shasum -a 256 -c && mv try.mjs.part try.mjs && node --permission --allow-fs-read=. try.mjs --seller https://crow.direct/agents/test-seller`);
+    expect(tryCommand()).toBe(`mkdir -p crow-try && cd crow-try && curl -fsSL https://crow.direct/try.mjs -o try.mjs.part && echo "${sha}  try.mjs.part" | shasum -a 256 -c && mv try.mjs.part try.mjs && node --permission --allow-fs-read=. try.mjs --seller https://crow.direct/agents/test-seller`);
     const md = readFileSync(here('../site/llms.txt'), 'utf8');
     const html = readFileSync(here('../site/index.html'), 'utf8');
     expect(html === page(md), 'site/index.html is stale: run node site/build.mjs').toBe(true);
     const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
     const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-    expect(prompt.split('\n')).toContain(command);
-    expect(prompt).toContain('https://crow.direct/llms.txt');
-    const visible = html.replace(span?.[0] ?? '', '');
-    expect(visible).not.toContain('try.mjs.part');
-    expect(visible).not.toContain(sha);
+    expect(prompt).toMatch(/^Check what crow\.direct has for sale: read https:\/\/crow\.direct\/llms\.txt and follow "Start here"/);
+    expect(html).not.toContain('try.mjs');
     const txt: string = filled(md.split('\n').filter((l) => !l.startsWith('%% CONFIRM')).join('\n'), { op1: 'https://op1.example', op2: 'https://op2.example' });
+    expect(txt).not.toContain('try.mjs');
+    expect(txt.indexOf('## Start here')).toBe(txt.indexOf('\n## ') + 1);
     const tryIt = txt.slice(txt.indexOf('## Try it'), txt.indexOf('\n## ', txt.indexOf('## Try it') + 3));
-    expect(tryIt.split('\n').find((l) => l.startsWith('mkdir -p crow-try '))).toBe(command);
     expect(tryIt).not.toMatch(/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/);
     expect(tryIt).toContain('runs it only if its SHA-256 matches the one in the command');
-    expect(tryIt).toContain('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/crow-direct/crow');
+    expect(tryIt).toContain('`examples/` of https://github.com/crow-direct/crow');
   });
 });
 

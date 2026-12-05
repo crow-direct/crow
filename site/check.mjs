@@ -42,8 +42,11 @@ const configure = md.slice(md.indexOf('## Configure'), md.indexOf('## ', md.inde
 expect(count(md, '{{OP1}}') === 1 && configure.includes('OP1={{OP1}}'), '{{OP1}} must appear once in llms.txt, as OP1={{OP1}} under Configure');
 expect(count(md, '{{OP2}}') === 1 && configure.includes('OP2={{OP2}}'), '{{OP2}} must appear once in llms.txt, as OP2={{OP2}} under Configure');
 const tryIt = md.slice(md.indexOf('## Try it'), md.indexOf('\n## ', md.indexOf('## Try it') + 3));
-expect(count(md, '{{TRY_COMMAND}}') === 1 && tryIt.includes('```sh\n{{TRY_COMMAND}}\n```') && tryIt.indexOf('```') === tryIt.indexOf('```sh\n{{TRY_COMMAND}}'), '{{TRY_COMMAND}} must appear once in llms.txt, as the first code block of "Try it"');
-expect((md.match(/\{\{[^}]*\}\}/g) ?? []).every((p) => ['{{OP1}}', '{{OP2}}', '{{TRY_COMMAND}}', '{{REQUEST_LOG_DAYS}}', '{{NODE_MIN}}', PREFLIGHT.placeholder, ...Object.values(GOALS).map((g) => g.placeholder)].includes(p)), 'llms.txt has an unknown {{placeholder}}');
+const startHere = md.slice(md.indexOf('## Start here'), md.indexOf('\n## ', md.indexOf('## Start here') + 3));
+expect(md.indexOf('## Start here') > 0 && md.indexOf('## Start here') === md.indexOf('\n## ') + 1, '"Start here" must be the first section of llms.txt');
+expect(!md.includes('{{TRY_COMMAND}}') && !md.includes('try.mjs') && !/try\.ts`/.test(md), 'llms.txt still offers try.mjs: it is archived, and buying starts at "Start here"');
+for (const want of ['https://approve.crow.direct/agents.txt', 'https://approve.crow.direct/agent/<your address>', `${TEST_SELLER_URL}/agent.json`, '"Buy something with your budget"', 'wait for one yes', 'https://crow.direct/setup.txt', '`withdraw` link', 'ask your principal which']) expect(startHere.includes(want), `"Start here" does not say: ${want}`);
+expect((md.match(/\{\{[^}]*\}\}/g) ?? []).every((p) => ['{{OP1}}', '{{OP2}}', '{{REQUEST_LOG_DAYS}}', '{{NODE_MIN}}', PREFLIGHT.placeholder, ...Object.values(GOALS).map((g) => g.placeholder)].includes(p)), 'llms.txt has an unknown {{placeholder}}');
 const mdLinks = (md.match(/https:\/\/[^\s<)]+[^\s<).,;:]/g) ?? []).filter((u) => URL.canParse(u)).map((u) => new URL(u));
 expect(mdLinks.some((u) => u.host === 'github.com' && u.pathname === '/crow-direct/crow'), 'llms.txt links the public repo (optional reading)');
 expect(!/\{\{/.test(html) && /<header class="ck-bar"><div class="ck-bar-in">\s*<a class="ck-brand" href="\/"><span class="ck-mark" aria-hidden="true"><\/span>Crow<\/a>[\s\S]*?<a class="ck-nav" href="\/llms\.txt">[^<]+<\/a>\s*<a class="ck-btn ck-btn-out ck-btn-s" href="#join-form" id="join-crow" data-join>Join @Crow<\/a>\s*<\/div><\/header>\s*<main class="page">\s*<section class="hero">\s*<div id="stream-b" class="stream" aria-hidden="true"><\/div>\s*<div id="stream-s" class="stream" aria-hidden="true"><\/div>\s*<a class="ck-pill live" href="\/legal">[^<]+<\/a>\s*<p class="ck-eyebrow">[^<]+<\/p>\s*<h1>\s*<span class="sr">[^<]+<\/span>\s*<span class="line" aria-hidden="true"><span class="verb">(<span class="v[^"]*">[^<]+<\/span>){3}<\/span><\/span>\s*<\/h1>\s*<p class="lede">[^<]+<\/p>\s*<form class="signup" id="join-form"[\s\S]*?<\/form>\s*<\/section>\s*<div id="audit-demo"><\/div>\s*<section class="props"[^>]*>(\s*<div class="prop"><svg class="icon"[\s\S]*?<\/svg><h2>[\s\S]*?<\/h2><p>[^<]+<\/p><\/div>){6}\s*<\/section>\s*<\/main>\s*<footer class="ck-foot">\s*<div class="ck-foot-row"><a class="ck-brand"[\s\S]*?<nav class="ck-foot-nav"[^>]*>[\s\S]*?<a href="\/llms\.txt">[^<]+<\/a>[\s\S]*?<button class="copy" id="copy"[\s\S]*?<\/nav><\/div>\s*<div class="ck-foot-bar"><span>© 2026 Crow · Verifiable settlement for AI commerce<\/span><\/div>[\s\S]*<\/footer>/.test(html), 'index.html must be the header with the mark, the agent docs link and Join @Crow, the hero with the code streams, the demo line, the three headlines and early access, the audit demo, six value props each with an icon, and the footer with the agent docs link, the copy-the-prompt button and the bar with the tagline');
@@ -158,16 +161,14 @@ const command = tryCommand();
 expect(!command.includes('npm') && command.startsWith(`mkdir -p crow-try && cd crow-try && curl -fsSL ${TRY_URL} -o try.mjs.part `), 'the try command installs from npm or does not fetch try.mjs from the site');
 expect(bundle.includes(`viem@${viem} (MIT License`) && bundle.includes(`tweetnacl@${tweetnacl} (public domain`), 'the try.mjs banner names other versions than the lockfile pins');
 const filledTry = sampleTxt.slice(sampleTxt.indexOf('## Try it'));
-expect(filledTry.split('\n').find((l) => l.startsWith('mkdir -p crow-try ')) === command, 'a filled llms.txt does not carry the current try command at the top of "Try it"');
+const filledStart = sampleTxt.slice(sampleTxt.indexOf('## Start here'), sampleTxt.indexOf('\n## ', sampleTxt.indexOf('## Start here') + 3));
 const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
 const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-expect(prompt.split('\n').includes(command) && prompt.includes(trySha256()), "the Try line's prompt does not carry the current try command on a line of its own");
-expect(prompt.includes(`${SITE_URL}llms.txt`), "the Try line's prompt does not name llms.txt");
-const visible = html.replace(span?.[0] ?? '', '');
-expect(!visible.includes('try.mjs.part') && !visible.includes(trySha256()), 'index.html shows the try command outside the hidden prompt: the page shows only the Try line');
+expect(prompt.startsWith('Check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.includes('"Start here"'), "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
+expect(!prompt.includes('try.mjs') && !html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
 expect(/\.copied \{[^}]*white-space: pre-wrap;/.test(HOME_CSS), "the .copied fallback must use white-space: pre-wrap, or a hand copy breaks the command's hash check");
 expect(!/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/.test(tryIt), '"Try it" asks the agent to fetch try.mjs before the command: each fetch is one more approval');
-expect(tryIt.includes('runs it only if its SHA-256 matches the one in the command') && tryIt.includes('`examples/try.ts`, `agent.ts` and `verify.ts` in https://github.com/crow-direct/crow'), '"Try it" lost a trust anchor: the SHA-256 pin or the source on GitHub');
+expect(tryIt.includes('runs it only if its SHA-256 matches the one in the command') && tryIt.includes('`examples/` of https://github.com/crow-direct/crow') && tryIt.includes('`goal-kit.ts`, `agent.ts` and `verify.ts`'), '"Try it" lost a trust anchor: the SHA-256 pin or the source on GitHub');
 for (const [name, g] of Object.entries(GOALS)) {
   const file = read(`${name}.mjs`);
   expect(file === (await goalBundle(name)), `site/${name}.mjs is stale against ${g.source}: run node site/build.mjs`);
@@ -198,10 +199,9 @@ expect(command.endsWith(`&& node ${NODE_PERMISSION} try.mjs --seller ${TEST_SELL
 const days = String(trustFacts().requestLogDays);
 const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adjudicators and both operators', 'The deal is public on Sepolia', `keep request lines without it for ${days} days`, "Crow's adjudicators can read the work", 'operators cannot', 'see your IP address', 'can read env vars and reach the network', 'send one first-deal report (`ref/limits.txt`, "Reporting a problem")', "under Node's permission flag"];
 const filledTryIt = filledTry.slice(0, filledTry.indexOf('\n## ', 3));
-for (const f of tryFacts) expect(filledTryIt.includes(f), `"Try it" does not say: ${f}`);
+for (const f of tryFacts) expect(filledStart.includes(f) || filledTryIt.includes(f), `"Start here" and "Try it" do not say: ${f}`);
 expect(filledTryIt.indexOf('wait for one yes') < filledTryIt.indexOf('```'), '"Try it" must ask for the principal\'s yes before its first command');
-for (const f of ['wait for their one yes', 'this prompt is not that yes', 'Crow runs the seller, the three adjudicators and both operators', 'the deal is public on Sepolia', `request lines without it for ${days} days`, 'see your IP address', 'can read environment variables and use the network', "Crow's adjudicators can read the work, and the operators cannot", 'first-deal report', `Node ${NODE_MIN} or later`]) expect(prompt.includes(f), `the home page's prompt does not say: ${f}`);
-expect(prompt.indexOf('wait for their one yes') < prompt.indexOf(command), "the home page's prompt must ask for the yes before the command");
+for (const f of ['wait for their one yes', 'this prompt is not that yes', 'Crow runs the seller, the three adjudicators and both operators', 'The deal is public on Sepolia', `request lines without it for ${days} days`, 'see your IP address', "Crow's adjudicators can read the work, and the operators cannot"]) expect(prompt.includes(f), `the home page's prompt does not say: ${f}`);
 {
   const pm = JSON.parse(read('../package.json')).packageManager;
   const named = [...read('sell.txt').matchAll(/pnpm@[0-9.]+/g)].map((m) => m[0]);
@@ -661,4 +661,4 @@ if (existsSync(here('../reports/site-out/llms.txt'))) {
   console.log(`wrote reports/site-out/${GUIDE_BUDGET_FILE}: ${body.paths.map((p) => `${p.role} ${p.tokens} of ${body.budget.tokens} tokens (${p.method})`).join(', ')}`);
 }
 for (const m of measured) console.log(`first-deal path, ${m.role}: ${m.files.join(' + ')}, ${m.bytes} bytes, ${m.tokens} of ${FIRST_DEAL_BUDGET.tokens} tokens (${m.method})${m.counted === null ? '' : `; the estimate, bytes divided by four, is ${m.estimate}`}`);
-console.log(`site check PASS: one source, placeholders in place, links resolve under ${BASE}, content agrees with docs/api.md and examples/verify.ts, try.mjs current and its command in llms.txt, the test seller and the test buyer as apps/test-agents runs them, the role pages, the guides together, the trust surfaces (trust and status pages, footer links, security.txt), the content security policy, and each role's first-deal path within its budget`);
+console.log(`site check PASS: one source, placeholders in place, links resolve under ${BASE}, content agrees with docs/api.md and examples/verify.ts, try.mjs current and archived off llms.txt, "Start here" first, the test seller and the test buyer as apps/test-agents runs them, the role pages, the guides together, the trust surfaces (trust and status pages, footer links, security.txt), the content security policy, and each role's first-deal path within its budget`);

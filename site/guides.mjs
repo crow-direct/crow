@@ -3,14 +3,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 const here = (p) => new URL(p, import.meta.url);
 
 export const FIRST_DEAL_BUDGET = {
-  tokens: 5100,
+  tokens: 5300,
   model: 'claude-opus-5-5',
   keyEnv: 'HOLDBACK_AGENT_ANTHROPIC_API_KEY',
   paths: { buyer: ['llms.txt', 'buy.txt'], seller: ['llms.txt', 'sell.txt'] },
 };
 
 export const HTTP_BUYER_BUDGET = {
-  tokens: 9520,
+  tokens: 9730,
   target: 8700,
   path: ['llms.txt', 'ref/http.txt', 'ref/signing.txt', 'ref/http-buyer.txt'],
 };

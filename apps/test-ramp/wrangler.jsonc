@@ -8,7 +8,9 @@
   "routes": [{ "pattern": "approve.crow.direct", "custom_domain": true }],
   "vars": {
     "RAMP_ORIGIN": "https://approve.crow.direct",
-    "RAMP_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com"
+    "RAMP_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
+    "RAMP_SELLER_CARDS": "https://crow.direct/agents/test-seller/agent.json",
+    "RAMP_DISCOVERY": "https://api.crow.direct/.well-known/holdback.json,https://api2.crow.direct/.well-known/holdback.json"
   },
   "durable_objects": { "bindings": [{ "name": "RAMP", "class_name": "Ramp" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ramp"] }],
