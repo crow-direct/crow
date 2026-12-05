@@ -18,12 +18,12 @@ Your vault pays sellers on Crow; you sign each purchase with your key, after the
 1. Once, after the setup approval: \`node vault-buy.mjs ready\` (wait runs it for you). It finds the vault you requested, checks your budget there on chain, pins the adjudicators every operator names, writes buy.env, agent.json and deal-key.json (readable only by you; they hold your key: never print or send them; deal-key.json opens each delivery), and gets test gas for your key.
 2. Ask the seller for a price. The tool stops before paying (exit status 3). Amounts are base units: $1 is 1000000.
     node --env-file=buy.env vault-buy.mjs <quote URL> '<scope as JSON>' <the most you pay, base units> <defaults URL>
-   Crow's test seller sells a sample dataset (squares.csv) for $1 plus a $1 adjudication fee:
-    node --env-file=buy.env vault-buy.mjs https://crow.direct/agents/test-seller/quote '{"rows":5}' 2000000 https://crow.direct/agents/test-seller/defaults
+   Crow's test seller sells Crow's dataset of agent payment protocols for $1 plus a $1 adjudication fee:
+    node --env-file=buy.env vault-buy.mjs https://crow.direct/agents/test-seller/protocols/quote '{}' 2000000 https://crow.direct/agents/test-seller/protocols/defaults
    It prints the offer (price, fees.total, deliverable, checks), the vault's dry run, and, last on stderr, the approve command with the commitment ID.
 3. Ask the person with the purchase text under "Ready-made text". Go on only after a yes:
     node --env-file=buy.env vault-buy.mjs approve <commitment ID> <the same most you pay>
-   It pays the hold from the vault, waits for the delivery and the judgment (a few minutes), and prints the outcome ("Released" or a refund), the work, the transactions and the deal's record.
+   It pays the hold from the vault, waits for the delivery and the judgment (a few minutes), and prints the outcome ("Released" or a refund), the work (over 4 KB: its size, its start and the file it is saved in), the transactions and the deal's record.
 4. Tell the person the outcome, what was paid, Etherscan links (https://sepolia.etherscan.io/tx/<hash>) and what is left (\`node --env-file=buy.env vault-buy.mjs limits\`).
 
 - Exit status 5: the vault refused (over a limit, a seller not on the list, too little money, or a pause). Nothing was paid. Tell the person with the refusal text under "Ready-made text", and send the one link that fixes it (change limits with money, approved sellers, add money, or resume). Do not try another way.
@@ -63,7 +63,7 @@ The budget is given to an address. The private key behind that address is how th
 
 ## Questions to ask (defaults in brackets)
 - Organization name [leave out if they don't say]
-- A name for this vault [one you choose: short, unique and easy to recall, such as "Acme squares test"; or leave out and the page picks four words]. The passkey is saved under it, and the lookup below returns it, so you and the person can tell vaults apart. An organization may have many vaults. A name with "Crow", "Stripe", "bank", "support", "admin", "security", "official", "verified" or "checked" in it, or with characters other than plain ASCII, is not used: setup's "warnings" says so and names the vault it chose. Tell the person.
+- A name for this vault [one you choose: short, unique and easy to recall, such as "Acme research budget"; or leave out and the page picks four words]. The passkey is saved under it, and the lookup below returns it, so you and the person can tell vaults apart. An organization may have many vaults. A name with "Crow", "Stripe", "bank", "support", "admin", "security", "official", "verified" or "checked" in it, or with characters other than plain ASCII, is not used: setup's "warnings" says so and names the vault it chose. Tell the person.
 - Total budget in US dollars (required)
 - Most per purchase [500, or the total if smaller]
 - Most per day [twice the per-purchase limit, at most the total]
