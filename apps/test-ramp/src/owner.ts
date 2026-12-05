@@ -85,7 +85,7 @@ export interface AgentVault {
   paymentsOn: boolean;
 }
 
-interface UserOp {
+export interface UserOp {
   sender: Address;
   nonce: bigint;
   initCode: Hex;
@@ -99,7 +99,7 @@ interface UserOp {
   signature: Hex;
 }
 
-interface Pending {
+export interface Pending {
   op: UserOp;
   vault: Address;
   action: Action;
@@ -111,6 +111,7 @@ interface Pending {
 }
 
 export interface OwnerConfig {
+  pendingOps?: { initial: Array<[Hex, Pending]>; save(hash: Hex, entry: Pending | null): void };
   rpcUrl: string;
   gasKey: Hex;
   vaultFactory: Address;
@@ -192,7 +193,12 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   }
   const relayer = privateKeyToAccount(cfg.gasKey);
   const writer = createWalletClient({ account: relayer, transport });
-  const pending = new Map<Hex, Pending>();
+  const pending = new Map<Hex, Pending>(cfg.pendingOps?.initial ?? []);
+  const keep = (hash: Hex, entry: Pending | null): void => {
+    if (entry) pending.set(hash, entry);
+    else pending.delete(hash);
+    cfg.pendingOps?.save(hash, entry);
+  };
   const known = { vaults: new Set<Address>(cfg.vaultIndex?.initial ?? []), scanned: (cfg.factoryFromBlock ?? 0n) - 1n };
 
   const agents = new Set<string>((cfg.agentIndex?.initial ?? []).map((a) => a.toLowerCase()));
@@ -259,9 +265,9 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const hold = (op: UserOp, entry: Omit<Pending, 'op' | 'expires'>): Hex => {
     const hash = getUserOperationHash({ chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op });
     const now = Date.now();
-    for (const [h, e] of pending) if (e.expires < now) pending.delete(h);
+    for (const [h, e] of pending) if (e.expires < now) keep(h, null);
     if (pending.size >= 5_000) throw new RangeError("Crow's test service is busy. Nothing was approved, moved or charged. Please try again in a few minutes.");
-    pending.set(hash, { ...entry, op, expires: now + 15 * 60_000 });
+    keep(hash, { ...entry, op, expires: now + 15 * 60_000 });
     return hash;
   };
 
@@ -483,7 +489,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const p = pending.get(hash);
       if (!p) throw new RangeError('This approval is unknown or already used.');
       if (Date.now() > p.expires) {
-        pending.delete(hash);
+        keep(hash, null);
         throw new RangeError('This approval expired. Start again.');
       }
       const op = { ...p.op, signature: wrapSignature(assertion, hash) };
@@ -494,7 +500,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         throw new RangeError('Your passkey signature was not accepted. Nothing was sent.');
       }
       if (pending.get(hash) !== p) throw new RangeError('This approval is unknown or already used.');
-      pending.delete(hash);
+      keep(hash, null);
       await ensureFunded(op.sender, need);
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
       const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas });
@@ -549,7 +555,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     },
 
     forget(hash) {
-      pending.delete(hash);
+      keep(hash, null);
     },
 
     async gasForAgent(agent) {

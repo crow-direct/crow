@@ -5,7 +5,7 @@ import { LookupLimiter, RateLimit, RequestBook, showCode, visitorOf, type Pendin
 import { envGuards } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
-import { connectOwner, type Action, type AgentVault } from './owner.ts';
+import { connectOwner, type Action, type AgentVault, type Pending } from './owner.ts';
 import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
@@ -23,6 +23,8 @@ export interface AppInput {
   requests: { initial: PendingRequest[]; save(req: PendingRequest): void };
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
   gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
+  pendingOps?: { initial: Array<[Hex, Pending]>; save(hash: Hex, entry: Pending | null): void };
+  opCodes?: { initial: Array<[string, string]>; save(hash: string, code: string | null): void };
   vaultBuy?: string;
 }
 
@@ -74,6 +76,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     vaultIndex: input.vaultIndex,
     ...(input.agentIndex ? { agentIndex: input.agentIndex } : {}),
     ...(input.gasLog ? { gasLog: input.gasLog } : {}),
+    ...(input.pendingOps ? { pendingOps: input.pendingOps } : {}),
     factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, PINNED_FACTORY_CHECKED_AT - 5000)))),
   });
   const vaultBuy = input.vaultBuy;
@@ -84,9 +87,14 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const store = input.store;
   const book = new RequestBook(undefined, input.requests);
   const limiter = new LookupLimiter();
-  const opCode = new Map<string, string>();
+  const opCode = new Map<string, string>(input.opCodes?.initial ?? []);
+  const setCode = (hash: string, code: string | null): void => {
+    if (code === null) opCode.delete(hash);
+    else opCode.set(hash, code);
+    input.opCodes?.save(hash, code);
+  };
   const keepCodes = (): void => {
-    if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) opCode.delete(k);
+    if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
   };
   const costly = new RateLimit(30, 10 * 60_000);
   const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout']);
@@ -169,7 +177,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
           return send(404, { type: 'not_found' });
         }
         book.mark(found.code, 'cancelled');
-        for (const [h, code] of opCode) if (code === found.code) { owner.forget(h as Hex); opCode.delete(h); }
+        for (const [h, code] of opCode) if (code === found.code) { owner.forget(h as Hex); setCode(h, null); }
         return send(200, { state: found.state });
       }
       if (req.method === 'POST' && path === '/r/check') {
@@ -193,7 +201,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause' };
         const account = await owner.principalOf(c.vault);
         const prepared = await owner.prepare(account, c.vault, act);
-        if (src.code) opCode.set(prepared.hash, src.code);
+        if (src.code) setCode(prepared.hash, src.code);
         return send(201, { ...prepared, vault: c.vault });
       }
       if (req.method === 'GET' && path === '/vault-buy.mjs') {
@@ -237,7 +245,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const src = queryFrom(input, client);
         const checked = checkRequest(new URLSearchParams(src.query));
         const prepared = await owner.setup(key, checked.request);
-        if (src.code) opCode.set(prepared.hash, src.code);
+        if (src.code) setCode(prepared.hash, src.code);
         keepCodes();
         return send(201, prepared);
       }
@@ -280,7 +288,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
           signature: b64urlToBytes(str(input['signature'], 'signature')),
         });
         const fromCode = opCode.get(hash);
-        opCode.delete(hash);
+        setCode(hash, null);
         if (fromCode) {
           book.mark(fromCode, 'approved');
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);

@@ -171,3 +171,32 @@ forked('attack: a withdrawal refunds someone else\'s deposit', () => {
     expect(String(out.json['detail'])).not.toMatch(/Nothing was approved, moved or charged/);
   }, 240_000);
 });
+
+forked('a restart between the confirm sheet and the passkey signature', () => {
+  it('a fresh app built from the stored approvals takes the signature for an approval the old app prepared', async () => {
+    const ops = new Map<Hex, unknown>();
+    const codes = new Map<string, string>();
+    const restartable = () => createApp({
+      env: { STRIPE_SECRET_KEY: 'sk_test_redteam', STRIPE_WEBHOOK_SECRET: WHSEC, RAMP_RPC_URL: RPC, RAMP_GAS_KEY: GAS_KEY, RAMP_ORIGIN: 'https://approve.crow.direct' },
+      store: memoryStore(),
+      vaultIndex: { initial: [], save: () => {} },
+      requests: { initial: [], save: () => {} },
+      agentIndex: { initial: [], save: () => {} },
+      pendingOps: { initial: [...ops] as Array<[Hex, never]>, save: (h, e) => void (e ? ops.set(h, structuredClone(e)) : ops.delete(h)) },
+      opCodes: { initial: [...codes], save: (h, c) => void (c === null ? codes.delete(h) : codes.set(h, c)) },
+    });
+    const before = await restartable();
+    const pk = passkey();
+    const agent = privateKeyToAccount(generatePrivateKey()).address;
+    const prep = await before(new Request('https://approve.crow.direct/r/prepare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ publicKey: pk.spki, query: `agent=${agent}&total=10&perPurchase=2&perDay=4&days=30` }) }), '198.51.100.21');
+    const prepared = (await prep.json()) as Record<string, unknown>;
+    expect(prep.status, JSON.stringify(prepared)).toBe(201);
+    expect(ops.has(prepared['hash'] as Hex)).toBe(true);
+    const after = await restartable();
+    const done = await after(new Request('https://approve.crow.direct/demo/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pk.assert(prepared['hash'] as Hex)) }), '198.51.100.21');
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect(ops.size).toBe(0);
+    const again = await after(new Request('https://approve.crow.direct/demo/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pk.assert(prepared['hash'] as Hex)) }), '198.51.100.21');
+    expect(again.status).toBe(400);
+  }, 180_000);
+});
