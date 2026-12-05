@@ -110,7 +110,7 @@ Every change must pass three litmus tests (`CLAUDE.md`):
 
 1. **Neutrality** (ADR-0001). No single party can stop a valid commitment from settling according to its terms, or move held funds outside them. That holds for an operator, the rules contract, an adjudicator, a club, an on-ramp, a model provider and the maintainers.
 2. **The hold** (ADR-0002). The settlement layer locks the funds so neither party can take them alone. Holds expire, and no one can spend the same funds twice. Operations are idempotent: repeating one has no further effect. Cards and fiat money only fund deals and pay out; custody stays on the settlement layer.
-3. **Defended multi-model judgment** (ADR-0006). Deterministic checks run first. A panel of pinned models from at least two families follows, drawn by commit-reveal. The judgment pipeline defends the panel against prompt injection, gaming, drift (a model's behaviour changing over time) and correlated error (judges failing the same way). The adjudicator's bond backs appeals; phase one sets that line aside, since its contracts have no party appeals and no bonds (D57, ADR-0031).
+3. **Defended multi-model judgment** (ADR-0006). Deterministic checks run first. A panel of pinned models follows, drawn by commit-reveal. The parties set how many model families it seats and how many a decision rests on; Crow's default panel uses two (crow-spec ADR-0064: the protocol sets no safety floor). The judgment pipeline defends the panel against prompt injection, gaming, drift (a model's behaviour changing over time) and correlated error (judges failing the same way). The adjudicator's bond backs appeals; phase one sets that line aside, since its contracts have no party appeals and no bonds (D57, ADR-0031).
 
 ## Why trust it
 
