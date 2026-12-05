@@ -36,6 +36,7 @@ function doing(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Setting up yo
 function label(state){$('eyebrow').textContent='Crow Vault · '+state}
 const BUTTONS={setup:'Create passkey and approve',fund:'Continue to Stripe',withdraw:'Approve withdrawal with your passkey',limits:'Approve with your passkey',pause:'Pause now with your passkey',resume:'Resume with your passkey'};
 let C=null;
+let ARRIVING=false;
 const PATH=location.pathname;
 const CODE=(PATH.match(/^\\/a\\/([a-z-]{7,60})$/)||[])[1]||null;
 const ENTRY=PATH==='/a'||PATH==='/a/';
@@ -47,9 +48,9 @@ async function status(){
   $('status').classList.remove('off');$('ask').classList.remove('off');
   try{
     if(grant){const r=await fetch('/r/status/'+vault+'/'+grant);const j=await r.json();if(!r.ok)return;
-      $('bal').textContent=j.balance;$('left').textContent=j.left+' of '+j.total;$('barfill').style.width=Math.max(0,Math.min(100,j.percentLeft))+'%';$('budgetrow').style.display='';
+      if(!ARRIVING)$('bal').textContent=j.balance;$('left').textContent=j.left+' of '+j.total;$('barfill').style.width=Math.max(0,Math.min(100,j.percentLeft))+'%';$('budgetrow').style.display='';
       $('budgetnote').textContent=j.closed?'This budget is closed.':j.paused?'Paused: your agent cannot buy until you resume it.':'Your agent can spend '+j.left+' more, within the limits you approved.'}
-    else{$('budgetrow').style.display='none';const r=await fetch('/demo/balance/'+vault);const j=await r.json();$('bal').textContent=j.usd}
+    else{$('budgetrow').style.display='none';const r=await fetch('/demo/balance/'+vault);const j=await r.json();if(!ARRIVING)$('bal').textContent=j.usd}
   }catch{}
 }
 
@@ -65,7 +66,7 @@ function entry(){
 async function start(){
   if(ENTRY){entry();return}
   const q=new URLSearchParams(location.search);
-  if(q.get('session')||q.get('resume')){status();poll(q.get('session'));$('req').classList.add('off');$('title').textContent='Adding money to your vault';return}
+  if(q.get('session')||q.get('resume')){$('req').classList.add('off');if(q.get('session')){ARRIVING=true;arriving(0)}status();poll(q.get('session'));return}
   try{
     C=await post('/r/check',SRC);
     if(C.handshake){const h=$('handshake');h.style.display='';$('hs-sentence').textContent='“'+C.handshake.sentence+'”';$('hs-agent').textContent='Requested and signed by agent '+C.handshake.agent.slice(0,6)+'…'+C.handshake.agent.slice(-4)+' · expires in '+minutesLeft(C.handshake.expiresAt)+' min'}
@@ -128,11 +129,22 @@ $('go').onclick=async()=>{
   }catch(e){line(out,e.message,'err');btn.disabled=false;btn.textContent=idle}
 };
 
-async function poll(session){if(!session||!/^cs_test_[A-Za-z0-9]+$/.test(session))return;const out=$('fundout');try{const r=await fetch('/checkout/'+session);if(r.ok){const j=await r.json();out.textContent='';
-  if(j.state==='minted'){$('title').textContent='Money added';const d=line(out,j.usd+' added to your vault. ','done');link(d,j.receipt,'Receipt on the network');status();return}
-  if(j.state==='pending')line(out,'Payment on its way from your bank. In test mode this takes a few seconds to a few minutes.');
-  if(j.state==='minting')line(out,'Adding '+j.usd+' to your vault…');
-  if(j.state==='failed'){line(out,j.error||'The deposit failed.','err');return}}else{out.textContent='Waiting for the payment to come through…'}}catch{}setTimeout(poll,3000,session)}
+function arriving(stage,usd,note){
+  $('status').classList.remove('off');const box=$('incoming');box.style.display='';
+  const amt=usd||'Your payment';
+  $('inc-amt').textContent=stage>=3?amt+' added to your vault':(usd?'+'+usd+' arriving':'Your payment is being confirmed');
+  if(stage<3)$('bal').textContent='Arriving…';
+  const steps=[stage===1?'Your bank payment is on its way':'Payment received','Adding '+(usd||'the money')+' to your vault','Ready for your agent to spend'];
+  const el=$('inc-steps');el.textContent='';
+  steps.forEach((t,i)=>{const done=stage>=3||i<(stage===1?0:stage-1)||(stage===2&&i===0);const now=!done&&((stage===0&&i===0)||(stage===1&&i===0)||(stage===2&&i===1));const d=document.createElement('div');d.style.cssText='display:flex;gap:10px;align-items:baseline;margin:4px 0;color:'+(done||now?'var(--ink)':'var(--ink3)');const m=document.createElement('span');m.textContent=done?'✓':now?'◌':'○';m.style.cssText='width:16px;color:'+(done?'var(--paid)':'inherit');const tx=document.createElement('span');tx.textContent=t+(now?'…':'');d.append(m,tx);el.appendChild(d)});
+  $('inc-note').textContent=note||(stage>=3?'':'This usually takes under a minute. You can leave this page; the money will still arrive.');
+}
+
+async function poll(session){if(!session||!/^cs_test_[A-Za-z0-9]+$/.test(session))return;try{const r=await fetch('/checkout/'+session);if(r.ok){const j=await r.json();
+  if(j.state==='minted'){ARRIVING=false;arriving(3,j.usd);label('Money added');status();return}
+  if(j.state==='pending')arriving(1,j.usd,'Bank payments take a few seconds to a few minutes in test mode. You can leave this page; the money will still arrive.');
+  if(j.state==='minting')arriving(2,j.usd);
+  if(j.state==='failed'){ARRIVING=false;arriving(0,j.usd,'');$('inc-amt').textContent='The payment did not go through';$('inc-steps').textContent='';$('inc-note').textContent=(j.error||'')+' Nothing was taken from your vault. Ask your agent for a new link to try again.';status();return}}else{arriving(0)}}catch{}setTimeout(poll,3000,session)}
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)}catch{}});
 $('notme').onclick=async()=>{
   $('go').disabled=true;$('notme').style.display='none';const p=$('notmepanel');p.style.display='';
@@ -161,7 +173,8 @@ export const REQUEST_PAGE = `<!doctype html><html lang="en"><head><meta charset=
 
 <section id="status" class="off"><h2>Your vault</h2>
 <div class="stats" style="margin-top:0"><div class="stat">In your vault<b id="bal">…</b></div></div>
-<div id="budgetrow" style="margin-top:16px"><div style="font-size:13px;color:var(--ink2)">Agent budget left</div><div style="font-size:22px;font-weight:600" id="left">…</div>
+<div id="incoming" style="display:none;margin-top:14px"><div id="inc-amt" style="font-size:18px;font-weight:600"></div><div id="inc-steps" style="margin-top:8px;font-size:15px"></div><div id="inc-note" style="font-size:13px;color:var(--ink2);margin-top:6px"></div></div>
+<div id="budgetrow" style="margin-top:16px;display:none"><div style="font-size:13px;color:var(--ink2)">Agent budget left</div><div style="font-size:22px;font-weight:600" id="left">…</div>
 <div class="bar"><span id="barfill" style="width:0%"></span></div><div style="font-size:13px;color:var(--ink2)" id="budgetnote"></div></div></section>
 
 <section id="ask" class="off"><h2>Ask your agent</h2><p>Your agent does everything else. It prepares a page like this one, and nothing changes until you approve it. Try asking:</p>
