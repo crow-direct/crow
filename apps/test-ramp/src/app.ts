@@ -10,7 +10,7 @@ import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKE
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
-import { checkLink, checkRequest } from './request.ts';
+import { checkLink, checkRequest, knownSellers } from './request.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
 import { b64urlToBytes, publicKeyFromSpki } from './webauthn.ts';
 
@@ -25,6 +25,7 @@ export interface AppInput {
   gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
   pendingOps?: { initial: Array<[Hex, Pending]>; save(hash: Hex, entry: Pending | null): void };
   opCodes?: { initial: Array<[string, string]>; save(hash: string, code: string | null): void };
+  vaultNames?: { initial: Record<string, string>; save(names: Record<string, string>): void };
   vaultBuy?: string;
 }
 
@@ -57,6 +58,31 @@ function str(v: unknown, name: string): string {
   return v;
 }
 
+const ADDR = /^0x[0-9a-fA-F]{40}$/;
+
+async function loadKnownSellers(cards: string | undefined, discovery: string | undefined): Promise<void> {
+  if (!cards || !discovery) return;
+  const get = async (url: string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000), redirect: 'error' });
+    if (!r.ok) throw new Error(`${r.status}`);
+    return r.json();
+  };
+  try {
+    const found = (await get(discovery))?.demo?.adjudicators;
+    const role = (r: string): string | undefined => found?.find?.((a: { role?: string }) => a.role === r)?.address;
+    const adj = [role('primary'), role('fallback'), role('appeal')];
+    if (!adj.every((a) => typeof a === 'string' && ADDR.test(a))) return;
+    for (const url of cards.split(',').map((u) => u.trim()).filter(Boolean)) {
+      const card = await get(url).catch(() => null);
+      if (card?.type !== 'crow-agent' || typeof card.seller !== 'string' || !ADDR.test(card.seller) || typeof card.name !== 'string') continue;
+      const name = card.name.replace(/[^\x20-\x7e]/g, '').slice(0, 40);
+      knownSellers.set([card.seller, ...adj].map((a) => String(a).toLowerCase()).join(','), { seller: `${name} (checked against ${new URL(url).host})`, adjudicators: `the adjudicators ${new URL(discovery).host} names` });
+    }
+  } catch {
+    return;
+  }
+}
+
 export async function createApp(input: AppInput): Promise<Handler> {
   const env = input.env;
   envGuards(env);
@@ -82,6 +108,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const vaultBuy = input.vaultBuy;
   const vaultBuySha = vaultBuy ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(vaultBuy)))].map((b) => b.toString(16).padStart(2, '0')).join('') : undefined;
   const paymentModule = env['RAMP_MODULE'] ?? (env['RAMP_FACTORY'] ? undefined : PINNED_MODULE);
+  const nameStore = input.vaultNames;
+  const vaultNames: Record<string, string> = { ...(nameStore?.initial ?? {}) };
+  await loadKnownSellers(env['RAMP_SELLER_CARDS'], env['RAMP_DISCOVERY']);
   const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.etherscan.io/tx/';
   const fixedOrigin = env['RAMP_ORIGIN'];
   const store = input.store;
@@ -222,6 +251,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const found = await owner.findForAgent(ag[1] as Address);
         const view = (v: AgentVault) => ({
           vault: v.vault,
+          ...(vaultNames[v.vault.toLowerCase()] ? { name: vaultNames[v.vault.toLowerCase()] } : {}),
           grant: v.grant,
           balance: baseUnitsToUsd(v.balance),
           budget: { total: baseUnitsToUsd(v.total), spent: baseUnitsToUsd(v.spent), left: baseUnitsToUsd(v.total - v.spent), perPurchase: baseUnitsToUsd(v.perPurchase), perDay: baseUnitsToUsd(v.perDay), ends: new Date(v.expiresAt * 1000).toISOString().slice(0, 10) },
@@ -289,6 +319,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
         });
         const fromCode = opCode.get(hash);
         setCode(hash, null);
+        if (done.action.kind === 'setup' && done.action.request.vaultName) {
+          vaultNames[done.vault.toLowerCase()] = done.action.request.vaultName;
+          nameStore?.save({ ...vaultNames });
+        }
         if (fromCode) {
           book.mark(fromCode, 'approved');
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);

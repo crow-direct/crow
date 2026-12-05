@@ -7,6 +7,11 @@ const WORDS: readonly (readonly string[])[] = [
   'amber brave calm clever cosy crisp curious daring eager early fancy gentle giant golden happy honest humble jolly keen kind lively lucky merry mighty modest noble patient polite proud quick quiet rapid rosy royal rustic shiny silent silver simple sleepy smart snowy sunny swift tidy tiny upbeat velvet vivid warm wise witty young zesty bold bright cheerful dapper fresh frosty grand nimble playful steady'.split(' '),
   'apples anchors bells boats books boxes bricks buttons candles carrots clocks coins cookies drums feathers flags flowers gloves hats kites keys lamps lanterns leaves lemons letters maps marbles melons mittens moons needles nuts oars pebbles pencils pianos pillows plums puzzles ribbons rings rockets ropes scarves seeds shells shoes socks spoons stamps stars stones tables teacups tickets tools towels trumpets tulips umbrellas violins wagons whistles'.split(' '),
 ];
+export function vaultNameFor(agent: string): string {
+  const hex = agent.toLowerCase().replace(/^0x/, '');
+  return [0, 1, 3, 4].map((list, i) => { const words = WORDS[list]!; return words[parseInt(hex.slice(i * 8, i * 8 + 8), 16) % words.length]; }).join(' ');
+}
+
 export const MAX_LIFETIME_S = 24 * 3600;
 export const DEFAULT_LIFETIME_S = 30 * 60;
 

@@ -63,6 +63,7 @@ The budget is given to an address. The private key behind that address is how th
 
 ## Questions to ask (defaults in brackets)
 - Organization name [leave out if they don't say]
+- A name for this vault [one you choose: short, unique and easy to recall, such as "Acme squares test"; or leave out and the page picks four words]. The passkey is saved under it, and the lookup below returns it, so you and the person can tell vaults apart. An organization may have many vaults.
 - Total budget in US dollars (required)
 - Most per purchase [500, or the total if smaller]
 - Most per day [twice the per-purchase limit, at most the total]
@@ -87,7 +88,7 @@ curl prints {"sentence":"…","url":"…","typeAt":"…","expiresAt":…}. Put t
 For changes after setup you must hold a budget in that vault. If you cannot sign, use the long links below instead and add expires=<unix time 30 minutes ahead>.
 
 ## The setup link (fallback)
-${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
+${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&vaultName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
 
 agent and total are required. URL-encode names (spaces as %20).
 
@@ -102,7 +103,7 @@ ${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics
 The person's page only shows status and asks for approval. Everything else goes through you: when they ask, prepare a link, tell them what it does in one sentence, and they approve it on the page.
 - Find your vaults and budgets from your own address (JSON, no login):
     GET ${origin}/agent/<your address>
-  It returns each vault, your budget number (grant), the balance, what is left, the state, and ready-made links.
+  It returns each vault and its name, your budget number (grant), the balance, what is left, the state, and ready-made links.
 - Links (vault and grant come from that lookup; amounts in whole dollars):
     Status:          ${origin}/r?action=status&vault=<vault>&grant=<grant>
     Add money:       ${origin}/r?action=fund&vault=<vault>&usd=<dollars>

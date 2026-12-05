@@ -4,7 +4,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
 import { chainGuard } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT, usdToCents } from './money.ts';
-import type { SetupRequest } from './request.ts';
+import { sellerLabel, type SetupRequest } from './request.ts';
 import { ownerBytes, wrapSignature, type Assertion } from './webauthn.ts';
 
 export const COINBASE_WALLET_FACTORY: Address = '0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a';
@@ -69,7 +69,6 @@ const counterpartyOf = (entry: string): Hex => {
   const [payout, adjudicator, fallback, appeal] = entry.split(',') as [Address, Address, Address, Address];
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], [payout, adjudicator, fallback, appeal]));
 };
-const sellerShort = (entry: string): string => (entry.includes(',') ? (([p, a, f, x]) => `seller paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`)(entry.split(',') as [string, string, string, string]) : `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`);
 
 export interface AgentVault {
   vault: Address;
@@ -316,11 +315,11 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       };
       const grantId = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }], [ROOT, agent, grantSalt])));
       const display = [
-        `Create a Crow Vault${request.org ? ` for ${request.org}` : ''}, controlled only by this passkey`,
+        `Create a Crow Vault${request.org ? ` for ${request.org}` : ''} named "${request.vaultName}", controlled only by this passkey`,
         `Give the budget to ${request.agentName || 'your agent'}, key ${agent.slice(0, 6)}…${agent.slice(-4)}`,
         `Let ${request.agentName || 'your agent'} spend up to ${baseUnitsToUsd(c.perSpend)} per purchase and ${baseUnitsToUsd(c.perPeriod)} per day`,
         `Total budget ${baseUnitsToUsd(c.lifetime)}, ending ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,
-        ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}:`, ...request.sellers.map((x) => `• ${sellerShort(x.join(','))}`)] : []),
+        ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}:`, ...request.sellers.map((x) => `• ${sellerLabel(x.join(','))}`)] : []),
         ...(request.rules ? [`Tie the budget to the agent's rules file (${request.rules.slice(0, 10)}…)`] : []),
         ...(payments ? [PAYMENTS_LINE] : []),
       ];
@@ -432,7 +431,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         display = [
           `Give a new budget to agent ${action.agent.slice(0, 6)}…${action.agent.slice(-4)}`,
           oldLine || `Up to ${baseUnitsToUsd(c.perSpend)} per purchase, ${baseUnitsToUsd(c.perPeriod)} per day, ${baseUnitsToUsd(c.lifetime)} in total, ending ${new Date(Number(c.expiresAt) * 1000).toUTCString().slice(5, 16)}`,
-          ...(action.sellers.length ? [`Only pay ${action.sellers.length === 1 ? 'one approved seller' : `${action.sellers.length} approved sellers`}:`, ...action.sellers.map((e) => `• ${sellerShort(e)}`)] : []),
+          ...(action.sellers.length ? [`Only pay ${action.sellers.length === 1 ? 'one approved seller' : `${action.sellers.length} approved sellers`}:`, ...action.sellers.map((e) => `• ${sellerLabel(e)}`)] : []),
           ...(action.rules ? [`Tie the budget to the agent's rules file (${action.rules.slice(0, 10)}…)`] : []),
           ...(action.close ? ["Close the old budget for good: its key can't buy anything again"] : []),
         ];
@@ -449,8 +448,8 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         }
         for (const e of action.add) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), true, '0x'] }) });
         for (const e of action.remove) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), false, '0x'] }) });
-        if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}:`, ...action.add.map((e) => `• ${sellerShort(e)}`));
-        if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}:`, ...action.remove.map((e) => `• ${sellerShort(e)}`));
+        if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}:`, ...action.add.map((e) => `• ${sellerLabel(e)}`));
+        if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}:`, ...action.remove.map((e) => `• ${sellerLabel(e)}`));
       } else {
         throw new RangeError('Setup goes through its own request.');
       }

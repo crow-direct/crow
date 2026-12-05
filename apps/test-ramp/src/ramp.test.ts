@@ -7,7 +7,7 @@ import { fulfil, refundable, startCheckout, type Chain, type RampDeps } from './
 import { memoryStore } from './store.ts';
 import { completedSession, verifyWebhook } from './stripe.ts';
 import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
-import { agentNameOf, checkLink, checkRequest, lookOf } from './request.ts';
+import { agentNameOf, checkLink, checkRequest, knownSellers, lookOf, sellerLabel } from './request.ts';
 import { agentsTxt } from './agents.ts';
 import { friendly } from './messages.ts';
 import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, showCode } from './codes.ts';
@@ -223,11 +223,33 @@ describe('setup request links from an agent', () => {
   const AGENT = '0x3333333333333333333333333333333333333333';
   const q = (s: string) => checkRequest(new URLSearchParams(s.startsWith('agent=') || s.includes('&agent=') ? s : `agent=${AGENT}&${s}`));
 
+  it('names the vault from vaultName=, or with four words from the agent key, the same every time', () => {
+    expect(q('total=20&vaultName=Acme%20squares%20test').request.vaultName).toBe('Acme squares test');
+    expect(q('total=20').request.vaultName).toBe(q('total=99').request.vaultName);
+    expect(q('total=20').request.vaultName).not.toBe(q('agent=0x4444444444444444444444444444444444444444&total=20').request.vaultName);
+    expect(q('total=20&vaultName=Crow%20official').request.vaultName).toMatch(/^[a-z]+ [a-z]+ [a-z]+ [a-z]+$/);
+    expect(q(`total=20&vaultName=${'x'.repeat(60)}`).request.vaultName).toHaveLength(40);
+  });
+
+  it('names a seller only when the server checked all four addresses, and shows an unknown seller in full', () => {
+    const four = ['0x143688fa3886debfb55294a0d8ab12daf55ef4dc', '0x7c40a6762e59a3a14f9dd9d1a3a302cf54579647', '0x6d7cc8921fa0b40ea2bb8c0d10186141f18f3b44', '0x0cfd32d2708d46395f680ffb704d34790648d796'];
+    knownSellers.set(four.join(','), { seller: "Crow's test seller (checked against crow.direct)", adjudicators: 'the adjudicators api.crow.direct names' });
+    try {
+      expect(sellerLabel(four.join(','))).toBe("Crow's test seller (checked against crow.direct), paid at 0x1436…f4dc, judged by the adjudicators api.crow.direct names");
+      expect(sellerLabel(four.map((a) => a.toUpperCase().replace('0X', '0x')).join(', '))).toContain("Crow's test seller");
+      const swapped = [four[0], four[1], four[2], '0x1111111111111111111111111111111111111111'].join(',');
+      expect(sellerLabel(swapped)).toBe(`a seller your agent named, paid at ${four[0]}, judged by ${four[1]}, fallback ${four[2]}, appeal 0x1111111111111111111111111111111111111111`);
+    } finally {
+      knownSellers.clear();
+    }
+  });
+
   it('fills safe defaults from a total alone', () => {
     const c = q('total=2000');
     expect(c.request).toMatchObject({ org: '', agentName: '', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
     expect(c.warnings).toEqual([]);
-    expect(c.summary[0]).toBe('Create a Crow Vault: the account that holds the money, controlled only by you');
+    expect(c.summary[0]).toBe(`Create a Crow Vault named "${c.request.vaultName}": the account that holds the money, controlled only by you. Your passkey is saved under this name`);
+    expect(c.request.vaultName).toMatch(/^[a-z]+ [a-z]+ [a-z]+ [a-z]+$/);
     expect(q('total=2000&org=Acme').summary[0]).toContain('for Acme');
     expect(c.summary[1]).toContain('key 0x3333…3333');
     expect(c.summary[2]).toContain('$500 per purchase and $1,000 per day');

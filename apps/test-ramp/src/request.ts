@@ -1,9 +1,11 @@
+import { vaultNameFor } from './codes.ts';
 const WHOLE = /^[1-9][0-9]{0,9}$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 export interface SetupRequest {
   org: string;
   agentName: string;
+  vaultName: string;
   perPurchase: string;
   perDay: string;
   total: string;
@@ -33,6 +35,23 @@ function whole(v: string | null, name: string): bigint | null {
 
 const OFFICIAL = /\b(crow|stripe|bank|support|admin|security|official|verified)\b/i;
 
+export const knownSellers = new Map<string, { seller: string; adjudicators: string }>();
+
+const fourOf = (entry: string): string => entry.split(',').map((x) => x.trim().toLowerCase()).join(',');
+
+export const sellerLabel = (entry: string): string => {
+  if (!entry.includes(',')) return `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`;
+  const [p, a, f, x] = entry.split(',') as [string, string, string, string];
+  const known = knownSellers.get(fourOf(entry));
+  if (known) return `${known.seller}, paid at ${p.slice(0, 6)}…${p.slice(-4)}, judged by ${known.adjudicators}`;
+  return `a seller your agent named, paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`;
+};
+
+export function vaultNameOf(v: string | null): string {
+  const t = (v ?? '').replace(/[\u0000-\u001f<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return t && !OFFICIAL.test(t) ? t : '';
+}
+
 export function agentNameOf(v: string | null): string {
   const t = (v ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30);
   return t && !OFFICIAL.test(t) ? t : '';
@@ -57,6 +76,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   const request: SetupRequest = {
     org: text(params.get('org'), ''),
     agentName: agentNameOf(params.get('agentName')),
+    vaultName: vaultNameOf(params.get('vaultName')) || vaultNameFor(agentIn),
     perPurchase: perPurchase.toString(),
     perDay: perDay.toString(),
     total: total.toString(),
@@ -82,7 +102,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   const who = request.agentName || 'your agent';
   const ends = new Date(Date.now() + Number(daysIn) * 86_400_000).toUTCString().slice(5, 16);
   const summary = [
-    `Create a Crow Vault${request.org ? ` for ${request.org}` : ''}: the account that holds the money, controlled only by you`,
+    `Create a Crow Vault${request.org ? ` for ${request.org}` : ''} named "${request.vaultName}": the account that holds the money, controlled only by you. Your passkey is saved under this name`,
     `Give the budget to ${who}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${who} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,
@@ -117,7 +137,6 @@ export function sellerEntries(values: string[], what: string): string[] {
   });
 }
 
-export const sellerLabel = (entry: string): string => (entry.includes(',') ? (([p, a, f, x]) => `seller paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`)(entry.split(',') as [string, string, string, string]) : `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`);
 
 export interface CheckedLink {
   action: LinkAction;
