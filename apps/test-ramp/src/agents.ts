@@ -116,10 +116,13 @@ The person's page only shows status and asks for approval. Everything else goes 
 
 ${buySection(origin, vaultBuySha)}
 ## Ready-made text
-Fill in the numbers and show it as written, in plain words, before the matching link.
-- The vault (step 2 of "Your job"): "I'll set up a Crow vault named **<name>** that pays only within your limits: **$<total>** in total, up to **$<per purchase>** per purchase and **$<per day>** per day, for <days> days<, only to <seller>>. You approve once with your passkey and add **$<fund>** of test money. I'll still ask you before each purchase."
-- A purchase: "Buy <what> from <seller> for **$<total>** (<price> plus a <fee> adjudication fee) from your vault? The work must pass <the checks, in a few words>; if it fails, the <price> comes back, the fee does not. After it, **$<left>** of your budget is left."
-- A purchase the vault refuses: "Buying <what> from <seller> costs **$<total>**, but <the reason: it is over your $<limit> per-purchase limit / the vault holds $<balance> / <seller> is not on this vault's approved sellers / spending is paused>. Approve the change below and I'll buy it; nothing is paid until then."
+Keep every message to the person short: one to three lines, plain words, what is happening now and what you need from them. Fill in the numbers and use these as written:
+- The offer and the vault (one message, then wait for the yes): "<Seller> sells <what> for **$<total>** (<price> plus a <fee> checking fee), with play money on a test network. To pay, I'll set up a vault named **<name>**: **$<total budget>** in all, at most **$<per purchase>** a purchase<, only this seller>. You approve it once with your passkey. OK?"
+- The link (with the hand-off block): "Tap the link, approve with your passkey, then add **$<fund>** of play money. I'll keep going on my own."
+- A purchase: "Buy <what> now for **$<total>** from your vault? If it fails its checks, the <price> comes back."
+- Paying: "Paid **$<total>** into a hold. The seller delivers, the checks decide; a minute or two."
+- Done: "Done: <what> received, checks passed. **$<left>** left in your budget. <Etherscan link>"
+- A purchase the vault refuses: "That's **$<total>**, over your <limit> / more than the vault holds / not an approved seller. One tap fixes it:" and the link.
 
 ## Personalize (optional)
 You may add a light personal touch from what you know about the person. Crow's look is the default.
@@ -133,18 +136,18 @@ End your message with exactly this block, and put nothing after it. One link per
 
     ---
     **Ready for your approval**
-    <one plain sentence of what this does, amounts in bold, e.g. "Set up a Crow vault for Acme: **$2,000** budget (**$500** per purchase, **$1,000** per day, 30 days), then add **$2,500**.">
+    <one short line of what this does, amounts in bold, e.g. "A vault for Acme: **$2,000** budget, **$500** a purchase, then add **$2,500**.">
 
     Your code: \`<the sentence>\`
 
     ### [Approve on Crow → approve.crow.direct](<the short url>)
 
-    > The page shows the same sentence and my key starting \`<first 6 characters>\` and ending \`<last 4>\`. You can also type the sentence at \`approve.crow.direct/a\`. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
+    > The page shows the same words and my key starting \`<first 6 characters>\` and ending \`<last 4>\`. If not, press "This isn't what I asked for". Nothing changes without your passkey.
 
 Rules for the block:
 - The link text always names the domain ("→ approve.crow.direct"), so the person sees where it goes before clicking. Never shorten or disguise the link, and never put it in a code block.
 - For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card \`4242 4242 4242 4242\`)."
-- Without a sentence code (fallback long link), leave out the "Your code" line and the typing hint.
+- Without a sentence code (fallback long link), leave out the "Your code" line.
 - For adding money, say "You pay on Stripe's test page" instead of the passkey sentence.
 - If your interface does not render Markdown, send the same block as plain text: "Ready for your approval: …", then "Approve on Crow → <link>" on its own line, then the check.
 - The words the person checks or types (the sentence, your key's characters, the test card) go in backticks, as above, so they stand out. Amounts stay bold.
