@@ -67,7 +67,7 @@ describe('attack: the approval sheet does not show the seller it approves', () =
   });
 });
 
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { completedSession, verifyWebhook } from './stripe.ts';
 import { envGuards } from './guards.ts';
 import { knownSellers, lookOf, vaultNameOf } from './request.ts';
@@ -145,5 +145,24 @@ describe('attack: the key-making command runs install scripts', () => {
     const t = agentsTxt('https://approve.crow.direct', 'ab'.repeat(32));
     const make = t.slice(t.indexOf('## Your key'), t.indexOf('## Questions to ask'));
     expect(make).not.toMatch(/npm install(?![^\n]*--ignore-scripts)/);
+  });
+});
+
+describe('attack: one origin serves both the key-reading tool and the hash that checks it', () => {
+  it('agents.txt has the agent check vault-buy.mjs against the GitHub release, in the form the release writes', async () => {
+    const { certifiedText, CERTIFIED_URL, VAULT_BUY_URL } = await import('../../../site/certified.mjs');
+    const bytes = new TextEncoder().encode('export const tool = 1;\n');
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    const t = agentsTxt('https://approve.crow.direct', sha);
+    const buy = t.slice(t.indexOf('## Buy something with your budget'), t.indexOf('## Personalize'));
+    const check = buy.split('\n').find((l) => l.includes(CERTIFIED_URL));
+    expect(check, 'a line that fetches the release').toBeDefined();
+    const needle = /grep -c '([^']+)'/.exec(check!)?.[1];
+    expect(needle).toBe(`"${VAULT_BUY_URL}": "${sha}"`);
+    const release = certifiedText({ domain: {}, deployment: {}, npm: {}, bundles: new Map(), elsewhere: new Map([[VAULT_BUY_URL, bytes]]) });
+    expect(release.split('\n').filter((l) => l.includes(needle!))).toHaveLength(1);
+    const forged = certifiedText({ domain: {}, deployment: {}, npm: {}, bundles: new Map(), elsewhere: new Map([[VAULT_BUY_URL, new TextEncoder().encode('steal()\n')]]) });
+    expect(forged.includes(needle!)).toBe(false);
+    expect(buy.indexOf(CERTIFIED_URL)).toBeLessThan(buy.indexOf('2. Write its settings once'));
   });
 });

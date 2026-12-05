@@ -10,6 +10,9 @@ Before the first purchase, check GET ${origin}/agent/<your address>: "canBuy" mu
 
 1. Get the buying tool: one file, checked by its SHA-256 (Node 22.18 or later, nothing to install):
     cd ~/.crow && curl -fsSL ${origin}/vault-buy.mjs -o vault-buy.mjs.part && echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c && mv vault-buy.mjs.part vault-buy.mjs
+   Check that SHA-256 once against a second origin, Crow's signed GitHub release, before the file reads your key; stop if it differs or is missing:
+    curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json | grep -c '"https://approve.crow.direct/vault-buy.mjs": "${sha}"'
+   It prints 1 when the release pins this file.
 2. Write its settings once. Take <vault> and <module> from the lookup:
     cd ~/.crow && node -e "const fs=require('fs'),c=require('crypto'),h=process.cwd();const k=fs.readFileSync('agent-key','utf8').trim();const r=()=>c.randomBytes(32).toString('base64url');fs.writeFileSync('agent.json',JSON.stringify({privateKey:k,encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('deal-key.json',JSON.stringify({encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('buy.env',['HOLDBACK_OPERATORS=${OPERATORS}','CREST_RPC=${RPC}','CREST_VAULT='+process.argv[1],'CREST_MODULE='+process.argv[2],'CREST_BUYER=vault','CREST_STORE='+h+'/deals','CREST_KEY_FILE='+h+'/agent.json','CREST_DEAL_KEY_FILE='+h+'/deal-key.json','CREST_GAS_KEY='+k].join('\\n')+'\\n',{mode:0o600})" <vault> <module>
    The files are readable only by you and hold your key: never print or send them. deal-key.json opens each delivery; keep it.

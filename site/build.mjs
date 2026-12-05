@@ -10,7 +10,7 @@ import { headerBar, ICON_FILES, iconBytes, iconLinks, kitCss, listRows, sectionH
 import { AUDIT_DEMO_CSS, AUDIT_DEMO_JS } from './home-demo.mjs';
 export const LIVE_LINE = 'Available today for demo only';
 import { writeInlineHashes } from './csp.mjs';
-import { CERTIFIED_FILE, certifiedText } from './certified.mjs';
+import { CERTIFIED_FILE, certifiedText, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
 
@@ -475,7 +475,8 @@ export async function certified(read = (name) => (name === STANDING_CODE_FILE ? 
   if (!sepolia) throw new Error('examples/deployments.ts pins no Sepolia deployment: the certified set needs one');
   const deployment = Object.fromEntries(Object.entries(sepolia.chain).filter(([k]) => k !== 'explorer'));
   const { viem, tweetnacl } = pins();
-  return certifiedText({ domain: sepolia.domain, deployment, npm: { viem, tweetnacl }, bundles: new Map(SERVED_BUNDLES().map((name) => [name, read(name)])) });
+  const elsewhere = new Map([[VAULT_BUY_URL, readFileSync(here('../apps/test-ramp/src/vault-buy.mjs.txt'))]]);
+  return certifiedText({ domain: sepolia.domain, deployment, npm: { viem, tweetnacl }, bundles: new Map(SERVED_BUNDLES().map((name) => [name, read(name)])), elsewhere });
 }
 export const NODE_MIN = '22.18';
 
