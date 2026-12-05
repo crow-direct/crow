@@ -39,7 +39,7 @@ export function ownerChain(o: { vault: string; folder: string; rpc?: string }) {
       if (id === 0n) return null;
       const g = (await pub.readContract({ address: vault, abi: VAULT, functionName: 'getGrant', args: [id] })) as J;
       const c = g.caps;
-      return { id: `0x${id.toString(16).padStart(64, '0')}`, closed: g.closed, open: Number(g.open), caps: { perSpend: String(c.perSpend), perPeriod: String(c.perPeriod), lifetime: String(c.lifetime), maxOpen: Number(c.maxOpen), period: Number(c.period), expiresAt: Number(c.expiresAt), mayDelegate: c.mayDelegate, list: String(c.list).toLowerCase() } };
+      return { id: `0x${id.toString(16).padStart(64, '0')}`, parent: String(g.parent), closed: g.closed, open: Number(g.open), caps: { perSpend: String(c.perSpend), perPeriod: String(c.perPeriod), lifetime: String(c.lifetime), maxOpen: Number(c.maxOpen), period: Number(c.period), expiresAt: Number(c.expiresAt), mayDelegate: c.mayDelegate, list: String(c.list).toLowerCase() } };
     },
     async counterpartyOf(payout: string, a: { primary: string; fallback: string; appeal: string }) {
       return String(await pub.readContract({ address: agent.module, abi: MODULE, functionName: 'counterpartyOf', args: [payout, a.primary, a.fallback, a.appeal] as [`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`] }));
@@ -65,5 +65,16 @@ export function ownerChain(o: { vault: string; folder: string; rpc?: string }) {
       if (r.status !== 'success') throw new Error(`${step.call} ${tx} reverted`);
       return tx;
     },
+    async principal() {
+      return String(await pub.readContract({ address: vault, abi: VAULT, functionName: 'principal' })).toLowerCase();
+    },
+    async isContract(address: string) {
+      return ((await pub.getCode({ address: address as `0x${string}` })) ?? '0x').length > 2;
+    },
   };
+}
+
+export function messageSigner(privateKey: string) {
+  const account = privateKeyToAccount(privateKey as `0x${string}`);
+  return { address: account.address.toLowerCase(), sign: (message: string) => account.signMessage({ message }) };
 }

@@ -36,6 +36,7 @@ The app passes the text to `procure.ts run`, and the thread then shows:
 - **Approve or decline:** user IDs in `approvers` only. A post made by any bot or app never approves, even when it carries a listed user's ID. Before each button approval the app asks the runner which offer is open, and approves only that one. The runner checks the same person again, as `slack:<team>:<user>`, against the task's `approvers` in its rules file, so both lists must name them.
 - **See details or status:** anyone in the channel. Details are shown only to the person who asks.
 - **Answer a quote request:** user IDs in `seller.owners`.
+- **Change the vault's limits or sellers, or pause and resume its spending:** user IDs in `owner.owners`. For a vault owned by a key, an owner presses "Approve and sign" and then confirms on the signing machine. For a vault owned by a passkey (set up at approve.crow.direct), the app posts a link with one sentence of what the change does, and an owner approves it on that page with Face ID or Touch ID. The app never holds a key that can change the vault. See `tools/procure/README.md`, "Changing the vault from Slack".
 
 Spending limits live in the runner's rules file and the vault, not in Slack. Slack tokens never reach the runner process.
 
@@ -119,3 +120,4 @@ If the app runs on the always-on machine, the config lives there. Change it on t
 - The app keeps which thread holds which job, and which message holds each offer, in memory. After a restart, buttons still work, because each button carries its request and job, and the runner keeps the state. The thread doesn't show the steps of a deal that finished while the app was down. `procure.ts show <job> status` does.
 - An edited message doesn't start or change a purchase; only a new mention does.
 - The seller half offers nothing until the seller tool is wired.
+- For a vault owned by a passkey, the app reports only an approved new budget (after "add seller"), by watching for it every 30 s for 24 h. It doesn't report approved limits, pause or resume, and it stops watching when it restarts.

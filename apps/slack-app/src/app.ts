@@ -86,7 +86,8 @@ export const workName = (task: string, bytes: Buffer) => {
   const ext = head.startsWith('{') || head.startsWith('[') ? 'json' : /^[^\n]*,[^\n]*\n/.test(head) ? 'csv' : bytes.subarray(0, 512).every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ? 'txt' : 'bin';
   return `${base}.${ext}`;
 };
-const OWNER_COMMAND = /^(show limits|set limits|add seller)\b/i;
+const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending)\b/i;
+const APPROVAL_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/(r\?|a\/)[A-Za-z0-9._~%&=?/-]{1,1500}$/;
 const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
 
 export class CrowSlackApp {
@@ -218,18 +219,20 @@ export class CrowSlackApp {
       const s = r.lines[0];
       if (r.code !== 0 || !s) { await this.api.post({ channel: e.channel, thread_ts: thread, text: `Could not read the limits: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` }); return; }
       const sym = this.c.token?.symbol ?? 'tUSDC';
-      await this.api.post({ channel: e.channel, thread_ts: thread, ...this.text('Vault limits.', [['vault', s.vault], ['agent', s.agent], ['per payment', s.caps ? `${s.caps.perPayment} ${sym}` : 'no grant'], ['per period', s.caps ? `${s.caps.perPeriod} ${sym} per ${s.caps.periodSec} s` : ''], ['lifetime', s.caps ? `${s.caps.lifetime} ${sym}` : ''], ['open deals', s.openDeals], ['sellers', (s.sellers ?? []).map((v: J) => `${v.name ?? v.id} ${v.seller}`).join('; ')]]) });
+      await this.api.post({ channel: e.channel, thread_ts: thread, ...this.text('Vault limits.', [['vault', s.vault], ['agent', s.agent], ['per payment', s.caps ? `${s.caps.perPayment} ${sym}` : 'no grant'], ['per period', s.caps ? `${s.caps.perPeriod} ${sym} per ${s.caps.periodSec} s` : ''], ['lifetime', s.caps ? `${s.caps.lifetime} ${sym}` : ''], ['owner', s.owner === 'passkey' ? 'a passkey, through approve.crow.direct' : s.owner === 'key' ? 'a key on the signing machine' : ''], ['open deals', s.openDeals], ['sellers', (s.sellers ?? []).map((v: J) => `${v.name ?? v.id} ${v.seller}`).join('; ')]]) });
       return;
     }
     const limits = /^set limits per-payment (\S+) per-day (\S+) lifetime (\S+?)[.!]?$/i.exec(text);
     const seller = /^add seller (.{1,80}?)[.!]?$/i.exec(text);
-    const args = limits ? ['plan', dir, 'limits', limits[1]!, limits[2]!, limits[3]!] : seller ? ['plan', dir, 'seller', ...seller[1]!.trim().split(/\s+/)] : null;
+    const pause = /^(pause|resume) spending[.!]?$/i.exec(text)?.[1]?.toLowerCase();
+    const args = limits ? ['plan', dir, 'limits', limits[1]!, limits[2]!, limits[3]!] : seller ? ['plan', dir, 'seller', ...seller[1]!.trim().split(/\s+/)] : pause ? ['plan', dir, pause] : null;
     if (!args) {
-      await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>". Nothing changed.' });
+      await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending". Nothing changed.' });
       return;
     }
     const r = await run(args);
     const plan = r.lines[0];
+    if (r.code === 0 && plan?.approve) return this.postApproval(e.channel, thread, plan.approve);
     if (r.code !== 0 || !plan || !/^0x[0-9a-f]{64}$/.test(String(plan.planHash))) {
       await this.api.post({ channel: e.channel, thread_ts: thread, text: `No change was planned: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` });
       return;
@@ -243,6 +246,34 @@ export class CrowSlackApp {
         { type: 'button', action_id: 'crow_owner_cancel', text: { type: 'plain_text', text: 'Cancel' }, value: String(plan.planHash) },
       ] },
     ] });
+  }
+
+  private async postApproval(channel: string, thread: string, ap: J): Promise<void> {
+    const url = String(ap.url ?? '');
+    const sentence = typeof ap.sentence === 'string' && /^[a-z]+( [a-z]+){2,7}$/.test(ap.sentence) ? ap.sentence : '';
+    if (!APPROVAL_URL.test(url) || typeof ap.says !== 'string' || !ap.says) {
+      await this.api.post({ channel, thread_ts: thread, text: 'No change was planned: the owner signer gave no approval link.' });
+      return;
+    }
+    const owners = this.c.owner!.owners.map((o) => `<@${o}>`).join(' ');
+    const check = sentence ? ` The page shows the sentence "${sentence}"; approve only if it matches.` : '';
+    const body = `${owners} ${esc(ap.says)} Nothing changes until an owner approves it with their passkey (Face ID or Touch ID) on the page.${check}`;
+    await this.api.post({ channel, thread_ts: thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Open the approval page>`, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Approve with passkey' }, url }] },
+    ] });
+    const folder = String(ap.adopt?.newFolder ?? '');
+    if (folder.startsWith('/')) void this.followAdoption(channel, thread, folder).catch((e) => this.log(`adoption follow failed: ${(e as Error).message}`));
+  }
+
+  async followAdoption(channel: string, thread: string, folder: string, maxPolls = 2880): Promise<void> {
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((ok) => setTimeout(ok, this.pollMs * 6));
+      const r = await this.ownerRunner!(['adopt', this.c.owner!.dir, folder]);
+      const s = r.lines[0] ?? {};
+      if (s.status === 'done') { await this.api.post({ channel, thread_ts: thread, text: `The new budget is live. Agent ${esc(s.newAgent)} now buys under the new rules.` }); return; }
+      if (s.status === 'refused' || r.code !== 0) { await this.api.post({ channel, thread_ts: thread, text: `The runner kept its current agent: ${esc(s.why ?? r.stderr.trim().split('\n').at(-1) ?? 'no answer')}.` }); return; }
+    }
   }
 
   private async onOwnerAction(p: J, a: J): Promise<void> {

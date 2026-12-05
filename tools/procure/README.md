@@ -45,12 +45,17 @@ It prints one JSON line, `{"valid": true|false, "summary": "<fixed words>", "ser
 
 ## Changing the vault from Slack
 
-A chat message alone never changes the vault: the owner's key signs every change, and the chat app never holds it. `owner.ts` is a separate process the owner runs on the machine that holds the key.
+A chat message alone never changes the vault: the vault's owner approves every change, and the chat app never holds the owner's key. `owner.ts` reads who owns the vault from the chain and takes one of two paths:
+
+- **Owned by a key** (the vault's principal has no code): the owner's key signs each change, on the machine that holds it. Steps 1 to 3 below.
+- **Owned by a passkey** (the principal is a smart wallet, as for a vault set up at approve.crow.direct): there is no owner key. `plan` turns the change into an approve.crow.direct link, and the chat app posts it with one sentence of what it does. An owner opens it and approves with Face ID or Touch ID. `request`, `watch` and `sign` play no part.
 
 ```bash
 node tools/procure/owner.ts show <owner folder>
 node tools/procure/owner.ts plan <owner folder> limits <per payment> <per day> <lifetime>
 node tools/procure/owner.ts plan <owner folder> seller <name or address>
+node tools/procure/owner.ts plan <owner folder> pause|resume
+node tools/procure/owner.ts adopt <owner folder> <new agent folder>
 node tools/procure/owner.ts request <owner folder> <plan hash> slack:<team>:<user>
 node tools/procure/owner.ts watch <owner folder>
 ```
@@ -66,6 +71,22 @@ node tools/procure/owner.ts watch <owner folder>
    Only then does it send the transactions, and the chat card shows them.
 
 `owner.json`: `{"vault": "0x…", "agentLink": "<absolute path of the link to the current agent folder>", "key": {"op": "op://…", "file": "<fallback>"}, "decimals": 6, "closeOldGrant": false}`. The runner and the chat app use `agentLink` as the agent folder, so adopting new rules moves them to the new agent key.
+
+### A vault owned by a passkey
+
+| Chat command | What `plan` prints |
+|---|---|
+| `@Crow set limits per-payment 250 per-day 250 lifetime 1000` | `<base>/r?action=limits&vault=…&grant=…&perPurchase=250&perDay=250&total=1000&expires=…` |
+| `@Crow pause spending` | `<base>/r?action=pause&vault=…&grant=…&expires=…` |
+| `@Crow resume spending` | `<base>/r?action=resume&vault=…&grant=…&expires=…` |
+| `@Crow add seller …` | `<base>/r?action=budget&vault=…&agent=<new agent>&from=<old grant>&rules=<SHA-256>&seller=<entry>…&close=1&expires=…` |
+
+- The link expires 24 h after `plan` makes it.
+- approve.crow.direct takes whole dollars and a per-day limit. `plan` refuses an amount with cents, a grant whose period is not 86400 s, and a token with other than 6 decimals.
+- `owner.json` may leave out `key`, and may set `"approve": {"base": "https://approve.crow.direct", "signed": false}`. With `"signed": true`, `plan` signs the request with the agent key (`agent-key.json` in the agent folder) and opens it with `POST <base>/requests`. It then prints the request's own link and its sentence code (five words today), and the chat message asks the owner to approve only if the page shows that sentence.
+- Pause and resume work only for a vault owned by a passkey. For a vault owned by a key, `plan` refuses them.
+- Adding a seller makes the new agent folder from the one staged rules file that adds it, as for a key vault. The budget link copies the old grant's limits (`from`), salts the new grant with the rules file's SHA-256, and lists every seller entry (`counterpartyOf` for each seller and adjudicator set), at most 20. `close=1` is added when `owner.json` sets `closeOldGrant` and the old grant has no open deals.
+- The runner keeps its current agent until the chain shows the new agent's budget, tied to its rules file. `adopt` checks that and then moves `agentLink` to the new folder. The chat app runs it every 30 s for up to 24 h after posting the link, and says in the thread when the new budget is live. After a restart of the chat app, run `adopt` by hand.
 
 ## Who decides
 
