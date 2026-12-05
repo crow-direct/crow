@@ -203,7 +203,7 @@ describe('try.ts', () => {
     expect(html === page(md), 'site/index.html is stale: run node site/build.mjs').toBe(true);
     const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
     const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-    expect(prompt).toMatch(/^Check what crow\.direct has for sale: read https:\/\/crow\.direct\/llms\.txt and follow "Start here"/);
+    expect(prompt).toMatch(/^Hi! Could you check what crow\.direct has for sale and buy me one small thing\? Start at https:\/\/crow\.direct\/llms\.txt\./);
     expect(html).not.toContain('try.mjs');
     const txt: string = filled(md.split('\n').filter((l) => !l.startsWith('%% CONFIRM')).join('\n'), { op1: 'https://op1.example', op2: 'https://op2.example' });
     expect(txt).not.toContain('try.mjs');

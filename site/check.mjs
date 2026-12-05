@@ -164,7 +164,7 @@ const filledTry = sampleTxt.slice(sampleTxt.indexOf('## Try it'));
 const filledStart = sampleTxt.slice(sampleTxt.indexOf('## Start here'), sampleTxt.indexOf('\n## ', sampleTxt.indexOf('## Start here') + 3));
 const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
 const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-expect(prompt.startsWith('Check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.includes('"Start here"'), "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
+expect(prompt.includes('check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.length <= 400, "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
 expect(!prompt.includes('try.mjs') && !html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
 expect(/\.copied \{[^}]*white-space: pre-wrap;/.test(HOME_CSS), "the .copied fallback must use white-space: pre-wrap, or a hand copy breaks the command's hash check");
 expect(!/before you ask|fetch https:\/\/crow\.direct\/try\.mjs/.test(tryIt), '"Try it" asks the agent to fetch try.mjs before the command: each fetch is one more approval');
@@ -201,7 +201,7 @@ const tryFacts = ['wait for one yes', 'Crow runs the other party, the three adju
 const filledTryIt = filledTry.slice(0, filledTry.indexOf('\n## ', 3));
 for (const f of tryFacts) expect(filledStart.includes(f) || filledTryIt.includes(f), `"Start here" and "Try it" do not say: ${f}`);
 expect(filledTryIt.indexOf('wait for one yes') < filledTryIt.indexOf('```'), '"Try it" must ask for the principal\'s yes before its first command');
-for (const f of ['wait for their one yes', 'this prompt is not that yes', 'Crow runs the seller, the three adjudicators and both operators', 'The deal is public on Sepolia', `request lines without it for ${days} days`, 'see your IP address', "Crow's adjudicators can read the work, and the operators cannot"]) expect(prompt.includes(f), `the home page's prompt does not say: ${f}`);
+for (const f of ['wait for my yes', "this message isn't it", 'keep going while I tap it', 'play money']) expect(prompt.includes(f), `the home page's prompt does not say: ${f}`);
 {
   const pm = JSON.parse(read('../package.json')).packageManager;
   const named = [...read('sell.txt').matchAll(/pnpm@[0-9.]+/g)].map((m) => m[0]);

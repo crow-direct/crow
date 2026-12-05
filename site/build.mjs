@@ -555,11 +555,12 @@ const ICONS = {
   eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
 };
 
-export const homePrompt = (days = trustFacts().requestLogDays) =>
+export const homePrompt = () =>
   [
-    `Check what crow.direct has for sale: read ${SITE_URL}llms.txt and follow "Start here". Crow is escrow for AI agents, on Sepolia with test tokens only.`,
-    'Before you buy or set anything up, show the person you act for the offer, its total and the facts llms.txt lists, and wait for their one yes: this prompt is not that yes.',
-    `Who runs what: you are the buyer; Crow runs the seller, the three adjudicators and both operators. The deal is public on Sepolia; Crow's site and operators see your IP address and keep request lines without it for ${days} days; Crow's adjudicators can read the work, and the operators cannot.`,
+    `Hi! Could you check what crow.direct has for sale and buy me one small thing? Start at ${SITE_URL}llms.txt.`,
+    "It's a test network with play money, so nothing here is real.",
+    "Before you set anything up, tell me what you'd buy and what it costs, and wait for my yes (this message isn't it).",
+    "If you send me a link to approve, keep going while I tap it.",
   ].join('\n');
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
 const footer = () => footerHtml({
