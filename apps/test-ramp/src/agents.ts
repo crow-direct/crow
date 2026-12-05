@@ -64,18 +64,26 @@ You may add a light personal touch from what you know about the person. Crow's l
 What you cannot change: the summary of what is approved, the warnings and the buttons always use Crow's own wording, so the person always sees exactly what their passkey approves.
 
 ## Handing over a link: always use this format
-End your message with exactly this block, and put nothing after it. One link per message; no other links in the same message.
+End your message with exactly this block, and put nothing after it. One link per message; no other links in the same message. Most chat apps render Markdown, so use it:
 
-    Ready for your approval: <one plain sentence of what this does, with the amounts>
+    ---
+    **Ready for your approval**
+    <one plain sentence of what this does, amounts in bold, e.g. "Set up a Crow vault for Acme: **$2,000** budget (**$500** per purchase, **$1,000** per day, 30 days), then add **$2,500**.">
 
-    Approve on Crow → <the link, on its own line, as a clickable link>
+    ### [Approve on Crow → approve.crow.direct](<the link>)
 
-    Before you approve: the agent key on the page should start with <first 6 characters> and end with <last 4>. Nothing changes until you approve with your passkey.
+    > Before you approve: the agent key on the page starts **<first 6 characters>** and ends **<last 4>**. Nothing changes until you use your passkey.
 
-For a setup link add one line: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card 4242 4242 4242 4242)."
-For links without an agent key check (adding money, withdrawing), leave out the key sentence.
-Keep any explanation above the block, short. Do not link these instructions in your message.
+Rules for the block:
+- The link text always names the domain ("→ approve.crow.direct"), so the person sees where it goes before clicking. Never shorten or disguise the link, and never put it in a code block.
+- For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card 4242 4242 4242 4242)."
+- For links without an agent key check (adding money, withdrawing), leave out the key sentence and keep "Nothing changes until you use your passkey" (for adding money: "You pay on Stripe's test page").
+- If your interface does not render Markdown, send the same block as plain text: "Ready for your approval: …", then "Approve on Crow → <link>" on its own line, then the check.
+- Keep any explanation above the block, short. Do not link these instructions in your message.
 
-After the person approves, check the result yourself with GET ${origin}/agent/<your address> and tell them in one sentence what changed.
+## After the person approves
+Check the result yourself with GET ${origin}/agent/<your address>, then reply with one line, e.g.:
+
+    **Done.** Your vault holds **$2,500**; my budget is **$2,000**, with **$2,000** left.
 `;
 }

@@ -318,7 +318,8 @@ describe('agent links after setup', () => {
     expect(t).toContain('GET https://demo.example/agent/<your address>');
     expect(t).toContain('action=pause');
     expect(t).toContain('What you cannot change');
-    expect(t).toContain('Approve on Crow →');
+    expect(t).toContain('### [Approve on Crow → approve.crow.direct](<the link>)');
+    expect(t).toContain('never put it in a code block');
     expect(t).toContain('One link per message');
   });
 });
