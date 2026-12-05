@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { concat, createPublicClient, parseAbiItem, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
@@ -101,7 +100,7 @@ export interface OwnerConfig {
   token: Address;
   topUpWei: bigint;
   factoryFromBlock?: bigint;
-  vaultIndexFile?: string;
+  vaultIndex?: { initial: Address[]; save(vaults: Address[]): void };
 }
 
 export interface Prepared {
@@ -167,15 +166,12 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const relayer = privateKeyToAccount(cfg.gasKey);
   const writer = createWalletClient({ account: relayer, transport });
   const pending = new Map<Hex, Pending>();
-  const indexed: Address[] = cfg.vaultIndexFile && existsSync(cfg.vaultIndexFile) ? (JSON.parse(readFileSync(cfg.vaultIndexFile, 'utf8')) as Address[]) : [];
-  const known = { vaults: new Set<Address>(indexed), scanned: (cfg.factoryFromBlock ?? 0n) - 1n };
+  const known = { vaults: new Set<Address>(cfg.vaultIndex?.initial ?? []), scanned: (cfg.factoryFromBlock ?? 0n) - 1n };
 
   const remember = (vault: Address): void => {
     if (known.vaults.has(vault)) return;
     known.vaults.add(vault);
-    if (!cfg.vaultIndexFile) return;
-    writeFileSync(`${cfg.vaultIndexFile}.tmp`, JSON.stringify([...known.vaults], null, 2), { mode: 0o600 });
-    renameSync(`${cfg.vaultIndexFile}.tmp`, cfg.vaultIndexFile);
+    cfg.vaultIndex?.save([...known.vaults]);
   };
 
   const vaultsFromFactory = async (): Promise<Address[]> => {

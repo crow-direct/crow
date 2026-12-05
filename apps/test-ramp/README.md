@@ -1,6 +1,6 @@
 # Test ramp: test fiat in, test tUSDC in a Crow Vault out
 
-**State:** scaffold (T-710), not deployed, never run against Stripe. Test money only: a Stripe test-mode card payment, and Crow's open-mint tUSDC on Sepolia, which is worth nothing.
+**State:** demo (T-710). It runs on Rafa's laptop behind a tunnel today; the Cloudflare Worker below is ready to deploy at approve.crow.direct. Test money only: a Stripe test-mode card payment, and Crow's open-mint tUSDC on Sepolia, which is worth nothing.
 
 The test ramp is the onboarding step before a Crow deal. A principal pays with a Stripe test card; once Stripe confirms the payment, the ramp mints the same amount of tUSDC into the principal's Crow Vault (1 test USD = 1 tUSDC = 1,000,000 base units). An agent then spends from the vault within the grants the principal sets. The plan and the provider research are in crow-ops-private `research/2026-12-04-fiat-to-vault.md`.
 
@@ -40,15 +40,30 @@ Any agent, even a chat window with no tools, can prepare the whole setup:
 - `/r?action=fund|withdraw|limits|pause|resume|status&vault=…` links. Adding money needs no passkey; the rest do.
 - Optional `greet=` and `accent=` personalize the frame; the summary, warnings and buttons keep Crow's wording.
 
-**Sentence codes (the TV-pairing handshake).** A code-enabled agent signs its request with its own key and posts it to `/requests`. Crow checks the signature, and that the agent holds a budget in the vault for changes after setup, and answers with a four-word sentence ("amber lion pours umbrellas") and a short link `/a/amber-lion-pours-umbrellas`. The page shows the same sentence and the signing key; the person can also type the sentence at `/a`. Requests expire (30 minutes by default, at most 24 hours), work once, and can be cancelled with "This isn't what I asked for". Unknown sentences are rate-limited per visitor. Long links may carry `expires=` too. Pending requests live only in the server's memory; the local state files are written readable by their owner only.
+**Sentence codes (the TV-pairing handshake).** A code-enabled agent signs its request with its own key and posts it to `/requests`. Crow checks the signature, and that the agent holds a budget in the vault for changes after setup, and answers with a four-word sentence ("amber lion pours umbrellas") and a short link `/a/amber-lion-pours-umbrellas`. The page shows the same sentence and the signing key; the person can also type the sentence at `/a`. Requests expire (30 minutes by default, at most 24 hours), work once, and can be cancelled with "This isn't what I asked for". Unknown sentences are rate-limited per visitor. Long links may carry `expires=` too. On the Worker, pending requests, mint records and the vault index live in one Durable Object's storage. The Node server keeps requests in memory and writes its state files readable by their owner only.
 
-For a chat agent on another service to reach the demo, it needs a public address. A temporary Cloudflare quick tunnel gives one while it runs:
+For a chat agent on another service to reach the demo, it needs a public address: the Worker at approve.crow.direct (next section), or a temporary Cloudflare quick tunnel to a local server:
 
 ```bash
 cloudflared tunnel --url http://localhost:8790
 ```
 
-The server builds its links from the address the request arrived on, so `/agents.txt` and Stripe's return page use the tunnel's address.
+Without `RAMP_ORIGIN`, the server builds its links from the address the request arrived on, so `/agents.txt` and Stripe's return page use the tunnel's address.
+
+## Always on: the Cloudflare Worker
+
+`src/app.ts` holds every route as a web-standard `Request → Response` handler. Two adapters run it:
+
+- `src/server.ts`, the Node server for local runs (state in files);
+- `src/worker.ts`, a Cloudflare Worker that sends every request to one Durable Object, `Ramp`, named `crow-approve-sepolia`. The object keeps mint records (`mint:<session>`), pending requests (`req:<code>`) and the vault index (`vaults`) in its storage, so they survive restarts and deploys. One object means one writer: two Stripe retries cannot mint twice.
+
+`wrangler.jsonc` sets the custom domain approve.crow.direct, `RAMP_ORIGIN` and a public Sepolia RPC. Three secrets come from Worker secrets: `STRIPE_SECRET_KEY` (`sk_test_…`), `STRIPE_WEBHOOK_SECRET` (`whsec_…`, from the webhook endpoint registered in the Stripe sandbox for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`) and `RAMP_GAS_KEY` (Sepolia only). The start-up guards are the same as the Node server's: a live Stripe key or a non-test chain stops the object, and the Worker answers a calm 503.
+
+**Local run** [measured, 2026-12-05]: `wrangler dev` against an anvil fork of Sepolia answered `/agents.txt` in 0.09 s, opened a signed request ("quiet bison borrows seeds"), refused the same request with a changed budget (400), cancelled it, refused a webhook with a bad signature (400), and still reported the request as cancelled after a restart. Local workerd could not reach outside hosts on this Mac (every outbound fetch hung), so the local run used `--var RAMP_RPC_URL:http://127.0.0.1:8546`.
+
+```bash
+npx wrangler dev --env-file <test env file> --port 8792 --var RAMP_ORIGIN:http://localhost:8792 --var RAMP_RPC_URL:http://127.0.0.1:8546
+```
 
 **Rehearsal** [measured, 2026-12-05, fork of Sepolia at block 12,273,941]: one request deployed a passkey wallet, created a vault and set a $2,000 budget; the vault reported total $2,000, spent $0.
 

@@ -1,0 +1,90 @@
+import type { Address } from 'viem';
+import { createApp, type Env as AppEnv, type Handler } from './app.ts';
+import type { PendingRequest } from './codes.ts';
+import type { MintRecord, Store } from './ramp.ts';
+
+interface DurableStorage {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  list<T = unknown>(options: { prefix: string }): Promise<Map<string, T>>;
+}
+
+interface DurableState {
+  storage: DurableStorage;
+  blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+interface DurableNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+}
+
+export interface Env {
+  RAMP: DurableNamespace;
+  [key: string]: unknown;
+}
+
+const OBJECT_NAME = 'crow-approve-sepolia';
+const CLIENT = 'x-crow-approve-client';
+
+function strings(env: Env): AppEnv {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v;
+  return out;
+}
+
+export class Ramp {
+  private readonly state: DurableState;
+  private readonly env: Env;
+  private app: Promise<Handler> | undefined;
+
+  constructor(state: DurableState, env: Env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  private open(): Promise<Handler> {
+    this.app ??= this.state.blockConcurrencyWhile(async () => {
+      const storage = this.state.storage;
+      const mints = new Map<string, MintRecord>();
+      for (const [k, v] of await storage.list<MintRecord>({ prefix: 'mint:' })) mints.set(k.slice(5), v);
+      const store: Store = {
+        get: (id) => mints.get(id),
+        entries: () => [...mints.entries()],
+        set(id, record) {
+          mints.set(id, record);
+          void storage.put(`mint:${id}`, record);
+        },
+      };
+      const requests = [...(await storage.list<PendingRequest>({ prefix: 'req:' })).values()];
+      return createApp({
+        env: strings(this.env),
+        store,
+        vaultIndex: { initial: (await storage.get<Address[]>('vaults')) ?? [], save: (vaults) => void storage.put('vaults', vaults) },
+        requests: { initial: requests, save: (req) => void storage.put(`req:${req.code}`, req) },
+      });
+    });
+    this.app.catch(() => {
+      this.app = undefined;
+    });
+    return this.app;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const handle = await this.open();
+    return handle(request, request.headers.get(CLIENT) ?? 'unknown');
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const headers = new Headers(request.headers);
+    headers.set(CLIENT, request.headers.get('cf-connecting-ip') ?? 'unknown');
+    try {
+      return await env.RAMP.get(env.RAMP.idFromName(OBJECT_NAME)).fetch(new Request(request, { headers }));
+    } catch (e) {
+      console.error(`crow-approve: ${e instanceof Error ? e.message : String(e)}`);
+      return new Response(JSON.stringify({ type: 'error', detail: "Crow's test service isn't available for a moment. Nothing was approved, moved or charged. Please try again in a minute." }), { status: 503, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+  },
+};

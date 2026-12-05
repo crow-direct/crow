@@ -1,0 +1,274 @@
+import type { Address, Hex } from 'viem';
+import { agentsTxt } from './agents.ts';
+import { connectChain } from './chain.ts';
+import { LookupLimiter, RequestBook, showCode, type PendingRequest } from './codes.ts';
+import { DEMO_PAGE } from './demo-page.ts';
+import { envGuards } from './guards.ts';
+import { friendly } from './messages.ts';
+import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
+import { connectOwner, type Action, type AgentVault } from './owner.ts';
+import { ADD_FUNDS_PAGE, FUNDED_PAGE } from './page.ts';
+import { PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
+import { fulfil, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
+import { REQUEST_PAGE } from './request-page.ts';
+import { checkLink, checkRequest } from './request.ts';
+import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
+import { b64urlToBytes, publicKeyFromSpki } from './webauthn.ts';
+
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export interface AppInput {
+  env: Env;
+  store: Store;
+  vaultIndex: { initial: Address[]; save(vaults: Address[]): void };
+  requests: { initial: PendingRequest[]; save(req: PendingRequest): void };
+}
+
+export type Handler = (req: Request, client: string) => Promise<Response>;
+
+const HOST = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+const HASH = /^0x[0-9a-f]{64}$/;
+
+
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'";
+
+const NO_STORE = { 'cache-control': 'no-store' };
+
+function text(page: string): Response {
+  return new Response(page, { headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
+}
+
+function html(page: string): Response {
+  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, ...NO_STORE } });
+}
+
+function send(code: number, json: unknown): Response {
+  return new Response(JSON.stringify(json), { status: code, headers: { 'content-type': 'application/json', ...NO_STORE } });
+}
+
+function str(v: unknown, name: string): string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 20_000) throw new RangeError(`${name} is missing`);
+  return v;
+}
+
+function action(input: Record<string, unknown>): Action {
+  if (input['kind'] === 'grant') return { kind: 'grant', perPurchase: str(input['perPurchase'], 'perPurchase'), perDay: str(input['perDay'], 'perDay'), total: str(input['total'], 'total'), days: str(input['days'], 'days') };
+  if (input['kind'] === 'withdraw') return { kind: 'withdraw', usd: str(input['usd'], 'usd') };
+  throw new RangeError('unknown approval kind');
+}
+
+
+export async function createApp(input: AppInput): Promise<Handler> {
+  const env = input.env;
+  envGuards(env);
+  const factory = (env['RAMP_FACTORY'] as Address | undefined) ?? PINNED_FACTORY;
+  const token = (env['RAMP_TOKEN'] as Address | undefined) ?? PINNED_TOKEN;
+  const stripeKey = env['STRIPE_SECRET_KEY']!;
+  const chain = await connectChain({ rpcUrl: env['RAMP_RPC_URL']!, gasKey: env['RAMP_GAS_KEY'] as Hex, factory, token });
+  const owner = await connectOwner({
+    rpcUrl: env['RAMP_RPC_URL']!,
+    gasKey: env['RAMP_GAS_KEY'] as Hex,
+    vaultFactory: factory,
+    token,
+    topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '3000000000000000'),
+    vaultIndex: input.vaultIndex,
+    factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, PINNED_FACTORY_CHECKED_AT - 5000)))),
+  });
+  const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.etherscan.io/tx/';
+  const fixedOrigin = env['RAMP_ORIGIN'];
+  const store = input.store;
+  const book = new RequestBook(undefined, input.requests);
+  const limiter = new LookupLimiter();
+  const deps: RampDeps = {
+    chain,
+    store,
+    openCheckout: ({ vault, cents, back, origin }) =>
+      createCheckoutSession(fetch, stripeKey, {
+        vault,
+        cents,
+        successUrl: back === 'funded' ? `${origin}/funded?session={CHECKOUT_SESSION_ID}` : `${origin}/${back}?session={CHECKOUT_SESSION_ID}`,
+        cancelUrl: back === 'funded' ? `${origin}/?vault=${vault}` : `${origin}/${back}?resume=1`,
+        methods: (env['RAMP_PAYMENT_METHODS'] ?? '').split(',').map((m) => m.trim()).filter((m) => /^[a-z_]+$/.test(m)),
+      }),
+  };
+
+  const originOf = (req: Request): string => {
+    if (fixedOrigin) return fixedOrigin;
+    const url = new URL(req.url);
+    const host = (req.headers.get('x-forwarded-host') ?? url.host).split(',')[0]!.trim();
+    const proto = (req.headers.get('x-forwarded-proto') ?? url.protocol.replace(':', '')).split(',')[0]!.trim();
+    if (!HOST.test(host) || (proto !== 'http' && proto !== 'https')) return url.origin;
+    return `${proto}://${host}`;
+  };
+
+  const status = (record: MintRecord): Record<string, string> => {
+    const out: Record<string, string> = { state: record.state, usd: baseUnitsToUsd(BigInt(record.baseUnits)), vault: record.vault };
+    if (record.state === 'minted') out['receipt'] = `${explorer}${record.tx}`;
+    if (record.state === 'failed') out['error'] = record.error;
+    return out;
+  };
+
+  function queryFrom(input: Record<string, unknown>, who: string): { query: string; code?: string } {
+    if (typeof input['code'] === 'string' && input['code']) {
+      limiter.check(who);
+      const found = book.get(input['code']);
+      if (!found) {
+        limiter.miss(who);
+        throw new RangeError("This sentence is not known. Check it against your agent's message, or ask your agent for a new one.");
+      }
+      const req = book.usable(input['code']);
+      return { query: req.query, code: req.code };
+    }
+    return { query: str(input['query'], 'query') };
+  }
+
+  return async (req: Request, client: string): Promise<Response> => {
+    try {
+      const origin = originOf(req);
+      const url = new URL(req.url);
+      const path = url.pathname;
+      if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin));
+      if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(REQUEST_PAGE);
+      if (req.method === 'POST' && path === '/requests') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const query = str(input['query'], 'query');
+        const agent = str(input['agent'], 'agent');
+        if (!ADDRESS.test(agent)) throw new RangeError('agent must be your address: 0x followed by 40 hexadecimal characters.');
+        const c = checkLink(new URLSearchParams(query));
+        if (c.action === 'setup' && c.request!.agent.toLowerCase() !== agent.toLowerCase()) throw new RangeError('A setup request must name your own address as agent=.');
+        if (c.action !== 'setup' && !(await owner.holdsBudget(c.vault!, agent as Address))) throw new RangeError('You hold no budget in that vault, so you cannot request changes to it.');
+        const opened = await book.open({ query, agent: agent as Address, expiresAt: Number(input['expiresAt']), signature: str(input['signature'], 'signature') as Hex });
+        return send(201, { sentence: showCode(opened.code), url: `${origin}/a/${opened.code}`, typeAt: `${origin}/a`, expiresAt: opened.expiresAt });
+      }
+      const rq = req.method === 'GET' && path.match(/^\/requests\/([a-z-]{7,60})$/);
+      if (rq) {
+        const found = book.get(rq[1]!);
+        return found ? send(200, { state: found.state, expiresAt: found.expiresAt }) : send(404, { type: 'not_found' });
+      }
+      const cx = req.method === 'POST' && path.match(/^\/a\/([a-z-]{7,60})\/cancel$/);
+      if (cx) {
+        book.mark(cx[1]!, 'cancelled');
+        const found = book.get(cx[1]!);
+        return send(200, { state: found ? found.state : 'unknown' });
+      }
+      if (req.method === 'POST' && path === '/r/check') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const src = queryFrom(input, client);
+        const checked = checkLink(new URLSearchParams(src.query));
+        if (!src.code) return send(200, checked);
+        const found = book.get(src.code)!;
+        return send(200, { ...checked, handshake: { sentence: showCode(found.code), agent: found.agent, expiresAt: found.expiresAt } });
+      }
+      if (req.method === 'POST' && path === '/r/prepare-action') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const c = checkLink(new URLSearchParams(queryFrom(input, client).query));
+        if (!c.passkey || !c.vault || c.action === 'setup') throw new RangeError('This link needs no passkey approval.');
+        let act: Action;
+        if (c.action === 'withdraw') act = { kind: 'withdraw', usd: c.usd! };
+        else if (c.action === 'limits') act = { kind: 'limits', grant: BigInt(c.grant!), ...c.limits };
+        else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause' };
+        const account = await owner.principalOf(c.vault);
+        return send(201, { ...(await owner.prepare(account, c.vault, act)), vault: c.vault });
+      }
+      const ag = req.method === 'GET' && path.match(/^\/agent\/(0x[0-9a-fA-F]{40})$/);
+      if (ag) {
+        const found = await owner.findForAgent(ag[1] as Address);
+        const view = (v: AgentVault) => ({
+          vault: v.vault,
+          grant: v.grant,
+          balance: baseUnitsToUsd(v.balance),
+          budget: { total: baseUnitsToUsd(v.total), spent: baseUnitsToUsd(v.spent), left: baseUnitsToUsd(v.total - v.spent), perPurchase: baseUnitsToUsd(v.perPurchase), perDay: baseUnitsToUsd(v.perDay), ends: new Date(v.expiresAt * 1000).toISOString().slice(0, 10) },
+          state: v.closed ? 'closed' : v.paused ? 'paused' : 'active',
+          links: {
+            status: `${origin}/r?action=status&vault=${v.vault}&grant=${v.grant}`,
+            fund: `${origin}/r?action=fund&vault=${v.vault}&usd=<dollars>`,
+            withdraw: `${origin}/r?action=withdraw&vault=${v.vault}&usd=<dollars>`,
+            limits: `${origin}/r?action=limits&vault=${v.vault}&grant=${v.grant}&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>`,
+            pause: `${origin}/r?action=pause&vault=${v.vault}&grant=${v.grant}`,
+            resume: `${origin}/r?action=resume&vault=${v.vault}&grant=${v.grant}`,
+          },
+        });
+        return send(200, { agent: ag[1], network: 'sepolia (test network only)', vaults: found.map(view) });
+      }
+      if (req.method === 'POST' && path === '/r/prepare') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
+        const checked = checkRequest(new URLSearchParams(queryFrom(input, client).query));
+        return send(201, await owner.setup(key, checked.request));
+      }
+      const st = req.method === 'GET' && path.match(/^\/r\/status\/(0x[0-9a-fA-F]{40})\/([0-9]{1,78})$/);
+      if (st) {
+        const vault = st[1] as Address;
+        const b = await owner.budget(vault, BigInt(st[2]!));
+        return send(200, { balance: baseUnitsToUsd(await owner.balance(vault)), total: baseUnitsToUsd(b.total), spent: baseUnitsToUsd(b.spent), left: baseUnitsToUsd(b.total - b.spent), percentLeft: b.total === 0n ? 0 : Number(((b.total - b.spent) * 100n) / b.total), paused: b.paused, closed: b.closed });
+      }
+      if (req.method === 'GET' && path === '/') return html(ADD_FUNDS_PAGE);
+      if (req.method === 'GET' && path === '/funded') return html(FUNDED_PAGE);
+      if (req.method === 'GET' && path === '/demo') return html(DEMO_PAGE);
+      if (req.method === 'POST' && path === '/checkout') {
+        const input = JSON.parse(await req.text()) as { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
+        const session = await startCheckout(deps, input, origin);
+        if (typeof input.code === 'string') book.mark(input.code, 'approved');
+        return send(201, session);
+      }
+      if (req.method === 'POST' && path === '/webhook') {
+        const raw = await req.text();
+        let event: unknown;
+        try {
+          event = verifyWebhook(raw, req.headers.get('stripe-signature') ?? '', env['STRIPE_WEBHOOK_SECRET']!, Math.floor(Date.now() / 1000));
+        } catch (e) {
+          return send(400, { type: 'invalid', detail: e instanceof Error ? e.message : 'bad signature' });
+        }
+        return send(200, await fulfil(deps, completedSession(event)));
+      }
+      const m = req.method === 'GET' && path.match(/^\/checkout\/(cs_test_[A-Za-z0-9]+)$/);
+      if (m) {
+        const record = store.get(m[1]!);
+        return record ? send(200, status(record)) : send(404, { type: 'not_found', detail: 'payment not confirmed yet' });
+      }
+      if (req.method === 'POST' && path === '/demo/register') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
+        return send(201, await owner.register(key));
+      }
+      if (req.method === 'POST' && path === '/demo/prepare') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const account = str(input['account'], 'account');
+        const vault = str(input['vault'], 'vault');
+        if (!ADDRESS.test(account) || !ADDRESS.test(vault)) throw new RangeError('account and vault must be addresses');
+        return send(201, await owner.prepare(account as Address, vault as Address, action(input)));
+      }
+      if (req.method === 'POST' && path === '/demo/submit') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const hash = str(input['hash'], 'hash');
+        if (!HASH.test(hash)) throw new RangeError('hash must be 32 bytes of hex');
+        const done = await owner.submit(hash as Hex, {
+          authenticatorData: b64urlToBytes(str(input['authenticatorData'], 'authenticatorData')),
+          clientDataJSON: new TextDecoder().decode(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))),
+          signature: b64urlToBytes(str(input['signature'], 'signature')),
+        });
+        if (typeof input['code'] === 'string') book.mark(input['code'], 'approved');
+        const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
+        if (done.agent) out['agent'] = done.agent;
+        if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
+        if (done.action.kind === 'withdraw') {
+          const vault = str(input['vault'], 'vault');
+          const source = refundable(store, vault, done.baseUnits);
+          out['payout'] = source
+            ? `Stripe test refund ${await refund(fetch, stripeKey, { paymentIntent: source.paymentIntent, cents: done.baseUnits / BASE_UNITS_PER_CENT, key: done.tx })} sent to the bank account you paid from`
+            : 'No single test deposit covers this amount, so no Stripe refund was sent; the test dollars left the vault';
+        }
+        return send(200, out);
+      }
+      const b = req.method === 'GET' && path.match(/^\/demo\/balance\/(0x[0-9a-fA-F]{40})$/);
+      if (b) return send(200, { usd: baseUnitsToUsd(await owner.balance(b[1] as Address)) });
+      return send(404, { type: 'not_found' });
+    } catch (err) {
+      if (err instanceof RangeError) return send(400, { type: 'invalid', detail: err.message });
+      console.error(new Date().toISOString(), req.method, new URL(req.url).pathname, err instanceof Error ? err.message : String(err));
+      return send(500, { type: 'error', detail: friendly(err) });
+    }
+  };
+}

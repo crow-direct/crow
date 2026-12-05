@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import { verifyMessage, type Address, type Hex } from 'viem';
 
 const WORDS: readonly (readonly string[])[] = [
@@ -20,8 +19,17 @@ export interface PendingRequest {
   state: RequestState;
 }
 
+function randomBelow(n: number): number {
+  const limit = Math.floor(0x1_0000_0000 / n) * n;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    globalThis.crypto.getRandomValues(buf);
+    if (buf[0]! < limit) return buf[0]! % n;
+  }
+}
+
 export function makeCode(): string {
-  return WORDS.map((list) => list[randomInt(list.length)]).join('-');
+  return WORDS.map((list) => list[randomBelow(list.length)]).join('-');
 }
 
 export function normalizeCode(input: string): string | null {
@@ -62,9 +70,12 @@ export class LookupLimiter {
 export class RequestBook {
   private readonly byCode = new Map<string, PendingRequest>();
   private readonly now: () => number;
+  private readonly save: (req: PendingRequest) => void;
 
-  constructor(now: () => number = () => Math.floor(Date.now() / 1000)) {
+  constructor(now: () => number = () => Math.floor(Date.now() / 1000), persist: { initial?: PendingRequest[]; save?: (req: PendingRequest) => void } = {}) {
     this.now = now;
+    this.save = persist.save ?? (() => {});
+    for (const r of persist.initial ?? []) this.byCode.set(r.code, r);
   }
 
   async open(input: { query: string; agent: Address; expiresAt: number; signature: Hex }): Promise<PendingRequest> {
@@ -78,6 +89,7 @@ export class RequestBook {
     while (this.byCode.has(code)) code = makeCode();
     const req: PendingRequest = { code, query: input.query, agent: input.agent, expiresAt: input.expiresAt, state: 'pending' };
     this.byCode.set(code, req);
+    this.save(req);
     return req;
   }
 
@@ -101,7 +113,10 @@ export class RequestBook {
 
   mark(input: string, state: 'approved' | 'cancelled'): void {
     const req = this.get(input);
-    if (req && req.state === 'pending') req.state = state;
+    if (req && req.state === 'pending') {
+      req.state = state;
+      this.save(req);
+    }
   }
 
   private sweep(): void {
