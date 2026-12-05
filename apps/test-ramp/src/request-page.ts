@@ -30,7 +30,7 @@ async function post(path,body){const r=await fetch(path,{method:'POST',headers:{
 function line(el,text,cls){const d=document.createElement('div');d.textContent=text;if(cls)d.className=cls;el.appendChild(d);return d}
 function link(el,href,text){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=text;el.appendChild(a)}
 function list(el,items){const ul=document.createElement('ul');items.forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li)});el.appendChild(ul)}
-function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Going ahead in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
+function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';u.style.whiteSpace='nowrap';u.style.flex='none';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Going ahead in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
 function dollars(n){return '$'+String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
 function headline(c){const amt=c.usd?dollars(c.usd):'';const n=(c.request&&c.request.agentName)||c.agentName||'';const who=n||'Your agent';const whom=n||'your agent';return {setup:who+' is asking for a budget',status:'Your vault',fund:'Add '+amt+' to your vault',withdraw:'Send '+amt+' back to your bank',limits:who+' is asking to change its budget',pause:'Pause '+whom+(n?'’s':"'s")+' spending',resume:'Let '+whom+' spend again',budget:who+' is asking for a new budget',sellers:who+' is asking to change its approved sellers'}[c.action]}
 function doing(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Setting up your vault and budget…',limits:'Updating the budget…',pause:'Pausing spending…',resume:'Turning spending back on…',budget:'Setting up the new budget…',sellers:'Updating the approved sellers…',withdraw:'Sending '+amt+' back to your bank…'}[c.action]||'Saving…'}
@@ -89,12 +89,16 @@ async function start(){
 }
 
 let SETUP=null;
+const FOLD=['handshake','summary','safe','notme'];
+function fold(on){FOLD.forEach(id=>{const e=$(id);if(on){e.dataset.was=e.style.display;e.style.display='none'}else e.style.display=e.dataset.was||''})}
+function done(){fold(true);$('go').style.display='none'}
 async function signAndSend(prepared,secs,out,btn,reviewed){
-  if(!reviewed){const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Confirm with your passkey');list(sheet,prepared.display);out.appendChild(sheet)}
+  if(!reviewed){$('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),prepared.display)}
   btn.textContent='Waiting for your Face ID or Touch ID…';
   const allow=S.credentialId?[{type:'public-key',id:fromB64u(S.credentialId)}]:[];
   const a=await navigator.credentials.get({publicKey:{challenge:hexBytes(prepared.hash),allowCredentials:allow,userVerification:'preferred',timeout:60000}});
-  if(!(await countdown(out,secs)))return null;
+  fold(true);window.scrollTo(0,0);
+  if(!(await countdown(out,secs))){fold(false);return null}
   btn.textContent=doing(C);
   return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,code:CODE||undefined,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
 }
@@ -112,16 +116,16 @@ $('go').onclick=async()=>{
       btn.textContent='Getting this ready…';
       SETUP=await post('/r/prepare',{publicKey:b64u(spki),...SRC});
       label('Check once more');$('title').textContent='Your passkey is ready';
-      const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Since this is your first setup, please check the details once more:');list(sheet,SETUP.display);out.appendChild(sheet);
+      $('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),SETUP.display);line(out,'Since this is your first setup, check the summary above once more. Every line in full: Details, below.','note');
       btn.textContent='Looks right, approve with Face ID or Touch ID';btn.disabled=false;
       return;
     }
     if(C.action==='setup'){
-      const p=SETUP;const keep=out.firstChild;out.textContent='';if(keep)out.appendChild(keep);
+      const p=SETUP;out.textContent='';
       const r=await signAndSend(p,3,out,btn,true);
       if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent='Looks right, approve with Face ID or Touch ID';return}
       S.vault=r.vault;S.grant=r.grantId;save(S);C.vault=r.vault;C.grant=r.grantId;
-      btn.textContent='Approved';label('Approved');$('title').textContent='Your agent has its budget';const d=line(out,'Your vault is ready. ','done');link(d,r.receipt,'Receipt on the network');
+      done();btn.textContent='Approved';label('Approved');$('title').textContent='Your agent has its budget';const d=line(out,'Your vault is ready. ','done');link(d,r.receipt,'Receipt on the network');
       const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.request.fund)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:S.vault,usd:C.request.fund,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);
       status();return;
     }
@@ -129,7 +133,7 @@ $('go').onclick=async()=>{
     const p=await post('/r/prepare-action',SRC);
     const r=await signAndSend(p,C.action==='withdraw'?5:3,out,btn);
     if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent=idle;return}
-    btn.textContent='Done';label('Approved');const d=line(out,'Approved and sent. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
+    done();btn.textContent='Done';label('Approved');$('title').textContent={limits:'Budget updated',pause:'Spending paused',resume:'Spending is back on',budget:'New budget set',sellers:'Approved sellers updated',withdraw:'Withdrawal sent'}[C.action]||'Approved';const d=line(out,'Approved and sent. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
     if(C.action==='limits'&&C.usd){const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.usd)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);f.scrollIntoView({block:'nearest'})}
     status();
   }catch(e){line(out,e.message,'err');btn.disabled=false;btn.textContent=idle}
@@ -167,10 +171,10 @@ export const REQUEST_PAGE = `<!doctype html><html lang="en"><head><meta charset=
 <div id="handshake" style="display:none;border:2px solid var(--ink);border-radius:14px;padding:10px 12px;margin:0 0 12px"><div style="font-size:12px;color:var(--ink2)">Does this match the sentence your agent showed you?</div><div id="hs-sentence" style="font-size:18px;font-weight:600;margin:2px 0"></div><div id="hs-agent" style="font-size:13px;color:var(--ink2)"></div></div>
 <div id="summary">Reading the request…</div>
 <button class="go" id="go" disabled>Approve</button>
+<div id="out"></div><div id="fundout"></div>
 <p id="safe" style="font-size:13px;color:var(--ink2);margin:8px 0 0;text-align:center">Nothing happens without your Face ID or Touch ID.</p>
 <button id="notme" style="width:100%;margin-top:4px;border:0;background:none;color:var(--ink2);text-decoration:underline;font-size:15px;padding:8px">This isn't what I asked for</button>
 <div id="notmepanel" style="display:none" class="sheet"><div id="notmestate" style="font-weight:600;margin-bottom:6px"></div><div style="color:var(--ink2);font-size:15px">Don't approve anything you didn't ask for. If you did ask your agent, tell it: "That link didn't match what I wanted; send a new one." If you didn't ask for anything, close this page. Without your passkey nothing can change.</div></div>
-<div id="out"></div><div id="fundout"></div>
 <details class="more" id="more"><summary>Details</summary><div id="detailsbody"></div>
 <p id="intro" style="margin:12px 0 6px">Crow Vault holds money for your AI agents. They can spend only within limits you approve, and only you can change them.</p><ul>
 <li>Your money stays in your vault, an account only your passkey controls.</li>
