@@ -14,6 +14,22 @@ const CHANGES: Record<string, string> = { Held: 'Funded by the buyer', Delivered
 const EVENTS: Record<string, string> = { 'hold.funded': 'Held', 'delivery.submitted': 'Delivered', 'settlement.released': 'Released', 'settlement.refunded': 'Refunded', 'settlement.reclaimed': 'Refunded', 'commitment.settled': 'Settled' };
 const short = (id: string) => `${id.slice(0, 6)}…${id.slice(-4)}`;
 
+export function tokenAmount(base: unknown, token: { symbol: string; decimals: number }): string | undefined {
+  if (typeof base !== 'string' || !/^\d{1,40}$/.test(base)) return undefined;
+  const n = BigInt(base);
+  const d = 10n ** BigInt(token.decimals);
+  const frac = String(n % d).padStart(token.decimals, '0').replace(/0+$/, '').padEnd(2, '0');
+  return `${n / d}.${frac} ${token.symbol}`;
+}
+
+export function buyRequestLine(req: { buyer: { agent: string }; task: string; scope?: Record<string, string | number | boolean>; budgetBaseUnits?: string }, seller: string, token: { symbol: string; decimals: number }): string {
+  const buyer = ADDRESS.test(req.buyer.agent) ? `agent ${short(req.buyer.agent.toLowerCase())}` : 'a buyer';
+  const parts = Object.entries(req.scope ?? {}).map(([k, v]) => `${k}: ${v}`);
+  const scope = alertText(parts.length ? `${req.task} (${parts.join(', ')})` : req.task);
+  const price = tokenAmount(req.budgetBaseUnits, token);
+  return `Buy request: ${buyer} asks ${alertText(seller)} for ${scope.length > 120 ? `${scope.slice(0, 119)}…` : scope} ${price ? `at ${price}` : 'with no price proposed'}.`;
+}
+
 export class SellerWatch {
   private readonly alerts: Pick<Alerts, 'post'>;
   private readonly sellers: WatchedSeller[];
@@ -58,11 +74,7 @@ export class SellerWatch {
   }
 
   private amount(base: unknown): string | undefined {
-    if (typeof base !== 'string' || !/^\d{1,40}$/.test(base)) return undefined;
-    const n = BigInt(base);
-    const d = 10n ** BigInt(this.token.decimals);
-    const frac = String(n % d).padStart(this.token.decimals, '0').replace(/0+$/, '').padEnd(2, '0');
-    return `${n / d}.${frac} ${this.token.symbol}`;
+    return tokenAmount(base, this.token);
   }
 
   private async opened(seller: WatchedSeller, id: string, state: string): Promise<void> {

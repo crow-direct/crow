@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
-import { beat, logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
+import { balancesOf, beat, checkGas, eth, gasStep, logLines, readConfig, socketDown, step, unitProblem } from '../infra/host/heartbeat.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const H = join(ROOT, 'infra/host');
@@ -17,6 +17,68 @@ const units = [
   { unit: 'crow-procure-resume.service', name: 'the runner', mustRun: false },
 ];
 const sock = { unit: 'crow-slack.service', name: 'the socket', grep: 'socket: ', up: 'socket: connected$', down: 'socket: (could not open a connection|Slack asked to reconnect)|Slack app started' };
+
+describe('heartbeat: low gas', () => {
+  const A = '0x601137a8de7e195e1426f57c053afa49b20ef555';
+  const B = '0x5e7f1a8c06f357e8e321ba33a3ffb0b4a0fd3243';
+  const addresses = [{ name: 'the funding lane', address: A, floorWei: '250000000000000000' }, { name: 'deal lane 1', address: B, floorWei: '20000000000000000' }];
+  const cfg = { gas: { rpc: 'https://rpc.example', everyMinutes: 15, addresses } };
+  const rpc = (wei: Record<string, string>) => {
+    const seen: unknown[] = [];
+    const send = vi.fn(async (_url: string, init: { body: string }) => {
+      const batch = JSON.parse(init.body) as Array<{ id: number; method: string; params: [string, string] }>;
+      seen.push(batch);
+      return new Response(JSON.stringify(batch.map((c) => ({ jsonrpc: '2.0', id: c.id, result: `0x${BigInt(wei[c.params[0]] ?? '0').toString(16)}` }))));
+    });
+    return { send, seen };
+  };
+
+  it('reads the gas floors from the runner config and refuses a malformed one', () => {
+    const g = readConfig(JSON.parse(readFileSync(join(ROOT, 'infra/runner/heartbeat.json'), 'utf8'))).gas;
+    expect(g.everyMinutes).toBe(15);
+    expect(g.addresses.map((a: { name: string; floorWei: string }) => [a.name, eth(a.floorWei)])).toEqual([["the relayer's funding lane", '0.2500 ETH'], ['relayer deal lane 1', '0.0200 ETH'], ['relayer deal lane 2', '0.0200 ETH'], ['relayer deal lane 3', '0.0200 ETH']]);
+    expect(() => readConfig({ role: 'runner', units, gas: { ...cfg.gas, addresses: [{ ...addresses[0], floorWei: 0.25 }] } })).toThrow(/floorWei/);
+    expect(() => readConfig({ role: 'runner', units, gas: { ...cfg.gas, rpc: 'http://rpc.example/' } })).toThrow(/https/);
+  });
+
+  it('asks for every balance in one batched eth_getBalance request', async () => {
+    const { send, seen } = rpc({ [A]: '300000000000000000', [B]: '1' });
+    expect(await balancesOf('https://rpc.example', [A, B], send)).toEqual({ [A]: '300000000000000000', [B]: '1' });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(seen[0]).toEqual([{ jsonrpc: '2.0', id: 0, method: 'eth_getBalance', params: [A, 'latest'] }, { jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [B, 'latest'] }]);
+  });
+
+  it('posts once on crossing below, stays quiet while below, and posts again when refilled', () => {
+    let r = gasStep({}, { [A]: '300000000000000000', [B]: '50000000000000000' }, addresses);
+    expect(r.posts).toEqual([]);
+    r = gasStep(r.state, { [A]: '249990000000000000', [B]: '50000000000000000' }, addresses);
+    expect(r.posts).toEqual(['low gas: the funding lane 0x6011…f555 holds 0.2499 ETH on Sepolia, below its floor of 0.2500 ETH. Refill it.']);
+    r = gasStep(r.state, { [A]: '100000000000000000', [B]: '50000000000000000' }, addresses);
+    expect(r.posts).toEqual([]);
+    r = gasStep(r.state, {}, addresses);
+    expect(r.posts).toEqual([]);
+    r = gasStep(r.state, { [A]: '1250000000000000000', [B]: '50000000000000000' }, addresses);
+    expect(r.posts).toEqual(['gas back: the funding lane 0x6011…f555 holds 1.2500 ETH on Sepolia, above its floor of 0.2500 ETH.']);
+    expect(gasStep(r.state, { [A]: '1250000000000000000', [B]: '50000000000000000' }, addresses).posts).toEqual([]);
+  });
+
+  it('reads the chain once every 15 minutes on the minute timer, and an RPC failure posts nothing', async () => {
+    const low = rpc({ [A]: '1', [B]: '1' });
+    let g = await checkGas(cfg, undefined, 0, low.send);
+    expect(g.posts).toHaveLength(2);
+    g = await checkGas(cfg, g.state, 14 * MIN, low.send);
+    expect(low.send).toHaveBeenCalledTimes(1);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const down = vi.fn(async () => new Response('busy', { status: 503 }));
+    g = await checkGas(cfg, g.state, 15 * MIN, down);
+    expect(g.posts).toEqual([]);
+    expect(log).toHaveBeenCalledWith('heartbeat: could not read the gas balances: the RPC answered 503');
+    log.mockRestore();
+    g = await checkGas(cfg, g.state, 30 * MIN, low.send);
+    expect(g.posts).toEqual([]);
+    expect(await checkGas({}, undefined, 0, low.send)).toEqual({ state: undefined, posts: [] });
+  });
+});
 
 describe('heartbeat', () => {
   it('checks its config', () => {

@@ -83,6 +83,12 @@ ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/op-token && sudo 
 ssh -t crow@<address> 'sudo install -m 600 /dev/null /etc/crow/alerts.env && sudo nano /etc/crow/alerts.env'
 ```
 
+**Low gas.** With a `gas` section, the heartbeat also reads the Sepolia ETH balance of each listed address, every `everyMinutes` minutes, in one batched `eth_getBalance` request to `rpc`. It posts one line when an address falls below its `floorWei`, `Crow <role> <hostname>: low gas: <name> 0x1234…abcd holds 0.0123 ETH on Sepolia, below its floor of 0.0200 ETH. Refill it.`, and nothing more while it stays below. After a refill it posts `gas back: …`. A failed read posts nothing and logs one line; the next read comes after the same interval. Balances are public, so it needs no key.
+
+```json
+"gas": { "rpc": "https://…", "everyMinutes": 15, "addresses": [{ "name": "the relayer's funding lane", "address": "0x…", "floorWei": "250000000000000000" }] }
+```
+
 **The outside watch.** A server that is off cannot post anything. So with `CROW_WATCH_URL` and `CROW_WATCH_TOKEN` in the same `/etc/crow/alerts.env`, every run of the heartbeat also sends one beat there: an HTTPS `POST` with `Authorization: Bearer <token>` and the body `{"state":"up"}`, or `{"state":"down"}` while an alert is open. It follows no redirect, stops after 10 s, and logs neither value. A watcher outside the machine alerts when the beats stop; Crow runs its own, whose address and setup are in the maintainers' private repository. The token only lets its holder send beats. Without the two lines, nothing is sent.
 
 The heartbeat runs as root with every capability removed, so `systemctl` asks systemd directly rather than over D-Bus, which refuses an unprivileged sandbox on some machines (measured on the CI runner: "Transport endpoint is not connected"). The token file and `/run/crow` are unreachable from its own file system (`InaccessiblePaths`), and the rest is read-only to it but for its state folder. That sandbox is not a boundary: as root on systemd's socket, the heartbeat could start any unit, and so read the token. What keeps it safe is what it runs: `systemctl show`, `journalctl`, a fixed webhook post and a fixed beat, over its own config and log lines it only matches against patterns. A check it cannot make becomes an alert, like any problem.

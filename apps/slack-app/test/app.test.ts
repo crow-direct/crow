@@ -422,6 +422,11 @@ describe('owner commands', () => {
 describe('the config', () => {
   const ok = { teamId: 'T1AB', channels: ['C1AB'], requesters: ['U1AB', 'B1AB'], approvers: ['U2AB'], folder: '/agent', runner: ['node', 'procure.ts'] };
   it('reads a valid config', () => { assert.equal(readConfig(ok).deliver, 'file'); });
+  it('reads the seller\'s name for alerts and refuses a long one', () => {
+    const seller = { channel: 'CSALES1', owners: ['USELLER'] };
+    assert.equal(readConfig({ ...ok, seller: { ...seller, name: 'the robot lab' } }).seller?.name, 'the robot lab');
+    assert.throws(() => readConfig({ ...ok, seller: { ...seller, name: 'x'.repeat(61) } }), /seller.name/);
+  });
   it('refuses a bot as an approver', () => { assert.throws(() => readConfig({ ...ok, approvers: ['B1AB'] }), /an app can never approve/); });
   it('refuses a bot as an owner', () => { assert.throws(() => readConfig({ ...ok, owner: { dir: '/o', owners: ['B1AB'], command: ['node', 'owner.ts'] } }), /an app can never be an owner/); });
   it('refuses a missing workspace, a channel name or a runner given as a string', () => {

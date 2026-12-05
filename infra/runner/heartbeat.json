@@ -26,5 +26,31 @@
       "down": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z (socket: (could not open a connection|Slack asked to reconnect)|Crow's Slack app started)"
     }
   ],
-  "logs": "sudo journalctl -u crow-slack -u crow-secrets -u crow-procure-resume -n 100"
+  "logs": "sudo journalctl -u crow-slack -u crow-secrets -u crow-procure-resume -n 100",
+  "gas": {
+    "rpc": "https://ethereum-sepolia-rpc.publicnode.com",
+    "everyMinutes": 15,
+    "addresses": [
+      {
+        "name": "the relayer's funding lane",
+        "address": "0x601137a8DE7E195E1426f57C053aFa49B20Ef555",
+        "floorWei": "250000000000000000"
+      },
+      {
+        "name": "relayer deal lane 1",
+        "address": "0x5e7f1a8c06f357e8e321ba33a3ffb0b4a0fd3243",
+        "floorWei": "20000000000000000"
+      },
+      {
+        "name": "relayer deal lane 2",
+        "address": "0xdb940f8613acee33465f62400395262126791879",
+        "floorWei": "20000000000000000"
+      },
+      {
+        "name": "relayer deal lane 3",
+        "address": "0xbdd9f277360a6243446a57ab59acf8c488a95a1b",
+        "floorWei": "20000000000000000"
+      }
+    ]
+  }
 }

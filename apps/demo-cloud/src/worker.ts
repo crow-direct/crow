@@ -195,6 +195,7 @@ export class World {
 }
 
 const SECURITY_TXT_PATH = '/.well-known/security.txt';
+const FEEDBACK_NOTICES_PATH = '/v1/feedback/notices';
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -213,6 +214,10 @@ async function forward(request: Request, env: Env): Promise<Response> {
   if (env.FLOOD && !(await admitted(env.FLOOD, client))) return flooded();
   const refused = emptySegment(url) ?? oversized(request, url.pathname);
   if (refused) return refused;
+  if (env.FEEDBACK && (request.method === 'GET' || request.method === 'HEAD') && url.pathname === FEEDBACK_NOTICES_PATH) {
+    const items = await new KvFeedbackStore(env.FEEDBACK).notices();
+    return new Response(request.method === 'HEAD' ? null : JSON.stringify({ items }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  }
   headers.set(NODE, env.NODE_INDEX === '1' ? '1' : '0');
   headers.set(ORIGIN, url.origin);
   headers.set(CLIENT, client);

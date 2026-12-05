@@ -31,10 +31,15 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | `sudoers.crow` | Lets the Slack app's user start `procure.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
 | `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
-| `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, and the Slack socket from the app's own log lines |
+| `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, the Slack socket from the app's own log lines, and the gas of the addresses that pay it (below) |
 | `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo. Each start also starts the resume run |
 | `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, then exits |
 | `ci-test.sh` | The CI check on a throwaway Ubuntu machine, with a stand-in `op`, Slack app and agent folder |
+
+**Low gas.** The heartbeat reads the Sepolia ETH of each address that pays gas every 15 minutes (the `gas` section of `heartbeat.json`; how it works: `infra/host/README.md`). Those are the relayer's funding lane and its three deal lanes, which both operators share (discovery's `demo.relayer`). The demo adjudicators and the faucet pay no gas: the adjudicators sign and a lane sends, and the faucet mints from the funding lane. So they are not listed.
+- **The funding lane's floor** is a typical day at the operators' fee cap: about 8 deals a day at the measured gas per deal (`docs/operations.md`), priced at `SEPOLIA_MAX_FEE_GWEI`'s default of 20 gwei, then rounded up. At today's fees a day costs far less, so the warning comes early.
+- **A deal lane's floor** sits below the World's own top-up floor (`LANE_FLOOR` in `apps/demo-cloud/src/world.ts`). The World refills a lane before it gets there, so a deal lane crosses it only when refills have stopped: an empty funding lane, or a stopped World.
+- When the relayer key is replaced (`relayer.mjs --replace`), update the addresses in `heartbeat.json` and deploy.
 
 **What changes for Rafa:** vault changes from Slack ("show limits", "set limits", "add seller") stay off on the server, because they need the owner signer next to the agent folder. Until the passkey approvals (row N269), make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below). In Slack, @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
 

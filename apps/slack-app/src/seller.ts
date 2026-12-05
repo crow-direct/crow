@@ -1,4 +1,5 @@
 import type { Alerts } from './alerts.ts';
+import { buyRequestLine } from './sellerwatch.ts';
 import type { SlackApi } from './slack.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -26,6 +27,7 @@ export interface SellerConfig {
   botUserId: string;
   decimals: number;
   symbol: string;
+  name?: string;
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`{3,}/g, "'''").replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu, '');
@@ -108,8 +110,7 @@ export class CrowSellerApp {
     const s = this.status(req, `Status: waiting for an owner. Reply in this thread with "@Crow offer at <price>" or "@Crow no".`, COLOR.waiting);
     const ts = await this.api.post({ channel: this.c.channel, text: `${owners} ${s.text}${rows ? `\n${rows}` : ''}`, attachments: s.attachments });
     this.open.set(ts, { req, ts, done: false });
-    const price = req.budgetBaseUnits ? ` at a proposed ${fromBaseUnits(req.budgetBaseUnits, this.c.decimals)} ${this.c.symbol}` : '';
-    await this.alerts?.post(`${owners} Quote request waiting for an owner: ${esc(req.task)} from agent ${esc(req.buyer.agent)}${price}.`, { channel: this.c.channel, ts });
+    await this.alerts?.post(`${owners} ${buyRequestLine(req, this.c.name ?? "Crow's seller", { symbol: this.c.symbol, decimals: this.c.decimals })}`, { channel: this.c.channel, ts });
     return ts;
   }
 
