@@ -386,7 +386,7 @@ describe('sentence codes for signed agent requests', () => {
   it('tells agents to sign requests and show the sentence', () => {
     const t = agentsTxt('https://demo.example');
     expect(t).toContain('POST');
-    expect(t).toContain("fetch('https://demo.example/requests'");
+    expect(t).toContain('curl -s -X POST https://demo.example/requests');
     expect(t).toContain('Your code: **<the sentence>**');
     expect(t).toContain("This isn't what I asked for");
   });

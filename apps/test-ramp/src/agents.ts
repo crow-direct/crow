@@ -37,9 +37,12 @@ Instead of sending a long link, register the request with Crow, signed with your
 
 Build the request text exactly like a link's query (the part after "?", e.g. "agent=0x…&total=2000&fund=2500" or "action=limits&vault=0x…&grant=…&total=5000"), then, where your key lives (~/.crow, with viem installed):
 
-    cd ~/.crow && node -e "const {privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const a=privateKeyToAccount(fs.readFileSync('agent-key','utf8').trim());const q=process.argv[1];const e=Math.floor(Date.now()/1000)+1800;a.signMessage({message:'Crow request\\n'+q+'\\nexpires '+e}).then(s=>fetch('${origin}/requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:q,agent:a.address,expiresAt:e,signature:s})})).then(r=>r.json()).then(j=>console.log(JSON.stringify(j)))" "<request text>"
+    cd ~/.crow && node -e "const {privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const a=privateKeyToAccount(fs.readFileSync('agent-key','utf8').trim());const q=process.argv[1];const e=Math.floor(Date.now()/1000)+1800;a.signMessage({message:'Crow request\\n'+q+'\\nexpires '+e}).then(s=>fs.writeFileSync('request.json',JSON.stringify({query:q,agent:a.address,expiresAt:e,signature:s})))" "<request text>"
+    curl -s -X POST ${origin}/requests -H 'content-type: application/json' --data @$HOME/.crow/request.json
 
-It prints {"sentence":"…","url":"…","typeAt":"…","expiresAt":…}. Put the sentence and url in the hand-off block. Check the state any time with GET ${origin}/requests/<sentence with hyphens>: pending, approved, cancelled or expired. The message you sign is exactly: "Crow request", a newline, the request text, a newline, "expires " and the unix time.
+Node only signs (no network needed); curl sends, so it works behind sandbox proxies that Node's fetch ignores. request.json holds the signed request and your address, never your key.
+
+curl prints {"sentence":"…","url":"…","typeAt":"…","expiresAt":…}. Put the sentence and url in the hand-off block. Check the state any time with GET ${origin}/requests/<sentence with hyphens>: pending, approved, cancelled or expired. The message you sign is exactly: "Crow request", a newline, the request text, a newline, "expires " and the unix time.
 
 For changes after setup you must hold a budget in that vault. If you cannot sign, use the long links below instead and add expires=<unix time 30 minutes ahead>.
 
