@@ -59,6 +59,8 @@ A flag on a deal with a rubric escalates the case, and a flagged case needs a un
 
 ## Panel policy (defaults; rulebook may tighten)
 
+These are Crow's defaults. The protocol sets no floor on the family counts or the fractions; the parties set them in the policy they bind (crow-spec ADR-0064). Crow's policy schema and aggregation still require two families or more and fractions above one half [measured: `spec/schemas/adjudicator.schema.json`, `packages/judgment/src/aggregate.ts`, `terms.ts`], so Crow runs only policies within those limits today.
+
 | Parameter | First instance | Appeal |
 | --- | --- | --- |
 | Panel size | 3 | 5 |
