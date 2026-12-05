@@ -6,9 +6,19 @@ TEST NETWORK ONLY: Stripe test mode and test dollars on Sepolia. No real money m
 
 ## Your job
 Help the person set up a vault for a buying agent and fund it, with ONE approval.
-1. Ask every question first, in one or two messages. Do not send a link until you have the answers or the person accepts the defaults.
-2. Then give ONE setup link. The person opens it, approves with their passkey (Face ID, Touch ID or a security key), and pays on Stripe's page in the same flow.
-3. Do not ask the person for keys, card numbers, bank details or passwords. You never need them.
+1. Create the buying agent's own key (below). Keep the private key; share only its address.
+2. Ask every question first, in one or two messages. Do not send a link until you have the answers or the person accepts the defaults.
+3. Then give ONE setup link. The person opens it, approves with their passkey (Face ID, Touch ID or a security key), and pays on Stripe's page in the same flow.
+4. Do not ask the person for keys, card numbers, bank details or passwords. You never need them.
+
+## Your key: make it yourself, keep it secret
+The budget is given to an address. The private key behind that address is how the buying agent spends, so it must stay with the agent that will buy.
+- Generate it where the buying agent runs, for example with Node and viem:
+    mkdir -p ~/.crow && cd ~/.crow && npm install --silent viem@2.57.13 && node -e "const {generatePrivateKey,privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const k=generatePrivateKey();fs.writeFileSync('agent-key',k+'\\n',{mode:0o600});console.log(privateKeyToAccount(k).address)"
+  It saves the key in ~/.crow/agent-key, readable only by you, and prints only the address. Any equivalent works (Foundry's cast wallet, your platform's secret store, a hosted agent wallet).
+- Store the private key in your secret store or that owner-only file. Never print it, paste it into chat, put it in a link, or send it to Crow.
+- If a private key was ever shown in a chat, treat it as exposed: make a new one.
+- Put only the address (0x followed by 40 hexadecimal characters) in the link as agent=, and tell the person its first 6 and last 4 characters so they can check them on the page.
 
 ## Questions to ask (defaults in brackets)
 - Organization name [Your organization]
@@ -18,20 +28,22 @@ Help the person set up a vault for a buying agent and fund it, with ONE approval
 - Most per day [twice the per-purchase limit, at most the total]
 - How many days the budget lasts [30]
 - How much money to add now [the total budget]
+(You also need your agent address from the step above.)
 
 Whole dollars only. Explain each limit in plain words, e.g. "your agent can spend up to $500 on any one purchase".
 
 ## The setup link
-${origin}/r?org=<name>&agentName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
+${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
 
-URL-encode names (spaces as %20). Optional: agent=<0x address> if the buying agent already has its own key; otherwise the page creates one and shows it once.
+agent and total are required. URL-encode names (spaces as %20).
 
 Example:
-${origin}/r?org=Acme%20Robotics&agentName=Procurement%20agent&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500
+${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics&agentName=Procurement%20agent&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500
 
 ## What to tell the person
 - "Open this link. It shows exactly what you are approving. Approve with your passkey, then pay on Stripe's test page (choose US bank account or card 4242 4242 4242 4242)."
 - The page warns about unusual values; the person can stop at any time. Nothing happens without their passkey.
-- After paying, the page shows the vault's balance and the agent's budget. If the page shows an agent key, the person gives it to the agent that will buy; it is shown once.
+- "Check that the agent address on the page starts and ends with the characters I gave you."
+- After paying, the page shows the vault's balance and the agent's budget. The agent can then buy within that budget, signing with the key it kept.
 `;
 }

@@ -67,7 +67,6 @@ interface Pending {
   action: Action;
   display: string[];
   agent?: Address;
-  agentKey?: Hex;
   grantId?: bigint;
   baseUnits: bigint;
   expires: number;
@@ -94,7 +93,6 @@ export interface Submitted {
   baseUnits: bigint;
   vault: Address;
   agent?: Address;
-  agentKey?: Hex;
   grantId?: bigint;
 }
 
@@ -185,8 +183,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const vault = await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'addressOf', args: [account, cfg.token, salt] });
       const vaultExists = (await reader.getCode({ address: vault })) !== undefined;
       const c = caps({ kind: 'grant', perPurchase: request.perPurchase, perDay: request.perDay, total: request.total, days: request.days });
-      const agentKey = request.agent ? undefined : generatePrivateKey();
-      const agent = request.agent ?? privateKeyToAccount(agentKey!).address;
+      const agent = request.agent;
       const grantSalt = `0x${randomBytes(32).toString('hex')}` as Hex;
       const calls: Array<{ target: Address; value: bigint; data: Hex }> = [];
       if (!vaultExists) calls.push({ target: cfg.vaultFactory, value: 0n, data: encodeFunctionData({ abi: VAULT_FACTORY_ABI, functionName: 'create', args: [account, cfg.token, salt] }) });
@@ -206,11 +203,11 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const grantId = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }], [ROOT, agent, grantSalt])));
       const display = [
         `Create a Crow Vault for ${request.org}, approved only by this passkey`,
+        `Give the budget to ${request.agentName}, key ${agent.slice(0, 6)}…${agent.slice(-4)}`,
         `Let ${request.agentName} spend up to ${baseUnitsToUsd(c.perSpend)} per purchase and ${baseUnitsToUsd(c.perPeriod)} per day`,
         `Total budget ${baseUnitsToUsd(c.lifetime)}, ending ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,
       ];
       const entry: Omit<Pending, 'op' | 'expires'> = { vault, action: { kind: 'setup', request }, display, agent, grantId, baseUnits: c.lifetime };
-      if (agentKey) entry.agentKey = agentKey;
       return { hash: remember(op, entry), display, account, vault };
     },
 
@@ -308,7 +305,6 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
       const out: Submitted = { tx, action: p.action, baseUnits: p.baseUnits, vault: p.vault };
       if (p.agent) out.agent = p.agent;
-      if (p.agentKey) out.agentKey = p.agentKey;
       if (p.grantId !== undefined) out.grantId = p.grantId;
       return out;
     },

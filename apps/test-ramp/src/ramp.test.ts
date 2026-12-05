@@ -212,13 +212,15 @@ describe('webhook signature', () => {
 });
 
 describe('setup request links from an agent', () => {
-  const q = (s: string) => checkRequest(new URLSearchParams(s));
+  const AGENT = '0x3333333333333333333333333333333333333333';
+  const q = (s: string) => checkRequest(new URLSearchParams(s.startsWith('agent=') || s.includes('&agent=') ? s : `agent=${AGENT}&${s}`));
 
   it('fills safe defaults from a total alone', () => {
     const c = q('total=2000');
-    expect(c.request).toMatchObject({ org: 'Your organization', agentName: 'Procurement agent', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000' });
+    expect(c.request).toMatchObject({ org: 'Your organization', agentName: 'Procurement agent', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
     expect(c.warnings).toEqual([]);
-    expect(c.summary[1]).toContain('$500 per purchase and $1,000 per day');
+    expect(c.summary[1]).toContain('key 0x3333…3333');
+    expect(c.summary[2]).toContain('$500 per purchase and $1,000 per day');
   });
 
   it('keeps small budgets within themselves', () => {
@@ -240,9 +242,13 @@ describe('setup request links from an agent', () => {
     ['perPurchase=500', /needs a total/],
     ['total=1.5', /whole number/],
     ['total=-3', /whole number/],
-    ['total=2000&agent=0x123', /agent key address/],
+    ['agent=0x123&total=2000', /agent key address/],
   ])('refuses a malformed link %s', (query, msg) => {
     expect(() => q(query)).toThrow(msg);
+  });
+
+  it('refuses a link without the agent address, and says how to get one', () => {
+    expect(() => checkRequest(new URLSearchParams('total=2000'))).toThrow(/create its own key and send only the address/);
   });
 
   it('strips markup and control characters from names', () => {
@@ -252,7 +258,8 @@ describe('setup request links from an agent', () => {
   it('tells agents to ask first and send one link to this origin', () => {
     const t = agentsTxt('https://demo.example');
     expect(t).toContain('Ask every question first');
-    expect(t).toContain('https://demo.example/r?org=');
+    expect(t).toContain('https://demo.example/r?agent=');
+    expect(t).toContain('Never print it, paste it into chat');
     expect(t).toContain('TEST NETWORK ONLY');
   });
 });

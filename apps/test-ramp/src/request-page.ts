@@ -35,7 +35,7 @@ async function status(){
   if(!S.vault||!S.grantId)return;
   try{const r=await fetch('/r/status/'+S.vault+'/'+S.grantId);const j=await r.json();if(!r.ok)return;
     $('bal').textContent=j.balance;$('left').textContent=j.left+' of '+j.total;$('barfill').style.width=Math.max(0,Math.min(100,j.percentLeft))+'%';
-    $('budgetnote').textContent=j.closed?'This budget is closed.':j.paused?'This budget is paused.':(S.agentName||'Your agent')+' can spend '+j.left+' more, within the limits you approved.';
+    $('budgetnote').textContent=j.closed?'This budget is closed.':j.paused?'This budget is paused.':(S.agentName||'Your agent')+' (key '+S.req.agent.slice(0,6)+'…'+S.req.agent.slice(-4)+') can spend '+j.left+' more, within the limits you approved.';
   }catch{}
 }
 function showDone(){
@@ -81,7 +81,6 @@ $('go').onclick=async()=>{
     S.grantId=r.grantId;S.budget={pp:S.req.perPurchase,pd:S.req.perDay,tb:S.req.total,days:S.req.days,agent:r.agent,receipt:r.receipt};save(S);
     btn.textContent='Approved';
     const d=line(out,'Vault ready. ','done');link(d,r.receipt,'Receipt on the network');
-    if(r.agentKey){const k=$('agentkey');k.classList.remove('off');$('keyval').textContent=r.agentKey;$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(r.agentKey);$('copy').textContent='Copied'}catch{}}}
     showDone();
   }catch(e){line(out,e.message,'err');btn.disabled=false;btn.textContent='Create passkey and approve'}
 };
@@ -104,8 +103,6 @@ export const REQUEST_PAGE = `<!doctype html><html lang="en"><head><meta charset=
 <div id="summary">Reading the request…</div>
 <button class="go" id="go" disabled>Create passkey and approve</button><div id="out"></div></section>
 
-<section id="agentkey" class="off"><h2>Your agent's key</h2><p>Give this to the agent that will buy. It is shown once. It can spend only within the budget you approved; you can pause or close it at any time.</p>
-<div class="key" id="keyval"></div><button id="copy">Copy key</button></section>
 
 <section id="s2" class="off"><h2>Add money</h2><p>Pay from your company's bank account or by card, on Stripe's test page. The money goes straight into your vault.</p>
 <button class="go" id="fund">Add money</button><div class="err" id="funderr"></div><div id="fundout"></div></section>

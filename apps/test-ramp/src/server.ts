@@ -164,7 +164,6 @@ createServer(async (req, res) => {
       });
       const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
       if (done.agent) out['agent'] = done.agent;
-      if (done.agentKey) out['agentKey'] = done.agentKey;
       if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
       if (done.action.kind === 'withdraw') {
         const vault = str(input['vault'], 'vault');

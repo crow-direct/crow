@@ -9,7 +9,7 @@ export interface SetupRequest {
   total: string;
   days: string;
   fund: string;
-  agent?: `0x${string}`;
+  agent: `0x${string}`;
 }
 
 export interface Checked {
@@ -42,7 +42,8 @@ export function checkRequest(params: URLSearchParams): Checked {
   const daysIn = whole(params.get('days'), 'days') ?? 30n;
   const fund = whole(params.get('fund'), 'fund') ?? total;
   const agentIn = params.get('agent');
-  if (agentIn && !ADDRESS.test(agentIn)) throw new RangeError('agent must be the agent key address: 0x followed by 40 hexadecimal characters.');
+  if (!agentIn) throw new RangeError("The link needs the buying agent's address (agent=0x…). Ask your agent to create its own key and send only the address.");
+  if (!ADDRESS.test(agentIn)) throw new RangeError('agent must be the agent key address: 0x followed by 40 hexadecimal characters.');
 
   const request: SetupRequest = {
     org: text(params.get('org'), 'Your organization'),
@@ -52,12 +53,13 @@ export function checkRequest(params: URLSearchParams): Checked {
     total: total.toString(),
     days: daysIn.toString(),
     fund: fund.toString(),
+    agent: agentIn as `0x${string}`,
   };
-  if (agentIn) request.agent = agentIn as `0x${string}`;
 
   const ends = new Date(Date.now() + Number(daysIn) * 86_400_000).toUTCString().slice(5, 16);
   const summary = [
     `Create a Crow Vault for ${request.org}, approved only by your passkey`,
+    `Give the budget to ${request.agentName}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${request.agentName} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,
     `Then add ${dollars(fund)} by bank transfer or card`,

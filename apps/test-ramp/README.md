@@ -33,7 +33,7 @@ Any agent, even a chat window with no tools, can prepare the whole setup:
 1. The agent reads `/agents.txt` (also served as `/llms.txt`). It tells the agent to ask every question first (organization, agent name, budget, limits, duration, how much to add), then send one link.
 2. The link is `/r?org=…&agentName=…&total=…&perPurchase=…&perDay=…&days=…&fund=…`. The page checks it, fills safe defaults, and warns in plain words about unusual values; it never refuses a value just for being unusual.
 3. The person creates a passkey and approves once. One request deploys the passkey wallet, creates the vault and sets the agent's budget. The signed request waits 3 s in the browser with Undo before it is sent.
-4. The page shows the agent's key once (unless the link named the agent's own `agent=` address), then the Stripe step, then the vault balance and a budget bar.
+4. The agent makes its own key, keeps the private key in its own secret store, and puts only the address in the link (`agent=`, required). The page shows the first and last characters so the person can check them, then the Stripe step, then the vault balance and a budget bar. Crow never sees or shows a private key.
 
 For a chat agent on another service to reach the demo, it needs a public address. A temporary Cloudflare quick tunnel gives one while it runs:
 
