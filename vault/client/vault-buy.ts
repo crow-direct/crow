@@ -271,11 +271,19 @@ async function untilHeld(id: string, timeoutMs = 90_000): Promise<void> {
   }
 }
 
+const WORK_SHOWN_BYTES = 4096;
+function shownWork(work: unknown, dir: string): J {
+  if (typeof work !== 'string' || Buffer.byteLength(work) <= WORK_SHOWN_BYTES) return { work };
+  const saved = `${dir}/work`;
+  if (!existsSync(saved)) writeFileSync(saved, work, { mode: 0o600, flag: 'wx' });
+  return { workBytes: Buffer.byteLength(work), workStart: work.slice(0, 400), saved: { work: saved } };
+}
+
 async function follow(p: { dir: string; saved: J }, extra: J = {}) {
   const signer = signerOf(p);
   const done = await signer.openDelivery(p.saved.commitmentId, { onReport: say });
   const closed = await closeEnded().catch((e: Error) => [{ error: e.message }]);
-  out({ commitmentId: p.saved.commitmentId, buyer: me, paidFrom: vault, paid: signer.paid?.total, outcome: done.outcome, ...(done.settlement ? { settlement: done.settlement } : {}), work: done.work, transactions: done.transactions, ...extra, vaultTold: closed });
+  out({ commitmentId: p.saved.commitmentId, buyer: me, paidFrom: vault, paid: signer.paid?.total, outcome: done.outcome, ...(done.settlement ? { settlement: done.settlement } : {}), ...shownWork(done.work, p.dir), transactions: done.transactions, ...extra, vaultTold: closed });
   records.add({ store: p.dir, commitmentId: p.saved.commitmentId, record: () => signer.record() });
 }
 
@@ -304,7 +312,7 @@ async function vaultMain(): Promise<void> {
     p.outcome = { outcome: done.outcome, transactions: done.transactions, ...(saved ? { saved } : {}) };
     vb.save(p);
     const closed = await tell().catch((e: Error) => [{ error: e.message }]);
-    out({ commitmentId: id, buyer: vault, signedBy: me, paidFrom: vault, paid: p.shown?.total, outcome: done.outcome, work: done.work, ...(saved ? { saved: { work: saved } } : {}), transactions: done.transactions, ...(p.funding ? { funding: p.funding } : {}), vaultTold: closed });
+    out({ commitmentId: id, buyer: vault, signedBy: me, paidFrom: vault, paid: p.shown?.total, outcome: done.outcome, ...(saved ? { saved: { work: saved } } : {}), ...shownWork(done.work, p.dir), transactions: done.transactions, ...(p.funding ? { funding: p.funding } : {}), vaultTold: closed });
     records.add({ store: p.dir, commitmentId: id, record: () => dealRecord(id, { operators, party: 'buyer', encryptionSecretKey }) });
   };
   if (pos[0] === 'resume') {

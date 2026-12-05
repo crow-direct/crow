@@ -116169,6 +116169,19 @@ async function untilHeld(id, timeoutMs = 9e4) {
 		await new Promise((r) => setTimeout(r, 500));
 	}
 }
+function shownWork(work, dir) {
+	if (typeof work !== "string" || Buffer.byteLength(work) <= WORK_SHOWN_BYTES) return { work };
+	const saved = `${dir}/work`;
+	if (!existsSync(saved)) writeFileSync(saved, work, {
+		mode: 384,
+		flag: "wx"
+	});
+	return {
+		workBytes: Buffer.byteLength(work),
+		workStart: work.slice(0, 400),
+		saved: { work: saved }
+	};
+}
 async function follow(p, extra = {}) {
 	const signer = signerOf(p);
 	const done = await signer.openDelivery(p.saved.commitmentId, { onReport: say });
@@ -116180,7 +116193,7 @@ async function follow(p, extra = {}) {
 		paid: signer.paid?.total,
 		outcome: done.outcome,
 		...done.settlement ? { settlement: done.settlement } : {},
-		work: done.work,
+		...shownWork(done.work, p.dir),
 		transactions: done.transactions,
 		...extra,
 		vaultTold: closed
@@ -116267,8 +116280,8 @@ async function vaultMain() {
 			paidFrom: vault,
 			paid: p.shown?.total,
 			outcome: done.outcome,
-			work: done.work,
 			...saved ? { saved: { work: saved } } : {},
+			...shownWork(done.work, p.dir),
 			transactions: done.transactions,
 			...p.funding ? { funding: p.funding } : {},
 			vaultTold: closed
@@ -116503,7 +116516,7 @@ async function vaultMain() {
 	console.error(approve);
 	process.exit(3);
 }
-var USAGE, MAX, args, stopAfterFunding, pos, say, out, Refused, env, units, limitText, RPC_RAW, redact, report, die, v, BuyerSigner, printable, sellerOf, keepRecords, dealRecord, CHAIN_CHECKED, records, Agent, knownPins, enc, MAINNET_CHAIN_IDS, VAULT, MODULE, ERRORS, rpc, publicClient, chainId, chain, vault, BUYER, module$1, store, keyFile, encryptionSecretKey, agentAccount, me, operators, expectGiven, seller, expect, read, vaultIsBuyer, signerOf, reload, counterpartyOf, gas;
+var USAGE, MAX, args, stopAfterFunding, pos, say, out, Refused, env, units, limitText, RPC_RAW, redact, report, die, v, BuyerSigner, printable, sellerOf, keepRecords, dealRecord, CHAIN_CHECKED, records, Agent, knownPins, enc, MAINNET_CHAIN_IDS, VAULT, MODULE, ERRORS, rpc, publicClient, chainId, chain, vault, BUYER, module$1, store, keyFile, encryptionSecretKey, agentAccount, me, operators, expectGiven, seller, expect, read, vaultIsBuyer, signerOf, reload, counterpartyOf, gas, WORK_SHOWN_BYTES;
 var init_vault_buy = __esmMin((async () => {
 	init_holdback_static();
 	init_vault_buyer();
@@ -116641,6 +116654,7 @@ With the seller's signing address, as it gave it to you: CROW_SELLER=0x<address>
 			retryDelay: 1500
 		})
 	});
+	WORK_SHOWN_BYTES = 4096;
 	try {
 		if (pos[0] === "limits") {
 			const levels = await path();
