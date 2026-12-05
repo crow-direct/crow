@@ -7,7 +7,7 @@ import { fulfil, refundable, startCheckout, type Chain, type RampDeps } from './
 import { memoryStore } from './store.ts';
 import { completedSession, verifyWebhook } from './stripe.ts';
 import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
-import { checkLink, checkRequest, lookOf } from './request.ts';
+import { agentNameOf, checkLink, checkRequest, lookOf } from './request.ts';
 import { agentsTxt } from './agents.ts';
 import { friendly } from './messages.ts';
 import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, showCode } from './codes.ts';
@@ -220,7 +220,7 @@ describe('setup request links from an agent', () => {
 
   it('fills safe defaults from a total alone', () => {
     const c = q('total=2000');
-    expect(c.request).toMatchObject({ org: '', agentName: 'Procurement agent', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
+    expect(c.request).toMatchObject({ org: '', agentName: '', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
     expect(c.warnings).toEqual([]);
     expect(c.summary[0]).toBe('Create a Crow Vault: the account that holds the money, controlled only by you');
     expect(q('total=2000&org=Acme').summary[0]).toContain('for Acme');
@@ -407,5 +407,33 @@ describe('error messages people see', () => {
     expect(out).toMatch(msg);
     expect(out).toContain('Nothing was approved, moved or charged.');
     expect(out).not.toMatch(/0x[0-9a-f]{4}|viem|gas \*|HTTP 400|undefined/i);
+  });
+});
+
+describe('agent names', () => {
+  it.each([
+    ['Codex', 'Codex'],
+    ['Claude, procurement', 'Claude, procurement'],
+    ['  Codex   buyer ', 'Codex buyer'],
+    ['A very long agent name that goes on and on', 'A very long agent name that go'],
+    ['Crow Support', ''],
+    ['Official Stripe agent', ''],
+    ['Your Bank', ''],
+    ['<b>Codex</b>', 'bCodex/b'],
+    [null, ''],
+  ])('turns %j into %j', (input, out) => {
+    expect(agentNameOf(input)).toBe(out);
+  });
+
+  it('falls back to "your agent" in the summary when no usable name is given', () => {
+    const c = checkRequest(new URLSearchParams('agent=0x3333333333333333333333333333333333333333&total=2000&agentName=Crow%20Support'));
+    expect(c.request.agentName).toBe('');
+    expect(c.summary[1]).toContain('Give the budget to your agent');
+  });
+
+  it('tells agents how to name themselves', () => {
+    const t = agentsTxt('https://demo.example');
+    expect(t).toContain('## Your name');
+    expect(t).toContain('up to 30 characters');
   });
 });

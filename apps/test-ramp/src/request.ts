@@ -29,6 +29,13 @@ function whole(v: string | null, name: string): bigint | null {
   return BigInt(clean);
 }
 
+const OFFICIAL = /\b(crow|stripe|bank|support|admin|security|official|verified)\b/i;
+
+export function agentNameOf(v: string | null): string {
+  const t = (v ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  return t && !OFFICIAL.test(t) ? t : '';
+}
+
 function text(v: string | null, fallback: string): string {
   const t = (v ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
   return t || fallback;
@@ -47,7 +54,7 @@ export function checkRequest(params: URLSearchParams): Checked {
 
   const request: SetupRequest = {
     org: text(params.get('org'), ''),
-    agentName: text(params.get('agentName'), 'Procurement agent'),
+    agentName: agentNameOf(params.get('agentName')),
     perPurchase: perPurchase.toString(),
     perDay: perDay.toString(),
     total: total.toString(),
@@ -56,11 +63,12 @@ export function checkRequest(params: URLSearchParams): Checked {
     agent: agentIn as `0x${string}`,
   };
 
+  const who = request.agentName || 'your agent';
   const ends = new Date(Date.now() + Number(daysIn) * 86_400_000).toUTCString().slice(5, 16);
   const summary = [
     `Create a Crow Vault${request.org ? ` for ${request.org}` : ''}: the account that holds the money, controlled only by you`,
-    `Give the budget to ${request.agentName}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
-    `Let ${request.agentName} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
+    `Give the budget to ${who}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
+    `Let ${who} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,
     `Then add ${dollars(fund)} by bank transfer or card`,
   ];
@@ -89,6 +97,7 @@ export interface CheckedLink {
   usd?: string;
   limits?: { perPurchase?: string; perDay?: string; total?: string; days?: string };
   look?: { greet?: string; accent?: string };
+  agentName?: string;
 }
 
 function luminance(hex: string): number {
@@ -127,6 +136,8 @@ export function checkLink(params: URLSearchParams, nowS = Math.floor(Date.now() 
     if (Number(exp) <= nowS) throw new RangeError('This link expired. Ask your agent for a new one.');
   }
   const out = checkAction(params);
+  const name = agentNameOf(params.get('agentName'));
+  if (name) out.agentName = name;
   const look = lookOf(params);
   if (look.greet || look.accent) out.look = look;
   return out;

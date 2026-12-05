@@ -29,9 +29,10 @@ async function post(path,body){const r=await fetch(path,{method:'POST',headers:{
 function line(el,text,cls){const d=document.createElement('div');d.textContent=text;if(cls)d.className=cls;el.appendChild(d);return d}
 function link(el,href,text){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=text;el.appendChild(a)}
 function list(el,items){const ul=document.createElement('ul');items.forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li)});el.appendChild(ul)}
-function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Sending in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
+function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Going ahead in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
 function dollars(n){return '$'+String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
-function headline(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Your agent is asking for a budget',status:'Your vault',fund:'Add '+amt+' to your vault',withdraw:'Send '+amt+' back to your bank',limits:'Your agent is asking to change its budget',pause:"Pause your agent's spending",resume:'Let your agent spend again'}[c.action]}
+function headline(c){const amt=c.usd?dollars(c.usd):'';const n=(c.request&&c.request.agentName)||c.agentName||'';const who=n||'Your agent';const whom=n||'your agent';return {setup:who+' is asking for a budget',status:'Your vault',fund:'Add '+amt+' to your vault',withdraw:'Send '+amt+' back to your bank',limits:who+' is asking to change its budget',pause:'Pause '+whom+(n?'’s':"'s")+' spending',resume:'Let '+whom+' spend again'}[c.action]}
+function doing(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Setting up your vault and budget…',limits:'Updating the budget…',pause:'Pausing spending…',resume:'Turning spending back on…',withdraw:'Sending '+amt+' back to your bank…'}[c.action]||'Saving…'}
 function label(state){$('eyebrow').textContent='Crow Vault · '+state}
 const BUTTONS={setup:'Create passkey and approve',fund:'Continue to Stripe',withdraw:'Approve withdrawal with your passkey',limits:'Approve with your passkey',pause:'Pause now with your passkey',resume:'Resume with your passkey'};
 let C=null;
@@ -84,25 +85,25 @@ async function start(){
 let SETUP=null;
 async function signAndSend(prepared,secs,out,btn,reviewed){
   if(!reviewed){const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Confirm with your passkey');list(sheet,prepared.display);out.appendChild(sheet)}
-  btn.textContent='Waiting for your passkey…';
+  btn.textContent='Waiting for your Face ID or Touch ID…';
   const allow=S.credentialId?[{type:'public-key',id:fromB64u(S.credentialId)}]:[];
   const a=await navigator.credentials.get({publicKey:{challenge:hexBytes(prepared.hash),allowCredentials:allow,userVerification:'preferred',timeout:60000}});
   if(!(await countdown(out,secs)))return null;
-  btn.textContent='Sending to the network…';
+  btn.textContent=doing(C);
   return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,code:CODE||undefined,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
 }
 
 $('go').onclick=async()=>{
   const btn=$('go'),out=$('out');if(!SETUP)out.textContent='';btn.disabled=true;const idle=SETUP?'Looks right, approve with Face ID or Touch ID':BUTTONS[C.action];
   try{
-    if(C.action==='fund'){btn.textContent='Opening Stripe…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
+    if(C.action==='fund'){btn.textContent='Opening the payment page…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'&&!SETUP){
-      btn.textContent='Create your passkey…';
+      btn.textContent='Creating your passkey…';
       const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.org||'Crow Vault',displayName:C.request.org||'Crow Vault'},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
       const spki=cred.response.getPublicKey&&cred.response.getPublicKey();
       if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');
       S={credentialId:b64u(cred.rawId)};save(S);
-      btn.textContent='Preparing…';
+      btn.textContent='Getting this ready…';
       SETUP=await post('/r/prepare',{publicKey:b64u(spki),...SRC});
       label('Check once more');$('title').textContent='Your passkey is ready';
       const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Since this is your first setup, please check the details once more:');list(sheet,SETUP.display);out.appendChild(sheet);
@@ -115,10 +116,10 @@ $('go').onclick=async()=>{
       if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent='Looks right, approve with Face ID or Touch ID';return}
       S.vault=r.vault;S.grant=r.grantId;save(S);C.vault=r.vault;C.grant=r.grantId;
       btn.textContent='Approved';label('Approved');$('title').textContent='Your agent has its budget';const d=line(out,'Your vault is ready. ','done');link(d,r.receipt,'Receipt on the network');
-      const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.request.fund)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening Stripe…';try{const x=await post('/checkout',{vault:S.vault,usd:C.request.fund,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);
+      const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.request.fund)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:S.vault,usd:C.request.fund,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);
       status();return;
     }
-    btn.textContent='Preparing…';
+    btn.textContent='Getting this ready…';
     const p=await post('/r/prepare-action',SRC);
     const r=await signAndSend(p,C.action==='withdraw'?5:3,out,btn);
     if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent=idle;return}
@@ -131,7 +132,7 @@ async function poll(session){if(!session||!/^cs_test_[A-Za-z0-9]+$/.test(session
   if(j.state==='minted'){$('title').textContent='Money added';const d=line(out,j.usd+' added to your vault. ','done');link(d,j.receipt,'Receipt on the network');status();return}
   if(j.state==='pending')line(out,'Payment on its way from your bank. In test mode this takes a few seconds to a few minutes.');
   if(j.state==='minting')line(out,'Adding '+j.usd+' to your vault…');
-  if(j.state==='failed'){line(out,j.error||'The deposit failed.','err');return}}else{out.textContent='Waiting for Stripe to confirm the payment…'}}catch{}setTimeout(poll,3000,session)}
+  if(j.state==='failed'){line(out,j.error||'The deposit failed.','err');return}}else{out.textContent='Waiting for the payment to come through…'}}catch{}setTimeout(poll,3000,session)}
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)}catch{}});
 $('notme').onclick=async()=>{
   $('go').disabled=true;$('notme').style.display='none';const p=$('notmepanel');p.style.display='';

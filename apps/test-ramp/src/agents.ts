@@ -11,6 +11,14 @@ Help the person set up a vault for a buying agent and fund it, with ONE approval
 3. Then give ONE setup link. The person opens it, approves with their passkey (Face ID, Touch ID or a security key), and pays on Stripe's page in the same flow.
 4. Do not ask the person for keys, card numbers, bank details or passwords. You never need them.
 
+## Your name
+The page names you in its headline ("Codex is asking for a budget") and on every later request. Put it in agentName= on every link and signed request.
+- Use what the person already calls you: your product name, e.g. "Codex" or "Claude". Add a role only if they run several agents: "Claude, procurement".
+- Keep it short and stable: up to 30 characters, plain words, the same name every time. Don't rename yourself between requests.
+- Don't use a person's name, and don't sound official: no "Crow", "Stripe", "bank", "support", "admin", "security" or "official". The page replaces such names with "your agent".
+- You don't need to ask the person for your name; ask only if you're unsure what they call you.
+- A name proves nothing on its own, so the page always shows your key next to it.
+
 ## Your key: make it yourself, keep it secret
 The budget is given to an address. The private key behind that address is how the buying agent spends, so it must stay with the agent that will buy.
 - Generate it where the buying agent runs, for example with Node and viem:
@@ -22,13 +30,12 @@ The budget is given to an address. The private key behind that address is how th
 
 ## Questions to ask (defaults in brackets)
 - Organization name [leave out if they don't say]
-- Name of the buying agent [Procurement agent]
 - Total budget in US dollars (required)
 - Most per purchase [500, or the total if smaller]
 - Most per day [twice the per-purchase limit, at most the total]
 - How many days the budget lasts [30]
 - How much money to add now [the total budget]
-(You also need your agent address from the step above.)
+(You also need your agent address from the step above, and your name: see the next section.)
 
 Whole dollars only. Explain each limit in plain words, e.g. "your agent can spend up to $500 on any one purchase".
 
@@ -52,7 +59,7 @@ ${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&total=<dollars>&perPu
 agent and total are required. URL-encode names (spaces as %20).
 
 Example:
-${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics&agentName=Procurement%20agent&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500
+${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics&agentName=Codex&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500
 
 ## After setup: you are the interface
 The person's page only shows status and asks for approval. Everything else goes through you: when they ask, prepare a link, tell them what it does in one sentence, and they approve it on the page.
