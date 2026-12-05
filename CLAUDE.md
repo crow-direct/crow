@@ -27,7 +27,7 @@ Every design and code change must pass all three.
 2. **The hold** (ADR-0002). Funds are locked so neither party can take them alone. Holds have an expiry and idempotent operations, and cannot be double spent. Fiat and card rails are funding and payout adapters only. Custody stays on the neutral settlement layer.
 3. **Defended multi-model judgment** (ADR-0006).
    - Declarative deterministic checks run first.
-   - A panel of pinned models from at least two families follows, selected by commit-reveal.
+   - A panel of pinned models follows, selected by commit-reveal. The parties set how many model families it seats and how many a decision rests on; Crow's default panel uses two (crow-spec ADR-0064: the protocol sets no safety floor).
    - The panel is defended against injection, gaming, drift and correlated error.
    - Appeals are backed by the adjudicator's bond. Phase one sets this line aside: its contracts have no party appeals and no bonds, and the first decision by the primary or the fallback adjudicator is final on chain (Rafa, 2026-11-11; D57, ADR-0031). SimChain keeps both.
 
