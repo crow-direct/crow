@@ -72,12 +72,13 @@ With `"alerts": {"channel": "C…"}` in the config, the app posts one line per k
   - no offer before the wait ended. A seller's decline reaches no one but the seller, so it shows as no offer (ADR-0057);
   - not bought or refunded, with the runner's reason.
 - **Selling:**
-  - a quote request waiting for an owner, tagging the owners;
+  - a buy request, before any deal exists, tagging the owners: `Buy request: agent 0x1234…abcd asks <seller> for <task and scope> at <price>.` The seller's name comes from `seller.name` (`Crow's seller` when it is left out). Requests in the inbox are sealed to the seller, so this line comes from the seller tool, which opens them; where the seller half is off, no request line posts;
   - an offer sent, or not sent with the reason;
   - then the deal as the operator reports it: funded by the buyer, delivered, and released or refunded.
 
   The app follows an offered deal on the public operator, `GET /v1/commitments/<id>`, every 10 s until it ends. It follows only a deal ID of 0x and 64 hex characters.
 - **Every outside buy of a Crow seller:** with `"sellers": [{"address": "0x…", "name": "…"}]` in `alerts`, the app reads `GET /v1/commitments?party=<address>&role=seller` on the operator every 30 s. It posts each new deal once (the buyer's agent, the price and the state) and each later state once: funded, delivered, and released or refunded. This covers every route: a request from the inbox, `POST /quote`, a standing offer, or an intake outside Crow. It needs no seller tool, so it also runs where the seller half is off. It says nothing about the deals it finds at start, nor about deals the seller half already follows or Crow's own buyer bought. A new deal posts on its second sighting, 30 s to 60 s after it opens, so a purchase of Crow's own is claimed before then. `"operator"` sets the operator, `https://api.crow.direct` by default.
+- **Product feedback:** the app reads `GET /v1/feedback/notices` on the operator every 60 s and posts `New feedback received: report <ref> at <time> UTC.` once per new report. The operator lists only a random 16-hex reference and the time for each report; the report's ID and content never leave the operator, and none reach Slack. To find the report, read the KV key `nf:ref:<ref>` in the operator's `FEEDBACK` namespace: it holds the report's ID. It says nothing about reports listed at start, and waits quietly while the operator has no such route.
 - **Left out:** proposals sent, waits, status replies, charts, verifier results, the owner's declines and lapses.
 
 **To set it up:**

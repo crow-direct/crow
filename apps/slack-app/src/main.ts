@@ -3,6 +3,7 @@ import { Alerts } from './alerts.ts';
 import { CrowSlackApp, type Config } from './app.ts';
 import { spawnRunner } from './runner.ts';
 import { commandTool, CrowSellerApp, httpTool, pollPending, stubSink, type SellerConfig, type SellerTool } from './seller.ts';
+import { FeedbackWatch } from './feedbackwatch.ts';
 import { SellerWatch, type WatchedSeller } from './sellerwatch.ts';
 import { SlackApi } from './slack.ts';
 import { runSocket } from './socket.ts';
@@ -46,7 +47,8 @@ function readSeller(x: J, bad: (why: string) => never): Omit<SellerConfig, 'botU
   if (x.command !== undefined && (!Array.isArray(x.command) || x.command.length === 0 || x.command.some((c: J) => typeof c !== 'string'))) bad('seller.command is the command that starts the seller tool\'s listener, as a list');
   if (x.api !== undefined && (typeof x.api?.base !== 'string' || typeof x.api?.credentialEnv !== 'string' || !/^[A-Z][A-Z0-9_]{2,60}$/.test(x.api.credentialEnv))) bad('seller.api is {base, credentialEnv}: the seller tool\'s address and the variable that holds its credential');
   if (x.api !== undefined && x.command !== undefined) bad('seller takes api or command, not both');
-  return { channel: x.channel, owners: x.owners, decimals, symbol: typeof x.symbol === 'string' ? x.symbol : 'tUSDC', ...(x.command ? { command: x.command } : {}), ...(x.api ? { api: { base: x.api.base, credentialEnv: x.api.credentialEnv } } : {}) };
+  if (x.name !== undefined && (typeof x.name !== 'string' || !x.name || x.name.length > 60)) bad('seller.name is the seller\'s name in alerts, up to 60 characters');
+  return { channel: x.channel, owners: x.owners, decimals, symbol: typeof x.symbol === 'string' ? x.symbol : 'tUSDC', ...(x.name ? { name: x.name } : {}), ...(x.command ? { command: x.command } : {}), ...(x.api ? { api: { base: x.api.base, credentialEnv: x.api.credentialEnv } } : {}) };
 }
 
 async function main(): Promise<void> {
@@ -83,6 +85,11 @@ async function main(): Promise<void> {
     const watch = new SellerWatch(alerts, cfg.alerts.sellers, { ...(cfg.alerts.operator ? { operator: cfg.alerts.operator } : {}), claimed: (id: string) => app.bought.has(id) || (seller?.following.includes(id) ?? false), ...(cfg.token ? { token: cfg.token } : {}) });
     const watchTick = () => void watch.tick().catch((e) => log(`alerts: could not read the seller deals: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(watchTick, 30_000); });
     watchTick();
+  }
+  if (alerts) {
+    const feedback = new FeedbackWatch(alerts, { ...(cfg.alerts?.operator ? { operator: cfg.alerts.operator } : {}) });
+    const feedbackTick = () => void feedback.tick().catch((e) => log(`alerts: could not read the feedback notices: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(feedbackTick, 60_000); });
+    feedbackTick();
   }
   log(`Crow's Slack app started for workspace ${cfg.teamId}, ${cfg.channels.length} channel(s)`);
   await runSocket(api, async (env) => { if (!(await seller?.handle(env))) await app.handle(env); }, { signal: stop.signal, log });

@@ -5,7 +5,8 @@ import { CrowSlackApp, lateLine, type Config } from '../src/app.ts';
 import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
 import { CrowSellerApp, type OfferSink, type QuoteRequest } from '../src/seller.ts';
-import { SellerWatch } from '../src/sellerwatch.ts';
+import { FeedbackWatch } from '../src/feedbackwatch.ts';
+import { buyRequestLine, SellerWatch } from '../src/sellerwatch.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
 
@@ -215,7 +216,7 @@ describe('the alerts channel', () => {
       for (let i = 0; i < 5; i++) await app.tickDeals();
       const posted = alertsPosted();
       assert.equal(posted.length, 5);
-      assert.match(posted[0]!, /^<@USELLER> Quote request waiting for an owner: robot run from agent 0xbebe\w+ at a proposed 19\.00 tUSDC\. </);
+      assert.match(posted[0]!, /^<@USELLER> Buy request: agent 0xbebe…bebe asks Crow's seller for robot run at 19\.00 tUSDC\. </);
       assert.match(posted[1]!, /^Offer sent: 19\.00 tUSDC for robot run by <@USELLER>\. </);
       assert.deepEqual(posted.slice(2).map((p) => p.split(':')[0]), ['Funded by the buyer', 'Delivered', 'Released']);
       assert.deepEqual(app.following, []);
@@ -231,6 +232,62 @@ describe('the alerts channel', () => {
       s.calls.length = 0;
       await no.handle(reply(ts2, 'offer at 19'));
       assert.match(alertsPosted()[0]!, /^Offer not sent for robot run: the request expired\. </);
+    });
+  });
+
+  describe('buy requests', () => {
+    it('posts one line per buy request before any deal exists, with the buyer short, the seller, the scope and the price', async () => {
+      const cfg = { teamId: 'T1', channel: 'CSALES', owners: ['USELLER'], botUserId: 'UCROW', decimals: 6, symbol: 'tUSDC', name: 'the robot lab' };
+      const app = new CrowSellerApp(api, (async () => ({ ok: false, why: 'x' })) as OfferSink, cfg, { alerts: new Alerts(api, 'CALERTS'), fetch: (async () => { throw new Error('no deal read before an offer'); }) as unknown as typeof fetch });
+      await app.ask({ id: `0x${'ab'.repeat(32)}`, buyer: { agent: `0x${'Be'.repeat(20)}` }, task: 'robot run', scope: { arm: 'left', runs: 3 }, budgetBaseUnits: '2500000' });
+      const posted = alertsPosted();
+      assert.equal(posted.length, 1);
+      assert.match(posted[0]!, /^<@USELLER> Buy request: agent 0xbebe…bebe asks the robot lab for robot run \(arm: left, runs: 3\) at 2\.50 tUSDC\. <https:/);
+    });
+
+    it('says when no price was proposed, escapes the scope and cuts a long one', () => {
+      const t = { symbol: 'tUSDC', decimals: 6 };
+      assert.equal(buyRequestLine({ buyer: { agent: 'not-an-address' }, task: '<!channel> run' }, 'Crow test seller', t), 'Buy request: a buyer asks Crow test seller for &lt;!channel&gt; run with no price proposed.');
+      const long = buyRequestLine({ buyer: { agent: `0x${'12'.repeat(20)}` }, task: 'x'.repeat(300), budgetBaseUnits: '1' }, 's', t);
+      assert.match(long, /^Buy request: agent 0x1212…1212 asks s for x{119}… at 0\.000001 tUSDC\.$/);
+    });
+  });
+
+  describe('feedback notices', () => {
+    const notices = (lists: J[][]) => {
+      let i = 0;
+      const urls: string[] = [];
+      const f = (async (url: string) => { urls.push(url); return new Response(JSON.stringify({ items: lists[Math.min(i++, lists.length - 1)] })); }) as unknown as typeof fetch;
+      return { f, urls };
+    };
+    const one = { ref: '0123456789abcdef', receivedAt: '2026-12-05T08:01:02.345Z' };
+    const two = { ref: 'fedcba9876543210', receivedAt: '2026-12-05T09:00:00Z' };
+
+    it('posts "New feedback received" with the reference and time only, once per report, and nothing for reports there at start', async () => {
+      const { f, urls } = notices([[one], [one, two], [one, two]]);
+      const w = new FeedbackWatch(new Alerts(api, 'CALERTS'), { fetch: f });
+      await w.tick();
+      assert.deepEqual(alertsPosted(), []);
+      await w.tick();
+      await w.tick();
+      assert.deepEqual(alertsPosted(), ['New feedback received: report fedcba9876543210 at 2026-12-05 09:00:00 UTC.']);
+      assert.equal(urls[0], 'https://api.crow.direct/v1/feedback/notices');
+    });
+
+    it('drops anything but a reference and a time, so no report content reaches Slack', async () => {
+      const { f } = notices([[], [{ ref: '<!channel>', receivedAt: one.receivedAt }, { ref: '0123456789abcdef', receivedAt: 'today' }, { ...two, summary: 'secret words', id: 'uuid-1' }]]);
+      const w = new FeedbackWatch(new Alerts(api, 'CALERTS'), { fetch: f });
+      await w.tick();
+      await w.tick();
+      const posted = alertsPosted();
+      assert.deepEqual(posted, ['New feedback received: report fedcba9876543210 at 2026-12-05 09:00:00 UTC.']);
+      assert.doesNotMatch(posted.join(' '), /secret|uuid/);
+    });
+
+    it('waits quietly while an operator has no notices route', async () => {
+      const w = new FeedbackWatch(new Alerts(api, 'CALERTS'), { fetch: (async () => new Response('', { status: 404 })) as unknown as typeof fetch });
+      await w.tick();
+      assert.deepEqual(alertsPosted(), []);
     });
   });
 
