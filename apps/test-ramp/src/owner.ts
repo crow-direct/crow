@@ -212,8 +212,8 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const ensureFunded = async (account: Address, need: bigint): Promise<void> => {
     const have = await reader.getBalance({ address: account });
     if (have >= need) return;
-    const top = need - have > cfg.topUpWei ? need - have : cfg.topUpWei;
-    await send(account, '0x', top);
+    const target = need * 2n > cfg.topUpWei ? need * 2n : cfg.topUpWei;
+    await send(account, '0x', target - have);
   };
 
   const opFees = async () => {

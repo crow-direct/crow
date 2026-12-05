@@ -32,7 +32,7 @@ const owner = await connectOwner({
   gasKey: env['RAMP_GAS_KEY'] as Hex,
   vaultFactory: factory,
   token,
-  topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '20000000000000000'),
+  topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '3000000000000000'),
   vaultIndexFile: env['RAMP_VAULT_INDEX_FILE'] ?? 'test-ramp-vaults.json',
   factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, pinnedVault.checkedAtBlock - 5000)))),
 });

@@ -61,7 +61,7 @@ The server builds its links from the address the request arrived on, so `/agents
 3. **Add money.** Stripe's hosted page in test mode, with the payment methods turned on in the Stripe Dashboard (turn on ACH Direct Debit for bank debits; `RAMP_PAYMENT_METHODS`, such as `us_bank_account,card`, limits them per request). A bank debit completes later: the ramp records it as pending, then mints when Stripe sends `checkout.session.async_payment_succeeded`.
 4. **Withdraw.** The passkey approves `withdraw` to a dead address, and the ramp sends a Stripe test refund to the account the money came from.
 
-The relayer never holds an owner key: it can pay gas and submit, never sign. It tops up each wallet with test ETH for gas (`RAMP_ACCOUNT_TOPUP_WEI`, default 0.02 ETH) from `RAMP_GAS_KEY`.
+The relayer never holds an owner key: it can pay gas and submit, never sign. It tops up each wallet with test ETH for gas (twice the request's gas reserve, at least `RAMP_ACCOUNT_TOPUP_WEI`, default 0.003 ETH) from `RAMP_GAS_KEY`.
 
 **Rehearsal on a fork, no browser and no keys** [measured, 2026-12-04, Sepolia block 12,271,280]: `scripts/fork-rehearsal.ts` plays the passkey with a key made in Node. It registered a wallet and a vault, landed a $2,000 budget, saw a $2,500 test deposit, withdrew $300 (balance $2,200), and refused a stranger's passkey without sending a transaction.
 
