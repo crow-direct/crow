@@ -71,7 +71,7 @@ npx wrangler dev --env-file <test env file> --port 8792 --var RAMP_ORIGIN:http:/
 
 ## The full demo: passkey owner, bank deposit, withdrawal
 
-`/demo` walks one organization through the onboarding Rafa set on 2026-12-04, with test money end to end:
+**People start only through an agent** (Rafa, 2026-12-05). The home page has no buttons that act: it tells the person to ask an agent that can run code to read `/agents.txt`, and gives a prompt to copy. `/demo`, `/funded` and a bare `/r` send people back to it. The steps below describe what an agent's links walk the person through, with test money end to end:
 
 1. **Register.** The browser creates a passkey. The server makes a Coinbase Smart Wallet (MIT, audited; its factory `0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a` is already on Sepolia) whose only owner is that passkey, then a Crow Vault owned by the wallet. The relayer pays the gas.
 2. **Agent budget.** The server prepares the vault's `grant` as an ERC-4337 request from the wallet and shows it in words. The passkey signs its hash, and the relayer submits it to the EntryPoint (v0.6). The vault obeys the wallet only, so a request signed by any other passkey is refused before anything is sent.
@@ -102,6 +102,6 @@ stripe listen --events checkout.session.completed,checkout.session.async_payment
 STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_… RAMP_RPC_URL=<sepolia-rpc> RAMP_GAS_KEY=<sepolia-only key> pnpm --filter @holdback/test-ramp start
 ```
 
-Then open `http://localhost:8790/demo` for the full demo, or `http://localhost:8790/?vault=0x…` for the Add funds page alone. Pick an amount, pay on Stripe's page (card, Apple Pay, Google Pay or Link, all in test mode), and the confirmation page shows "Funds added" with the amount in dollars and a link to the receipt on the network. The same steps by API: `POST /checkout` with `{"vault":"0x…","usd":"25"}`, then `GET /checkout/<session id>`.
+Then point a coding agent at `http://localhost:8790/agents.txt`. Payments go through Stripe's page in test mode (card, Apple Pay, Google Pay or Link). The deposit by API: `POST /checkout` with `{"vault":"0x…","usd":"25"}`, then `GET /checkout/<session id>`.
 
 Optional: `RAMP_PORT` (default 8790), `RAMP_STATE_FILE` (default `test-ramp-state.json`), and `RAMP_FACTORY` and `RAMP_TOKEN` for a local chain.

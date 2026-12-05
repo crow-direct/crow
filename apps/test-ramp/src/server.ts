@@ -35,4 +35,4 @@ createServer(async (req, res) => {
   const response = await handle(request, String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? 'unknown'));
   res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
   res.end(Buffer.from(await response.arrayBuffer()));
-}).listen(port, () => console.log(`test ramp listening on http://localhost:${port}; agents read /agents.txt, people open /demo. Stripe test mode only, tUSDC worth nothing`));
+}).listen(port, () => console.log(`test ramp listening on http://localhost:${port}; agents read /agents.txt; people start from their agent. Stripe test mode only, tUSDC worth nothing`));

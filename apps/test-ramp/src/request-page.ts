@@ -1,4 +1,4 @@
-const STYLE = `
+export const STYLE = `
 :root{--page:#fdfcf9;--band:#f6f3ec;--ink:#2a2a2c;--ink2:#5d5d60;--ink3:#85837e;--line:#d6d0c4;--hair:#e6e0d5;--paid:#1d6b45;--paidwash:#e2eee4;--warn:#b0233c;--warnwash:#f7e1e4;--accent:#d63d00}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
 main{max-width:600px;margin:32px auto 64px;padding:0 16px}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:24px}

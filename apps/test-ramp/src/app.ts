@@ -2,14 +2,13 @@ import type { Address, Hex } from 'viem';
 import { agentsTxt } from './agents.ts';
 import { connectChain } from './chain.ts';
 import { LookupLimiter, RequestBook, showCode, type PendingRequest } from './codes.ts';
-import { DEMO_PAGE } from './demo-page.ts';
 import { envGuards } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault } from './owner.ts';
-import { ADD_FUNDS_PAGE, FUNDED_PAGE } from './page.ts';
 import { PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
+import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { checkLink, checkRequest } from './request.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
@@ -52,13 +51,6 @@ function str(v: unknown, name: string): string {
   if (typeof v !== 'string' || v.length === 0 || v.length > 20_000) throw new RangeError(`${name} is missing`);
   return v;
 }
-
-function action(input: Record<string, unknown>): Action {
-  if (input['kind'] === 'grant') return { kind: 'grant', perPurchase: str(input['perPurchase'], 'perPurchase'), perDay: str(input['perDay'], 'perDay'), total: str(input['total'], 'total'), days: str(input['days'], 'days') };
-  if (input['kind'] === 'withdraw') return { kind: 'withdraw', usd: str(input['usd'], 'usd') };
-  throw new RangeError('unknown approval kind');
-}
-
 
 export async function createApp(input: AppInput): Promise<Handler> {
   const env = input.env;
@@ -130,6 +122,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
       const url = new URL(req.url);
       const path = url.pathname;
       if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin));
+      if (req.method === 'GET' && path === '/r' && url.search === '') return Response.redirect(`${origin}/`, 302);
       if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(REQUEST_PAGE);
       if (req.method === 'POST' && path === '/requests') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
@@ -204,9 +197,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const b = await owner.budget(vault, BigInt(st[2]!));
         return send(200, { balance: baseUnitsToUsd(await owner.balance(vault)), total: baseUnitsToUsd(b.total), spent: baseUnitsToUsd(b.spent), left: baseUnitsToUsd(b.total - b.spent), percentLeft: b.total === 0n ? 0 : Number(((b.total - b.spent) * 100n) / b.total), paused: b.paused, closed: b.closed });
       }
-      if (req.method === 'GET' && path === '/') return html(ADD_FUNDS_PAGE);
-      if (req.method === 'GET' && path === '/funded') return html(FUNDED_PAGE);
-      if (req.method === 'GET' && path === '/demo') return html(DEMO_PAGE);
+      if (req.method === 'GET' && path === '/') return html(homePage(origin));
+      if (req.method === 'GET' && (path === '/funded' || path === '/demo')) return Response.redirect(`${origin}/`, 302);
       if (req.method === 'POST' && path === '/checkout') {
         const input = JSON.parse(await req.text()) as { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
         const session = await startCheckout(deps, input, origin);
@@ -227,18 +219,6 @@ export async function createApp(input: AppInput): Promise<Handler> {
       if (m) {
         const record = store.get(m[1]!);
         return record ? send(200, status(record)) : send(404, { type: 'not_found', detail: 'payment not confirmed yet' });
-      }
-      if (req.method === 'POST' && path === '/demo/register') {
-        const input = JSON.parse(await req.text()) as Record<string, unknown>;
-        const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
-        return send(201, await owner.register(key));
-      }
-      if (req.method === 'POST' && path === '/demo/prepare') {
-        const input = JSON.parse(await req.text()) as Record<string, unknown>;
-        const account = str(input['account'], 'account');
-        const vault = str(input['vault'], 'vault');
-        if (!ADDRESS.test(account) || !ADDRESS.test(vault)) throw new RangeError('account and vault must be addresses');
-        return send(201, await owner.prepare(account as Address, vault as Address, action(input)));
       }
       if (req.method === 'POST' && path === '/demo/submit') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
