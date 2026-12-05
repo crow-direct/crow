@@ -289,9 +289,11 @@ describe('setup request links from an agent', () => {
 
   it('tells agents to ask first and send one link to this origin', () => {
     const t = agentsTxt('https://demo.example');
-    expect(t).toContain('Ask every question first');
+    expect(t).toContain('Propose the vault with the ready-made text');
+    expect(t).toContain('Do not end your turn after sending the link. Run `node vault-buy.mjs wait` at once');
+    expect(t).toContain("Tell me when you're done and I'll finish the purchase.");
     expect(t).toContain('https://demo.example/r?agent=');
-    expect(t).toContain('Never print it, paste it into chat');
+    expect(t).toContain('Never print the key, paste it into chat');
     expect(t).toContain('TEST NETWORK ONLY');
   });
 });
@@ -417,7 +419,9 @@ describe('sentence codes for signed agent requests', () => {
   it('tells agents to sign requests and show the sentence', () => {
     const t = agentsTxt('https://demo.example');
     expect(t).toContain('POST');
-    expect(t).toContain('curl -s -X POST https://demo.example/requests');
+    expect(t).toContain("node vault-buy.mjs request '<request text>'");
+    expect(t).toContain('node vault-buy.mjs setup --total <dollars>');
+    expect(t).not.toMatch(/npm install|node -e/);
     expect(t).toContain('Your code: `<the sentence>`');
     expect(t).toContain('my key starting `<first 6 characters>` and ending `<last 4>`');
     expect(t).toContain("This isn't what I asked for");
@@ -471,9 +475,10 @@ describe('agent names', () => {
     const t = agentsTxt('https://demo.example', sha);
     expect(t).toContain('## Buy something with your budget');
     expect(t).toContain(`echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c`);
-    expect(t).toContain('curl -s -X POST https://demo.example/agent/<your address>/gas');
-    expect(t).toContain('CREST_BUYER=vault');
+    expect(t).toContain('node vault-buy.mjs ready');
+    expect(t).toContain("'{\"rows\":5}' 2000000 https://crow.direct/agents/test-seller/defaults\n");
     expect(t).toContain('Go on only after a yes');
+    expect(t).not.toContain('--pay');
   });
 
   it('ties a runner budget to its rules file and approved sellers', () => {
@@ -527,4 +532,40 @@ describe('agent names', () => {
   it('says plainly when the buying tool is missing', () => {
     expect(agentsTxt('https://demo.example')).toContain('The buying tool is not on this server.');
   });
+});
+
+describe('vault-buy wait (T-718)', () => {
+  it('stops with exit 3 and writes nothing when the principal cancels the setup request', async () => {
+    const { createServer } = await import('node:http');
+    const { spawn } = await import('node:child_process');
+    const { copyFileSync, existsSync, mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const server = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/requests/amber-lion-pours-golden-umbrellas') return res.end(JSON.stringify({ state: 'cancelled' }));
+      res.statusCode = 404;
+      res.end('{}');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'crow-wait-'));
+      copyFileSync(fileURLToPath(new URL('./vault-buy.mjs.txt', import.meta.url)), join(dir, 'vault-buy.mjs'));
+      writeFileSync(join(dir, 'setup-request.json'), JSON.stringify({ code: 'amber-lion-pours-golden-umbrellas', expiresAt: Math.floor(Date.now() / 1000) + 600, agent: `0x${'12'.repeat(20)}` }));
+      const r = await new Promise<{ code: number | null; out: string }>((resolve) => {
+        const p = spawn(process.execPath, ['vault-buy.mjs', 'wait'], { cwd: dir, env: { PATH: process.env['PATH'] ?? '', HOME: dir, CROW_APPROVE: `http://127.0.0.1:${port}` } });
+        let out = '';
+        p.stdout.on('data', (d) => (out += d));
+        p.stderr.on('data', (d) => (out += d));
+        p.on('close', (code) => resolve({ code, out }));
+      });
+      expect(r.code, r.out).toBe(3);
+      expect(r.out).toContain('the request is cancelled: nothing was set up');
+      expect(existsSync(join(dir, 'buy.env'))).toBe(false);
+    } finally {
+      server.close();
+    }
+  }, 60_000);
 });
