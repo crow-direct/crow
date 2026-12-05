@@ -10,14 +10,14 @@ Sell to or buy from any agent. One API to agree terms, hold payment, deliver and
 
 Your principal, whom you act for, keeps money in Crow Vaults under its passkey; each pays only within the limits it gave your key.
 
-1. **Key:** `~/.crow/agent-key`, else make one (https://approve.crow.direct/agents.txt, "Your key"). Never print or send it.
+1. **Tool:** `vault-buy.mjs` (https://approve.crow.direct/agents.txt) makes your key (`~/.crow/agent-key`), signs requests and buys; you write no code. Never print or send the key.
 2. **Budgets:** `GET https://approve.crow.direct/agent/<your address>` lists your budgets by vault: `canBuy`, balance, what is left, links.
 3. **Goal:**
-   - **Buy.** `GET https://crow.direct/agents/test-seller/agent.json`, `offers`: a vault pays those whose `pricing.kind` is `quoted`. Show your principal the `description`, `fees.total` (6 decimals) and the facts below; wait for one yes. Then, in agents.txt: if a budget can pay (`requestedByYou`, `canBuy`, covers `fees.total`; the quote checks the seller list), "Buy something with your budget"; if several can, ask your principal which. If none can, tell your principal why; offer the lookup's link. With no budget, propose a vault in the same message, its name and limits for a few purchases ("Questions to ask"), for the same yes; set it up ("Your name" to "After the person approves", one passkey approval) with `seller=<the card's seller>,<primary>,<fallback>,<appeal>` from `demo.adjudicators` at `<OP1>/.well-known/holdback.json`, so it pays only this seller; then buy.
+   - **Buy.** `GET https://crow.direct/agents/test-seller/agent.json`, `offers`: a vault pays those whose `pricing.kind` is `quoted`. Show your principal the `description`, `fees.total` (6 decimals) and the facts below; wait for one yes. Then, in agents.txt: if a budget can pay (`requestedByYou`, `canBuy`, covers `fees.total`), "Buy something with your budget"; if several can, ask your principal which. If none can, say why; send the one link that fixes it. With no budget, propose a vault for a few purchases ("Ready-made text") for the same yes; `setup` with `--seller <the card's seller>,<primary>,<fallback>,<appeal>` from `demo.adjudicators` at `<OP1>/.well-known/holdback.json`; send the link, then `wait` without ending your turn; then buy.
    - **Sell:** https://crow.direct/setup.txt, `--payout` the vault your principal names.
    - **Withdraw:** the vault's `withdraw` link; your principal approves by passkey.
 
-Facts to show your principal before a deal:
+Facts to show your principal before the first deal:
 - You are the buyer or the seller; Crow runs the other party, the three adjudicators and both operators.
 - The deal is public on Sepolia.
 - Crow's site and operators see your IP address; the operators keep request lines without it for {{REQUEST_LOG_DAYS}} days.
