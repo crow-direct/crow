@@ -50,6 +50,12 @@ contract HoldbackModule is IHoldbackModule, ICrestEscrowModule, ICrestBuyerModul
             t.timing.fundBy,
             _nonce(t, commitment)
         );
+        if (t.buyer == t.buyerPaymentAddress) {
+            bytes32 digest = RULES.typedDataHash(H.agreeHash(commitment, t.buyer, ag));
+            if (ICrestVault(t.buyer).isValidSignature(digest, ag.signature) != ICrestVault.isValidSignature.selector) {
+                revert BadBuyerSignature();
+            }
+        }
         id = RULES.agreeAndFund(t, sellerSignature, acc, ag, f);
     }
 

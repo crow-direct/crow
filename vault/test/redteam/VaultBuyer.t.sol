@@ -381,7 +381,7 @@ contract RedTeamVaultBuyerTest is VaultBuyerBase {
         vault.isValidSignature(digest, asSeller);
         H.Acceptance memory acc = _acceptance(t, ADJ_PK);
         H.Agree memory a = _agreeAs(t, BUYER_PK);
-        vm.expectRevert(IHoldbackRules.BadSignature.selector);
+        vm.expectRevert(IHoldbackModule.NotABuyerMessage.selector);
         module.agreeAndFund(t, asSeller, acc, a, H.Funding({signature: new bytes(65)}));
         assertEq(_grantOf(vault, agentGrant).spent, 0, "nothing counted");
     }

@@ -51,9 +51,10 @@ interface IHoldbackModule {
     /// @notice The rules contract's own funding call, forwarded after the vault has charged the agent's grant. When
     ///         the terms name the payment address as the buyer too, the agent is the signer named inside the vault's
     ///         buyer signature; otherwise it is `buyer`. Refuses with `BadBuyerSignature` when that signature is 65 bytes
-    ///         or fewer, or names no signer; one that does not decode reverts. A signer whose signature is not valid is
-    ///         refused by the rules contract (`BadSignature`), since the vault then says no, and the charge reverts
-    ///         with it. With `VAULT_IS_BUYER`, refuses terms whose buyer is not the payment address with
+    ///         or fewer, or names no signer; one that does not decode reverts. After the charge the module asks the
+    ///         vault about the agreement itself and refuses with `BadBuyerSignature` unless the vault says yes, so a
+    ///         signer whose signature is not valid reverts the charge with it; the rules contract then asks the vault
+    ///         again. With `VAULT_IS_BUYER`, refuses terms whose buyer is not the payment address with
     ///         `BuyerNotTheVault`.
     /// @param f Its signature is passed on untouched and must be exactly 65 bytes; the vault's approval does not read
     ///        it. Any 65 bytes work, which keeps the call in the API's shape and keeps ERC-6492 hooks out.

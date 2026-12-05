@@ -465,11 +465,14 @@ contract CrestVault is ICrestVault, EIP712 {
 
     /// A venue's buyer message signed for this vault (`isValidSignature`): `signature` is `abi.encode(module, message,
     /// signer, inner)`, the module rebuilds the message's digest, and `inner` is `signer`'s signature of it. The signer's
-    /// standing is checked before its signature, so only a signer with standing here is ever asked by ERC-1271.
+    /// standing is checked before its signature, so only a signer with standing here is ever asked by ERC-1271. A key's
+    /// own signature counts only for that key: one that recovers another address with standing here is a no.
     function _signedAsBuyer(bytes32 hash, bytes calldata signature) internal view returns (bool) {
         (address module, bytes memory message, address signer, bytes memory inner) =
             abi.decode(signature, (address, bytes, address, bytes));
         if (signer == address(0) || payeeOf(module) == address(0)) return false;
+        address key = _keyOf(hash, inner);
+        if (key != address(0) && key != signer && (grantOf[key] != 0 || _isTopPrincipal(key))) return false;
         ICrestBuyerModule.BuyerMessage memory m = ICrestBuyerModule(module).buyerMessage(message);
         if (m.digest != hash || m.buyer != address(this)) return false;
         Open storage o = _opens[m.commitment];
@@ -490,13 +493,7 @@ contract CrestVault is ICrestVault, EIP712 {
     /// of gas or any other answer is a no, and only 32 bytes of the answer are ever copied. The call is static.
     function _signedBy(address signer, bytes32 hash, bytes memory sig) internal view returns (bool yes) {
         if (signer == address(0)) return false;
-        if (sig.length == 65) {
-            bytes32 s;
-            assembly ("memory-safe") {
-                s := mload(add(sig, 0x40))
-            }
-            if (uint256(s) <= HALF_N && ECDSA.tryRecover(hash, sig) == signer) return true;
-        }
+        if (_keyOf(hash, sig) == signer) return true;
         if (signer.code.length == 0) return false;
         bytes memory ask = abi.encodeWithSelector(ERC1271_MAGIC, hash, sig);
         bytes32 want = bytes32(ERC1271_MAGIC);
@@ -504,6 +501,16 @@ contract CrestVault is ICrestVault, EIP712 {
             let ok := staticcall(gas(), signer, add(ask, 0x20), mload(ask), 0x00, 0x20)
             yes := and(and(ok, eq(returndatasize(), 0x20)), eq(mload(0x00), want))
         }
+    }
+
+    /// The key a 65-byte ECDSA signature with a low `s` recovers from `hash`, or 0 for any other signature.
+    function _keyOf(bytes32 hash, bytes memory sig) internal view returns (address) {
+        if (sig.length != 65) return address(0);
+        bytes32 s;
+        assembly ("memory-safe") {
+            s := mload(add(sig, 0x40))
+        }
+        return uint256(s) <= HALF_N ? ECDSA.tryRecover(hash, sig) : address(0);
     }
 
     function _approvalSlot(bytes32 digest) internal pure returns (bytes32) {

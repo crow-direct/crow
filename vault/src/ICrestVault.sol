@@ -47,7 +47,10 @@ import {AuthCaptureEscrow} from "commerce-payments/AuthCaptureEscrow.sol";
 ///         agreement, the deal must name this vault as buyer and payer and the signer's own grant must pass
 ///         `checkPath` for it: a dry run, since only `charge` lets the vault's money move. For a buyer message the
 ///         vault checks a signer's standing before its signature, so it asks by ERC-1271 only a contract that holds
-///         standing here. For a signed grant it asks the named signer first, at the sender's cost.
+///         standing here. For a signed grant it asks the named signer first, at the sender's cost. A key's own
+///         signature counts only for that key: a buyer signature whose 65-byte signature recovers another address
+///         with standing here (a grant, or the top principal's place) is a no, so no one can relabel a key's signature
+///         onto an account that key owns.
 ///
 ///         Signed grants. Whoever may grant under a parent may instead sign a `SignedGrant` under this vault's EIP-712
 ///         domain, which names the vault and the chain, and anyone may submit it with `grantBySig`. The vault checks it

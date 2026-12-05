@@ -209,7 +209,7 @@ contract VaultBuyerTest is VaultBuyerBase {
         _expectFundRefused(t1, a1, abi.encodeWithSelector(ICrestVault.CommitmentOpen.selector));
 
         H.Terms memory t2 = _bterms(vault);
-        _expectFundRefused(t2, a1, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t2, a1, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
 
         H.Agree memory a2 = H.Agree({nonce: keccak256("agree"), expiresAt: t2.timing.offerExpiresAt, signature: ""});
         a2.signature = abi.encode(
@@ -218,12 +218,12 @@ contract VaultBuyerTest is VaultBuyerBase {
             buyer,
             _ecdsa(BUYER_PK, _agreeDigest(t2, a2))
         );
-        _expectFundRefused(t2, a2, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t2, a2, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(_grantOf(vault, agentGrant).spent, HOLD, "one deal, one charge");
     }
 
     /// An agreement whose signature names no signer is refused by the module. One that names the agent with a signature
-    /// the agent did not make is refused by the rules contract, since the vault says no, and nothing is counted.
+    /// the agent did not make is refused by the module, since the vault says no, and nothing is counted.
     function test_attack_anAgreementWithoutTheNamedSignersSignature_refused() public {
         H.Terms memory t = _bterms(vault);
         H.Agree memory a = _agreeAs(t, BUYER_PK);
@@ -231,9 +231,9 @@ contract VaultBuyerTest is VaultBuyerBase {
         a.signature = abi.encode(m, message, address(0), new bytes(65));
         _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         a.signature = abi.encode(m, message, buyer, new bytes(64));
-        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         a.signature = abi.encode(m, message, buyer, new bytes(65));
-        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(_grantOf(vault, agentGrant).spent, 0, "nothing counted");
     }
 

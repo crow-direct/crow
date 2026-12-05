@@ -106,7 +106,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
     function test_attack_aRevertingSigner_isANo_andNothingIsCounted_refused() public {
         address r = address(new RevertSigner());
         uint256 g = _agent(r);
-        _expectFundRefusedFor(_bterms(vault), r, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefusedFor(_bterms(vault), r, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(vault.getGrant(g).spent, 0);
 
         CrestVault rv = CrestVault(factory.create(r, address(usdc), "reverting owner"));
@@ -130,7 +130,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
         bytes memory sellerSig = _sellerSig(t, SELLER_PK);
         H.Acceptance memory acc = _acceptance(t, ADJ_PK);
         H.Agree memory a = _agreeFor(t, burner);
-        vm.expectRevert(IHoldbackRules.BadSignature.selector);
+        vm.expectRevert(IHoldbackModule.BadBuyerSignature.selector);
         module.agreeAndFund{gas: 5_000_000}(t, sellerSig, acc, a, H.Funding({signature: new bytes(65)}));
         assertEq(vault.getGrant(g).spent, 0);
     }
@@ -162,7 +162,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
         bytes memory sellerSig = _sellerSig(t, SELLER_PK);
         H.Acceptance memory acc = _acceptance(t, ADJ_PK);
         H.Agree memory a = _agreeFor(t, address(w));
-        vm.expectRevert(IHoldbackRules.BadSignature.selector);
+        vm.expectRevert(IHoldbackModule.BadBuyerSignature.selector);
         module.agreeAndFund{gas: 5_000_000}(t, sellerSig, acc, a, H.Funding({signature: new bytes(65)}));
         assertEq(w.writes(), 0);
         assertEq(vault.getGrant(g).spent, 0);
@@ -196,7 +196,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
         bytes memory message = abi.encodeCall(module.agreeMessage, (t, a));
         bytes memory siblings = abi.encode(address(module), message, buyer, _ecdsa(BUYER_PK, _agreeDigest(t, a)));
         a.signature = abi.encode(address(module), message, address(fwd), siblings);
-        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(vault.getGrant(g).spent, 0);
     }
 
@@ -218,7 +218,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
         H.Agree memory a1 = _agreeFor(t1, address(agentAccount));
         assertEq(accountVault.isValidSignature(_agreeDigest(t1, a1), a1.signature), NO);
         H.Terms memory t2 = _bterms(accountVault);
-        _expectFundRefused(t2, a1, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t2, a1, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(accountVault.getGrant(accountAgentGrant).spent, 0);
     }
 
@@ -247,7 +247,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
         (address m, bytes memory message,, bytes memory inner) =
             abi.decode(a.signature, (address, bytes, address, bytes));
         a.signature = abi.encode(m, message, address(other), inner);
-        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(vault.getGrant(g2).spent, 0);
     }
 
@@ -335,7 +335,7 @@ contract ContractSignersRedTeam is ContractSignersBase {
         bytes memory message = abi.encodeCall(module.agreeMessage, (t, a));
         bytes memory vaultsYes = abi.encode(address(module), message, buyer, _ecdsa(BUYER_PK, _agreeDigest(t, a)));
         a.signature = abi.encode(address(module), message, address(vault), vaultsYes);
-        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackRules.BadSignature.selector));
+        _expectFundRefused(t, a, abi.encodeWithSelector(IHoldbackModule.BadBuyerSignature.selector));
         assertEq(teamVault.getGrant(g).spent, 0);
     }
 
