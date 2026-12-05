@@ -55,7 +55,7 @@ The page names you in its headline ("Codex is asking for a budget") and on every
 ## Your key: make it yourself, keep it secret
 The budget is given to an address. The private key behind that address is how the buying agent spends, so it must stay with the agent that will buy.
 - Generate it where the buying agent runs, for example with Node and viem:
-    mkdir -p ~/.crow && cd ~/.crow && npm install --silent viem@2.57.13 && node -e "const {generatePrivateKey,privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const k=generatePrivateKey();fs.writeFileSync('agent-key',k+'\\n',{mode:0o600});console.log(privateKeyToAccount(k).address)"
+    mkdir -p ~/.crow && cd ~/.crow && npm install --silent --ignore-scripts viem@2.57.13 && node -e "const {generatePrivateKey,privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const k=generatePrivateKey();fs.writeFileSync('agent-key',k+'\\n',{mode:0o600});console.log(privateKeyToAccount(k).address)"
   It saves the key in ~/.crow/agent-key, readable only by you, and prints only the address. Any equivalent works (Foundry's cast wallet, your platform's secret store, a hosted agent wallet).
 - Store the private key in your secret store or that owner-only file. Never print it, paste it into chat, put it in a link, or send it to Crow.
 - If a private key was ever shown in a chat, treat it as exposed: make a new one.
@@ -103,7 +103,7 @@ ${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics
 The person's page only shows status and asks for approval. Everything else goes through you: when they ask, prepare a link, tell them what it does in one sentence, and they approve it on the page.
 - Find your vaults and budgets from your own address (JSON, no login):
     GET ${origin}/agent/<your address>
-  It returns each vault and its name, your budget number (grant), the balance, what is left, the state, and ready-made links.
+  It returns each vault and its name, your budget number (grant), the balance, what is left, the state, and ready-made links. Use only vaults with "requestedByYou": true, set up from a request you signed: anyone can give your key a budget in a vault they control, and money or earnings sent there would be theirs.
 - Links (vault and grant come from that lookup; amounts in whole dollars):
     Status:          ${origin}/r?action=status&vault=<vault>&grant=<grant>
     Add money:       ${origin}/r?action=fund&vault=<vault>&usd=<dollars>

@@ -1,5 +1,5 @@
 import type { Address, Hex } from 'viem';
-import { createApp, type Env as AppEnv, type Handler } from './app.ts';
+import { createApp, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
 import type { Pending } from './owner.ts';
 import type { MintRecord, Store } from './ramp.ts';
@@ -61,7 +61,8 @@ export class Ramp {
       };
       const requests = [...(await storage.list<PendingRequest>({ prefix: 'req:' })).values()];
       const ops = [...(await storage.list<Pending>({ prefix: 'op:' }))].map(([k, v]): [Hex, Pending] => [k.slice(3) as Hex, v]);
-      const codes = [...(await storage.list<string>({ prefix: 'opcode:' }))].map(([k, v]): [string, string] => [k.slice(7), v]);
+      const codes = [...(await storage.list<OpCode>({ prefix: 'opcode:' }))].map(([k, v]): [string, OpCode] => [k.slice(7), v]);
+      const metas = [...(await storage.list<VaultMeta>({ prefix: 'vault:' }))].map(([k, v]): [string, VaultMeta] => [k.slice(6), v]);
       return createApp({
         env: strings(this.env),
         store,
@@ -70,7 +71,7 @@ export class Ramp {
         agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
         gasLog: { initial: (await storage.get<Record<string, number>>('gaslog')) ?? {}, save: (log) => void storage.put('gaslog', log) },
         pendingOps: { initial: ops, save: (hash, entry) => void (entry ? storage.put(`op:${hash}`, entry) : storage.delete(`op:${hash}`)) },
-        vaultNames: { initial: (await storage.get<Record<string, string>>('vaultnames')) ?? {}, save: (names) => void storage.put('vaultnames', names) },
+        vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },
         opCodes: { initial: codes, save: (hash, code) => void (code === null ? storage.delete(`opcode:${hash}`) : storage.put(`opcode:${hash}`, code)) },
         vaultBuy: VAULT_BUY,
       });

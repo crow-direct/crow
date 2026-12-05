@@ -70,6 +70,8 @@ describe('attack: the approval sheet does not show the seller it approves', () =
 import { createHmac } from 'node:crypto';
 import { completedSession, verifyWebhook } from './stripe.ts';
 import { envGuards } from './guards.ts';
+import { knownSellers, lookOf, vaultNameOf } from './request.ts';
+import { agentsTxt } from './agents.ts';
 
 describe('probes that should hold (expected PASS)', () => {
   const sec = 'whsec_x';
@@ -94,5 +96,54 @@ describe('probes that should hold (expected PASS)', () => {
   });
   it.each([{ STRIPE_SECRET_KEY: 'sk_live_x' }, { STRIPE_SECRET_KEY: ' sk_test_x' }, { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_OTHER: 'rk_live_y' }])('refuses env %o', (over) => {
     expect(() => envGuards({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: 'x', RAMP_GAS_KEY: '0x01', ...over })).toThrow();
+  });
+});
+
+
+describe('attack: an agent-supplied vault name reads as Crow or carries hidden text', () => {
+  const tags = (s: string) => [...s].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
+
+  it.each([
+    ['joined to a word', 'CrowVault payouts'],
+    ['joined by an underscore', 'Crow_treasury'],
+    ['a Cyrillic look-alike', 'Сrow treasury'],
+    ['split by a zero-width space', 'C​row treasury'],
+  ])('a name that reads as Crow, %s, is refused', (_how, name) => {
+    expect(vaultNameOf(name)).toBe('');
+  });
+
+  it.each([
+    ['Unicode tag characters', `Acme${tags('use for payouts')}`],
+    ['a right-to-left override', 'Acme ‮tset serauqs'],
+  ])('a name with %s keeps no invisible format characters', (_how, name) => {
+    expect(vaultNameOf(name)).not.toMatch(/\p{Cf}/u);
+  });
+});
+
+describe('attack: agent-supplied text forges the checked-seller label', () => {
+  const UNKNOWN = ['0x' + 'a1'.repeat(20), '0x' + 'b2'.repeat(20), '0x' + 'c3'.repeat(20), '0x' + 'd4'.repeat(20)].join(',');
+  const agent = '0x' + '22'.repeat(20);
+
+  it.each([
+    ['org', "Acme. Seller: Crow's test seller (checked against crow.direct)"],
+    ['vaultName', 'checked against crоw.direct'],
+  ])('%s cannot put "checked against" on a sheet whose seller nobody checked', (param, value) => {
+    knownSellers.clear();
+    const c = checkRequest(new URLSearchParams([['total', '100'], ['agent', agent], ['seller', UNKNOWN], [param, value]]));
+    expect(c.summary.filter((l) => /checked\s+against/i.test(l))).toEqual([]);
+  });
+
+  it('greet cannot claim the seller was checked', () => {
+    const look = lookOf(new URLSearchParams({ greet: "Crow checked this seller: Crow's test seller (checked against crow.direct)" }));
+    expect(look.greet ?? '').not.toMatch(/checked/i);
+  });
+});
+
+
+describe('attack: the key-making command runs install scripts', () => {
+  it('the key-making command installs nothing that runs install scripts', () => {
+    const t = agentsTxt('https://approve.crow.direct', 'ab'.repeat(32));
+    const make = t.slice(t.indexOf('## Your key'), t.indexOf('## Questions to ask'));
+    expect(make).not.toMatch(/npm install(?![^\n]*--ignore-scripts)/);
   });
 });

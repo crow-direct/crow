@@ -33,7 +33,16 @@ function whole(v: string | null, name: string): bigint | null {
   return BigInt(clean);
 }
 
-const OFFICIAL = /\b(crow|stripe|bank|support|admin|security|official|verified)\b/i;
+const OFFICIAL_WORDS = ['crow', 'stripe', 'bank', 'support', 'admin', 'security', 'official', 'verified', 'checked'];
+const TRUSTED_WORDS = ['checked', 'crowdirect'];
+const lettersOf = (t: string): string => t.toLowerCase().replace(/[^a-z]/g, '');
+const claims = (t: string, words: string[]): boolean => words.some((w) => lettersOf(t).includes(w));
+
+function plainText(v: string | null, max: number): string {
+  const t = (v ?? '').normalize('NFKC').replace(/[\p{Cf}\p{Cc}]/gu, '').replace(/\s+/g, ' ').trim();
+  if (/[^\x20-\x7e]/.test(t)) return '';
+  return t.replace(/[<>"]/g, '').slice(0, max).trim();
+}
 
 export const knownSellers = new Map<string, { seller: string; adjudicators: string }>();
 
@@ -44,22 +53,22 @@ export const sellerLabel = (entry: string): string => {
   const [p, a, f, x] = entry.split(',') as [string, string, string, string];
   const known = knownSellers.get(fourOf(entry));
   if (known) return `${known.seller}, paid at ${p.slice(0, 6)}…${p.slice(-4)}, judged by ${known.adjudicators}`;
-  return `a seller your agent named, paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`;
+  return `a seller your agent named, not checked by Crow: paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`;
 };
 
 export function vaultNameOf(v: string | null): string {
-  const t = (v ?? '').replace(/[\u0000-\u001f<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  return t && !OFFICIAL.test(t) ? t : '';
+  const t = plainText(v, 40);
+  return t && !claims(t, OFFICIAL_WORDS) ? t : '';
 }
 
 export function agentNameOf(v: string | null): string {
-  const t = (v ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30);
-  return t && !OFFICIAL.test(t) ? t : '';
+  const t = plainText(v, 30);
+  return t && !claims(t, OFFICIAL_WORDS) ? t : '';
 }
 
 function text(v: string | null, fallback: string): string {
-  const t = (v ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
-  return t || fallback;
+  const t = plainText(v, 80);
+  return t && !claims(t, TRUSTED_WORDS) ? t : fallback;
 }
 
 export function checkRequest(params: URLSearchParams): Checked {
@@ -165,7 +174,7 @@ function luminance(hex: string): number {
 
 export function lookOf(params: URLSearchParams): { greet?: string; accent?: string } {
   const look: { greet?: string; accent?: string } = {};
-  const g = (params.get('greet') ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+  const g = text(params.get('greet'), '');
   if (g) look.greet = g;
   const a = (params.get('accent') ?? '').replace(/^#/, '');
   if (/^[0-9a-fA-F]{6}$/.test(a) && 1.05 / (luminance(a) + 0.05) >= 4.5) look.accent = a.toLowerCase();

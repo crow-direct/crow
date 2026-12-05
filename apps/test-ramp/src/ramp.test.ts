@@ -238,7 +238,7 @@ describe('setup request links from an agent', () => {
       expect(sellerLabel(four.join(','))).toBe("Crow's test seller (checked against crow.direct), paid at 0x1436…f4dc, judged by the adjudicators api.crow.direct names");
       expect(sellerLabel(four.map((a) => a.toUpperCase().replace('0X', '0x')).join(', '))).toContain("Crow's test seller");
       const swapped = [four[0], four[1], four[2], '0x1111111111111111111111111111111111111111'].join(',');
-      expect(sellerLabel(swapped)).toBe(`a seller your agent named, paid at ${four[0]}, judged by ${four[1]}, fallback ${four[2]}, appeal 0x1111111111111111111111111111111111111111`);
+      expect(sellerLabel(swapped)).toBe(`a seller your agent named, not checked by Crow: paid at ${four[0]}, judged by ${four[1]}, fallback ${four[2]}, appeal 0x1111111111111111111111111111111111111111`);
     } finally {
       knownSellers.clear();
     }

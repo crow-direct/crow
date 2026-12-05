@@ -24,8 +24,8 @@ export interface AppInput {
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
   gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
   pendingOps?: { initial: Array<[Hex, Pending]>; save(hash: Hex, entry: Pending | null): void };
-  opCodes?: { initial: Array<[string, string]>; save(hash: string, code: string | null): void };
-  vaultNames?: { initial: Record<string, string>; save(names: Record<string, string>): void };
+  opCodes?: { initial: Array<[string, OpCode]>; save(hash: string, code: OpCode | null): void };
+  vaultMeta?: { initial: Array<[string, VaultMeta]>; save(vault: string, meta: VaultMeta): void };
   vaultBuy?: string;
 }
 
@@ -59,27 +59,48 @@ function str(v: unknown, name: string): string {
 }
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
+const SELLERS_FRESH_MS = 10 * 60_000;
+const CODE_LIFE_MS = 15 * 60_000;
+
+export interface OpCode {
+  code: string;
+  expires: number;
+}
+
+export interface VaultMeta {
+  name?: string;
+  by?: string;
+}
 
 async function loadKnownSellers(cards: string | undefined, discovery: string | undefined): Promise<void> {
-  if (!cards || !discovery) return;
+  const next = new Map<string, { seller: string; adjudicators: string }>();
   const get = async (url: string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any
     const r = await fetch(url, { signal: AbortSignal.timeout(4000), redirect: 'error' });
     if (!r.ok) throw new Error(`${r.status}`);
     return r.json();
   };
   try {
-    const found = (await get(discovery))?.demo?.adjudicators;
-    const role = (r: string): string | undefined => found?.find?.((a: { role?: string }) => a.role === r)?.address;
-    const adj = [role('primary'), role('fallback'), role('appeal')];
-    if (!adj.every((a) => typeof a === 'string' && ADDR.test(a))) return;
+    const sources = (discovery ?? '').split(',').map((u) => u.trim()).filter(Boolean);
+    if (!cards || sources.length === 0) return;
+    const sets = await Promise.all(sources.map(async (url) => {
+      const found = (await get(url))?.demo?.adjudicators;
+      const role = (r: string): string => String(found?.find?.((x: { role?: string }) => x.role === r)?.address ?? '').toLowerCase();
+      return [role('primary'), role('fallback'), role('appeal')];
+    }));
+    const adj = sets[0]!;
+    if (!adj.every((x) => ADDR.test(x)) || sets.some((set) => set.join() !== adj.join())) return;
+    const hosts = sources.map((u) => new URL(u).host).join(' and ');
     for (const url of cards.split(',').map((u) => u.trim()).filter(Boolean)) {
       const card = await get(url).catch(() => null);
       if (card?.type !== 'crow-agent' || typeof card.seller !== 'string' || !ADDR.test(card.seller) || typeof card.name !== 'string') continue;
       const name = card.name.replace(/[^\x20-\x7e]/g, '').slice(0, 40);
-      knownSellers.set([card.seller, ...adj].map((a) => String(a).toLowerCase()).join(','), { seller: `${name} (checked against ${new URL(url).host})`, adjudicators: `the adjudicators ${new URL(discovery).host} names` });
+      next.set([card.seller.toLowerCase(), ...adj].join(','), { seller: `${name} (checked against ${new URL(url).host})`, adjudicators: `the adjudicators ${hosts} name` });
     }
   } catch {
-    return;
+    next.clear();
+  } finally {
+    knownSellers.clear();
+    for (const [k, v] of next) knownSellers.set(k, v);
   }
 }
 
@@ -108,19 +129,28 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const vaultBuy = input.vaultBuy;
   const vaultBuySha = vaultBuy ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(vaultBuy)))].map((b) => b.toString(16).padStart(2, '0')).join('') : undefined;
   const paymentModule = env['RAMP_MODULE'] ?? (env['RAMP_FACTORY'] ? undefined : PINNED_MODULE);
-  const nameStore = input.vaultNames;
-  const vaultNames: Record<string, string> = { ...(nameStore?.initial ?? {}) };
-  await loadKnownSellers(env['RAMP_SELLER_CARDS'], env['RAMP_DISCOVERY']);
+  const metaStore = input.vaultMeta;
+  const vaultMeta = new Map<string, VaultMeta>(metaStore?.initial ?? []);
+  let sellersAt = 0;
+  const freshSellers = async (): Promise<void> => {
+    if (Date.now() - sellersAt < SELLERS_FRESH_MS) return;
+    sellersAt = Date.now();
+    await loadKnownSellers(env['RAMP_SELLER_CARDS'], env['RAMP_DISCOVERY']);
+  };
+  await freshSellers();
   const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.etherscan.io/tx/';
   const fixedOrigin = env['RAMP_ORIGIN'];
   const store = input.store;
   const book = new RequestBook(undefined, input.requests);
   const limiter = new LookupLimiter();
-  const opCode = new Map<string, string>(input.opCodes?.initial ?? []);
+  const opCode = new Map<string, OpCode>(input.opCodes?.initial ?? []);
   const setCode = (hash: string, code: string | null): void => {
-    if (code === null) opCode.delete(hash);
-    else opCode.set(hash, code);
-    input.opCodes?.save(hash, code);
+    const now = Date.now();
+    for (const [h, c] of opCode) if (c.expires < now && h !== hash) { opCode.delete(h); input.opCodes?.save(h, null); }
+    const entry = code === null ? null : { code, expires: now + CODE_LIFE_MS };
+    if (entry) opCode.set(hash, entry);
+    else opCode.delete(hash);
+    input.opCodes?.save(hash, entry);
   };
   const keepCodes = (): void => {
     if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
@@ -206,12 +236,13 @@ export async function createApp(input: AppInput): Promise<Handler> {
           return send(404, { type: 'not_found' });
         }
         book.mark(found.code, 'cancelled');
-        for (const [h, code] of opCode) if (code === found.code) { owner.forget(h as Hex); setCode(h, null); }
+        for (const [h, c] of opCode) if (c.code === found.code) { owner.forget(h as Hex); setCode(h, null); }
         return send(200, { state: found.state });
       }
       if (req.method === 'POST' && path === '/r/check') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const src = queryFrom(input, client);
+        await freshSellers();
         const checked = checkLink(new URLSearchParams(src.query));
         if (!src.code) return send(200, checked);
         const found = book.get(src.code)!;
@@ -220,6 +251,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
       if (req.method === 'POST' && path === '/r/prepare-action') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const src = queryFrom(input, client);
+        await freshSellers();
         const c = checkLink(new URLSearchParams(src.query));
         if (!c.passkey || !c.vault || c.action === 'setup') throw new RangeError('This link needs no passkey approval.');
         let act: Action;
@@ -251,7 +283,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const found = await owner.findForAgent(ag[1] as Address);
         const view = (v: AgentVault) => ({
           vault: v.vault,
-          ...(vaultNames[v.vault.toLowerCase()] ? { name: vaultNames[v.vault.toLowerCase()] } : {}),
+          ...(vaultMeta.get(v.vault.toLowerCase())?.by === ag[1]!.toLowerCase() ? { requestedByYou: true, name: vaultMeta.get(v.vault.toLowerCase())?.name } : { requestedByYou: false }),
           grant: v.grant,
           balance: baseUnitsToUsd(v.balance),
           budget: { total: baseUnitsToUsd(v.total), spent: baseUnitsToUsd(v.spent), left: baseUnitsToUsd(v.total - v.spent), perPurchase: baseUnitsToUsd(v.perPurchase), perDay: baseUnitsToUsd(v.perDay), ends: new Date(v.expiresAt * 1000).toISOString().slice(0, 10) },
@@ -273,6 +305,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
         const src = queryFrom(input, client);
+        await freshSellers();
         const checked = checkRequest(new URLSearchParams(src.query));
         const prepared = await owner.setup(key, checked.request);
         if (src.code) setCode(prepared.hash, src.code);
@@ -317,11 +350,13 @@ export async function createApp(input: AppInput): Promise<Handler> {
           clientDataJSON: new TextDecoder().decode(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))),
           signature: b64urlToBytes(str(input['signature'], 'signature')),
         });
-        const fromCode = opCode.get(hash);
+        const fromCode = opCode.get(hash)?.code;
         setCode(hash, null);
-        if (done.action.kind === 'setup' && done.action.request.vaultName) {
-          vaultNames[done.vault.toLowerCase()] = done.action.request.vaultName;
-          nameStore?.save({ ...vaultNames });
+        if (done.action.kind === 'setup') {
+          const by = fromCode ? book.get(fromCode)?.agent?.toLowerCase() : undefined;
+          const meta: VaultMeta = by && by === done.agent?.toLowerCase() ? { name: done.action.request.vaultName, by } : {};
+          vaultMeta.set(done.vault.toLowerCase(), meta);
+          metaStore?.save(done.vault.toLowerCase(), meta);
         }
         if (fromCode) {
           book.mark(fromCode, 'approved');
