@@ -224,7 +224,7 @@ describe('setup request links from an agent', () => {
   const q = (s: string) => checkRequest(new URLSearchParams(s.startsWith('agent=') || s.includes('&agent=') ? s : `agent=${AGENT}&${s}`));
 
   it('names the vault from vaultName=, or with four words from the agent key, the same every time', () => {
-    expect(q('total=20&vaultName=Acme%20squares%20test').request.vaultName).toBe('Acme squares test');
+    expect(q('total=20&vaultName=Acme%20research%20budget').request.vaultName).toBe('Acme research budget');
     expect(q('total=20').request.vaultName).toBe(q('total=99').request.vaultName);
     expect(q('total=20').request.vaultName).not.toBe(q('agent=0x4444444444444444444444444444444444444444&total=20').request.vaultName);
     expect(q('total=20&vaultName=Crow%20official').request.vaultName).toMatch(/^[a-z]+ [a-z]+ [a-z]+ [a-z]+$/);
@@ -476,7 +476,7 @@ describe('agent names', () => {
     expect(t).toContain('## Buy something with your budget');
     expect(t).toContain(`echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c`);
     expect(t).toContain('node vault-buy.mjs ready');
-    expect(t).toContain("'{\"rows\":5}' 2000000 https://crow.direct/agents/test-seller/defaults\n");
+    expect(t).toContain("'{}' 2000000 https://crow.direct/agents/test-seller/protocols/defaults\n");
     expect(t).toContain('Go on only after a yes');
     expect(t).not.toContain('--pay');
   });

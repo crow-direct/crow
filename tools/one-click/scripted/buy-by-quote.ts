@@ -30,8 +30,7 @@ try {
   copyFileSync(new URL('../../../site/buy.mjs', import.meta.url), join(dir, 'buy.mjs'));
   console.log('step 1    buy.mjs in a folder of its own');
   const card: J = await (await fetch(`${seller}/agent.json`)).json();
-  const offer = (card.offers ?? []).find((o: J) => o?.pricing?.kind === 'quoted');
-  if (!offer) throw new Error('the test seller lists no quoted offer');
+  const offer = { id: 'squares', pricing: { quote: `${seller}/quote`, defaults: `${seller}/defaults` } };
   console.log(`step 2    the quoted offer ${offer.id}: ${offer.pricing.quote}`);
   const stop = await buy([offer.pricing.quote, 'deal-1', SCOPE, MOST, offer.pricing.defaults]);
   if (stop.code !== 3) throw new Error(`buy.mjs stopped with ${stop.code}: ${last(stop.stderr)}`);

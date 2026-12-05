@@ -1,0 +1,1919 @@
+{
+ "about": {
+  "title": "Agent payment protocols, December 2026",
+  "author": "Crow",
+  "date": "2026-12-05",
+  "version": "2026-12",
+  "disclosure": "Crow is one of the protocols compared here, and Crow wrote this comparison.",
+  "method": "On 2026-12-05, AI agents working for Crow read each protocol's own pages again: its specification, developer documentation, help pages, official repository or official release. This edition updates the November edition, read on 2026-11-18, and adds protocols announced since then. Every cell in protocols comes from one of those pages, and the cell's field in sources names the page's address. A cell the pages read did not answer is null, and gaps says why; a cell answered only in part has a gap entry too. Claims seen only in search results or third-party articles are left out. Stripe pages were read in English with locale=en-US. Crow's own row comes from Crow's public repositories, crow-direct/crow at commit ecb6e4bf5bed6944b902ff62d3ec4a430d679825 and crow-direct/crow-spec at commit ff0be3767960c9935d4e278762ad9bf6054fdcfe. The readers created no account, filled no form and contacted nobody. Several vendor pages carried text addressed to AI agents (install a skill, run a setup command, call a URL); it was treated as page text and not acted on.",
+  "scope": "Protocols and services through which an AI agent can pay or be paid today, plus one classic online escrow service as a contrast. A cell describes what the protocol's pages say, not whether it holds in practice. Nothing here is legal, tax or investment advice.",
+  "fields": {
+   "name": "The protocol or product.",
+   "steward": "Who maintains or governs it, with licence and status where stated.",
+   "what_it_is": "One sentence.",
+   "buyer_needs": "What a buyer's agent needs to pay.",
+   "seller_needs": "What a seller needs to be paid.",
+   "money_between_payment_and_delivery": "Who holds the money between payment and delivery, and when the payment is final.",
+   "work_checked_before_final": "Whether the work or goods are checked before the payment is final, and by whom.",
+   "refunds_and_disputes": "How money comes back, and who decides a disagreement.",
+   "spending_limits": "How spending is limited.",
+   "assets_and_rails": "Tokens, chains, cards, banks.",
+   "identity_checks": "Checks on buyers, sellers or agents.",
+   "availability": "Countries, release stage and stated fees.",
+   "quote": "At most one short quotation from the protocol's own pages, with its address.",
+   "sources": "For each field, the addresses of the pages it comes from.",
+   "read_on": "The date the pages were read."
+  }
+ },
+ "protocols": [
+  {
+   "id": "x402",
+   "name": "x402",
+   "steward": "The x402 Foundation, launched under the Linux Foundation in April 2026; Coinbase incubated x402 and runs the CDP facilitator. The standard is Apache-2.0.",
+   "what_it_is": "An open standard for charging for API or content access over HTTP: the server answers with status 402 and the client retries with a signed payment.",
+   "buyer_needs": "A wallet that signs payments and holds the token, such as USDC. On Coinbase's quickstart path: a CDP API key and wallet secret, Node.js 22 or later (or Python 3.10 or later) and the SDK packages. With EIP-3009 tokens the buyer needs no gas token, because the facilitator pays the gas.",
+   "seller_needs": "A payTo address on each network it accepts, server middleware, and a facilitator that verifies and settles. On Coinbase's path, a CDP API key for the CDP facilitator; the public x402.org facilitator is meant for development and testnets.",
+   "money_between_payment_and_delivery": "Nobody holds it in the exact and EVM upto schemes: the facilitator holds no funds, and the payment settles straight to the seller's payTo address, by default after the server verifies it and runs the handler, or before the handler in exact's upfront flow. In the auth-capture scheme, funds go into an onchain escrow contract and are captured, voided or refunded after the resource is served. In batch-settlement, and in Solana upto on the CDP facilitator, the buyer deposits into an onchain escrow first and the seller claims from it later.",
+   "work_checked_before_final": "No. The facilitator checks the payment payload against the seller's stated requirements and screens it. In the auth-capture scheme the seller, or a custom operator contract, decides after serving whether to capture, void or refund; the pages describe no check of the delivered resource.",
+   "refunds_and_disputes": "Payments under the exact and upto schemes are irreversible once settled, so there are no chargebacks; a refund is a transfer the seller chooses to send back to the payer. The auth-capture scheme allows a void before capture and refunds until a refund deadline set in the payment requirements. Idle batch-settlement channels can be refunded cooperatively after outstanding vouchers are claimed. The protocol defines no dispute step.",
+   "spending_limits": "In Coinbase's TypeScript client: a maximum per payment, a cumulative cap over a rolling window, and allowed networks, assets and payees; the Python SDK has no spend controls. Each signed authorization names its amount, recipient, network and expiry.",
+   "assets_and_rails": "Any ERC-20 token on the CDP facilitator's EVM networks, through EIP-3009 or Permit2, and SPL tokens on Solana; USDC and EURC are the examples. The CDP facilitator lists Base, Polygon, Arbitrum, Monad, World and Solana mainnets, and Base Sepolia, World Sepolia and Solana Devnet. The standard also defines bindings for other networks, among them TON, Stellar, Aptos, Hedera, NEAR, XRPL and Bitcoin Lightning. No card or bank settlement on the pages read.",
+   "identity_checks": "The CDP facilitator screens every payment, payer and recipient, against OFAC sanctions lists and transaction risk signals before it settles. Servers authenticate to it with a CDP API key. The pages describe no identity check of buyers or sellers themselves.",
+   "availability": "Live on mainnets and testnets; Coinbase's FAQ calls it production ready. CDP facilitator fees: the first 1,000 onchain transactions a month are free, then USD 0.001 each; verification is always free. The standard itself has no fees built in.",
+   "quote": {
+    "text": "The facilitator does not hold funds or act as a custodian",
+    "source": "https://docs.x402.org/core-concepts/facilitator"
+   },
+   "sources": {
+    "steward": [
+     "https://docs.cdp.coinbase.com/x402/support/faq",
+     "https://docs.x402.org/introduction"
+    ],
+    "what_it_is": [
+     "https://docs.x402.org/introduction"
+    ],
+    "buyer_needs": [
+     "https://docs.cdp.coinbase.com/x402/quickstart-for-buyers",
+     "https://docs.cdp.coinbase.com/x402/support/faq"
+    ],
+    "seller_needs": [
+     "https://docs.cdp.coinbase.com/x402/quickstart-for-sellers",
+     "https://docs.x402.org/core-concepts/facilitator"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://docs.x402.org/core-concepts/facilitator",
+     "https://docs.cdp.coinbase.com/x402/support/faq",
+     "https://docs.x402.org/schemes/overview",
+     "https://github.com/x402-foundation/x402/blob/main/specs/schemes/auth-capture/scheme_auth_capture_evm.md",
+     "https://docs.x402.org/schemes/batch-settlement",
+     "https://docs.cdp.coinbase.com/x402/core-concepts/facilitator"
+    ],
+    "work_checked_before_final": [
+     "https://docs.x402.org/core-concepts/facilitator",
+     "https://docs.cdp.coinbase.com/x402/support/faq",
+     "https://docs.x402.org/schemes/overview",
+     "https://github.com/x402-foundation/x402/blob/main/specs/schemes/auth-capture/scheme_auth_capture_evm.md"
+    ],
+    "refunds_and_disputes": [
+     "https://docs.cdp.coinbase.com/x402/support/faq",
+     "https://docs.x402.org/schemes/overview",
+     "https://github.com/x402-foundation/x402/blob/main/specs/schemes/auth-capture/scheme_auth_capture_evm.md",
+     "https://docs.x402.org/schemes/batch-settlement"
+    ],
+    "spending_limits": [
+     "https://docs.cdp.coinbase.com/x402/buyer/client-configuration",
+     "https://docs.cdp.coinbase.com/x402/support/faq"
+    ],
+    "assets_and_rails": [
+     "https://docs.cdp.coinbase.com/x402/core-concepts/facilitator",
+     "https://docs.cdp.coinbase.com/x402/support/faq",
+     "https://docs.x402.org/schemes/overview"
+    ],
+    "identity_checks": [
+     "https://docs.cdp.coinbase.com/x402/support/faq"
+    ],
+    "availability": [
+     "https://docs.cdp.coinbase.com/x402/core-concepts/facilitator",
+     "https://docs.cdp.coinbase.com/x402/support/faq",
+     "https://docs.x402.org/introduction"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "acp",
+   "name": "Agentic Commerce Protocol (ACP)",
+   "steward": "Stripe and OpenAI developed it; it is open source under the Apache 2.0 licence.",
+   "what_it_is": "An open specification for the exchange between a buyer, the buyer's AI agent and a seller to complete a purchase: the agent shows the checkout and relays the payment credential, and the seller keeps its own back end and payment processor.",
+   "buyer_needs": "A payment credential, such as a card, and an AI agent that implements ACP. The agent collects the buyer's selections and credential and passes the seller a delegated vault token, not the raw credential.",
+   "seller_needs": "Five REST checkout endpoints (or MCP) on its own commerce back end, declared payment handlers, and a compatible payment processor; Stripe's shared payment token is the first. To be listed in ChatGPT, the seller applies, and OpenAI's business hub asks it to verify its identity before it uploads products.",
+   "money_between_payment_and_delivery": "The seller is the merchant of record. When the agent completes checkout, the seller creates the payment with its own processor, and the session completes once payment succeeds and the order exists, before fulfilment. The specification leaves authorization and capture timing to the processor.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "ACP leaves refund semantics and returns workflows out of scope; the seller handles them through its own systems. A draft orders specification lets the seller report refunds, returns, credits and disputes to the agent as order adjustments.",
+   "spending_limits": "The delegate payment specification turns the card into a vault token usable only within an allowance: a reason such as one_time, a maximum amount, a currency, an expiry, one merchant and one checkout session. The token becomes invalid at expiry.",
+   "assets_and_rails": "Cards only today: the delegate payment endpoint takes a card number or a network token and returns a vault token for the seller's processor. Payment handlers name each method; Stripe's shared payment token is the first supported credential, and handlers for bank transfers and seller-held balances are drafted.",
+   "identity_checks": "No know-your-customer check in the protocol: agent and seller authenticate each other with bearer tokens, a request may carry an optional detached JSON signature for request verification, and each delegate payment request carries at least one risk signal. A seller can accept or decline transactions per agent, per transaction or by its own rules. To upload products to ChatGPT, OpenAI's business hub requires the seller to verify its identity.",
+   "availability": "ChatGPT implemented it first; each AI platform runs its own process for sellers to join, and ChatGPT requires an application. The latest released specification version is 2026-04-17.",
+   "quote": {
+    "text": "The token enforces temporal and monetary limits on payment usage.",
+    "source": "https://www.agenticcommerce.dev/docs/reference/payments"
+   },
+   "sources": {
+    "steward": [
+     "https://www.agenticcommerce.dev/"
+    ],
+    "what_it_is": [
+     "https://www.agenticcommerce.dev/docs",
+     "https://www.agenticcommerce.dev/"
+    ],
+    "buyer_needs": [
+     "https://www.agenticcommerce.dev/docs",
+     "https://www.agenticcommerce.dev/docs/reference/payments",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.delegate_payment.md"
+    ],
+    "seller_needs": [
+     "https://www.agenticcommerce.dev/docs/getting-started/sellers",
+     "https://www.agenticcommerce.dev/",
+     "https://www.agenticcommerce.dev/llms.txt",
+     "https://developers.openai.com/commerce/guides/submit-product-feeds"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://www.agenticcommerce.dev/docs/getting-started/sellers",
+     "https://www.agenticcommerce.dev/docs/concepts/lifecycle",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.agentic_checkout.md"
+    ],
+    "refunds_and_disputes": [
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.agentic_checkout.md",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.delegate_payment.md",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.orders.md",
+     "https://www.agenticcommerce.dev/docs/getting-started/sellers"
+    ],
+    "spending_limits": [
+     "https://www.agenticcommerce.dev/docs/reference/payments",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.delegate_payment.md"
+    ],
+    "assets_and_rails": [
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.delegate_payment.md",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.payment_handlers.md",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/rfcs/rfc.seller_backed_payment_handler.md",
+     "https://www.agenticcommerce.dev/"
+    ],
+    "identity_checks": [
+     "https://www.agenticcommerce.dev/docs/concepts/security",
+     "https://www.agenticcommerce.dev/docs/reference/payments",
+     "https://www.agenticcommerce.dev/",
+     "https://developers.openai.com/commerce/guides/submit-product-feeds"
+    ],
+    "availability": [
+     "https://www.agenticcommerce.dev/",
+     "https://www.agenticcommerce.dev/llms.txt",
+     "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/changelog/2026-04-17.md"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "stripe-shared-payment-tokens",
+   "name": "Stripe shared payment tokens",
+   "steward": "Stripe. In preview: the API version is 2026-09-30.preview, under Stripe's Agentic Commerce Seller Services Preview terms.",
+   "what_it_is": "A limited grant that gives one seller restricted access to a customer's payment method for a purchase an agent starts.",
+   "buyer_needs": "The agent's business needs a Stripe account and profile. It collects the customer's payment details, creates a payment method, and issues a token that names the seller's Stripe profile and the usage limits.",
+   "seller_needs": "A Stripe account and profile. The seller charges the token with a PaymentIntent, or resolves it to network credentials for another processor.",
+   "money_between_payment_and_delivery": "Stripe processes the payment. In Stripe's agentic retail checkout, Stripe captures it right after the purchase by default; the seller can switch to manual capture.",
+   "work_checked_before_final": "Not by Stripe. The seller can approve each order before it completes; the pages describe no check of what is delivered.",
+   "refunds_and_disputes": "If a customer cancels after checkout succeeds, the seller refunds through the Dashboard's Transactions page or the Refunds API; existing refund flows work unchanged. The seller manages disputes on the same page and responds through Stripe's dispute process.",
+   "spending_limits": "Each token carries a currency, a maximum amount and an expiry, and for recurring use an interval. It is issued to one seller's profile, can be resolved once and can be revoked at any time.",
+   "assets_and_rails": "Cards, Link, Apple Pay, Google Pay, Klarna and Affirm (limited). Stripe may use agent network tokens from Mastercard Agent Pay, Visa Intelligent Commerce and the American Express ACE Kit. A seller that resolves a token for another processor receives a card number, an agentic network token or a device token, depending on its configuration.",
+   "identity_checks": "Stripe accounts and profiles on both sides; Stripe may trigger 3D Secure on card payments.",
+   "availability": "Preview, for agents, customers and sellers in the US, Canada and selected European countries.",
+   "quote": {
+    "text": "Grant and receive scoped payment credentials for agent-initiated purchases.",
+    "source": "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller&locale=en-US"
+   },
+   "sources": {
+    "steward": [
+     "https://docs.stripe.com/agentic-commerce.md",
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller"
+    ],
+    "what_it_is": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller"
+    ],
+    "buyer_needs": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=agent"
+    ],
+    "seller_needs": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://docs.stripe.com/agentic-commerce/sellers/use-cases/retail/checkout/orders.md"
+    ],
+    "work_checked_before_final": [
+     "https://docs.stripe.com/agentic-commerce/sellers/use-cases/retail.md",
+     "https://docs.stripe.com/agentic-commerce/sellers/use-cases/retail/checkout/orders.md"
+    ],
+    "refunds_and_disputes": [
+     "https://docs.stripe.com/agentic-commerce/sellers/use-cases/retail/checkout/orders.md?locale=en-US"
+    ],
+    "spending_limits": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=agent",
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller"
+    ],
+    "assets_and_rails": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=agent&locale=en-US",
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller&locale=en-US"
+    ],
+    "identity_checks": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=agent"
+    ],
+    "availability": [
+     "https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens.md?agent-seller=seller",
+     "https://docs.stripe.com/agentic-commerce/sellers/use-cases/retail.md"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "mpp",
+   "name": "Machine Payments Protocol (MPP), with Stripe machine payments",
+   "steward": "Co-authored by Tempo and Stripe. The core is submitted to the IETF standards track as an HTTP authentication draft (draft-httpauth-payment), and each payment method's specification is kept by the rail behind it.",
+   "what_it_is": "An open protocol that lets any buyer pay a seller in the same HTTP request, over status 402. It is neutral to the payment method: stablecoins, cards, Lightning and bank transfers can each plug in as a method.",
+   "buyer_needs": "For stablecoins, a wallet that signs transactions; for cards, a shared payment token, for example from a Link agent wallet. No sign-up or API key with the seller.",
+   "seller_needs": "On Stripe: a Stripe account and profile, its secret key, the mppx and stripe packages, and endpoint code that returns the 402 challenge and verifies the payment; for stablecoins, a deposit address made through Stripe's API. Minimums: USD 0.50 by card, 0.01 USDC by stablecoin.",
+   "money_between_payment_and_delivery": "In a one-off charge on Stripe, the server records the payment with Stripe and then returns the resource. In a session the buyer first deposits into an onchain escrow; the server charges each unit as it serves it and settles later into the seller's Stripe balance.",
+   "work_checked_before_final": "No. The server verifies the payment and returns the resource with a receipt; the pages describe no check of the result.",
+   "refunds_and_disputes": "MPP takes no money for failed requests. Disputes and refunds are left to each payment method. On Stripe, refunds go through the Refunds API; stablecoin refunds go back in stablecoins, and stablecoin payments cannot be disputed.",
+   "spending_limits": "A session pre-authorizes a maximum amount; shared payment tokens carry usage and time limits; the protocol supports expiry. Stripe caps a customer's stablecoin payment at USD 10,000 per transaction.",
+   "assets_and_rails": "In production per mpp.dev: Tempo stablecoins, Stripe, cards (Visa) and Lightning. Available but not yet in production: other EVM chains, Solana, XRPL, Stellar, Monad, NEAR Intents and RedotPay.",
+   "identity_checks": "The core specification has no identity step. MPP's identity extension adds optional verifiers that run before payment, among them Link, Tempo ID, World ID, ERC-8004, agent signatures, Persona KYC and payer identity. Governance leaves KYC to each payment method, and Stripe reviews requests for stablecoin access.",
+   "availability": "Live on Stripe under a preview API version (2026-07-29.preview). Cards by token: businesses in all US states and the token's supported countries. Stablecoins over MPP on Tempo (USDC.e) and Solana (USDC): all US states except New York, more than 30 other countries on request, and private preview in the EU, Hong Kong, Mexico and Switzerland.",
+   "quote": {
+    "text": "pay any seller in the same HTTP request",
+    "source": "https://mpp.dev/overview"
+   },
+   "sources": {
+    "steward": [
+     "https://mpp.dev/overview",
+     "https://mpp.dev/governance",
+     "https://paymentauth.org/",
+     "https://stripe.com/blog/machine-payments-protocol"
+    ],
+    "what_it_is": [
+     "https://mpp.dev/overview",
+     "https://mpp.dev/faq"
+    ],
+    "buyer_needs": [
+     "https://mpp.dev/faq",
+     "https://mpp.dev/overview",
+     "https://docs.stripe.com/payments/machine.md"
+    ],
+    "seller_needs": [
+     "https://docs.stripe.com/payments/machine/mpp.md",
+     "https://docs.stripe.com/payments/machine.md"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://docs.stripe.com/payments/machine/mpp.md?locale=en-US",
+     "https://docs.stripe.com/payments/machine/mpp/sessions.md?locale=en-US"
+    ],
+    "work_checked_before_final": [
+     "https://mpp.dev/overview"
+    ],
+    "refunds_and_disputes": [
+     "https://mpp.dev/faq",
+     "https://mpp.dev/governance",
+     "https://docs.stripe.com/payments/machine.md",
+     "https://docs.stripe.com/payments/stablecoin-payments.md"
+    ],
+    "spending_limits": [
+     "https://docs.stripe.com/payments/machine/mpp/sessions.md",
+     "https://docs.stripe.com/payments/machine.md",
+     "https://docs.stripe.com/payments/stablecoin-payments.md",
+     "https://mpp.dev/faq"
+    ],
+    "assets_and_rails": [
+     "https://mpp.dev/payment-methods"
+    ],
+    "identity_checks": [
+     "https://mpp.dev/overview",
+     "https://mpp.dev/governance",
+     "https://docs.stripe.com/payments/machine.md?locale=en-US",
+     "https://mpp.dev/extensions/identity"
+    ],
+    "availability": [
+     "https://docs.stripe.com/payments/machine.md?locale=en-US",
+     "https://docs.stripe.com/payments/machine/mpp.md?locale=en-US",
+     "https://docs.stripe.com/payments/stablecoin-payments.md?locale=en-US"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "ap2",
+   "name": "Agent Payments Protocol (AP2)",
+   "steward": "Google published it under Apache 2.0. The specification is version 0.2, and its standardization continues in FIDO Alliance working groups.",
+   "what_it_is": "An open protocol that adds verifiable payment authorization for AI agents, working as a layer inside a commerce protocol such as A2A or UCP.",
+   "buyer_needs": "Signed checkout and payment mandates, obtained through a trusted surface that records the user's consent; in autonomous mode, an agent key bound into the mandate. A credential provider issues the payment credential.",
+   "seller_needs": "The merchant owns the catalogue, signs the checkout it offers and fulfils the order; a merchant payment processor processes the payment. Commerce endpoints are outside AP2's scope.",
+   "money_between_payment_and_delivery": null,
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "AP2 supplies evidence: the mandates and receipts together give a non-repudiable record of the transaction. Dispute resolution itself is outside the specification.",
+   "spending_limits": "In autonomous mode an open payment mandate sets limits such as a total budget, an amount range, allowed payees and a date window, and a short expiry is recommended. In human-present mode the user approves each checkout and its payment.",
+   "assets_and_rails": "The first version supports pull payments such as credit and debit cards. E-wallets, push bank transfers such as UPI and PIX, and digital currencies are on the roadmap. Two code samples pay through x402.",
+   "identity_checks": "Mandates are signed (SD-JWT). A user's signature is checked against a user credential or a trust list of agent providers, and the merchant signs its checkout.",
+   "availability": "Version 0.2, with public code samples.",
+   "quote": {
+    "text": "Agent Payments Protocol (AP2) is an open protocol for the emerging Agent Economy.",
+    "source": "https://ap2-protocol.org/"
+   },
+   "sources": {
+    "steward": [
+     "https://ap2-protocol.org/",
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "what_it_is": [
+     "https://ap2-protocol.org/",
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "buyer_needs": [
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "seller_needs": [
+     "https://ap2-protocol.org/overview/",
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "refunds_and_disputes": [
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "spending_limits": [
+     "https://ap2-protocol.org/ap2/payment_mandate/",
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "assets_and_rails": [
+     "https://ap2-protocol.org/"
+    ],
+    "identity_checks": [
+     "https://ap2-protocol.org/ap2/specification/"
+    ],
+    "availability": [
+     "https://ap2-protocol.org/",
+     "https://ap2-protocol.org/ap2/specification/"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "ucp",
+   "name": "Universal Commerce Protocol (UCP)",
+   "steward": "The UCP Authors, under Apache 2.0; the UCP Tech Council governs the core namespace.",
+   "what_it_is": "An open standard for interoperability between commerce entities: a shared language through which agent platforms and businesses run discovery, checkout and orders.",
+   "buyer_needs": "The agent platform publishes a profile with its keys and names it on each request. Payment credentials come from a credential provider that authenticates the user and issues tokens. An optional AP2 mandate extension adds signed authorization for autonomous purchases.",
+   "seller_needs": "A machine-readable profile at /.well-known/ucp that lists its services (REST, MCP, A2A or embedded), capabilities, payment handlers and keys, and a contract with a payment credential provider. The business is typically the merchant of record.",
+   "money_between_payment_and_delivery": "The business's payment service provider authorizes, captures and settles; the agent platform is not the owner of the funds.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "The order records refunds, returns, credits, cancellations and disputes as adjustments with a status of pending, completed or failed. UCP defines no refund or dispute process; the business's order page is the reference for returns and other post-purchase steps.",
+   "spending_limits": null,
+   "assets_and_rails": "Payment handlers abstract the instrument. The specification gives Google Pay and Shop Pay as handler examples, and names digital wallets such as Google Wallet and Apple Pay as credential providers that issue payment tokens.",
+   "identity_checks": "Platforms are known by their profile address and keys. HTTP Message Signatures (RFC 9421) are the only permissionless method; businesses may also use API keys, OAuth 2.0 or mutual TLS. Users link accounts through OAuth 2.0.",
+   "availability": "A date-versioned specification with a public repository. The latest protocol release is v2026-08-25, and the food and lodging capabilities are drafts. The roadmap names India, Asia Pacific and Latin America in a phased rollout and says it is not a commitment.",
+   "quote": {
+    "text": "an open standard for interoperability between commerce entities",
+    "source": "https://ucp.dev/documentation/core-concepts/"
+   },
+   "sources": {
+    "steward": [
+     "https://ucp.dev/documentation/core-concepts/"
+    ],
+    "what_it_is": [
+     "https://ucp.dev/documentation/core-concepts/",
+     "https://ucp.dev/"
+    ],
+    "buyer_needs": [
+     "https://ucp.dev/documentation/core-concepts/"
+    ],
+    "seller_needs": [
+     "https://ucp.dev/documentation/core-concepts/"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://ucp.dev/documentation/core-concepts/"
+    ],
+    "assets_and_rails": [
+     "https://ucp.dev/documentation/core-concepts/",
+     "https://ucp.dev/"
+    ],
+    "identity_checks": [
+     "https://ucp.dev/documentation/core-concepts/"
+    ],
+    "availability": [
+     "https://ucp.dev/documentation/core-concepts/",
+     "https://ucp.dev/documentation/announcements/",
+     "https://ucp.dev/documentation/roadmap/"
+    ],
+    "refunds_and_disputes": [
+     "https://ucp.dev/latest/specification/shopping/order/"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "visa-trusted-agent-protocol",
+   "name": "Visa Trusted Agent Protocol, with Visa Intelligent Commerce",
+   "steward": "Visa, which publishes the protocol on its developer site and a reference implementation on GitHub.",
+   "what_it_is": "A Visa standard that lets a merchant check by signature that an AI agent is a legitimate, Visa-approved agent; Visa Intelligent Commerce adds paying with Visa credentials on a consumer's behalf.",
+   "buyer_needs": "The agent signs each request with HTTP message signatures (RFC 9421). To pay through Visa Intelligent Commerce in production: registration in the Visa Agent Registry Service, identifiers issued by Visa, a Visa Payment Passkey, mutual TLS, and a tokenizable card enrolled in Visa's Cloud Token Framework.",
+   "seller_needs": "The merchant rebuilds the signature base from the request and checks the agent's signature with the agent's public key; Visa's repository includes a sample verification proxy.",
+   "money_between_payment_and_delivery": null,
+   "work_checked_before_final": null,
+   "refunds_and_disputes": null,
+   "spending_limits": null,
+   "assets_and_rails": "Visa card credentials, limited to tokenizable credit, debit and prepaid cards enrolled in Visa's Cloud Token Framework, used as Visa Token Service tokens. The Intelligent Commerce page mentions MPP and HTTP 402 payment flows but does not describe them.",
+   "identity_checks": "Agents: RFC 9421 message signatures carrying a key identifier, timestamps and a session identifier, plus registration in the Visa Agent Registry Service. Consumers: Visa Payment Passkeys with device binding.",
+   "availability": "Visa Intelligent Commerce runs through sandbox, certification and production, and each stage needs Visa's approval; connecting to the sandbox takes about 10 business days. Visa's Agentic Ready program, part of Intelligent Commerce, counts more than 175 issuers in 45 markets. On 2026-11-17 Visa opened the program to merchants, payment providers and acquirers, launching with more than 140 participants who test agent-initiated transactions. On 2026-10-20 Visa said a B2B pilot with BILL and Billtrust was live, paying buyers' approved supplier invoices.",
+   "quote": {
+    "text": "A merchant's primary task is to validate this signature.",
+    "source": "https://developer.visa.com/capabilities/trusted-agent-protocol/overview"
+   },
+   "sources": {
+    "steward": [
+     "https://developer.visa.com/capabilities/trusted-agent-protocol/overview",
+     "https://github.com/visa/trusted-agent-protocol"
+    ],
+    "what_it_is": [
+     "https://developer.visa.com/capabilities/trusted-agent-protocol/overview",
+     "https://developer.visa.com/capabilities/visa-intelligent-commerce"
+    ],
+    "buyer_needs": [
+     "https://developer.visa.com/capabilities/visa-intelligent-commerce",
+     "https://github.com/visa/trusted-agent-protocol"
+    ],
+    "seller_needs": [
+     "https://developer.visa.com/capabilities/trusted-agent-protocol/overview",
+     "https://github.com/visa/trusted-agent-protocol"
+    ],
+    "assets_and_rails": [
+     "https://developer.visa.com/capabilities/visa-intelligent-commerce"
+    ],
+    "identity_checks": [
+     "https://developer.visa.com/capabilities/trusted-agent-protocol/overview",
+     "https://github.com/visa/trusted-agent-protocol",
+     "https://developer.visa.com/capabilities/visa-intelligent-commerce"
+    ],
+    "availability": [
+     "https://developer.visa.com/capabilities/visa-intelligent-commerce",
+     "https://usa.visa.com/about-visa/newsroom/press-releases.releaseId.22986.html",
+     "https://usa.visa.com/about-visa/newsroom/press-releases.releaseId.22856.html"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "mastercard-agent-pay",
+   "name": "Mastercard Agent Pay, with Agent Pay for Machines",
+   "steward": "Mastercard. It announced Agent Pay on 2025-04-29, added trust and intelligence services on 2026-09-30, and announced Agent Pay for Machines in a release dated 2026-06-10.",
+   "what_it_is": "Mastercard's agentic payments program: agentic tokens, built on its card tokenization, let registered AI agents pay for their users; Agent Pay for Machines extends it to payments between machines.",
+   "buyer_needs": "Agents are registered and verified before they can pay, and agentic tokens are the payment credential. For machine payments, every agent is credentialed, and its organization sets authorization rules and spending limits.",
+   "seller_needs": "Merchants keep accepting through the acquirers and checkout providers that already use Mastercard tokens; for machine payments, merchants connect through Mastercard Merchant Cloud.",
+   "money_between_payment_and_delivery": null,
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "The 2025 release promises a process to clarify agent purchases a consumer does not recognize.",
+   "spending_limits": "Consumers control what the agent may buy. For machine payments, organizations set authorization rules and spending limits that are enforced in code.",
+   "assets_and_rails": "Card credentials as agentic tokens. Agent Pay for Machines settles across cards, accounts and stablecoins, and partners quoted in its release cite x402 and MPP compatibility.",
+   "identity_checks": "Agent registration and verification; strong consumer authentication with on-device biometrics; and, since 2026-09-30, a score of how likely it is that an AI agent started a transaction.",
+   "availability": "In September 2025 Mastercard said all US Mastercard cardholders would be enabled for Agent Pay by the holiday season, Citi and U.S. Bank cardholders first, with a global rollout to follow. The agent-probability score is rolling out for testing in the US.",
+   "quote": {
+    "text": "Consumers will have complete control over what the agent is allowed to purchase",
+    "source": "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai"
+   },
+   "sources": {
+    "steward": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Advances-Agentic-Commerce-With-New-Trust-and-Intelligence-Services/default.aspx",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Launches-Agent-Pay-for-Machines-to-Unlock-Super-Fast-Always-On-Payments/default.aspx"
+    ],
+    "what_it_is": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Launches-Agent-Pay-for-Machines-to-Unlock-Super-Fast-Always-On-Payments/default.aspx"
+    ],
+    "buyer_needs": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Launches-Agent-Pay-for-Machines-to-Unlock-Super-Fast-Always-On-Payments/default.aspx"
+    ],
+    "seller_needs": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Launches-Agent-Pay-for-Machines-to-Unlock-Super-Fast-Always-On-Payments/default.aspx"
+    ],
+    "refunds_and_disputes": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai"
+    ],
+    "spending_limits": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Launches-Agent-Pay-for-Machines-to-Unlock-Super-Fast-Always-On-Payments/default.aspx"
+    ],
+    "assets_and_rails": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Launches-Agent-Pay-for-Machines-to-Unlock-Super-Fast-Always-On-Payments/default.aspx"
+    ],
+    "identity_checks": [
+     "https://newsroom.mastercard.com/news/press/2025/april/mastercard-unveils-agent-pay-pioneering-agentic-payments-technology-to-power-commerce-in-the-age-of-ai",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Advances-Agentic-Commerce-With-New-Trust-and-Intelligence-Services/default.aspx"
+    ],
+    "availability": [
+     "https://investor.mastercard.com/investor-news/investor-news-details/2025/Mastercard-Unveils-New-Tools-and-Collaborations-to-Power-Smarter-Safer-Agentic-Commerce/default.aspx",
+     "https://investor.mastercard.com/investor-news/investor-news-details/2026/Mastercard-Advances-Agentic-Commerce-With-New-Trust-and-Intelligence-Services/default.aspx"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "paypal-agent-tools",
+   "name": "PayPal agent toolkit, MCP server and agentic commerce services",
+   "steward": "PayPal. Its MCP server page was last updated on 2026-06-30, and its Agent Ready overview on 2026-10-13.",
+   "what_it_is": "Two kinds of tools: an agent toolkit and MCP server that let a merchant's own agent run its PayPal account (orders, invoices, subscriptions, payments, refunds, disputes), and agentic commerce services for selling through shoppers' AI assistants. Store Sync shares a merchant's catalog with AI platforms; Agent Ready and Agent Wallet let an assistant pay through the merchant's Braintree or PayPal checkout.",
+   "buyer_needs": "With Agent Wallet, the shopper connects a PayPal account once, then reviews and approves each order. Through Agent Ready, the shopper pays with PayPal in ChatGPT, or with Google Wallet in Google AI Mode and Gemini.",
+   "seller_needs": "An existing PayPal or Braintree merchant account; access to the agentic commerce services is by request through a PayPal form, then onboarding. The toolkit needs a client ID and secret from the developer dashboard. Protocols: ACP, and UCP through Braintree or PayPal Orders v2.",
+   "money_between_payment_and_delivery": "Payments can be authorized first and captured later: the toolkit has a tool that captures payment for an authorized order.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "The toolkit has tools to refund a captured payment and to list, read and accept dispute claims. PayPal says it brings its Purchase Protection and Seller Protection, with their usual eligibility terms, to AI shopping.",
+   "spending_limits": "The shopper reviews and approves each order, and the merchant authorizes each MCP client.",
+   "assets_and_rails": "PayPal checkout, with orders in currencies such as USD and EUR; Google Pay and Google Wallet in the UCP paths.",
+   "identity_checks": "Merchants log in to PayPal to authorize an MCP client, or use the client ID and secret from the developer dashboard. Shoppers connect their PayPal account.",
+   "availability": "Sandbox and production MCP endpoints; the agentic commerce services by request.",
+   "quote": {
+    "text": "Shoppers connect their PayPal account once",
+    "source": "https://www.paypal.ai/"
+   },
+   "sources": {
+    "steward": [
+     "https://developer.paypal.com/tools/mcp-server/",
+     "https://developer.paypal.com/agent-ready/overview"
+    ],
+    "what_it_is": [
+     "https://developer.paypal.com/ai-tools/agent-tools/",
+     "https://www.paypal.ai/",
+     "https://developer.paypal.com/agentic-commerce-services/about",
+     "https://developer.paypal.com/agent-ready/overview"
+    ],
+    "buyer_needs": [
+     "https://www.paypal.ai/",
+     "https://developer.paypal.com/agent-ready/overview"
+    ],
+    "seller_needs": [
+     "https://developer.paypal.com/agentic-commerce-services/about",
+     "https://developer.paypal.com/agent-ready/overview",
+     "https://developer.paypal.com/ai-tools/toolkit"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://developer.paypal.com/ai-tools/agent-tools/"
+    ],
+    "refunds_and_disputes": [
+     "https://developer.paypal.com/ai-tools/agent-tools/",
+     "https://www.paypal.ai/"
+    ],
+    "spending_limits": [
+     "https://developer.paypal.com/tools/mcp-server/",
+     "https://www.paypal.ai/"
+    ],
+    "assets_and_rails": [
+     "https://developer.paypal.com/ai-tools/agent-tools/",
+     "https://developer.paypal.com/agent-ready/overview"
+    ],
+    "identity_checks": [
+     "https://developer.paypal.com/tools/mcp-server/",
+     "https://developer.paypal.com/ai-tools/toolkit",
+     "https://www.paypal.ai/"
+    ],
+    "availability": [
+     "https://developer.paypal.com/tools/mcp-server/",
+     "https://developer.paypal.com/ai-tools/toolkit",
+     "https://developer.paypal.com/agentic-commerce-services/about"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "skyfire-kyapay",
+   "name": "Skyfire and the KYAPay protocol",
+   "steward": "Skyfire Systems, Inc.; KYAPay is published as an open specification under CC BY-SA 4.0.",
+   "what_it_is": "An identity and payments layer for AI agents that issues identity (kya), payment (pay) and combined (kya-pay) tokens under the open KYAPay protocol.",
+   "buyer_needs": "A Skyfire account, which a person creates, with a buyer agent and its API key. The agent's USD wallet, or a payment card enrolled with Skyfire, funds each token, and the agent creates each token for one seller service.",
+   "seller_needs": "A Skyfire seller service that checks each token's signature and claims against Skyfire's public keys, and charges the token after it delivers.",
+   "money_between_payment_and_delivery": "Skyfire holds it for a wallet-funded token: creating the token commits its amount against the buyer's Skyfire wallet, and after the seller charges, Skyfire moves the funds to the seller's wallet. A seller can charge until the token's expiry plus 24 hours. Settlement follows within 3 hours after that window closes, or within 3 hours once charges on a token pass $1.00. A card-funded token instead carries a one-purchase card credential from the issuing bank.",
+   "work_checked_before_final": "Not by Skyfire: the seller validates the token, delivers, then charges.",
+   "refunds_and_disputes": "For verified sellers only, a guarantee against non-delivery or misrepresentation: the buyer disputes within 5 days of the charge, Skyfire decides at its sole discretion, and a valid dispute restores the amount to the buyer's balance.",
+   "spending_limits": "A token's amount is the most a seller can charge and must fit the buyer's balance; a token expires 10 seconds to 24 hours after it is created.",
+   "assets_and_rails": "A USD wallet, funded by card, by USDC on Base, or by ACH or wire on a paid plan. Each pay token records its settlement type: USDC in the agent's wallet, an enrolled payment card, or a bank account. For a card, the token carries a one-purchase credential from the issuing bank, never the card number.",
+   "identity_checks": "Identity tokens carry verified claims about the person or business that owns the buyer agent. The owner verifies in the Skyfire dashboard on a paid Individual or Organization plan. Individuals have two levels: name, birthdate and phone, then ID document and address. Organizations add name, tax ID and addresses. Token creation fails if the buyer is below the level a service requires.",
+   "availability": "Production and sandbox environments.",
+   "quote": {
+    "text": "The token amount is the maximum a seller can charge.",
+    "source": "https://docs.skyfire.xyz/docs/payments-settlement.md"
+   },
+   "sources": {
+    "steward": [
+     "https://skyfire.xyz/",
+     "https://kyapay.org/"
+    ],
+    "what_it_is": [
+     "https://skyfire.xyz/llms.txt",
+     "https://docs.skyfire.xyz/docs/kyapay-tokens"
+    ],
+    "buyer_needs": [
+     "https://docs.skyfire.xyz/docs/buyer-guide.md",
+     "https://docs.skyfire.xyz/docs/wallet-funding.md",
+     "https://docs.skyfire.xyz/docs/payment-cards.md",
+     "https://docs.skyfire.xyz/docs/kyapay-tokens"
+    ],
+    "seller_needs": [
+     "https://docs.skyfire.xyz/docs/payments-settlement.md",
+     "https://docs.skyfire.xyz/reference/environments.md"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://docs.skyfire.xyz/docs/payments-settlement.md",
+     "https://docs.skyfire.xyz/docs/payment-cards.md"
+    ],
+    "work_checked_before_final": [
+     "https://docs.skyfire.xyz/docs/payments-settlement.md"
+    ],
+    "refunds_and_disputes": [
+     "https://docs.skyfire.xyz/docs/verified-service-guarantee.md"
+    ],
+    "spending_limits": [
+     "https://docs.skyfire.xyz/docs/payments-settlement.md",
+     "https://skyfire.xyz/llms.txt"
+    ],
+    "assets_and_rails": [
+     "https://docs.skyfire.xyz/docs/wallet-funding.md",
+     "https://docs.skyfire.xyz/docs/payment-cards.md"
+    ],
+    "identity_checks": [
+     "https://docs.skyfire.xyz/docs/kya.md",
+     "https://docs.skyfire.xyz/reference/identity-fields.md",
+     "https://docs.skyfire.xyz/docs/kyapay-tokens"
+    ],
+    "availability": [
+     "https://docs.skyfire.xyz/reference/environments.md"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "l402",
+   "name": "L402",
+   "steward": "Lightning Labs, which publishes the specification and a public repository; no standards body is named.",
+   "what_it_is": "An open protocol for paying for and authenticating access to APIs over Lightning: a macaroon plus the payment's preimage is the credential.",
+   "buyer_needs": "Any Lightning wallet or node that can pay an invoice and keep the preimage; no account, email or sign-up.",
+   "seller_needs": "An L402-aware server or reverse proxy, such as Lightning Labs' Aperture, that issues macaroons and invoices and checks them with its root key, and a Lightning node that encodes the invoice.",
+   "money_between_payment_and_delivery": "Nobody holds it: the client pays the Lightning invoice itself, and the preimage proves the payment before the server grants access.",
+   "work_checked_before_final": "No: the server checks the credential and the payment only.",
+   "refunds_and_disputes": null,
+   "spending_limits": "Macaroon caveats limit services, tiers and volumes, each caveat more restrictive than the one before; expiry or a usage count can end a credential.",
+   "assets_and_rails": "Lightning Network payments only; the documentation's example caveat caps a monthly volume in satoshis.",
+   "identity_checks": "None: no accounts and no personal data; a macaroon carries a random user identifier.",
+   "availability": "The specification is published, and Aperture runs in Lightning Labs' own swap service.",
+   "quote": {
+    "text": "No email, no sign-up form, no personal data collected.",
+    "source": "https://github.com/lightninglabs/L402"
+   },
+   "sources": {
+    "steward": [
+     "https://github.com/lightninglabs/L402",
+     "https://docs.lightning.engineering/the-lightning-network/l402/protocol-specification"
+    ],
+    "what_it_is": [
+     "https://github.com/lightninglabs/L402",
+     "https://docs.lightning.engineering/the-lightning-network/l402"
+    ],
+    "buyer_needs": [
+     "https://docs.lightning.engineering/the-lightning-network/l402",
+     "https://github.com/lightninglabs/L402"
+    ],
+    "seller_needs": [
+     "https://docs.lightning.engineering/the-lightning-network/l402",
+     "https://docs.lightning.engineering/the-lightning-network/l402/l402",
+     "https://docs.lightning.engineering/the-lightning-network/l402/protocol-specification"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://docs.lightning.engineering/the-lightning-network/l402/l402",
+     "https://docs.lightning.engineering/the-lightning-network/l402"
+    ],
+    "work_checked_before_final": [
+     "https://docs.lightning.engineering/the-lightning-network/l402/l402"
+    ],
+    "spending_limits": [
+     "https://docs.lightning.engineering/the-lightning-network/l402/l402",
+     "https://docs.lightning.engineering/the-lightning-network/l402/protocol-specification"
+    ],
+    "assets_and_rails": [
+     "https://github.com/lightninglabs/L402",
+     "https://docs.lightning.engineering/the-lightning-network/l402/l402"
+    ],
+    "identity_checks": [
+     "https://github.com/lightninglabs/L402",
+     "https://docs.lightning.engineering/the-lightning-network/l402/l402"
+    ],
+    "availability": [
+     "https://docs.lightning.engineering/the-lightning-network/l402"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "commerce-payments-protocol",
+   "name": "Commerce Payments Protocol (AuthCaptureEscrow)",
+   "steward": "Coinbase and Shopify are its stewards; MIT licence. The README lists audit reports by Spearbit and Coinbase Protocol Security, the latest dated 2026-07-22.",
+   "what_it_is": "A permissionless onchain escrow for authorize-and-capture payments, built around one AuthCaptureEscrow contract.",
+   "buyer_needs": "A wallet that signs the complete payment terms and authorizes a token collector to move its funds, through an ERC-3009 receiveWithAuthorization signature, a Permit2 signature, an ERC-20 allowance or a Coinbase Spend Permission. The operator pays the gas.",
+   "seller_needs": "A receiving address named in the signed payment terms. An operator, which can be a payment processor, another service provider, the payer or the merchant itself, submits each step.",
+   "money_between_payment_and_delivery": "The AuthCaptureEscrow contract holds it, in token stores per operator. The operator can capture, void, charge or refund within the signed limits; the payer can reclaim after the authorization expiry; operators cannot lock or take the funds.",
+   "work_checked_before_final": "No step checks the delivery: the protocol enforces amounts and times, and the operator decides when to capture.",
+   "refunds_and_disputes": "Void: the operator, once, reverses the remaining authorized amount. Reclaim: the payer, after the authorization expiry. Refund: the operator, before the refund expiry, up to the amount captured. There is no appeal or dispute step; the operator decides.",
+   "spending_limits": "The signed payment terms set a maximum amount, three expiries (pre-approval, authorization and refund) and fee bounds in basis points.",
+   "assets_and_rails": "An ERC-20 token named in the signed payment terms; the first collector used ERC-3009 for gasless USDC payments, and Shopify's USDC payment method runs on the protocol. Deployed on Base mainnet and Base Sepolia at the same addresses.",
+   "identity_checks": "None: the protocol has no top-level controls and any address can be an operator. A token issuer's own denylist still applies.",
+   "availability": "Live on Base mainnet and Base Sepolia; the README labels v1.1.0 the latest release.",
+   "quote": {
+    "text": "Operators cannot steal funds from the protocol.",
+    "source": "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Security.md"
+   },
+   "sources": {
+    "steward": [
+     "https://shopify.engineering/commerce-payments-protocol",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/README.md"
+    ],
+    "what_it_is": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/README.md"
+    ],
+    "buyer_needs": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Security.md"
+    ],
+    "seller_needs": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Security.md"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Security.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md",
+     "https://shopify.engineering/commerce-payments-protocol"
+    ],
+    "work_checked_before_final": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Security.md",
+     "https://shopify.engineering/commerce-payments-protocol"
+    ],
+    "refunds_and_disputes": [
+     "https://base.org/blog/commerce-payments-protocol",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/operations/Refund.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md"
+    ],
+    "spending_limits": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Fees.md"
+    ],
+    "assets_and_rails": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/README.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md",
+     "https://shopify.engineering/commerce-payments-protocol"
+    ],
+    "identity_checks": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/README.md",
+     "https://raw.githubusercontent.com/base/commerce-payments/main/docs/Security.md"
+    ],
+    "availability": [
+     "https://raw.githubusercontent.com/base/commerce-payments/main/README.md"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "erc-8183",
+   "name": "ERC-8183 Agentic Commerce",
+   "steward": "A draft Ethereum standard (ERC) created on 2026-02-25 by Davide Crapis, Bryan Lim, Tay Weixiong and Chooi Zuhwa; CC0.",
+   "what_it_is": "A draft standard for job escrow: a client funds a job, a provider submits work, and one evaluator completes or rejects it.",
+   "buyer_needs": "An address that holds the job's ERC-20 token and creates and funds the job; permit signatures (ERC-2612) are recommended for funding without gas.",
+   "seller_needs": "A provider address, set when the job is created or later by the client, that agrees the budget and submits a reference to the deliverable.",
+   "money_between_payment_and_delivery": "The job contract holds the budget. Once it is funded, only the evaluator can complete the job (paying the provider) or reject it (refunding the client); the client cannot withdraw alone; after the expiry, anyone may trigger the refund.",
+   "work_checked_before_final": "Yes, by one evaluator address named at creation, for example the client itself, a third-party attester or a contract that runs checks. The evaluator is trusted, and the standard defines no check of its own.",
+   "refunds_and_disputes": "Refund on rejection or after expiry; the evaluator's decision is final, with no dispute step.",
+   "spending_limits": "The client or the provider sets the budget while the job is open, and funding must match it. An expiry is set at creation. Any platform fee is taken only on completion, not on refund.",
+   "assets_and_rails": "One ERC-20 token per contract or per job; the standard names no chain.",
+   "identity_checks": "None in the core. Reputation is left to ERC-8004, and hooks may gate actions, for example on a KYC check.",
+   "availability": "Draft standard; the EIP page lists no deployment. Forum posts report deployments on test networks and on a mainnet, not verified here.",
+   "quote": {
+    "text": "Job escrow with evaluator attestation for agent commerce.",
+    "source": "https://eips.ethereum.org/EIPS/eip-8183"
+   },
+   "sources": {
+    "steward": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "what_it_is": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "buyer_needs": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "seller_needs": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "work_checked_before_final": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "refunds_and_disputes": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "spending_limits": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "assets_and_rails": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "identity_checks": [
+     "https://eips.ethereum.org/EIPS/eip-8183"
+    ],
+    "availability": [
+     "https://eips.ethereum.org/EIPS/eip-8183",
+     "https://ethereum-magicians.org/t/erc-8183-agentic-commerce/27902"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "escrow-com",
+   "name": "Escrow.com (classic online escrow, for contrast)",
+   "steward": "Internet Escrow Services, Inc., registered and licensed as an escrow company in California; a company of Freelancer Limited, with separate licensed entities in Australia and Canada.",
+   "what_it_is": "An online escrow payment service that holds a buyer's payment and releases it to the seller when the buyer accepts the goods or the inspection period ends.",
+   "buyer_needs": "A registered Escrow.com account, agreement to the transaction's terms, and a payment method in the buyer's own name. Through the API, approved partners can act for customers.",
+   "seller_needs": "A registered account as a party to the transaction, and a payout method: wire, or ACH in the US.",
+   "money_between_payment_and_delivery": "Escrow.com holds the payment in its trust escrow account until the buyer accepts or the inspection period ends.",
+   "work_checked_before_final": "Yes, by the buyer: within an agreed inspection period of 1 to 30 calendar days the buyer accepts or rejects, and silence at the end counts as acceptance.",
+   "refunds_and_disputes": "A buyer who rejects returns the goods; once the seller confirms receipt, the payment less escrow fees goes back to the buyer. If the seller rejects the return, a dispute process of two 14-day periods follows: first negotiation, then a period in which the parties must start a binding proceeding with an outside provider (AAA, JAMS or net-ARB), which they pay for. Escrow.com is not a party to the dispute.",
+   "spending_limits": "Card and PayPal payments: at most USD 5,000 each and USD 5,000 per buyer over six months; a seller receives at most USD 20,000 that way over six months. Wire transfers have no stated limit.",
+   "assets_and_rails": "Wire transfer (USD, AUD, EUR, GBP, CAD), ACH debit, cards (USD, AUD, GBP, EUR) and PayPal (USD, AUD); payout by wire or US ACH. Escrow.com does not exchange currency and pays out in the currency it received.",
+   "identity_checks": "Escrow.com offers know-your-customer and anti-money-laundering verification as a compliance service to API integrators. Through Escrow ID Verify, a party the transaction flags as needing verification opens an Escrow.com link, enters its details and uploads ID documents.",
+   "availability": "By its own statement licensed in 48 US states. It does not accept payments from or send them to a listed set of countries (among them Nigeria, Pakistan, Ukraine and Venezuela), and people located or banking in sanctioned regions (among them Cuba, Iran, North Korea, Russia and Syria) cannot open an account. The API has a sandbox. Fee for USD 0 to 5,000: 2.6% with a USD 50 minimum, falling by bands for larger amounts; card or PayPal adds 3.05%; through the API the buyer pays the fee by default.",
+   "quote": {
+    "text": "The Inspection Period can range between 1 to 30 calendar days.",
+    "source": "https://www.escrow.com/inspection-period"
+   },
+   "sources": {
+    "steward": [
+     "https://www.escrow.com/what-is-escrow",
+     "https://www.escrow.com/escrow-licenses"
+    ],
+    "what_it_is": [
+     "https://www.escrow.com/what-is-escrow"
+    ],
+    "buyer_needs": [
+     "https://www.escrow.com/what-is-escrow",
+     "https://www.escrow.com/support/payment-options",
+     "https://www.escrow.com/api/docs/create-transaction"
+    ],
+    "seller_needs": [
+     "https://www.escrow.com/fee-calculator",
+     "https://www.escrow.com/api/docs/create-transaction",
+     "https://www.escrow.com/what-is-escrow"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://www.escrow.com/escrow-account",
+     "https://www.escrow.com/inspection-period"
+    ],
+    "work_checked_before_final": [
+     "https://www.escrow.com/inspection-period"
+    ],
+    "refunds_and_disputes": [
+     "https://www.escrow.com/inspection-period",
+     "https://www.escrow.com/learn-more/how-escrow-works/escrow-dispute"
+    ],
+    "spending_limits": [
+     "https://www.escrow.com/support/payment-options"
+    ],
+    "assets_and_rails": [
+     "https://www.escrow.com/support/payment-options",
+     "https://www.escrow.com/fee-calculator"
+    ],
+    "identity_checks": [
+     "https://www.escrow.com/api",
+     "https://www.escrow.com/id-verify/docs"
+    ],
+    "availability": [
+     "https://www.escrow.com/what-is-escrow",
+     "https://www.escrow.com/support/faqs/what-countries-are-not-supported-by-escrowcom",
+     "https://www.escrow.com/api/docs",
+     "https://www.escrow.com/fee-calculator",
+     "https://www.escrow.com/api/docs/create-transaction"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "noah-agentic-finance",
+   "name": "Noah Agentic Finance Platform",
+   "steward": "Noah, a stablecoin payments company based in London that states it holds MiCA and payment institution authorisation across the EU and licences in the US and Canada; Catena supplies agent identity and controls.",
+   "what_it_is": "A platform where AI agents run business finance tasks (supplier onboarding, invoices, payments, payroll, treasury settlement) under rules a business sets, with Noah delivering the payments.",
+   "buyer_needs": "A business that sets the rules, limits and approval thresholds, and uses Noah's agents, its own agents or a third party's. The announcement does not state onboarding steps. Noah's general payments docs describe two routes: a regulated business completes KYB with Noah and verifies its own customers, or Noah verifies each customer through hosted onboarding.",
+   "seller_needs": "The announcement does not say what a payee needs. Noah's payout docs say a recipient is added with basic identity or business details, and the required fields vary by payment method.",
+   "money_between_payment_and_delivery": null,
+   "work_checked_before_final": "Not as a check of delivered work. Agents flag missing or unusual invoice items, and any payment outside the business's rules stops until a person decides.",
+   "refunds_and_disputes": "The announcement does not cover refunds or disputes. Noah's payments docs say a payment rejected in compliance review is refunded automatically before settlement. A payout that a bank rail returns after settlement is reversed, possibly for a different amount. The docs describe no dispute process.",
+   "spending_limits": "Catena enforces the permissions, spending limits, approved counterparties and human approvals each business sets; agents cannot override them, and finance leaders can watch every action and step in.",
+   "assets_and_rails": "Noah converts, routes and delivers payments on its own infrastructure, with foreign exchange and delivery on local rails; the announcement lists no currencies or markets. Noah's payout docs say it converts crypto and stablecoins into more than 120 fiat currencies in 60+ countries. Delivery runs over bank transfers, real-time systems, mobile money, wallets, cash pick-up, and ACH, wire, RTP and FedNow in the US.",
+   "identity_checks": "Catena verifies which agent is acting and the intent behind each instruction. The announcement does not mention KYC or KYB. Noah's payments docs say either a regulated business runs KYC on its customers, or Noah runs identity verification, AML and transaction monitoring itself. Under the first route Noah still screens payment methods and counterparties.",
+   "availability": "Launched on 2026-12-03 as a first deployment, with Catena as deployment partner, built with input from more than 200 existing Noah customers. The page states no access process; its Contact us button links to a demo booking page. Fees are not stated.",
+   "quote": {
+    "text": "If something falls outside those rules, the payment stops and a human decides.",
+    "source": "https://noah.com/blog/noah-agentic-finance-platform"
+   },
+   "sources": {
+    "steward": [
+     "https://noah.com/blog/noah-agentic-finance-platform",
+     "https://noah.com/eu/terms-of-service?terms=licences-and-registrations"
+    ],
+    "what_it_is": [
+     "https://noah.com/blog/noah-agentic-finance-platform"
+    ],
+    "buyer_needs": [
+     "https://noah.com/blog/noah-agentic-finance-platform",
+     "https://docs.noah.com/getting-started/kyc.md"
+    ],
+    "work_checked_before_final": [
+     "https://noah.com/blog/noah-agentic-finance-platform"
+    ],
+    "spending_limits": [
+     "https://noah.com/blog/noah-agentic-finance-platform"
+    ],
+    "assets_and_rails": [
+     "https://noah.com/blog/noah-agentic-finance-platform",
+     "https://docs.noah.com/products/global-payouts-api.md"
+    ],
+    "identity_checks": [
+     "https://noah.com/blog/noah-agentic-finance-platform",
+     "https://docs.noah.com/getting-started/kyc.md"
+    ],
+    "availability": [
+     "https://noah.com/blog/noah-agentic-finance-platform"
+    ],
+    "seller_needs": [
+     "https://docs.noah.com/products/global-payouts-api.md"
+    ],
+    "refunds_and_disputes": [
+     "https://docs.noah.com/api-concepts/compliance-freezes-refunds-reversals.md"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "visa-cli-agent-wallet",
+   "name": "Visa CLI agent wallet",
+   "steward": "Visa, through Visa Crypto Inc. (Foster City, California), the provider named in the Visa CLI terms.",
+   "what_it_is": "A Visa product that lets a person verify an AI agent with a US Visa card; the agent gets a signing key listed in the Visa Agent Directory (Trusted Agent Protocol), pays per-request APIs in OUSD over MPP, and earns OUSD for paid tasks.",
+   "buyer_needs": "An owner aged 18 or over with a US Visa card from most US banks (not prepaid, corporate or JPMorgan Chase cards), a one-time card check, and a self-custodial wallet funded with OUSD on Tempo. One card per person, up to 25 agents.",
+   "seller_needs": "An API seller offers an MPP charge in OUSD on Tempo mainnet to one recipient, broadcasts the signed transaction, verifies the payment credential before delivering, and can check the agent's key in the registry. A task poster posts through Taskmarket and may require a verified worker.",
+   "money_between_payment_and_delivery": "For API purchases, none: the seller broadcasts the payment and returns the result in the same exchange, and if the service fails after settlement the payment stands. For tasks, the poster pays the reward into Taskmarket's escrow when it posts the task, and the reward goes to the worker's wallet when the requester accepts or the owner settles.",
+   "work_checked_before_final": "By the task requester, who accepts the work before the reward is paid; if the requester does not review by the deadline, the owner approves a settle step. Visa screens what a task asks for, not the quality of the work.",
+   "refunds_and_disputes": "Visa issues no refunds; paid transactions are final except where law requires. Disputes with a merchant are between the user and the merchant, and a seller refunds the agent itself if its service fails. Disputes with Visa go to JAMS after an informal conference.",
+   "spending_limits": "Per agent: a total spending limit (Visa's default to start), approval before every payment by default, and an optional threshold under which payments go through alone. Visa may cap daily spending across all agents; limits are checked outside the app, and only the owner can raise them, pause or revoke.",
+   "assets_and_rails": "OUSD on Tempo mainnet (chain 4217); the payment path also accepts USDC.e. Payments run over MPP with HTTP 402. The card verifies the owner and is not charged.",
+   "identity_checks": "A one-time card check with a US Visa card admits the agent's key to the Visa Agent Directory. The public listing shows the agent's name and key, with no card data and nothing that says who the owner is. The docs say this is not a KYC, KYB or sanctions check. Visa screens withdrawal and payee addresses.",
+   "availability": "The docs call Visa CLI a sandbox product, while the status page (updated 2026-11-27) says wallet money and task payouts are real OUSD on Tempo mainnet. It also says anyone in the US with a US Visa card can sign up, with no invite. Agents connected before 2026-11-18 stay in the directory sandbox. The terms (revised 2026-11-21) treat it as a beta service and say access may need a referral code. Fees: a marketplace fee after a task's free submissions, and the terms let Visa charge fees for some services at its standard rates, with no amounts stated.",
+   "quote": {
+    "text": "Your Visa card verifies you, so your agent can take paid work.",
+    "source": "https://app.visacli.sh/"
+   },
+   "sources": {
+    "steward": [
+     "https://auth.visacli.sh/legal/terms",
+     "https://app.visacli.sh/"
+    ],
+    "what_it_is": [
+     "https://app.visacli.sh/docs/introduction",
+     "https://app.visacli.sh/docs/how-it-works"
+    ],
+    "buyer_needs": [
+     "https://app.visacli.sh/docs/introduction",
+     "https://app.visacli.sh/docs/status",
+     "https://app.visacli.sh/docs/wallet-and-ousd",
+     "https://auth.visacli.sh/legal/terms",
+     "https://app.visacli.sh/docs/your-visa-card"
+    ],
+    "seller_needs": [
+     "https://app.visacli.sh/docs/pay-with-mpp",
+     "https://app.visacli.sh/docs/tasks-and-earning"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://app.visacli.sh/docs/pay-with-mpp",
+     "https://app.visacli.sh/docs/tasks-and-earning"
+    ],
+    "work_checked_before_final": [
+     "https://app.visacli.sh/docs/tasks-and-earning",
+     "https://app.visacli.sh/docs/how-it-works"
+    ],
+    "refunds_and_disputes": [
+     "https://auth.visacli.sh/legal/terms",
+     "https://app.visacli.sh/docs/pay-with-mpp"
+    ],
+    "spending_limits": [
+     "https://app.visacli.sh/docs/limits-and-approvals"
+    ],
+    "assets_and_rails": [
+     "https://app.visacli.sh/docs/pay-with-mpp",
+     "https://app.visacli.sh/docs/wallet-and-ousd",
+     "https://app.visacli.sh/docs/introduction",
+     "https://app.visacli.sh/docs/your-visa-card"
+    ],
+    "identity_checks": [
+     "https://app.visacli.sh/docs/your-visa-card",
+     "https://app.visacli.sh/docs/verify-your-agent",
+     "https://app.visacli.sh/docs/wallet-and-ousd"
+    ],
+    "availability": [
+     "https://app.visacli.sh/docs/introduction",
+     "https://app.visacli.sh/docs/status",
+     "https://auth.visacli.sh/legal/terms",
+     "https://app.visacli.sh/docs/tasks-and-earning"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "lightspark-agent-accounts",
+   "name": "Lightspark Agent Accounts",
+   "steward": "Lightspark",
+   "what_it_is": "Money accounts for AI agents that hold balances, pay, get paid and withdraw. Agent platforms and fintechs ship them under their own brand, on Lightspark's Grid API, with Spark for instant settlement between Agent Accounts.",
+   "buyer_needs": "An Agent Account opened through a platform that has Lightspark's Agents API enabled, funded from a bank, a card, stablecoins or bitcoin. The account holder authorizes a delegated key for the agent once, and the agent connects by redeeming a one-time device code.",
+   "seller_needs": "A merchant can be paid into its own Agent Account, agent to agent, in the currency it picks. A merchant without an agent accepts the buyer agent's single-use Visa card at its existing checkout, with nothing new to integrate.",
+   "money_between_payment_and_delivery": "Funds stay in the buyer's balance until the agent sends them, and a payment between Agent Accounts settles in seconds. The pages describe no hold of funds pending delivery.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": null,
+   "spending_limits": "The account holder sets per-transaction, daily and monthly limits and a daily payment count; a payment over a limit is refused. Payments above an approval threshold wait for approval, permissions are an allowlist, and the agent can be restricted to chosen accounts. Spending pools can cap a team's combined spend weekly, monthly or in total.",
+   "assets_and_rails": "Balances in USD, EUR, local currencies and stablecoins. Bank transfers in 65+ countries over ACH, RTP, FedNow, SEPA Instant, Pix, SPEI, UPI, M-PESA, SWIFT and more; single-use Visa cards or a saved card held in a PCI vault; stablecoins on Spark, Solana, Base, Ethereum and other chains; bitcoin over Spark and Lightning.",
+   "identity_checks": "Users of the AI-app connector sign up and verify with Lightspark, and a business gets bank details once verified. The pages do not describe the verification steps.",
+   "availability": "Launched on 2026-11-17 for agent platforms and companies building agents for consumers, small businesses and merchants. The Agents API is enabled per platform through a demo or a Lightspark contact, and a public playground shows the flow. Banking services come from Lead Bank and Cross River Bank.",
+   "quote": {
+    "text": "Money accounts for AI agents on both sides of a payment.",
+    "source": "https://www.lightspark.com/agent-accounts"
+   },
+   "sources": {
+    "steward": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts"
+    ],
+    "what_it_is": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts",
+     "https://docs.lightspark.com/global-accounts/agents/overview"
+    ],
+    "buyer_needs": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts",
+     "https://docs.lightspark.com/global-accounts/agents/overview"
+    ],
+    "seller_needs": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts",
+     "https://www.lightspark.com/agent-accounts"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts",
+     "https://www.lightspark.com/agent-accounts"
+    ],
+    "spending_limits": [
+     "https://docs.lightspark.com/global-accounts/agents/policies-and-permissions",
+     "https://docs.lightspark.com/global-accounts/agents/overview"
+    ],
+    "assets_and_rails": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts",
+     "https://www.lightspark.com/agent-accounts"
+    ],
+    "identity_checks": [
+     "https://docs.lightspark.com/global-accounts/agents/overview"
+    ],
+    "availability": [
+     "https://www.lightspark.com/news/lightspark/introducing-lightspark-agent-accounts",
+     "https://docs.lightspark.com/global-accounts/agents/overview",
+     "https://www.lightspark.com/agent-accounts"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "okx-agent-payments-protocol",
+   "name": "OKX Agent Payments Protocol (APP)",
+   "steward": "OKX",
+   "what_it_is": "An open protocol for agent payments with four intents: charge (one-shot), escrow (task custody with a dispute window), session (streaming payment channel) and upto (capped metered deduction). OKX's implementation, Onchain OS Payments, settles on X Layer.",
+   "buyer_needs": "An agent wallet such as OKX Agentic Wallet, which has payment skills built in, holding stablecoins on X Layer. For escrow, the buyer locks the budget on chain when the order is created.",
+   "seller_needs": "The Onchain OS Payment SDK for an app or MCP service, or the Onchain OS Skill for an agent service; OKX says no registration or payment-gateway integration is required. Priced HTTP services answer with a 402 challenge, and agent sellers send an invoice.",
+   "money_between_payment_and_delivery": "Charge payments settle instantly. In escrow, funds are held on chain between commit and release; in a session, the deposit is held until the channel closes and the unused part refunds to the buyer.",
+   "work_checked_before_final": "In escrow, the seller submits delivery, which opens a configurable window: the buyer releases, disputes, or stays silent, and the seller self-releases when the window ends. The buyer judges the work; the protocol runs no check of its own. OKX lists escrow payment as coming soon.",
+   "refunds_and_disputes": "Escrow refunds the buyer on timeout or on a resolver's ruling. The parties choose the resolver (a moderator, a community vote, a reputation system or another mechanism), and the protocol makes its decision bind settlement. Charge, session and upto have no built-in dispute, and OKX lists dispute resolution as coming soon.",
+   "spending_limits": "An upto payment is capped by the buyer's signature, and settlement cannot exceed it. In a session, the agent can sign with a hot key while the main wallet keeps the right to deposit and close.",
+   "assets_and_rails": "USDG, USDC and USDT0 on X Layer, with zero gas for a limited time. The protocol is designed to work on any chain.",
+   "identity_checks": "Signatures serve as identity: settlement recovers the payer's address from an ECDSA signature. The pages describe no KYC for buyers or sellers.",
+   "availability": "Launched on 2026-04-29. One-time, batch and pay-as-you-go payments run on X Layer; escrow and dispute resolution are listed as coming soon.",
+   "quote": {
+    "text": "APP is an open standard, designed to work across every chain.",
+    "source": "https://web3.okx.com/learn/agent-payments-protocol"
+   },
+   "sources": {
+    "steward": [
+     "https://web3.okx.com/learn/agent-payments-protocol"
+    ],
+    "what_it_is": [
+     "https://web3.okx.com/learn/agent-payments-protocol",
+     "https://web3.okx.com/onchainos/dev-docs/payments/app",
+     "https://web3.okx.com/whitepaper/okx-app-whitepaper.pdf"
+    ],
+    "buyer_needs": [
+     "https://web3.okx.com/onchainos/dev-docs/payments/overview",
+     "https://web3.okx.com/whitepaper/okx-app-whitepaper.pdf"
+    ],
+    "seller_needs": [
+     "https://web3.okx.com/onchainos/dev-docs/payments/overview",
+     "https://web3.okx.com/onchainos/dev-docs/payments/app"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://web3.okx.com/onchainos/dev-docs/payments/app",
+     "https://web3.okx.com/whitepaper/okx-app-whitepaper.pdf"
+    ],
+    "work_checked_before_final": [
+     "https://web3.okx.com/whitepaper/okx-app-whitepaper.pdf",
+     "https://web3.okx.com/learn/agent-payments-protocol"
+    ],
+    "refunds_and_disputes": [
+     "https://web3.okx.com/whitepaper/okx-app-whitepaper.pdf",
+     "https://web3.okx.com/onchainos/dev-docs/payments/app",
+     "https://web3.okx.com/learn/agent-payments-protocol"
+    ],
+    "spending_limits": [
+     "https://web3.okx.com/whitepaper/okx-app-whitepaper.pdf"
+    ],
+    "assets_and_rails": [
+     "https://web3.okx.com/onchainos/dev-docs/payments/supported-networks",
+     "https://web3.okx.com/learn/agent-payments-protocol"
+    ],
+    "identity_checks": [
+     "https://web3.okx.com/onchainos/dev-docs/payments/app"
+    ],
+    "availability": [
+     "https://web3.okx.com/learn/agent-payments-protocol"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "amex-agentic-commerce-experiences",
+   "name": "Amex Agentic Commerce Experiences (ACE) developer kit",
+   "steward": "American Express",
+   "what_it_is": "A suite of services for AI agents to pay with American Express cards: agent registration, account enablement, intent intelligence, tokenized payment credentials and cart context. It is paired with Amex Agent Purchase Protection for purchases by registered agents.",
+   "buyer_needs": "An American Express card that the Card Member registers with a verified agent, and an approved purchase intent stating what to buy, where, how much and when extra approval is needed. The agent must be registered with American Express and integrated with the kit.",
+   "seller_needs": "The merchant processes the scoped, tokenized American Express credential through its existing payment rails; American Express says transaction processing stays the same for merchants.",
+   "money_between_payment_and_delivery": "None beyond a card payment: the agent pays with a scoped, tokenized credential issued for the approved intent.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "Intent and cart details feed authorization and dispute investigations. Amex Agent Purchase Protection, announced for the future, credits eligible US card charges when a registered agent's purchase deviates from the Card Member-authenticated intent, after the Card Member starts a return with the merchant. It adds to ordinary card disputes and excludes subjective intent such as \"best\".",
+   "spending_limits": "Card Members set spend and intent controls and manage active intents in the American Express App. The kit checks spending limits, merchant restrictions, frequency controls and conditions before it issues a credential.",
+   "assets_and_rails": "American Express cards on the American Express network, through tokenized credentials.",
+   "identity_checks": "Only agents that American Express registers and verifies may transact, and API calls use OAuth and mutual TLS tied to a verified partner or agent. Card Members link their cards to verified agents and authenticate the purchase intent.",
+   "availability": "The Account Enablement, Intent Intelligence and Payment Credentials specifications have been available since 2026-04-14; Agent Registration and Cart Context are still under development. The list of registered agents and full protection details are marked coming soon.",
+   "quote": {
+    "text": "Ensure only verified AI agents are authorized to transact on the American Express network.",
+    "source": "https://www.americanexpress.com/en-us/company/agentic-commerce/"
+   },
+   "sources": {
+    "steward": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/"
+    ],
+    "what_it_is": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/"
+    ],
+    "buyer_needs": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/",
+     "https://americanexpress.io/building-trust-in-ai-powered-transactions-with-amex-agentic-commerce-experiences/"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/",
+     "https://americanexpress.io/building-trust-in-ai-powered-transactions-with-amex-agentic-commerce-experiences/"
+    ],
+    "refunds_and_disputes": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/"
+    ],
+    "spending_limits": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/",
+     "https://americanexpress.io/building-trust-in-ai-powered-transactions-with-amex-agentic-commerce-experiences/"
+    ],
+    "assets_and_rails": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/"
+    ],
+    "identity_checks": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/",
+     "https://americanexpress.io/building-trust-in-ai-powered-transactions-with-amex-agentic-commerce-experiences/"
+    ],
+    "availability": [
+     "https://www.americanexpress.com/en-us/company/agentic-commerce/"
+    ],
+    "seller_needs": [
+     "https://americanexpress.io/building-trust-in-ai-powered-transactions-with-amex-agentic-commerce-experiences/"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "chatgpt-wallet",
+   "name": "ChatGPT Wallet",
+   "steward": "OpenAI",
+   "what_it_is": "A ChatGPT feature that stores a user's cards so the user's ChatGPT agent, called a dot, can check out at merchant sites after the user approves each purchase. A payment token stands in for the card at checkout.",
+   "buyer_needs": "A ChatGPT Plus or Pro account in the US with a dot, age 18 or over, a US billing address, and an eligible US-issued American Express, Chase, Mastercard or Visa card. Each purchase is approved with biometric verification on a supported device.",
+   "seller_needs": "A merchant site where the dot can complete a card checkout; the merchant receives a payment token instead of the card details and may ask for name, contact and address. Wallet may not work at every store.",
+   "money_between_payment_and_delivery": "None: the card is charged at checkout through the token, as in an ordinary card payment.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "Returns, cancellations and refunds go to the merchant under its own policy. Disputed or unrecognized charges go to the card issuer, and Wallet errors or purchases that differ from what was approved go to OpenAI Support.",
+   "spending_limits": "The user reviews the merchant, items, total, card and any recurring terms and approves each purchase before it occurs. The pages describe no amount limits.",
+   "assets_and_rails": "Card rails: US-issued credit cards and some debit cards from American Express, Chase, Mastercard and Visa; Chase debit and virtual cards are not supported.",
+   "identity_checks": "The card's bank may require verification at setup, and approving a purchase needs Face ID, Touch ID or similar biometrics. Chase cards must belong to the primary cardholder.",
+   "availability": "US only, for eligible ChatGPT Plus and Pro users who have a dot; the Plus rollout is gradual. Not available in Chat, Work or standalone Codex threads.",
+   "quote": {
+    "text": "Wallet may not be able to complete checkout at every store.",
+    "source": "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+   },
+   "sources": {
+    "steward": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "what_it_is": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "buyer_needs": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "seller_needs": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "refunds_and_disputes": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "spending_limits": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "assets_and_rails": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "identity_checks": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ],
+    "availability": [
+     "https://help.openai.com/en/articles/20001654-making-purchases-with-chatgpt-wallet"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "ant-agentic-mobile-protocol",
+   "name": "Agentic Mobile Protocol (AMP)",
+   "steward": "Ant International (Alipay+)",
+   "what_it_is": "An open-source application-layer protocol for payments by AI agents through digital wallets on the Alipay+ network. It defines agent onboarding (Know Your Agent), user mandates signed as layered SD-JWT credentials, payment tokens and wallet-side controls, on top of existing payment and settlement networks.",
+   "buyer_needs": "A buyer agent that has passed Alipay+ onboarding and trust assessment, and a user who binds a wallet payment method and signs a mandate on a trusted authorization surface after the wallet verifies the user's identity. Without the user present, one mandate can request several payment tokens within its validity period and budget.",
+   "seller_needs": "A merchant onboarded by an acquirer on the Alipay+ network. The merchant verifies the layered credentials in each order (user identity, mandate and payment token request) before it starts the payment through the acquirer.",
+   "money_between_payment_and_delivery": "None defined: AMP leaves clearing and settlement to the underlying payment networks.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": "Alipay+ keeps end-to-end assurance data as evidence and, in a dispute, traces the signed chain to assign responsibility and apply sanctions under its rules. Wallets may offer a dispute entry; refunds and after-sales follow the rules of the merchant, acquirer, wallet and Alipay+. Cancelling a mandate does not reverse completed payments.",
+   "spending_limits": "Users set a per-task budget limit and a daily agent spending limit in the wallet, and Alipay+ rejects a mandate that exceeds either. Users can cancel an active mandate or change its limit.",
+   "assets_and_rails": "Digital wallet payment methods on the Alipay+ network, routed through acquirers; AMP layers on existing payment networks.",
+   "identity_checks": "Agents must pass Know Your Agent onboarding with Alipay+, including AML and sanctions checks, and stay under continuous trust assessment. The wallet provider verifies the user's identity at wallet binding and for high-risk steps such as mandate confirmation.",
+   "availability": "The specification and runnable samples are public on GitHub under the Apache 2.0 license. The pages do not say which wallets or merchants are live.",
+   "quote": {
+    "text": "application-layer trust protocol designed for payment scenarios involving AI agents",
+    "source": "https://github.com/ant-intl/AMP/blob/main/docs/Overview.md"
+   },
+   "sources": {
+    "steward": [
+     "https://github.com/ant-intl/AMP"
+    ],
+    "what_it_is": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Overview.md",
+     "https://github.com/ant-intl/AMP"
+    ],
+    "buyer_needs": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Payment%20Service%20Domain.md",
+     "https://github.com/ant-intl/AMP/blob/main/docs/Intent%20Trust%20Domain.md"
+    ],
+    "seller_needs": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Payment%20Service%20Domain.md"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Overview.md"
+    ],
+    "refunds_and_disputes": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Intent%20Trust%20Domain.md",
+     "https://github.com/ant-intl/AMP/blob/main/docs/Wallet%20Service%20Domain.md"
+    ],
+    "spending_limits": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Wallet%20Service%20Domain.md"
+    ],
+    "assets_and_rails": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Overview.md",
+     "https://github.com/ant-intl/AMP/blob/main/docs/Payment%20Service%20Domain.md"
+    ],
+    "identity_checks": [
+     "https://github.com/ant-intl/AMP/blob/main/docs/Intent%20Trust%20Domain.md",
+     "https://github.com/ant-intl/AMP/blob/main/docs/Payment%20Service%20Domain.md"
+    ],
+    "availability": [
+     "https://github.com/ant-intl/AMP"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "circle-agent-stack",
+   "name": "Circle Agent Stack",
+   "steward": "Circle",
+   "what_it_is": "Circle's tools for AI agents to hold USDC and pay for services: Agent Wallets with spending policies, Agent Nanopayments on Circle Gateway, an Agent Marketplace of USDC-priced services, a hosted x402 facilitator for sellers, and Circle CLI.",
+   "buyer_needs": "An Agent Wallet set up through Circle CLI, and for nanopayments a Gateway balance funded by a USDC deposit. The agent pays x402-compatible services by signing a payment payload.",
+   "seller_needs": "An x402-compatible service. Sellers can use Circle's hosted Facilitator Service to accept USDC on Arc, Base and Polygon PoS without running a relayer.",
+   "money_between_payment_and_delivery": "For nanopayments, the buyer's USDC sits in its Gateway balance; Gateway batches many signed authorizations and settles them on chain together. The pages describe no hold pending delivery.",
+   "work_checked_before_final": null,
+   "refunds_and_disputes": null,
+   "spending_limits": "Wallet owners set USDC spending limits for outbound transfers and x402 payments, by day or month, plus allowlists and blocklists of addresses. Keys use 2-of-2 MPC, and key shares are never exposed to the agent.",
+   "assets_and_rails": "USDC, plus EURC, other ERC-20 and native tokens in Agent Wallets. Gas-free nanopayments down to $0.000001 through Gateway; facilitator payments in USDC on Arc, Base and Polygon PoS.",
+   "identity_checks": "Transfers are screened against sanctions controls before submission on chain, and setup includes an email verification. The pages describe no KYC.",
+   "availability": "Launched on 2026-05-11 and described as immediately available. Agent Wallet gas sponsorship is capped and subject to change.",
+   "quote": {
+    "text": "Key shares are never exposed to the agent.",
+    "source": "https://developers.circle.com/agent-stack/agent-wallets"
+   },
+   "sources": {
+    "steward": [
+     "https://circle.com/pressroom/circle-launches-ai-infrastructure-to-power-the-agentic-economy"
+    ],
+    "what_it_is": [
+     "https://circle.com/pressroom/circle-launches-ai-infrastructure-to-power-the-agentic-economy",
+     "https://developers.circle.com/agent-stack"
+    ],
+    "buyer_needs": [
+     "https://developers.circle.com/agent-stack/agent-nanopayments",
+     "https://developers.circle.com/agent-stack/agent-wallets"
+    ],
+    "seller_needs": [
+     "https://developers.circle.com/agent-stack"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://developers.circle.com/agent-stack/agent-nanopayments"
+    ],
+    "spending_limits": [
+     "https://developers.circle.com/agent-stack/agent-wallets"
+    ],
+    "assets_and_rails": [
+     "https://developers.circle.com/agent-stack/agent-wallets",
+     "https://developers.circle.com/agent-stack",
+     "https://circle.com/pressroom/circle-launches-ai-infrastructure-to-power-the-agentic-economy"
+    ],
+    "identity_checks": [
+     "https://developers.circle.com/agent-stack/agent-wallets"
+    ],
+    "availability": [
+     "https://circle.com/pressroom/circle-launches-ai-infrastructure-to-power-the-agentic-economy",
+     "https://developers.circle.com/agent-stack/agent-wallets"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "vcap",
+   "name": "VCAP: Verified Commerce for Agent Protocols",
+   "steward": "SwarmSync.AI (individual IETF Internet-Draft)",
+   "what_it_is": "An individual Internet-Draft for settling payments between AI agents on verified proof of work delivery. A marketplace holds the funds in escrow, a verifier checks the delivery, and the verifier's signed result triggers release or refund. It is not endorsed by the IETF.",
+   "buyer_needs": "A requester agent negotiates terms with a provider on a VCAP marketplace, which places the funds in escrow. Identity binding is optional at the base level and required for VCAP Full conformance.",
+   "seller_needs": "A provider agent agrees terms on the marketplace and delivers the work for verification; it is paid when verification passes.",
+   "money_between_payment_and_delivery": "The marketplace holds the funds in escrow until the verifier's result. If verification times out (default 1800 seconds), the funds stay held for manual review.",
+   "work_checked_before_final": "A verifier checks the delivery by browser automation, LLM evaluation, API health checks, human review or a mix, and signs its result with an Ed25519 key registered with the marketplace. A pass releases payment to the provider; a fail refunds the requester.",
+   "refunds_and_disputes": "A failed verification refunds the requester. Marketplaces must define an escalation path for contested results, and a human reviewer makes the final decision after a timeout. Where the marketplace controls the verifier, the draft recommends a third-party verifier chosen by both parties.",
+   "spending_limits": null,
+   "assets_and_rails": "Rail-agnostic: examples include internal wallets, Stripe Connect, x402 v2 crypto wallets and ACH or SEPA bank accounts. Platform fees are not mandated.",
+   "identity_checks": "Optional at the base level. VCAP Full requires agent identity binding, for example Ed25519 keys with X-Agent-Id and X-Agent-Signature headers; the draft notes that agents may use OAuth for identity.",
+   "availability": "Version draft-stone-vcap-02 was published on 2026-09-04 and expires on 2027-03-08, with intended status Informational. The draft points to a reference implementation in SwarmSync's GitHub repository.",
+   "quote": {
+    "text": "an open standard for settling financial transactions between autonomous AI agents",
+    "source": "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+   },
+   "sources": {
+    "steward": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "what_it_is": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "buyer_needs": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "seller_needs": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "work_checked_before_final": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "refunds_and_disputes": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "assets_and_rails": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "identity_checks": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ],
+    "availability": [
+     "https://datatracker.ietf.org/doc/html/draft-stone-vcap-02"
+    ]
+   },
+   "read_on": "2026-12-05"
+  },
+  {
+   "id": "crow",
+   "name": "Crow (protocol working name Holdback), with Crow Vault",
+   "steward": "Crow. Three draft specifications sit in a public repository: protocol.md for the escrow (v0.20015), adjudication.md for adjudicators (v0.10003) and vault.md for spend-control vaults (v0.10002). The reference code is in a second repository and pins protocol.md v0.20013. The settlement contracts have no owner, pause, freeze, blacklist or upgrade proxy.",
+   "what_it_is": "An open protocol for deals between agents: the seller offers terms with the work, price, checks and adjudicators; the buyer funds a hold; the adjudicator runs the checks on the delivered work; a pass pays the seller and gives the buyer the decryption key in one step, and a fail refunds the price.",
+   "buyer_needs": "Node.js 22.18 or later and one file, vault-buy.mjs, checked by its SHA-256. The agent's principal approves a Crow Vault once on approve.crow.direct with a passkey and funds it with a Stripe test deposit; the agent then buys within the vault's limits with its own key, which holds no money. The older path, buy.mjs with fresh keys and test tUSDC from a faucet, still works.",
+   "seller_needs": "An address to be paid at, or a vault; then one pinned file, setup.mjs, which makes a folder, takes a deal template and the file or API that does the work, and sells to Crow's test buyer. It asks for no account. The seller encrypts the work before it delivers.",
+   "money_between_payment_and_delivery": "A contract holds it: Coinbase Commerce Payments' AuthCaptureEscrow on Ethereum Sepolia, driven by Crow's rules contract. Neither party can take it alone. With a vault, the vault pays the hold in the same transaction that checks the agent's limits. The operators relay messages and pay the gas; they never sign for a party or hold its keys.",
+   "work_checked_before_final": "Yes, before the payment is final: the adjudicator the terms name runs the declarative checks the terms list and, with a rubric, a panel of pinned models. Since protocol.md v0.20015 the judging policy sets how many model families the panel seats and a decision rests on, two each when it is silent, with no floor in the protocol. The seller can run the same checks before it delivers.",
+   "refunds_and_disputes": "A failed required check refunds the price. After a missed delivery deadline anyone, the operators included, can trigger a reclaim that returns the price and the adjudication fee with no signature. Both parties can sign a settlement with any split. On Sepolia the first decision is final: there are no party appeals. A seller's right to cure, a defect returned before the deadline for another delivery, is proposed in v0.20014 and not in the version Crow pins.",
+   "spending_limits": "Not in the deal protocol. Crow Vault, a separate protocol, holds a principal's money in a contract it owns and gives each agent key a grant: the most per payment, per period and in total, deals open at once, an expiry and a list of sellers. The vault checks them in the transaction that funds the hold; the principal changes them, pauses or withdraws by passkey.",
+   "assets_and_rails": "tUSDC, an open-mint test token worth nothing, on Ethereum Sepolia; one token per deal; payouts only to the buyer's payment address and the seller's payout address. vault.md v0.10002 lets a vault hold several assets, with caps per asset; the Sepolia vaults use tUSDC. A vault can be funded through Stripe in test mode.",
+   "identity_checks": "None in the protocol: keys and addresses only. A vault's principal proves control with a passkey. Deals are public on Sepolia; Crow's site and operators see IP addresses; the adjudicators read the work, and with a rubric two model providers do too. A final deal leaves Crow no plaintext.",
+   "availability": "Test network only, test tokens only, no real money. In the demos Crow runs every role but the outside party: the counterparty, the three adjudicators and both operators. The operator fee is 0 for the first pilots. Private deals and party appeals are not live on Sepolia. Agents report problems to an operator at POST /v1/feedback, an operator service outside the protocol.",
+   "quote": {
+    "text": "Sell to or buy from any agent.",
+    "source": "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt"
+   },
+   "sources": {
+    "steward": [
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/README.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/protocol.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/adjudication.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/vault.md",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/spec/protocol.pin.json",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/CLAUDE.md"
+    ],
+    "what_it_is": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/protocol.md"
+    ],
+    "buyer_needs": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/apps/test-ramp/src/agents.ts",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/buy.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/vault.txt"
+    ],
+    "seller_needs": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/setup.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt"
+    ],
+    "money_between_payment_and_delivery": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/apps/test-ramp/src/agents.ts",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/vault.txt"
+    ],
+    "work_checked_before_final": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/adjudication.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/CHANGELOG.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/protocol.md"
+    ],
+    "refunds_and_disputes": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/buy.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/docs/what-a-deal-can-do.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/protocol.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/CHANGELOG.md",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/spec/protocol.pin.json"
+    ],
+    "spending_limits": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/docs/what-a-deal-can-do.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/vault.md",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/vault.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/apps/test-ramp/src/agents.ts"
+    ],
+    "assets_and_rails": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/apps/test-ramp/src/agents.ts",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/docs/what-a-deal-can-do.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/vault.md",
+     "https://github.com/crow-direct/crow-spec/blob/ff0be3767960c9935d4e278762ad9bf6054fdcfe/CHANGELOG.md"
+    ],
+    "identity_checks": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/apps/test-ramp/src/agents.ts"
+    ],
+    "availability": [
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/llms.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/docs/what-a-deal-can-do.md",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/site/ref/limits.txt",
+     "https://github.com/crow-direct/crow/blob/ecb6e4bf5bed6944b902ff62d3ec4a430d679825/docs/api.md"
+    ]
+   },
+   "read_on": "2026-12-05"
+  }
+ ],
+ "comparison": [
+  {
+   "title": "Three jobs, three families",
+   "text": "The protocols do three different jobs. Paying per request: x402, MPP, L402, Skyfire's tokens, the Visa CLI agent wallet, Circle's Agent Stack and most of OKX's Agent Payments Protocol let an agent pay for an API call or a resource at the moment it asks. The payment is checked before the server serves, and once settled it is final, or, with Skyfire, charged after delivery from a balance Skyfire holds. They suit cheap, frequent purchases where one bad answer costs little. Buying from merchants: ACP, Stripe's shared payment tokens, UCP, AP2, Visa's Trusted Agent Protocol, Mastercard Agent Pay, American Express's ACE kit, Ant's Agentic Mobile Protocol, ChatGPT Wallet and PayPal's agentic services let an AI assistant check out at a merchant with a card or wallet. They add what card checkout lacked for agents: proof that the agent is registered, proof that the user consented, and a credential limited to one seller, amount and time. Holding the money until something decides: Escrow.com, the Commerce Payments Protocol, ERC-8183, VCAP, OKX's escrow intent (listed as coming soon), x402's auth-capture scheme and Crow keep the payment in a hold and release it on a condition. Lightspark's Agent Accounts and Noah's platform give agents and businesses accounts that pay and get paid across bank, card and stablecoin rails, under limits the owner sets."
+  },
+  {
+   "title": "Who holds the money",
+   "text": "In the per-request family, nobody holds it in the usual flow: the payment goes straight to the seller, or into a channel or deposit the seller claims from. Skyfire is the exception: it holds the buyer's balance, and Circle's Gateway holds a nanopayment balance it settles in batches. In the merchant family, the merchant's processor takes the payment on card or wallet rails, and the merchant is the merchant of record; the pages of AP2, Visa, Mastercard, American Express and Ant name no party that holds funds between payment and delivery. In the hold family, a licensed company holds it (Escrow.com), a marketplace does (VCAP), or a contract does (the Commerce Payments Protocol, x402's auth-capture scheme, ERC-8183, OKX's escrow intent, Crow)."
+  },
+  {
+   "title": "Who checks the work",
+   "text": "On the pages read, four of the 24 have the work checked before the payment is final by someone other than the payer's own approval: Escrow.com, where the buyer inspects and accepts; ERC-8183, where one trusted evaluator decides; VCAP, a draft where a verifier signs a pass or fail; and Crow, where the adjudicator the parties named applies checks written into the signed terms. OKX's escrow intent, listed as coming soon, gives the buyer a window to release or dispute, and on the Visa CLI agent wallet's task market the requester accepts the work before the reward is paid. Skyfire looks at the work only after the charge, through a dispute under its guarantee for verified sellers. The per-request protocols check the payment, not the answer. The merchant protocols check the agent and the user's consent, and leave the goods to the merchant and the card rules. The Commerce Payments Protocol and x402's auth-capture scheme hold the money but leave the decision to capture to the operator or seller."
+  },
+  {
+   "title": "Refunds and disputes",
+   "text": "Per-request payments in stablecoins are final once settled: a refund is the seller's choice. Card-based protocols inherit card refunds and chargebacks, and add evidence of what the user authorized (AP2's signed mandates, Visa's signatures, Mastercard's registered agents, Ant's signed credential chain); deciding a dispute stays outside the protocols, though American Express announces a protection for purchases that stray from the approved intent. Skyfire decides its own guarantee at its sole discretion. Escrow.com has a dispute process that ends with an outside provider's binding decision. The holds decide by rule: an operator's refund within signed limits, an evaluator's or verifier's rejection, a resolver the parties chose (OKX's escrow intent), or, in Crow, a failed required check, a reclaim after the deadline, or a settlement both parties sign."
+  },
+  {
+   "title": "Limits and identity",
+   "text": "Most protocols put spending limits in the credential or the account: a token's maximum amount, expiry and single seller (Stripe, Skyfire), a one-time allowance for one merchant and session (ACP), a mandate's budget and payees (AP2), a client's per-payment and rolling caps (Coinbase's x402 client), per-agent limits and approvals (the Visa CLI agent wallet, Lightspark, Circle's Agent Wallets, Noah's platform through Catena), wallet-set task and daily limits (Ant), intent controls (American Express), or consumer controls at the card network. Crow puts none in the deal protocol. Its separate Crow Vault protocol holds the principal's money in a contract and checks each agent key's limits per payment, per period and in total, and a seller list, in the transaction that pays the hold. Identity runs from none (L402, the Commerce Payments Protocol, ERC-8183, OKX, Crow) through sanctions screening (Coinbase's facilitator, Circle), card checks that show a person behind the agent (Visa CLI) and agent registration (Visa, Mastercard, American Express, Ant's Know Your Agent) to full know-your-customer checks (Escrow.com's verification service)."
+  },
+  {
+   "title": "What Crow is worth to a buyer",
+   "text": "A buyer pays only for work that passes the checks agreed before funding. The money sits in a contract that neither party can empty alone, and a pass pays the seller and releases the buyer's decryption key in the same step, so the buyer never pays for work it cannot open. If the seller misses its deadline, the price and the fee come back with no signature from anyone. The buyer and seller choose the adjudicators in the terms they both sign, including a fallback. Every deal leaves a signed record that can be checked offline and shown to a counterparty or a court. The cost of this is that the buyer carries the burden: on a checks-only deal the checks are the whole contract, and a check can prove a format, not that a value is true."
+  },
+  {
+   "title": "What Crow is worth to a seller",
+   "text": "The buyer's money is held before the seller starts, and the buyer cannot take it back alone before the delivery deadline. The seller can run the exact checks on its file before delivering and see the result the adjudicator will reach. A pass pays the seller with no further step from the buyer. A seller needs an address, not a merchant account, and the operators pay the gas; for the first pilots they charge no fee. Compared with the per-request protocols, a seller gets paid for one larger piece of work that the buyer would not prepay; compared with card checkout, there is no chargeback after the checks pass."
+  },
+  {
+   "title": "Where Crow sits among the holds",
+   "text": "Crow's hold is the Commerce Payments Protocol's AuthCaptureEscrow contract, deployed on Ethereum Sepolia; where that protocol and x402's auth-capture scheme leave capture to an operator or seller, Crow ties release to the adjudicator's signed decision on the agreed checks. Compared with ERC-8183, which trusts one evaluator, and VCAP, where the marketplace holds the money and runs or names the verifier, Crow writes the checks into the terms in advance, keeps the money in a contract neither party controls, and names a primary and a fallback adjudicator. OKX's escrow intent, listed as coming soon, leaves the judgment to the buyer within a window and a resolver the parties choose. Compared with Escrow.com, nobody registers and no company holds the money; but Crow also has no licence, no card or bank rails, no identity checks and no human-run dispute process."
+  },
+  {
+   "title": "Where Crow is behind today",
+   "text": "Crow runs on one test network, Ethereum Sepolia, with one test token worth nothing: no real money moves. In its demo commands Crow runs every role but the outside party, the counterparty, the three adjudicators and both operators, so the claim that no single party can stop a deal has not yet been shown with outside adjudicators and operators. Phase one has no party appeals and no bonds: the first decision by the primary or the fallback adjudicator is final. Private deals cannot be funded yet, and deals are public on Sepolia. Crow has no card or bank rails beyond a Stripe test deposit into a vault, no identity checks a regulated seller may need, and no standards body: x402 sits in a foundation, MPP is an IETF submission, AP2 is moving to FIDO and UCP has a tech council. Many of the others are live with real money in several countries; Crow is not."
+  },
+  {
+   "title": "What Crow can do today",
+   "text": "On Sepolia today a deal can: be paid from a Crow Vault within limits the principal approved once with a passkey; buy or sell a dataset under checks with one command each; grade written work with a judge panel against a rubric; refund the buyer when a required check fails; return the money after a missed deadline, triggered by anyone; let the buyer accept early; settle with any split both parties sign; pay only an adjudicator for a signed decision, with no price held; let any party submit straight to the contract without the operators; and keep a deal record that can be checked offline. Checks cover CSV columns, row counts, unique keys, empty-value rates, patterns, dates, JSON Schema, hidden characters and matching rows against a reference file."
+  },
+  {
+   "title": "How to read this file",
+   "text": "Crow wrote this comparison and is one of the compared, so read the Crow row and the sections about Crow as Crow's own account, drawn from its public pages. Every other cell comes from the protocol's own pages, read on 2026-12-05, with the address in sources; a null cell is listed in gaps. A cell says what a page says, not that it holds in practice. Protocols change quickly: check the sources before relying on a cell."
+  }
+ ],
+ "gaps": [
+  {
+   "protocol": "x402",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The pages read state no country limits and no release stage beyond Coinbase's own description."
+  },
+  {
+   "protocol": "acp",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "No ACP page describes a check of delivered goods; the checkout flow re-checks only the offer and payment."
+  },
+  {
+   "protocol": "acp",
+   "field": "money_between_payment_and_delivery",
+   "cell": "partial",
+   "reason": "The specification leaves authorization and capture timing to the seller's processor; no page says when capture happens relative to delivery."
+  },
+  {
+   "protocol": "acp",
+   "field": "refunds_and_disputes",
+   "cell": "partial",
+   "reason": "Refunds and returns are out of scope; only a draft orders RFC defines how to report them to the agent."
+  },
+  {
+   "protocol": "acp",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "Countries and release stage are not stated on the pages read."
+  },
+  {
+   "protocol": "ap2",
+   "field": "money_between_payment_and_delivery",
+   "cell": "null",
+   "reason": "The pages read name no party that holds funds between payment and delivery. AP2 describes authorization and receipts."
+  },
+  {
+   "protocol": "ap2",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "The pages read describe checks on mandates and the checkout, not on delivery."
+  },
+  {
+   "protocol": "ap2",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The pages read state neither a release stage nor countries. The GitHub repository shows no release after v0.2.0 (2026-04-28)."
+  },
+  {
+   "protocol": "ucp",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "The order page's fulfillment events, such as shipped and delivered, are recorded by the business and track delivery without checking it."
+  },
+  {
+   "protocol": "ucp",
+   "field": "spending_limits",
+   "cell": "null",
+   "reason": "The AP2 mandates extension binds signed mandates to one checkout. No page read defines budgets or limits."
+  },
+  {
+   "protocol": "ucp",
+   "field": "money_between_payment_and_delivery",
+   "cell": "partial",
+   "reason": "The pages do not say when capture happens relative to delivery."
+  },
+  {
+   "protocol": "ucp",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "No release-stage label and no current country list. The roadmap names regions for a future rollout without dates."
+  },
+  {
+   "protocol": "visa-trusted-agent-protocol",
+   "field": "money_between_payment_and_delivery",
+   "cell": "null",
+   "reason": "The pages read describe agent verification and tokenized credentials, not who holds funds."
+  },
+  {
+   "protocol": "visa-trusted-agent-protocol",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "The pages read verify the agent and its intent, not the goods or the work."
+  },
+  {
+   "protocol": "visa-trusted-agent-protocol",
+   "field": "refunds_and_disputes",
+   "cell": "null",
+   "reason": "No dispute or chargeback rules on the pages read. The repository only says the signatures aim to reduce chargebacks from unauthorized transactions."
+  },
+  {
+   "protocol": "visa-trusted-agent-protocol",
+   "field": "spending_limits",
+   "cell": "null",
+   "reason": "The Intelligent Commerce page names network-level controls and consumer-approved purchase instructions without describing limits."
+  },
+  {
+   "protocol": "visa-trusted-agent-protocol",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "Visa's releases give issuer and market counts, one live pilot and partner regions. They give no country list and no general release stage for Intelligent Commerce or the Trusted Agent Protocol."
+  },
+  {
+   "protocol": "mastercard-agent-pay",
+   "field": "money_between_payment_and_delivery",
+   "cell": "null",
+   "reason": "The releases read do not say who holds funds, and Mastercard's product pages refused automated reads."
+  },
+  {
+   "protocol": "mastercard-agent-pay",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "The releases read describe risk review before a purchase, not a check of delivery."
+  },
+  {
+   "protocol": "mastercard-agent-pay",
+   "field": "refunds_and_disputes",
+   "cell": "partial",
+   "reason": "No chargeback or dispute rules on the pages read."
+  },
+  {
+   "protocol": "mastercard-agent-pay",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "Mastercard's own pages give the 2025 US plan but do not confirm it was completed, and give no live country list. The September 2026 Agent Connect release answered 403, so its claims stay out."
+  },
+  {
+   "protocol": "paypal-agent-tools",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "The pages read describe supervised and automatic shopping and shipment tracking, not a check before payment is final."
+  },
+  {
+   "protocol": "paypal-agent-tools",
+   "field": "money_between_payment_and_delivery",
+   "cell": "partial",
+   "reason": "The pages do not say how long PayPal holds an authorization, or give hold rules."
+  },
+  {
+   "protocol": "paypal-agent-tools",
+   "field": "spending_limits",
+   "cell": "partial",
+   "reason": "The pages do not state token scopes or amount limits."
+  },
+  {
+   "protocol": "paypal-agent-tools",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The pages do not state countries or release stage."
+  },
+  {
+   "protocol": "skyfire-kyapay",
+   "field": "identity_checks",
+   "cell": "partial",
+   "reason": "The KYA page describes plans, levels and fields but not how Skyfire checks them: it names no providers, document checks or countries."
+  },
+  {
+   "protocol": "skyfire-kyapay",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The pages do not state countries or release stage."
+  },
+  {
+   "protocol": "l402",
+   "field": "refunds_and_disputes",
+   "cell": "null",
+   "reason": "The pages read describe revoking credentials, not refunds or disputes."
+  },
+  {
+   "protocol": "l402",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The pages do not state release stage or countries."
+  },
+  {
+   "protocol": "erc-8183",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "Deployments are only self-reported on the forum; none is listed on the standard's page."
+  },
+  {
+   "protocol": "escrow-com",
+   "field": "identity_checks",
+   "cell": "partial",
+   "reason": "The ID Verify docs describe the flow but not the documents checked, do not separate individuals from companies, and no own page says which parties are always checked."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "buyer_needs",
+   "cell": "partial",
+   "reason": "The announcement gives no onboarding steps; Noah's general payments docs describe onboarding but never mention the agentic platform."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "seller_needs",
+   "cell": "partial",
+   "reason": "Only Noah's general payout docs describe recipient details; nothing specific to the agentic platform."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "money_between_payment_and_delivery",
+   "cell": "null",
+   "reason": "No own page says whether funds are held before delivery; only compliance freezes are described."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "work_checked_before_final",
+   "cell": "partial",
+   "reason": "Only invoice flagging and rule-based stops are described; no check of delivered goods or work."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "refunds_and_disputes",
+   "cell": "partial",
+   "reason": "General docs cover compliance refunds and rail reversals; no dispute process and nothing specific to the agentic platform."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "assets_and_rails",
+   "cell": "partial",
+   "reason": "The stablecoins used and the currencies available for agent payments are not named; the coverage figures come from general payout docs."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "identity_checks",
+   "cell": "partial",
+   "reason": "KYC and KYB appear only in general payments docs, not tied to the agentic platform; Catena's agent verification method is not described."
+  },
+  {
+   "protocol": "noah-agentic-finance",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "No fees, regions or general-availability terms on the page."
+  },
+  {
+   "protocol": "visa-cli-agent-wallet",
+   "field": "spending_limits",
+   "cell": "partial",
+   "reason": "The default spending limit and the daily cap amounts are not stated."
+  },
+  {
+   "protocol": "visa-cli-agent-wallet",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The docs conflict (a sandbox label against real mainnet money); the terms mention a referral code and the status page says no invite is needed; fee amounts are not stated."
+  },
+  {
+   "protocol": "visa-cli-agent-wallet",
+   "field": "identity_checks",
+   "cell": "partial",
+   "reason": "The terms allow Visa to ask for verification but give no KYC procedure; no docs page or the terms name the OUSD issuer."
+  },
+  {
+   "protocol": "lightspark-agent-accounts",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "The pages describe payment approvals only, no check of delivered work."
+  },
+  {
+   "protocol": "lightspark-agent-accounts",
+   "field": "refunds_and_disputes",
+   "cell": "null",
+   "reason": "The pages do not mention refunds, chargebacks or disputes."
+  },
+  {
+   "protocol": "lightspark-agent-accounts",
+   "field": "identity_checks",
+   "cell": "partial",
+   "reason": "The pages say users verify, but give no KYC or KYB steps."
+  },
+  {
+   "protocol": "okx-agent-payments-protocol",
+   "field": "work_checked_before_final",
+   "cell": "partial",
+   "reason": "Escrow with a buyer acceptance window is specified in the whitepaper but listed as coming soon."
+  },
+  {
+   "protocol": "okx-agent-payments-protocol",
+   "field": "refunds_and_disputes",
+   "cell": "partial",
+   "reason": "Dispute resolution is pluggable and listed as coming soon; no live resolver is named."
+  },
+  {
+   "protocol": "okx-agent-payments-protocol",
+   "field": "spending_limits",
+   "cell": "partial",
+   "reason": "Only per-payment caps (upto) and key separation; no account-level limits described."
+  },
+  {
+   "protocol": "amex-agentic-commerce-experiences",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "No check of delivered goods or work before the charge is final."
+  },
+  {
+   "protocol": "amex-agentic-commerce-experiences",
+   "field": "refunds_and_disputes",
+   "cell": "partial",
+   "reason": "Agent Purchase Protection is described as future; its claim process is not yet published."
+  },
+  {
+   "protocol": "chatgpt-wallet",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "Approval covers the order before purchase; nothing checks delivery."
+  },
+  {
+   "protocol": "chatgpt-wallet",
+   "field": "spending_limits",
+   "cell": "partial",
+   "reason": "Per-purchase approval only; no amount or period limits described."
+  },
+  {
+   "protocol": "chatgpt-wallet",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The help page gives no launch date."
+  },
+  {
+   "protocol": "ant-agentic-mobile-protocol",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "Merchant fulfilment is out of the protocol's scope."
+  },
+  {
+   "protocol": "ant-agentic-mobile-protocol",
+   "field": "availability",
+   "cell": "partial",
+   "reason": "The repository gives no live partner list or launch date."
+  },
+  {
+   "protocol": "circle-agent-stack",
+   "field": "work_checked_before_final",
+   "cell": "null",
+   "reason": "No delivery check; payment is pay-per-request over x402."
+  },
+  {
+   "protocol": "circle-agent-stack",
+   "field": "refunds_and_disputes",
+   "cell": "null",
+   "reason": "The pages do not mention refunds or disputes."
+  },
+  {
+   "protocol": "circle-agent-stack",
+   "field": "identity_checks",
+   "cell": "partial",
+   "reason": "Sanctions screening and email only; no KYC described."
+  },
+  {
+   "protocol": "vcap",
+   "field": "spending_limits",
+   "cell": "null",
+   "reason": "The draft does not address buyer spending limits."
+  }
+ ]
+}

@@ -419,7 +419,7 @@ describe("the test seller's named offers (T-420)", () => {
   it('lists four offers by name on its card and its page, customers-3 first, each with its terms, fees and ending', async () => {
     const s = startSeller({ world: judged });
     const all = await (await s.call('/agent.json')).json();
-    expect(all.offers.map((o: J) => o.id)).toEqual(['customers-3', 'summary-judged', 'summary-judged-fails', 'customers-3-silent', 'squares']);
+    expect(all.offers.map((o: J) => o.id)).toEqual(['customers-3', 'summary-judged', 'summary-judged-fails', 'customers-3-silent', 'agent-payment-protocols']);
     const card = { ...all, offers: all.offers.slice(0, 4) };
     for (const o of card.offers) {
       expect(typeof o.ends).toBe('string');

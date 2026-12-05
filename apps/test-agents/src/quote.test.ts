@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sampleResult } from '../../../examples/setup-sample-api.ts';
 import { knownPins } from '../../../examples/verify.ts';
 import { QUOTE_LIMITS, QUOTE_TIMING } from './catalog.ts';
+import { PROTOCOLS_ID, PROTOCOLS_PRICE_UNITS, protocolsWork } from './protocols.ts';
 import { QUOTE_ID, QUOTE_PRICE_UNITS, readQuote } from './quote.ts';
 import { TestSeller, type Limits, type SellerOptions } from './seller.ts';
 import { serveWorld, type TestWorld } from './test-world.ts';
@@ -92,22 +93,27 @@ beforeAll(async () => {
 });
 afterAll(() => demo.close());
 
+const BOUGHT = [
+  { name: 'the protocols dataset, the card\'s quoted offer', id: PROTOCOLS_ID, scope: '{}', price: PROTOCOLS_PRICE_UNITS, path: '/protocols', listed: true, checks: [['shape', undefined, undefined], ['hidden', undefined, { total: 0 }]], work: protocolsWork() },
+  { name: 'squares.csv, off the card and still at its pinned address', id: QUOTE_ID, scope: '{"rows":5}', price: QUOTE_PRICE_UNITS, path: '', listed: false, checks: [['cols', undefined, undefined], ['rows', 5, 5], ['uniq', undefined, undefined]], work: new TextDecoder().decode(sampleResult({ rows: 5 })) },
+];
+
 describe('a buyer that follows buy.txt with the pinned buy.mjs', () => {
-  it('gets a quote, stops for approval, funds, receives the work, and the deal is Released', async () => {
+  it.each(BOUGHT)('buys $name: gets a quote, stops for approval, funds, receives the work, and the deal is Released', async (row) => {
     const s = await serveSeller(demo.urls);
     const dir = crowBuy();
     try {
       const card = await (await fetch(`${s.url}/agent.json`)).json();
-      const offer = card.offers.find((o: J) => o.id === QUOTE_ID);
-      expect(offer.pricing).toEqual({ kind: 'quoted', quote: `${s.url}/quote`, defaults: `${s.url}/defaults` });
-      const stop = await buy(dir, demo.urls, [offer.pricing.quote, 'deal-1', '{"rows":5}', '5000000', offer.pricing.defaults]);
+      const pricing = { kind: 'quoted', quote: `${s.url}${row.path}/quote`, defaults: `${s.url}${row.path}/defaults` };
+      expect(card.offers.find((o: J) => o.id === row.id)?.pricing).toEqual(row.listed ? pricing : undefined);
+      const stop = await buy(dir, demo.urls, [pricing.quote, 'deal-1', row.scope, '5000000', pricing.defaults]);
       expect(stop.code, stop.stderr).toBe(3);
       const shown = JSON.parse(stop.stdout.trim().split('\n').pop()!);
       expect(shown.approval).toBe('needed');
       expect(shown.seller).toBe(card.seller);
-      expect(shown.price).toEqual({ token: pin.token.id, amount: QUOTE_PRICE_UNITS });
+      expect(shown.price).toEqual({ token: pin.token.id, amount: row.price });
       expect(shown.differences.filter((d: J) => !['createdAt', 'settlementTime'].includes(d.field))).toEqual([]);
-      expect(shown.checks.map((c: J) => [c.id, c.min, c.max])).toEqual([['cols', undefined, undefined], ['rows', 5, 5], ['uniq', undefined, undefined]]);
+      expect(shown.checks.map((c: J) => [c.id, c.min, c.max])).toEqual(row.checks);
       const approve = stop.stderr.trim().split('\n').pop()!;
       expect(approve).toMatch(/node buy\.mjs approve deal-1 0x[0-9a-f]{64} 5000000$/);
       const id = /approve deal-1 (0x[0-9a-f]{64})/.exec(approve)![1]!;
@@ -115,7 +121,7 @@ describe('a buyer that follows buy.txt with the pinned buy.mjs', () => {
       expect(end.code, end.stderr).toBe(0);
       const done = JSON.parse(end.stdout.trim().split('\n').pop()!);
       expect(done).toMatchObject({ commitmentId: id, outcome: 'Released' });
-      expect(done.work).toBe(new TextDecoder().decode(sampleResult({ rows: 5 })));
+      expect(done.work).toBe(row.work);
       const state = await (await fetch(`${demo.urls[0]}/v1/commitments/${id}`)).json();
       expect(state.escrowState).toBe('Released');
     } finally {
