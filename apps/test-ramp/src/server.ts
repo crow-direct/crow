@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Address, Hex } from 'viem';
 import { connectChain } from './chain.ts';
+import { agentsTxt } from './agents.ts';
 import { DEMO_PAGE } from './demo-page.ts';
+import { REQUEST_PAGE } from './request-page.ts';
+import { checkRequest } from './request.ts';
 import { envGuards } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action } from './owner.ts';
@@ -32,18 +35,27 @@ const owner = await connectOwner({
 });
 
 const port = Number(env['RAMP_PORT'] ?? '8790');
-const origin = env['RAMP_ORIGIN'] ?? `http://localhost:${port}`;
+const fixedOrigin = env['RAMP_ORIGIN'];
+const HOST = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
+
+function originOf(req: IncomingMessage): string {
+  if (fixedOrigin) return fixedOrigin;
+  const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? `localhost:${port}`).split(',')[0]!.trim();
+  const proto = String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0]!.trim();
+  if (!HOST.test(host) || (proto !== 'http' && proto !== 'https')) return `http://localhost:${port}`;
+  return `${proto}://${host}`;
+}
 const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.etherscan.io/tx/';
 const store = fileStore(env['RAMP_STATE_FILE'] ?? 'test-ramp-state.json');
 const deps: RampDeps = {
   chain,
   store,
-  openCheckout: ({ vault, cents, back }) =>
+  openCheckout: ({ vault, cents, back, origin }) =>
     createCheckoutSession(fetch, stripeKey, {
       vault,
       cents,
-      successUrl: back === 'demo' ? `${origin}/demo?session={CHECKOUT_SESSION_ID}` : `${origin}/funded?session={CHECKOUT_SESSION_ID}`,
-      cancelUrl: back === 'demo' ? `${origin}/demo` : `${origin}/?vault=${vault}`,
+      successUrl: back === 'funded' ? `${origin}/funded?session={CHECKOUT_SESSION_ID}` : `${origin}/${back}?session={CHECKOUT_SESSION_ID}`,
+      cancelUrl: back === 'funded' ? `${origin}/?vault=${vault}` : `${origin}/${back}?resume=1`,
       methods: (env['RAMP_PAYMENT_METHODS'] ?? '').split(',').map((m) => m.trim()).filter((m) => /^[a-z_]+$/.test(m)),
     }),
 };
@@ -59,6 +71,10 @@ function status(record: MintRecord): Record<string, string> {
 }
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'";
+
+function text(res: ServerResponse, page: string): void {
+  res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(page);
+}
 
 function html(res: ServerResponse, page: string): void {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP }).end(page);
@@ -87,14 +103,33 @@ function action(input: Record<string, unknown>): Action {
 
 createServer(async (req, res) => {
   try {
-    const url = new URL(req.url ?? '/', origin);
+    const origin = originOf(req);
+    const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
+    if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(res, agentsTxt(origin));
+    if (req.method === 'GET' && path === '/r') return html(res, REQUEST_PAGE);
+    if (req.method === 'POST' && path === '/r/check') {
+      const input = JSON.parse(await body(req)) as Record<string, unknown>;
+      return send(res, 200, checkRequest(new URLSearchParams(str(input['query'], 'query'))));
+    }
+    if (req.method === 'POST' && path === '/r/prepare') {
+      const input = JSON.parse(await body(req)) as Record<string, unknown>;
+      const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
+      const checked = checkRequest(new URLSearchParams(str(input['query'], 'query')));
+      return send(res, 201, await owner.setup(key, checked.request));
+    }
+    const st = req.method === 'GET' && path.match(/^\/r\/status\/(0x[0-9a-fA-F]{40})\/([0-9]{1,78})$/);
+    if (st) {
+      const vault = st[1] as Address;
+      const b = await owner.budget(vault, BigInt(st[2]!));
+      return send(res, 200, { balance: baseUnitsToUsd(await owner.balance(vault)), total: baseUnitsToUsd(b.total), spent: baseUnitsToUsd(b.spent), left: baseUnitsToUsd(b.total - b.spent), percentLeft: b.total === 0n ? 0 : Number(((b.total - b.spent) * 100n) / b.total), paused: b.paused, closed: b.closed });
+    }
     if (req.method === 'GET' && path === '/') return html(res, ADD_FUNDS_PAGE);
     if (req.method === 'GET' && path === '/funded') return html(res, FUNDED_PAGE);
     if (req.method === 'GET' && path === '/demo') return html(res, DEMO_PAGE);
     if (req.method === 'POST' && path === '/checkout') {
       const input = JSON.parse(await body(req)) as { vault: unknown; usd: unknown; back?: unknown };
-      return send(res, 201, await startCheckout(deps, input));
+      return send(res, 201, await startCheckout(deps, input, origin));
     }
     if (req.method === 'POST' && path === '/webhook') {
       const raw = await body(req);
@@ -127,8 +162,10 @@ createServer(async (req, res) => {
         clientDataJSON: Buffer.from(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))).toString('utf8'),
         signature: b64urlToBytes(str(input['signature'], 'signature')),
       });
-      const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}` };
+      const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
       if (done.agent) out['agent'] = done.agent;
+      if (done.agentKey) out['agentKey'] = done.agentKey;
+      if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
       if (done.action.kind === 'withdraw') {
         const vault = str(input['vault'], 'vault');
         const source = refundable(store, vault, done.baseUnits);
@@ -144,4 +181,4 @@ createServer(async (req, res) => {
   } catch (err) {
     send(res, err instanceof RangeError ? 400 : 500, { type: err instanceof RangeError ? 'invalid' : 'error', detail: err instanceof Error ? err.message : String(err) });
   }
-}).listen(port, () => console.log(`test ramp listening on ${origin}; open ${origin}/demo. Stripe test mode only, tUSDC worth nothing`));
+}).listen(port, () => console.log(`test ramp listening on http://localhost:${port}; agents read /agents.txt, people open /demo. Stripe test mode only, tUSDC worth nothing`));

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { connectOwner } from '../src/owner.ts';
 import { challengeOf, publicKeyFromSpki } from '../src/webauthn.ts';
+import { checkRequest } from '../src/request.ts';
 
 const rpcUrl = process.env['FORK_RPC_URL'] ?? 'http://127.0.0.1:8546';
 const anvilKey = `0x${Buffer.from(mnemonicToAccount('test test test test test test test test test test test junk').getHdKey().privateKey!).toString('hex')}` as const;
@@ -58,3 +59,19 @@ try {
   console.log('stranger passkey refused:', (e as Error).message.slice(0, 120));
 }
 console.log('balance at end', await owner.balance(vault));
+
+const second = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const signWith = (hash: `0x${string}`) => {
+  const authenticatorData = new Uint8Array([...createHash('sha256').update('localhost').digest(), 0x05, 0, 0, 0, 1]);
+  const clientDataJSON = JSON.stringify({ type: 'webauthn.get', challenge: challengeOf(hash), origin: 'http://localhost:8790', crossOrigin: false });
+  const data = new Uint8Array([...authenticatorData, ...createHash('sha256').update(clientDataJSON).digest()]);
+  return { authenticatorData, clientDataJSON, signature: new Uint8Array(sign('sha256', data, { key: second.privateKey, dsaEncoding: 'der' })) };
+};
+const req = checkRequest(new URLSearchParams('org=Acme%20Robotics&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500')).request;
+const setup = await owner.setup(publicKeyFromSpki(new Uint8Array(second.publicKey.export({ format: 'der', type: 'spki' }))), req);
+console.log('one-approval setup:', setup.display.join(' | '));
+const done = await owner.submit(setup.hash, signWith(setup.hash));
+console.log('setup landed in one request', done.tx, 'vault', done.vault, 'agent key returned', Boolean(done.agentKey));
+const b = await owner.budget(done.vault, done.grantId!);
+console.log('budget total', b.total, 'spent', b.spent, 'paused', b.paused);
+if (b.total !== 2_000_000_000n) { console.log('FAIL: budget total is wrong'); process.exitCode = 1; }

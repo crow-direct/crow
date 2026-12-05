@@ -26,20 +26,21 @@ export interface Store {
   entries(): Array<[string, MintRecord]>;
 }
 
-export type Return = 'funded' | 'demo';
+export type Return = 'funded' | 'demo' | 'r';
 
 export interface RampDeps {
   chain: Chain;
   store: Store;
-  openCheckout(input: { vault: string; cents: bigint; back: Return }): Promise<CheckoutSession>;
+  openCheckout(input: { vault: string; cents: bigint; back: Return; origin: string }): Promise<CheckoutSession>;
 }
 
-export async function startCheckout(deps: RampDeps, input: { vault: unknown; usd: unknown; back?: unknown }): Promise<CheckoutSession> {
+export async function startCheckout(deps: RampDeps, input: { vault: unknown; usd: unknown; back?: unknown }, origin = ''): Promise<CheckoutSession> {
   if (typeof input.usd !== 'string') throw new RangeError('Enter a whole dollar amount, such as 25.');
   const cents = usdToCents(input.usd);
   if (typeof input.vault !== 'string' || !ADDRESS.test(input.vault)) throw new RangeError('Enter your vault address: 0x followed by 40 hexadecimal characters.');
   if (!(await deps.chain.isFundableVault(input.vault as `0x${string}`))) throw new RangeError('That address is not a Crow Vault on the test network.');
-  return deps.openCheckout({ vault: input.vault, cents, back: input.back === 'demo' ? 'demo' : 'funded' });
+  const back: Return = input.back === 'demo' || input.back === 'r' ? input.back : 'funded';
+  return deps.openCheckout({ vault: input.vault, cents, back, origin });
 }
 
 export type FulfilResult =

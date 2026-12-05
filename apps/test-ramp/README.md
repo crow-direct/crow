@@ -26,6 +26,25 @@ Each guarantee has a test in `src/ramp.test.ts`.
 
 The ramp is a funding adapter before the hold. It never holds tUSDC: the mint lands in the vault. Card data stays on Stripe's page. The gas key only pays gas for an open mint, so it guards no value. Anyone can mint tUSDC directly, so the ramp going offline stops no deal. In production each party uses its own regulated ramp that delivers USDC to the vault's address; the vault needs no change for that.
 
+## Set up by talking to an agent (request links)
+
+Any agent, even a chat window with no tools, can prepare the whole setup:
+
+1. The agent reads `/agents.txt` (also served as `/llms.txt`). It tells the agent to ask every question first (organization, agent name, budget, limits, duration, how much to add), then send one link.
+2. The link is `/r?org=…&agentName=…&total=…&perPurchase=…&perDay=…&days=…&fund=…`. The page checks it, fills safe defaults, and warns in plain words about unusual values; it never refuses a value just for being unusual.
+3. The person creates a passkey and approves once. One request deploys the passkey wallet, creates the vault and sets the agent's budget. The signed request waits 3 s in the browser with Undo before it is sent.
+4. The page shows the agent's key once (unless the link named the agent's own `agent=` address), then the Stripe step, then the vault balance and a budget bar.
+
+For a chat agent on another service to reach the demo, it needs a public address. A temporary Cloudflare quick tunnel gives one while it runs:
+
+```bash
+cloudflared tunnel --url http://localhost:8790
+```
+
+The server builds its links from the address the request arrived on, so `/agents.txt` and Stripe's return page use the tunnel's address.
+
+**Rehearsal** [measured, 2026-12-05, fork of Sepolia at block 12,273,941]: one request deployed a passkey wallet, created a vault and set a $2,000 budget; the vault reported total $2,000, spent $0.
+
 ## The full demo: passkey owner, bank deposit, withdrawal
 
 `/demo` walks one organization through the onboarding Rafa set on 2026-12-04, with test money end to end:

@@ -7,6 +7,8 @@ import { fulfil, refundable, startCheckout, type Chain, type RampDeps } from './
 import { memoryStore } from './store.ts';
 import { completedSession, verifyWebhook } from './stripe.ts';
 import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
+import { checkRequest } from './request.ts';
+import { agentsTxt } from './agents.ts';
 
 const VAULT = '0x1111111111111111111111111111111111111111';
 const OTHER = '0x2222222222222222222222222222222222222222';
@@ -206,5 +208,51 @@ describe('webhook signature', () => {
     ['a missing header', () => verifyWebhook(payload, '', secret, 1000)],
   ])('refuses %s', (_name, run) => {
     expect(run).toThrow(/webhook/);
+  });
+});
+
+describe('setup request links from an agent', () => {
+  const q = (s: string) => checkRequest(new URLSearchParams(s));
+
+  it('fills safe defaults from a total alone', () => {
+    const c = q('total=2000');
+    expect(c.request).toMatchObject({ org: 'Your organization', agentName: 'Procurement agent', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000' });
+    expect(c.warnings).toEqual([]);
+    expect(c.summary[1]).toContain('$500 per purchase and $1,000 per day');
+  });
+
+  it('keeps small budgets within themselves', () => {
+    expect(q('total=200').request).toMatchObject({ perPurchase: '200', perDay: '200' });
+  });
+
+  it.each([
+    ['total=2000&perPurchase=3000', /more than the whole budget/],
+    ['total=2000&perPurchase=800&perDay=500', /no single purchase can reach it/],
+    ['total=50000', /large/],
+    ['total=2000&days=400', /more than a year/],
+    ['total=2000&fund=500', /less than the \$2,000 budget/],
+    ['total=2000&fund=5000', /more than twice the budget/],
+  ])('warns, without refusing, for %s', (query, msg) => {
+    expect(q(query).warnings.join(' ')).toMatch(msg);
+  });
+
+  it.each([
+    ['perPurchase=500', /needs a total/],
+    ['total=1.5', /whole number/],
+    ['total=-3', /whole number/],
+    ['total=2000&agent=0x123', /agent key address/],
+  ])('refuses a malformed link %s', (query, msg) => {
+    expect(() => q(query)).toThrow(msg);
+  });
+
+  it('strips markup and control characters from names', () => {
+    expect(q('total=100&org=%3Cscript%3EAcme%0A').request.org).toBe('scriptAcme');
+  });
+
+  it('tells agents to ask first and send one link to this origin', () => {
+    const t = agentsTxt('https://demo.example');
+    expect(t).toContain('Ask every question first');
+    expect(t).toContain('https://demo.example/r?org=');
+    expect(t).toContain('TEST NETWORK ONLY');
   });
 });
