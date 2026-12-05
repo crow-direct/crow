@@ -67,6 +67,35 @@ export class LookupLimiter {
   }
 }
 
+export const visitorOf = (client: string): string => {
+  const ip = client.trim().toLowerCase();
+  if (!ip.includes(':')) return ip;
+  const head = ip.split('::')[0]!.split(':');
+  return `${head.slice(0, 4).join(':')}::/64`;
+};
+
+export class RateLimit {
+  private readonly hits = new Map<string, number[]>();
+  private readonly limit: number;
+  private readonly windowMs: number;
+
+  constructor(limit: number, windowMs: number) {
+    this.limit = limit;
+    this.windowMs = windowMs;
+  }
+
+  take(who: string, now = Date.now()): void {
+    const recent = (this.hits.get(who) ?? []).filter((t) => now - t < this.windowMs);
+    if (recent.length >= this.limit) {
+      this.hits.set(who, recent);
+      throw new RangeError('Too many requests from here. Nothing was approved, moved or charged. Wait a few minutes and try again.');
+    }
+    recent.push(now);
+    this.hits.set(who, recent);
+    if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (!v.some((t) => now - t < this.windowMs)) this.hits.delete(k);
+  }
+}
+
 export class RequestBook {
   private readonly byCode = new Map<string, PendingRequest>();
   private readonly now: () => number;

@@ -1,7 +1,7 @@
 import { formatEther, type Address, type Hex } from 'viem';
 import { agentsTxt } from './agents.ts';
 import { connectChain } from './chain.ts';
-import { LookupLimiter, RequestBook, showCode, type PendingRequest } from './codes.ts';
+import { LookupLimiter, RateLimit, RequestBook, showCode, visitorOf, type PendingRequest } from './codes.ts';
 import { envGuards } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
@@ -69,6 +69,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     ...(env['RAMP_ALLOW_LIST'] ? { allowList: env['RAMP_ALLOW_LIST'] as Address } : env['RAMP_FACTORY'] ? {} : { allowList: PINNED_ALLOW_LIST }),
     token,
     topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '3000000000000000'),
+    hourlyCapWei: BigInt(env['RAMP_HOURLY_CAP_WEI'] ?? '50000000000000000'),
     vaultIndex: input.vaultIndex,
     ...(input.agentIndex ? { agentIndex: input.agentIndex } : {}),
     factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, PINNED_FACTORY_CHECKED_AT - 5000)))),
@@ -81,6 +82,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const store = input.store;
   const book = new RequestBook(undefined, input.requests);
   const limiter = new LookupLimiter();
+  const costly = new RateLimit(30, 10 * 60_000);
+  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout']);
   const deps: RampDeps = {
     chain,
     store,
@@ -129,6 +132,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
       const origin = originOf(req);
       const url = new URL(req.url);
       const path = url.pathname;
+      if (req.method === 'POST' && (COSTLY.has(path) || /^\/agent\/0x[0-9a-fA-F]{40}\/gas$/.test(path))) costly.take(visitorOf(client));
       if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin, vaultBuySha));
       if (req.method === 'GET' && path === '/r' && url.search === '') return Response.redirect(`${origin}/`, 302);
       if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(REQUEST_PAGE);

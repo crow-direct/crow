@@ -118,6 +118,7 @@ export interface OwnerConfig {
   module?: Address;
   allowList?: Address;
   topUpWei: bigint;
+  hourlyCapWei?: bigint;
   factoryFromBlock?: bigint;
   vaultIndex?: { initial: Address[]; save(vaults: Address[]): void };
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
@@ -216,7 +217,16 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     return [...known.vaults];
   };
 
+  const outflow: Array<{ at: number; wei: bigint }> = [];
+  const HOURLY_CAP = cfg.hourlyCapWei ?? 30_000_000_000_000_000n;
   const send = async (to: Address, data: Hex, value = 0n): Promise<Hex> => {
+    if (value > 0n) {
+      const now = Date.now();
+      while (outflow.length && now - outflow[0]!.at > 3_600_000) outflow.shift();
+      const used = outflow.reduce((sum, o) => sum + o.wei, 0n);
+      if (used + value > HOURLY_CAP) throw new RangeError("Crow's test service has reached its hourly limit for test gas. Nothing was approved, moved or charged. Please try again in an hour.");
+      outflow.push({ at: now, wei: value });
+    }
     const hash = await writer.sendTransaction({ to, data, value, chain: null });
     const receipt = await reader.waitForTransactionReceipt({ hash });
     if (receipt.status !== 'success') throw new Error(`transaction reverted: ${hash}`);
@@ -234,8 +244,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const ensureFunded = async (account: Address, need: bigint): Promise<void> => {
     const have = await reader.getBalance({ address: account });
     if (have >= need) return;
-    const target = need * 2n > cfg.topUpWei ? need * 2n : cfg.topUpWei;
-    await send(account, '0x', target - have);
+    await send(account, '0x', need - have);
   };
 
   const opFees = async () => {
@@ -466,15 +475,20 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     async submit(hash, assertion) {
       const p = pending.get(hash);
       if (!p) throw new RangeError('This approval is unknown or already used.');
-      pending.delete(hash);
-      if (Date.now() > p.expires) throw new RangeError('This approval expired. Start again.');
+      if (Date.now() > p.expires) {
+        pending.delete(hash);
+        throw new RangeError('This approval expired. Start again.');
+      }
       const op = { ...p.op, signature: wrapSignature(assertion, hash) };
-      await ensureFunded(op.sender, (op.callGasLimit + op.verificationGasLimit + op.preVerificationGas) * op.maxFeePerGas);
+      const need = (op.callGasLimit + op.verificationGasLimit + op.preVerificationGas) * op.maxFeePerGas;
       try {
-        await reader.simulateContract({ account: relayer, address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address] });
+        await reader.simulateContract({ account: relayer, address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], stateOverride: [{ address: op.sender, balance: need * 4n + 10n ** 18n }] });
       } catch {
         throw new RangeError('Your passkey signature was not accepted. Nothing was sent.');
       }
+      if (pending.get(hash) !== p) throw new RangeError('This approval is unknown or already used.');
+      pending.delete(hash);
+      await ensureFunded(op.sender, need);
       const gas = ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas) * 11n) / 10n + 300_000n;
       const tx = await writer.writeContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], relayer.address], chain: null, gas });
       const receipt = await reader.waitForTransactionReceipt({ hash: tx });
