@@ -46,7 +46,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   if (!ADDRESS.test(agentIn)) throw new RangeError('agent must be the agent key address: 0x followed by 40 hexadecimal characters.');
 
   const request: SetupRequest = {
-    org: text(params.get('org'), 'Your organization'),
+    org: text(params.get('org'), ''),
     agentName: text(params.get('agentName'), 'Procurement agent'),
     perPurchase: perPurchase.toString(),
     perDay: perDay.toString(),
@@ -58,7 +58,7 @@ export function checkRequest(params: URLSearchParams): Checked {
 
   const ends = new Date(Date.now() + Number(daysIn) * 86_400_000).toUTCString().slice(5, 16);
   const summary = [
-    `Create a Crow Vault for ${request.org}, approved only by your passkey`,
+    `Create a Crow Vault${request.org ? ` for ${request.org}` : ''}: the account that holds the money, controlled only by you`,
     `Give the budget to ${request.agentName}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${request.agentName} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,

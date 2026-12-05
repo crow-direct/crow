@@ -255,7 +255,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       };
       const grantId = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }], [ROOT, agent, grantSalt])));
       const display = [
-        `Create a Crow Vault for ${request.org}, approved only by this passkey`,
+        `Create a Crow Vault${request.org ? ` for ${request.org}` : ''}, controlled only by this passkey`,
         `Give the budget to ${request.agentName}, key ${agent.slice(0, 6)}…${agent.slice(-4)}`,
         `Let ${request.agentName} spend up to ${baseUnitsToUsd(c.perSpend)} per purchase and ${baseUnitsToUsd(c.perPeriod)} per day`,
         `Total budget ${baseUnitsToUsd(c.lifetime)}, ending ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,

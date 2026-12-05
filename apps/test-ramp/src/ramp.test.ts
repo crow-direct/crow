@@ -220,8 +220,10 @@ describe('setup request links from an agent', () => {
 
   it('fills safe defaults from a total alone', () => {
     const c = q('total=2000');
-    expect(c.request).toMatchObject({ org: 'Your organization', agentName: 'Procurement agent', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
+    expect(c.request).toMatchObject({ org: '', agentName: 'Procurement agent', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
     expect(c.warnings).toEqual([]);
+    expect(c.summary[0]).toBe('Create a Crow Vault: the account that holds the money, controlled only by you');
+    expect(q('total=2000&org=Acme').summary[0]).toContain('for Acme');
     expect(c.summary[1]).toContain('key 0x3333…3333');
     expect(c.summary[2]).toContain('$500 per purchase and $1,000 per day');
   });

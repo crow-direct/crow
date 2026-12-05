@@ -68,7 +68,8 @@ async function start(){
     if(C.handshake){const h=$('handshake');h.style.display='';$('hs-sentence').textContent='“'+C.handshake.sentence+'”';$('hs-agent').textContent='Requested and signed by agent '+C.handshake.agent.slice(0,6)+'…'+C.handshake.agent.slice(-4)+' · expires in '+minutesLeft(C.handshake.expiresAt)+' min'}
     if(C.look&&C.look.greet){$('greet').textContent=C.look.greet;$('greet').style.display=''}
     if(C.look&&C.look.accent)document.documentElement.style.setProperty('--accent','#'+C.look.accent),document.documentElement.style.setProperty('--paid','#'+C.look.accent);
-    $('title').textContent=C.action==='setup'?'Set up '+C.request.org+"'s Crow Vault":TITLES[C.action];
+    $('title').textContent=C.action==='setup'?'Approve a budget for '+(C.request.agentName&&C.request.agentName!=='Procurement agent'?C.request.agentName:'your agent'):TITLES[C.action];
+    if(C.action==='setup')$('intro').textContent='Your agent asked for this. Check it, then approve once with Face ID or Touch ID. Nothing happens without you.';
     $('summary').textContent='';list($('summary'),C.summary);
     if(C.warnings.length){const w=document.createElement('div');w.className='warn';line(w,'Check before you approve:');list(w,C.warnings);$('summary').appendChild(w)}
     if(C.action==='status'){$('go').style.display='none';$('intro').textContent='What your vault holds and what your agent may spend.'}
@@ -93,7 +94,7 @@ $('go').onclick=async()=>{
     if(C.action==='fund'){btn.textContent='Opening Stripe…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'){
       btn.textContent='Create your passkey…';
-      const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.org,displayName:C.request.org},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
+      const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.org||'Crow Vault',displayName:C.request.org||'Crow Vault'},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
       const spki=cred.response.getPublicKey&&cred.response.getPublicKey();
       if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');
       S={credentialId:b64u(cred.rawId)};save(S);

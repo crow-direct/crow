@@ -21,7 +21,7 @@ The budget is given to an address. The private key behind that address is how th
 - Put only the address (0x followed by 40 hexadecimal characters) in the link as agent=, and tell the person its first 6 and last 4 characters so they can check them on the page.
 
 ## Questions to ask (defaults in brackets)
-- Organization name [Your organization]
+- Organization name [leave out if they don't say]
 - Name of the buying agent [Procurement agent]
 - Total budget in US dollars (required)
 - Most per purchase [500, or the total if smaller]
