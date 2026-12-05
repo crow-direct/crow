@@ -396,7 +396,8 @@ describe('sentence codes for signed agent requests', () => {
     const t = agentsTxt('https://demo.example');
     expect(t).toContain('POST');
     expect(t).toContain('curl -s -X POST https://demo.example/requests');
-    expect(t).toContain('Your code: **<the sentence>**');
+    expect(t).toContain('Your code: `<the sentence>`');
+    expect(t).toContain('my key starting `<first 6 characters>` and ending `<last 4>`');
     expect(t).toContain("This isn't what I asked for");
   });
 });

@@ -133,18 +133,19 @@ End your message with exactly this block, and put nothing after it. One link per
     **Ready for your approval**
     <one plain sentence of what this does, amounts in bold, e.g. "Set up a Crow vault for Acme: **$2,000** budget (**$500** per purchase, **$1,000** per day, 30 days), then add **$2,500**.">
 
-    Your code: **<the sentence>**
+    Your code: \`<the sentence>\`
 
     ### [Approve on Crow → approve.crow.direct](<the short url>)
 
-    > The page shows the same sentence and my key starting **<first 6 characters>** and ending **<last 4>**. You can also type the sentence at approve.crow.direct/a. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
+    > The page shows the same sentence and my key starting \`<first 6 characters>\` and ending \`<last 4>\`. You can also type the sentence at \`approve.crow.direct/a\`. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
 
 Rules for the block:
 - The link text always names the domain ("→ approve.crow.direct"), so the person sees where it goes before clicking. Never shorten or disguise the link, and never put it in a code block.
-- For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card 4242 4242 4242 4242)."
+- For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card \`4242 4242 4242 4242\`)."
 - Without a sentence code (fallback long link), leave out the "Your code" line and the typing hint.
 - For adding money, say "You pay on Stripe's test page" instead of the passkey sentence.
 - If your interface does not render Markdown, send the same block as plain text: "Ready for your approval: …", then "Approve on Crow → <link>" on its own line, then the check.
+- The words the person checks or types (the sentence, your key's characters, the test card) go in backticks, as above, so they stand out. Amounts stay bold.
 - Keep any explanation above the block, short. Do not link these instructions in your message.
 
 ## After the person approves
