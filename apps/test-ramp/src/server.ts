@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Address, Hex } from 'viem';
 import { connectChain } from './chain.ts';
 import { agentsTxt } from './agents.ts';
+import { friendly } from './messages.ts';
 import { LookupLimiter, RequestBook, showCode } from './codes.ts';
 import { DEMO_PAGE } from './demo-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
@@ -261,6 +262,8 @@ createServer(async (req, res) => {
     if (b) return send(res, 200, { usd: baseUnitsToUsd(await owner.balance(b[1] as Address)) });
     send(res, 404, { type: 'not_found' });
   } catch (err) {
-    send(res, err instanceof RangeError ? 400 : 500, { type: err instanceof RangeError ? 'invalid' : 'error', detail: err instanceof Error ? err.message : String(err) });
+    if (err instanceof RangeError) return send(res, 400, { type: 'invalid', detail: err.message });
+    console.error(new Date().toISOString(), req.method, req.url?.split('?')[0], err instanceof Error ? err.message : String(err));
+    send(res, 500, { type: 'error', detail: friendly(err) });
   }
 }).listen(port, () => console.log(`test ramp listening on http://localhost:${port}; agents read /agents.txt, people open /demo. Stripe test mode only, tUSDC worth nothing`));

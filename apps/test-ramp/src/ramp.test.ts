@@ -9,6 +9,7 @@ import { completedSession, verifyWebhook } from './stripe.ts';
 import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
 import { checkLink, checkRequest, lookOf } from './request.ts';
 import { agentsTxt } from './agents.ts';
+import { friendly } from './messages.ts';
 import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, showCode } from './codes.ts';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
@@ -389,5 +390,20 @@ describe('sentence codes for signed agent requests', () => {
     expect(t).toContain('curl -s -X POST https://demo.example/requests');
     expect(t).toContain('Your code: **<the sentence>**');
     expect(t).toContain("This isn't what I asked for");
+  });
+});
+
+describe('error messages people see', () => {
+  it.each([
+    ['insufficient funds for gas * price + value: have 9999615759989543 want 20000000000000000', /out of test gas/],
+    ['the vault refused the change: 0x5fc2', /didn't accept this change/],
+    ['Stripe refused /checkout/sessions: HTTP 400: payment_method_types', /payment page couldn't be opened/],
+    ['fetch failed', /couldn't reach the test network/],
+    ['TypeError: cannot read properties of undefined', /went wrong on Crow's side/],
+  ])('turns %j into a calm sentence', (raw, msg) => {
+    const out = friendly(new Error(raw));
+    expect(out).toMatch(msg);
+    expect(out).toContain('Nothing was approved, moved or charged.');
+    expect(out).not.toMatch(/0x[0-9a-f]{4}|viem|gas \*|HTTP 400|undefined/i);
   });
 });
