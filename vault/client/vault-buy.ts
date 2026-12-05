@@ -33,6 +33,7 @@ import { Refusal, VaultBuyer, type Hex, type Purchase } from './vault-buyer.ts';
 const USAGE = `vault-buy: buy from a seller on Crow, paid from your company's Crest vault within your grant's limits.
   vault-buy <quote URL> <scope, as JSON> <the most you pay, base units> [<defaults URL>]   quote, check, show; stops (exit 3) before paying
   vault-buy approve <commitment ID> <the most you pay, base units> [--stop-after-funding]    fund that offer from the vault, follow it to its outcome, save its record
+  vault-buy setup --total <dollars> ... | vault-buy wait | vault-buy ready                  make your key and the setup link; wait for the approval; write buy.env
   vault-buy limits                                                                           your grant's limits, what is used, and the vault's balance
   vault-buy resume [<commitment ID>]                                                         follow funded deals again
 Example: vault-buy https://seller.example/quote '{"rows": 5}' 2000000
@@ -65,7 +66,12 @@ const { keepRecords } = await dealFiles();
 const { dealRecord } = await dealRecordModule();
 // Each ended deal's record, read from every operator and saved as a file, as buy-with-signer saves it (T-617): the outcome
 // prints first, and a record not read within 30 s is reported as not saved.
-const records = keepRecords((line: unknown) => say(line));
+const CHAIN_CHECKED = { 'delivery hash': 'HoldbackRules computed it on chain when the delivery landed', "seller's delivery signature": 'HoldbackRules required it on chain when the delivery landed' } as Record<string, string>;
+const records = keepRecords((line: J) => {
+  const notRun = line?.record?.checks?.notRun;
+  if (Array.isArray(notRun) && notRun.length) line.record.checks.notRunWhy = Object.fromEntries(notRun.map((n: string) => [n, CHAIN_CHECKED[n] ? `${CHAIN_CHECKED[n]}; this client re-checks it only from the signed delivery body, which the operators do not serve` : 'not run on this path']));
+  say(line);
+});
 const { Agent } = await agentModule();
 const { knownPins } = await verify();
 const enc = await encode();
