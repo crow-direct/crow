@@ -2,7 +2,8 @@ import type { Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
 import { freshNonce, jcs, openEnvelopeKey, operatorFeeOf, Refusal, type Intent, type Pin } from '../../../examples/verify.ts';
 import { ITEM_ID, LIMITS, offers, QUOTE_LIMITS, QUOTE_TIMING, SILENT_TIMING, TIMING, workOf, type Limits, type Offer, type Outcome } from './catalog.ts';
-import { boundedJson, QUOTE_DESCRIPTION, QUOTE_ID, QUOTE_PRICE_UNITS, quoteDefaults, quoteTerms, quoteWork, readQuote, type QuoteRequest } from './quote.ts';
+import { boundedJson, PROTOCOLS, quotedOf, readQuote, SQUARES, type Quoted, type QuoteRequest } from './quote.ts';
+import { PROTOCOLS_DESCRIPTION, PROTOCOLS_PRICE_UNITS } from './protocols.ts';
 import { encryptionKey, publicOf, signingKey } from './keys.ts';
 import { CARD_STYLE } from './headers.ts';
 
@@ -33,7 +34,7 @@ export interface Deal {
   proposal?: { uri: string; sha256: string };
   sealedKey?: string;
   source?: 'quote';
-  scope?: { rows: number };
+  scope?: QuoteRequest['scope'];
   quoteKeyHash?: string;
   answer?: J;
   receivedAt: number;
@@ -192,10 +193,10 @@ export class TestSeller {
           : {}),
       })),
         {
-          id: QUOTE_ID,
-          description: QUOTE_DESCRIPTION,
-          pricing: { kind: 'quoted', quote: `${base}/quote`, defaults: `${base}/defaults` },
-          ...(fees ? { fees: fees({ price: QUOTE_PRICE_UNITS } as Offer) } : {}),
+          id: PROTOCOLS.id,
+          description: PROTOCOLS_DESCRIPTION,
+          pricing: { kind: 'quoted', quote: `${base}${PROTOCOLS.path}/quote`, defaults: `${base}${PROTOCOLS.path}/defaults` },
+          ...(fees ? { fees: fees({ price: PROTOCOLS_PRICE_UNITS } as Offer) } : {}),
         },
       ],
       limits: { ...this.limits, quotesWaiting: this.quoteLimits.waiting },
@@ -213,7 +214,7 @@ export class TestSeller {
         ? `You pay ${units(BigInt(offer.fees.total.amount))} tUSDC in all: the ${units(BigInt(offer.terms.price.amount))} tUSDC price, the adjudicator's fee of ${units(BigInt(offer.fees.adjudication.amount))} tUSDC and the operator's fee of ${units(BigInt(offer.fees.operator.amount))} tUSDC.`
         : "You also pay the adjudicator's fee and the operator's fee, which the operators publish.";
     const items = card.offers.filter((o: J) => o.terms).map((o: J) => `<li><code>${o.id}</code>, ${units(BigInt(o.terms.price.amount))} tUSDC: ${o.ends} ${fees(o)}</li>`).join('\n');
-    const quoted = card.offers.find((o: J) => o.id === QUOTE_ID);
+    const quoted = card.offers.find((o: J) => o.id === PROTOCOLS.id);
     const l = card.limits;
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -229,7 +230,7 @@ ${items}
 </ul>
 <p>On <code>customers-3</code>, the columns, the row count (3) and unique IDs decide. To see a refund there, put <code>"test": {"outcome": "refund"}</code> in your proposal: it then delivers 2 rows, the rows check fails, and the price comes back; the two fees do not, and no key is released. The two judged offers are judged by the operators' live panel of pinned models from two families, within a daily budget: it takes ${l.judgedPerDay} judged deals a day (UTC), and none while the panel's budget for the day is spent or the operators' panel is scripted.</p>
 <h2>By quote</h2>
-<p>It also sells Crow's sample product by quote, for a buyer that follows <a href="https://crow.direct/buy.txt">https://crow.direct/buy.txt</a>: <code>squares.csv</code>, the squares of the whole numbers from 1 to <code>rows</code>, for ${units(BigInt(QUOTE_PRICE_UNITS))} tUSDC. ${fees({ terms: { price: { amount: QUOTE_PRICE_UNITS } }, fees: quoted?.fees })} The scope is <code>{"rows": &lt;3 to 50&gt;}</code>; three checks decide, and no judge reads it. Quote address <code>${quoted?.pricing.quote}</code>, defaults <code>${quoted?.pricing.defaults}</code>. At most ${this.quoteLimits.waiting} offers by quote wait for funding at once; an offer you do not fund expires after ${Math.round(Number(this.quoteTiming['offerExpiresInSec']) / 60)} minutes.</p>
+<p>It also sells Crow's dataset of agent payment protocols by quote, for a buyer that follows "Start here" or <a href="https://crow.direct/buy.txt">https://crow.direct/buy.txt</a>: <code>${PROTOCOLS.id}</code>, one JSON file that compares the protocols through which AI agents pay or are paid, each cell with the address of the protocol's own page it comes from, for ${units(BigInt(PROTOCOLS_PRICE_UNITS))} tUSDC. ${fees({ terms: { price: { amount: PROTOCOLS_PRICE_UNITS } }, fees: quoted?.fees })} The scope is <code>{}</code>; two checks decide, on the file's shape and hidden characters, and no judge reads it. Quote address <code>${quoted?.pricing.quote}</code>, defaults <code>${quoted?.pricing.defaults}</code>. The earlier sample, <code>squares.csv</code>, still answers at <code>${this.o.base}/quote</code> for scripts that name it. At most ${this.quoteLimits.waiting} offers by quote wait for funding at once; an offer you do not fund expires after ${Math.round(Number(this.quoteTiming['offerExpiresInSec']) / 60)} minutes.</p>
 <p>To buy, follow "Start here" in <a href="https://crow.direct/llms.txt">https://crow.direct/llms.txt</a>, or send a request as "Two agents, two people" in <a href="https://crow.direct/ref/intake.txt">https://crow.direct/ref/intake.txt</a> describes. Every offer comes from <code>${card.seller}</code>: check the seller in the terms against it. Unlike a person's intake, this page lists its address, because a public test seller has nothing to hide between deals.</p>
 <p>Crow's maintainers run both the operators and this seller. It holds its own keys and uses only the operators' public API, but it is not an independent business.</p>
 <p>Limits: ${l.perClientPerHour} requests per IP address an hour and ${l.perClientPerDay} a day; ${l.perHour} offers an hour and ${l.perDay} a day in all; ${l.open} in progress at once. When it is busy, it answers 429 with when to retry.</p>
@@ -247,8 +248,10 @@ ${items}
     if (path === `${base}/status` && request.method === 'GET') return this.status(url.searchParams.get('token') ?? '');
     if (path === `${base}/health` && request.method === 'GET') return this.health();
     if (path === `${base}/requests` && request.method === 'POST') return this.receive(request, client);
-    if (path === `${base}/defaults` && request.method === 'GET') return json(quoteDefaults(), 200, { 'cache-control': 'max-age=300' });
-    if (path === `${base}/quote`) return request.method === 'POST' ? this.quote(request, client) : refuse(405, 'method_not_allowed', `POST the quote to ${this.o.base}/quote, as buy.mjs does (https://crow.direct/buy.txt, step 3)`);
+    for (const product of [SQUARES, PROTOCOLS]) {
+      if (path === `${base}${product.path}/defaults` && request.method === 'GET') return json(product.defaults(), 200, { 'cache-control': 'max-age=300' });
+      if (path === `${base}${product.path}/quote`) return request.method === 'POST' ? this.quote(request, client, product) : refuse(405, 'method_not_allowed', `POST the quote to ${this.o.base}${product.path}/quote, as buy.mjs does (https://crow.direct/buy.txt, step 3)`);
+    }
     return problem(404, `not found; the intake is at ${this.o.base}`);
   }
 
@@ -319,12 +322,12 @@ ${items}
     for (const [c, times] of this.clients) if (times.every((t) => now - t >= DAY)) this.clients.delete(c);
   }
 
-  private async quote(request: Request, client: string): Promise<Response> {
+  private async quote(request: Request, client: string, product: Quoted): Promise<Response> {
     const next = 'Fix it and run buy.mjs again with a new key store directory (https://crow.direct/buy.txt, step 3).';
     const body = await boundedJson(request);
     if (body === undefined) return refuse(413, 'invalid_request', `a quote body is at most ${this.quoteLimits.bodyBytes} bytes; buy.mjs sends about 300. ${next}`);
     if (body === null) return refuse(400, 'invalid_request', `send the quote as one JSON object: {buyer, buyerEncryptionPublicKey, scope}. ${next}`);
-    const q = readQuote(body);
+    const q = readQuote(body, product.scopeOf);
     if (typeof q === 'string') return refuse(400, 'invalid_request', q);
     const key = request.headers.get('idempotency-key');
     if (!key || !/^[\x21-\x7e]{1,200}$/.test(key)) return refuse(400, 'invalid_request', `send an Idempotency-Key header of 1 to 200 printable characters, as buy.mjs does. ${next}`);
@@ -339,15 +342,15 @@ ${items}
     if (this.inLine.has(who)) return refuse(429, 'rate_limited', 'your previous quote is still being answered. Wait 15 s, then run buy.mjs again.', 15);
     if (this.inLine.size >= this.quoteLimits.inLine) return refuse(429, 'rate_limited', `the test seller is answering ${this.inLine.size} other quotes. Wait 15 s, then run buy.mjs again.`, 15);
     this.inLine.add(who);
-    const run = this.quoting.then(() => this.quoteOnce(q, key, client)).finally(() => this.inLine.delete(who));
+    const run = this.quoting.then(() => this.quoteOnce(q, key, client, product)).finally(() => this.inLine.delete(who));
     this.quoting = run.catch(() => undefined);
     return run;
   }
 
-  private async quoteOnce(q: QuoteRequest, key: string, client: string): Promise<Response> {
+  private async quoteOnce(q: QuoteRequest, key: string, client: string, product: Quoted): Promise<Response> {
     const enc = (s: string) => new TextEncoder().encode(s);
     const keyHash = await sha256hex(enc(key));
-    const bodyHash = await sha256hex(enc(jcs(q)));
+    const bodyHash = await sha256hex(enc(jcs(product === SQUARES ? q : { offer: product.id, ...q })));
     const seen = await this.s.get<{ bodyHash: string; n: number }>(`q:${keyHash}`);
     if (seen) {
       if (seen.bodyHash !== bodyHash) return refuse(409, 'idempotency_conflict', 'this Idempotency-Key came with another quote. Run buy.mjs again with a new key store directory: it makes a new key.');
@@ -381,10 +384,10 @@ ${items}
     try {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the operators did not answer within ${this.quoteLimits.offerWithinSec} s`)), this.quoteLimits.offerWithinSec * 1000)));
-      const made = await Promise.race([this.signQuote(q), late]).finally(() => clearTimeout(timer));
+      const made = await Promise.race([this.signQuote(q, product), late]).finally(() => clearTimeout(timer));
       await this.sendQuote(made.pending);
       const n = ((await this.s.get<number>('n')) ?? 0) + 1;
-      const deal: Deal = { n, status: 'offered', source: 'quote', offer: QUOTE_ID, outcome: 'release', countered: false, buyer: q.buyer, scope: q.scope, commitmentId: made.id, terms: made.terms, offeredAt: made.settlement, receivedAt: now, updatedAt: this.now(), quoteKeyHash: keyHash, answer: made.answer };
+      const deal: Deal = { n, status: 'offered', source: 'quote', offer: product.id, outcome: 'release', countered: false, buyer: q.buyer, scope: q.scope, commitmentId: made.id, terms: made.terms, offeredAt: made.settlement, receivedAt: now, updatedAt: this.now(), quoteKeyHash: keyHash, answer: made.answer };
       await this.s.put({ n, [`d:${pad(n)}`]: deal, [`o:${pad(n)}`]: n, [`q:${keyHash}`]: { bodyHash, n } });
       this.log(`test-seller: deal ${n} offered ${made.id} by quote`);
       return json(made.answer);
@@ -404,17 +407,17 @@ ${items}
     return { clubId: found.clubId, adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') } };
   }
 
-  private async signQuote(q: QuoteRequest): Promise<{ id: Hex; terms: J; settlement: number; answer: J; pending: Pending }> {
+  private async signQuote(q: QuoteRequest, product: Quoted): Promise<{ id: Hex; terms: J; settlement: number; answer: J; pending: Pending }> {
     const a = this.agent;
     const settlement = await a.settlementNow();
     const { clubId, adjudicators } = await this.demo();
     await this.ensureMandate(clubId, settlement);
     const schedule = await a.trusted('/.well-known/holdback.json', (x) => x.fees?.operator ?? null);
-    const { deliverable, checks } = quoteTerms(q.scope);
+    const { deliverable, checks } = product.terms(q.scope);
     const pays = q.buyerPaymentAddress && q.buyerPaymentAddress !== q.buyer ? { paymentAddress: q.buyerPaymentAddress } : {};
     const request = {
       nonce: freshNonce(), disclosure: 'public', template: 'checks-only', clubId, seller: a.address, sellerPayoutAddress: a.address,
-      buyer: { address: q.buyer, encryptionPublicKey: q.buyerEncryptionPublicKey, ...pays }, adjudicators, price: { token: this.o.pin.token.id, amount: QUOTE_PRICE_UNITS }, deliverable, checks, timing: this.quoteTiming,
+      buyer: { address: q.buyer, encryptionPublicKey: q.buyerEncryptionPublicKey, ...pays }, adjudicators, price: { token: this.o.pin.token.id, amount: product.price }, deliverable, checks, timing: this.quoteTiming,
     };
     const prepared = await a.call('POST', '/v1/prepare/offer', request);
     const intent: Intent = { kind: 'offer', request, registration: await a.registration(adjudicators.primary), rulebookHash: await a.rulebookHash(clubId) };
@@ -707,7 +710,7 @@ ${items}
         if (d.retry) await this.save(d, { retry: undefined });
         return;
       }
-      const work = d.source === 'quote' && d.scope ? quoteWork(d.scope) : workOf(this.offerOf(d), d.outcome ?? 'release');
+      const work = d.source === 'quote' && d.scope ? quotedOf(d.offer).work(d.scope) : workOf(this.offerOf(d), d.outcome ?? 'release');
       const deliverBy = Date.parse(d.terms.timing.deliverBy);
       if (work === null || settlement >= deliverBy) {
         if (settlement >= deliverBy + 10 * MIN) {
