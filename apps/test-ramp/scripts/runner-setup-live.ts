@@ -53,7 +53,7 @@ writeFileSync(join(out, 'agent.json'), JSON.stringify({ privateKey: agentKey, en
 writeFileSync(join(out, 'deal-key.json'), JSON.stringify({ encryptionSecretKey: r() }), { mode: 0o600 });
 writeFileSync(join(out, 'buy.env'), [
   'HOLDBACK_OPERATORS=https://api.crow.direct,https://api2.crow.direct',
-  `CREST_RPC=${rpcUrl.startsWith('https://ethereum-sepolia-rpc.publicnode.com') ? rpcUrl : 'https://ethereum-sepolia-rpc.publicnode.com'}`,
+  'CREST_RPC=https://ethereum-sepolia-rpc.publicnode.com',
   `CREST_VAULT=${done.vault}`,
   `CREST_MODULE=${PINNED_MODULE}`,
   'CREST_BUYER=vault',

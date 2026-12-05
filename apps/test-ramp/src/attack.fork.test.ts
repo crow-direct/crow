@@ -1,4 +1,3 @@
-// Needs an anvil fork of Sepolia: anvil --fork-url <sepolia rpc> --port 8547
 import { createHash, createHmac, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { createPublicClient, createWalletClient, http, parseEther, type Address, type Hex } from 'viem';
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
