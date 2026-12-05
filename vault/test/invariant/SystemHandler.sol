@@ -359,7 +359,8 @@ contract SystemHandler is Test {
             caps: _randomCaps(seed),
             salt: bytes32(seed % 8),
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: ""
+            note: "",
+            signer: address(0)
         });
         bytes memory sig = _sign(pks[i], r.v, s);
         bool may = _maySign(signer, r.v, r.id, key) && !everHeld[address(r.v)][key];
@@ -674,6 +675,7 @@ contract SystemHandler is Test {
     }
 
     function _sign(uint256 pk, CrestVault v, ICrestVault.SignedGrant memory s) internal view returns (bytes memory) {
+        s.signer = vm.addr(pk);
         bytes32 capsHash = keccak256(
             abi.encode(
                 keccak256(
@@ -685,14 +687,15 @@ contract SystemHandler is Test {
         bytes32 structHash = keccak256(
             abi.encode(
                 keccak256(
-                    "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+                    "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
                 ),
                 s.parent,
                 s.controller,
                 capsHash,
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         bytes32 domain = keccak256(

@@ -272,14 +272,14 @@ abstract contract ListRedTeamBase is RedTeamBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     /// The previous build's types, with `restricted` and the counterparties a slip listed.
     bytes32 internal constant OLD_CAPS_TYPEHASH = keccak256(
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool restricted,bool mayDelegate)"
     );
     bytes32 internal constant OLD_SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,bytes32[] counterparties,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool restricted,bool mayDelegate)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,bytes32[] counterparties,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool restricted,bool mayDelegate)"
     );
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
@@ -325,12 +325,14 @@ abstract contract ListRedTeamBase is RedTeamBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
     }
 
     function _sig(uint256 pk, address v, ICrestVault.SignedGrant memory s) internal view returns (bytes memory) {
+        s.signer = vm.addr(pk);
         (uint8 sv, bytes32 r, bytes32 ss) =
             vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", _domain(v), _structHash(s))));
         return abi.encodePacked(r, ss, sv);
@@ -347,7 +349,8 @@ abstract contract ListRedTeamBase is RedTeamBase {
             caps: caps,
             salt: salt,
             deadline: uint40(vm.getBlockTimestamp() + 30 days),
-            note: "red team"
+            note: "red team",
+            signer: buyer
         });
     }
 
@@ -512,7 +515,7 @@ contract RedTeamListTest is ListRedTeamBase {
 
     // 2. Signed grants name a list, not entries
 
-    /// A slip's list changed after signing: the vault recovers another signer, which has no authority.
+    /// A slip's list changed after signing: the signature is not the named signer's for the changed slip.
     function testFuzz_attack_aSlipLandsExactlyTheListItsSignerSigned(address signedList, address submittedList)
         public
     {
@@ -525,7 +528,7 @@ contract RedTeamListTest is ListRedTeamBase {
         vm.revertToState(snap);
 
         ICrestVault.SignedGrant memory tampered = _slipFor(agentGrant, sub, _twoDeals(submittedList), "exact");
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(tampered, sig);
         uint256 id = vault.grantBySig(s, sig);
         assertEq(id, byTx, "the slip lands where the signer's grant would");
@@ -553,16 +556,17 @@ contract RedTeamListTest is ListRedTeamBase {
                 s.salt,
                 keccak256(abi.encodePacked(cps)),
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         (uint8 v, bytes32 r, bytes32 ss) =
             vm.sign(BUYER_PK, keccak256(abi.encodePacked("\x19\x01", _domain(address(vault)), oldStruct)));
         bytes memory sig = abi.encodePacked(r, ss, v);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, sig);
         s.caps.list = address(allowList);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, sig);
         assertEq(vault.grantOf(sub), 0);
     }

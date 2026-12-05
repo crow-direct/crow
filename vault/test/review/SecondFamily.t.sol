@@ -17,7 +17,7 @@ contract SecondFamilyTest is VaultBuyerBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
 
     /// SF-1 (Info). Switching a module off while it has funded holds also shuts the vault's own escrow `reclaim`
@@ -119,11 +119,13 @@ contract SecondFamilyTest is VaultBuyerBase {
             caps: _wide(),
             salt: salt,
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: ""
+            note: "",
+            signer: buyer
         });
     }
 
     function _slipSig(uint256 pk, ICrestVault.SignedGrant memory s) internal view returns (bytes memory) {
+        s.signer = vm.addr(pk);
         bytes32 domain = keccak256(
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
@@ -141,7 +143,8 @@ contract SecondFamilyTest is VaultBuyerBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         (uint8 v, bytes32 r, bytes32 ss) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, structHash)));

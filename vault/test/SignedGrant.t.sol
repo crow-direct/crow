@@ -26,7 +26,7 @@ contract SignedGrantTest is CrestBase {
         "Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     bytes32 internal constant SIGNED_GRANT_TYPEHASH = keccak256(
-        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+        "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
     );
     uint256 internal constant N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141;
     uint256 internal constant STRANGER_PK = 0x5778;
@@ -52,13 +52,15 @@ contract SignedGrantTest is CrestBase {
                 keccak256(abi.encode(CAPS_TYPEHASH, s.caps)),
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         return keccak256(abi.encodePacked("\x19\x01", _domain(v), structHash));
     }
 
     function _signed(uint256 pk, CrestVault v, ICrestVault.SignedGrant memory s) internal view returns (bytes memory) {
+        s.signer = vm.addr(pk);
         (uint8 sv, bytes32 r, bytes32 ss) = vm.sign(pk, _digest(v, s));
         return abi.encodePacked(r, ss, sv);
     }
@@ -72,7 +74,8 @@ contract SignedGrantTest is CrestBase {
             caps: _caps(HOLD, 2 * HOLD, type(uint128).max, 1, false, false),
             salt: bytes32("one task"),
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: "a sub-agent for one task"
+            note: "a sub-agent for one task",
+            signer: buyer
         });
     }
 
@@ -182,14 +185,14 @@ contract SignedGrantTest is CrestBase {
     }
 
     /// The same agent holds the same grant ID in a second vault of the same principal; the slip signed for the first
-    /// still recovers to no one with authority in the second.
+    /// is not a signature of the named signer in the second, whose domain names the second vault.
     function test_attack_aReplayOnAnotherVault_refused() public {
         CrestVault other = CrestVault(factory.create(principal, address(usdc), bytes32("another vault")));
         vm.prank(principal);
         assertEq(other.grant(ROOT, buyer, _wide(), 0, ""), agentGrant, "the same grant ID in the other vault");
         ICrestVault.SignedGrant memory s = _slip();
         bytes memory sig = _signed(BUYER_PK, vault, s);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         other.grantBySig(s, sig);
     }
 
@@ -197,7 +200,7 @@ contract SignedGrantTest is CrestBase {
         ICrestVault.SignedGrant memory s = _slip();
         bytes memory sig = _signed(BUYER_PK, vault, s);
         vm.chainId(11_155_111);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, sig);
     }
 
@@ -209,7 +212,7 @@ contract SignedGrantTest is CrestBase {
         vault.grantBySig(s, sig);
     }
 
-    /// Every field is signed: changing any one after signing recovers another signer, which has no authority.
+    /// Every field is signed: changing any one after signing leaves a signature the named signer did not make.
     function test_attack_aFieldChangedAfterSigning_refused() public {
         ICrestVault.SignedGrant memory s = _slip();
         bytes memory sig = _signed(BUYER_PK, vault, s);
@@ -222,7 +225,7 @@ contract SignedGrantTest is CrestBase {
             if (i == 4) m.caps.list = address(allowList);
             if (i == 5) m.deadline += 1;
             if (i == 6) m.note = "another note";
-            vm.expectRevert(ICrestVault.NotAuthorized.selector);
+            vm.expectRevert(ICrestVault.BadGrantSignature.selector);
             vault.grantBySig(m, sig);
         }
         vault.grantBySig(s, sig);
@@ -450,7 +453,7 @@ contract SignedGrantTest is CrestBase {
         ICrestVault.SignedGrant memory s = _slip();
         (s.parent, s.caps) = (ROOT, _wide());
         bytes memory sig = _signed(BUYER_PK, child, s);
-        vm.expectRevert(ICrestVault.NotAuthorized.selector);
+        vm.expectRevert(ICrestVault.BadGrantSignature.selector);
         vault.grantBySig(s, sig);
         vm.prank(principal);
         vault.setPaused(agentGrant, true, "");
@@ -540,19 +543,20 @@ contract SignedGrantTest is CrestBase {
             }),
             salt: bytes32("cast"),
             deadline: 1_790_003_600,
-            note: "signed by cast"
+            note: "signed by cast",
+            signer: buyer
         });
         uint256 snap = vm.snapshotState();
         v.grantBySig(
             s,
-            hex"158b09077210ec4eedcb756e61aa81fa704544504aead67d943bde068eb2e2fe343639c2b64c400d7d5b896b3a8eb4d750b6d8c07a3d20b9cca4ae48df2ea50e1c"
+            hex"d4daeb287a49e4886b2af71f6644193dff6b75a0076a9af52710d0e705300c2014e0c4687aabd9f14f25c0dcd55c912e1948bb1948c7095bef690730d1e6dbd21c"
         );
         assertEq(v.grantOf(sub), _idOf(s));
         vm.revertToState(snap);
         (s.caps.list, s.note) = (address(0), "");
         v.grantBySig(
             s,
-            hex"0de2c341b706ac75cbf7829e2845889557297a993bf02110de8ad91e943e508a78333f2133a129166eba1a51698999e51d14d9b71d884f8f94a9527d373389ce1c"
+            hex"87f9e9637b4783f63dd09bcf8bf6f2d3e0252de1af2cd993f6612cbc1906b46f1ba9efe4cb6d75374f7cd07e2a926f2d7abb41a58377d87c4439a1ac260822f51b"
         );
         assertEq(v.grantOf(sub), _idOf(s));
     }

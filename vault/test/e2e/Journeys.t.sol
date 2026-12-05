@@ -230,7 +230,8 @@ contract JourneysTest is JourneyBase {
             caps: _caps(HOLD, HOLD, HOLD, 1, false, false),
             salt: "task 1",
             deadline: uint40(vm.getBlockTimestamp() + 1 hours),
-            note: "one task"
+            note: "one task",
+            signer: buyer
         });
         bytes memory sig = _slipSig(AGENT_PK, ov, s);
         vm.prank(relayer);
@@ -513,6 +514,7 @@ contract JourneysTest is JourneyBase {
         view
         returns (bytes memory)
     {
+        s.signer = vm.addr(pk);
         bytes32 capsHash = keccak256(
             abi.encode(
                 keccak256(
@@ -524,14 +526,15 @@ contract JourneysTest is JourneyBase {
         bytes32 structHash = keccak256(
             abi.encode(
                 keccak256(
-                    "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
+                    "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)"
                 ),
                 s.parent,
                 s.controller,
                 capsHash,
                 s.salt,
                 s.deadline,
-                keccak256(s.note)
+                keccak256(s.note),
+                s.signer
             )
         );
         bytes32 domain = keccak256(
