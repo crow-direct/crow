@@ -10,7 +10,7 @@ export const FIRST_DEAL_BUDGET = {
 };
 
 export const HTTP_BUYER_BUDGET = {
-  tokens: 9520,
+  tokens: 9730,
   target: 8700,
   path: ['llms.txt', 'ref/http.txt', 'ref/signing.txt', 'ref/http-buyer.txt'],
 };
