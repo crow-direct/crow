@@ -40,6 +40,29 @@ agent and total are required. URL-encode names (spaces as %20).
 Example:
 ${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics&agentName=Procurement%20agent&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500
 
+## After setup: you are the interface
+The person's page only shows status and asks for approval. Everything else goes through you: when they ask, prepare a link, tell them what it does in one sentence, and they approve it on the page.
+- Find your vaults and budgets from your own address (JSON, no login):
+    GET ${origin}/agent/<your address>
+  It returns each vault, your budget number (grant), the balance, what is left, the state, and ready-made links.
+- Links (vault and grant come from that lookup; amounts in whole dollars):
+    Status:          ${origin}/r?action=status&vault=<vault>&grant=<grant>
+    Add money:       ${origin}/r?action=fund&vault=<vault>&usd=<dollars>
+    Change limits:   ${origin}/r?action=limits&vault=<vault>&grant=<grant>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>
+                     (give only the limits that change; the rest stay)
+    Pause spending:  ${origin}/r?action=pause&vault=<vault>&grant=<grant>
+    Resume spending: ${origin}/r?action=resume&vault=<vault>&grant=<grant>
+    Withdraw:        ${origin}/r?action=withdraw&vault=<vault>&usd=<dollars>
+- "What can you do?": answer with that list in plain words, e.g. "I can show what's left, add money, change my limits, pause or resume my spending, or send money back to your bank. Each one needs your passkey except adding money."
+- Answer balance questions from the lookup yourself; only send a link when something should change.
+
+## Personalize (optional)
+You may add a light personal touch from what you know about the person. Crow's look is the default.
+- greet=<text>   a short greeting at the top, up to 80 characters, plain text. Example: greet=Morning%20Sam%2C%20here%27s%20the%20vault%20we%20discussed
+- accent=<hex>   a colour for the main button and the budget bar, as 6 hex digits without #. It must be dark enough for white text, or the page keeps Crow's colour. Examples: accent=1f4e79 (navy), accent=2f6b3a (forest)
+- You can also wrap the link in your own words, layout or app however you like.
+What you cannot change: the summary of what is approved, the warnings and the buttons always use Crow's own wording, so the person always sees exactly what their passkey approves.
+
 ## What to tell the person
 - "Open this link. It shows exactly what you are approving. Approve with your passkey, then pay on Stripe's test page (choose US bank account or card 4242 4242 4242 4242)."
 - The page warns about unusual values; the person can stop at any time. Nothing happens without their passkey.

@@ -5,10 +5,10 @@ import { connectChain } from './chain.ts';
 import { agentsTxt } from './agents.ts';
 import { DEMO_PAGE } from './demo-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
-import { checkRequest } from './request.ts';
+import { checkLink, checkRequest } from './request.ts';
 import { envGuards } from './guards.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
-import { connectOwner, type Action } from './owner.ts';
+import { connectOwner, type Action, type AgentVault } from './owner.ts';
 import { ADD_FUNDS_PAGE, FUNDED_PAGE } from './page.ts';
 import { fulfil, refundable, startCheckout, type MintRecord, type RampDeps } from './ramp.ts';
 import { fileStore } from './store.ts';
@@ -19,7 +19,7 @@ const env = process.env;
 envGuards(env);
 
 const repo = new URL('../../../', import.meta.url);
-const pinnedVault = JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { factory: Address };
+const pinnedVault = JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { factory: Address; checkedAtBlock: number };
 const pinnedToken = (JSON.parse(readFileSync(new URL('contracts/deployments/sepolia.json', repo), 'utf8')) as { token: { address: Address } }).token.address;
 const factory = (env['RAMP_FACTORY'] as Address | undefined) ?? pinnedVault.factory;
 const token = (env['RAMP_TOKEN'] as Address | undefined) ?? pinnedToken;
@@ -32,6 +32,8 @@ const owner = await connectOwner({
   vaultFactory: factory,
   token,
   topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '20000000000000000'),
+  vaultIndexFile: env['RAMP_VAULT_INDEX_FILE'] ?? 'test-ramp-vaults.json',
+  factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, pinnedVault.checkedAtBlock - 5000)))),
 });
 
 const port = Number(env['RAMP_PORT'] ?? '8790');
@@ -110,7 +112,38 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/r') return html(res, REQUEST_PAGE);
     if (req.method === 'POST' && path === '/r/check') {
       const input = JSON.parse(await body(req)) as Record<string, unknown>;
-      return send(res, 200, checkRequest(new URLSearchParams(str(input['query'], 'query'))));
+      return send(res, 200, checkLink(new URLSearchParams(str(input['query'], 'query'))));
+    }
+    if (req.method === 'POST' && path === '/r/prepare-action') {
+      const input = JSON.parse(await body(req)) as Record<string, unknown>;
+      const c = checkLink(new URLSearchParams(str(input['query'], 'query')));
+      if (!c.passkey || !c.vault || c.action === 'setup') throw new RangeError('This link needs no passkey approval.');
+      let act: Action;
+      if (c.action === 'withdraw') act = { kind: 'withdraw', usd: c.usd! };
+      else if (c.action === 'limits') act = { kind: 'limits', grant: BigInt(c.grant!), ...c.limits };
+      else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause' };
+      const account = await owner.principalOf(c.vault);
+      return send(res, 201, { ...(await owner.prepare(account, c.vault, act)), vault: c.vault });
+    }
+    const ag = req.method === 'GET' && path.match(/^\/agent\/(0x[0-9a-fA-F]{40})$/);
+    if (ag) {
+      const found = await owner.findForAgent(ag[1] as Address);
+      const view = (v: AgentVault) => ({
+        vault: v.vault,
+        grant: v.grant,
+        balance: baseUnitsToUsd(v.balance),
+        budget: { total: baseUnitsToUsd(v.total), spent: baseUnitsToUsd(v.spent), left: baseUnitsToUsd(v.total - v.spent), perPurchase: baseUnitsToUsd(v.perPurchase), perDay: baseUnitsToUsd(v.perDay), ends: new Date(v.expiresAt * 1000).toISOString().slice(0, 10) },
+        state: v.closed ? 'closed' : v.paused ? 'paused' : 'active',
+        links: {
+          status: `${origin}/r?action=status&vault=${v.vault}&grant=${v.grant}`,
+          fund: `${origin}/r?action=fund&vault=${v.vault}&usd=<dollars>`,
+          withdraw: `${origin}/r?action=withdraw&vault=${v.vault}&usd=<dollars>`,
+          limits: `${origin}/r?action=limits&vault=${v.vault}&grant=${v.grant}&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>`,
+          pause: `${origin}/r?action=pause&vault=${v.vault}&grant=${v.grant}`,
+          resume: `${origin}/r?action=resume&vault=${v.vault}&grant=${v.grant}`,
+        },
+      });
+      return send(res, 200, { agent: ag[1], network: 'sepolia (test network only)', vaults: found.map(view) });
     }
     if (req.method === 'POST' && path === '/r/prepare') {
       const input = JSON.parse(await body(req)) as Record<string, unknown>;

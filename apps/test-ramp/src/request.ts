@@ -75,3 +75,110 @@ export function checkRequest(params: URLSearchParams): Checked {
   if (fund > total * 2n) warnings.push(`You are adding ${dollars(fund)}, more than twice the budget; the rest stays in the vault, and you can withdraw it.`);
   return { request, summary, warnings };
 }
+
+export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume';
+
+export interface CheckedLink {
+  action: LinkAction;
+  passkey: boolean;
+  summary: string[];
+  warnings: string[];
+  request?: SetupRequest;
+  vault?: `0x${string}`;
+  grant?: string;
+  usd?: string;
+  limits?: { perPurchase?: string; perDay?: string; total?: string; days?: string };
+  look?: { greet?: string; accent?: string };
+}
+
+function luminance(hex: string): number {
+  const c = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+}
+
+export function lookOf(params: URLSearchParams): { greet?: string; accent?: string } {
+  const look: { greet?: string; accent?: string } = {};
+  const g = (params.get('greet') ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+  if (g) look.greet = g;
+  const a = (params.get('accent') ?? '').replace(/^#/, '');
+  if (/^[0-9a-fA-F]{6}$/.test(a) && 1.05 / (luminance(a) + 0.05) >= 4.5) look.accent = a.toLowerCase();
+  return look;
+}
+
+const GRANT = /^[0-9]{1,78}$/;
+const short = (a: string): string => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+function vaultOf(params: URLSearchParams): `0x${string}` {
+  const v = params.get('vault');
+  if (!v || !ADDRESS.test(v)) throw new RangeError('The link needs the vault address (vault=0x…). Your agent can look it up from its own address.');
+  return v as `0x${string}`;
+}
+
+function grantOf(params: URLSearchParams): string {
+  const g = params.get('grant');
+  if (!g || !GRANT.test(g)) throw new RangeError('The link needs the budget number (grant=…). Your agent can look it up from its own address.');
+  return g;
+}
+
+export function checkLink(params: URLSearchParams): CheckedLink {
+  const out = checkAction(params);
+  const look = lookOf(params);
+  if (look.greet || look.accent) out.look = look;
+  return out;
+}
+
+function checkAction(params: URLSearchParams): CheckedLink {
+  const action = (params.get('action') ?? 'setup') as LinkAction;
+  if (action === 'setup') {
+    const c = checkRequest(params);
+    return { action, passkey: true, summary: c.summary, warnings: c.warnings, request: c.request };
+  }
+  if (action === 'status') {
+    const vault = vaultOf(params);
+    const grant = params.get('grant');
+    const out: CheckedLink = { action, passkey: false, summary: [`Your Crow Vault ${short(vault)}`], warnings: [], vault };
+    if (grant && GRANT.test(grant)) out.grant = grant;
+    return out;
+  }
+  if (action === 'fund' || action === 'withdraw') {
+    const vault = vaultOf(params);
+    const usd = whole(params.get('usd'), 'usd');
+    if (usd === null) throw new RangeError('The link needs an amount in whole dollars (usd=…).');
+    const summary = action === 'fund'
+      ? [`Add ${dollars(usd)} to your Crow Vault ${short(vault)}`, 'Pay by bank transfer or card on Stripe\'s test page']
+      : [`Withdraw ${dollars(usd)} from your Crow Vault ${short(vault)}`, 'It goes back to the bank account or card you paid from (a Stripe test refund)', 'This can\'t be undone once sent'];
+    return { action, passkey: action === 'withdraw', summary, warnings: [], vault, usd: usd.toString() };
+  }
+  if (action === 'limits') {
+    const vault = vaultOf(params);
+    const grant = grantOf(params);
+    const limits: NonNullable<CheckedLink['limits']> = {};
+    const lines: string[] = [];
+    const warnings: string[] = [];
+    for (const [key, label] of [['perPurchase', 'Most per purchase'], ['perDay', 'Most per day'], ['total', 'Total budget']] as const) {
+      const v = whole(params.get(key), key);
+      if (v !== null) {
+        limits[key] = v.toString();
+        lines.push(`${label}: ${dollars(v)}`);
+      }
+    }
+    const days = whole(params.get('days'), 'days');
+    if (days !== null) {
+      limits.days = days.toString();
+      lines.push(`Ends: ${new Date(Date.now() + Number(days) * 86_400_000).toUTCString().slice(5, 16)}`);
+      if (days > 365n) warnings.push(`This budget would last ${days} days, more than a year.`);
+    }
+    if (lines.length === 0) throw new RangeError('The link changes nothing: give at least one of total, perPurchase, perDay or days.');
+    if (limits.total && BigInt(limits.total) > 10_000n) warnings.push(`The new total is large: ${dollars(BigInt(limits.total))}. Check it is what you meant.`);
+    return { action, passkey: true, summary: ['Change your agent\'s budget to:', ...lines, 'Limits you don\'t mention stay as they are'], warnings, vault, grant, limits };
+  }
+  if (action === 'pause' || action === 'resume') {
+    const vault = vaultOf(params);
+    const grant = grantOf(params);
+    const summary = action === 'pause'
+      ? ['Pause your agent\'s spending now', 'It can\'t buy anything until you resume it; money already in purchases is unaffected']
+      : ['Resume your agent\'s spending, within its current limits'];
+    return { action, passkey: true, summary, warnings: [], vault, grant };
+  }
+  throw new RangeError('Unknown action. Ask your agent for a new link.');
+}

@@ -51,3 +51,5 @@ site/pages.css
 # T-710 test ramp local state (mint records)
 test-ramp-state.json
 test-ramp-state.json.tmp
+test-ramp-vaults.json
+test-ramp-vaults.json.tmp

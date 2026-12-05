@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { concat, createPublicClient, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, type Address, type Hex } from 'viem';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { concat, createPublicClient, parseAbiItem, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
 import { chainGuard } from './guards.ts';
@@ -22,6 +23,7 @@ const WALLET_ABI = parseAbi([
 const VAULT_FACTORY_ABI = parseAbi([
   'function create(address principal, address token, bytes32 salt) returns (address)',
   'function addressOf(address principal, address token, bytes32 salt) view returns (address)',
+  'function isVault(address vault) view returns (bool)',
 ]);
 const VAULT_ABI = parseAbi([
   'struct Caps { uint128 perSpend; uint128 perPeriod; uint128 lifetime; uint32 maxOpen; uint32 period; uint40 expiresAt; bool mayDelegate; address list; }',
@@ -30,7 +32,12 @@ const VAULT_ABI = parseAbi([
   'function grantOf(address controller) view returns (uint256)',
   'struct Grant { uint256 parent; address controller; bool paused; bool closed; Caps caps; uint128 inPeriod; uint128 spent; uint40 windowEnd; uint32 open; }',
   'function getGrant(uint256 id) view returns (Grant)',
+  'function setCaps(uint256 id, Caps caps, bytes note)',
+  'function setPaused(uint256 id, bool paused, bytes note)',
+  'function principal() view returns (address)',
 ]);
+const VAULT_CREATED = parseAbiItem('event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)');
+const LOG_SPAN = 49_000n;
 const TOKEN_ABI = parseAbi(['function balanceOf(address) view returns (uint256)']);
 
 const CALL_GAS_FLOOR = 300_000n;
@@ -45,7 +52,22 @@ const SETUP_VERIFICATION_GAS = 2_500_000n;
 export type Action =
   | { kind: 'grant'; perPurchase: string; perDay: string; total: string; days: string }
   | { kind: 'withdraw'; usd: string }
-  | { kind: 'setup'; request: SetupRequest };
+  | { kind: 'setup'; request: SetupRequest }
+  | { kind: 'limits'; grant: bigint; perPurchase?: string; perDay?: string; total?: string; days?: string }
+  | { kind: 'pause'; grant: bigint; paused: boolean };
+
+export interface AgentVault {
+  vault: Address;
+  grant: string;
+  balance: bigint;
+  total: bigint;
+  spent: bigint;
+  perPurchase: bigint;
+  perDay: bigint;
+  expiresAt: number;
+  paused: boolean;
+  closed: boolean;
+}
 
 interface UserOp {
   sender: Address;
@@ -78,6 +100,8 @@ export interface OwnerConfig {
   vaultFactory: Address;
   token: Address;
   topUpWei: bigint;
+  factoryFromBlock?: bigint;
+  vaultIndexFile?: string;
 }
 
 export interface Prepared {
@@ -110,6 +134,8 @@ export interface OwnerChain {
   submit(hash: Hex, assertion: Assertion): Promise<Submitted>;
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
+  principalOf(vault: Address): Promise<Address>;
+  findForAgent(agent: Address): Promise<AgentVault[]>;
 }
 
 function caps(a: Extract<Action, { kind: 'grant' }>) {
@@ -140,6 +166,32 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const relayer = privateKeyToAccount(cfg.gasKey);
   const writer = createWalletClient({ account: relayer, transport });
   const pending = new Map<Hex, Pending>();
+  const indexed: Address[] = cfg.vaultIndexFile && existsSync(cfg.vaultIndexFile) ? (JSON.parse(readFileSync(cfg.vaultIndexFile, 'utf8')) as Address[]) : [];
+  const known = { vaults: new Set<Address>(indexed), scanned: (cfg.factoryFromBlock ?? 0n) - 1n };
+
+  const remember = (vault: Address): void => {
+    if (known.vaults.has(vault)) return;
+    known.vaults.add(vault);
+    if (!cfg.vaultIndexFile) return;
+    writeFileSync(`${cfg.vaultIndexFile}.tmp`, JSON.stringify([...known.vaults], null, 2));
+    renameSync(`${cfg.vaultIndexFile}.tmp`, cfg.vaultIndexFile);
+  };
+
+  const vaultsFromFactory = async (): Promise<Address[]> => {
+    const head = await reader.getBlockNumber().catch(() => known.scanned);
+    for (let from = known.scanned + 1n; from <= head; from += LOG_SPAN) {
+      const to = from + LOG_SPAN - 1n > head ? head : from + LOG_SPAN - 1n;
+      let logs;
+      try {
+        logs = await reader.getLogs({ address: cfg.vaultFactory, event: VAULT_CREATED, fromBlock: from, toBlock: to });
+      } catch {
+        break;
+      }
+      for (const l of logs) if (l.args.vault && l.args.token?.toLowerCase() === cfg.token.toLowerCase()) remember(l.args.vault);
+      known.scanned = to;
+    }
+    return [...known.vaults];
+  };
 
   const send = async (to: Address, data: Hex, value = 0n): Promise<Hex> => {
     const hash = await writer.sendTransaction({ to, data, value, chain: null });
@@ -168,7 +220,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     return { maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas * 2n };
   };
 
-  const remember = (op: UserOp, entry: Omit<Pending, 'op' | 'expires'>): Hex => {
+  const hold = (op: UserOp, entry: Omit<Pending, 'op' | 'expires'>): Hex => {
     const hash = getUserOperationHash({ chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op });
     pending.set(hash, { ...entry, op, expires: Date.now() + 15 * 60_000 });
     return hash;
@@ -208,7 +260,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         `Total budget ${baseUnitsToUsd(c.lifetime)}, ending ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,
       ];
       const entry: Omit<Pending, 'op' | 'expires'> = { vault, action: { kind: 'setup', request }, display, agent, grantId, baseUnits: c.lifetime };
-      return { hash: remember(op, entry), display, account, vault };
+      return { hash: hold(op, entry), display, account, vault };
     },
 
     async budget(vault, grantId) {
@@ -257,6 +309,32 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         if (baseUnits > have) throw new RangeError(`Only ${baseUnitsToUsd(have)} is in the vault.`);
         inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'withdraw', args: [PAYOUT_SINK, baseUnits, '0x'] });
         display = [`Withdraw ${baseUnitsToUsd(baseUnits)} from your vault to your bank (Stripe test refund)`];
+      } else if (action.kind === 'limits') {
+        const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.grant] });
+        if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
+        const units = (usd: string | undefined, current: bigint): bigint => (usd === undefined ? current : usdToCents(usd) * BASE_UNITS_PER_CENT);
+        if (action.days !== undefined && !/^[1-9][0-9]{0,4}$/.test(action.days)) throw new RangeError('days must be a whole number, such as 90.');
+        const next = {
+          ...g.caps,
+          perSpend: units(action.perPurchase, g.caps.perSpend),
+          perPeriod: units(action.perDay, g.caps.perPeriod),
+          lifetime: units(action.total, g.caps.lifetime),
+          expiresAt: action.days === undefined ? g.caps.expiresAt : Math.floor(Date.now() / 1000) + Number(action.days) * DAY,
+        };
+        inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setCaps', args: [action.grant, next, '0x'] });
+        const row = (label: string, a: bigint, b: bigint) => `${label}: ${baseUnitsToUsd(a)}${a === b ? ' (unchanged)' : ` → ${baseUnitsToUsd(b)}`}`;
+        display = [
+          `Change the budget of agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}`,
+          row('Most per purchase', g.caps.perSpend, next.perSpend),
+          row('Most per day', g.caps.perPeriod, next.perPeriod),
+          row('Total budget', g.caps.lifetime, next.lifetime),
+          `Ends: ${new Date(Number(next.expiresAt) * 1000).toUTCString().slice(5, 16)}`,
+        ];
+      } else if (action.kind === 'pause') {
+        const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.grant] });
+        if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
+        inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setPaused', args: [action.grant, action.paused, '0x'] });
+        display = [action.paused ? `Pause spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}. It can't buy anything until you resume it.` : `Resume spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}, within its current limits.`];
       } else {
         throw new RangeError('Setup goes through its own request.');
       }
@@ -283,7 +361,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       };
       const entry: Omit<Pending, 'op' | 'expires'> = { vault, action, display, baseUnits };
       if (agent) entry.agent = agent;
-      return { hash: remember(op, entry), display };
+      return { hash: hold(op, entry), display };
     },
 
     async submit(hash, assertion) {
@@ -303,6 +381,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const receipt = await reader.waitForTransactionReceipt({ hash: tx });
       const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
+      remember(p.vault);
       const out: Submitted = { tx, action: p.action, baseUnits: p.baseUnits, vault: p.vault };
       if (p.agent) out.agent = p.agent;
       if (p.grantId !== undefined) out.grantId = p.grantId;
@@ -310,5 +389,29 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     },
 
     balance: (vault) => reader.readContract({ address: cfg.token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [vault] }),
+
+    principalOf: (vault) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
+
+    async findForAgent(agent) {
+      const out: AgentVault[] = [];
+      for (const vault of await vaultsFromFactory()) {
+        const id = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [agent] });
+        if (id === 0n || id === ROOT) continue;
+        const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [id] });
+        out.push({
+          vault,
+          grant: id.toString(),
+          balance: await reader.readContract({ address: cfg.token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [vault] }),
+          total: g.caps.lifetime,
+          spent: g.spent,
+          perPurchase: g.caps.perSpend,
+          perDay: g.caps.perPeriod,
+          expiresAt: Number(g.caps.expiresAt),
+          paused: g.paused,
+          closed: g.closed,
+        });
+      }
+      return out;
+    },
   };
 }

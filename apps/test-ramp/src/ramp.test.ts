@@ -7,7 +7,7 @@ import { fulfil, refundable, startCheckout, type Chain, type RampDeps } from './
 import { memoryStore } from './store.ts';
 import { completedSession, verifyWebhook } from './stripe.ts';
 import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
-import { checkRequest } from './request.ts';
+import { checkLink, checkRequest, lookOf } from './request.ts';
 import { agentsTxt } from './agents.ts';
 
 const VAULT = '0x1111111111111111111111111111111111111111';
@@ -261,5 +261,62 @@ describe('setup request links from an agent', () => {
     expect(t).toContain('https://demo.example/r?agent=');
     expect(t).toContain('Never print it, paste it into chat');
     expect(t).toContain('TEST NETWORK ONLY');
+  });
+});
+
+describe('agent links after setup', () => {
+  const V = '0x4444444444444444444444444444444444444444';
+  const L = (s: string) => checkLink(new URLSearchParams(s));
+
+  it.each([
+    [`action=fund&vault=${V}&usd=500`, 'fund', false],
+    [`action=withdraw&vault=${V}&usd=300`, 'withdraw', true],
+    [`action=limits&vault=${V}&grant=123&total=5000`, 'limits', true],
+    [`action=pause&vault=${V}&grant=123`, 'pause', true],
+    [`action=resume&vault=${V}&grant=123`, 'resume', true],
+    [`action=status&vault=${V}&grant=123`, 'status', false],
+  ])('reads %s as %s (passkey %s)', (query, action, passkey) => {
+    const c = L(query);
+    expect(c.action).toBe(action);
+    expect(c.passkey).toBe(passkey);
+    expect(c.vault).toBe(V);
+  });
+
+  it('keeps unmentioned limits and lists only the changes', () => {
+    const c = L(`action=limits&vault=${V}&grant=123&total=5000`);
+    expect(c.limits).toEqual({ total: '5000' });
+    expect(c.summary.join(' ')).toContain('Total budget: $5,000');
+    expect(c.summary.join(' ')).toContain("Limits you don't mention stay as they are");
+  });
+
+  it.each([
+    [`action=fund&usd=500`, /vault address/],
+    [`action=withdraw&vault=${V}`, /amount in whole dollars/],
+    [`action=limits&vault=${V}&grant=123`, /changes nothing/],
+    [`action=pause&vault=${V}`, /budget number/],
+    [`action=explode&vault=${V}`, /Unknown action/],
+  ])('refuses %s', (query, msg) => {
+    expect(() => L(query)).toThrow(msg);
+  });
+
+  it('accepts a light personal touch but never a hard-to-read colour', () => {
+    expect(lookOf(new URLSearchParams('greet=Morning%20Sam&accent=1f4e79'))).toEqual({ greet: 'Morning Sam', accent: '1f4e79' });
+    expect(lookOf(new URLSearchParams('accent=ffff00'))).toEqual({});
+    expect(lookOf(new URLSearchParams('greet=%3Cimg%20src%3Dx%3E'))).toEqual({ greet: 'img src=x' });
+  });
+
+  it('personalization never changes what is approved', () => {
+    const plain = L(`action=withdraw&vault=${V}&usd=300`);
+    const styled = L(`action=withdraw&vault=${V}&usd=300&greet=Hi&accent=1f4e79`);
+    expect(styled.summary).toEqual(plain.summary);
+    expect(styled.warnings).toEqual(plain.warnings);
+    expect(styled.look).toEqual({ greet: 'Hi', accent: '1f4e79' });
+  });
+
+  it('tells agents how to act after setup and how to personalize', () => {
+    const t = agentsTxt('https://demo.example');
+    expect(t).toContain('GET https://demo.example/agent/<your address>');
+    expect(t).toContain('action=pause');
+    expect(t).toContain('What you cannot change');
   });
 });

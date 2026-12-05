@@ -17,6 +17,7 @@ const owner = await connectOwner({
   vaultFactory,
   token,
   topUpWei: 50_000_000_000_000_000n,
+  factoryFromBlock: BigInt((JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { checkedAtBlock: number }).checkedAtBlock - 5000),
 });
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -75,3 +76,18 @@ console.log('setup landed in one request', done.tx, 'vault', done.vault, 'agent'
 const b = await owner.budget(done.vault, done.grantId!);
 console.log('budget total', b.total, 'spent', b.spent, 'paused', b.paused);
 if (b.total !== 2_000_000_000n) { console.log('FAIL: budget total is wrong'); process.exitCode = 1; }
+
+const found = await owner.findForAgent('0x2222222222222222222222222222222222222222');
+const mine = found.find((f) => f.vault.toLowerCase() === done.vault.toLowerCase());
+console.log('agent lookup found', found.length, 'vault(s); this one:', Boolean(mine), 'grant matches:', mine?.grant === done.grantId!.toString());
+if (!mine) { console.log('FAIL: agent lookup missed the vault'); process.exitCode = 1; }
+const principal = await owner.principalOf(done.vault);
+const lim = await owner.prepare(principal, done.vault, { kind: 'limits', grant: done.grantId!, total: '5000' });
+console.log('limits sheet:', lim.display.join(' | '));
+await owner.submit(lim.hash, signWith(lim.hash));
+const after = await owner.budget(done.vault, done.grantId!);
+console.log('total after change', after.total);
+if (after.total !== 5_000_000_000n) { console.log('FAIL: limit change did not land'); process.exitCode = 1; }
+const pz = await owner.prepare(principal, done.vault, { kind: 'pause', grant: done.grantId!, paused: true });
+await owner.submit(pz.hash, signWith(pz.hash));
+console.log('paused after pause', (await owner.budget(done.vault, done.grantId!)).paused);

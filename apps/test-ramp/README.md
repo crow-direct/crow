@@ -35,6 +35,11 @@ Any agent, even a chat window with no tools, can prepare the whole setup:
 3. The person creates a passkey and approves once. One request deploys the passkey wallet, creates the vault and sets the agent's budget. The signed request waits 3 s in the browser with Undo before it is sent.
 4. The agent makes its own key, keeps the private key in its own secret store, and puts only the address in the link (`agent=`, required). The page shows the first and last characters so the person can check them, then the Stripe step, then the vault balance and a budget bar. Crow never sees or shows a private key.
 
+**After setup the agent is the interface.** The page only shows the vault's balance and the agent's budget, lists things to "Ask your agent", and approves what the agent prepares:
+- `GET /agent/<agent address>` returns the agent's vaults, budget numbers, balances and ready-made links. It reads the chain: each vault's `grantOf(agent)`, over the vaults this server relayed (kept in `test-ramp-vaults.json`) plus any the factory's `VaultCreated` logs show when the RPC serves them.
+- `/r?action=fund|withdraw|limits|pause|resume|status&vault=…` links. Adding money needs no passkey; the rest do.
+- Optional `greet=` and `accent=` personalize the frame; the summary, warnings and buttons keep Crow's wording.
+
 For a chat agent on another service to reach the demo, it needs a public address. A temporary Cloudflare quick tunnel gives one while it runs:
 
 ```bash
