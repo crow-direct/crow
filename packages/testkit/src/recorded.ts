@@ -1,41 +1,27 @@
-// Recorded judges: verdicts replayed from fixtures/recordings/<scenario>/<role>/<judgeId>.json.
-// The role (primary, fallback, appeal) is part of the key, so a primary panel and an appeal panel in one
-// scenario can seat the same judge and still give different verdicts.
-// A recording is bound to the pinned model ID, the prompt template hash, the rubric hash and the hash
-// of the exact judge input. If any of them changes, the verdict no longer answers the question being
-// asked, so the provider throws instead of replaying it (docs/testing.md, Recorded judges).
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { parseJudgeVerdict, type Hex32, type JudgeVerdict } from '@holdback/core';
+import { parseJudgeVerdict, type CodedJudgeVerdict, type Hex32, type JudgeVerdict } from '@holdback/core';
+import { TEMPLATE_PAIR_3 } from '@holdback/judgment';
 import { KEPT } from '@holdback/judgment';
 
 export const RECORDING_FORMAT = 'holdback.recording/v1';
-/** The first format: no role, filed under <scenario>/<judgeId>.json. Read only by the migration. */
 export const RECORDING_FORMAT_V0 = 'holdback.recording/v0';
 
 export type JudgeRole = 'primary' | 'fallback' | 'appeal';
 export const JUDGE_ROLES: readonly JudgeRole[] = ['primary', 'fallback', 'appeal'];
 
-/** What a panel member is asked: who answers, with which template and rubric, about which input. */
 export interface JudgeRequest {
   scenario: string;
-  /** The adjudicator role whose panel this judge sits on. */
   role: JudgeRole;
   judgeId: string;
   provider: string;
   family: string;
-  /** Pinned model ID, never an alias such as "latest". */
   model: string;
   promptTemplateHash: Hex32;
   inputHash: Hex32;
   rubricHash: Hex32;
 }
 
-/**
- * live: a model's answer. fake: the fixed passing verdict of FakeJudges. authored: a verdict a fixture author
- * wrote by hand to set up a scenario (a split panel, an abstention). Fake capture never overwrites live or
- * authored recordings.
- */
 export type CapturedFrom = 'live' | 'fake' | 'authored';
 const CAPTURED_FROM: readonly CapturedFrom[] = ['live', 'fake', 'authored'];
 
@@ -47,11 +33,10 @@ export interface Recording extends JudgeRequest {
 
 export interface JudgeResult {
   status: 'ok' | 'recorded';
-  verdict: JudgeVerdict;
+  verdict: JudgeVerdict | CodedJudgeVerdict;
   capturedFrom?: CapturedFrom;
 }
 
-/** A source of verdicts. Synchronous: recorded and fake judges never touch the network. */
 export interface JudgeProvider {
   readonly kind: 'recorded' | 'fake';
   judge(request: JudgeRequest): JudgeResult;
@@ -60,11 +45,9 @@ export interface JudgeProvider {
 const HASH = /^0x[0-9a-f]{64}$/;
 const ID = /^[a-z0-9_][a-z0-9._-]*$/;
 const FLOATING = /latest/i;
-/** Everything a verdict answered. A recording replays only when all of these match the request. */
 const BOUND = ['provider', 'family', 'model', 'promptTemplateHash', 'inputHash', 'rubricHash'] as const;
 const KEYS = ['format', 'scenario', 'role', 'judgeId', ...BOUND, 'capturedFrom', 'verdict'];
 
-/** The re-record command this build can run. Live capture needs live providers in the testkit and model keys. */
 function rerecordHint(scenario: string): string {
   return `Re-record stub verdicts with: pnpm snap --judges fake --record --update ${scenario}, then pnpm snap --update ${scenario}. Live capture (--judges live --record) is not wired into the testkit yet (it needs model keys).`;
 }
@@ -147,7 +130,6 @@ export function toRecording(request: JudgeRequest, verdict: JudgeVerdict, captur
   return { format: RECORDING_FORMAT, ...request, capturedFrom, verdict };
 }
 
-/** Writes a recording as stable, reviewable JSON (fixed key order, trailing newline). */
 export function writeRecording(dir: string, recording: Recording): string {
   assertPinned(recording.model);
   const path = recordingPath(dir, recording.scenario, recording.role, recording.judgeId);
@@ -158,7 +140,6 @@ export function writeRecording(dir: string, recording: Recording): string {
     } catch {
       existing = null;
     }
-    // Anything not provably fake is treated as live or authored and kept.
     const from = typeof existing === 'object' && existing !== null ? (existing as { capturedFrom?: unknown }).capturedFrom : undefined;
     if (from !== 'fake') throw new RecordingOverwriteError(path, from === 'authored' ? 'authored' : 'live');
   }
@@ -225,12 +206,6 @@ export interface Migrated {
   role: JudgeRole;
 }
 
-/**
- * Moves v0 recordings (<scenario>/<judgeId>.json) to <scenario>/<role>/<judgeId>.json (v1).
- * A v0 recording names no role: one bound to the appeal template becomes an appeal recording, any other a
- * primary one. Nothing else in the file changes, so a recording that was stale stays stale, and a fallback
- * recording filed as primary fails loudly (missing) on its next run instead of replaying. Idempotent.
- */
 export function migrateRecordings(dir: string): Migrated[] {
   const moved: Migrated[] = [];
   if (!existsSync(dir)) return moved;
@@ -247,7 +222,6 @@ export function migrateRecordings(dir: string): Migrated[] {
         throw new RecordingInvalidError(from, `not JSON (${(e as Error).message})`);
       }
       if (raw.format !== RECORDING_FORMAT_V0) throw new RecordingInvalidError(from, `expected format ${RECORDING_FORMAT_V0} directly under the scenario directory`);
-      // Any kept pair's appeal template (ADR-0036), not only this build's newest.
       const role: JudgeRole = KEPT.templatePairs.some((p) => p.appealHash === raw.promptTemplateHash) ? 'appeal' : 'primary';
       const rec = { ...raw, format: RECORDING_FORMAT, role } as unknown as Recording;
       const to = recordingPath(dir, String(raw.scenario), role, String(raw.judgeId));
@@ -262,30 +236,52 @@ export function migrateRecordings(dir: string): Migrated[] {
   return moved;
 }
 
-/** Fake judges: a fixed passing verdict for every criterion. For stubs and for capturing stub recordings. */
+export class CodedFromRecorded implements JudgeProvider {
+  readonly kind = 'recorded';
+  constructor(private readonly dir: string) {}
+
+  judge(request: JudgeRequest): JudgeResult {
+    const roles = [request.role, ...JUDGE_ROLES.filter((r) => r !== request.role)];
+    const role = roles.find((r) => existsSync(recordingPath(this.dir, request.scenario, r, request.judgeId)));
+    if (!role) throw new RecordingMissingError(recordingPath(this.dir, request.scenario, request.role, request.judgeId), request);
+    const rec = readRecording(recordingPath(this.dir, request.scenario, role, request.judgeId), { ...request, role });
+    const v = rec.verdict;
+    const coded = {
+      criteria: v.criteria.map((c) => ({ id: c.id, refs: [], reasons: [c.score >= 3 ? 'meets_terms' : 'incomplete'], score: c.score, evidence: c.evidence })),
+      overall: v.overall,
+      injectionSuspected: v.injectionSuspected,
+      injectionKinds: v.injectionSuspected ? ['other'] : [],
+      injectionRefs: [],
+      rationale: v.rationale,
+      ...(v.injectionEvidence !== undefined ? { injectionEvidence: v.injectionEvidence } : {}),
+    };
+    return { status: 'recorded', verdict: coded as unknown as CodedJudgeVerdict, capturedFrom: rec.capturedFrom };
+  }
+}
+
 export class FakeJudges implements JudgeProvider {
   readonly kind = 'fake';
   constructor(private readonly criteria: readonly string[]) {}
 
   judge(request: JudgeRequest): JudgeResult {
     assertPinned(request.model);
+    if (request.promptTemplateHash === TEMPLATE_PAIR_3.firstHash || request.promptTemplateHash === TEMPLATE_PAIR_3.appealHash) {
+      const coded: CodedJudgeVerdict = { criteria: this.criteria.map((id) => ({ id, refs: [], reasons: ['meets_terms'], score: 4 })), overall: 'pass', injectionSuspected: false, injectionKinds: [], injectionRefs: [] };
+      return { status: 'ok', verdict: coded };
+    }
+    return { status: 'ok', verdict: this.prose() };
+  }
+
+  prose(): JudgeVerdict {
     return {
-      status: 'ok',
-      verdict: {
-        criteria: this.criteria.map((id) => ({ id, score: 4, evidence: 'fake judge: fixed score' })),
-        overall: 'pass',
-        injectionSuspected: false,
-        rationale: 'fake judge: fixed passing verdict, not a model output',
-      },
+      criteria: this.criteria.map((id) => ({ id, score: 4, evidence: 'fake judge: fixed score' })),
+      overall: 'pass',
+      injectionSuspected: false,
+      rationale: 'fake judge: fixed passing verdict, not a model output',
     };
   }
 }
 
-/**
- * Wraps a provider and writes each verdict it returns as a recording. A live or authored recording already
- * on file is never overwritten: if it still answers this request it is replayed, otherwise the run stops
- * with the bindings that changed.
- */
 export class RecordingJudges implements JudgeProvider {
   constructor(
     private readonly inner: FakeJudges,
@@ -305,7 +301,7 @@ export class RecordingJudges implements JudgeProvider {
       }
     }
     const result = this.inner.judge(request);
-    writeRecording(this.dir, toRecording(request, result.verdict, 'fake'));
+    writeRecording(this.dir, toRecording(request, 'reasons' in (result.verdict.criteria[0] ?? {}) ? this.inner.prose() : (result.verdict as JudgeVerdict), 'fake'));
     return result;
   }
 }

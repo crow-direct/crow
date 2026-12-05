@@ -1,6 +1,3 @@
-// The buyer's command (buy-with-signer.ts) as a separate process, on the world `pnpm sim` starts (T-368): a seller's
-// own adapter configuration file, the shipped adapter and its stub API, and the command's approval stop. The sim's
-// faucet admits each fresh buyer key, so the command funds and opens a delivered deal on a local chain.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -17,7 +14,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const root = here('../');
 const SAMPLE = JSON.parse(readFileSync(here('../fixtures/data/audit-report/report.json'), 'utf8'));
-/** The stub prices 3,000 lines at 2,000.00 tUSD; the adjudication fee is on top, and this world has no operator fee. */
 const SCOPE = JSON.stringify({ commit: SAMPLE.commit, files: SAMPLE.filesReviewed, lines: 3000 });
 const BUDGET = '2100000000';
 
@@ -34,7 +30,6 @@ const dir = () => {
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {} });
   stub = await startStubSellerApi({ port: 0 });
-  // The seller's own configuration file, and a funded account from the sim service, as `seller-adapter.ts --sim` takes them.
   const config = join(dir(), 'seller.json');
   writeFileSync(config, JSON.stringify({ port: 0, sellerApi: stub.api, journal: join(dirname(config), 'journal.json') }));
   const account = (await (await fetch(`${world.url}/accounts`, { method: 'POST' })).json()) as { privateKey: string };
@@ -55,13 +50,10 @@ const collect = (child: ReturnType<typeof spawn>) =>
     child.stderr!.on('data', (d: Buffer) => (err += d.toString()));
     child.on('exit', (code) => resolve({ code, out, err }));
   });
-/** The command from the repository root, with `operators` as HOLDBACK_OPERATORS. */
 const buy = (args: string[], operators = world.info.operators, env: Record<string, string> = {}) =>
   collect(spawn(process.execPath, ['examples/buy-with-signer.ts', ...args], { cwd: root, env: { ...process.env, HOLDBACK_OPERATORS: operators.join(','), ...env } }));
-/** A line the command printed for the buyer to run, run as written by a shell, with this node first on PATH. */
 const shell = (line: string) => collect(spawn('sh', ['-c', line], { cwd: root, env: { ...process.env, HOLDBACK_OPERATORS: '', PATH: `${dirname(process.execPath)}:${process.env['PATH']}` } }));
 const quoteUrl = () => `${adapter.url}/quote`;
-/** The line the command writes for the deal record, after the outcome: the last on stderr. */
 const recordLine = (r: Run) => (JSON.parse(r.err.trimEnd().split('\n').at(-1)!) as J).record as J;
 const stopped = (r: Run) => {
   expect(r.code, r.err).toBe(3);
@@ -69,10 +61,9 @@ const stopped = (r: Run) => {
   expect(r.err.trimEnd().split('\n').at(-1)).toBe(shown.approve);
   return shown;
 };
-/** A front to one operator: forwards every request, unless `answer` answers it; `rewrite` may change a JSON answer. */
 async function front(target: string, o: { hang?: (path: string) => boolean; answer?: (method: string, path: string) => { status: number; headers: Record<string, string>; body: J } | null; rewrite?: (path: string, body: J) => J }) {
   const server = createServer(async (req, res) => {
-    if (o.hang?.(req.url ?? '/')) return; // never answered
+    if (o.hang?.(req.url ?? '/')) return;
     const own = o.answer?.(req.method!, req.url ?? '/');
     if (own) return void res.writeHead(own.status, { 'content-type': 'application/problem+json', ...own.headers }).end(JSON.stringify(own.body));
     const chunks: Buffer[] = [];
@@ -105,26 +96,22 @@ describe('buy-with-signer.ts: the approval stop', () => {
     expect(shown.fees.total.amount).toBe((2_000_000_000n + BigInt(shown.fees.adjudication.amount) + BigInt(shown.fees.operator.amount)).toString());
     expect(Date.parse(shown.deadlines.deliverBy)).toBeGreaterThan(Date.now());
     expect(shown.approve).toBe(`HOLDBACK_OPERATORS=${world.info.operators.join(',')} node examples/buy-with-signer.ts approve ${store} ${id} ${BUDGET}`);
-    // Nothing is signed or paid: no agreement, no funding, and the faucet was not asked.
     const buyer = ((await (await fetch(`${world.info.operators[0]}/v1/commitments/${id}/terms`)).json()) as J).buyer as string;
     expect(await events(id)).not.toContain('hold.funded');
     expect(await balance(buyer)).toBe('0');
 
-    // An approval that names an ID the stop did not show funds nothing.
     const other = `0x${'ab'.repeat(32)}`;
     const wrong = await buy(['approve', store, other, BUDGET]);
     expect(wrong.code).toBe(1);
     expect(wrong.err).toMatch(new RegExp(`no key in ${store} for ${other}`));
     expect(await events(id)).not.toContain('hold.funded');
 
-    // The approve line, run as printed: the offer read again, funded, delivered and opened.
     const done = await shell(shown.approve);
     expect(done.code, done.err).toBe(0);
     const result = JSON.parse(done.out) as J;
     expect(result).toMatchObject({ commitmentId: id, buyer, outcome: 'Released', paid: shown.fees.total });
     expect(JSON.parse(result.work)).toMatchObject({ commit: SAMPLE.commit });
     expect(adapter.deals().find((d) => d.id === id)?.stage).toBe('delivered');
-    // T-617: the run saved the work and the deal record beside the key store, and says where.
     dirs.push(`${store}-files`);
     expect(result.saved).toEqual({ work: `${store}-files/${id}.work.json` });
     const line = recordLine(done);
@@ -133,7 +120,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
     expect(readFileSync(result.saved.work, 'utf8')).toBe(result.work);
     const written = JSON.parse(readFileSync(line.file, 'utf8')) as J;
     expect(written).toMatchObject({ record: 'holdback-deal-record/1', commitmentId: id, party: 'buyer', outcome: { escrowState: 'Released' } });
-    // The saved record holds the work's hash check, which the record command makes only when it is given the key.
     expect(written.checks).toContainEqual(expect.objectContaining({ check: 'plaintext sha256', ok: true }));
     for (const name of readdirSync(store).filter((f) => /^0x[0-9a-f]{40}\.json$/.test(f))) {
       const key = JSON.parse(readFileSync(join(store, name), 'utf8')) as J;
@@ -142,7 +128,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
   }, 90_000);
 
   it('refuses an offer that changed between the stop and the approval, naming the field, and funds nothing', async () => {
-    // Two front ends to the operators; after the stop they publish an operator fee the stop did not show.
     let fee = false;
     const fronts: Server[] = [];
     const urls: string[] = [];
@@ -177,7 +162,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
   }, 90_000);
 
   it('an unattended agent approves in one run with its own terms: it funds an offer that matches them, and stops on one that differs', async () => {
-    // The buyer writes down what it accepts, in the defaults' format: here, from an offer it was shown before.
     const seen = stopped(await buy([quoteUrl(), dir(), SCOPE, BUDGET]));
     const terms = { deliverable: seen.deliverable, checks: seen.checks, rubric: seen.rubric, timing: seen.windows, fee: seen.fees.adjudication, adjudicators: seen.adjudicators, maxSubmissions: seen.maxSubmissions, price: seen.price };
     const file = join(dir(), 'terms.json');
@@ -186,13 +170,11 @@ describe('buy-with-signer.ts: the approval stop', () => {
     expect(done.code, done.err).toBe(0);
     expect(JSON.parse(done.out)).toMatchObject({ outcome: 'Released', paid: seen.fees.total });
 
-    // One term the seller offers differently, and the price: the run stops, naming both.
     writeFileSync(file, JSON.stringify({ ...terms, maxSubmissions: seen.maxSubmissions + 1, price: { token: 'tUSD', amount: '1900000000' } }));
     const differs = stopped(await buy([quoteUrl(), dir(), SCOPE, BUDGET, '--expect-terms', file]));
     expect(differs.differences.map((d: J) => d.field)).toEqual(['deadlines.maxSubmissions', 'price']);
     expect(await events(differs.commitmentId)).not.toContain('hold.funded');
 
-    // A file that leaves a term open approves nothing: the run makes no key and asks no seller.
     const open = { ...terms, adjudicators: undefined };
     writeFileSync(file, JSON.stringify(open));
     const store = dir();
@@ -209,7 +191,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
     expect(refused.err).toContain(`not the expected "${other}": another key signed this offer`);
     expect(refused.out).toBe('');
     const seen = stopped(await buy([quoteUrl(), dir(), SCOPE, BUDGET], undefined, { CROW_SELLER: refused.err.match(/seller is "(0x[0-9a-f]{40})"/)![1]! }));
-    // The terms file's seller and CROW_SELLER must name one seller.
     const file = join(dir(), 'terms.json');
     writeFileSync(file, JSON.stringify({ deliverable: seen.deliverable, checks: seen.checks, rubric: seen.rubric, timing: seen.windows, fee: seen.fees.adjudication, adjudicators: seen.adjudicators, maxSubmissions: seen.maxSubmissions, seller: other }));
     const two = await buy([quoteUrl(), dir(), SCOPE, BUDGET, '--expect-terms', file], undefined, { CROW_SELLER: seen.seller });
@@ -226,7 +207,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
     expect(shown).not.toHaveProperty('approve');
     expect(over.err).toContain('above 1: nothing is signed or paid');
     expect(await events(shown.commitmentId)).not.toContain('hold.funded');
-    // A misspelt term is refused before any key or quote, not dropped.
     const file = join(dir(), 'terms.json');
     writeFileSync(file, JSON.stringify({ deliverable: {}, checks: [], timing: {}, Price: { token: 'tUSD', amount: '1' } }));
     const misspelt = await buy([quoteUrl(), dir(), SCOPE, BUDGET, '--expect-terms', file]);
@@ -243,15 +223,13 @@ describe('buy-with-signer.ts: the approval stop', () => {
   it('stops on a faucet 429 with one plain line: the grants are used, the seconds until it grants again, nothing paid (T-399 Finding 2)', async () => {
     const store = dir();
     const shown = stopped(await buy([quoteUrl(), store, SCOPE, BUDGET]));
-    // The relay answers the faucet as the live one did at its 11th grant in an hour.
     const relay = await front(world.info.operators[0]!, {
       answer: (method, path) => (method === 'POST' && path === '/v1/faucet' ? { status: 429, headers: { 'retry-after': '2264' }, body: { type: 'rate_limited', status: 429, detail: 'too many faucet grants from this client; retry later', retryAfterSec: 2264 } } : null),
     });
     try {
       const r = await buy(['approve', store, shown.commitmentId, BUDGET], [relay.url, world.info.operators[1]!]);
       expect(r.code, r.err).toBe(1);
-      expect(r.err).not.toMatch(/^\s+at /m); // no stack trace
-      // The line names the approve command: an unattended run (--expect-terms) printed none before.
+      expect(r.err).not.toMatch(/^\s+at /m);
       expect(r.err.trimEnd().split('\n')).toEqual([`Stopped: the faucet refused a grant (429: too many faucet grants from this client; retry later). It grants again in 2264 s. Nothing is signed or paid. Then, before offerExpiresAt, run: HOLDBACK_OPERATORS=${relay.url},${world.info.operators[1]} node examples/buy-with-signer.ts approve ${store} ${shown.commitmentId} ${BUDGET}`]);
       expect(r.out).toBe('');
       expect(await events(shown.commitmentId)).not.toContain('hold.funded');
@@ -261,7 +239,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
   }, 60_000);
 
   it('reads the events again when one operator lags a few seconds behind, and still stops when it stays behind (T-399 Finding 5)', async () => {
-    // After the release, the second operator serves its event list without the last event: first three times, then always.
     let lies = 0, limit = 3;
     const lag = await front(world.info.operators[1]!, {
       rewrite: (path, body) => {
@@ -279,7 +256,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
       expect(lies).toBe(3);
       expect(JSON.parse(done.out)).toMatchObject({ commitmentId: shown.commitmentId, outcome: 'Released' });
 
-      // An operator that stays behind is a real disagreement: the run stops, as before, after reading again for about 15 s.
       lies = 0;
       limit = Infinity;
       const second = dir();
@@ -295,8 +271,6 @@ describe('buy-with-signer.ts: the approval stop', () => {
   }, 150_000);
 
   it('after the operators disagreed, does not take one operator\'s answer alone when the other stops answering', async () => {
-    // After the release the second operator answers the watch's read of its events, contradicts the first operator on
-    // the next one (openDelivery's comparison), then answers its events with 503.
     let down = false, reads = 0;
     const flaky = await front(world.info.operators[1]!, {
       answer: (_method, path) => (down && /\/events/.test(path) ? { status: 503, headers: {}, body: { type: 'unavailable', status: 503, detail: 'down' } } : null),
@@ -352,11 +326,9 @@ describe('buy-with-signer.ts: the approval stop', () => {
     const r = await buy(['resume', store]);
     expect(r.code, r.err).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({ commitmentId: shown.commitmentId, outcome: 'Released' });
-    // Approving again funds nothing twice: the key store holds the payment, and the run opens the same deal.
     const again = await buy(['approve', store, shown.commitmentId, BUDGET]);
     expect(again.code, again.err).toBe(0);
     expect(JSON.parse(again.out)).toMatchObject({ commitmentId: shown.commitmentId, outcome: 'Released' });
-    // A second run keeps the first files: the same work file, and the next record.
     expect(JSON.parse(again.out).saved).toEqual(JSON.parse(r.out).saved);
     expect(recordLine(again).file).toBe(`${store}-files/${shown.commitmentId}.record-2.json`);
   }, 120_000);

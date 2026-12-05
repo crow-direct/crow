@@ -1,0 +1,9 @@
+Customer: My parcel PW9917250364 was left at the pickup point on Rue Voltaire eleven days ago, but I was travelling. I can still collect it, right?
+Agent: Hello Jean. Parcels wait 7 days at a pickup point, then go back to the sender. PW9917250364 arrived there eleven days ago, so I am afraid it is on its way back to the sender.
+Customer: Oh no. Can I get it redelivered?
+Agent: Since it is returning to the sender, the sender would need to send it again. You can contact them to arrange a new shipment, and they can book it with Parcelwise.
+Customer: I see. It was a gift card holder, nothing urgent. I will ask the shop.
+Agent: That is the right step. For future orders, you can keep a parcel from going back by collecting within 7 days.
+Customer: Understood. That answers my question.
+Agent: Happy to help. Anything else?
+Customer: No thanks.

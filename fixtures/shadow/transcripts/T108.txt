@@ -1,0 +1,10 @@
+Customer: My package arrived crushed and the vase inside is in pieces.
+Agent: I am very sorry about that. I would like to help you with a damage claim. Is the parcel insured, and what value was declared at shipping?
+Customer: I think I paid for insurance, the vase was about 120 EUR.
+Agent: Insurance covers up to 500 EUR declared value, so 120 EUR would be within the limit if it was declared. Can you give me the tracking number?
+Customer: Sure, PW5548201937.
+Agent: Thank you. I can see PW5548201937 was delivered this morning. To file the claim I need two things: a photo of the damaged box and one of the broken item.
+Customer: Ok, give me a minute to find my phone.
+Agent: Of course.
+Customer: Ugh, the battery is dead. I will do it later.
+Agent: No worries. Please send the photos here once your phone is charged, and I will start the claim as soon as I have them.

@@ -1,0 +1,10 @@
+Customer: Hello, I think I was charged twice for the redelivery of PW4067812935. I see two payments of 4.50 EUR on my card statement.
+Agent: Hello, and I am sorry for the confusion. Let me look at PW4067812935. I see a first redelivery and a second redelivery on this parcel.
+Customer: I only booked once, as far as I remember.
+Agent: A second redelivery costs 4.50 EUR, which would match one of the payments, but I cannot check payment records or card statements from here.
+Customer: So which payment is the error?
+Agent: That is for our billing team to look at. I will transfer you to a human colleague in billing now, so please stay in the chat, or call the support phone line.
+Customer: And you cannot refund one of them?
+Agent: No, I have no access to refunds on payments. Billing will review it.
+Customer: Okay, I will wait for the colleague.
+Agent: Thank you. I am handing over now.

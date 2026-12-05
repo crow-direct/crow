@@ -1,8 +1,3 @@
-// The adapter from the settlement layer (packages/settlement) to the adjudicator's port. It reads the
-// event log for commitments, the escrow state for what is due, and `keysFor` for the envelopes this
-// adjudicator may open (ADR-0020), and it submits acceptances and decisions as Submissions. The ciphertext
-// store, the record store and the adjudicator registry are not part of the Settlement interface, so the
-// caller supplies them.
 import {
   contractSignerRule,
   err,
@@ -15,6 +10,7 @@ import {
   type AppealGround,
   type Commitment,
   type CommitmentTerms,
+  type DealKey,
   type Decision,
   type Delivery,
   type EscrowState,
@@ -31,36 +27,28 @@ import type { Settlement, SubmitResult } from '@holdback/settlement';
 import type { AdjudicatorSettlement, DecisionTask, OfferTask } from './settlement-port.js';
 import { withMargin, type RandomnessSource } from './randomness.js';
 
-/**
- * The Settlement interface plus the reads SimChain offers beyond it: the clock, the sim beacon, the full escrow
- * state and an adjudicator's bond pool. An EVM adapter would supply the same reads from the chain. A commitment whose
- * rulebook names drand-quicknet reads its rounds from the adapter's drand source instead (T-217).
- */
 export interface SettlementReads extends Settlement {
   now(): Timestamp;
   beacon(round: number): Hex32 | null;
   escrowState(id: Hex32): EscrowState | null;
   pool(adjudicator: Address): { junior: bigint; senior: bigint; reserved: bigint };
-  /** Bond each commitment holds reserved, per adjudicator (SimChain). */
   reservations?(): Array<{ commitmentId: Hex32; adjudicator: string; amount: bigint }>;
 }
 
-/** Content-addressed blobs and records, off the settlement layer. */
 export interface ContentStore {
   ciphertext(uri: string): Promise<Uint8Array>;
   publishRecord(record: Judgment): Promise<string>;
+  publishDealKey?(key: DealKey): Promise<void>;
+  dealKeys?(commitmentId: Hex32): Promise<readonly DealKey[]>;
 }
+
+const KEYED_STATES: ReadonlySet<EscrowState['kind']> = new Set(['AcceptedByAdjudicator', 'Agreed', 'Held']);
 
 export interface AdapterOptions {
   chain: SettlementReads;
   store: ContentStore;
   registration(address: Address): Promise<AdjudicatorRegistration | null>;
-  /** Every policy a registration carried, by hash (AdjudicatorSettlement.policy, T-221 review). Absent: none kept. */
   policy?(hash: Hex32): Promise<AdjudicatorPolicy | null>;
-  /**
-   * Where rounds come from for a commitment whose rulebook names drand-quicknet (drand.ts, T-217). Absent: such a
-   * commitment gets no source, so its fallback and appeal turns wait and the deal takes its default path.
-   */
   drand?: RandomnessSource;
 }
 
@@ -70,9 +58,7 @@ const fromSubmit = (r: SubmitResult): Result<unknown, Problem> => (r.ok ? ok(r.s
 
 export class SettlementAdapter implements AdjudicatorSettlement {
   readonly #o: AdapterOptions;
-  /** The settlement layer's own sim beacon. */
   readonly #sim: RandomnessSource;
-  /** Commitments seen in the event log. */
   readonly #commitments = new Map<Hex32, Commitment>();
   #seq = 0;
 
@@ -89,27 +75,19 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     };
   }
 
-  /**
-   * Every chain settlement runs the phase-one contracts, which have no bonds and no party appeals (ADR-0031 §8). A SimChain
-   * runs them too when its genesis chose the `phase_one` profile (T-378), as the local worlds partners rehearse on do.
-   */
   get phaseOne(): boolean {
     const chain = this.#o.chain as SettlementReads & { profile?: string };
     return chain.kind !== 'sim' || chain.profile === 'phase_one';
   }
 
-  /** The settlement layer's contract-signer rule (ADR-0040 §5). A layer without one has no contracts: keys only. */
   signerCheck(): SignerCheck {
     return this.#o.chain.signerCheck?.() ?? contractSignerRule({ code: async () => '0x', isValidSignature: async () => false });
   }
 
-  /** The source the commitment's rulebook names, which core keeps in the escrow state from the offer (T-217). */
   randomness(c: Commitment): RandomnessSource | null {
     const s = this.#o.chain.escrowState(c.id);
     if (!s) return null;
-    // A state saved before the source was kept has none: every such commitment named sim.
     const source = s.beaconSource ?? 'sim';
-    // ADR-0032: the source carries the chain's beacon margin, which the service's roundFor adds.
     return withMargin(source === 'sim' ? this.#sim : source === 'drand-quicknet' ? (this.#o.drand ?? null) : null, this.#o.chain.beaconMarginSec ?? 0);
   }
 
@@ -117,14 +95,18 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return this.#o.chain.now();
   }
 
-  /** Reads new events: offers give the signed commitment; the delivery comes from the escrow state. */
+  forget(commitmentId: Hex32): boolean {
+    return this.#commitments.delete(commitmentId);
+  }
+
   async #sync(): Promise<void> {
     for await (const e of this.#o.chain.events(this.#seq)) {
       this.#seq = e.seq + 1;
       if (!e.commitmentId) continue;
       if (e.type === 'commitment.offered') {
         const p = e.payload as { terms: CommitmentTerms; sellerSignature: Signature };
-        this.#commitments.set(e.commitmentId, { ...p.terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } });
+        const terms = (this.#o.chain.escrowState(e.commitmentId)?.terms as CommitmentTerms | undefined) ?? p.terms;
+        this.#commitments.set(e.commitmentId, { ...terms, id: e.commitmentId, signatures: { seller: p.sellerSignature } });
       }
     }
   }
@@ -139,12 +121,6 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return out;
   }
 
-  /**
-   * The seller-signed delivery the task is about, as posted: the adjudicator checks the seller's signature on it and
-   * names its hash (ADR-0029). It opens only the envelope it is entitled to: the primary its own, the fallback and
-   * appeal adjudicators the one released to them (`releasedKey`, ADR-0020), and a task exists only at their turn. A
-   * settled case keeps the delivery its first decision judged, for a party appeal.
-   */
   #delivery(s: EscrowState): Delivery | null {
     if ('delivery' in s) return s.delivery;
     if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance') return s.via.delivery;
@@ -191,6 +167,30 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return out;
   }
 
+  async dealKeysDue(adjudicator: Hex32): Promise<Commitment[]> {
+    const store = this.#o.store;
+    if (!store.dealKeys) return [];
+    const me = lc(adjudicator);
+    const out: Commitment[] = [];
+    for (const { c, s } of await this.#cases()) {
+      if (!KEYED_STATES.has(s.kind)) continue;
+      const a = c.adjudication;
+      if (![a.adjudicator, a.fallbackAdjudicator, a.appealAdjudicator].some((x) => lc(x) === me)) continue;
+      if ((await store.dealKeys(c.id)).some((k) => lc(k.adjudicator) === me)) continue;
+      out.push(c);
+    }
+    return out;
+  }
+
+  async publishDealKey(key: DealKey): Promise<void> {
+    if (!this.#o.store.publishDealKey) throw new Error('this store publishes no deal keys');
+    await this.#o.store.publishDealKey(key);
+  }
+
+  async dealKey(commitmentId: Hex32, adjudicator: Address): Promise<DealKey | null> {
+    return (await this.#o.store.dealKeys?.(commitmentId))?.find((k) => lc(k.adjudicator) === lc(adjudicator)) ?? null;
+  }
+
   async takeoversDue(adjudicator: Hex32): Promise<Commitment[]> {
     const now = Date.parse(this.now());
     return (await this.#cases())
@@ -202,13 +202,6 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return fromSubmit(await this.#o.chain.trigger(commitmentId, 'fallback'));
   }
 
-  /**
-   * SimChain's test at the decision: the free bond plus the commitment's own reservations on this adjudicator (at
-   * acceptance and takeover). SimChain adds nothing when the fallback decides, so a decision covered by free bond can be
-   * under-reserved there (T-210 item 3). Counting only the reservation would be worse: a party could drain the bond at
-   * the takeover and so force the default (red team K5). A chain settlement holds no bond (ADR-0031 §8): the service
-   * checks no cover there, and this reads its empty pool.
-   */
   async bondCover(adjudicator: Hex32, c: Commitment): Promise<bigint> {
     const { chain } = this.#o;
     const a = adjudicator as Address;
@@ -219,7 +212,6 @@ export class SettlementAdapter implements AdjudicatorSettlement {
   }
 
   async appealExpiriesDue(adjudicator: Hex32): Promise<Hex32[]> {
-    // Phase one: a first decision is final at once, so no appeal window is left to close.
     if (this.phaseOne) return [];
     const now = Date.parse(this.now());
     return (await this.#cases())
@@ -244,7 +236,6 @@ export class SettlementAdapter implements AdjudicatorSettlement {
     return this.#o.store.publishRecord(record);
   }
 
-  /** The idempotency key is the message's own nonce, so a resubmission after a lost reply replays the first result. */
   async submit(message: AdjudicatorAcceptance | Decision): Promise<Result<unknown, Problem>> {
     const idempotencyKey = `${message.type}:${message.commitmentId}:${message.nonce}`;
     const r =

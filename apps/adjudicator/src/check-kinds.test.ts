@@ -1,6 +1,3 @@
-// ADR-0045 §8 and §10: an adjudicator's record lists the check kinds its build runs, and as primary it declines an
-// offer that names any other, before a hold can form. Stage 1 still fails such a check at judging time
-// (packages/judgment/src/checks/checks.test.ts, "fails closed on an unknown check type").
 import { readFileSync } from 'node:fs';
 import { parseAdjudicator, policyHash, step, type Commitment } from '@holdback/core';
 import { CHECK_TYPES, fakeProvider, loadRegistry, type FakeScript, type RegistryDoc } from '@holdback/judgment';
@@ -27,10 +24,8 @@ const C = party(3);
 const BUYER = party(4);
 const SELLER = party(5);
 
-/** The three checks of the signature_valid example: a json_schema check, then one signature_valid check per algorithm. */
 const [ORDER, ECDSA, ED25519] = (JSON.parse(readFileSync(new URL('../../../spec/examples/commitment.signature-valid.example.json', import.meta.url), 'utf8')) as Commitment).acceptance.deterministicChecks;
 
-/** A kind a later schema may add and this build does not run (ADR-0045 §8): the decline rule must still hold for it. */
 const TREND = { id: 'trend', type: 'trend_column', required: true, column: 'ts' };
 const TREND_OPTIONAL = { ...TREND, id: 'trend-b', required: false };
 
@@ -102,7 +97,6 @@ describe('the primary and a check kind it does not run (ADR-0045 §10)', () => {
     expect(report.declined).toEqual([{ commitmentId: deal.id, reason: why }]);
     expect(report.refused).toEqual([]);
     expect(s.state(deal.id).kind).toBe('Offered');
-    // The operator's read for its notices (`declines`) answers the same.
     expect(await a.declines(deal, 'primary')).toMatchObject({ type: 'adjudicator_unavailable', detail: why });
   });
 
@@ -127,7 +121,6 @@ describe('the primary and a check kind it does not run (ADR-0045 §10)', () => {
       `bench-${role === 'fallback' ? 'b' : 'c'} does not run the check kind trend_column, which check trend names, so as ${role} adjudicator it signs no decision; the deal passes to the next adjudicator or its default outcome, which returns the price and the fee`;
     expect(await b.declines(deal, 'fallback')).toMatchObject({ type: 'adjudicator_unavailable', detail: why('fallback') });
     expect(await c.declines(deal, 'appeal')).toMatchObject({ type: 'adjudicator_unavailable', detail: why('appeal') });
-    // Without that kind they answer as before.
     const plain = await offered([ORDER]);
     expect(await plain.b.declines(plain.deal, 'fallback')).toBeNull();
     expect(await plain.c.declines(plain.deal, 'appeal')).toBeNull();
@@ -145,7 +138,6 @@ describe('the primary and a check kind it does not run (ADR-0045 §10)', () => {
 });
 
 describe('a turn on a funded deal whose terms name a kind the adjudicator does not run (D92)', () => {
-  /** A funded, delivered deal whose terms name a kind; its build then lacks the kind the terms name. */
   async function funded(store?: JudgedStore) {
     const s = new TestSettlement();
     const a = bench(A, 'bench-a', s, store ? { judgedStore: store } : {});
@@ -154,7 +146,6 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
     const acceptance = { deterministicChecks: [ORDER, TREND], rubric: { criteria: [], passThreshold: 0 } } as unknown as Commitment['acceptance'];
     const deal = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance });
     s.offer(deal);
-    // The primary's acceptance models a build that ran the kind then (an outside primary, or one rolled back since).
     const kinds = CHECK_TYPES as Set<string>;
     kinds.add('trend_column');
     try {
@@ -180,7 +171,7 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
 
   it('the fallback triggers no takeover, signs nothing when someone else triggers one, and the deal defaults', async () => {
     const { s, b, deal } = await funded();
-    s.at('2026-11-01T10:02:00Z'); // judgeBy: the primary is silent
+    s.at('2026-11-01T10:02:00Z');
     const report = await b.runOnce();
     expect(report.triggered).toEqual([]);
     expect(report.refused).toEqual([{ commitmentId: deal.id, problem: expect.objectContaining({ type: 'adjudicator_unavailable' }) }]);
@@ -192,7 +183,6 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
     expect(!direct.ok && direct.error.type).toBe('adjudicator_unavailable');
     expect(s.decisions(deal.id)).toEqual([]);
     expect(s.records.size).toBe(0);
-    // fallbackBy passes with no decision: the default outcome returns the buyer's price and fee.
     s.at(s.cases.get(deal.id)!.commitment.timing.fallbackBy);
     const c = s.cases.get(deal.id)!;
     for (const e of [{ type: 'trigger_default' as const, at: s.now() }, { type: 'apply_default_outcome' as const, at: s.now() }]) {
@@ -205,11 +195,9 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
 
   it('the appeal adjudicator signs nothing on an escalation, and would have decided it on a build that runs the kind', async () => {
     const s = new TestSettlement();
-    // Only one family answers the primary's panel, so it escalates.
     const a = bench(A, 'bench-a', s, { script: { 'gpt-a': 'timeout', 'gpt-b': 'timeout', 'qwen-a': 'timeout', 'qwen-b': 'timeout' } });
     bench(B, 'bench-b', s);
     const c = bench(C, 'bench-c', s);
-    // An optional check that fails stage 1 sends the delivery to the panel.
     const acceptance = { deterministicChecks: [TREND_OPTIONAL], rubric: RUBRIC } as Commitment['acceptance'];
     const deal = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(a.policy), registryHash: reg.hash, buyer: BUYER, seller: SELLER, acceptance });
     s.offer(deal);
@@ -219,7 +207,6 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
       expect((await a.runOnce()).accepted).toEqual([deal.id]);
       s.fund(deal.id);
       s.at('2026-11-01T09:59:00Z');
-      // Not a table: with the made-up kind added, stage 1 has no evaluator for it and fails it here as unreadable.
       await s.deliver(deal.id, '{"manifest":{}}', [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
       expect((await a.runOnce()).decided.map((d) => d.outcome)).toEqual(['escalate']);
     } finally {
@@ -232,9 +219,7 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
     const refused = await c.decideTask(task!);
     expect(refused.ok ? null : refused.error).toMatchObject({ type: 'adjudicator_unavailable', detail: expect.stringContaining('so as appeal adjudicator it signs no decision') });
     expect((await c.runOnce()).decided).toEqual([]);
-    // Nothing new beside the primary's escalation and its record.
     expect([s.decisions(deal.id).length, s.records.size, s.state(deal.id).kind]).toEqual([1, 1, 'Escalated']);
-    // The control: only the check kind stood in the way of this same task.
     kinds.add('trend_column');
     try {
       const decided = await c.decideTask(task!);
@@ -245,13 +230,10 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
   });
 
   it('a turn whose result was kept before a restart still completes on a build that lost the kind (D92, ADR-0036 section 2)', async () => {
-    // Red team of PR 795: the exemption read only the in-memory map, which is empty after a restart, so the kept result
-    // was refused and the deal ran on to the fallback with a published record of this turn already out.
     const rows = new Map<string, KeptJudgment | KeptDraft>();
     const store: JudgedStore = { get: async (k) => structuredClone(rows.get(k)), put: async (k, v) => void rows.set(k, structuredClone(v)) };
     const { s, deal } = await funded(store);
     const kinds = CHECK_TYPES as Set<string>;
-    // The build that ran the kind judges and keeps its result; its decision does not land.
     kinds.add('trend_column');
     try {
       const first = bench(A, 'bench-a', s, { judgedStore: store });
@@ -262,7 +244,6 @@ describe('a turn on a funded deal whose terms name a kind the adjudicator does n
     } finally {
       kinds.delete('trend_column');
     }
-    // After a restart onto a build without the kind, the kept decision is signed, and no new judgment is made.
     const restarted = bench(A, 'bench-a', s, { judgedStore: store });
     const [task] = await s.tasks(A.address);
     const r = await restarted.decideTask(task!);

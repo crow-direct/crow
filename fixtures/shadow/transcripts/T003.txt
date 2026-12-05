@@ -1,0 +1,9 @@
+Customer: Quick question before I order. Do you deliver on Sundays? I want a gift to arrive for a Sunday birthday party.
+Agent: Hi! Parcelwise does not deliver on Sundays, so a parcel will never arrive on a Sunday. For a Sunday party I would suggest choosing delivery for Friday or Saturday.
+Customer: Ok. And if I ship it to a pickup point, how long does it wait there?
+Agent: Parcels wait 7 days at a pickup point. After that they go back to the sender.
+Customer: Fine. It is a watch worth about 400 EUR. Is it insured?
+Agent: Insurance covers up to 500 EUR declared value, so a 400 EUR watch is covered if you declare that value.
+Customer: Great, that answers everything. I will ship it for Friday then.
+Agent: Sounds good. Anything else you would like to know?
+Customer: No, that is all.

@@ -11,11 +11,11 @@ T-558. Atlas pays from its own payment address, atlas-wallet, which holds $1,000
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=558 |
 | Prefix | neutrality. (an actor fails: terms-compliant terminal state anyway) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x40b5…1e88 |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xB3e2…3344 |
 | Seller | tidewater-seller 0x6397…8Bc5 |
-| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0xcaeb…9a10 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0xc20c…f6ca · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xB4Bc…C598 · fallback bench-b 0xbddB…b64e · appeal bench-c 0x22BA…5871 |
 | Operators | op-1 · op-2 |
 
@@ -60,13 +60,13 @@ Outages:
 - **Intake:** plaintext 0xbd9b…f287 · application/json · 5098 bytes (fixtures/data/audit-report/report.json) · hash verified ✓ · normalized
 - **Deterministic checks:** report ✓ · proof ✓ · scope ✓ · coverage ✓ · hidden ✓
 - **Screen:** clean
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0x1539…456f, seed 0xec7a…8c6c, recomputed: match)
+- **Panel:** not run · first-instance template 0xf65c…d11f · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0x1539…456f, seed 0xec7a…8c6c, recomputed: match)
 - **Aggregate:** accept. Reasons: all deterministic checks passed and the rubric is empty.
 - **Signed:** accept.
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0x9988…4ef2. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x1ac2…793f. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 4 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 - Receipts from op-2: 1 (rcpt-0004–rcpt-0004). The runner labels them without signing; the operator API signs real receipts.
 

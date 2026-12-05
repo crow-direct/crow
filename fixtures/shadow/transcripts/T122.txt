@@ -1,0 +1,8 @@
+Customer: Good afternoon. My grandmother is sending me a porcelain set, valued at about 600 EUR. Would that be insured fully?
+Agent: Good afternoon! Our insurance covers up to 500 EUR declared value. A 600 EUR set would be covered only up to 500 EUR, so the amount above that would not be reimbursed.
+Customer: I see. So could she split it into two parcels?
+Agent: That is a way to stay under the limit per parcel, as each parcel has its own declared value. Each can be declared at 300 EUR, for example.
+Customer: Good idea. And if the parcel is not delivered because I am out, where will it go?
+Agent: Depending on the delivery option, it can go to a pickup point, where it waits 7 days before returning to the sender. A redelivery can also be booked online, free for the first one.
+Customer: That is very helpful, thank you very much.
+Agent: My pleasure. I hope it arrives in one piece!

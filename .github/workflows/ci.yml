@@ -4,23 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The nightly schedule is off (Rafa, 2026-11-01); production maintenance is a backlog item.
-  # Push to main still runs the full property-test counts.
+  merge_group:
+  schedule:
+    - cron: '0 3 * * *'
 
 permissions:
   contents: read
 
-# T-504: a newer push to a pull request cancels that pull request's run still going, since only the newest commit's
-# `check` can merge it. Pushes to main group by commit, so each one finishes.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # A pull request that changes only docs/ or root Markdown files skips the heavy jobs (Rafa, 2026-11-07: the
-  # change recipes in docs/team.md). Since T-504 a push to main that merges only such files skips the model check,
-  # forge test and the anvil suites, and keeps the static job and the test shards. Every other push to main runs
-  # everything, and so does a pull request or push whose file list can't be read.
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -31,6 +26,8 @@ jobs:
       chain: ${{ steps.files.outputs.chain }}
       formal: ${{ steps.files.outputs.formal }}
       contracts: ${{ steps.files.outputs.contracts }}
+      vault: ${{ steps.files.outputs.vault }}
+      slack: ${{ steps.files.outputs.slack }}
     steps:
       - id: files
         env:
@@ -40,52 +37,48 @@ jobs:
           REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           code=true
           chain=true
           formal=true
           contracts=true
-          # T-504: the model check reads formal/ alone (formal/check.sh), so its answer changes only when formal/ or
-          # this workflow does. A pull request and a push to main that touch neither skip it. A push's file list comes
-          # from GitHub's compare of the push's two commits; a list that can't be read, or that may be cut off (the
-          # compare lists at most 300 files), runs the check. A renamed file counts under its old path too, so moving
-          # a file out of formal/ runs the check.
-          # T-504: a push to main whose commits touch only docs/ or root Markdown files (a merged docs or task-file
-          # pull request) also skips forge test and the anvil suites. It still runs the static job and the test
-          # shards at full counts, because tests there read docs (the phase-one cut scan, the decisions' status
-          # lines, the design map, the task-number check, the guides).
-          if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
-            && pushed=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') \
-            && [ -n "$pushed" ] && [ "$(printf '%s\n' "$pushed" | wc -l)" -lt 300 ]; then
-            if [ -z "$(printf '%s\n' "$pushed" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
-            if [ -z "$(printf '%s\n' "$pushed" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ]; then chain=false; fi
-            echo "push: $(printf '%s\n' "$pushed" | wc -l) changed files"
+          vault=true
+          slack=true
+          FORMAL='^(formal/|\.github/workflows/ci\.yml$)'
+          CONTRACTS='^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)'
+          CHAIN='^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/(workflows|actions)/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)'
+          VAULT='^(vault/|\.gitmodules$|\.github/workflows/ci\.yml$)'
+          SLACK='^(apps/slack-app/|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          files=
+          if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || files=
+            [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ] || files=
+          elif [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+            if [ "$EVENT" = merge_group ]; then
+              files=$(gh api "repos/$REPO/compare/$QUEUE_BASE...$QUEUE_HEAD" --jq '.files[] | .filename, (.previous_filename // empty)') || files=
+              [ -n "$QUEUE_BASE" ] && [ -n "$QUEUE_HEAD" ] && [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ] || files=
+            else
+              files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') || files=
+            fi
+            if [ -n "$files" ] && [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ] \
+              && ! printf '%s\n' "$files" | grep -Eq '^docs/audit/.+\.mjs$'; then code=false; fi
           fi
-          # A pull request's files with each rename's old path, from the pull request's file list (up to 3,000 files).
-          if [ "$EVENT" = pull_request ] \
-            && named=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)') \
-            && [ -n "$named" ]; then
-            if [ -z "$(printf '%s\n' "$named" | grep -E '^(formal/|\.github/workflows/ci\.yml$)')" ]; then formal=false; fi
-            # T-504: forge test reads contracts/ (its sources, tests, scripts and submodules) and fixtures/beacon/
-            # (contracts/foundry.toml, fs_permissions). A pull request that touches none of them skips the contracts
-            # job; the anvil job still runs on the chain side. Push to main always runs it.
-            if [ -z "$(printf '%s\n' "$named" | grep -E '^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)')" ]; then contracts=false; fi
-          fi
-          if [ "$EVENT" = pull_request ] && files=$(gh pr diff "$PR" --repo "$REPO" --name-only) && [ -n "$files" ]; then
-            if [ -z "$(printf '%s\n' "$files" | grep -Ev '^(docs/.+|[^/]+\.md)$')" ]; then code=false; fi
-            # The contracts and anvil jobs test the chain side: the contracts, and every package, app and example
-            # the anvil suites import, with the fixtures, schemas and settings they read. A pull request that
-            # touches none of them (the site, scripts, tools, brand) skips both jobs (T-313). Push to main runs
-            # them always, and so does a pull request whose file list can't be read.
-            # The deploy tools the anvil suite runs on a chain count too (T-410): sourcify-verify, deploy-rehearsal,
-            # record-copies.
-            if [ -z "$(printf '%s\n' "$files" | grep -E '^(contracts/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)')" ]; then chain=false; fi
-            echo "$(printf '%s\n' "$files" | wc -l) changed files"
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files" | grep -Eq "$FORMAL" || formal=false
+            printf '%s\n' "$files" | grep -Eq "$CONTRACTS" || contracts=false
+            printf '%s\n' "$files" | grep -Eq "$CHAIN" || chain=false
+            printf '%s\n' "$files" | grep -Eq "$VAULT" || vault=false
+            printf '%s\n' "$files" | grep -Eq "$SLACK" || slack=false
+            echo "$EVENT: $(printf '%s\n' "$files" | wc -l) changed files"
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
           echo "chain=$chain" | tee -a "$GITHUB_OUTPUT"
           echo "formal=$formal" | tee -a "$GITHUB_OUTPUT"
           echo "contracts=$contracts" | tee -a "$GITHUB_OUTPUT"
+          echo "vault=$vault" | tee -a "$GITHUB_OUTPUT"
+          echo "slack=$slack" | tee -a "$GITHUB_OUTPUT"
 
   static:
     name: typecheck, lint, spec, snap
@@ -95,6 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -103,14 +97,20 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - name: site bundles and pins match the source
+        run: |
+          node site/build.mjs
+          stale=$(git status --porcelain --untracked-files=all -- site 'examples/*-pin.ts')
+          if [ -n "$stale" ]; then
+            printf '%s\n' "$stale"
+            git diff --stat -- site 'examples/*-pin.ts'
+            echo "::error::node site/build.mjs changed the files above: run it after pnpm build and commit the result"
+            exit 1
+          fi
       - run: pnpm lint
       - run: pnpm validate:spec
       - run: pnpm snap
 
-  # T-504's follow-up T-521 (Rafa, 2026-11-18: "OK"): a docs-only pull request skips the shards, but five test files
-  # read docs: the phase-one cut scan reads every tracked file, and the others read the decisions' status lines, the
-  # design map's sources, the task files and the guides. This job runs those five alone, so a docs change that breaks
-  # one fails before the merge instead of on main. Nothing heavier: no build, no other test.
   docs-tests:
     name: docs tests
     needs: changes
@@ -127,7 +127,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run tests/cut-feature-alignment.test.ts tests/decisions-status.test.ts tests/design-map.test.ts tests/id-check.test.ts tests/site-guides.test.ts
+      - run: pnpm build
+      - run: pnpm vitest run $(cat ci/docs-tests.txt)
 
   test:
     name: test (${{ matrix.shard }}/4)
@@ -139,9 +140,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      # Pull requests cap the property-test runs (same seed, so a capped run is a prefix of the full
-      # one); push to main leaves it empty, which runs the full counts.
-      HOLDBACK_PROPERTY_RUNS: ${{ github.event_name == 'pull_request' && '40' || '' }}
+      HOLDBACK_PROPERTY_RUNS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '40' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,21 +154,16 @@ jobs:
       - run: pnpm build
       - run: pnpm test --shard=${{ matrix.shard }}/4
 
-  # T-203: the Foundry suites (unit, fuzz, and the handler-based invariants at 256 runs x depth 100). Its own
-  # job since T-313, so it runs beside the anvil suites and not before them. It always compiles from source.
   contracts:
     name: contracts (forge test)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.chain == 'true' && needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
-    # A healthy run takes about 3 minutes; a hang fails here instead of at GitHub's 6-hour default (T-035).
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Only the six repositories contracts/remappings.txt maps, at depth 1. `submodules: recursive` cloned about
-      # 100 nested test dependencies of commerce-payments: 2 to 6 minutes on 2026-11-03, then hangs past 40 (T-035).
       - name: submodules
         timeout-minutes: 5
         run: |
@@ -179,37 +173,31 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.0.0
+      - name: solc 0.8.28, pinned by SHA-256
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -o "$RUNNER_TEMP/solc" https://github.com/argotorg/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
       - name: forge test
         working-directory: contracts
         run: forge test
 
-  # The vitest suites that need anvil and contracts/out, which the test shards skip for lack of Foundry: the EVM
-  # adapter (T-205) and, since T-313, the public world on anvil, its lanes, registration and timeouts, the drand
-  # verifier's differential test and the round's adjudicator. Local EVM only (chain id 31337, anvil on 127.0.0.1);
-  # no public RPC endpoint is configured.
   anvil:
     name: anvil tests, ${{ matrix.suite.name }} (must not skip)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.chain == 'true'
     runs-on: ubuntu-latest
-    # Two legs, because one step with all 20 files took 7 min 20 s of tests on a 4-core runner (measured, run
-    # 42970675262): the files compete for cores, and each world suite starts its own anvil. A healthy leg takes
-    # about 5 minutes with compiled contracts in the cache, and about 7 without.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         suite:
           - name: settlement
-            paths: packages/settlement/evm packages/testkit/src/runner.test.ts
+            list: ci/anvil-settlement.txt
           - name: world
-            paths: >-
-              apps/demo-cloud/src/live.test.ts apps/demo-cloud/src/lanes.test.ts
-              apps/demo-cloud/src/one-world.anvil.test.ts apps/demo-cloud/src/registration.anvil.test.ts
-              apps/demo-cloud/src/timeouts.anvil.test.ts apps/demo-cloud/src/first-take.anvil.test.ts apps/adjudicator/src/drand-contract.redteam.test.ts
-              apps/demo-cloud/src/write-faults.anvil.test.ts
-              examples/e2e-adjudicator.test.ts examples/send-timeout.test.ts examples/signer-anvil.test.ts
-              examples/take.test.ts examples/setup-publish.test.ts
+            list: ci/anvil-world.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,12 +213,13 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.0.0
-      # Compiling takes about 131 s of this job (measured, run 42802205136). A run reuses the output when every
-      # input is the same: the Solidity under contracts/, the compiler settings, the remappings and the submodule's
-      # pinned commit. A pull request restores and never saves (the restore-only action), so only main writes an
-      # entry. Since T-504 a push to main restores too, but only an entry main itself saved for exactly these inputs
-      # (the key has no fallback prefix); it compiles and saves when none exists. The contracts job never uses the
-      # cache, so every push to main still compiles and tests the contracts from source there.
+      - name: solc 0.8.28, pinned by SHA-256
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -o "$RUNNER_TEMP/solc" https://github.com/argotorg/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: forge-out
         with:
@@ -238,12 +227,11 @@ jobs:
             contracts/out
             contracts/cache
           key: forge-out-v1.0.0-${{ steps.submodules.outputs.pin }}-${{ hashFiles('contracts/src/**', 'contracts/script/**', 'contracts/test/**', 'contracts/foundry.toml', 'contracts/remappings.txt') }}
-      # Everything, contracts/script/ included: the anvil tests deploy LocalUSDC and LocalMulticall3 from there.
       - name: forge build
         working-directory: contracts
         run: forge build
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && matrix.suite.name == 'settlement' && steps.forge-out.outputs.cache-hit != 'true'
         with:
           path: |
             contracts/out
@@ -258,17 +246,13 @@ jobs:
       - run: pnpm build
       - name: anvil tests (must not skip)
         env:
-          SUITE_PATHS: ${{ matrix.suite.paths }}
+          SUITE_LIST: ${{ matrix.suite.list }}
         run: |
           set -o pipefail
-          # The paths are this file's own fixed list, split on spaces on purpose.
-          pnpm vitest run $SUITE_PATHS --reporter=verbose | tee anvil-tests.log
+          pnpm vitest run $(cat "$SUITE_LIST") --reporter=verbose | tee anvil-tests.log
           # Any skipped test fails the job, whatever its name: vitest's summary prints "N skipped".
           if grep -Eq "[0-9]+ skipped" anvil-tests.log; then echo "anvil tests skipped: Foundry or contracts/out missing" >&2; exit 1; fi
 
-  # T-204's model check, when formal/check.sh exists. Pull requests run the safety config and the broken
-  # variants (each must still bite); push to main also runs the seven liveness configs. Since T-504, only when
-  # formal/ or this workflow changed: the check reads nothing else, so any other change cannot move its answer.
   formal:
     name: formal (TLC)
     needs: changes
@@ -291,19 +275,68 @@ jobs:
       - name: model check
         run: |
           if [ ! -f formal/check.sh ]; then echo "no formal/check.sh: nothing to check"; exit 0; fi
-          if [ "${{ github.event_name }}" = pull_request ]; then
+          if [ "${{ github.event_name }}" = pull_request ] || [ "${{ github.event_name }}" = merge_group ]; then
             bash formal/check.sh safety
             bash formal/check.sh broken/
           else
             bash formal/check.sh
           fi
 
-  # The one status to require: it fails unless the static job, every test shard, the contracts job, the anvil job
-  # and the formal job succeeded, or the changes job found a docs-only pull request and they were skipped, in which
-  # case the docs tests must succeed. The contracts and anvil jobs may be skipped only when the changes job said the
-  # chain side is untouched.
+  vault:
+    name: vault (forge test)
+    needs: changes
+    if: needs.changes.outputs.vault == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: submodules
+        timeout-minutes: 10
+        run: |
+          git submodule update --init --depth 1 vault/lib/holdback
+          git -C vault/lib/holdback submodule update --init --depth 1 contracts/lib/commerce-payments
+          git -C vault/lib/holdback/contracts/lib/commerce-payments submodule update --init --depth 1 lib/forge-std lib/permit2 lib/solady lib/spend-permissions
+          git -C vault/lib/holdback/contracts/lib/commerce-payments/lib/spend-permissions submodule update --init --depth 1 lib/openzeppelin-contracts
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
+        with:
+          version: v1.0.0
+      - name: solc 0.8.28, pinned by SHA-256
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -o "$RUNNER_TEMP/solc" https://github.com/argotorg/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
+      - name: forge fmt
+        working-directory: vault
+        run: forge fmt --check src test
+      - name: forge test
+        working-directory: vault
+        run: forge test
+
+  slack-app:
+    name: slack app
+    needs: changes
+    if: needs.changes.outputs.slack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter crow-slack-app
+      - run: pnpm --filter crow-slack-app typecheck
+      - run: pnpm --filter crow-slack-app test
+
   check:
-    needs: [changes, static, docs-tests, test, contracts, anvil, formal]
+    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -311,6 +344,8 @@ jobs:
         run: |
           echo "changes=${{ needs.changes.result }} code=${{ needs.changes.outputs.code }} chain=${{ needs.changes.outputs.chain }} formal=${{ needs.changes.outputs.formal }} contracts=${{ needs.changes.outputs.contracts }}"
           test "${{ needs.changes.result }}" = success
+          if [ "${{ needs.changes.outputs.vault }}" = false ]; then echo "vault/ untouched: the Vault's forge test was skipped"; else echo "vault=${{ needs.vault.result }}"; test "${{ needs.vault.result }}" = success; fi
+          if [ "${{ needs.changes.outputs.slack }}" = false ]; then echo "apps/slack-app/ untouched: the Slack app's checks were skipped"; else echo "slack-app=${{ needs.slack-app.result }}"; test "${{ needs.slack-app.result }}" = success; fi
           if [ "${{ needs.changes.outputs.code }}" = false ]; then echo "docs only: the heavy jobs were skipped; docs-tests=${{ needs.docs-tests.result }}"; test "${{ needs.docs-tests.result }}" = success; exit 0; fi
           echo "static=${{ needs.static.result }} test=${{ needs.test.result }} contracts=${{ needs.contracts.result }} anvil=${{ needs.anvil.result }} formal=${{ needs.formal.result }}"
           test "${{ needs.static.result }}" = success
@@ -323,15 +358,37 @@ jobs:
 
   gitleaks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+      - name: Fetch gitleaks v8.30.1 and check its SHA-256
+        run: |
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the commits this pull request, merge group or push adds
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            opts="--no-merges $BASE..$HEAD"
+          elif [ "$EVENT" = merge_group ]; then
+            opts="$QUEUE_BASE..$QUEUE_HEAD"
+          else
+            first=$(jq -r '.commits[0].id // empty' "$GITHUB_EVENT_PATH")
+            last=$(jq -r '.commits[-1].id // empty' "$GITHUB_EVENT_PATH")
+            if [ -z "$first" ]; then echo "No commits to scan."; exit 0; fi
+            if [ "$first" = "$last" ]; then opts="-1"; else opts="--no-merges --first-parent $first^..$last"; fi
+          fi
+          echo "gitleaks git --log-opts=\"$opts\""
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner --log-opts="$opts" .

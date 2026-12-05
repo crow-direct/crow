@@ -1,17 +1,3 @@
-// T-541 fixture: seals one report the way examples/agent.ts prepareDelivery seals a delivery (AES-256-GCM content,
-// one x25519-xsalsa20poly1305 envelope for the buyer), with a fresh buyer key. Unlike prepareDelivery it keeps the
-// envelope's one-time secret, which the prover needs and today's tools throw away. Offline: it calls no operator.
-//
-//   node tools/envelope-proof/fixture.ts --report <file> --out <dir> [--tamper wrong-key | wrong-secret]
-//
-// Writes, in <dir>:
-//   ciphertext.bin   the public ciphertext
-//   input.json       the seller's prover input, with the one-time secret (keep it private)
-//   expect.json      what the buyer holds before it countersigns: its terms' key and address, and the waiver offer's
-//                    envelope hash, ciphertext hash and plaintext hash
-//   buyer.json       the buyer's secret key, so the fixture's own check can open the envelope (a test only)
-// --tamper wrong-key seals a different key in the envelope; --tamper wrong-secret gives the prover another secret.
-// Either must leave the prover with no proof.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import nacl from '../../examples/node_modules/tweetnacl/nacl-fast.js';
@@ -34,13 +20,11 @@ const plaintext = new Uint8Array(readFileSync(reportFile));
 const buyer = nacl.box.keyPair();
 const recipient = `0x${hex(random(20))}`;
 
-// The content, as prepareDelivery encrypts it: a 12-byte nonce, then AES-256-GCM.
 const key = random(32);
 const iv = random(12);
 const aes = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
 const ciphertext = new Uint8Array([...iv, ...new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, plaintext))]);
 
-// The buyer's envelope, as prepareDelivery seals it: ephemeral public key, nonce, box. The one-time secret is kept.
 const eph = nacl.box.keyPair();
 const nonce = nacl.randomBytes(24);
 const sealedKey = tamper === 'wrong-key' ? random(32) : key;
@@ -49,7 +33,6 @@ const envelope = new Uint8Array([...eph.publicKey, ...nonce, ...box]);
 const envelopeText = b64(envelope);
 const envelopeHash: Hex = hashStruct({ types: TYPES, primaryType: 'EncryptedKey', data: { recipient, scheme: SCHEME, ciphertext: envelopeText, unlock: { kind: '', round: 0n } } } as never);
 
-// The fixture's own check: the buyer, with its secret, opens the envelope and the content.
 const opened = nacl.box.open(box, nonce, eph.publicKey, buyer.secretKey);
 if (tamper === undefined) {
   if (!opened || hex(opened) !== hex(key)) throw new Error('the envelope does not open to the content key');
@@ -66,7 +49,6 @@ writeFileSync(join(out, 'input.json'), `${JSON.stringify({
 }, null, 2)}\n`);
 writeFileSync(join(out, 'expect.json'), `${JSON.stringify({
   recipient, buyerPublicKey: b64(buyer.publicKey), envelopeHash, ciphertextSha256: await sha(ciphertext), plaintextSha256: await sha(plaintext),
-  // The buyer counts these in the waiver offer's envelope list; the fixture seals one.
   envelopesForBuyer: 1,
 }, null, 2)}\n`);
 writeFileSync(join(out, 'buyer.json'), `${JSON.stringify({ secretKey: b64(buyer.secretKey) })}\n`);

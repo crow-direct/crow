@@ -1,51 +1,22 @@
-// One finished deal's evidence bundle (T-511, roadmap row T-242): what the API and the chain already serve for the
-// deal, in one file, and a check of that file that makes no network call.
-//
-//   node examples/evidence.ts fetch <commitmentId> [--out <file>]     reads one operator and a Sepolia node, writes the bundle
-//   node examples/evidence.ts check <bundle> [--receipt <file>]       offline: checks the bundle, prints what it proves
-//
-// Env for fetch only: HOLDBACK_OPERATOR (default https://api.crow.direct), SEPOLIA_RPC_URL (default a public node).
-//
-// The bundle (`holdback-evidence/1`) is the operator's answers verbatim (status, terms, events, receipts, judgment
-// record), the delivery's ciphertext, and the raw signed transactions the events name. Three of the deal's signatures
-// (the buyer's agreement and funding, the seller's delivery, the adjudicator's decision) are served by no API route:
-// they are in those transactions' calldata, and a raw transaction hashes to its transaction hash.
-//
-// One check logic: `check` runs the deal record's own checks (examples/deal-record.ts) offline over the file, then
-// checks what the record cannot see, the signed messages inside the transactions and the decision against the terms.
-//
-// What the check trusts: the EIP-712 domain and the deployment pinned in deployments.ts (never the bundle's), and the
-// keys the terms name, which hash to the commitment ID. Nothing else. The operator's receipt signer comes from the
-// bundle, so its receipts show only that operator's own account; the parties' signatures carry the deal. What one
-// chain read adds, that the decide transaction was mined and succeeded, the check prints as a command, and checks the
-// answer when given --receipt. Exit 0: every check passed; 1: a check failed; 2: the command could not run.
-// Deals closed by an adjudicator's accept or reject only; public deals only (a private deal's terms need a ReadToken).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { concat, decodeEventLog, decodeFunctionData, encodeAbiParameters, keccak256, parseAbiParameters, parseTransaction, recoverAddress, recoverTypedDataAddress, stringToBytes, type Abi, type Hex } from 'viem';
 import { dealRecord, type Check } from './deal-record.ts';
 import { SEPOLIA } from './deployments.ts';
 import { plain } from './plain.ts';
-import { ERC3009_TYPES, fundingNonceOf, knownPins, type Pin } from './verify.ts';
+import { ERC3009_TYPES, fundingNonceOf, jcsHash, knownPins, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const FORMAT = 'holdback-evidence/1';
 export type Bundle = {
   bundle: typeof FORMAT;
   commitmentId: Hex;
-  /** The operator's discovery (`/.well-known/holdback.json`): its receipt signer and the EIP-712 domain it serves. */
   operator: { receiptSigner: string; domain: J };
-  /** `GET /v1/commitments/{id}/terms`, verbatim. */
   terms: J;
-  /** `GET /v1/commitments/{id}/events`, every page, by sequence number. */
   events: J[];
-  /** `GET /v1/commitments/{id}/receipts`, every page. */
   receipts: J[];
-  /** `GET /v1/commitments/{id}/judgment`. */
   judgment: J;
-  /** The delivery's ciphertext, `GET /v1/ciphertext/<sha256>`, as hex. */
   ciphertext: Hex;
-  /** Each transaction the events name: its hash, then its raw signed bytes (`eth_getRawTransactionByHash`). */
   transactions: Record<string, Hex>;
 };
 
@@ -58,8 +29,6 @@ const k = (s: string): Hex => keccak256(stringToBytes(s));
 const H = (types: string, values: readonly unknown[]): Hex => keccak256(encodeAbiParameters(parseAbiParameters(types), values as never));
 const secs = (iso: string) => BigInt(Date.parse(iso) / 1000);
 
-// The rules contract's struct hashes, rebuilt from the calldata's field encodings as contracts/src/HoldbackTypes.sol
-// computes them. The type strings are the contract's.
 const TOKEN_AMOUNT_T = 'TokenAmount(string token,uint256 amount)';
 const KEY_UNLOCK_T = 'KeyUnlock(string kind,uint64 round)';
 const ENCRYPTED_KEY_T = 'EncryptedKey(address recipient,string scheme,string ciphertext,KeyUnlock unlock)';
@@ -85,9 +54,8 @@ const TH = {
 const ROLES = ['primary', 'fallback', 'appeal'] as const;
 const OUTCOMES = ['accept', 'reject', 'escalate'] as const;
 
-/** The commitment ID from the calldata's terms view (HoldbackTypes.commitmentId). */
 export function commitmentIdOfView(t: J): Hex {
-  const token = k(lc(t.token)); // LibString.toHexString(token): lowercase 0x-hex
+  const token = k(lc(t.token));
   const amount = (a: bigint) => H('bytes32, bytes32, uint256', [TH.tokenAmount, token, a]);
   const m = t.timing;
   const timing = H('bytes32, uint64, uint64, uint64, uint64, uint64, uint64, uint64, uint8, uint64, uint64, uint64', [TH.timing, m.offerExpiresAt, m.fundBy, m.deliverBy, m.judgeBy, m.fallbackBy, m.appealWindowSec, m.appealDecideSec, m.maxSubmissions, m.disputeBy, m.disputeJudgeSec, m.disputeFallbackSec]);
@@ -114,11 +82,9 @@ const decisionHashOf = (id: Hex, adjudicator: string, t: J, m: J): Hex => {
     m.judgmentRecordHash, sealed, m.appealGroundHash, beacon, m.encryptedKeysHash, m.nonce, m.expiresAt,
   ]);
 };
-/** The EIP-712 digest of a struct hash under the pinned Holdback domain. */
 const digestOf = (pin: Pin, structHash: Hex): Hex =>
   keccak256(concat(['0x1901', H('bytes32, bytes32, bytes32, uint256, address', [TH.domain, k(pin.domain.name), k(pin.domain.version), BigInt(pin.domain.chainId), pin.domain.verifyingContract]), structHash]));
 
-/** A check that failed: its name and, in plain words, why. */
 export class Failed extends Error {
   readonly check: string;
   constructor(check: string, why: string) {
@@ -126,19 +92,11 @@ export class Failed extends Error {
     this.check = check;
   }
 }
-/** The deal record's checks this file must pass: every one the operators' public answers allow. */
 const RECORD_MUST_PASS = ['domain is pinned', 'commitment ID', "seller's terms signature", 'termsHash in events', 'event hashes', 'operator receipts', 'ciphertext sha256', 'judgment recordHash', "adjudicator's record signature", 'judgment names the delivery', 'hold is price plus fee'];
-/** The record compares the operator fee with the schedule the operator publishes now, which a file cannot hold. */
 const RECORD_MAY_FAIL = new Set(['operator fee']);
-/** Where the replayed reads go: an address that resolves nowhere, so no answer can come from the network. */
 const REPLAY = 'https://evidence.invalid';
 
-/**
- * Runs the deal record (examples/deal-record.ts) over the bundle with no network: for the length of the run, `fetch`
- * answers the record's reads from the bundle and answers 404 to anything else. The operator's discovery and the
- * commitment's state are rebuilt from the bundle's checked parts: its domain and receipt signer, and the closing event.
- */
-async function recordOffline(b: J): Promise<Check[]> {
+async function recordOffline(b: J, workOmitted: boolean): Promise<Check[]> {
   const id = b.commitmentId as Hex;
   const sha = String(b.events.find((e: J) => e.type === 'delivery.submitted')?.payload?.ciphertext?.sha256);
   const closing = b.events.filter((e: J) => e.type === 'settlement.released' || e.type === 'settlement.refunded').at(-1);
@@ -151,7 +109,7 @@ async function recordOffline(b: J): Promise<Check[]> {
     [`/v1/commitments/${id}/events`, json({ items: b.events })],
     [`/v1/commitments/${id}/receipts`, json({ items: b.receipts })],
     [`/v1/commitments/${id}/judgment`, json(b.judgment)],
-    [`/v1/ciphertext/${sha}`, () => new Response(Buffer.from(String(b.ciphertext).slice(2), 'hex'), { status: 200 })],
+    ...(workOmitted ? [] : [[`/v1/ciphertext/${sha}`, () => new Response(Buffer.from(String(b.ciphertext).slice(2), 'hex'), { status: 200 })] as [string, () => Response]]),
   ]);
   const network = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -166,11 +124,7 @@ async function recordOffline(b: J): Promise<Check[]> {
   }
 }
 
-/**
- * On a pass, `pin` is the deployment the check used: its domain, its token and its chain. `pinned` is false when that
- * deployment came from the caller's HOLDBACK_DEPLOYMENT, which this command does not pin.
- */
-export type Result ={ ok: true; passed: string[]; lines: string[]; decideTx: Hex; rpcCommand: string; pin: Pin; pinned: boolean } | { ok: false; passed: string[]; failed: string; why: string; lines: string[] };
+export type Result ={ ok: true; passed: string[]; lines: string[]; decideTx: Hex; decisionSignature: Hex; rpcCommand: string; pin: Pin; pinned: boolean } | { ok: false; passed: string[]; failed: string; why: string; lines: string[] };
 
 const recover = async (hash: Hex, signature: unknown) => {
   try {
@@ -179,7 +133,6 @@ const recover = async (hash: Hex, signature: unknown) => {
     return '';
   }
 };
-/** A base-unit amount in the token's decimal form, exact, with at least two decimals: 40000000 at 6 decimals is "40.00". */
 export const decimalOf = (amount: bigint, decimals: number): string => {
   const s = amount.toString().padStart(decimals + 1, '0');
   const frac = s.slice(s.length - decimals).replace(/0+$/, '').padEnd(2, '0');
@@ -187,11 +140,6 @@ export const decimalOf = (amount: bigint, decimals: number): string => {
 };
 const money = (amount: bigint, token: string, pin: Pin) =>
   lc(token) !== lc(pin.token.id) ? `${amount} base units of token ${lc(token)}` : `${decimalOf(amount, pin.token.decimals)} ${pin.token.symbol}`;
-/**
- * The terms as the commitment ID covers them: `1` a string or number the EIP-712 struct hashes, `'hashed'` a body the
- * terms hash whole (keccak256 of its RFC 8785 JSON), an object the exact keys of a nested struct. Phase one's terms
- * carry no dispute fields, which the struct hashes as 0.
- */
 type Shape = 1 | 'hashed' | { [key: string]: Shape };
 const AMOUNT: Shape = { token: 1, amount: 1 };
 const TERMS_SHAPE: Shape = {
@@ -200,17 +148,15 @@ const TERMS_SHAPE: Shape = {
   timing: { offerExpiresAt: 1, fundBy: 1, deliverBy: 1, judgeBy: 1, fallbackBy: 1, appealWindowSec: 1, appealDecideSec: 1, maxSubmissions: 1 },
   settlement: { mode: 1, token: 1 }, remedy: { onReject: 1 }, disclosure: { level: 1 }, buyerEncryptionPublicKey: 1, nonce: 1, createdAt: 1, id: 1, signatures: { seller: 1 },
 };
+const PRUNED_SHAPE: Shape = { ...Object.fromEntries(Object.entries(TERMS_SHAPE as { [key: string]: Shape }).filter(([k]) => k !== 'deliverable' && k !== 'acceptance')), prunedTerms: { deliverableHash: 1, acceptanceHash: 1 } };
 const exact = (v: J, s: Shape): boolean =>
   s === 1 ? typeof v === 'string' || typeof v === 'number'
   : s === 'hashed' ? v !== null && typeof v === 'object'
   : v !== null && typeof v === 'object' && !Array.isArray(v) && keysOf(v) === Object.keys(s).sort().join(',') && Object.entries(s).every(([key, x]) => exact(v[key], x));
 const keysOf = (o: J) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).sort().join(',') : '');
 
-/**
- * Checks a bundle with no network. Every check runs in order; the first that fails ends the check and names itself.
- * `receipt` is the chain read's answer (`eth_getTransactionReceipt` for the decide transaction), when the caller has it.
- */
-export async function checkBundle(b: J, o: { receipt?: J } = {}): Promise<Result> {
+export type CheckOptions = { receipt?: J; workOmitted?: boolean };
+export async function checkBundle(b: J, o: CheckOptions = {}): Promise<Result> {
   const passed: string[] = [];
   const must = (check: string, ok: unknown, why: string) => {
     if (!ok) throw new Failed(check, why);
@@ -219,34 +165,30 @@ export async function checkBundle(b: J, o: { receipt?: J } = {}): Promise<Result
   try {
     return { ok: true, passed, ...(await run(b, o, must, passed)) };
   } catch (e) {
-    // Anything that throws on the way (a date that is not one, a log that is not an object) is a malformed bundle.
     const f = e instanceof Failed ? e : new Failed('well-formed bundle', `a value could not be read (${e instanceof Error ? e.name : 'error'})`);
     return { ok: false, passed, failed: f.check, why: f.message.slice(f.check.length + 2), lines: [`FAILED  ${plain(f.message)}`, `This bundle is not a true record of the deal it names: do not rely on it. ${passed.length} checks passed before this one.`] };
   }
 }
 
 type Must = (check: string, ok: unknown, why: string) => void;
-async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Promise<{ lines: string[]; decideTx: Hex; rpcCommand: string; pin: Pin; pinned: boolean }> {
-  // 0. The shape: the format, every field, nothing else.
+async function run(b: J, o: CheckOptions, must: Must, passed: string[]): Promise<{ lines: string[]; decideTx: Hex; decisionSignature: Hex; rpcCommand: string; pin: Pin; pinned: boolean }> {
   must('bundle shape', keysOf(b) === 'bundle,ciphertext,commitmentId,events,judgment,operator,receipts,terms,transactions' && b.bundle === FORMAT, `not a ${FORMAT} file with exactly its fields`);
   const id = b.commitmentId as Hex;
   must('bundle shape', ID.test(String(id)) && keysOf(b.operator) === 'domain,receiptSigner' && Array.isArray(b.events) && Array.isArray(b.receipts) && HEX.test(String(b.ciphertext)), 'a field is malformed');
+  const omitted = o.workOmitted === true;
+  if (omitted) must('the work is left out', b.ciphertext === '0x', 'a bundle checked without the work carries ciphertext "0x"');
 
-  // 1. The settlement layer: one this command pins, never one the bundle names.
   const d = b.operator.domain;
-  const pin = knownPins().find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
+  const pin = knownPins({ readOnly: true }).find((p) => p.chain && keysOf(d) === 'chainId,name,verifyingContract,version' && d.name === p.domain.name && d.version === p.domain.version && String(d.chainId) === String(p.domain.chainId) && d.verifyingContract === lc(p.domain.verifyingContract));
   must('pinned settlement layer', pin, `the bundle's EIP-712 domain ${plain(JSON.stringify(d)).slice(0, 200)} is not a chain deployment this command pins (examples/deployments.ts); for an earlier deployment, pass its file from contracts/deployments/ as HOLDBACK_DEPLOYMENT`);
   const c = pin!.chain!;
-  // A deployment from HOLDBACK_DEPLOYMENT is the caller's own choice, not one this file pins: the output says so.
   const own = !SEPOLIA || lc(c.rules) !== lc(SEPOLIA.rules);
 
-  // 2. The terms: they hash to the commitment ID, and the seller signed that ID. Only signed fields may be present:
-  // commitmentIdOf ignores any other key, so a key it ignores would be a term nobody signed.
+  must('terms bodies are in the bundle', !exact(b.terms, PRUNED_SHAPE), 'the operator deleted the terms bodies when the deal reached its final state (ADR-0058): fetch again with --terms <your signed terms file>, which adds them after checking their hashes');
   must('terms carry only signed fields', exact(b.terms, TERMS_SHAPE), 'the terms carry a field the commitment ID does not cover');
   const { id: _servedId, signatures: _signatures, ...terms } = b.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
   must('terms are a public deal', terms.disclosure?.level === 'public', 'this command checks public deals only');
 
-  // 3. The event log's shape: this commitment's events in order, consecutive ones linked, one receipt each, nothing else.
   const events: J[] = b.events;
   must('events', events.length > 0 && events.every((e, i) => Number.isSafeInteger(e?.seq) && (i === 0 || e.seq > events[i - 1].seq)), 'the events are not in increasing sequence order');
   for (const [i, e] of events.entries()) {
@@ -262,18 +204,13 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
     must('receipts name this commitment', r.commitmentId === id && r.eventHash === e.hash && r.operator === signer, `the receipt for event ${e.seq} names another commitment, event or operator`);
   }
 
-  // The deal record's own checks (examples/deal-record.ts, T-333), run offline over this file's answers: the terms
-  // hash to the commitment ID and the seller signed it, each event hashes to its hash and carries a receipt that
-  // recovers to the receipt signer, the ciphertext hashes to its recorded SHA-256, the judgment record hashes to its
-  // recordHash and its adjudicator signed it. Each must pass; none may fail.
-  const record = await recordOffline(b);
-  for (const name of RECORD_MUST_PASS) {
+  const record = await recordOffline(b, omitted);
+  for (const name of RECORD_MUST_PASS.filter((x) => !omitted || x !== 'ciphertext sha256')) {
     const got = record.filter((x) => x.check === name);
     must(`deal record: ${name}`, got.length > 0 && got.every((x) => x.ok === true), plain(got.map((x) => x.why ?? x.how ?? 'failed').join('; ') || 'the record did not run this check').slice(0, 300));
   }
   for (const x of record) if (x.ok === false && !RECORD_MAY_FAIL.has(x.check)) must(`deal record: ${x.check}`, false, plain(String(x.how ?? x.why ?? 'failed')).slice(0, 300));
 
-  // 4. The transactions: each hashes to the hash the events name, is a call to the pinned rules contract on the pinned chain.
   const named = [...new Set(events.filter((e) => e.payload?.tx !== undefined).map((e) => e.payload.tx))];
   must('transactions', keysOf(b.transactions) === [...named].sort().join(','), 'the bundle does not carry exactly the transactions the events name');
   const calls = new Map<string, { functionName: string; args: J }>();
@@ -307,7 +244,6 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
     must(`${e.type} transaction is for these terms`, commitmentIdOfView(call!.args[0]) === id, `the terms in transaction ${e.payload.tx} hash to another commitment ID`);
     return call!.args;
   };
-  // 5. The buyer's agreement and funding, the seller's offer, the primary's acceptance: agreeAndFund's calldata.
   const funded = one('hold.funded');
   const [t, sellerSig, acc, agree, funding] = callOf(funded, ['agreeAndFund']);
   must("seller's signature in the funding call", (await recover(digestOf(pin!, id), sellerSig)) === lc(t.seller) && lc(t.seller) === lc(terms.seller), 'it does not recover to the seller');
@@ -323,7 +259,6 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   }).catch(() => '');
   must("payment address's funding authorization", lc(fundingSigner) === lc(terms.buyerPaymentAddress), `it does not recover to the payment address ${terms.buyerPaymentAddress} for ${total} base units`);
 
-  // 6. The seller's delivery: in deliver's calldata, or in decide's when the decision carried it.
   const delivered = one('delivery.submitted');
   const da = callOf(delivered, ['deliver', 'decide']);
   const [dv, dvSig] = da.length === 3 ? [da[1], da[2]] : [da[2], da[3]];
@@ -334,10 +269,9 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   const ct = p.ciphertext ?? {};
   const ctHash = H('bytes32, bytes32, bytes32, uint64, bytes32', [TH.ciphertext, k(String(ct.uri)), k(String(ct.sha256)), BigInt(Number.isSafeInteger(ct.bytes) ? ct.bytes : 0), k(String(ct.cipher))]);
   must('delivery names the ciphertext', ctHash === dv.ciphertextHash && k(String(p.plaintextSha256)) === dv.plaintextSha256Hash, 'the ciphertext or plaintext hash the event records is not the one the seller signed');
-  const bytes = Buffer.from(b.ciphertext.slice(2), 'hex'); // the record checked that these bytes hash to ct.sha256
+  const bytes = Buffer.from(b.ciphertext.slice(2), 'hex');
   const sha = String(ct.sha256);
 
-  // 7. The adjudicator's decision: decide's calldata.
   const decidedEvent = one('judgment.decided');
   const decideTx = decidedEvent.payload.tx as Hex;
   const [, m] = callOf(decidedEvent, ['decide']);
@@ -352,10 +286,8 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   const dp = decidedEvent.payload;
   must('the log records the decision', dp.role === role && dp.outcome === outcome && dp.recordHash === m.judgmentRecordHash, "the judgment.decided event is not the signed decision's");
 
-  // 8. The judgment record: its hash, its signature, and its contents against the terms and the decision.
   const r = b.judgment ?? {};
   const { recordHash } = r;
-  // The record checked that the record hashes to recordHash and that its adjudicator signed it.
   must('judgment record is the decision\'s', r.recordUri === undefined && recordHash === m.judgmentRecordHash, `the record's hash is ${plain(String(recordHash))}; the signed decision names ${m.judgmentRecordHash}`);
   must('judgment record names this deal', r.commitmentId === id && r.attempt === m.attempt && r.deliveryHash === deliveryHash && lc(r.adjudicator) === decider && r.role === role, 'the record is for another commitment, attempt, delivery, adjudicator or role');
   must('judgment record names the policy and seed', r.panel?.policyHash === terms.adjudication.policyHash && r.panel?.policyId === terms.adjudication.policyId && r.panel?.seed === m.seed && (role !== 'primary' || r.panel?.seedCommitment === acc.seedCommitment), "the record's policy or seed is not the terms' and the decision's");
@@ -366,12 +298,10 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
   const criteria = terms.acceptance?.rubric?.criteria?.length ?? 0;
   if (outcome === 'accept') must('an accept follows the terms', det.every((x) => !x.required || x.passed) && (criteria === 0 || r.panel?.ran === true) && terms.acceptance?.sealedChecks === undefined, 'the record accepts with a required check failed, or with rubric criteria and no panel run, or with sealed checks this command cannot check');
 
-  // 9. The settlement the log records is the decision's.
   const closing = events.filter((e) => e.type === 'settlement.released' || e.type === 'settlement.refunded');
   must('the log records the settlement', closing.length === 1 && closing[0].type === (outcome === 'accept' ? 'settlement.released' : 'settlement.refunded') && closing[0].payload.tx === decideTx, `the log does not close the deal with the decision's ${outcome}`);
   for (const e of events) if (e.payload?.tx !== undefined) must('every transaction is checked', [funded.payload.tx, delivered.payload.tx, decideTx].includes(e.payload.tx), `${plain(String(e.type))} names transaction ${e.payload.tx}, which none of the checked calls is`);
 
-  // What it proves, and the one chain read.
   const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-4)}`;
   const rpcCommand = `curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionReceipt","params":["${decideTx}"]}' ${c.tokenDomain.chainId === 11155111 ? 'https://ethereum-sepolia-rpc.publicnode.com' : `<a node for chain ${c.tokenDomain.chainId}>`}`;
   const required = det.filter((x) => x.required);
@@ -383,7 +313,7 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
     `- The seller ${lc(terms.seller)} signed these terms. They hash to the commitment ID, so no term can differ from what was signed.`,
     `- The buyer ${lc(terms.buyer)} signed its agreement to them, and its payment address ${lc(terms.buyerPaymentAddress)} signed the transfer of ${money(total, terms.price.token, pin!)} into the escrow: the price ${money(BigInt(terms.price.amount), terms.price.token, pin!)} and the adjudicator's fee.`,
     `- The primary adjudicator ${lc(terms.adjudication.adjudicator)} signed its acceptance of the case.`,
-    `- The seller signed delivery ${short(deliveryHash)}; its encrypted work (${bytes.length} bytes, ${short(sha)}) is in this file.`,
+    omitted ? `- The seller signed delivery ${short(deliveryHash)}, naming encrypted work ${short(sha)}; the work is left out of this file.` : `- The seller signed delivery ${short(deliveryHash)}; its encrypted work (${bytes.length} bytes, ${short(sha)}) is in this file.`,
     `- The ${role} adjudicator ${decider} signed the decision "${outcome}" on that delivery, citing judgment record ${short(recordHash)}, which it also signed.`,
     `- That record ran exactly the terms' ${det.length} deterministic checks: ${det.map((x) => `${plain(String(x.checkId))} ${x.passed ? 'passed' : 'FAILED'}`).join(', ')}${required.length === det.length ? ', all required' : ''}. ${r.panel?.ran ? 'A judge panel ran.' : criteria === 0 ? 'No judge panel ran: the terms have no rubric criteria.' : 'No judge panel ran.'} Its reasons: ${plain((r.aggregate?.reasons ?? []).join('; ')).slice(0, 300)}.`,
     `- These signed messages are in transactions ${named.map(short).join(', ')}, whose bytes are in this file and hash to those transaction hashes.`,
@@ -396,7 +326,6 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
     "- That the work itself passes the checks. The work is encrypted to the buyer and the adjudicators; a key holder can open it and rerun the checks with examples/check-delivery.ts.",
   ];
 
-  // The chain read's answer, when given: checked offline too.
   if (o.receipt !== undefined) {
     const x = o.receipt?.result !== undefined ? o.receipt.result : o.receipt;
     must('chain receipt', x && x.transactionHash === decideTx && x.status === '0x1' && lc(x.to) === lc(c.rules) && /^0x[0-9a-f]+$/.test(String(x.blockNumber)), `the receipt is not a successful receipt of transaction ${decideTx} to the rules contract`);
@@ -418,11 +347,16 @@ async function run(b: J, o: { receipt?: J }, must: Must, passed: string[]): Prom
       'What it does not prove:');
     lines[0] = `PASSED  ${passed.length} checks on commitment ${id}, chain ${c.tokenDomain.chainId}, rules contract ${lc(c.rules)}: offline, and the chain read you gave.`;
   }
-  return { lines, decideTx, rpcCommand, pin: pin!, pinned: !own };
+  return { lines, decideTx, decisionSignature: m.signature as Hex, rpcCommand, pin: pin!, pinned: !own };
 }
 
-/** Reads one deal's bundle from one operator and a Sepolia node: the only network step. */
-export async function fetchBundle(id: string, o: { operator: string; rpc: string }): Promise<Bundle> {
+export function withBodies(served: J, own: J): J {
+  const { prunedTerms, ...rest } = served;
+  if (jcsHash(own?.deliverable) !== lc(prunedTerms.deliverableHash) || jcsHash(own?.acceptance) !== lc(prunedTerms.acceptanceHash)) throw new Error("the --terms file's deliverable and acceptance do not hash to the deliverableHash and acceptanceHash the operator serves for this deal");
+  return { ...rest, deliverable: own.deliverable, acceptance: own.acceptance };
+}
+
+export async function fetchBundle(id: string, o: { operator: string; rpc: string; terms?: J }): Promise<Bundle> {
   if (!ID.test(id)) throw new Error('give the commitment ID as 0x and 64 lowercase hex characters');
   const base = new URL(o.operator).origin;
   const get = async (path: string) => {
@@ -443,11 +377,12 @@ export async function fetchBundle(id: string, o: { operator: string; rpc: string
     return items;
   };
   const discovery = await json('/.well-known/holdback.json');
-  const terms = await json(`/v1/commitments/${id}/terms`);
+  const served = await json(`/v1/commitments/${id}/terms`);
+  const terms = served?.prunedTerms && o.terms ? withBodies(served, o.terms) : served;
   const events = (await page(`/v1/commitments/${id}/events`)).sort((a, b) => a.seq - b.seq);
   const receipts = (await page(`/v1/commitments/${id}/receipts`)).sort((a, b) => a.eventSeq - b.eventSeq);
   const judgment = await json(`/v1/commitments/${id}/judgment`);
-  delete judgment.recordUri; // outside recordHash, so nothing could check it
+  delete judgment.recordUri;
   const sha = String(events.find((e) => e.type === 'delivery.submitted')?.payload?.ciphertext?.sha256);
   if (!CIPHERTEXT_ID.test(sha)) throw new Error('the deal has no delivery with a ciphertext');
   const ciphertext = `0x${Buffer.from(await (await get(`/v1/ciphertext/${sha}`)).arrayBuffer()).toString('hex')}` as Hex;
@@ -465,7 +400,8 @@ export async function fetchBundle(id: string, o: { operator: string; rpc: string
 const USAGE = [
   'evidence: one finished deal in one file, checked offline.',
   'Usage:',
-  '  node examples/evidence.ts fetch <commitment ID> [--out <file>]   (env HOLDBACK_OPERATOR, SEPOLIA_RPC_URL)',
+  '  node examples/evidence.ts fetch <commitment ID> [--out <file>] [--terms <your signed terms>]   (env HOLDBACK_OPERATOR, SEPOLIA_RPC_URL)',
+  '  A final deal\'s terms come without their bodies (ADR-0058); --terms adds yours after checking their hashes.',
   '  node examples/evidence.ts check <bundle file> [--receipt <file>]',
   'Example:',
   '  node examples/evidence.ts fetch 0x341562ccb28591a4df09a0cfbabfeffec1fff011631585e0a020a177ec192e9b --out deal.json',
@@ -488,11 +424,12 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
       if (rest[i + 1] === undefined) throw new UsageError(`${name} needs a file`);
       return rest[i + 1];
     };
-    const known = new Set(['--out', '--receipt']);
+    const known = new Set(['--out', '--receipt', '--terms']);
     for (let i = 0; i < rest.length; i += 2) if (!known.has(rest[i]!)) throw new UsageError(`unknown option ${plain(rest[i]!)}`);
     if (!target) throw new UsageError('give a commitment ID or a bundle file');
     if (cmd === 'fetch') {
-      const bundle = await fetchBundle(target, { operator: process.env['HOLDBACK_OPERATOR'] || 'https://api.crow.direct', rpc: process.env['SEPOLIA_RPC_URL'] || 'https://ethereum-sepolia-rpc.publicnode.com' });
+      const termsFile = flag('--terms');
+      const bundle = await fetchBundle(target, { operator: process.env['HOLDBACK_OPERATOR'] || 'https://api.crow.direct', rpc: process.env['SEPOLIA_RPC_URL'] || 'https://ethereum-sepolia-rpc.publicnode.com', ...(termsFile ? { terms: JSON.parse(readFileSync(termsFile, 'utf8')) } : {}) });
       const out = flag('--out') ?? `evidence-${target.slice(0, 10)}.json`;
       writeFileSync(out, `${JSON.stringify(bundle, null, 2)}\n`);
       io.out(`Wrote ${out}: ${bundle.events.length} events, ${Object.keys(bundle.transactions).length} transactions. Check it with: node examples/evidence.ts check ${out}`);

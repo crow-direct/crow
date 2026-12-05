@@ -1,6 +1,3 @@
-// The report converter (T-323): a mapping file, which is data, turns a seller's own report into the audit
-// template's JSON. Two differently shaped reports convert to the sample report, and the seller's check run
-// (preflightDelivery, T-316) accepts both. A report the mapping cannot convert is refused, naming the field.
 import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +21,6 @@ const convert = (mapping: ReportMapping, report: unknown) => JSON.parse(textOf(c
 const check = (bytes: Uint8Array) => preflightDelivery({ plaintext: bytes, mime: 'application/json', format: 'application/json', acceptance: ACCEPTANCE });
 const mapping = (shape: string) => loadReportMapping(data(`${shape}.mapping.json`));
 
-/** The ReportNotConverted a conversion throws. */
 function refusal(m: ReportMapping, report: unknown): ReportNotConverted {
   try {
     convertReport(m, typeof report === 'string' ? new TextEncoder().encode(report) : bytesOf(report));
@@ -34,7 +30,6 @@ function refusal(m: ReportMapping, report: unknown): ReportNotConverted {
   }
   throw new Error('the report converted');
 }
-/** The message parseReportMapping throws. */
 function mappingError(m: unknown): string {
   try {
     parseReportMapping(m);

@@ -11,11 +11,11 @@ Demo beat 5. Tidewater delivers a cleaned CSV that drops 8% of rows. The require
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=13 |
 | Prefix | none (normal flow: reaches a terminal state, invariants hold) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x40b5…1e88 |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x2787…0946 |
 | Seller | tidewater-seller 0x8933…25d0 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xc60f…2fe5 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x269e…5b18 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xb77D…5C9E · fallback bench-b 0x05a1…6E68 · appeal bench-c 0x363a…471F |
 | Operators | op-1 · op-2 |
 
@@ -46,13 +46,13 @@ Demo beat 5. Tidewater delivers a cleaned CSV that drops 8% of rows. The require
 - **Intake:** plaintext 0x3ee0…8312 · text/csv · 471196 bytes (fixtures/data/dataset-cleaning/customers.clean.row-drop.csv) · hash verified ✓ · normalized
 - **Deterministic checks:** cols ✓ · rows ✗ (8740 rows; expected 9400 to 9600) · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✓
 - **Screen:** clean
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0x233d…9166, seed 0x3635…65cc, recomputed: match)
+- **Panel:** not run · first-instance template 0xf65c…d11f · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0x233d…9166, seed 0x3635…65cc, recomputed: match)
 - **Aggregate:** reject. Reasons: required deterministic check failed: rows.
 - **Signed:** reject.
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x88ab…70ee. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xf64c…3b28. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

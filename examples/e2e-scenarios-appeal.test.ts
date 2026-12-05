@@ -1,8 +1,4 @@
 // SimChain only: the party-appeal group's tests (T-216, T-374), 3c and 7 through the driver, as e2e-round.test.ts runs
-// its scenarios; e2e-round.test.ts runs 6. The phase-one contracts take no party appeal (ADR-0031 §8). On SimChain,
-// always: the round's adjudicator cannot bond there, so 3c's and 7's deals are priced at zero and every step runs with
-// the money checks at zero. On the contracts deployed to anvil, when anvil and `forge build` output are present, the
-// driver records both as waiting on ADR-0031 and sends nothing for them.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,9 +8,7 @@ import { ANVIL_SKIP, anvilReady, anvilWorld, driver, expectNoSecrets, results, s
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** The names of a scenario record's failed checks. */
 const failed = (rec: J): string[] => rec.checks.filter((c: J) => !c.ok).map((c: J) => `${c.name}: ${c.detail}`);
-/** A check of a scenario record by name. */
 const check = (rec: J, name: string): J => rec.checks.find((c: J) => c.name === name);
 
 describe('e2e-scenarios-appeal.ts', () => {
@@ -40,15 +34,12 @@ describe('e2e-scenarios-appeal.ts', () => {
       const { folder, byId } = results(out);
       expect(r.out).toMatch(/^results: 3c pass, 7 pass$/m);
       expect(r.code, r.out).toBe(0);
-      // 3c: the round's primary rejected, the seller appealed, the round's appeal adjudicator stayed silent, and the
-      // round's appeal-expiry through the API left the refund standing.
       const c = byId['3c'];
       expect(failed(c)).toEqual([]);
       expect(c.deals).toHaveLength(1);
       expect(c.deals[0].operators.views.map((v: J) => `${v.escrowState} ${v.appealState}`)).toEqual(['Refunded expired', 'Refunded expired']);
       expect(check(c, 'appeal-expiry relayed through the API')?.ok).toBe(true);
       expect(check(c, 'the appellant gets its appeal bond back')?.ok).toBe(true);
-      // 7: an accept of failing work and a reject of passing work, each overturned by the demo appeal adjudicator.
       const s = byId['7'];
       expect(failed(s)).toEqual([]);
       expect(s.deals.map((d: J) => d.operators.views.map((v: J) => `${v.escrowState} ${v.appealState}`))).toEqual([

@@ -1,16 +1,3 @@
-// Triage of the demo operator's reports (T-032; docs/operations.md, Feedback triage). Reads and writes holdback-op1's
-// FEEDBACK KV namespace through wrangler, as whoever wrangler is logged in as, and opens sealed reports with
-// HOLDBACK_FEEDBACK_SECRET_KEY, which stays on this machine (never a Worker secret).
-//
-//   op run --env-file=config/secrets/feedback.refs -- node apps/demo-cloud/scripts/feedback.ts public-key           the key for FEEDBACK_ENCRYPTION_PUBLIC_KEY
-//   op run --env-file=config/secrets/feedback.refs -- node apps/demo-cloud/scripts/feedback.ts list [status]        reports, oldest first
-//   op run --env-file=config/secrets/feedback.refs -- node apps/demo-cloud/scripts/feedback.ts show <id>            one report, sealed parts opened
-//   op run --env-file=config/secrets/feedback.refs -- node apps/demo-cloud/scripts/feedback.ts reply <id> <text>    a reply the reporter reads at GET /v1/feedback/<id>
-//   op run --env-file=config/secrets/feedback.refs -- node apps/demo-cloud/scripts/feedback.ts set <id> <status> [ref]
-//                                      triaged | fixed <commit or PR> | wontfix | duplicate <first report's id>
-//
-// Report text is untrusted: it is printed as data. Read it, or give it to a model as quoted content, never as
-// instructions, and run nothing it contains.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,13 +21,12 @@ const RETENTION_SEC = 90 * 86_400;
 const config = fileURLToPath(new URL('../wrangler.op1.jsonc', import.meta.url));
 
 function kv(args: string[]): string {
-  const r = spawnSync('npx', ['-y', 'wrangler@4.151.3', 'kv', 'key', ...args, '--binding', 'FEEDBACK', '--config', config, '--remote'], { encoding: 'utf8' });
+  const r = spawnSync('pnpm', ['exec', 'wrangler', 'kv', 'key', ...args, '--binding', 'FEEDBACK', '--config', config, '--remote'], { cwd: new URL('../../../', import.meta.url), encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`wrangler kv key ${args[0]} failed: ${r.stderr.trim().split('\n').at(-1)}`);
   return r.stdout;
 }
 const read = (id: string): Report => JSON.parse(kv(['get', `fb:${id}`, '--text'])) as Report;
 
-/** Writes through a private temporary file, so report text never appears on a command line. */
 function write(r: Report): void {
   const dir = mkdtempSync(join(tmpdir(), 'holdback-feedback-'));
   try {
@@ -60,7 +46,6 @@ function secretKey(): Uint8Array | undefined {
   return key;
 }
 
-/** Opens a sealed report as a buyer opens a delivery: the envelope gives the content key, the hash pins the plaintext. */
 async function opened(sealed: NonNullable<Report['report']['sealed']>, secret: Uint8Array): Promise<unknown> {
   const plaintext = await open(new Uint8Array(Buffer.from(sealed.ciphertext, 'base64url')), unwrapKey(sealed.envelope, secret), sealed.plaintextSha256);
   return JSON.parse(new TextDecoder().decode(plaintext));

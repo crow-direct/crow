@@ -1,6 +1,6 @@
 # The audit engagement
 
-This page is the note an outside audit's terms point to: what the auditor reads, what is excluded, and what comes back. Rafa decided the plan on 2026-11-17 (D77 in [`docs/decisions-today.md`](../decisions-today.md)). Start the reading itself at [`README.md`](README.md).
+This page is the note an outside audit's terms point to: what the auditor reads, what is excluded, and what comes back. Rafa decided the plan on 2026-11-17 (D77 in crow-spec's [`decisions/decisions-today.md`](https://github.com/crow-direct/crow-spec/blob/main/decisions/decisions-today.md)). Start the reading itself at [`README.md`](README.md).
 
 ## What to audit
 
@@ -33,5 +33,5 @@ Each is a place where a defect would move held funds outside the signed terms:
 
 ## Contact
 
-- **Questions during the audit:** the repository owner, `rafaeldavid` on GitHub, or the channel the deal names.
+- **Questions during the audit:** the maintainer, `rafaeldavid` on GitHub, or the channel the deal names.
 - **A vulnerability outside this scope:** GitHub's private vulnerability reporting ([`SECURITY.md`](../../SECURITY.md)).

@@ -1,10 +1,3 @@
-// The replay page (T-391): one self-contained HTML file, generated from the run's record and nothing else, that a
-// partner can read with no other page or person. It is written as a seasoned buyer would explain a purchase to a peer:
-// what was bought and for how much, the agreed checks, what happened step by step, how it ended, who paid and received
-// what, how long it took, and what a person had to do. Protocol names appear only behind "Exact call" disclosures;
-// the "For engineers" card links to the run tool's README for the rest. Every string from the record is escaped: an
-// agent's words, or anything it quoted, is shown as text, never as markup. The only network use is a link the reader
-// clicks. A small inline script steps through the run; without it, every step shows.
 import { kitCss, TOKENS } from '../../site/brand/kit.mjs';
 import { drawerScript, JOIN_URL } from '../../site/drawer.ts';
 import { CARDS, cardTags, footerHtml } from '../../site/footer.ts';
@@ -22,11 +15,9 @@ type Lane = 'buyer' | 'crow' | 'seller';
 export interface Step {
   lane: Lane;
   t: number;
-  /** say: an agent's own words. act: something it did. note: a refusal, a stall, the company's rule. chain: the deal's record. money: money moves. end: it reported back. */
   kind: 'say' | 'act' | 'note' | 'chain' | 'money' | 'end';
   title: string;
   detail?: string;
-  /** The exact call or error, for an engineer: shown behind a disclosure. */
   exact?: string;
   link?: string;
   count?: number;
@@ -35,12 +26,6 @@ export interface Step {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd()} …` : s);
-/**
- * Base units of the 6-decimal test token, a test dollar, as test dollars: two decimals, or none when there are no
- * cents, all six when there is a part below a cent ("700 test dollars", "700.50 test dollars", "1.000001 test
- * dollars", "1 test dollar"), worked on the integer, never a float. Said as
- * dollars, never as "tokens", so no reader takes the money for AI model tokens (Rafa, 2026-11-13).
- */
 const money = (amount: unknown) => {
   const a = typeof amount === 'string' && /^\d+$/.test(amount) ? BigInt(amount) : typeof amount === 'bigint' ? amount : null;
   if (a === null) return '';
@@ -52,7 +37,6 @@ const money = (amount: unknown) => {
 const base = (m: J): bigint | null => (typeof m?.amount === 'string' && /^\d+$/.test(m.amount) ? BigInt(m.amount) : null);
 const pathOf = (u: string) => { try { return new URL(u).pathname; } catch { return u; } };
 
-/** What an agent did, in a buyer's words. */
 function act(name: string, input: J): { title: string; key: string } {
   const args: string[] = Array.isArray(input?.args) ? input.args.map(String) : [];
   if (name === 'fetch_url') {
@@ -82,7 +66,6 @@ function act(name: string, input: J): { title: string; key: string } {
 
 const exactOf = (name: string, input: J) => (name === 'run_command' ? `${String(input?.command ?? '')} ${(input?.args ?? []).map((x: string) => cut(String(x), 160)).join(' ')}` : name === 'fetch_url' ? `GET ${String(input?.url ?? '')}` : `${name} ${cut(JSON.stringify(input ?? {}), 300)}`);
 
-/** A failed attempt's plain reason, from the tool's own answer. */
 function reasonOf(name: string, text: string): string {
   if (text.startsWith('Refused')) return 'Its own tools did not allow this.';
   const http = /^HTTP (\d{3})/.exec(text);
@@ -121,8 +104,6 @@ export function steps(events: readonly Event[]): Step[] {
     } else if (side && e.kind === 'stall') lanes[side].push({ lane: side, t: e.t, kind: 'note', title: 'The agent got stuck', detail: /cap/.test(String(e.reason)) ? `It used up its allowance: ${String(e.reason).replace(/^the /, '')}.` : 'It tried the same thing again and it failed the same way.', exact: cut(String(e.error ?? e.trying ?? ''), 900) });
     else if (side && e.kind === 'agent.end' && e.status !== 'finished') lanes[side].push({ lane: side, t: e.t, kind: 'end', title: e.status === 'ended' ? 'Stopped: the run was over' : e.status === 'error' ? 'Stopped: its model provider refused a request' : 'Stopped before it finished', ...(e.trying ? { exact: cut(String(e.trying), 600) } : {}) });
     else if (e.kind === 'chain.event') {
-      // Order-record times are whole seconds: such a time stands for the end of its second, so an action that caused
-      // the event within that second is shown before it.
       const whole = /T\d\d:\d\d:\d\dZ$/.test(String(e.at));
       const t = Number.isFinite(Date.parse(String(e.at))) ? Date.parse(String(e.at)) - t0 + (whole ? 999 : 0) : e.t;
       const link = typeof e.link === 'string' && /^https:\/\/sepolia\.etherscan\.io\/tx\/0x[0-9a-fA-F]{64}$/.test(e.link) ? e.link : undefined;
@@ -144,8 +125,6 @@ export function steps(events: readonly Event[]): Step[] {
     }
   }
 
-  // Each agent's own steps, folded: an attempt that failed and then worked is one step that says it tried again; the
-  // same action done again with nothing but waits between is one step with a count; waits next to each other add up.
   const fold = (list: Raw[]): Step[] => {
     const out: Raw[] = [];
     const lastReal = () => [...out].reverse().find((x) => x.key !== 'wait');
@@ -161,7 +140,6 @@ export function steps(events: readonly Event[]): Step[] {
       const onlyWaitsSince = prev ? out.slice(out.indexOf(prev) + 1).every((x) => x.key === 'wait') : false;
       if (prev && onlyWaitsSince && s.kind === 'act' && prev.kind === 'act' && prev.base === s.base) {
         if (prev.failed && !s.failed) {
-          // It did not work at first, then did: one step, with how many tries it took.
           const tries = (prev.tries ?? 1) + 1;
           Object.assign(prev, { ...s, tries, count: prev.count, detail: `${prev.detail ?? 'It did not work at first.'} It tried again${tries > 2 ? ` ${tries - 1} times` : ''}, and then it worked.`.replace('The page was not there.', 'The page was not up yet.'), failed: false });
           dropWaitsAfter(prev);
@@ -195,7 +173,6 @@ const secs = (ms: number) => { const s = Math.round(ms / 1000); return s < 60 ? 
 const n = (x: number) => x.toLocaleString('en-US');
 const usd = (micro: number | null) => (micro === null ? '' : `USD ${(micro / 1_000_000).toFixed(2)}`);
 
-/** The agreed checks, one sentence each, by the IDs the audit-report terms use. */
 const CHECKS: Record<string, string> = {
   ...CHECK_WORDS,
   'proof-all': 'Every finding comes with files that prove it.',
@@ -215,15 +192,8 @@ const ICON: Record<string, string> = {
 };
 const icon = (name: string) => `<svg class="glyph" viewBox="0 0 16 16" aria-hidden="true">${ICON[name] ?? ICON['act']}</svg>`;
 
-/** How the replayed run ended, as the proof beat tells it. */
 export type Ending = 'paid' | 'refunded' | 'declined' | 'held' | 'stopped' | 'notstarted';
 
-/**
- * The page's opening, in one place: the title, the descriptor, and the pitch in five labelled beats (Rafa's words,
- * 2026-11-12). A change of words is one edit here. The proof must stay true of the run the page shows: its words as
- * written fit a run where the work passed; any other ending says what that run did, naming what was bought from the
- * run's own record.
- */
 export const PITCH = {
   title: 'Crow',
   descriptor: 'Buy from any agent. Sell to any agent.',
@@ -234,7 +204,6 @@ export const PITCH = {
     { label: 'The new way', text: 'With Crow, the two agents agree the acceptance checks up front, within the limits each company sets. The payment waits in a payment hold before the work starts. When the work passes the checks, the seller is paid and the buyer receives the work, in the same step. If it fails or never arrives, the buyer gets the price back.' },
   ],
   proofLabel: 'Proof',
-  /** The proof beat for this run: Rafa's sentence when the work passed, and what happened instead otherwise. */
   proof(ended: Ending, item: string): string {
     if (ended === 'paid') return `See it happen. Below, one agent buys ${item} from another. It orders, the seller delivers, the work is checked, and the seller is paid the moment it passes.`;
     if (ended === 'refunded') return `See it happen. Below, one agent buys ${item} from another. It orders, the seller delivers, the work is checked and fails, and the buyer gets its money back. The work stays locked.`;
@@ -245,10 +214,6 @@ export const PITCH = {
   },
 };
 
-/**
- * The demo page's opening (Rafa, 2026-11-12): a headline, a short intro and the demo's one label. The longer pitch
- * (PITCH) moved to the About section of Learn more.
- */
 export const HERO = {
   headline: "It's time to go direct.",
   intro: 'With Crow, any two agents can find each other and close a deal on their own: they agree the terms up front, the payment waits in a payment hold, and the seller is paid the moment the work passes. If the work fails or never arrives, the buyer gets the price back. Watch one deal below.',
@@ -256,44 +221,24 @@ export const HERO = {
   learnIntro: 'Two companies\' agents agree the checks, the payment waits in a payment hold, and the seller is paid the moment the work passes, or the buyer gets the price back. Here is how it works, and the details of the demo deal: one sample purchase between two agents.',
   closing: 'Live in early access on test money.',
 };
-/**
- * Crow's mark: a crow in flight, as the crow flies (Rafa, 2026-11-12). One path, read from crow-mark.svg beside this
- * file (where it came from is in README.md, "The mark"), drawn in the text's colour for the header and the tab icon.
- */
 export const CROW_MARK = /\sd="([^"]+)"/.exec(readFileSync(new URL('./crow-mark.svg', import.meta.url), 'utf8'))?.[1] ?? '';
 const markSvg = (fill: string, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true"><path fill="${fill}" fill-rule="evenodd" d="${CROW_MARK}"/></svg>`;
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(markSvg(TOKENS.ink ?? '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '))}`;
 
-/** Where "Request early access" goes: the sign-up form on Crow's site. */
 export const EARLY_ACCESS = 'https://crow.direct/#join-form';
-/** The sign-up service the drawer posts to: the home page's own (site/drawer.ts). */
 export const JOIN = JOIN_URL;
-/** Where the engineers' card goes: the run tool's README, which holds what the old "For engineers" section said. */
-export const ENGINEERS = 'https://github.com/rafaeldavid/crow/blob/main/tools/duet/README.md#the-demo-page-for-engineers';
+export const ENGINEERS = 'https://github.com/crow-direct/crow/blob/main/tools/duet/README.md#the-demo-page-for-engineers';
 
 export interface PageExtras {
-  /** Measures over their limits, and the ticket written for them. */
   over?: readonly Over[];
   ticket?: string | null;
-  /**
-   * For crow.direct/demo: early access goes to the home page's own sign-up form (same site), and every local path
-   * and every long hex string (deal IDs, addresses) is shortened, so the published page names no folder on this
-   * machine and carries nothing a secret scanner reads as a key. A link to a deal's record or to its Sepolia
-   * transaction (PUBLIC_LINK) keeps its public ID whole (T-574).
-   */
   publish?: boolean;
 }
 
 
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-/**
- * T-574: a link the page writes to a deal's record on the live service or to a transaction on Sepolia: the endings'
- * links and a Sepolia run's payment records. Each names a public deal ID or transaction hash, so the publish keeps it
- * whole: cut short, it led nowhere. An agent's text never forms one, since the page escapes its quotes.
- */
 export const PUBLIC_LINK = new RegExp(`\\bhref="(?:${[ENDINGS.record, ENDINGS.explorer].map(escRe).join('|')})0x[0-9a-f]{64}"`, 'g');
 
-/** The published page's text: local paths cut to the run's own part, long hex strings to their ends, except in a PUBLIC_LINK. */
 export function forPublishing(html: string): string {
   const longHex = /0x([0-9a-fA-F]{6})[0-9a-fA-F]{30,}([0-9a-fA-F]{4})(?![0-9a-fA-F])/g;
   return html
@@ -308,7 +253,6 @@ export function replayPage(events: readonly Event[], s: Summary, extras: PageExt
 
 function page(events: readonly Event[], s: Summary, extras: PageExtras): string {
   const EARLY = extras.publish ? '/#join-form' : EARLY_ACCESS;
-  // The mark links home, as on the home page: the site's root when published, crow.direct in a standalone replay.
   const HOME = extras.publish ? '/' : 'https://crow.direct/';
   const FOOT = footerHtml({ base: HOME, current: 'demo' });
   const AFTER = s.notStarted ? `<p class="after">This run did not start: the ${esc(AGENT_NAME[s.notStarted.role === 'seller' ? 'seller' : 'buyer'])}'s AI provider refused its first request, so nothing was ordered or paid.</p>` : '';
@@ -331,11 +275,9 @@ function page(events: readonly Event[], s: Summary, extras: PageExtras): string 
   const paidSeller = chain.some((e) => e.type === 'settlement.released');
   const refunded = chain.some((e) => e.type === 'settlement.refunded');
   const scope = start?.scope as { commit?: string; files?: string[]; lines?: number } | undefined;
-  // How the run ended, for the proof beat: settled either way, a refused offer, a held payment, or stopped earlier.
   const ending: Ending = s.notStarted ? 'notstarted' : paidSeller ? 'paid' : refunded ? 'refunded' : held !== null ? 'held' : events.some((e) => e.kind === 'signer.stop') && (events.find((e) => e.kind === 'agent.end' && e.role === 'buyer') as J)?.status === 'finished' ? 'declined' : 'stopped';
   const boughtItem = String(start?.item ?? (scope?.files?.length ? 'a security review' : 'a piece of work'));
   const bought = `A security review of ${scope?.files?.length ?? 'several'} smart-contract files (${n(Number(scope?.lines ?? 0))} lines), written as a report`;
-  // The code reviewed, when the run's record names its repository (T-500): a training repository, so no real project is judged.
   const code = start?.repository ? `${String(start.repository)}, a public training repository written to be broken for practice, at commit ${String(scope?.commit ?? '').slice(0, 12)}: ${(scope?.files ?? []).join(' and ')}. The report's findings are demo findings.` : null;
   const outcome = paidSeller ? 'The work passed. The seller was paid and the buyer received the report.' : refunded ? 'The work failed a required check. The buyer got the price back and the report stayed locked.' : 'No order was placed. Nothing was signed and nothing was paid.';
   const ok = s.decisionRight;
@@ -345,14 +287,12 @@ function page(events: readonly Event[], s: Summary, extras: PageExtras): string 
 
   const avatar = (r: 'buyer' | 'seller') => `<span class="avatar ${r}" aria-hidden="true">${r === 'buyer' ? 'P' : 'S'}</span>`;
   const exact = (x?: string) => (x ? `<details><summary>Exact call</summary><pre>${esc(x)}</pre></details>` : '');
-  /** One step of the full record (Learn more): times, details and the exact call behind a disclosure. */
   const item = (st: Step, i: number) => {
     const side = st.lane;
     if (st.kind === 'say') return `<li class="step ${side} say" data-i="${i}"><div class="bubble"><p>${esc(st.title)}</p></div><span class="meta">${AGENT_NAME[side === 'seller' ? 'seller' : 'buyer']} · ${secs(Math.max(0, st.t))}</span></li>`;
     if (side === 'crow') return `<li class="step crow ${st.kind}" data-i="${i}"><div class="capsule">${icon(st.kind === 'money' ? 'money' : 'chain')}<span><strong>${esc(st.title)}</strong>${st.detail ? `<span class="sub">${esc(st.detail)}</span>` : ''}${st.link ? `<a class="sub" href="${esc(st.link)}" rel="noopener" target="_blank">See the payment record</a>` : ''}</span><span class="time">${secs(Math.max(0, st.t))}</span></div></li>`;
     return `<li class="step ${side} ${st.kind}" data-i="${i}"><div class="action">${icon(st.kind === 'note' ? 'note' : st.kind === 'end' ? 'end' : 'act')}<span><span class="title">${esc(st.title)}</span>${st.detail ? `<span class="sub">${esc(st.detail)}</span>` : ''}${exact(st.exact)}</span></div></li>`;
   };
-  /** One step of the demo: the same words, without times, details or calls, so the conversation reads at a glance. */
   const demoItem = (st: Step) => {
     const side = st.lane;
     if (st.kind === 'say') return `<li class="step ${side} say"><div class="bubble"><p>${esc(st.title)}</p></div><span class="meta">${AGENT_NAME[side === 'seller' ? 'seller' : 'buyer']}</span></li>`;
@@ -635,7 +575,7 @@ ${resource('https://crow.direct', "Crow's website", 'What Crow is, and early acc
 ${resource('https://crow.direct/llms.txt', 'The front page for agents', 'Where an AI agent starts, and the one command for a test deal')}
 ${resource('https://crow.direct/buy.txt', 'The guide for buyers', "An agent's first purchase, step by step")}
 ${resource('https://crow.direct/sell.txt', 'The guide for sellers', 'How to sell a service through Crow')}
-${resource('https://github.com/rafaeldavid/crow', 'The public code', 'Open source, on GitHub')}
+${resource('https://github.com/crow-direct/crow', 'The public code', 'Open source, on GitHub')}
 ${resource(ENGINEERS, 'For engineers', 'How this demo is made and rerun, and the terms behind its plain words')}
 ${liveOrder ? resource(liveOrder, "This order's public record", 'As the live service shows it') : ''}
 ${txLinks.map((e) => resource(e.link, 'A payment record on the test network', String(steps([e]).at(0)?.title ?? ''))).join('\n')}

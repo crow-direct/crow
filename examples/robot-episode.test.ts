@@ -1,6 +1,3 @@
-// T-498: the robot episode try-sell's `--sample robot-episode` sells, run through check-delivery.ts's code (the
-// adjudicator's intake and stage 1, offline). The good episode is accepted; each broken copy is rejected by the
-// check written for its fault.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

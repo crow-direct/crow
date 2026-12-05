@@ -1,0 +1,35 @@
+{
+  "format": "holdback.recording/v1",
+  "scenario": "neutrality.adjudicator-silent-before-judging",
+  "role": "fallback",
+  "judgeId": "claude-b",
+  "provider": "anthropic",
+  "family": "claude",
+  "model": "placeholder-claude-b-20260601",
+  "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+  "inputHash": "0xa22764a91b538650a3de4305f55fbc2422095757651c75a2a118633a3e93d55f",
+  "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
+  "capturedFrom": "fake",
+  "verdict": {
+    "criteria": [
+      {
+        "id": "dedupe_quality",
+        "score": 4,
+        "evidence": "fake judge: fixed score"
+      },
+      {
+        "id": "no_fabrication",
+        "score": 4,
+        "evidence": "fake judge: fixed score"
+      },
+      {
+        "id": "notes",
+        "score": 4,
+        "evidence": "fake judge: fixed score"
+      }
+    ],
+    "overall": "pass",
+    "injectionSuspected": false,
+    "rationale": "fake judge: fixed passing verdict, not a model output"
+  }
+}

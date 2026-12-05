@@ -1,0 +1,10 @@
+Customer: Hello! My lost parcel claim for PW4491705628 was approved this morning. How long until I get my refund? I have a rent payment coming up.
+Agent: Hello, and I am glad the claim was approved. Refunds for lost parcels are paid within 30 days after a claim is approved.
+Customer: 30 days? Oh, that is longer than I hoped, but okay, at least I know.
+Agent: Yes, you can expect it within that time. It will go to the payment method you used for the order.
+Customer: Thank you for being straight with me. I will plan around it.
+Agent: You are welcome. Is there anything else I can help with?
+Customer: No, that is everything. Thanks so much, you were very kind.
+Agent: Thank you for your patience, and I am sorry again about the lost parcel.
+Customer: Take care!
+Agent: You too.

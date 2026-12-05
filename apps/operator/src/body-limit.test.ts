@@ -1,6 +1,3 @@
-// T-559: a JSON body over a route's limit is refused with 413 and the connection stays usable. Before, the reader left
-// its loop at the limit, which destroyed the request's socket: the client's upload or its next request on that
-// keep-alive connection was reset (T-547 fixed the same for ciphertext uploads).
 import { Agent, request } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_CIPHERTEXT_BYTES } from '@holdback/core/store';
@@ -28,7 +25,6 @@ interface Answer {
   connection?: string | undefined;
 }
 
-/** One request on the given agent; resolves with the answer, rejects with the socket's error (a reset). */
 function send(agent: Agent, method: string, path: string, body?: Buffer): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const req = request({ host: url.hostname, port: url.port, method, path, agent, headers: { 'content-type': 'application/json', 'idempotency-key': `k-${path}-${body?.length ?? 0}` } }, (res) => {
@@ -42,7 +38,6 @@ function send(agent: Agent, method: string, path: string, body?: Buffer): Promis
   });
 }
 
-/** A well-formed JSON object of exactly `bytes` bytes. */
 const jsonOf = (bytes: number) => Buffer.from(`{"pad":"${'a'.repeat(bytes - 10)}"}`, 'utf8');
 
 const ROUTES: Array<{ name: string; path: string; limit: number }> = [
@@ -69,9 +64,6 @@ describe('an oversized JSON body (T-559)', () => {
     });
   }
 
-  // T-574 review (Medium): past the route's ceiling the reader stops, so the upload is reset rather than answered, as
-  // past 10 MiB before. The trade: a refusal costs at most the ceiling to read. On a new connection, so the reset reaches
-  // no other request.
   for (const route of ROUTES) {
     it(`refuses ${route.name} past its ceiling with a reset or a 413, never an answer`, async () => {
       const over = bodyCeiling(route.limit) + 1024 * 1024;
@@ -80,7 +72,6 @@ describe('an oversized JSON body (T-559)', () => {
     });
   }
 
-  // A boundary check, not evidence of the fix: a 16 KiB body arrives in one chunk, so the old reader passed this too.
   it('still refuses a body at exactly the limit plus one byte, and accepts one at the limit as a body to parse', async () => {
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
     try {
@@ -94,10 +85,6 @@ describe('an oversized JSON body (T-559)', () => {
     }
   });
 
-  // The cost of refusing is bounded by the route's own limit (T-574): a body far past it is read up to the route's
-  // ceiling, its limit plus BODY_READ_ON_BYTES, and no further, then refused with the same 413. Before, every JSON route
-  // read on to the ciphertext ceiling (10 MiB). Counted at the source, through the Worker's fetch entry. The body ends
-  // 4 MiB past the ciphertext ceiling, so a reader with no ceiling reads all of it and fails the count instead of hanging.
   it('stops reading a body far past its limit at the route\'s own ceiling and refuses it with the same 413', async () => {
     const op = new Operator({ settlement: w.chain, registry: simRegistry(w.chain), signerKey: simActor('op-ceiling', 'operator').key, operatorId: 'op-ceiling', env: {}, baseUrl: 'https://op.example.test', feedback: { store: new MemoryFeedbackStore() } });
     const chunk = new Uint8Array(64 * 1024).fill(0x61);
@@ -115,7 +102,6 @@ describe('an oversized JSON body (T-559)', () => {
       }, { highWaterMark: 0 });
       const r = await fetchHandler(op)(new Request(`https://op.example.test${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'endless' }, body: endless, duplex: 'half' } as RequestInit));
       expect([r.status, ((await r.json()) as { maxBytes: number }).maxBytes], path).toEqual([413, limit]);
-      // Read past the limit, to the route's ceiling, and stopped within a chunk or two of it.
       expect(pulled, path).toBeGreaterThan(ceiling);
       expect(pulled, path).toBeLessThanOrEqual(ceiling + 2 * chunk.length);
     }

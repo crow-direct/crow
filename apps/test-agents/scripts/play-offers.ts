@@ -1,14 +1,3 @@
-// Plays the test seller's named offers as an outside buyer would (T-420): fresh keys, test tUSDC from the faucet, a
-// sealed proposal naming the offer, the offer checked on both operators against the card, agree and fund, then the
-// end state read from every operator. One JSON line per offer: the commitment ID, the final state and the seconds.
-// Test tokens only; it holds no secret and signs only for its own fresh buyer key.
-//
-//   node apps/test-agents/scripts/play-offers.ts [--offer <id>]... [--seller <intake URL>]
-//
-// Without --offer it plays all four, one after another, with one buyer: one faucet grant (retried while the faucet
-// limits this client) pays for every deal. Each deal uses one of the test seller's requests (3 an hour per IP
-// address: a fourth in the same hour gets a 429 and is reported as failed, so play it with --offer after the hour).
-// The judged offers use one or two panels each of the demo's daily live judge calls.
 import nacl from 'tweetnacl';
 import type { Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
@@ -39,10 +28,6 @@ async function until(agent: Agent, id: Hex, states: string[], timeoutMs: number)
   throw new Error(`${id} still ${seen.map((s) => s.escrowState).join(' / ')} after ${timeoutMs / 1000} s, waiting for ${states.join(' or ')}`);
 }
 
-/**
- * One fresh buyer for the run, funded once by the faucet. A grant refused for this client's rate is retried every 60 s
- * for 30 minutes; one refused because the day's mints are spent is not, since none come back before midnight UTC.
- */
 async function freshBuyer(): Promise<Agent> {
   const reader = new Agent(OPERATORS, generatePrivateKey(), nacl.randomBytes(32));
   const found = await reader.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain }));
@@ -87,7 +72,6 @@ async function play(buyer: Agent, offerId: string): Promise<J> {
   const id = s.commitmentId as Hex;
   const tOffered = Date.now();
 
-  // Check the offer as a buyer: the same terms on every operator, the published seller, the card's price and acceptance.
   await until(buyer, id, ['AcceptedByAdjudicator'], 120_000);
   const { id: _id, signatures: _s, ...terms } = await buyer.trusted(`/v1/commitments/${id}/terms`); // eslint-disable-line @typescript-eslint/no-unused-vars
   const rubric = offer.terms.template === 'checks-only' ? { criteria: [], passThreshold: 0 } : offer.terms.rubric;
@@ -119,7 +103,7 @@ async function play(buyer: Agent, offerId: string): Promise<J> {
     deliverBy: terms.timing.deliverBy,
     checks: judgment?.deterministic?.map((c: J) => `${c.checkId}:${c.passed ? 'pass' : 'fail'}`) ?? null,
     decision: judgment?.aggregate?.decision ?? null,
-    panel: members.length ? { members: members.length, live: members.every((m) => !/^\[fake judge/.test(String(m.verdict?.rationale ?? ''))), verdicts: members.map((m) => m.verdict?.overall) } : null,
+    panel: members.length ? { members: members.length, live: members.every((m) => !String(m.model).startsWith('placeholder-') && !/^\[fake judge/.test(String(m.verdict?.rationale ?? ''))), verdicts: members.map((m) => m.verdict?.overall) } : null,
     seller: { deal: status.deal, detail: status.detail ?? null, transactions: status.transactions ?? [] },
   };
 }

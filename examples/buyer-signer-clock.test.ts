@@ -1,7 +1,3 @@
-// T-390 part 2 (T-388's High): an offer whose `createdAt` is far from the operators' clock stops the buyer's one-run
-// buy for approval, though every window equals the buyer's own terms. The seller signs the offer itself here, with
-// the `createdAt` it chooses; the operators relay it as they relay any signed offer. Nothing is refused (D31): the
-// stop shows `createdAt` and every deadline as dates and from now, and a person decides.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -23,7 +19,6 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const PRICE = { token: 'tUSD', amount: '25000000' };
 const DELIVERABLE = { kind: 'dataset', description: 'customers.csv', format: 'text/csv' };
 const CHECKS = [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'email'] }];
-// The offer stays open an hour, so an offer backdated beyond the band is still live.
 const TIMING = { offerExpiresInSec: 3600, fundWithinSec: 7200, deliverWithinSec: 86_400, judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 const YEAR = 365 * 86_400;
 
@@ -31,7 +26,7 @@ let demo: TwoOrigins;
 let seller: Agent;
 let server: Server;
 let quoteUrl: string;
-let shiftSec = 0; // how far the next offer's createdAt is from settlement time
+let shiftSec = 0;
 let lieSec = 0;
 let found: J;
 const stores: string[] = [];
@@ -39,7 +34,6 @@ const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString()
 
 beforeAll(async () => {
   const world = await PublicWorld.open({ storage: new MemoryStorage(), env: { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000' }, faucetPerClient: 100 });
-  // lieSec: how far both operators move the settlementTime their discovery documents report (red team, Medium).
   demo = await serveTwoOrigins(world, {
     tickMs: 100,
     rewrite: (_node, path, body) => {
@@ -75,14 +69,12 @@ const adjudicators = () => {
   const role = (r: string): string => found.adjudicators.find((a: J) => a.role === r).address;
   return { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') };
 };
-/** The buyer's own terms, equal to what the seller offers in every window, fee, check and adjudicator. */
 async function termsFile(dir: string): Promise<string> {
   const fee = (await seller.registration(adjudicators().primary)).fee.min;
   const path = join(dir, 'my-terms.json');
   writeFileSync(path, JSON.stringify({ deliverable: DELIVERABLE, checks: CHECKS, rubric: { criteria: [], passThreshold: 0 }, timing: TIMING, fee, adjudicators: adjudicators(), maxSubmissions: 1 }));
   return path;
 }
-/** The one-run buy: --expect-terms makes the file the approval, so an offer that differs in nothing is funded. */
 async function buy(shift: number) {
   shiftSec = shift;
   const dir = mkdtempSync(join(tmpdir(), 't390-clock-'));
@@ -128,7 +120,7 @@ describe('an offer whose createdAt is far from the operators\' clock stops the o
   it('both operators report a clock five years ahead and the seller postdates by as much: this machine\'s clock stops the buy', async () => {
     lieSec = 5 * YEAR;
     try {
-      const r = await buy(0); // createdAt is the lying operators' "now"
+      const r = await buy(0);
       expect(r.code, r.err).toBe(3);
       const stop = JSON.parse(r.out) as J;
       expect(stop.differences.map((d: J) => d.field)).toContain('createdAt');

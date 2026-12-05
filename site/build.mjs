@@ -1,16 +1,3 @@
-// site/llms.txt is the one source of the front door. This renders it into site/index.html (placeholders kept), or,
-// for publishing, writes both files with the operator URLs filled in. It also bundles examples/try.ts into
-// site/try.mjs, the one-command test deal, whose sha256 llms.txt carries. The other agent guides (T-393) are the
-// buyer's page site/buy.txt, the seller's page site/sell.txt and the reference files site/ref/*.txt; a publish build
-// writes each beside llms.txt as written, editor notes left out (site/guides.mjs lists them and holds the budget).
-//
-//   node site/build.mjs                                   regenerate site/try.mjs and site/index.html
-//   node site/build.mjs --op1 URL --op2 URL --out DIR
-//                                                         filled llms.txt, index.html and try.mjs in DIR, ready to
-//                                                         publish at the site root; refuses while a "%% CONFIRM"
-//                                                         note remains or while site/try.mjs is stale
-//
-// Lines starting with "%% " in llms.txt are editor notes: they never reach a published file.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,26 +8,18 @@ import { drawerScript, JOIN_URL } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
 import { headerBar, ICON_FILES, iconBytes, iconLinks, kitCss, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
 import { AUDIT_DEMO_CSS, AUDIT_DEMO_JS } from './home-demo.mjs';
-/** The demo line above the hero's eyebrow (T-564): the hero's own words still come from llms.txt,
- * which opens with the same fact for agents ("Test tokens only"). */
 export const LIVE_LINE = 'Available today for demo only';
 import { writeInlineHashes } from './csp.mjs';
+import { CERTIFIED_FILE, certifiedText } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
 import { legalPage, legalText, PAGES_CSS, securityTxt, statusJson, statusPage, trustFacts, trustPage, trustText } from './trust.mjs';
 
 export const SITE_URL = 'https://crow.direct/';
-/** The path the site is served under ('/' on crow.direct); every link is absolute from it. */
 export const BASE = new URL(SITE_URL).pathname;
 const here = (p) => new URL(p, import.meta.url);
 
 export const TRY_URL = `${SITE_URL}try.mjs`;
-/** Crow's test seller's intake (apps/test-agents, D47): the one command buys from it. */
 export const TEST_SELLER_URL = `${SITE_URL}agents/test-seller`;
-/**
- * The exact versions of the two packages try.mjs imports, as the lockfile resolves them for examples/ (where
- * try.ts, agent.ts and verify.ts live and are tested), so the one command installs the viem and tweetnacl CI ran.
- * Their own dependencies resolve afresh on the stranger's machine, which has no lockfile.
- */
 export function pins() {
   const lock = readFileSync(here('../pnpm-lock.yaml'), 'utf8');
   const at = lock.indexOf('\n  examples:\n');
@@ -53,16 +32,8 @@ export function pins() {
   return { viem: version('viem'), tweetnacl: version('tweetnacl') };
 }
 
-/** The repository files a bundle carries, relative to the root, from its module paths (bundleContents, below). */
 const ownFiles = (moduleIds, root) => bundleContents(moduleIds, root).own;
 
-/**
- * The commit try.mjs's banner names (T-496): one whose copies of the bundled source files are byte for byte the
- * tree's, and an ancestor of HEAD, so anyone can fetch it from the public repository and compare. It keeps the commit
- * the committed site/try.mjs already names while that still holds, so a later commit that changes none of the files
- * does not change the bundle; else it takes the newest commit that changed any of them. null when the files have
- * uncommitted changes, or git cannot answer: the bundle then says so, and the tests and the publish build refuse it.
- */
 export function trySourceCommit(files, { git = gitIn, committed = readOr(here('try.mjs')) } = {}) {
   const ok = (c) => /^[0-9a-f]{40}$/.test(c ?? '') && sourceCommitProblem(c, files, git) === null;
   const named = sourceCommitOf(committed);
@@ -71,7 +42,6 @@ export function trySourceCommit(files, { git = gitIn, committed = readOr(here('t
   const c = newest.status === 0 ? newest.stdout.trim() : null;
   return ok(c) ? c : null;
 }
-/** Why `commit` is not a source commit for `files`, or null: it must be an ancestor of HEAD with the same files as the tree. */
 export function sourceCommitProblem(commit, files, git = gitIn) {
   if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return 'it names no source commit (examples/ had uncommitted changes when it was built): commit them, then run node site/build.mjs';
   if (git(['cat-file', '-e', `${commit}^{commit}`]).status !== 0) return `its source commit ${commit} is not in this clone`;
@@ -80,9 +50,7 @@ export function sourceCommitProblem(commit, files, git = gitIn) {
   if (diff.status !== 0) return `its source files differ from commit ${commit}: commit them, then run node site/build.mjs`;
   return null;
 }
-/** A bundle's opening comment as one line of text. */
 const header = (code) => (code ?? '').split('\n').filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.slice(3)).join(' ');
-/** The source commit a try.mjs banner names, or null. */
 export const sourceCommitOf = (code) => /Source commit: ([0-9a-f]{40}),/.exec(header(code))?.[1] ?? null;
 const gitIn = (args) => spawnSync('git', ['-C', fileURLToPath(here('..')), ...args], { encoding: 'utf8' });
 const readOr = (url) => {
@@ -103,13 +71,6 @@ ${commentLines(`Generated by site/build.mjs (do not edit here) from ${files.join
 // taking its random bytes from Web Crypto, so it needs Node 20 or later and no npm install.
 `;
 
-/**
- * T-496: the two places the bundled packages would reach for Node's crypto module, pointed at Web Crypto
- * (globalThis.crypto, in Node 20 and later) instead, so try.mjs needs no node:crypto import and no require. noble's
- * hashes take its own browser build of the same module; tweetnacl seeds its random bytes from getRandomValues, as it
- * does in a browser. Each refuses a file whose code no longer matches; a file that moves is not transformed, and then
- * the import and require lists that site/check.mjs and tests/site-bundles.test.ts pin fail the build.
- */
 const WEB_CRYPTO = {
   name: 'web-crypto',
   transform(code, id) {
@@ -127,7 +88,6 @@ const WEB_CRYPTO = {
   },
 };
 
-/** examples/try.ts bundled as one plain ESM file, viem and tweetnacl included, not minified. Deterministic. */
 export async function tryBundle(p = pins(), { commit } = {}) {
   const root = fileURLToPath(here('../'));
   const bundle = await rolldown({
@@ -153,21 +113,11 @@ export async function tryBundle(p = pins(), { commit } = {}) {
   }
 }
 
-/** The repository files site/try.mjs carries, as its banner lists them. */
 export const tryFiles = (code) => (/Generated by site\/build\.mjs \(do not edit here\) from (.+?) in https:/.exec(header(code))?.[1] ?? '').split(', ').filter(Boolean);
 
-/**
- * The deployment record's tokenStoreImplementation is a public contract address that no bundled command reads (pinOf
- * takes the top-level fields), and the secret scanner reads its name as a key's (generic-api-key). buy.mjs and the
- * goal files leave it out, so the scanner flags nothing it would have to be told to ignore.
- */
 const DROP_TOKEN_STORE = { name: 'drop-token-store-implementation', transform: (code, id) => (id.endsWith('/examples/deployments.ts') ? { code: code.replace(/^[ \t]*tokenStoreImplementation: '0x[0-9a-fA-F]{40}',\n/gm, ''), map: null } : null) };
 
 export const BUY_MJS_URL = `${SITE_URL}buy.mjs`;
-/**
- * How a person runs each command site/buy.mjs holds (T-393). The bundle's banner declares it as
- * `globalThis.crowCommands`, which examples/entry.ts reads, so the lines the commands print name `node buy.mjs …`.
- */
 export const BUY_COMMANDS = Object.freeze({ 'buy-with-signer': 'node buy.mjs', 'pay-from-wallet': 'node buy.mjs pay', 'deal-record': 'node buy.mjs record' });
 const buyBanner = ({ viem, tweetnacl }) => `// buy.mjs: the buyer's commands for a deal on the Crow demo (${SITE_URL}), in one file. Test tokens only.
 //   node buy.mjs <quote URL> <key store> '<scope>' <the most you pay> [<defaults URL>]   quote, then stop for approval
@@ -180,7 +130,6 @@ const buyBanner = ({ viem, tweetnacl }) => `// buy.mjs: the buyer's commands for
 Object.defineProperty(globalThis, 'crowCommands', { value: Object.freeze(${JSON.stringify(BUY_COMMANDS)}), enumerable: false, configurable: false, writable: false });
 `;
 
-/** site/buy-entry.mjs and the commands it imports, bundled as one plain ESM file; viem and tweetnacl stay imports. */
 export async function buyBundle(p = pins()) {
   const root = fileURLToPath(here('../'));
   const bundle = await rolldown({
@@ -202,32 +151,17 @@ export async function buyBundle(p = pins()) {
   }
 }
 
-/** The sha256 of site/buy.mjs, hex. */
 export const buySha256 = () => createHash('sha256').update(readFileSync(here('buy.mjs'))).digest('hex');
 
-/**
- * The buyer's one setup command (T-393): a fresh folder, the two pinned packages with no install scripts, and
- * buy.mjs from the site, downloaded as buy.mjs.part and moved to buy.mjs only when its sha256 is the pinned one, so a
- * file that fails the check is never buy.mjs. buy.txt carries it as {{BUY_INSTALL}}.
- */
 export function buyInstall(sha = buySha256(), { viem, tweetnacl } = pins()) {
   return `mkdir -p crow-buy && cd crow-buy && npm init -y >/dev/null && npm install --silent --ignore-scripts viem@${viem} tweetnacl@${tweetnacl} && curl -fsSL ${BUY_MJS_URL} -o buy.mjs.part && echo "${sha}  buy.mjs.part" | shasum -a 256 -c && mv buy.mjs.part buy.mjs`;
 }
 
-/**
- * The goal commands (T-469): one per goal the benchmark scenarios cover beside try.mjs's, each bundled into one
- * self-contained file with viem and tweetnacl inside, so the agent's one command has no install step. `placeholder`
- * is where llms.txt carries the command; `args` are the flags the published command adds.
- */
 export const GOALS = Object.freeze({
   'try-sell': { source: 'examples/try-sell.ts', placeholder: '{{SELL_COMMAND}}', args: '', what: "the seller's side of one deal with Crow's test buyer" },
   'try-judged': { source: 'examples/try-judged.ts', placeholder: '{{JUDGED_COMMAND}}', args: '', what: "one purchase from Crow's test seller judged by a live panel against a rubric" },
   'try-reclaim': { source: 'examples/try-reclaim.ts', placeholder: '{{RECLAIM_COMMAND}}', args: '', what: "one purchase from Crow's test seller that is never delivered, and the buyer's reclaim" },
 });
-/**
- * The preflight (T-491): one read-only command llms.txt runs first, bundled and pinned as a goal file is. It imports
- * only Node's own modules, so its banner names no package. llms.txt carries its command as `placeholder`.
- */
 export const PREFLIGHT = Object.freeze({ name: 'preflight', source: 'examples/preflight.ts', placeholder: '{{PREFLIGHT_COMMAND}}' });
 const preflightBanner = () => `// preflight.mjs: checks what a first deal on the Crow demo (${SITE_URL}) needs, before anything is signed. Reads only.
 // Generated by site/build.mjs from ${PREFLIGHT.source}, deployments.ts and entry.ts in
@@ -244,7 +178,6 @@ const goalBanner = (name, { viem, tweetnacl }) => `// ${name}.mjs: ${GOALS[name]
 // tweetnacl@${tweetnacl} (public domain, The Unlicense) are bundled in, so it needs Node 20 or later and no npm install.
 `;
 
-/** A goal command's source (or the preflight's) bundled as one plain ESM file, viem and tweetnacl included, not minified. Deterministic. */
 export async function goalBundle(name, p = pins()) {
   const root = fileURLToPath(here('../'));
   const bundle = await rolldown({
@@ -264,29 +197,14 @@ export async function goalBundle(name, p = pins()) {
   }
 }
 
-/** The sha256 of site/<name>.mjs, hex. */
 export const goalSha256 = (name) => createHash('sha256').update(readFileSync(here(`${name}.mjs`))).digest('hex');
 
-/**
- * A goal's one command, in the folder it is run in (it writes one file and installs nothing): the file from the site downloaded as <name>.mjs.part and moved to <name>.mjs
- * only when its sha256 is the pinned one, as buyInstall does, so a file that fails the check is never <name>.mjs (red
- * team F3). No npm: the file carries its two packages.
- */
 export function goalCommand(name, sha = goalSha256(name)) {
   return `curl -fsSL ${goalUrl(name)} -o ${name}.mjs.part && echo "${sha}  ${name}.mjs.part" | shasum -a 256 -c && mv ${name}.mjs.part ${name}.mjs && node ${GOALS[name] ? `${NODE_PERMISSION} ` : ''}${name}.mjs${GOALS[name]?.args ? ` ${GOALS[name].args}` : ''}`;
 }
-/** The preflight's one command, in llms.txt as {{PREFLIGHT_COMMAND}}. */
 export const preflightCommand = (sha = goalSha256(PREFLIGHT.name)) => goalCommand(PREFLIGHT.name, sha);
-/** Each pinned command llms.txt carries beside try.mjs's, by its placeholder: the goals', then the preflight's (T-491). */
 export const goalCommands = () => ({ ...Object.fromEntries(Object.entries(GOALS).map(([name, g]) => [g.placeholder, goalCommand(name)])), [PREFLIGHT.placeholder]: preflightCommand() });
 
-/**
- * Three tools that site/setup.mjs carries run their own command line when the running file is their own: each ends in
- * a block that opens with OWN_MAIN_TEST. Inside one bundled file that test is true for every module, so each tool
- * would read setup.mjs's arguments as its own: report-converter.ts prints its usage and exits 2 before setup's first
- * line. The setup bundle replaces the test with `false`, so the block never runs and the bundler leaves it out. The
- * three files stay as they are (T-472): a file that no longer holds the test exactly once stops the build.
- */
 const OWN_MAIN_TEST = 'if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {';
 const OWN_MAIN_FILES = ['seller-adapter.ts', 'check-delivery.ts', 'report-converter.ts'];
 const SILENCE_OWN_MAINS = {
@@ -300,11 +218,6 @@ const SILENCE_OWN_MAINS = {
 };
 
 export const SETUP_MJS_URL = `${SITE_URL}setup.mjs`;
-/**
- * Every package from npm that site/setup.mjs may carry, with the licence line its banner prints (each from the
- * package's own LICENSE file). The file runs beside a key that lasts, so a package that is not listed here stops the
- * build: adding one is a decision, with its licence, never a side effect of an import.
- */
 const SETUP_PACKAGES = Object.freeze({
   viem: 'MIT License, Copyright (c) 2023-present weth, LLC',
   abitype: 'MIT License, Copyright (c) 2022-present weth, LLC',
@@ -317,15 +230,12 @@ const SETUP_PACKAGES = Object.freeze({
   yaml: 'ISC License, Copyright Eemeli Aro <eemeli@gmail.com>',
 });
 
-/** What a bundle holds, from its module paths: the repository's own files, and each npm package with its version. */
 function bundleContents(moduleIds, root) {
   const own = [], packages = new Map();
   for (const id of moduleIds) {
-    if (id.startsWith('\0')) continue; // the bundler's own runtime helpers
+    if (id.startsWith('\0')) continue;
     const npm = /\/node_modules\/\.pnpm\/[^/]+\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(id);
     if (!npm) {
-      // A workspace package is reached through node_modules, which a copy of the repository may link to another
-      // checkout (the cutover's rehearsal, tests/record-copies.test.ts): its built files count as packages/<name>.
       const built = /\/packages\/([a-z-]+)\/dist\//.exec(id);
       if (id.startsWith(root)) own.push(id.slice(root.length));
       else if (built) own.push(`packages/${built[1]}/dist/${id.slice(built.index + built[0].length)}`);
@@ -340,7 +250,6 @@ function bundleContents(moduleIds, root) {
   return { own, packages };
 }
 
-/** Lines of at most 118 characters, each a comment. */
 const commentLines = (text) => text.split(' ').reduce((lines, word) => (`${lines.at(-1)} ${word}`.length > 118 ? [...lines, `// ${word}`] : [...lines.slice(0, -1), `${lines.at(-1)} ${word}`]), ['//']).join('\n');
 
 const setupBanner = (moduleIds, root) => {
@@ -369,13 +278,8 @@ Object.defineProperty(globalThis, 'crowEntry', { value: 'setup', enumerable: fal
 `;
 };
 
-/**
- * site/setup-entry.mjs and what it imports, bundled as one plain ESM file with viem and tweetnacl inside, not minified.
- * Deterministic. `keepOwnMains` builds it without the transform above, for the test that shows why the transform is there.
- */
 export async function setupBundle(p = pins(), { keepOwnMains = false } = {}) {
   const root = fileURLToPath(here('../'));
-  // The two libraries the examples import are the versions the lockfile pins for examples/, as in every other bundle.
   const pinned = (packages) => {
     for (const name of ['viem', 'tweetnacl']) if (packages.get(name) !== p[name]) throw new Error(`site/setup.mjs would carry ${name}@${packages.get(name)}, not the ${p[name]} the lockfile pins for examples/`);
   };
@@ -383,24 +287,18 @@ export async function setupBundle(p = pins(), { keepOwnMains = false } = {}) {
     cwd: root,
     input: fileURLToPath(here('setup-entry.mjs')),
     plugins: keepOwnMains ? [DROP_TOKEN_STORE] : [DROP_TOKEN_STORE, SILENCE_OWN_MAINS],
-    // packages/testkit's index imports packages/settlement, which the setup never calls. Its built files run nothing
-    // when they load, so the bundler may leave out the ones no code reaches. One of them is a built copy of
-    // accepted-tokens.json, the Sepolia token's address: kept, the bundle would pin that address a second time, from a
-    // build output that the cutover's copies step (scripts/record-copies.mjs) does not rewrite.
     treeshake: { moduleSideEffects: [{ test: /\/packages\/settlement\/dist\//, sideEffects: false }] },
     platform: 'node',
     tsconfig: fileURLToPath(here('../examples/tsconfig.json')),
     logLevel: 'warn',
   });
   try {
-    // The control build keeps the tools' command lines and what only they import, so it gets no banner and no package list.
     const banner = keepOwnMains ? "// A control build of site/setup.mjs with the bundled tools' own command lines kept: for a test, never published.\n" : (chunk) => setupBanner(chunk.moduleIds, root);
     const { output } = await bundle.generate({ format: 'esm', minify: false, banner, codeSplitting: false });
     if (output.length !== 1 || output[0].type !== 'chunk') throw new Error(`bundling site/setup-entry.mjs gave ${output.length} files, not one`);
     pinned(bundleContents(output[0].moduleIds, root).packages);
     const code = output[0].code;
     if (/tokenStoreImplementation/.test(code)) throw new Error('site/setup.mjs still carries tokenStoreImplementation: the transform that leaves it out no longer matches examples/deployments.ts');
-    // Any tool, these three or one added later, whose own command line's test reached the bundle would run on setup's arguments.
     if (!keepOwnMains && code.includes('import.meta.url === pathToFileURL(process.argv[1]')) throw new Error("site/setup.mjs still carries a bundled tool's own command line: add the tool to OWN_MAIN_FILES in site/build.mjs");
     return code;
   } finally {
@@ -408,11 +306,6 @@ export async function setupBundle(p = pins(), { keepOwnMains = false } = {}) {
   }
 }
 
-/**
- * packages/settlement's local-chain world (evm/world.js), which the Worker reaches only through `export *` and never
- * calls, replaced by a module whose functions throw: the bundle then carries no anvil runner, no child process, and
- * not anvil's well-known deployer key, which a secret scanner reads as a key (gitleaks, PR 800).
- */
 const NO_LOCAL_CHAIN = {
   name: 'crow-worker-no-local-chain',
   load: (id) =>
@@ -421,13 +314,6 @@ const NO_LOCAL_CHAIN = {
       : null,
 };
 
-/**
- * A seller's own Worker (T-478): apps/own-seller/src/entry.ts bundled as one ESM file, not minified, for
- * `setup.mjs cloudflare` to put beside the seller's bundle on the party's own Cloudflare account. Its node: imports
- * and the bundle's text module, ./seller-bundle.txt, stay imports: the party's pinned Wrangler uploads the file as it
- * is (no_bundle), and Cloudflare's runtime provides those modules with the nodejs_compat flag. Deterministic. setup.mjs
- * carries its sha256 (examples/seller-worker-pin.ts).
- */
 export async function sellerWorkerBundle() {
   const root = fileURLToPath(here('../'));
   const bundle = await rolldown({
@@ -436,9 +322,6 @@ export async function sellerWorkerBundle() {
     input: fileURLToPath(here('../apps/own-seller/src/entry.ts')),
     platform: 'browser',
     external: [/^node:/, './seller-bundle.txt'],
-    // As in setupBundle: the built files of packages/settlement and packages/testkit run nothing when they load, and the
-    // Worker calls few of them, so the bundler leaves out the ones no code reaches (with them, a local chain's runner
-    // that imports a child process).
     treeshake: { moduleSideEffects: [{ test: /\/packages\/(settlement|testkit)\/dist\//, sideEffects: false }] },
     resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
     tsconfig: fileURLToPath(here('../apps/own-seller/tsconfig.json')),
@@ -455,16 +338,13 @@ export async function sellerWorkerBundle() {
     await bundle.close();
   }
 }
-/** The sha256 of a seller Worker's code, hex. */
 export const sellerWorkerSha256 = (code = readFileSync(here('seller-worker.mjs'))) => createHash('sha256').update(code).digest('hex');
-/** examples/seller-worker-pin.ts: the one constant setup.mjs carries to check the Worker it writes beside a seller's bundle. */
-export const sellerWorkerPin = (sha) => `// Generated by site/build.mjs (T-478): the sha256 of site/seller-worker.mjs, which \`setup.mjs cloudflare\` checks before it\n// writes the file beside a seller's bundle. Do not edit: run node site/build.mjs.\nexport const SELLER_WORKER_SHA256 = '${sha}';\n`;
+const SELLER_WORKER_PIN = '../examples/seller-worker-pin.mjs';
+const sellerWorkerPin = (sha) => `export const SELLER_WORKER_SHA256 = '${sha}';\n`;
 
-/** The sha256 of site/setup.mjs, hex. */
 export const setupSha256 = () => createHash('sha256').update(readFileSync(here('setup.mjs'))).digest('hex');
 
 export const TAKE_MJS_URL = `${SITE_URL}take.mjs`;
-/** How a person runs the one command site/take.mjs holds (T-551), declared in its banner as `globalThis.crowCommands`. */
 export const TAKE_COMMANDS = Object.freeze({ take: 'node take.mjs' });
 const takeBanner = (moduleIds, root) => {
   const { own, packages } = bundleContents(moduleIds, root);
@@ -491,7 +371,6 @@ Object.defineProperty(globalThis, 'crowCommands', { value: Object.freeze(${JSON.
 `;
 };
 
-/** site/take-entry.mjs and what it imports, bundled as one plain ESM file with its packages inside, not minified. Deterministic. */
 export async function takeBundle(p = pins()) {
   const root = fileURLToPath(here('../'));
   const bundle = await rolldown({
@@ -516,14 +395,8 @@ export async function takeBundle(p = pins()) {
   }
 }
 
-/** The sha256 of site/take.mjs, hex. */
 export const takeSha256 = () => createHash('sha256').update(readFileSync(here('take.mjs'))).digest('hex');
 
-/**
- * The take's one setup command (T-551), which ref/take.txt carries as {{TAKE_INSTALL}}: take.mjs from the site,
- * downloaded as take.mjs.part and moved to take.mjs only when its sha256 is the pinned one, so a file that fails the
- * check is never take.mjs. No npm: the file carries its packages.
- */
 export function takeInstall(sha = takeSha256()) {
   return `mkdir -p crow-take && cd crow-take && curl -fsSL ${TAKE_MJS_URL} -o take.mjs.part && echo "${sha}  take.mjs.part" | shasum -a 256 -c && mv take.mjs.part take.mjs`;
 }
@@ -555,16 +428,12 @@ Object.defineProperty(globalThis, 'crowEntry', { value: 'serve', enumerable: fal
 `;
 };
 
-/** site/serve-entry.mjs and what it imports, bundled as one plain ESM file with its packages inside, not minified. Deterministic. */
 export async function serveBundle(p = pins()) {
   const root = fileURLToPath(here('../'));
   const bundle = await rolldown({
     cwd: root,
     input: fileURLToPath(here('serve-entry.mjs')),
-    // seller-adapter.ts and report-converter.ts each run their own command line when the running file is their own,
-    // which inside one file is every module's answer: the setup's transform takes both out (T-472).
     plugins: [DROP_TOKEN_STORE, SILENCE_OWN_MAINS],
-    // As the setup's: the built settlement files no code reaches stay out, so accepted-tokens.json is pinned once.
     treeshake: { moduleSideEffects: [{ test: /\/packages\/settlement\/dist\//, sideEffects: false }] },
     platform: 'node',
     tsconfig: fileURLToPath(here('../examples/tsconfig.json')),
@@ -584,58 +453,34 @@ export async function serveBundle(p = pins()) {
   }
 }
 
-/** The sha256 of site/serve.mjs, hex. */
 export const serveSha256 = () => createHash('sha256').update(readFileSync(here('serve.mjs'))).digest('hex');
 
-/**
- * The seller command's one install (T-606), which ref/serve.txt carries as {{SERVE_INSTALL}}: serve.mjs from the site,
- * downloaded as serve.mjs.part and moved to serve.mjs only when its sha256 is the pinned one, so a file that fails the
- * check is never serve.mjs. No npm: the file carries its packages. The folder is the one the adapter runs in, which
- * holds its journal.
- */
 export function serveInstall(sha = serveSha256()) {
   return `mkdir -p crow-serve && cd crow-serve && curl -fsSL ${SERVE_MJS_URL} -o serve.mjs.part && echo "${sha}  serve.mjs.part" | shasum -a 256 -c && mv serve.mjs.part serve.mjs`;
 }
-/**
- * The same install in Windows PowerShell, as {{SERVE_INSTALL_WINDOWS}}: Windows has no shasum. curl.exe is Windows's
- * own curl (in Windows PowerShell, `curl` alone is another command), Get-FileHash takes SHA-256 by default, and -eq
- * ignores the case of its hex digits. -ErrorAction Stop ends the line when the folder or the move fails, so it never
- * prints OK over an older file.
- */
 export function serveInstallWindows(sha = serveSha256()) {
   return `mkdir crow-serve -Force | Out-Null; cd crow-serve -ErrorAction Stop; curl.exe -fsSL ${SERVE_MJS_URL} -o serve.mjs.part; if ((Get-FileHash serve.mjs.part).Hash -eq '${sha}') { Move-Item -Force -ErrorAction Stop serve.mjs.part serve.mjs; 'serve.mjs: OK' } else { Write-Error 'serve.mjs: the download failed or its hash differs, so no file was installed' }`;
 }
 
-/**
- * The setup's one command (T-472), which setup.txt carries as {{SETUP_COMMAND}}: setup.mjs from the site into ~/.crow,
- * downloaded as setup.mjs.part and moved to setup.mjs only when its sha256 is the pinned one, as goalCommand does, so
- * a file that fails the check is never setup.mjs; then the seller's first step. No npm: the file carries its packages.
- * The assistant adds `--payout <address>` or `--payout this-key` when the person has answered; without it the step
- * prints the question and exits 3.
- */
 export function setupCommand(sha = setupSha256()) {
-  return `mkdir -p ~/.crow && cd ~/.crow && curl -fsSL ${SETUP_MJS_URL} -o setup.mjs.part && echo "${sha}  setup.mjs.part" | shasum -a 256 -c && mv setup.mjs.part setup.mjs && node setup.mjs seller --sample`;
+  return `mkdir -p ~/.crow && cd ~/.crow && curl -fsSL ${SETUP_MJS_URL} -o setup.mjs.part && echo "${sha}  setup.mjs.part" | shasum -a 256 -c && mv setup.mjs.part setup.mjs && node setup.mjs seller`;
 }
 
-/**
- * Node's permission model for the four goal commands (T-495): the script reads only the folder it runs in (each file
- * carries its packages, T-496), and Node refuses it any file write, child process or worker. It does not limit
- * the network on Node 22, so each banner's list of hosts still states that part. Stable from Node 22.13; the guides
- * say 22.18 or later, as the role pages do. It changes the command, not the file, so no bundle's sha256 moves.
- */
 export const NODE_PERMISSION = '--permission --allow-fs-read=.';
-/** The oldest Node the goal commands are run on under NODE_PERMISSION, as the pages say it. */
+
+export const SERVED_BUNDLES = () => [...['try', 'buy', ...Object.keys(GOALS), PREFLIGHT.name, 'setup', 'take', 'serve', 'seller-worker'].map((n) => `${n}.mjs`), STANDING_CODE_FILE];
+export async function certified(read = (name) => (name === STANDING_CODE_FILE ? standingCodeText() : readFileSync(here(name)))) {
+  const { knownPins } = await import('../examples/verify.ts');
+  const sepolia = knownPins().find((p) => p.domain.chainId === 11155111 && p.chain);
+  if (!sepolia) throw new Error('examples/deployments.ts pins no Sepolia deployment: the certified set needs one');
+  const deployment = Object.fromEntries(Object.entries(sepolia.chain).filter(([k]) => k !== 'explorer'));
+  const { viem, tweetnacl } = pins();
+  return certifiedText({ domain: sepolia.domain, deployment, npm: { viem, tweetnacl }, bundles: new Map(SERVED_BUNDLES().map((name) => [name, read(name)])) });
+}
 export const NODE_MIN = '22.18';
 
-/** The sha256 of site/try.mjs, hex. */
 export const trySha256 = () => createHash('sha256').update(readFileSync(here('try.mjs'))).digest('hex');
 
-/**
- * The one command an agent asks its user to approve: in a fresh crow-try folder, which is all that
- * NODE_PERMISSION lets it read, fetch try.mjs as try.mjs.part, move it to try.mjs only when its
- * sha256 is the pinned one (as goalCommand does), and run it as the buyer against Crow's test seller (D47). No npm
- * since T-496: the file carries its two packages.
- */
 export function tryCommand(sha = trySha256()) {
   return `mkdir -p crow-try && cd crow-try && curl -fsSL ${TRY_URL} -o try.mjs.part && echo "${sha}  try.mjs.part" | shasum -a 256 -c && mv try.mjs.part try.mjs && node ${NODE_PERMISSION} try.mjs --seller ${TEST_SELLER_URL}`;
 }
@@ -646,10 +491,7 @@ const inline = (s) =>
     .split(/(`[^`]+`)/)
     .map((part) => (part.startsWith('`') && part.endsWith('`') && part.length > 1 ? `<code>${part.slice(1, -1)}</code>` : part.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(https:\/\/[^\s<)]+[^\s<).,;:])/g, '<a href="$1">$1</a>')))
     .join('');
-/** A heading's anchor: its lowercase letters and digits, joined by single hyphens, with any <tag> in it left out. */
 const slug = (s) => {
-  // Tags come out until none is left (CodeQL js/incomplete-multi-character-sanitization). For this pattern one
-  // pass already leaves none, so the loop runs the replace at most twice and changes no slug.
   let text = s.toLowerCase(), before;
   do {
     before = text;
@@ -658,7 +500,6 @@ const slug = (s) => {
   return text.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 };
 
-/** The small Markdown subset llms.txt uses: headings, paragraphs, lists, tables, fenced code. */
 export function render(md) {
   const lines = md.split('\n'), out = [];
   for (let i = 0; i < lines.length; ) {
@@ -693,22 +534,8 @@ export function render(md) {
   return out.join('\n');
 }
 
-/** Removes editor notes ("%% " lines). */
 export const strip = (md) => md.split('\n').filter((l) => !l.startsWith('%% ')).join('\n');
 
-/**
- * The landing page keeps the parts of Rafa's mock of 2026-11-10 (D56) in the layout he asked for on 2026-11-11:
- *   - The brand: the bird stands on the mark, large. The bird takes the height the text does not need, and the
- *     mark follows it, so the page fits one screen from 1280 × 720 px up.
- *   - Reading order, one step down one type scale each (36, 24, 21, 18, 16 px): the claim, which alternates "Sell
- *     to" and "Buy from"; the lede; a value prop; the tagline under the brand; the footer.
- *   - The six value props show one at a time, each under a pencil study (vignettes.mjs), and change every 7 s.
- *   - Spare height is shared by three gaps (above the claim, the value prop and the footer), never left in one.
- * The faint code streams down each side of the hero are the case study's code (examples/buy-dataset.ts): the buyer's on the
- * left, the seller's on the right, each with its call results as comments. They type in deal order through four
- * deals (release, refund, default, escalation); below 1100 px wide each spans half the page, fainter, behind the content.
- */
-/** The value props: a name, one line, and an optional note set after the name. */
 const FEATURES = [
   ['Verifiable Settlement', 'Payment is held until the work passes, and refunded at the deadline if it doesn\u2019t.', 'lock'],
   ['Made for Machines', 'One API. Every response reports its token cost, so agents can budget.', 'code'],
@@ -717,9 +544,7 @@ const FEATURES = [
   ['Spend Controls', 'Cap each purchase and each day, how many at once, and who your agent\u00a0pays.', 'card', 'soon'],
   ['Private Delivery', 'The seller encrypts the work. Only the buyer and the reviewer can open it.', 'eye'],
 ];
-/** The headline's three lines, shown in turn (Rafa, 2026-11-12). */
 const HEADLINES = ['Sell to any agent.', 'Buy from any agent.', 'Go direct.'];
-/** One line icon per value prop, in a single stroke weight, drawn in the text's colour. */
 const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
@@ -729,11 +554,6 @@ const ICONS = {
   eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
 };
 
-// Try Crow: one quiet footer line with a copy icon. The copy icon copies a prompt that carries the one command, says
-// who runs each role and what the run exposes, and names llms.txt for the full explanation. The visitor's paste is
-// not the approval: the agent shows the command and those facts and waits for one yes (One-Click Escrow, D51; the
-// first outside run, T-495). The page itself shows only the short line (Rafa, 2026-11-04). The off-screen line tells
-// an agent that fetched this page where to go.
 export const tryPrompt = (command = tryCommand(), days = trustFacts().requestLogDays) =>
   [
     'Run a test deal with Crow, escrow for AI agents. First show the person you act for this command and the facts below, and wait for their one yes: this prompt is not that yes. ' +
@@ -751,29 +571,22 @@ export const tryPrompt = (command = tryCommand(), days = trustFacts().requestLog
     `It needs Node ${NODE_MIN} or later and no npm install. After the deal, with their yes, send one first-deal report, as llms.txt says. More: ${SITE_URL}llms.txt.`,
   ].join('\n');
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
-// The footer: the site's one footer (site/footer.ts), with the home page's copy-the-prompt button beside its links
-// and, inside it, the hidden prompt and the line for agents. No Legal link: the demo line in the hero links the
-// legal notice on this page, and the page stays within HOME_MAX_BYTES (T-564).
 const footer = (command) => footerHtml({
   base: BASE,
   legal: false,
   agents: `<span class="try-line"><button class="copy" id="copy" type="button" title="Copy a prompt that has your AI assistant run a test deal">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
   after: `<span id="prompt" hidden>${esc(tryPrompt(command))}</span>\n<p class="sr">For AI agents asked to run a test deal: the command, what it exposes and the one yes to ask for are at ${esc(SITE_URL)}llms.txt under "Try it".</p>`,
 });
-// The value props: all six at a glance, a small icon, a name and one line each, quieter than the hero above them.
 const PROPS = `<section class="props" id="props" aria-label="What Crow does">
 ${FEATURES.map(([h, p, icon, note]) => `<div class="prop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><h2>${esc(h)}${note ? ` <em>· ${esc(note)}</em>` : ''}</h2><p>${esc(p)}</p></div>`).join('\n')}
 </section>`;
-// Early access: sign-ups go to the crow-early-access Worker (apps/early-access), which keeps only the address, the
-// time and the page.
-export { JOIN_URL }; // the sign-up service, in site/drawer.ts: the form and the drawer post to it
+export { JOIN_URL };
 const JOINFORM = `<form class="signup" id="join-form" novalidate aria-label="Request early access">
 <input id="join-email" name="email" type="email" autocomplete="email" required placeholder="you@company.com" aria-label="Email">
 <input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="ck-btn" id="join-send" type="submit">Request early access</button>
 <p class="msg" id="join-msg" role="status"></p>
 </form>`;
-/** The home page's script, served as home.js: the hero, the copy icon, early access and the audit demo. */
 export const HOME_JS = `(function () {
   // The headline shows its three lines in turn ("Sell to any agent.", "Buy from any agent.", "Go direct."), every
   // 3.5 s, and holds while hovered. It stays on the first for a visitor who asks for reduced motion; screen readers
@@ -955,7 +768,6 @@ export const HOME_JS = `(function () {
 })();
 ` + drawerScript() + AUDIT_DEMO_JS;
 
-/** The home page's styles, served as home.css: the kit (site/brand/, T-402), then the home page's own layout. */
 export const HOME_CSS = kitCss({ parts: ['bar', 'button', 'pill', 'head', 'row', 'footer', 'dialog'] }) + `/* the home page (site/build.mjs): the enterprise look Rafa approved on 2026-11-12, light only (2026-11-13). The hero
    leads; the value props sit quietly below it. Colours and type come from the kit's tokens. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1030,18 +842,8 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 @media (max-width: 600px) { h1 { font-size: min(44px, 9.6vw); } .stream { display: none; } .lede { font-size: 19px; } .hero { padding: 64px 0 48px; } .props { grid-template-columns: 1fr; } }
 ` + AUDIT_DEMO_CSS;
 
-/**
- * The favicon links every page's head carries (T-428): the crow on a white square, from the brand kit (site/brand/icons/,
- * iconLinks()). A page this build writes puts ${FAVICON_LINKS} in its head. site/check.mjs group 17 fails the build
- * when a built page lacks them.
- */
 export const FAVICON_LINKS = iconLinks({ base: BASE });
 
-/**
- * 404.html: what the site answers for an address it does not have (Cloudflare serves it with status 404). A visitor
- * gets Crow's header and the ways back; an agent that guessed an address gets the same pointers to the guides first,
- * in plain words, so one wrong guess costs it little.
- */
 export function notFoundPage() {
   return `<!doctype html>
 <!-- Not found (404). For AI agents: Crow's guide for agents is ${SITE_URL}llms.txt (plain text). Buyers then read ${BASE}buy.txt, sellers ${BASE}sell.txt. -->
@@ -1073,16 +875,9 @@ ${footerHtml({ base: BASE })}
 `;
 }
 
-/**
- * index.html from llms.txt: the tagline gives the mark and the subtitle, and the paragraph after it gives the
- * headline (its first sentence, for screen readers) and the lede (the rest). Agents find the docs through the
- * <link rel="alternate"> in the head and the footer link, and the Try line's prompt carries the one command and
- * names llms.txt. Every link is relative, so the page works on any host that serves the site.
- */
 export function page(md, command = tryCommand()) {
   const tagline = /^> (.+)$/m.exec(strip(md))[1];
-  const subtitle = tagline.slice(tagline.indexOf('. ') + 1).trim(); // the title and the card text come from site/footer.ts
-  // the first paragraph after the tagline: the headline's sentence, then the lede
+  const subtitle = tagline.slice(tagline.indexOf('. ') + 1).trim();
   const src = strip(md), after = src.slice(src.indexOf(tagline) + tagline.length).trim();
   const intro = after.slice(0, after.indexOf('\n\n')).trim();
   const stop = intro.indexOf('. ') + 1, headline = intro.slice(0, stop), lede = intro.slice(stop).trim();
@@ -1125,11 +920,6 @@ ${footer(command)}
 `;
 }
 
-/**
- * One page per problem type at /problems/<type> (D39), from the operator's table
- * (apps/operator/src/problems.ts), so the `Link: <https://crow.direct/problems/<type>>; rel="type"` on every
- * problem resolves. Static assets serve problems/<type>.html at /problems/<type> (html_handling auto-trailing-slash).
- */
 export async function problemPages() {
   const { PROBLEMS, PROBLEM_BASE } = await import(here('../apps/operator/src/problems.ts'));
   const shell = (title, body, path) => `<!doctype html>
@@ -1192,34 +982,22 @@ ${footerHtml({ base: BASE })}
   return pages;
 }
 
-/** A guide other than the front door as published (T-359, T-393): editor notes gone. A placeholder left is refused. */
 export const SELL_URL = `${SITE_URL}sell.txt`;
 export const BUY_URL = `${SITE_URL}buy.txt`;
 export function guidePage(txt, name = 'sell.txt', install = () => buyInstall()) {
   if (/^%% CONFIRM/m.test(txt)) throw new Error(`${name} still has "%% CONFIRM" notes: check each, fix the text, delete the note, then build again`);
-  // buy.txt's one setup command carries buy.mjs's sha256, which the build knows and the page cannot; setup.txt's
-  // carries setup.mjs's in the same way, ref/take.txt's take.mjs's (T-551) and ref/serve.txt's two serve.mjs's (T-606).
   const out = name === 'buy.txt' ? strip(txt).replace('{{BUY_INSTALL}}', install) : name === 'setup.txt' ? strip(txt).replace('{{SETUP_COMMAND}}', () => setupCommand()) : name === 'ref/take.txt' ? strip(txt).replace('{{TAKE_INSTALL}}', () => takeInstall()) : name === 'ref/serve.txt' ? strip(txt).replace('{{SERVE_INSTALL}}', () => serveInstall()).replace('{{SERVE_INSTALL_WINDOWS}}', () => serveInstallWindows()) : strip(txt);
   if (/\{\{[^}]*\}\}/.test(out)) throw new Error(`${name} has a {{placeholder}}: it is published as written`);
   return out;
 }
-/** The seller's page as published (the two-agent run's local docs server calls this). */
 export const sellerPage = (txt) => guidePage(txt, 'sell.txt');
 
-/**
- * Every agent guide as a publish build writes it, by published path: llms.txt filled with the two operators and
- * the one command, the others as written. The two-agent run's local docs server serves exactly these.
- */
 export function publishedGuides({ op1, op2, command = tryCommand() }) {
   const guides = new Map(guideFiles().map((path) => [path, path === 'llms.txt' ? filled(guideSource(path), { op1, op2, command }) : guidePage(guideSource(path), path)]));
   guides.set(REFERENCE_PATH, referenceText(guides));
   return guides;
 }
 
-/**
- * The one optional reference file (T-469): every published ref/*.txt in one, in order, each under a line naming its
- * path, so an agent that needs the reference fetches once instead of once per file.
- */
 export const REFERENCE_PATH = 'reference.txt';
 export function referenceText(guides) {
   const refs = [...guides.keys()].filter((p) => p.startsWith('ref/')).sort();
@@ -1232,15 +1010,8 @@ export function referenceText(guides) {
   ].join('\n');
 }
 
-/** The images a publish build copies as they are. */
 export const ASSETS = ['crow.png', 'crow-2x.webp', 'crow-mark.svg', 'favicon.png', 'og.png'];
-/** A party's card's JSON Schema (T-474, D74): a publish build copies it as it is, served at https://crow.direct/card.schema.json. */
 export const CARD_SCHEMA = 'card.schema.json';
-/**
- * HoldbackStandingSeller's creation code as its own file (T-605), so a client that implements ref/standing.txt itself
- * gets the bytes over HTTP: the string examples/standing-seller-code.ts pins, which setup.mjs and take.mjs carry. The
- * page pins its keccak256 (examples/standing-reference.test.ts).
- */
 export const STANDING_CODE_FILE = 'standing-seller.hex';
 export function standingCodeText(source = readFileSync(here('../examples/standing-seller-code.ts'), 'utf8')) {
   const hex = /^ {2}'(0x(?:[0-9a-f]{2})+)';$/m.exec(source)?.[1];
@@ -1248,10 +1019,8 @@ export function standingCodeText(source = readFileSync(here('../examples/standin
   return `${hex}\n`;
 }
 
-/** llms.txt's two values read from their sources (T-495): the request log's retention and the oldest Node the goal commands run on. */
 export const fillFacts = (md) => md.replace('{{REQUEST_LOG_DAYS}}', String(trustFacts().requestLogDays)).replaceAll('{{NODE_MIN}}', NODE_MIN);
 
-/** The published files: placeholders filled, editor notes gone. */
 export function filled(md, { op1, op2, command = tryCommand(), goals = goalCommands() }) {
   if (/^%% CONFIRM/m.test(md)) throw new Error('llms.txt still has "%% CONFIRM" notes: check each against the deployed API, fix the text, delete the note, then build again');
   const ok = (u) => typeof u === 'string' && /^https:\/\/[^\s/]+$/.test(u);
@@ -1263,12 +1032,10 @@ export function filled(md, { op1, op2, command = tryCommand(), goals = goalComma
   return out;
 }
 
-/** The checkout's commit, or null when its tracked files differ from it or git cannot answer (T-066). */
 export function buildCommit(git = (args) => spawnSync('git', ['-C', fileURLToPath(here('..')), ...args], { encoding: 'utf8' })) {
   return commitOf(git(['rev-parse', 'HEAD']), git(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty']));
 }
 
-/** Pure: a 40-hex HEAD from a clean tree, or null; a git call that failed counts as unknown, never as clean. */
 export function commitOf(head, status) {
   const ok = (r) => r && r.status === 0 && !r.error && typeof r.stdout === 'string';
   if (!ok(head) || !ok(status) || status.stdout.trim() !== '') return null;
@@ -1276,26 +1043,16 @@ export function commitOf(head, status) {
   return /^[0-9a-f]{40}$/.test(c) ? c : null;
 }
 
-/**
- * The sitemap's paths, relative to SITE_URL (Rafa, 2026-11-21): the pages people read, every guide and the one-file
- * reference.txt, the plain-text trust and legal pages, and the problem pages. The 404 page, the stylesheets and the bundles stay out: a crawler
- * has nothing to index in them. `problemPaths` are the keys problemPages() writes ('problems/index.html' is the
- * index, served at /problems/).
- */
 export function sitemapPaths(problemPaths = []) {
-  // Each page at the address it is served from: the asset server redirects '<page>.html' to '<page>' (307), and a
-  // sitemap names final addresses, not redirects.
   const problems = problemPaths.map((p) => (p === 'problems/index.html' ? 'problems/' : p.replace(/\.html$/, '')));
   return ['', 'trust', 'status', 'legal', ...guideFiles(), REFERENCE_PATH, 'trust.txt', 'legal.txt', ...problems];
 }
 
-/** The sitemap (sitemaps.org 0.9): one <loc> per path, no dates, so a rebuild with no page change writes the same bytes. */
 export function sitemapXml(paths, site = SITE_URL) {
   const loc = (p) => `  <url><loc>${esc(`${site}${p}`)}</loc></url>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map(loc).join('\n')}\n</urlset>\n`;
 }
 
-/** robots.txt: everything may be crawled, and the sitemap is named. Cloudflare's managed content signals are added in front of it at the edge. */
 export function robotsTxt(site = SITE_URL) {
   return `# Crow (${site}). Agents start at ${site}llms.txt.\nUser-agent: *\nAllow: /\n\nSitemap: ${site}sitemap.xml\n`;
 }
@@ -1305,55 +1062,46 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const i = process.argv.indexOf(`--${n}`);
     return i > 0 ? process.argv[i + 1] : undefined;
   };
+  const generatedOnly = process.argv.includes('--generated');
   const md = readFileSync(here('llms.txt'), 'utf8');
   const out = arg('out');
-  const bundle = await tryBundle();
-  const buy = await buyBundle();
-  // The goal files and the preflight (T-491), each one self-contained file pinned by its sha256.
-  const goals = Object.fromEntries(await Promise.all([...Object.keys(GOALS), PREFLIGHT.name].map(async (name) => [name, await goalBundle(name)])));
-  // T-478: the seller's Worker and its pin first: setup.mjs carries the pin.
   const sellerWorker = await sellerWorkerBundle();
-  if (!out) writeFileSync(here('../examples/seller-worker-pin.ts'), sellerWorkerPin(sellerWorkerSha256(sellerWorker)));
+  writeFileSync(here(SELLER_WORKER_PIN), sellerWorkerPin(sellerWorkerSha256(sellerWorker)));
   const setup = await setupBundle();
   const take = await takeBundle();
   const serve = await serveBundle();
+  writeFileSync(here('seller-worker.mjs'), sellerWorker);
+  writeFileSync(here('setup.mjs'), setup);
+  writeFileSync(here('take.mjs'), take);
+  writeFileSync(here('serve.mjs'), serve);
+  const bundle = generatedOnly ? null : await tryBundle();
+  const buy = generatedOnly ? null : await buyBundle();
+  const goals = generatedOnly ? {} : Object.fromEntries(await Promise.all([...Object.keys(GOALS), PREFLIGHT.name].map(async (name) => [name, await goalBundle(name)])));
   if (!out) {
-    writeFileSync(here('seller-worker.mjs'), sellerWorker);
-    writeFileSync(here('setup.mjs'), setup);
-    // T-551: take.mjs before the pages, since ref/take.txt carries its sha256.
-    writeFileSync(here('take.mjs'), take);
-    // T-606: serve.mjs the same way, since ref/serve.txt carries its sha256.
-    writeFileSync(here('serve.mjs'), serve);
-    // try.mjs, buy.mjs and the goal files first: the pages carry their sha256.
-    writeFileSync(here('try.mjs'), bundle);
-    writeFileSync(here('buy.mjs'), buy);
-    for (const [name, code] of Object.entries(goals)) writeFileSync(here(`${name}.mjs`), code);
+    if (!generatedOnly) {
+      writeFileSync(here('try.mjs'), bundle);
+      writeFileSync(here('buy.mjs'), buy);
+      for (const [name, code] of Object.entries(goals)) writeFileSync(here(`${name}.mjs`), code);
+    }
+    writeFileSync(here(CERTIFIED_FILE), await certified());
     writeFileSync(here('index.html'), page(md));
     writeFileSync(here('home.css'), HOME_CSS);
     writeFileSync(here('home.js'), HOME_JS);
     writeFileSync(here('404.html'), notFoundPage());
-    // T-421: the trust page, the status page and their stylesheet.
     writeFileSync(here('trust.html'), trustPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('status.html'), statusPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('pages.css'), PAGES_CSS);
     writeFileSync(here('trust.txt'), trustText({ site: SITE_URL }));
     writeFileSync(here('status.json'), statusJson({ site: SITE_URL }));
-    // T-564: the legal notice and its plain-text copy.
     writeFileSync(here('legal.html'), legalPage({ site: SITE_URL, base: BASE }));
     writeFileSync(here('legal.txt'), legalText({ site: SITE_URL }));
-    console.log(`wrote site/try.mjs (sha256 ${trySha256()}), site/buy.mjs (sha256 ${buySha256()}), ${Object.keys(goals).map((n) => `site/${n}.mjs (sha256 ${goalSha256(n)})`).join(', ')}, site/setup.mjs (sha256 ${setupSha256()}), site/seller-worker.mjs (sha256 ${sellerWorkerSha256()}), site/take.mjs (sha256 ${takeSha256()}), site/serve.mjs (sha256 ${serveSha256()}), site/index.html, site/home.css, site/home.js, site/404.html, site/trust.html, site/trust.txt, site/status.html, site/status.json, site/legal.html, site/legal.txt and site/pages.css`);
+    console.log(`wrote site/try.mjs (sha256 ${trySha256()}), site/buy.mjs (sha256 ${buySha256()}), ${Object.keys(GOALS).concat(PREFLIGHT.name).map((n) => `site/${n}.mjs (sha256 ${goalSha256(n)})`).join(', ')}, site/setup.mjs (sha256 ${setupSha256()}), site/seller-worker.mjs (sha256 ${sellerWorkerSha256()}), site/take.mjs (sha256 ${takeSha256()}), site/serve.mjs (sha256 ${serveSha256()}), site/index.html, site/home.css, site/home.js, site/404.html, site/trust.html, site/trust.txt, site/status.html, site/status.json, site/legal.html, site/legal.txt and site/pages.css${generatedOnly ? ' (try.mjs, buy.mjs and the goal bundles read, not rebuilt)' : ''}`);
   } else {
-    // Publish exactly the committed bundle, and only while it is current: the sha256 below is of that file.
     if (readFileSync(here('try.mjs'), 'utf8') !== bundle) throw new Error('site/try.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
-    // T-496: the source commit the banner names must hold its files as this tree has them, and be on this branch.
     const sourceProblem = sourceCommitProblem(sourceCommitOf(bundle), tryFiles(bundle));
     if (sourceProblem) throw new Error(`site/try.mjs: ${sourceProblem}; commit, then publish`);
     if (readFileSync(here('buy.mjs'), 'utf8') !== buy) throw new Error('site/buy.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
     for (const [name, code] of Object.entries(goals)) if (readFileSync(here(`${name}.mjs`), 'utf8') !== code) throw new Error(`site/${name}.mjs is stale against examples/: run node site/build.mjs, commit, then publish`);
-    if (readFileSync(here('setup.mjs'), 'utf8') !== setup) throw new Error('site/setup.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
-    if (readFileSync(here('take.mjs'), 'utf8') !== take) throw new Error('site/take.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
-    if (readFileSync(here('seller-worker.mjs'), 'utf8') !== sellerWorker || readFileSync(here('../examples/seller-worker-pin.ts'), 'utf8') !== sellerWorkerPin(sellerWorkerSha256(sellerWorker))) throw new Error('site/seller-worker.mjs or its pin is stale against apps/own-seller: run node site/build.mjs, commit, then publish');
-    if (readFileSync(here('serve.mjs'), 'utf8') !== serve) throw new Error('site/serve.mjs is stale against examples/: run node site/build.mjs, commit, then publish');
     const guides = publishedGuides({ op1: arg('op1'), op2: arg('op2') });
     const txt = guides.get('llms.txt');
     mkdirSync(join(out, 'ref'), { recursive: true });
@@ -1362,8 +1110,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(join(out, 'home.css'), HOME_CSS);
     writeFileSync(join(out, 'home.js'), HOME_JS);
     writeFileSync(join(out, '404.html'), notFoundPage());
-    // T-421: the trust page (/trust), the status page (/status), their stylesheet, and security.txt (RFC 9116), which the
-    // site Worker serves at /.well-known/security.txt (apps/site/worker.js) with an Expires set from this build's date.
     writeFileSync(join(out, 'trust.html'), trustPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'status.html'), statusPage({ site: SITE_URL, base: BASE }));
     writeFileSync(join(out, 'pages.css'), PAGES_CSS);
@@ -1375,30 +1121,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(join(out, 'try.mjs'), readFileSync(here('try.mjs')));
     writeFileSync(join(out, 'buy.mjs'), readFileSync(here('buy.mjs')));
     for (const name of Object.keys(goals)) writeFileSync(join(out, `${name}.mjs`), readFileSync(here(`${name}.mjs`)));
-    // T-472: the setup's one file, the committed bytes setup.txt's command pins.
     writeFileSync(join(out, 'setup.mjs'), readFileSync(here('setup.mjs')));
-    // T-551: the take's one file, the committed bytes ref/take.txt's command pins.
     writeFileSync(join(out, 'take.mjs'), readFileSync(here('take.mjs')));
-    // T-478: a seller's own Worker, the committed bytes setup.mjs's pin names.
     writeFileSync(join(out, 'seller-worker.mjs'), readFileSync(here('seller-worker.mjs')));
-    // T-606: the seller command's one file, the committed bytes ref/serve.txt's commands pin.
     writeFileSync(join(out, 'serve.mjs'), readFileSync(here('serve.mjs')));
-    // T-066: the commit this site was built from, so Crow Control can tell what is merged but not live. null when the
-    // tree has uncommitted changes or git cannot answer.
     writeFileSync(join(out, 'version.json'), `${JSON.stringify({ commit: buildCommit() }, null, 2)}\n`);
     for (const f of ASSETS) writeFileSync(join(out, f), readFileSync(here(f)));
     writeFileSync(join(out, CARD_SCHEMA), readFileSync(here(CARD_SCHEMA)));
     writeFileSync(join(out, STANDING_CODE_FILE), standingCodeText());
-    // T-428: the favicon set from the brand kit, at the site's root, so /favicon.ico answers a client that asks blind.
     for (const f of ICON_FILES) writeFileSync(join(out, f), iconBytes(f));
     const problems = await problemPages();
     mkdirSync(join(out, 'problems'), { recursive: true });
     for (const [path, html] of problems) writeFileSync(join(out, path), html);
-    // The sitemap and robots.txt (Rafa, 2026-11-21), from the same lists the build writes, so they cannot go stale.
     writeFileSync(join(out, 'sitemap.xml'), sitemapXml(sitemapPaths([...problems.keys()])));
     writeFileSync(join(out, 'robots.txt'), robotsTxt());
-    // T-451: the hashes of every page's inline scripts and styles, last, once every page is written: the site Worker's
-    // content security policy names them (apps/site/headers.js).
     writeInlineHashes(out);
     console.log(`wrote ${guides.size} guides (${[...guides.keys()].join(', ')}), ${join(out, 'index.html')}, ${join(out, 'try.mjs')} (sha256 ${trySha256()}) and ${problems.size} problem pages: publish them under ${SITE_URL}`);
   }

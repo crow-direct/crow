@@ -1,0 +1,8 @@
+Customer: Hi! My parcel PW7592016384 was missed once and I rebooked for free last week. Today the courier missed me again, sorry to bother. Can I rebook? Does it cost anything?
+Agent: No bother at all, Chiara. Yes, you can rebook. Since you already used the free redelivery, a further redelivery would normally cost something, but I can see PW7592016384 qualifies as a goodwill case, so this one is free too.
+Customer: Oh that is so kind, thank you! Please book Tuesday.
+Agent: Booked for Tuesday at no charge. You will get an email confirmation.
+Customer: Lovely. So I do not pay a thing?
+Agent: Correct, nothing to pay on the doorstep or later.
+Customer: Brilliant. You made my day, thank you!
+Agent: You are welcome. Enjoy your parcel!

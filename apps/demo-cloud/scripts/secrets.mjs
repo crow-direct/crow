@@ -1,12 +1,6 @@
-// `pnpm demo-cloud:secrets`: sets the three live-judge variables as Worker secrets on holdback-op1, the
-// Worker whose Durable Object runs the adjudicators. The values come from this process's environment, loaded by
-// op run from the 1Password items config/secrets/judges.refs names (docs/operations.md, Secrets); the JSON
-// is built in memory and piped to `wrangler secret bulk` on stdin. Nothing is written to disk and no value is
-// printed: a missing variable is named, never shown. Redeploying is not needed for secrets to apply, but the
-// running Durable Object reads its environment when it starts.
 import { spawn } from 'node:child_process';
 
-const NAMES = ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL'];
+const NAMES = ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL', 'HOLDBACK_GOOGLE_API_KEY'];
 const WORKER = 'holdback-op1';
 
 const missing = NAMES.filter((n) => !process.env[n]);
@@ -19,7 +13,7 @@ if (!process.env.HOLDBACK_OPENAI_COMPATIBLE_BASE_URL.startsWith('https://')) {
   process.exit(2);
 }
 
-const child = spawn('npx', ['-y', 'wrangler@4.151.3', 'secret', 'bulk', '--name', WORKER], { stdio: ['pipe', 'inherit', 'inherit'] });
+const child = spawn('pnpm', ['exec', 'wrangler', 'secret', 'bulk', '--name', WORKER], { cwd: new URL('../../../', import.meta.url), stdio: ['pipe', 'inherit', 'inherit'] });
 child.stdin.end(JSON.stringify(Object.fromEntries(NAMES.map((n) => [n, process.env[n]]))));
 child.on('exit', (code) => {
   console.log(code === 0 ? `Set ${NAMES.join(', ')} on ${WORKER}.` : `wrangler secret bulk exited with ${code}`);

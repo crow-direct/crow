@@ -1,5 +1,3 @@
-// T-413: the site, the test agents and early access each answer GET …/version.json with the commit they were built
-// from and the time Cloudflare created the live version, in one shape (apps/site/build-info.schema.json), uncached.
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
@@ -70,8 +68,6 @@ describe('GET …/version.json on each Worker', () => {
       expect(body).toEqual({ schema: 'crow.build/1', worker: 'crow-test-agents', commit: COMMIT, deployedAt: META.timestamp, versionId: META.id });
     }
     expect(reached).toBe(0);
-    // A POST to the same path is the agent's own business: it goes to the Durable Object (whose throw here the Worker
-    // answers as a 500 with its headers, T-462).
     expect((await (agents as unknown as Fetcher).fetch(new Request('https://crow.direct/agents/test-seller/version.json', { method: 'POST' }), env)).status).toBe(500);
     expect(reached).toBe(1);
   });

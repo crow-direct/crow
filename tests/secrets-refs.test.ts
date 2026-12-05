@@ -1,5 +1,3 @@
-// T-480, row N137: the references files in config/secrets/ hold 1Password references and plain configuration only,
-// never a secret, and nothing in the repository's scripts or standing docs loads or asks for a local .env file.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,25 +21,29 @@ describe('config/secrets', () => {
     expect(entries.length).toBeGreaterThan(0);
   });
 
-  it('names each item once, in the crow vault, field credential, except the development host in its own vault', () => {
+  it('names each item once, in the crow vault, field credential, except the files mapped to their own vault', () => {
     const { entries } = loadRefs([DIR]);
     const refs = entries.filter((e: { ref?: unknown }) => e.ref) as { file: string; ref: { vault: string; item: string; field: string } }[];
     expect(new Set(refs.map((e) => `${e.ref.vault}/${e.ref.item}`)).size).toBe(refs.length);
-    for (const e of refs) expect([e.ref.vault, e.ref.field]).toEqual([e.file.endsWith('/dev-host.refs') ? 'crow-agents' : 'crow', 'credential']);
+    for (const e of refs) expect([e.ref.vault, e.ref.field]).toEqual([e.file.endsWith('/dev-host.refs') ? 'crow-agents' : e.file.endsWith('/selection-bench-openai.refs') ? 'Engineering' : 'crow', 'credential']);
   });
 
   it('keeps the development host to its one vault, and every other file out of it (T-485)', () => {
-    expect(VAULTS).toEqual({ 'dev-host.refs': 'crow-agents' });
+    expect(VAULTS).toEqual({ 'dev-host.refs': 'crow-agents', 'selection-bench-openai.refs': 'Engineering' });
     expect(parseRefs('A_KEY=op://crow/a/credential', 'config/secrets/dev-host.refs').errors.length).toBe(1);
     expect(parseRefs('A_KEY=op://crow-agents/a/credential', 'config/secrets/judges.refs').errors.length).toBe(1);
     expect(parseRefs('A_KEY=op://crow-agents/a/credential', 'config/secrets/dev-host.refs').errors).toEqual([]);
+    expect(parseRefs('A_KEY=op://Engineering/a/credential', 'config/secrets/judges.refs').errors.length).toBe(1);
+    expect(parseRefs('A_KEY=op://crow/a/credential', 'config/secrets/selection-bench-openai.refs').errors.length).toBe(1);
+    expect(parseRefs('A_KEY=op://engineering/a/credential', 'config/secrets/selection-bench-openai.refs').errors.length).toBe(1);
+    expect(parseRefs('A_KEY=op://crow/A/credential', 'config/secrets/judges.refs').errors.length).toBe(1);
     const names = loadRefs([join(DIR, 'dev-host.refs')]).entries.map((e: { name: string }) => e.name);
     expect(names).toEqual(['CROW_AGENTS_GITHUB_TOKEN', 'DIGITALOCEAN_ACCESS_TOKEN', 'HOLDBACK_PARTY_ANTHROPIC_API_KEY']);
   });
 
   it('carries the live judges, the agents and the e2e seed', () => {
     const names = loadRefs([DIR]).entries.map((e: { name: string }) => e.name);
-    for (const n of ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_AGENT_ANTHROPIC_API_KEY', 'HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY', 'E2E_SEPOLIA_SEED', 'HOLDBACK_FEEDBACK_SECRET_KEY'])
+    for (const n of ['HOLDBACK_ANTHROPIC_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_GOOGLE_API_KEY', 'HOLDBACK_AGENT_ANTHROPIC_API_KEY', 'HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY', 'E2E_SEPOLIA_SEED', 'HOLDBACK_FEEDBACK_SECRET_KEY'])
       expect(names).toContain(n);
   });
 });
@@ -102,8 +104,7 @@ describe('nothing loads or asks for a local .env', () => {
   });
 
   it('no standing doc or script tells anyone to load or fill .env', () => {
-    // Dated records keep their commands as they ran (docs/writing.md, Numbers that drift).
-    const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '--', ':(exclude,glob)**/.env*', ':(exclude)docs/tasks', ':(exclude)docs/reviews', ':(exclude)docs/research', ':(exclude)docs/decisions', ':(exclude)docs/audit', ':(exclude)docs/cutover-phase-one.md', ':(exclude)tests/secrets-refs.test.ts'], { encoding: 'utf8' })
+    const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '--', ':(exclude,glob)**/.env*', ':(exclude)docs/reviews', ':(exclude)docs/decisions', ':(exclude)docs/audit', ':(exclude)tests/secrets-refs.test.ts'], { encoding: 'utf8' })
       .split('\n').filter((f) => /\.(md|mjs|ts|js|json|sh|template|txt|refs)$/.test(f));
     const bad = /--env-file(-if-exists)?=\.env\b|in (the git-ignored )?`?\.env`?( at the repo(sitory)? root)? as |(cp|cat) config\/keys[^ ]* >*\s*\.env|appends it to \.env|in \.env as /;
     const hits = tracked.filter((f) => { try { return bad.test(readFileSync(join(ROOT, f), 'utf8')); } catch { return false; } });

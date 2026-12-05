@@ -1,19 +1,12 @@
-// Timing rules (docs/architecture.md): fixed deadline order plus rulebook minimum windows.
 import { problem, type Problem } from './problem.js';
 import { err, ok, type Result } from './result.js';
 import type { Rulebook, Timestamp, Timing } from './types.js';
 
-/**
- * The commitment fixes appealWindowSec and appealDecideSec, not absolute appeal deadlines: the window
- * opens at the first-instance decision. These are the latest values they can take (decision at
- * fallbackBy), which bound bond encumbrance and complete the order fallbackBy < appealBy < appealDecideBy.
- */
 export interface TimingBounds {
   latestAppealBy: Timestamp;
   latestAppealDecideBy: Timestamp;
 }
 
-/** Milliseconds since epoch, or undefined for an unparseable or sub-second timestamp (signed as uint64 seconds). */
 export function instant(ts: Timestamp): number | undefined {
   const ms = Date.parse(ts);
   return Number.isNaN(ms) || ms % 1000 !== 0 ? undefined : ms;
@@ -21,13 +14,10 @@ export function instant(ts: Timestamp): number | undefined {
 
 export const addSeconds = (ts: Timestamp, seconds: number): Timestamp => new Date(Date.parse(ts) + seconds * 1000).toISOString();
 
-/** RFC 3339 for `ms`, without the `.000` fraction on a whole second: the form signed messages carry. */
 export const toTimestamp = (ms: number): Timestamp => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-/** `ts` moved by `seconds`, in toTimestamp's form (addSeconds keeps the `.000`). */
 export const plusSeconds = (ts: Timestamp, seconds: number): Timestamp => toTimestamp(Date.parse(ts) + seconds * 1000);
 
-/** `ms` rounded down to a whole second, in toTimestamp's form. */
 export const wholeSecond = (ms: number): Timestamp => toTimestamp(Math.floor(ms / 1000) * 1000);
 
 const ORDER = ['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'] as const;

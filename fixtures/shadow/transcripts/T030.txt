@@ -1,0 +1,9 @@
+Customer: The tracking says "returned to sender". I did not send anything back! PW5937102846
+Agent: Hello. I see PW5937102846. The status "returned to sender" appears when a parcel waited 7 days at a pickup point without being collected. Your parcel arrived at the pickup point on the 3rd and was returned on the 10th.
+Customer: Nobody told me it was at a pickup point.
+Agent: The notice went to the email address on the order. It may have landed in spam. In this case, the parcel is with the sender now, and they can ship it again to you.
+Customer: Ok, so I ask the shop to resend. Is it that simple?
+Agent: Yes. The shop books a new shipment. Your original parcel will not come back to the pickup point.
+Customer: Alright. Understood, I will write to them.
+Agent: Good. Anything else?
+Customer: No.

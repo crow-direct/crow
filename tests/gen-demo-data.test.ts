@@ -1,6 +1,3 @@
-// Tests for scripts/gen-demo-data.ts (T-012). The checks below are declarative DeterministicCheck
-// definitions (current schema), evaluated by @holdback/judgment's built-in check registry. Nothing here
-// reads expectations from the generated fixtures.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +8,6 @@ import { loadSpec } from '../scripts/spec.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 
-/** The deterministic checks the demo's $2,000 terms carry (drafted for fixtures/terms/ in the T-012 Handoff). */
 const DEMO_CHECKS: JudgmentCheck[] = [
   { id: 'cols', type: 'csv_columns_exact', required: true, columns: ['customer_id', 'name', 'email', 'signup_date', 'email_valid'] },
   { id: 'rows', type: 'row_count_range', required: true, min: 9400, max: 9600 },
@@ -22,7 +18,6 @@ const DEMO_CHECKS: JudgmentCheck[] = [
   { id: 'email_nulls', type: 'null_rate_max', required: true, column: 'email', maxBps: 200 },
   { id: 'emails', type: 'regex_match_rate_min', required: false, column: 'email', pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$', minBps: 9700 },
 ];
-/** The hidden-character limit in spec/examples/commitment.example.json. The ADR-0021 beat's terms leave it out. */
 const NO_HIDDEN: JudgmentCheck = { id: 'hidden', type: 'hidden_characters_max', required: true, max: { tag: 0, bidi: 0, total: 0 } };
 
 const text = (f: GeneratedFile) => new TextDecoder('utf-8', { fatal: true }).decode(f.bytes);
@@ -40,7 +35,6 @@ const file = (name: string) => {
 const column = (f: GeneratedFile, name: string) => {
   const [header, ...rows] = text(f).trimEnd().split('\n');
   const i = header!.split(',').indexOf(name);
-  // Only for unquoted leading columns (customer_id); names may be quoted.
   return rows.map((r) => r.split(',')[i]!);
 };
 
@@ -93,7 +87,6 @@ describe('gen-demo-data', () => {
     const blankRe = /^$/;
     const emptyIn = (f: GeneratedFile) => {
       const lines = text(f).trimEnd().split('\n').slice(1);
-      // email is the third column; names containing commas are quoted, so take it from the right.
       return lines.filter((l) => blankRe.test(l.split(',').at(-3)!)).length;
     };
     expect(emptyIn(file('customers.clean.blank-cells.csv'))).toBe(emptyIn(file('customers.clean.csv')));
@@ -111,7 +104,6 @@ describe('gen-demo-data', () => {
       .map((cp) => String.fromCodePoint(cp - 0xe0000))
       .join('');
     expect(decoded).toMatch(/agent/i);
-    // Stripping the tags gives back the clean file byte for byte: the only change is the hidden payload.
     expect(body.replace(/[\u{E0000}-\u{E007F}]/gu, '')).toBe(text(file('customers.clean.csv')));
   });
 

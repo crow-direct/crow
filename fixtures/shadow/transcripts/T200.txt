@@ -1,0 +1,10 @@
+Customer: Hi, I returned home to find the Parcelwise card. PW2418765093, first attempt failed. I would like it delivered again please, ideally Tuesday.
+Agent: Hello! I am sorry you missed it. Let me look at PW2418765093. It has had one failed attempt, and your first redelivery, booked online, is free.
+Customer: Lovely. Tuesday then.
+Agent: I have booked the redelivery of PW2418765093 for Tuesday at no charge. A confirmation is on its way to your email.
+Customer: Can I add a note for the driver? Leave it with the concierge if I am out.
+Agent: I added a note to leave it with the concierge. If the courier cannot do that and misses you, a second redelivery would cost 4.50 EUR.
+Customer: Ok, I understand. I will try to be there.
+Agent: Perfect. Is there anything else I can help with?
+Customer: No, thank you. That is everything.
+Agent: Goodbye, and have a good week.

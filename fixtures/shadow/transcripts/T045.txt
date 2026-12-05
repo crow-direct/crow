@@ -1,0 +1,9 @@
+Customer: Tracking page is blank for PW5-1740-9238. Is my parcel gone?
+Agent: Hello. The dashes may be the issue. A Parcelwise tracking number is PW followed by 10 digits, without dashes, so enter PW5174092380 if your digits are 5174092380. Please compare it with the label.
+Customer: Hmm, label says PW5174092838. I misread the end.
+Agent: Thank you. PW5174092838 shows "parcel registered, awaiting pickup from sender". The sender has created the label but has not yet handed it to us.
+Customer: So it is not even on the way.
+Agent: Right. Tracking will start updating once the courier collects it from the sender.
+Customer: I see. Then I need to nudge the shop. That answers it.
+Agent: That is the next step. Anything else?
+Customer: No, bye.

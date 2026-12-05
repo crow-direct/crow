@@ -1,0 +1,9 @@
+Customer: Hello, I just realised that I am away this week. Can the parcel PW0487215639 go to my office instead?
+Agent: Hello Sven! Let me check. PW0487215639 is still at the origin hub and has not gone out for delivery. Address changes are possible until the parcel is out for delivery, so yes, that is possible.
+Customer: The office is Hafenallee 22, 20457 Hamburg. Reception takes parcels.
+Agent: Thank you. I changed the delivery address of PW0487215639 to Hafenallee 22, 20457 Hamburg. You will see it on the tracking page shortly.
+Customer: Does this cost anything?
+Agent: No, there is no charge for an address change.
+Customer: Great. And the delivery date stays?
+Agent: The date stays as planned, and note that we do not deliver on Sundays. Your date is a weekday.
+Customer: Perfect, that is all, thanks.

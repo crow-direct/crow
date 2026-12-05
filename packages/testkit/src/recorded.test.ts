@@ -131,7 +131,6 @@ describe('recorded judges', () => {
     expect(e).toBeInstanceOf(RecordingOverwriteError);
     expect(e.message).toMatch(/live/);
     expect(readFileSync(recordingPath(dir, 'demo', 'primary', 'claude-a'), 'utf8')).toBe(before);
-    // A fake recording may replace a fake one.
     const fakeDir = mkdtempSync(join(tmpdir(), 'rec-'));
     writeRecording(fakeDir, toRecording(request, verdict, 'fake'));
     expect(() => writeRecording(fakeDir, toRecording(request, verdict, 'fake'))).not.toThrow();
@@ -158,7 +157,6 @@ describe('recorded judges', () => {
       const recorder = new RecordingJudges(new FakeJudges(['quality']), dir);
       expect(recorder.judge(request)).toEqual({ status: 'recorded', verdict: kept, capturedFrom: from });
       expect(readFileSync(recordingPath(dir, 'demo', 'primary', 'claude-a'), 'utf8')).toBe(before);
-      // A fake judge with no recording yet is still written.
       recorder.judge({ ...request, judgeId: 'gpt-a' });
       expect(existsSync(recordingPath(dir, 'demo', 'primary', 'gpt-a'))).toBe(true);
     }

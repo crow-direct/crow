@@ -1,15 +1,9 @@
-// T-437: the ID check's two links. A pull request names its task (scripts/id-check.mjs, T-405), and that task's file
-// names its roadmap row or says none, in one header line:
-//
-//   - **Roadmap row:** N70
-//
-// The public repository cannot see the private roadmap, so the check reads the line's shape only; Crow Control's build,
-// which sees both, reports an ID no row answers to. Files filed before 2026-11-13 (below T-402) are exempt.
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_WITH_ROW, KNOWN_DUPLICATES, NO_TASK, RESERVE, ROW_LINE, checkPr, duplicateProblems, rowLine, runCheck, taskIds } from '../scripts/id-check.mjs';
+import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, MERGE_GROUP, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, runMergeGroup, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -99,18 +93,16 @@ describe('the ID check: the task file names its roadmap row (T-437)', () => {
   });
 });
 
-describe('every task file from T-402 on carries the line (the backfill, T-437)', () => {
-  const tasks = new URL('../docs/tasks/', import.meta.url);
-  const files = readdirSync(tasks).filter((f) => /^T-\d{3}/.test(f) && Number(f.slice(2, 5)) >= FIRST_WITH_ROW);
-  it('has files to check', () => expect(files.length).toBeGreaterThan(0));
-  for (const f of files) {
-    it(f, () => {
-      const text = readFileSync(new URL(f, tasks), 'utf8');
-      const m = ROW_LINE.exec(text.split(/^## /m)[0]);
-      expect(m, `${f} has no "- **Roadmap row:**" line in its header`).not.toBeNull();
-      expect(rowLine(m![1]).ok, `${f}: ${m![1]}`).toBe(true);
-    });
-  }
+describe('a task whose file lives in crow-ops-private (T-699)', () => {
+  const empty = dir({});
+  const tags = (...ids: string[]) => () => new Set(ids);
+  it('passes a pull request that names a tagged task, or one numbered before the tags', () => {
+    expect(runCheck({ branch: `t-${FIRST_TAGGED + 13}-x` }, empty, tags(`T-${FIRST_TAGGED + 13}`))).toMatchObject({ ok: true, ids: [`T-${FIRST_TAGGED + 13}`] });
+    expect(runCheck({ title: 'T-677: a fix' }, empty, tags())).toMatchObject({ ok: true, ids: ['T-677'] });
+  });
+  it('fails a pull request that names an untagged task from the first tagged number on', () => {
+    expect(runCheck({ branch: `t-${FIRST_TAGGED + 14}-x` }, empty, tags())).toMatchObject({ ok: false, reason: NO_TASK });
+  });
 });
 
 describe('a task number has one task file (T-464)', () => {
@@ -152,10 +144,76 @@ describe('a task number has one task file (T-464)', () => {
 
   it('counts task files only (.md), in either case, and ignores other files', () => {
     expect(duplicateProblems(dir({ 'T-460-a.md': '# T-460\n', 't-460-lower.md': '# T-460\n' }))[0]).toContain('t-460-lower.md');
-    expect(duplicateProblems(dir({ 'T-461-a.md': '# T-461\n', 'T-461-notes.txt': 'x', 'T-4610-x.md': 'x', '_template.md': 'x' }))).toEqual([]);
+    expect(duplicateProblems(dir({ 'T-461-a.md': '# T-461\n', 'T-461-notes.txt': 'x', 'T-4610-x.md': 'x', 'T-46100-x.md': 'x', '_template.md': 'x' }))).toEqual([]);
+    expect(duplicateProblems(dir({ 'T-1000-a.md': '# T-1000\n', 'T-1000-b.md': '# T-1000\n' }))[0]).toContain('T-1000 has 2 task files');
   });
 
   it('passes this repository\'s docs/tasks/', () => {
     expect(duplicateProblems()).toEqual([]);
+  });
+});
+
+describe('a task file from T-686 on has a task/ tag on crow-direct/crow (T-682)', () => {
+  const tags = (...ids: string[]) => () => new Set(ids);
+  const cut = dir({
+    'T-685-before.md': head('T-685', '- **Roadmap row:** N173\n'),
+    'T-686-tagged.md': head('T-686', '- **Roadmap row:** N173\n'),
+    'T-687-guessed.md': head('T-687', '- **Roadmap row:** N173\n'),
+    'T-1000-four.md': head('T-1000', '- **Roadmap row:** N173\n'),
+  });
+
+  it('refuses each number from T-686 on with no tag, and says how to reserve', () => {
+    expect(FIRST_TAGGED).toBe(686);
+    const p = tagProblems(cut, tags('T-686'));
+    expect(p.map((x) => x.split(' ')[0])).toEqual(['T-1000', 'T-687']);
+    expect(p[1]).toContain('no task/T-687 tag');
+    expect(p[1]).toContain('node roadmap/ids.mjs reserve');
+  });
+
+  it('passes once each file has its tag; files below T-686 read no tags', () => {
+    expect(tagProblems(cut, tags('T-686', 'T-687', 'T-1000'))).toEqual([]);
+    expect(tagProblems(dir({ 'T-685-x.md': '# T-685\n' }), () => { throw new Error('no read below T-686'); })).toEqual([]);
+  });
+
+  it('fails closed: a tag read that fails throws, and the command exits non-zero', () => {
+    expect(() => tagProblems(cut, () => { throw new Error('fatal: unable to access'); })).toThrow('unable to access');
+  });
+
+  it('fails the whole check on a missing tag, even when the pull request names a sound task', () => {
+    const r = runCheck({ branch: 't-686-x' }, cut, tags('T-686'));
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain('task/T-687');
+    expect(runCheck({ branch: 't-686-x' }, cut, tags('T-686', 'T-687', 'T-1000')).ok).toBe(true);
+  });
+
+  it('reads four-digit numbers in branches, titles and rows', () => {
+    expect(runCheck({ branch: 't-1000-four' }, cut, tags('T-686', 'T-687', 'T-1000'))).toMatchObject({ ok: true, ids: ['T-1000'] });
+    expect(rowLine('T-1000, N70').ok).toBe(true);
+    expect(taskIds(cut).has('T-1000')).toBe(true);
+  });
+});
+
+describe('a merge group has no pull request, and the check still reports (T-709)', () => {
+  const tags = (...ids: string[]) => () => new Set(ids);
+
+  it('passes on the repository-wide checks alone, with no task named', () => {
+    const r = runMergeGroup(dir({ 'T-686-tagged.md': head('T-686', '- **Roadmap row:** N173\n') }), tags('T-686'));
+    expect(r).toEqual({ ok: true, ids: [], reason: MERGE_GROUP });
+  });
+
+  it('fails on a duplicate number or a missing tag', () => {
+    const twice = runMergeGroup(dir({ 'T-500-a.md': head('T-500', '- **Roadmap row:** none\n'), 'T-500-b.md': head('T-500', '- **Roadmap row:** none\n') }), tags());
+    expect(twice.ok).toBe(false);
+    expect(twice.reason).toContain('T-500 has 2 task files');
+    const untagged = runMergeGroup(dir({ 'T-687-guessed.md': head('T-687', '- **Roadmap row:** N173\n') }), tags());
+    expect(untagged.ok).toBe(false);
+    expect(untagged.reason).toContain('no task/T-687 tag');
+  });
+
+  it('the command passes in a merge group event, whose payload has no pull_request', () => {
+    const event = join(mkdtempSync(join(tmpdir(), 'id-check-mg-')), 'event.json');
+    writeFileSync(event, JSON.stringify({ merge_group: { head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40), head_ref: 'refs/heads/gh-readonly-queue/main/pr-1-x' } }));
+    const out = execFileSync('node', ['scripts/id-check.mjs'], { cwd: new URL('../', import.meta.url).pathname, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: event } });
+    expect(out.trim()).toBe(`ID check: pass: ${MERGE_GROUP}`);
   });
 });

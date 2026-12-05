@@ -1,9 +1,3 @@
-// The signer, buying half (T-439), against the public demo's own world on SimChain, served in this process on two
-// origins: the attacks that need a real settlement layer to refuse (A1, A2, A11), the stop with payments collected
-// before it (A8), a float the faucet filled (A9), and the operator-fee message where an operator charges one (A14).
-// The agent is this test process: it holds each deal's buyer key (the buyer signer's key store) and full control of
-// itself. The signer runs as its own process and reads the deals' state from the operators, as its rules name them.
-// The test plays the signer's administrator only to top up the float and to set the flag, as Rafa does by hand.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -57,7 +51,6 @@ describe('the signer against the demo world, operator fee 0 (the first pilots)',
     const paid = await buyer.agreeAndFund(id, { funding: r.body.funding });
     expect(paid.total.amount).toBe('10000000');
     expect(await balance(w, c.float)).toBe(floatBefore - 10_000_000n);
-    // The agent opens the work and accepts it early, with the one key it holds for this hold: the money goes where the terms say.
     const done = await buyer.openDelivery(id, { onReport: () => {} });
     expect(done.outcome).toBe('Released');
     expect(await balance(w, w.seller.payout)).toBe(payoutBefore + 9_000_000n);
@@ -67,7 +60,6 @@ describe('the signer against the demo world, operator fee 0 (the first pilots)',
 
   it('A1: no key on the agent\'s side can sign for the float: none is there, and a funding the deal key signs is refused by the tool and by the settlement layer', async () => {
     const { buyer, id, terms, file, dir } = await upTo(w, c.float);
-    // Every private key the agent's machine holds for this deal (the key store), and the process environment.
     const keys = readdirSync(dir).filter((n) => n.endsWith('.json')).flatMap((n) => JSON.stringify(JSON.parse(readFileSync(join(dir, n), 'utf8'))).match(/0x[0-9a-f]{64}/g) ?? []);
     const held = [...new Set(keys)].filter((k) => { try { return privateKeyToAccount(k as Hex).address.toLowerCase() !== ''; } catch { return false; } });
     expect(held.map((k) => privateKeyToAccount(k as Hex).address.toLowerCase())).not.toContain(c.float);
@@ -76,7 +68,6 @@ describe('the signer against the demo world, operator fee 0 (the first pilots)',
     const own = privateKeyToAccount(saved.privateKey as Hex);
     const forged = await own.signTypedData(file);
     await expect(buyer.agreeAndFund(id, { funding: forged })).rejects.toThrow(/recovers to .* not to /);
-    // Past the tool: the agent's own Agent, the prepared message, the forged signature in the funding slot, straight to the operator.
     const agent = new Agent(w.urls, saved.privateKey, new Uint8Array(Buffer.from(saved.encryptionSecretKey, 'base64url')));
     const { prepared, intent } = await agent.prepareAgreeAndFund(terms, 10_000_000n, { paymentAddress: c.float });
     const v = verifyPrepared(prepared, intent, agent.address, agent.domain, await agent.settlementNow());
@@ -110,7 +101,6 @@ describe('the signer against the demo world, operator fee 0 (the first pilots)',
     expect(raw.status, JSON.stringify(raw.body)).toBe(401);
     expect(raw.body.type).toBe('invalid_signature');
     expect((await agent.call('GET', `/v1/commitments/${two.id}`)).escrowState).not.toBe('Held');
-    // The control, by the same raw path: the first deal's own signature funds the first deal.
     const own = JSON.parse(readFileSync(join(one.dir, `${one.buyer.address}.json`), 'utf8'));
     const mine = new Agent(w.urls, own.privateKey, new Uint8Array(Buffer.from(own.encryptionSecretKey, 'base64url')));
     const p1 = await mine.prepareAgreeAndFund(one.terms, 10_000_000n, { paymentAddress: c.float, nonces: own.funding.nonces });
@@ -152,7 +142,6 @@ describe('the signer against the demo world, operator fee 0 (the first pilots)',
     expect(refused.body.rule).toBe('X1');
     await expect(collected.buyer.agreeAndFund(collected.id, { funding: r.body.funding })).resolves.toMatchObject({ total: { amount: '10000000' } });
     const fundedAfterMs = Date.now() - stoppedAt;
-    // The bound the design states: no later than the offer's own expiry (300 s after its createdAt).
     expect(Date.parse(collected.terms.timing.offerExpiresAt) - stoppedAt).toBeLessThanOrEqual(300_000);
     expect(fundedAfterMs).toBeLessThan(Date.parse(collected.terms.timing.offerExpiresAt) - stoppedAt + 1000);
     spawnSync(process.execPath, [here('./signer.ts'), 'run', '--flag', s.flagPath]);
@@ -178,7 +167,6 @@ describe('the signer where an operator charges a fee (A14)', () => {
       const fee = JSON.parse(readFileSync(files[1]!.path, 'utf8'));
       const asFee = await s.post({ kind: 'payment', terms, file: fee });
       expect(asFee.body.rule).toBe('B14');
-      // The agent names its own address as the fee's recipient: refused all the same.
       const mine = { ...fee, message: { ...fee.message, to: buyer.address } };
       expect((await s.post({ kind: 'payment', terms, file: mine })).body.rule).toBe('B14');
       const funding = await s.post({ kind: 'payment', terms, file: JSON.parse(readFileSync(files[0]!.path, 'utf8')) });

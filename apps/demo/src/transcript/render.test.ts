@@ -6,7 +6,6 @@ import { renderJson } from './render-json.js';
 import type { BeatTranscript } from './types.js';
 import { withAdjudicators } from './adjudicators.fixture.js';
 
-/** Beat 7 plus a signed message, so one transcript exercises every section. */
 async function withSigned(): Promise<BeatTranscript> {
   const t = await measured(7);
   return {
@@ -44,10 +43,8 @@ describe('renderMarkdown', () => {
 
   it('marks every section built from a stand-in event: timeline, panel, neutrality, balances, signed message', async () => {
     const base = await withSigned();
-    // No stand-in source writes judge prompts (none exists since T-018), so that section carries no mark.
     const t: BeatTranscript = { ...base, source: { kind: 'mixed', note: 'part measured' }, events: base.events.filter((e) => e.kind !== 'judge-prompt').map((e) => ({ ...e, standIn: true as const })) };
     const md = renderMarkdown(t);
-    // Narrated lines are Markdown-escaped, so the mark reads \[stand-in\] in the source and [stand-in] rendered.
     for (const line of md.split('\n').filter((l) => l.startsWith('- +'))) expect(line).toContain('\\[stand-in\\]');
     expect(md).toMatch(/^## Panel \[stand-in\]$/m);
     expect(md).toMatch(/^## Signed message \[stand-in\]$/m);
@@ -135,7 +132,7 @@ describe('renderHtml', () => {
     expect(lines[0]).toMatch(/Ledger \(Atlas Research\) reads 4 published adjudicators and proposes Clearfield Adjudication \(primary\), Northgate Review \(fallback\), Atrium Appeals \(appeal\)\./);
     expect(lines[0]).toMatch(/Excluded by the Data Services Club rulebook: Swiftline Verdicts, .*minFamilies.*\(1 more in the viewer\)\./);
     expect(lines[0]).toMatch(/Agent-to-agent; nothing on chain\.$/);
-    expect(lines[0]).not.toMatch(/panelPolicyMin\)/); // the rules themselves are in the viewer, not the line
+    expect(lines[0]).not.toMatch(/panelPolicyMin\)/);
     expect(lines[1]).toMatch(/Tide-7 \(Tidewater Data\) checks all three against its own policy \(valid registration, policy hash matches its policy, free bond 25,000 tUSD covers 2,000 tUSD\) and agrees; the offer names exactly these\./);
     for (const l of lines.slice(0, 2)) expect(l.length).toBeLessThan(400);
     expect(md).toContain('## Adjudicators considered');

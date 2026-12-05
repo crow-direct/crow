@@ -1,5 +1,3 @@
-// Red team of ADR-0051 (T-619): the held reject. Each test states the expected outcome of an attack and measures it.
-// The tests named "FIXED" pinned a weak behaviour the red team measured (M1, M2); they now assert the fix.
 import { plusSeconds, type Commitment } from '@holdback/core';
 import { fakeProvider, loadRegistry, type FakeScript, type JudgeProvider, type JudgeRequest, type RegistryDoc } from '@holdback/judgment';
 import { keccak256 } from 'viem';
@@ -144,12 +142,9 @@ describe('attack.held-reject-checks-only-and-malformed (ADR-0051 red team)', () 
     expect(Date.parse(until!)).toBeLessThanOrEqual(Date.parse(c.timing.judgeBy) - HOLD_MARGIN_SEC * 1000);
   });
   it('PASS (L5): the appeal hold takes its deadline from the port, and a late one moves the end by decidedAt - t1 at most', () => {
-    // The appeal deadline is the escalation's chain time t1 plus appealDecideSec; holdUntil cannot recompute t1 from the
-    // terms, so a port that reports a later deadline moves the hold's end later. Decided 10 s into the turn:
     const t1 = '2026-11-02T10:00:00Z';
     const honest = holdUntil({ commitment: c, role: 'appeal', deadline: plusSeconds(t1, 87_000) }, 'reject', plusSeconds(t1, 10));
     const late = holdUntil({ commitment: c, role: 'appeal', deadline: plusSeconds(t1, 87_000 + 3_600) }, 'reject', plusSeconds(t1, 10));
     expect(Date.parse(late!) - Date.parse(honest!)).toBe(10 * 1000);
-    // Measured: bounded by decidedAt + appealDecideSec - margin, so a lying port moves it at most by (decidedAt - t1).
   });
 });

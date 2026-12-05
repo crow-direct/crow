@@ -1,7 +1,3 @@
-// The silent-adjudicator group's tests (T-216): 3b, 4, 9 and 10b, run through the driver as a separate process, as
-// e2e-round.test.ts runs its scenarios. The round's own adjudicator is the silent primary (and 3b's fallback): it
-// accepts and never decides. On SimChain it cannot bond at run time, so its deals are priced at 0 there and the money
-// checks run on anvil, where it bonds from its own key.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +19,6 @@ describe('e2e-scenarios-silent.ts', () => {
       const line = r.out.split('\n').findIndex((l) => new RegExp(`^  ${id} +\\S`).test(l));
       expect(line, id).toBeGreaterThanOrEqual(0);
       expect(r.out.split('\n')[line], id).toMatch(new RegExp(`; waits for ${waits}$`));
-      // A built scenario has no "needs" line under it.
       expect(r.out.split('\n')[line + 1] ?? '', id).not.toMatch(/^ +needs: /);
     }
   });
@@ -44,23 +39,17 @@ describe('e2e-scenarios-silent.ts', () => {
       expect(r.code, r.out).toBe(1);
       for (const id of ['3b', '4', '9']) {
         expect(failed(byId[id]), id).toEqual([]);
-        // The round's own adjudicator cannot bond on SimChain: the deal is priced at 0, and the record says so.
         expect(byId[id].notes.join('\n'), id).toMatch(/priced at 0/);
       }
-      // A price of 0 leaves a mutual settlement no payout to carry, so 10b runs on a chain only, and says so first.
       expect(byId['10b']).toMatchObject({ status: 'error', deals: [] });
       expect(byId['10b'].error).toMatch(/10b runs on a chain/);
-      // 3b: the driver sends the takeover (no demo fallback is named), then the default outcome refunds.
       expect(names(byId['3b'])).toEqual(expect.arrayContaining(['the fallback trigger moves the deal to FallbackJudging', 'the deal ends Refunded by the default outcome', 'no key reaches the buyer']));
-      // 4: the demo fallback decides over the silent primary, and the work settles.
       expect(names(byId['4'])).toEqual(expect.arrayContaining(['the demo fallback adjudicator decides', 'the deal ends Released, as the work passes', 'the buyer opens the work with its released key']));
-      // 9: the early accept releases, and the primary's late decision is refused.
       expect(names(byId['9'])).toEqual(expect.arrayContaining(['the deal ends Released by the early accept', 'the buyer opens the work with its released key', "the primary's later decision is refused"]));
       expectNoSecrets(seed, r.out, folder);
     }, 300_000);
   });
 
-  // anvil for Sepolia (e2e-world.ts): the T-202 contracts, the world's relayer lanes, a block a second.
   describe.skipIf(!anvilReady)(`against the demo world on anvil${ANVIL_SKIP}`, () => {
     let demo: AnvilWorld;
     beforeAll(async () => {
@@ -74,25 +63,19 @@ describe('e2e-scenarios-silent.ts', () => {
       const seed = generatePrivateKey();
       const out = mkdtempSync(join(tmpdir(), 'e2e-silent-anvil-'));
       const env = { E2E_SEPOLIA_SEED: seed, HOLDBACK_OPERATORS: demo.urls.join(','), E2E_OUT: out, HOLDBACK_DEPLOYMENT: JSON.stringify(demo.deployment), SEPOLIA_RPC_URL: demo.rpcUrl };
-      // The round's adjudicators bond from their own keys; the parties pay their own gas: anvil sets their balances.
       for (const role of ['buyer', 'seller', 'adjudicator-1', 'adjudicator-2'] as const) await demo.setBalance(privateKeyToAccount(roundKey(seed, role)).address, 10n ** 18n);
       const r = await driver(['run', '3b', '4', '9', '10b', '--no-homepage'], env);
       const { folder, byId } = results(out);
       expect(r.out, r.out).toMatch(/^results: 3b (pass|fail), 4 waits, 9 pass, 10b pass$/m);
       for (const id of ['9', '10b']) expect(failed(byId[id]), id).toEqual([]);
-      // anvil 1.0.0 refuses to estimate a trigger whose EIP-7623 calldata floor exceeds its execution gas, so the
-      // operator's relay can answer 500 and the driver sends the call directly (backlog); Sepolia's nodes estimate it.
       const known = /^(fallback|default) relayed through the API: /;
       for (const f of failed(byId['3b'])) expect(f).toMatch(known);
-      // The anvil world's fallback decides on a chain only with drand proofs (T-217).
       expect(byId['4']).toMatchObject({ status: 'waits', waitsFor: ['T-217'] });
       const calls = (id: string) => byId[id].deals[0].transactions.flatMap((t: J) => t.calls.map((c: J) => c.fn));
       expect(calls('3b')).toEqual(expect.arrayContaining(['triggerFallback', 'triggerDefault']));
-      // triggerDefault does default and apply_default in one transaction.
       const dflt = byId['3b'].deals[0].transactions.find((t: J) => t.calls.some((c: J) => c.fn === 'triggerDefault'));
       expect(dflt.steps).toEqual(expect.arrayContaining(['default.triggered', 'settlement.refunded']));
       expect(calls('9')).toContain('earlyAccept');
-      // 10b: settled by agreement after delivery, the key released to the buyer.
       expect(calls('10b')).toContain('mutualSettle');
       expect(names(byId['10b'])).toEqual(expect.arrayContaining(['the deal ends Settled', 'the buyer opens the work with its released key', 'the key reaches the buyer on chain']));
       for (const id of ['3b', '9', '10b']) expect(byId[id].deals[0].transactions.length, id).toBeGreaterThan(2);

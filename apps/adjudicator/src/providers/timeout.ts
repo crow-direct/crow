@@ -1,8 +1,5 @@
-// The judge timeout (policy.judgeTimeoutSec) and routing by the seat's provider. The pipeline retries
-// once on a transport error; a timeout is recorded and not retried.
 import type { JudgeProvider, JudgeResponse } from '@holdback/judgment';
 
-/** Resolves to `{ kind: 'timeout' }` after `timeoutMs`. Adds measured latency unless the answer carries one. */
 export function withTimeout(inner: JudgeProvider, timeoutMs: number): JudgeProvider {
   return {
     async complete(req) {
@@ -22,7 +19,6 @@ export function withTimeout(inner: JudgeProvider, timeoutMs: number): JudgeProvi
   };
 }
 
-/** Dispatches on `request.provider`; an unknown provider is a non-transport error (no retry). */
 export function routeByProvider(providers: Readonly<Record<string, JudgeProvider>>): JudgeProvider {
   return {
     async complete(req) {

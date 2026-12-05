@@ -1,0 +1,39 @@
+ticket_id,received_at,channel,subject,label
+T-70001,2026-11-02,email,Charged for an item I returned,billing
+T-70002,2026-11-02,chat,Order has not left the warehouse,shipping
+T-70003,2026-11-03,phone,Reset link expired before I used it,account
+T-70004,2026-11-03,email,Site throws an error on the basket page,technical
+T-70005,2026-11-04,chat,Do you gift wrap orders,other
+T-70006,2026-11-05,email,Invoice date is wrong,billing
+T-70007,2026-11-05,phone,Parcel sits at the depot,shipping
+T-70008,2026-11-06,chat,How do I update my birthday,account
+T-70009,2026-11-07,email,Zoom on product images is broken,technical
+T-70010,2026-11-07,chat,Who designs your packaging,other
+T-70011,2026-11-08,phone,Where is my refund,billing
+T-70012,2026-11-09,email,Parcel left with the wrong person,shipping
+T-70013,2026-11-10,chat,Account says it is suspended,account
+T-70014,2026-11-10,email,Gift card balance shows zero,technical
+T-70015,2026-11-11,phone,Can you ship to a post box,shipping
+T-70016,2026-11-12,email,Charged for insurance I did not pick,billing
+T-70017,2026-11-13,chat,Seller never sent the tracking number,shipping
+T-70018,2026-11-14,email,Unsubscribe me and delete my profile,account
+T-70019,2026-11-14,chat,Order confirmation page is blank,technical
+T-70020,2026-11-15,email,Offer to review your products,other
+T-70021,2026-11-16,phone,Got someone else's order,shipping
+T-70022,2026-11-17,chat,Add a second payment card,billing
+T-70023,2026-11-17,email,Cannot turn on two step login,account
+T-70024,2026-11-18,chat,Language switch breaks the layout,technical
+T-70025,2026-11-19,email,Customs fees on my parcel,shipping
+T-70026,2026-11-19,phone,Need a VAT receipt,billing
+T-70027,2026-11-20,chat,Profile picture will not upload,account
+T-70028,2026-11-21,email,Size guide link is dead,technical
+T-70029,2026-11-22,chat,Kind words about your delivery driver,other
+T-70030,2026-11-23,email,Fee for a payment I never made,billing
+T-70031,2026-11-24,phone,Parcel went to the wrong depot,shipping
+T-70032,2026-11-25,chat,Login history shows a stranger,account
+T-70033,2026-11-26,email,Back button resets my cart,technical
+T-70034,2026-11-27,chat,Do you have a student offer,other
+T-70035,2026-11-28,email,Charge appears twice on my statement,billing
+T-70036,2026-11-29,phone,Delivery slot was missed,shipping
+T-70037,2026-11-29,chat,Reactivate my old account,account
+T-70038,2026-11-30,email,Website shows prices in the wrong currency,technical

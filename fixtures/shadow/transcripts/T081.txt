@@ -1,0 +1,10 @@
+Customer: Is my tracking number PW 5521-8830-12 valid? The shop sent it like that.
+Agent: Hello! A Parcelwise tracking number is PW followed by 10 digits, without spaces or dashes. Yours would be PW5521883012.
+Customer: Oh, I see. Let me try that.
+Agent: Please do. If you like, I can look it up for you now.
+Customer: Yes please.
+Agent: PW5521883012 was picked up by the courier yesterday evening and is at the origin sorting centre. It is expected to reach you in two days.
+Customer: Two days, good. What does "sorting centre" mean?
+Agent: It is a hub where parcels are grouped by destination region, before moving on to the depot near you.
+Customer: Makes sense. I have what I need.
+Agent: Great, Sofia. Have a nice day.

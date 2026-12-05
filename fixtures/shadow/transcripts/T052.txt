@@ -1,0 +1,10 @@
+Customer: I missed the courier today. Card in my letterbox says to rearrange. How?
+Agent: Sorry you missed it. You can book a redelivery online, and the first redelivery is free. Could you give me the tracking number from the card?
+Customer: PW3305718264
+Agent: Thank you. PW3305718264 shows a first delivery attempt today at 14:10 with nobody home. Which day would you like the second attempt?
+Customer: Tomorrow if possible, I work from home.
+Agent: Tomorrow works. I have booked the redelivery for tomorrow, and there is no charge because this is your first redelivery. You will get a confirmation message in a minute.
+Customer: Okay. And if I miss it again?
+Agent: A second redelivery would cost 4.50 EUR, so it is best to be home tomorrow. Otherwise nothing else is needed from your side now.
+Customer: Understood. Tomorrow I will be here.
+Agent: Wonderful, Jonas. Have a good evening.

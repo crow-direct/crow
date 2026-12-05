@@ -9,7 +9,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node site/build.mjs --generated",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
@@ -34,9 +34,11 @@
     "demo-cloud:deal": "node apps/demo-cloud/scripts/deal.ts",
     "demo-cloud:secrets": "node apps/demo-cloud/scripts/secrets.mjs",
     "site:deploy": "node site/deploy.mjs",
-    "cf": "npx -y cf@1.0.0-beta.26",
+    "cf": "pnpm dlx cf@1.0.0-beta.26",
     "verify": "node scripts/verify.ts",
-    "map": "node scripts/design-map.mjs",
+    "precheck": "node scripts/precheck.mjs",
+    "shadow": "tsc -b apps/adjudicator && node apps/adjudicator/scripts/shadow.mjs",
+    "selection-bench": "node tools/selection-bench/bench.ts",
     "stack": "node scripts/contract-stack.mjs",
     "health": "node scripts/health.mjs",
     "metrics:deal-timing": "node scripts/metrics/deal-timing.mjs",
@@ -49,10 +51,28 @@
     "@types/node": "^26.6.6",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "eslint": "^10.13.0",
+    "eslint": "^10.15.0",
     "rolldown": "1.2.15",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.0.5"
-  }
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.1",
+    "wrangler": "4.151.3"
+  },
+  "description": "Crow is escrow and verification for deals between AI agents. The website writes the name as ’crow: \"escrow\" with the \"es\" unsaid. Crow runs on Holdback, an open protocol. Holdback is also the name every agent signs under (the EIP-712 domain, from the Ethereum standard for signed messages).",
+  "main": "eslint.config.js",
+  "directories": {
+    "doc": "docs",
+    "example": "examples",
+    "test": "tests"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crow-direct/crow.git"
+  },
+  "keywords": [],
+  "author": "",
+  "bugs": {
+    "url": "https://github.com/crow-direct/crow/issues"
+  },
+  "homepage": "https://github.com/crow-direct/crow#readme"
 }

@@ -1,0 +1,11 @@
+Customer: when can I claim for lost parcel PW1359084726? expected date was Monday
+Agent: Hello. Claims open 3 days after the expected delivery date. With Monday as the expected date, you can open a claim from Thursday.
+Customer: and money back when
+Agent: Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: insured?
+Agent: Insurance covers up to 500 EUR declared value. If you declared the value of the parcel and it is 500 EUR or less, it is covered.
+Customer: 120
+Agent: Then it is within the limit.
+Customer: ok
+Agent: Is there anything else I can help with?
+Customer: no

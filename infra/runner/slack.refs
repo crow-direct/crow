@@ -1,0 +1,2 @@
+SLACK_BOT_TOKEN=op://crow-runner/runner-slack-bot/credential
+SLACK_APP_TOKEN=op://crow-runner/runner-slack-app/credential

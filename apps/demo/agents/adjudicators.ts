@@ -1,8 +1,3 @@
-// Choosing adjudicators before the offer. The buyer and seller name the primary, fallback and appeal
-// adjudicators in the terms they both sign (CLAUDE.md, Objective 1); this file holds the rules each agent
-// applies to the published registrations. Ledger (buyer) filters by the club rulebook and proposes a slate;
-// Tide-7 (seller) checks the slate against its own policy and agrees or refuses. The messages between them are
-// agent-to-agent: no protocol message, nothing on chain. Registrations are read as untrusted documents.
 import { parseAdjudicator, type AdjudicatorRole, type Address, type Hex32, type Rulebook, type SettlementMode, type TokenAmount } from '@holdback/core';
 import { policyHashOf } from '@holdback/adjudicator';
 import type { LoadedRegistry } from '@holdback/judgment';
@@ -19,16 +14,13 @@ export interface Slate {
 
 export const ROLES: readonly AdjudicatorRole[] = ['primary', 'fallback', 'appeal'];
 
-/** One registration Ledger read, and why it was or was not eligible. */
 export interface Considered {
   address: Address;
-  /** The registration's `name` field: party text, untrusted. */
   name: string;
   eligible: boolean;
   reasons: string[];
 }
 
-/** Ledger to Tide-7: the slate, every registration considered, and the rules applied (in words). */
 export interface AdjudicatorProposal {
   slate: Slate;
   considered: Considered[];
@@ -39,13 +31,10 @@ export interface SellerCheck {
   address: Address;
   name: string;
   role: AdjudicatorRole;
-  /** The checks this bench passed, in words, with its own numbers. */
   passed: string[];
-  /** Free bond as Tide-7 read it, in base units. */
   freeBond: bigint;
 }
 
-/** The checks Tide-7 applies to every proposed bench, in words (each bench's numbers are in its SellerCheck). */
 export const SELLER_POLICY_CHECKS = [
   'three distinct adjudicators',
   'each offers its proposed role',
@@ -54,16 +43,12 @@ export const SELLER_POLICY_CHECKS = [
   'policy hash matches its policy',
 ] as const;
 
-/** Tide-7 to Ledger: agreement on the exact slate, or a refusal naming each bench it rejects and why. */
 export type SellerReview =
   | { agreed: true; slate: Slate; checks: SellerCheck[]; policy: readonly string[]; requiredFreeBond: bigint }
   | { agreed: false; refusals: { address: Address; name: string; role: AdjudicatorRole; reason: string }[] };
 
-/** Tide-7's own adjudicator policy. */
 export interface SellerAdjudicatorPolicy {
-  /** Free bond each named adjudicator must hold, as a rate of the price. Default 10,000 (100%). */
   minFreeBondBps?: number;
-  /** The registry Tide-7 trusts. Default: config/judges.yaml through the demo registry. */
   registry?: LoadedRegistry;
 }
 
@@ -74,15 +59,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export const nameOf = (l: Listing): string => (typeof l.document.name === 'string' ? l.document.name : l.address);
 
-/** Free bond: junior plus senior minus reserved, as the listing's pool (from SimChain) states it. */
 export function freeBond(l: Listing): bigint {
   const pool = isObj(l.document.pool) ? l.document.pool : {};
   return base(pool.junior) + base(pool.senior) - base(pool.reserved);
 }
 
-/** The bond an adjudicator must have free to take a commitment (docs/architecture.md, coverage invariant). */
 export function requiredFreeBond(rulebook: Rulebook, price: bigint, mode: SettlementMode): bigint {
-  // 100% while a guaranteed_on_decision commitment is open to appeal; otherwise the club's ratio, rounded up.
   const bps = mode === 'guaranteed_on_decision' ? 10_000n : BigInt(rulebook.windowCoverageRatioBps);
   return (price * bps + 9_999n) / 10_000n;
 }
@@ -93,7 +75,6 @@ export interface RuleContext {
   mode: SettlementMode;
 }
 
-/** The rules Ledger applies, in words, for the proposal message. */
 export function rulesInWords(c: RuleContext): string[] {
   const m = c.rulebook.panelPolicyMin;
   return [
@@ -103,10 +84,6 @@ export function rulesInWords(c: RuleContext): string[] {
   ];
 }
 
-/**
- * Why the club rulebook excludes a listing; empty when it is eligible. Reads the registration's declared policy
- * and the pool SimChain holds. No name or address is special: the same rules apply to every listing.
- */
 export function rulebookReasons(l: Listing, c: RuleContext): string[] {
   const out: string[] = [];
   const m = c.rulebook.panelPolicyMin;
@@ -130,10 +107,6 @@ export function rulebookReasons(l: Listing, c: RuleContext): string[] {
 
 const feeOf = (l: Listing): bigint => base(isObj(l.document.fee) ? l.document.fee.min : undefined);
 
-/**
- * Ledger's choice: for each role, the cheapest eligible listing that offers it (its profile's roles) and is not
- * already chosen; ties keep posting order. Throws when a role has no eligible listing.
- */
 export function proposeSlate(listings: readonly Listing[], c: RuleContext): AdjudicatorProposal {
   const considered: Considered[] = listings.map((l) => {
     const reasons = rulebookReasons(l, c);
@@ -150,10 +123,8 @@ export function proposeSlate(listings: readonly Listing[], c: RuleContext): Adju
   return { slate: chosen as Slate, considered, rules: rulesInWords(c) };
 }
 
-/** A pinned model ID: dated (-YYYYMMDD, or @YYYY-MM-DD as config/judges-live.yaml pins), never an alias such as "latest". */
 const PINNED = /(?:-\d{8}|@\d{4}-\d{2}-\d{2})$/;
 
-/** Tide-7's review of each proposed bench against its own policy. */
 export function reviewSlate(proposal: AdjudicatorProposal, listings: readonly Listing[], price: bigint, policy: Required<SellerAdjudicatorPolicy>): SellerReview {
   const checks: SellerCheck[] = [];
   const refusals: Extract<SellerReview, { agreed: false }>['refusals'] = [];
@@ -188,7 +159,6 @@ export function reviewSlate(proposal: AdjudicatorProposal, listings: readonly Li
       refuse(`registry ${r.registry.hash.slice(0, 10)}… is not the registry Tide-7 trusts`);
       continue;
     }
-    // The bench's registry hash equals the trusted registry's, so these are the models its panels draw from.
     const unpinned = policy.registry.active.filter((j) => !PINNED.test(j.model) || /latest/i.test(j.model));
     if (unpinned.length) {
       refuse(`registry has unpinned models: ${unpinned.map((j) => j.model).join(', ')}`);
@@ -211,7 +181,6 @@ export function reviewSlate(proposal: AdjudicatorProposal, listings: readonly Li
   return refusals.length ? { agreed: false, refusals } : { agreed: true, slate: { ...proposal.slate }, checks, policy: SELLER_POLICY_CHECKS, requiredFreeBond: need };
 }
 
-/** A bench's profile with its judges resolved and its terms read from the registration, terms and SimChain. */
 export interface ProfileView {
   address: Address;
   name: string;
@@ -219,7 +188,6 @@ export interface ProfileView {
   roles: readonly AdjudicatorRole[];
   selected: AdjudicatorRole | 'declined';
   declinedBecause?: string[];
-  /** The checks Tide-7 ran on this bench and passed, when it was proposed. */
   sellerChecks?: string[];
   judges: { id: string; model: string; family: string; effort: string }[];
   harness: readonly string[];
@@ -231,10 +199,8 @@ export interface ProfileView {
     threshold?: { numerator: number; denominator: number };
     appealPanelSize?: number;
     minFamiliesAppeal?: number;
-    /** Decision deadline for the role this bench offers first, from the terms file's relative windows. */
     deadline: { sec: number; after: 'deliverBy' | 'judgeBy' | 'appeal' };
     appealWindowSec: number;
-    /** Junior plus senior on SimChain. */
     bond: TokenAmount;
     freeBond: TokenAmount;
     registryHash?: Hex32;
@@ -242,7 +208,6 @@ export interface ProfileView {
   history: { rolePlay: true; note: string; lines: readonly string[] };
 }
 
-/** Profiles of every listing posted with one, as they stood when the agents chose (a beat-1 result). */
 export function adjudicatorProfiles(hold: { negotiation: { proposal: AdjudicatorProposal; review: SellerReview; listings: readonly Listing[] }; terms: TermsTemplate }): ProfileView[] {
   const { proposal, review, listings } = hold.negotiation;
   return profileViews(listings, proposal, review, hold.terms, demoRegistry());
@@ -277,7 +242,6 @@ export function profileViews(listings: readonly Listing[], proposal: Adjudicator
         selected: role ?? 'declined',
         ...(role === undefined && considered?.reasons.length ? { declinedBecause: considered.reasons } : {}),
         ...(sellerChecks(l.address) ? { sellerChecks: sellerChecks(l.address)! } : {}),
-        // Live: every bench seats the live registry; the profiles' placeholder judges are not in it.
         judges: liveJudgesInUse()
           ? registry.active.map((e) => ({ id: e.id, model: e.model, family: e.family, effort: e.provider === 'anthropic' ? 'live; effort low' : 'live; provider default' }))
           : resolveJudges(l.profile, registry),

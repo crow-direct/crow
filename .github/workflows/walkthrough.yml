@@ -1,14 +1,5 @@
 name: walkthrough
 
-# T-410: site/walkthrough.mjs builds one deal from site/llms.txt and the guides alone, with no Crow code. Until now
-# only the redeploy runbook's step 4 ran it, by hand (docs/redeploy-contracts.md). This job runs it on every change
-# that can make the guides and the API disagree, against a world on a fork of Sepolia: anvil forks the public chain
-# into this runner, and nothing is sent to Sepolia. apps/demo-cloud/src/live-fork.test.ts runs examples/try.ts, then
-# the walkthrough, and prints both outputs.
-#
-# It needs the network (the fork's RPC), so it is a job of its own, not part of the required `check`; it does not
-# gate a merge until Rafa adds it to the ruleset.
-
 on:
   pull_request:
     paths:
@@ -33,7 +24,6 @@ on:
 permissions:
   contents: read
 
-# T-504: a newer push to a pull request cancels that pull request's walkthrough still going; pushes to main each finish.
 concurrency:
   group: walkthrough-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -46,10 +36,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # anvil only: the fork test reads the deployed contracts from the record, not from contracts/out.
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.0.0
+      - name: solc 0.8.28, pinned by SHA-256
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -o "$RUNNER_TEMP/solc" https://github.com/argotorg/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "FOUNDRY_SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -59,7 +55,6 @@ jobs:
       - run: pnpm build
       - name: the walkthrough on a Sepolia fork (must not skip)
         env:
-          # A public node, no key: the runbook's read node. anvil forks it into this runner.
           SEPOLIA_FORK_RPC: https://ethereum-sepolia-rpc.publicnode.com
         run: |
           set -o pipefail

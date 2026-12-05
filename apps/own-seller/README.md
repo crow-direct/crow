@@ -6,6 +6,6 @@ It is the hosted seller of ADR-0037 in a second shell. The core (`examples/selle
 
 - `src/worker.ts`: the Durable Object class and the Worker in front of it. The address comes from `SELLER_URL` (https, the root of a host, never on Crow's zones). Only requests to that host are served. The object starts only on a chain in `TEST_CHAINS`. `GET /export` answers the journal to a signature of the owner's key (the folder's address) within 300 s.
 - `src/entry.ts`: binds the class to `seller-bundle.txt`, a text module beside the Worker that holds the bundle and no secret.
-- Built by `node site/build.mjs` into `site/seller-worker.mjs`; `examples/seller-worker-pin.ts` carries its SHA-256 into `setup.mjs`.
+- Built by `pnpm build` (`node site/build.mjs --generated`) into `site/seller-worker.mjs`, which git does not track; the generated `examples/seller-worker-pin.mjs` carries its SHA-256 into `setup.mjs`.
 
 The party's steps are in `site/setup.txt`; the command is `examples/setup-cloudflare.ts`. Tests: `pnpm exec vitest run apps/own-seller`.

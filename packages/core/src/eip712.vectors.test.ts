@@ -1,6 +1,3 @@
-// The cross-language vectors `contracts/test/unit/Vectors.t.sol` pins, computed here by core from spec/examples with
-// every token identifier set to the address 0x…beef (ADR-0025). The contract must rebuild each value from the
-// settlement view; this file is the generator, so a change to the signed encoding moves both pins together.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeAbiParameters, hashStruct, hashTypedData, keccak256, type TypedData } from 'viem';
@@ -24,12 +21,10 @@ const root = join(import.meta.dirname, '..', '..', '..');
 const example = (name: string): Record<string, unknown> => JSON.parse(readFileSync(join(root, 'spec', 'examples', `${name}.example.json`), 'utf8')) as Record<string, unknown>;
 
 const TOKEN = '0x000000000000000000000000000000000000beef';
-/** The vectors' verifying contract; Vectors.t.sol deploys HoldbackRules there. */
 const VERIFYING: Address = '0x00000000000000000000000000000000000000a1';
 const domain = holdbackDomain(31337, VERIFYING);
 const fill = (byte: string): Hex32 => `0x${byte.repeat(32)}`;
 
-/** Every token identifier in a JSON value replaced by the vectors' token address. */
 function rebind<T>(v: T): T {
   if (Array.isArray(v)) return v.map(rebind) as T;
   if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'token' ? TOKEN : rebind(x)])) as T;
@@ -74,7 +69,6 @@ const values: Record<string, Hex32> = {
   panelSeed: panelSeed(id, 'fallback', 1, fill('33')),
 };
 
-// The same values as Vectors.t.sol. Changing one changes the signed encoding: it needs an ADR (ADR-0029 moved them).
 const pins: Record<string, Hex32> = {
   commitmentId: '0xaa5d018d99b55e9a09c1cd916d6e3185e52b9b0286b174c292567c991f8b923f',
   schemaVersionHash: '0x15e7a716d821b9602c70f6d0f574efbb8147fb465215d43354c7b3e69d03ed92',
@@ -95,12 +89,6 @@ describe('cross-language vectors (Vectors.t.sol)', () => {
   });
 });
 
-// T-548 (ADR-0040 §1): the seller contract's StandingOffer, its Revoke and Retire, and a take's terms, pinned by
-// contracts/test/unit/StandingOfferVectors.t.sol. The template is the commitment example without its seller, its
-// disclosure and its five take fields, with the deadlines as offsets from createdAt and the delivery example as its
-// standing delivery. The take fills the example's own buyer fields back in, so the take's terms are the example's
-// with the seller contract as seller and the derived nonce. Core signs no StandingOffer yet (T-549), so the types
-// are written out here.
 const SELLER_CONTRACT: Address = '0x00000000000000000000000000000000000000a2';
 const sellerDomain = { name: 'HoldbackStandingSeller', version: '1', chainId: 31337, verifyingContract: SELLER_CONTRACT } as const;
 const standingTypes: TypedData = {
@@ -186,7 +174,6 @@ const standingValues: Record<string, Hex32> = {
   takeDeliveryHash: deliveryHash({ ...delivery, commitmentId: takeId }),
 };
 
-// The same values as StandingOfferVectors.t.sol. Changing one changes what a seller's key signs: it needs an ADR.
 const standingPins: Record<string, Hex32> = {
   templateHash: '0x071d690e6444834e84c36aaf51ac0a2c870fda94e33344044c48c8fbf53e24c8',
   templateDigest: '0x031fa4e3462c3f5004485f3b008cc6db3ad14172e2fc7a5e84131afab3fc39ee',
@@ -204,7 +191,6 @@ describe('standing offer vectors (StandingOfferVectors.t.sol)', () => {
   });
 });
 
-// T-549: core's own standing-offer functions (standing.ts) give the same pins from the template in JSON.
 describe('standing.ts gives the standing offer vectors from the template in JSON (T-549)', () => {
   const template: standing.StandingOffer = standing.templateFrom(terms, {
     rules: VERIFYING,

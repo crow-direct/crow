@@ -48,7 +48,6 @@ function input(file: string, over: Partial<RunJudgmentInput> = {}): RunJudgmentI
   };
 }
 
-/** Counts calls and scripts verdicts per judge; unscripted judges pass with full marks. */
 function scripted(script: Record<string, Partial<JudgeVerdict>> = {}): JudgeProvider & { calls: JudgeRequest[] } {
   const calls: JudgeRequest[] = [];
   const fake = new FakeJudges(criteria);
@@ -58,7 +57,7 @@ function scripted(script: Record<string, Partial<JudgeVerdict>> = {}): JudgeProv
     judge(req) {
       calls.push(req);
       const r = fake.judge(req);
-      return { ...r, verdict: { ...r.verdict, ...script[req.judgeId] } };
+      return { ...r, verdict: { ...(r.verdict as JudgeVerdict), ...script[req.judgeId] } };
     },
   };
 }

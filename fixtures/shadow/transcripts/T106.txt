@@ -1,0 +1,8 @@
+Customer: Hi, my parcel was supposed to be here Monday and it is Thursday now. Where is it?
+Agent: I am sorry for the delay. I can look into it. Could you give me the tracking number? It starts with PW followed by 10 digits.
+Customer: I think it is on the email somewhere. One sec.
+Agent: Take your time.
+Customer: Ok found the email, but it is long. Is it the one under "order reference"?
+Agent: The order reference is different. The tracking number is the one starting with PW, for example PW followed by ten digits. Please paste it here.
+Customer: Hmm, I only see something like a shop number.
+Agent: That would be the shop's number. Look for a line labelled "Parcelwise tracking". Could you send me that number so I can check where your parcel is?

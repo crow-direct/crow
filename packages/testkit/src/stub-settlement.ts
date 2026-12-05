@@ -1,9 +1,3 @@
-// The fixture driver: turns scenario steps into the signed messages each actor would send and submits them
-// to SimChain, which verifies every signature, runs @holdback/core's `step`, and owns the ledger, bond pools
-// and the hash-chained event log (or to the contracts on a local anvil; see DriverBackend). Signing keys are
-// derived from the fixture seed and actor name. A scenario's club and terms files are loaded when they exist
-// (fixture-files.ts); otherwise the built-in rulebook and terms in stub-terms.ts apply. The registry
-// (config/judges.yaml) and the policy come from judges-config.ts; judgment.ts draws the panel.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -103,13 +97,10 @@ export interface Invariant {
 
 export interface StubRun {
   actors: Actor[];
-  /** Account names in display order. */
   accounts: string[];
   commitment: { id: Hex32; terms: CommitmentTerms } | null;
-  /** Commitments 2 and up, when a scenario drives more than one. */
   others: Array<{ n: number; id: Hex32; finalState: EscrowStateKind }>;
   rulebookHash: Hex32;
-  /** Whether the scenario's club and terms files were loaded (true) or the built-in stubs stood in. */
   loaded: { club: boolean; terms: boolean };
   rows: TimelineRow[];
   balanceRows: Array<{ after: string; balances: Record<string, bigint> }>;
@@ -129,7 +120,6 @@ export interface StubRun {
 const ESCROW = 'escrow';
 const APPEAL_HOLD = 'appeal-hold';
 
-/** One commitment the scenario drives. */
 interface Slot {
   terms: CommitmentTerms | null;
   id: Hex32 | null;
@@ -138,45 +128,31 @@ interface Slot {
   decision: Decision | null;
 }
 const GENESIS: Hex32 = `0x${'00'.repeat(32)}`;
-/** What an early accept names before any delivery: no delivery, which settlement refuses (ADR-0029). */
 const ZERO32: Hex32 = `0x${'00'.repeat(32)}`;
 
-/** What the invariant checks read: the ledger after a run, independent of how it was produced. */
 export interface LedgerView {
   balances: Record<string, bigint>;
   faucetTotal: bigint;
   events: Array<LedgerEvent & { prevHash: Hex32 }>;
   finalState: EscrowStateKind | null;
-  /** Released by an adjudicator's decision (first instance or escalation), not by an early accept. */
   releasedByDecision: boolean;
-  /** The releasing decision carried the buyer's sealed key. */
   keyForBuyer: boolean;
-  /** Settled by a mutual settlement both parties signed with `releaseKey` (ADR-0019; late work, ADR-0031 SC-5b). */
   settledWithKey: boolean;
   replayOk: boolean;
-  /**
-   * With more than one commitment: the escrow left in the commitments that reached a terminal state. Absent,
-   * the escrow balance and finalState stand for the single commitment.
-   */
   escrowOfSettled?: { settled: boolean; amount: bigint };
 }
 
 const SETTLED_STATES: readonly EscrowStateKind[] = ['Released', 'Refunded', 'Settled'];
 
-/** The ledger invariants every snapshot reports. Pure, so tests can feed it deliberately broken ledgers. */
 export function checkInvariants(v: LedgerView): Invariant[] {
   const values = Object.values(v.balances);
   const total = values.reduce((a, b) => a + b, 0n);
-  // Settled once per commitment: events without a commitment ID count as one commitment.
   const perCommitment = new Map<string, number>();
   for (const e of v.events) if (e.type.startsWith('settlement.') || e.type === 'commitment.settled') perCommitment.set(e.commitmentId ?? '', (perCommitment.get(e.commitmentId ?? '') ?? 0) + 1);
   const settled = v.escrowOfSettled ? v.escrowOfSettled.settled : v.finalState !== null && SETTLED_STATES.includes(v.finalState);
   const leftInEscrow = v.escrowOfSettled ? v.escrowOfSettled.amount : (v.balances[ESCROW] ?? 0n);
-  // The paying event: a decision's release, or a mutual settlement that releases the key (T-357 review, L4).
   const released = v.events.find((e) => e.type === (v.releasedByDecision ? 'settlement.released' : 'commitment.settled'));
-  // Envelopes for adjudicators are released too (ADR-0020), so look for a key release in the paying step.
   const key = released && v.events.find((e) => e.type === 'key.released' && e.step === released.step);
-  // A releasing decision must also carry the buyer's sealed key; a settlement's key is the held or carried envelope.
   const keyCarried = !v.releasedByDecision || v.keyForBuyer;
   const chain = v.events.every((e, i) => e.seq === i && e.prevHash === (i === 0 ? GENESIS : v.events[i - 1]!.hash));
   return [
@@ -192,9 +168,7 @@ export function checkInvariants(v: LedgerView): Invariant[] {
   ];
 }
 const DAY = 86_400;
-/** The Via column for an outside actor's act (T-558): no operator relays it and settlement never sees it. */
 const OUTSIDE = 'outside';
-/** The Call column for a top-up, whether it arrives or its source refuses or is offline. */
 const topUpCall = (to: string) => `top up ${to} (outside the protocol)`;
 const MAX_SCOPE = tusd('1000000000000000');
 
@@ -202,7 +176,6 @@ const plus = (ts: Timestamp, seconds: number): Timestamp => new Date(Date.parse(
 
 type Signed<T extends UnsignedMessage> = T & { signature: Hex };
 
-/** Test keys derived from the public fixture seed and the actor name. They guard no value. */
 function testKey(seed: number, name: string): Hex {
   return keccak256(stringToBytes(`holdback/testkit/v0/${seed}/${name}`));
 }
@@ -218,28 +191,23 @@ const TIMEOUTS: Record<TimeoutStep, TimeoutKind> = {
   expire_appeal: 'appeal_expiry',
 };
 
-/** Which settlement layer the fixture drives: SimChain in process, or the Holdback contracts on a local anvil. */
 export type DriverBackend = { kind: 'sim' } | { kind: 'local'; world: EvmWorld; judgments?: ReadonlyMap<string, JudgmentView> };
 
 export class StubSettlement {
   private readonly domain;
-  /** The token identifier on this backend: tUSD on SimChain, the deployed ERC-20's address on EVM. */
   private readonly token: string;
   private readonly keys = new Map<string, Hex>();
   private readonly actors: Actor[] = [];
-  /** Money minted into the scenario: the faucet at genesis plus every top-up from outside the protocol (T-558). */
   private faucetTotal: bigint;
   private readonly rows: TimelineRow[] = [];
   private readonly balanceRows: StubRun['balanceRows'] = [];
   private readonly judgments: JudgmentView[] = [];
-  /** The step that emitted each event, by sequence number. */
   private readonly eventSteps: number[] = [];
   private readonly receipts: Receipt[] = [];
   private readonly problems: StepProblem[] = [];
   private readonly outages: Outage[] = [];
   private readonly offline = new Set<string>();
   private readonly refusingOperators = new Set<string>();
-  /** Outside actors (T-558) that refuse from now on. */
   private readonly refusingOutside = new Set<string>();
   private readonly states: EscrowStateKind[] = [];
 
@@ -248,24 +216,15 @@ export class StubSettlement {
   private template: TermsTemplate | null = null;
   private chain: SimChain | EvmSettlement | null = null;
   private genesis: Genesis | null = null;
-  /** Commitments by number (a step's `commitment:`, default 1). Steps act on the current one. */
   private readonly slots = new Map<number, Slot>();
   private current = 1;
-  /** One judgment per commitment|role|attempt: a panel is never re-rolled. */
   private readonly judged = new Map<string, JudgmentView>();
-  /** ADR-0051: the sim time each judgment was first made (the record's decidedAt), by commitment|role|attempt. */
   private readonly judgedAt = new Map<string, Timestamp>();
-  /** The same judgments keyed by commitment number, role and attempt, which do not depend on the backend. */
   private readonly judgedBySlot = new Map<string, JudgmentView>();
-  /** Registries by file, loaded on first use. */
   private readonly registryCache = new Map<string, LoadedRegistry>();
-  /**
-   * The build the adjudicators run (ADR-0036): its default versions and registry. A restart_adjudicators step changes
-   * it; every policy a build registered stays readable by hash, as the operators' store keeps it (ADR-0030 section 6).
-   */
   private buildState: { versions: PolicyVersions; registryFile: string } | null = null;
   private get build(): { versions: PolicyVersions; registryFile: string } {
-    this.buildState ??= { versions: buildDefaultVersions(this.root), registryFile: REGISTRY_FILE };
+    this.buildState ??= { versions: this.buildVersions ?? { ...buildDefaultVersions(this.root), ...(this.scenario.build ?? {}) }, registryFile: REGISTRY_FILE };
     return this.buildState;
   }
   private set build(b: { versions: PolicyVersions; registryFile: string }) {
@@ -274,11 +233,8 @@ export class StubSettlement {
   private readonly policies = new Map<string, AdjudicatorPolicy>();
   private stepNo = 0;
   private signerOverride: string | undefined;
-  /** The current step's deliberate message faults (scenario `tamper:`). */
   private tampers = new Set<Tamper>();
-  /** The faults the current step actually put into a signed message. */
   private applied = new Set<Tamper>();
-  /** Each signer's last nonce, per scope: offers' terms nonces, and every other signed message's. */
   private readonly lastNonce = new Map<string, Hex32>();
 
   constructor(
@@ -287,6 +243,7 @@ export class StubSettlement {
     private readonly judges: JudgeProvider,
     private readonly root: string,
     private readonly backend: DriverBackend = { kind: 'sim' },
+    private readonly buildVersions?: PolicyVersions,
   ) {
     if (backend.kind === 'local') {
       this.domain = holdbackDomain(backend.world.chainId, backend.world.deployment.rules);
@@ -303,7 +260,6 @@ export class StubSettlement {
     };
     add(parties.buyer, 'buyer');
     add(parties.seller, 'seller');
-    // ADR-0033: a scenario may name the buyer's payment address and the seller's payout address apart.
     if (parties.buyerPayment) add(parties.buyerPayment, 'payment');
     if (parties.sellerPayout) add(parties.sellerPayout, 'payout');
     add(adjudicators.primary, 'primary');
@@ -315,7 +271,6 @@ export class StubSettlement {
     this.faucetTotal = total;
   }
 
-  /** Genesis: faucet amounts become party balances, or junior bond for adjudicators; mandates for the parties. */
   private async start(): Promise<SimChain | EvmSettlement> {
     const { scenario, ctx } = this;
     const at = wholeSecond(Date.parse(ctx.clock.now()));
@@ -348,7 +303,6 @@ export class StubSettlement {
     }
     this.genesis = {
       start: at,
-      // The sim beacon seed is public and derived from the fixture seed (ADR-0018).
       simSeed: keccak256(stringToBytes(`holdback/sim-beacon/v0/${ctx.seed}`)),
       chainId: SIM_CHAIN_ID,
       token: this.token,
@@ -362,7 +316,6 @@ export class StubSettlement {
     return new SimChain(this.genesis);
   }
 
-  /** An amount in this backend's token. */
   private money(amount: string | bigint): TokenAmount {
     return { ...tusd(amount), token: this.token };
   }
@@ -371,10 +324,6 @@ export class StubSettlement {
     return this.chain instanceof EvmSettlement ? this.chain : null;
   }
 
-  /**
-   * Who pays gas on EVM (the escape hatch, ADR-0005): the relaying operator's key, or for a direct call the acting
-   * agent's own key; a permissionless trigger with no named agent comes from an unrelated account.
-   */
   private sender(actor: string, via: string): Hex | undefined {
     if (this.backend.kind !== 'local') return undefined;
     if (via !== 'direct') return this.keys.get(via);
@@ -386,8 +335,6 @@ export class StubSettlement {
     if (scenario.pragmas.mode !== 'guaranteed_on_decision') {
       throw new ScenarioError(`@mode ${scenario.pragmas.mode}: Phase 1 supports guaranteed_on_decision only (ADR-0007)`);
     }
-    // A named file that exists is loaded and validated, never ignored; a named file that is absent falls back
-    // to the built-in stub, and the snapshot says which.
     if (scenario.club !== undefined && existsSync(join(root, scenario.club))) {
       this.club = loadClubFile(join(root, scenario.club));
       this.loadedClub = true;
@@ -402,7 +349,6 @@ export class StubSettlement {
       this.tampers = new Set(s.tamper ?? []);
       this.applied = new Set();
       await this.runStep(s);
-      // A fault the step never put into a signed message would let an error. fixture pass for the wrong reason.
       const unapplied = [...this.tampers].filter((t) => !this.applied.has(t));
       if (unapplied.length) {
         throw new ScenarioError(
@@ -413,8 +359,6 @@ export class StubSettlement {
     this.current = 1;
     return this.result();
   }
-
-  // Helpers
 
   private get slot(): Slot {
     let s = this.slots.get(this.current);
@@ -455,7 +399,6 @@ export class StubSettlement {
     this.slot.decision = v;
   }
 
-  /** Commitment IDs in commitment-number order. */
   private ids(): Hex32[] {
     return [...this.slots.entries()]
       .sort(([a], [b]) => a - b)
@@ -474,25 +417,21 @@ export class StubSettlement {
     return r;
   }
 
-  /** The default registry of the build the adjudicators run: config/judges.yaml unless a restart names another. */
   private get registry(): LoadedRegistry {
     return this.registryFile(this.build.registryFile);
   }
 
-  /** The registry the commitment binds, by hash, among the registries the build carries (ADR-0036); null if none. */
   private registryFor(terms: CommitmentTerms): LoadedRegistry | null {
     const files = [...new Set([this.build.registryFile, ...keptRegistryFiles(this.root)])];
     return files.map((f) => this.registryFile(f)).find((r) => r.hash === terms.adjudication.registryHash) ?? null;
   }
 
-  /** The build's default policy for `id`, kept by hash from then on. */
   private buildPolicy(id: string): AdjudicatorPolicy {
     const policy = runnerPolicy(id, this.build.versions);
     this.policies.set(policyHash(policy), policy);
     return policy;
   }
 
-  /** The adjudicator policy the commitment binds, read by its hash; null when no build registered it. */
   private policyFor(terms: CommitmentTerms): AdjudicatorPolicy | null {
     return this.policies.get(terms.adjudication.policyHash) ?? null;
   }
@@ -511,12 +450,10 @@ export class StubSettlement {
     return this.actor(name).address;
   }
 
-  /** The actor whose address funds the hold and receives every refund (ADR-0033): the buyer unless named apart. */
   private payer(): string {
     return this.scenario.parties.buyerPayment ?? this.scenario.parties.buyer;
   }
 
-  /** The key that signs for `name` in the current step: its own, unless the step names an impersonating signer. */
   private keyFor(name: string): Hex {
     const signer = this.signerOverride ?? name;
     this.actor(signer);
@@ -528,7 +465,6 @@ export class StubSettlement {
     return { ...message, signature } as Signed<T>;
   }
 
-  /** Balances by actor name: own balance plus bond (junior and senior) for adjudicators, and the escrow. */
   private async snapshotBalances(): Promise<Record<string, bigint>> {
     const evm = this.evm;
     if (evm) {
@@ -545,7 +481,6 @@ export class StubSettlement {
       out[a.name] = (ledger[account.party(a.address)] ?? 0n) + (ledger[account.junior(a.address)] ?? 0n) + (ledger[account.senior(a.address)] ?? 0n);
     }
     out[ESCROW] = this.ids().reduce((a, id) => a + (ledger[account.escrow(id)] ?? 0n), 0n);
-    // An appeal's bond and fee are held apart from the escrow until the appeal is decided or expires (D21).
     out[APPEAL_HOLD] = this.ids().reduce((a, id) => a + (ledger[account.appealBond(id)] ?? 0n) + (ledger[account.appealFee(id)] ?? 0n), 0n);
     return out;
   }
@@ -558,7 +493,6 @@ export class StubSettlement {
     const r: TimelineRow = { t: this.ctx.clock.elapsedMs(), step: this.stepNo, actor, call: this.label(call), via, result, state: this.kind() };
     if (detail !== undefined) r.detail = detail;
     this.rows.push(r);
-    // Every call takes one simulated second, so messages stay on whole-second timestamps.
     this.ctx.clock.advanceSeconds(1);
   }
 
@@ -571,7 +505,6 @@ export class StubSettlement {
     if (via !== 'direct') this.receipts.push({ id: this.ctx.ids.next('rcpt'), operator: via, call });
   }
 
-  /** Submits to SimChain at the scenario clock's time, or records the refusal. Returns true when it applied. */
   private async submit(actor: string, call: string, via: string, submission: Submission): Promise<boolean> {
     this.sim.advanceTo(this.ctx.clock.now());
     const sender = this.sender(actor, via);
@@ -594,16 +527,12 @@ export class StubSettlement {
     return { terms: this.terms, id: this.id, state };
   }
 
-  // Steps
-
-  /** Who acts in a step, and through which operator, for the outage gate. */
   private actingParty(s: Step): { actor: string; via: string } | null {
     const { parties } = this.scenario;
     switch (s.kind) {
       case 'offer':
         return { actor: parties.seller, via: s.via };
       case 'deliver':
-        // ADR-0040 §2: the buyer may post the standing delivery the seller signed at setup.
         return { actor: s.by === 'buyer' ? parties.buyer : parties.seller, via: s.via };
       case 'agree_and_fund':
       case 'fund':
@@ -627,14 +556,12 @@ export class StubSettlement {
       case 'expire_appeal':
         return { actor: 'anyone', via: s.via };
       case 'top_up':
-        // Outside the protocol: no operator relays it, and settlement never sees who sent the money.
         return { actor: s.from, via: OUTSIDE };
       default:
         return null;
     }
   }
 
-  /** True when an offline actor or a refusing operator stops the step before any call is made. */
   private blocked(s: Step): boolean {
     const party = this.actingParty(s);
     if (!party) return false;
@@ -644,7 +571,6 @@ export class StubSettlement {
       this.row(party.actor, call, party.via, 'offline (no call)');
       return true;
     }
-    // An operator that went offline relays nothing; the caller can retry through another operator or directly.
     if (party.via !== 'direct' && this.offline.has(party.via)) {
       this.outages.push({ step: this.stepNo, actor: party.via, kind: 'offline' });
       this.row(party.actor, call, party.via, `${party.via} is offline (not relayed)`);
@@ -676,8 +602,6 @@ export class StubSettlement {
       case 'fund': {
         const c = this.needCommitment(parties.buyer, 'fund', s.via);
         if (!c) return;
-        // The backends differ here (T-558 note N2): SimChain takes funding until fundBy, the contract refuses it from
-        // offerExpiresAt with deadline_passed. A fixture that funds in that gap would pass on one and not the other.
         if (Date.parse(this.ctx.clock.now()) >= Date.parse(c.terms.timing.offerExpiresAt)) {
           throw new ScenarioError(
             `steps[${this.stepNo}].fund: the sim time ${this.ctx.clock.now()} is at or past offerExpiresAt ${c.terms.timing.offerExpiresAt}; SimChain takes funding until fundBy ${c.terms.timing.fundBy}, but the contract refuses it from offerExpiresAt with deadline_passed, so fund before offerExpiresAt`,
@@ -716,7 +640,6 @@ export class StubSettlement {
         this.refusingOperators.add(s.operator);
         return this.row(s.operator, 'starts refusing to relay', 'direct', 'ok');
       case 'restart_adjudicators': {
-        // A deploy (ADR-0036): all three adjudicators restart on a build with another default; they keep what they carry.
         this.build = { versions: { ...this.build.versions, ...(s.screenVersion ? { screenVersion: s.screenVersion } : {}) }, registryFile: s.registry ?? this.build.registryFile };
         const what = [`default ${this.build.versions.screenVersion}`, `registry ${this.build.registryFile} ${this.registry.hash.slice(0, 6)}...${this.registry.hash.slice(-4)}`];
         for (const actor of new Set(Object.values(this.scenario.adjudicators))) this.outages.push({ step: this.stepNo, actor, kind: 'restarted' });
@@ -757,7 +680,6 @@ export class StubSettlement {
     if (await this.submit(seller, 'offer', via, { kind: 'offer', commitment: { ...terms, id, signatures: { seller: signature } } })) {
       this.terms = terms;
       this.id = id;
-      // The first state is recorded after the ID is known.
       if (this.states.at(-1) !== 'Offered') this.states.push('Offered');
       this.receipt(via, 'offer');
       this.row(seller, 'offer', via, 'ok');
@@ -814,7 +736,6 @@ export class StubSettlement {
     }
     const c = this.needCommitment(name, call, via);
     if (!c) return;
-    // ADR-0036: as primary it accepts new deals only under its build's current default policy and registry.
     const current = policyHash(this.buildPolicy(c.terms.adjudication.policyId));
     if (c.terms.adjudication.policyHash !== current) {
       return this.refuse(name, call, via, problem('policy_mismatch', `policy-hash-mismatch: the offer binds policy ${c.terms.adjudication.policyHash}; as primary ${name} accepts new deals only under its current policy ${current}`));
@@ -822,7 +743,6 @@ export class StubSettlement {
     if (c.terms.adjudication.registryHash !== this.registry.hash) {
       return this.refuse(name, call, via, problem('registry_mismatch', `the offer binds registry ${c.terms.adjudication.registryHash}; as primary ${name} accepts new deals only under its current registry ${this.registry.hash}`));
     }
-    // ADR-0045 §10: nor one naming a check kind its build does not run, as the adjudicator service declines it.
     const unrun = c.terms.acceptance?.deterministicChecks.find((k) => !CHECK_TYPES.has(k.type) || this.scenario.lacksCheckKinds?.[name]?.includes(k.type));
     if (unrun) return this.refuse(name, call, via, problem('adjudicator_unavailable', `${name} does not run the check kind ${unrun.type}, which check ${unrun.id} names, so it declines the offer`));
     const seed = this.ctx.rng.hex32();
@@ -834,7 +754,6 @@ export class StubSettlement {
       policyHash: this.tamperable('wrong_policy_hash', c.terms.adjudication.policyHash),
       registryHash: this.tamperable('wrong_registry_hash', c.terms.adjudication.registryHash),
       fee: c.terms.adjudication.fee,
-      // The phase-one contracts hold no bond and refuse any other value (ADR-0031 §8); SimChain keeps the price.
       bondReserved: this.backend.kind === 'local' ? ({ ...c.terms.price, amount: '0' } as typeof c.terms.price) : c.terms.price,
       nonce: this.nonceFor(name, 'msg'),
       expiresAt: c.terms.timing.offerExpiresAt,
@@ -848,7 +767,6 @@ export class StubSettlement {
 
   private async agreeAndFund(buyer: string, via: string): Promise<void> {
     if (this.state?.kind === 'Offered') {
-      // The implied acceptance is the adjudicator's own, honest message: no impersonation, no tampering.
       const override = this.signerOverride;
       const tampers = this.tampers;
       this.signerOverride = undefined;
@@ -860,7 +778,6 @@ export class StubSettlement {
     const c = this.needCommitment(buyer, 'agree', via);
     if (!c) return;
     const buyerAddress = this.address(buyer);
-    // ADR-0033: the payment address signs the funding (fund, below); the buyer's signing address signs the agreement.
 
     const agree = await this.sign(buyer, { type: 'Agree', commitmentId: c.id, buyer: buyerAddress, nonce: this.nonceFor(buyer, 'msg'), expiresAt: c.terms.timing.offerExpiresAt } as const);
     if (!(await this.submit(buyer, 'agree', via, { kind: 'agree', message: agree }))) return;
@@ -869,10 +786,6 @@ export class StubSettlement {
     await this.fund(buyer, via, c);
   }
 
-  /**
-   * The payment address signs the funding of the agreed deal `c`. A `fund` step (T-558) calls it alone, so a buyer
-   * whose first funding was refused funds again without signing Agree, which settlement refuses in Agreed.
-   */
   private async fund(buyer: string, via: string, c: { terms: CommitmentTerms; id: Hex32 }): Promise<void> {
     const payer = this.payer();
     const payerAddress = this.address(payer);
@@ -880,8 +793,6 @@ export class StubSettlement {
     const evm = this.evm;
     let funding;
     if (evm) {
-      // ADR-0025 (Proposed): on EVM the buyer signs ERC-3009 ReceiveWithAuthorization to CPP's collector; the
-      // FundingAuthorization carries that signature and its values (nonce: the payer-agnostic PaymentInfo hash).
       const f = await evm.fundingAuthorization(c.terms);
       funding = {
         type: 'FundingAuthorization',
@@ -916,11 +827,6 @@ export class StubSettlement {
     this.balanceRows.push({ after: 'fund', balances: await this.snapshotBalances() });
   }
 
-  /**
-   * T-558: money reaches a party's address from outside the protocol, as an on-ramp filling it would. SimChain mints
-   * it through its test faucet, which its journal replays; on anvil the test token mints it in a transaction no
-   * adapter sent. Settlement sees only the new balance, never `from`.
-   */
   private async topUp(from: string, to: string, amount: bigint): Promise<void> {
     const address = this.address(to);
     const evm = this.evm;
@@ -941,10 +847,6 @@ export class StubSettlement {
     this.balanceRows.push({ after: 'top-up', balances: await this.snapshotBalances() });
   }
 
-  /**
-   * `poster`: who posts the delivery when it is not the seller. A standing delivery (ADR-0040 §2) is signed by the seller
-   * at setup and posted by anyone; the stub signs it here with the seller's key, which an offline seller still held then.
-   */
   private async deliver(seller: string, via: string, file: string, stubBytes: boolean, attempt: number, buyerEnvelope?: 'wrong_key' | 'none', poster?: string): Promise<void> {
     const by = poster ?? seller;
     const c = this.needCommitment(by, 'deliver', via);
@@ -958,7 +860,6 @@ export class StubSettlement {
     this.row(by, call, via, 'ok');
   }
 
-  /** A seller-signed delivery of a fixture file, built and signed but not submitted. */
   private async signedDelivery(seller: string, c: { terms: CommitmentTerms; id: Hex32 }, file: string, stubBytes: boolean, attempt: number, buyerEnvelope?: 'wrong_key' | 'none') {
     const path = join(this.root, 'fixtures', file);
     const present = existsSync(path);
@@ -968,14 +869,12 @@ export class StubSettlement {
     if (present && stubBytes) {
       throw new ScenarioError(`steps[${this.stepNo}].deliver: fixtures/${file} exists, so stub_bytes: true would ignore it; remove stub_bytes`);
     }
-    // Reads bytes only; deliverables are data, never code.
     const plaintext = present ? new Uint8Array(readFileSync(path)) : new TextEncoder().encode(`stub deliverable for ${file}\n`);
     const source = present ? `fixtures/${file}` : `stub bytes by stub_bytes: true; fixtures/${file} absent`;
     const plaintextSha256 = sha256(plaintext);
     const contentKey = canonicalKeccak({ contentKey: plaintextSha256, commitmentId: c.id });
     const { adjudication } = c.terms;
     const buyerWrongKey = buyerEnvelope === 'wrong_key';
-    // A standing delivery leaves the buyer out: its key comes only with an adjudicator's accept (ADR-0040 §2).
     const recipients = [adjudication.adjudicator, adjudication.fallbackAdjudicator, adjudication.appealAdjudicator, ...(buyerEnvelope === 'none' ? [] : [c.terms.buyer])];
     const body: Omit<Delivery, 'signature'> = {
       commitmentId: c.id,
@@ -983,7 +882,6 @@ export class StubSettlement {
       ciphertext: { uri: `sim://blobs/${this.ctx.ids.next('blob')}`, sha256: sha256(Buffer.from(`ciphertext:${plaintextSha256}`)), bytes: plaintext.length + 16, cipher: 'aes-256-gcm' },
       plaintextSha256,
       plaintextMime: c.terms.deliverable.format,
-      // A wrong-key buyer envelope names the buyer but seals to another key: it can never open to the content key.
       encryptedKeys: recipients.map((recipient) => ({ recipient, scheme: 'x25519-xsalsa20poly1305', ciphertext: b64url(canonicalKeccak(buyerWrongKey && recipient === c.terms.buyer ? { contentKey, recipient, sealedTo: 'a key the buyer does not hold' } : { contentKey, recipient })) })),
       submittedAt: this.ctx.clock.now(),
     };
@@ -1002,21 +900,15 @@ export class StubSettlement {
       return this.refuse(name, call, 'direct', problem('invalid_state', `nothing to judge in ${c.state.kind}`));
     }
     const d = this.delivery;
-    // ADR-0018: the primary reveals its committed seed; the fallback and appeal adjudicators take the
-    // SimChain beacon seed for the round the state fixes. Before that round is published they have none.
     this.sim.advanceTo(this.ctx.clock.now());
     const round = role === 'primary' ? null : beaconRoundFor(c.state, role);
     const beaconValue = round === null ? null : this.sim.beacon(round);
-    // Like the adjudicator service, refuse before any judge is called: a role with no turn has no round, and
-    // an unpublished round has no seed (no substitute source, ADR-0018).
     if (role !== 'primary' && round === null) return this.refuse(name, call, 'direct', problem('not_your_turn', `the ${role} adjudicator has no turn in ${c.state.kind}`));
     if (role !== 'primary' && !beaconValue) return this.refuse(name, call, 'direct', problem('seed_mismatch', `beacon round ${round} is not published yet; no panel is drawn without it`));
     const seed = role === 'primary' ? this.seed : panelSeed(c.id, role, d.message.attempt, beaconValue!);
     const key = `${c.id}|${role}|${d.message.attempt}`;
     const slotKey = `${this.current}|${role}|${d.message.attempt}`;
     let view = this.judged.get(key);
-    // EVM differential: judgment is off chain and settlement-independent, so the SimChain run's judgment for the same
-    // commitment, role and attempt is reused (the judge input hashes the commitment ID, which differs by token).
     const reused = !view && this.backend.kind === 'local' ? this.backend.judgments?.get(slotKey) : undefined;
     if (reused) {
       view = reused;
@@ -1025,11 +917,9 @@ export class StubSettlement {
       this.judgments.push(view);
     }
     if (!view) {
-      // D92: it signs no decision on terms that name a check kind its build does not run, at any role (as the adjudicator service does).
       const lacked = this.scenario.lacksCheckKinds?.[name];
       const unrun = c.terms.acceptance?.deterministicChecks.find((k) => !CHECK_TYPES.has(k.type) || lacked?.includes(k.type));
       if (unrun) return this.refuse(name, call, 'direct', problem('adjudicator_unavailable', `${name} does not run the check kind ${unrun.type}, which check ${unrun.id} names, so as ${role} adjudicator it signs no decision`));
-      // ADR-0036: the bound policy, read by hash, and the bound registry, by hash; never the build's default in their place.
       const bound = this.policyFor(c.terms);
       if (!bound) return this.refuse(name, call, 'direct', problem('policy_mismatch', `policy-hash-mismatch: no build registered policy ${c.terms.adjudication.policyHash}`));
       const boundRegistry = this.registryFor(c.terms);
@@ -1059,7 +949,6 @@ export class StubSettlement {
       );
       if (!judged.ok) return this.refuse(name, call, 'direct', judged.error);
       view = judged.value;
-      // Shown only when the deal is judged under something other than the running build's default.
       if (bound.screenVersion !== this.build.versions.screenVersion || boundRegistry.hash !== this.registry.hash) {
         view = { ...view, bound: { screenVersion: bound.screenVersion, registryHash: boundRegistry.hash, buildScreenVersion: this.build.versions.screenVersion, buildRegistryHash: this.registry.hash } };
       }
@@ -1071,8 +960,6 @@ export class StubSettlement {
     if (outcome === null) {
       return this.row(name, `${call}: none`, 'direct', 'no decision: the appeal panel was inconclusive, so the default outcome applies');
     }
-    // ADR-0051: Crow's reference adjudicators hold a rubric deal's reject until the turn's window less the margin, from
-    // the time it was first judged, as apps/adjudicator does (holdUntil, in @holdback/judgment, is the one rule both run). Nothing is signed meanwhile.
     if (!this.judgedAt.has(key)) this.judgedAt.set(key, this.ctx.clock.now());
     const st = c.state;
     const heldUntil = holdUntil(
@@ -1090,10 +977,8 @@ export class StubSettlement {
       return this.row(name, `${call}: ${outcome} held until ${heldUntil}`, 'direct', `held (ADR-0051): nothing signed; the deal stays ${st.kind}, and until then ${moves}`);
     }
     const envelope = (recipient: Address) => ({ scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: b64url(canonicalKeccak({ contentKey: d.contentKey, recipient })) });
-    // T-206 H-1: with wrong_attempt the adjudicator signs another attempt and, for a beacon role, that attempt's seed.
     const attempt = this.tampering('wrong_attempt') ? d.message.attempt + 1 : d.message.attempt;
     const signedSeed = role === 'primary' || attempt === d.message.attempt ? seed : panelSeed(c.id, role, attempt, beaconValue!);
-    // An honest adjudicator seals the buyer's key with an accept, but not for an appeal of a refunded deal (ADR-0012).
     const honestKey = outcome === 'accept' && c.state.kind !== 'Refunded';
     const keyed = honestKey || this.tampering('buyer_key');
     const decided = `${call}: ${outcome}${attempt !== d.message.attempt ? ` for attempt ${attempt}` : ''}${keyed && !honestKey ? " with the buyer's key" : ''}`;
@@ -1113,7 +998,6 @@ export class StubSettlement {
       expiresAt: this.decisionDeadline(c.state, role),
       ...(round !== null && beaconValue ? { beacon: { source: 'sim' as const, round, value: beaconValue } } : {}),
       ...(keyed ? { keyForBuyer: envelope(c.terms.buyer) } : {}),
-      // ADR-0020: an escalation carries the appeal adjudicator's content key.
       ...(outcome === 'escalate' ? { encryptedKeys: [{ recipient: c.terms.adjudication.appealAdjudicator, ...envelope(c.terms.adjudication.appealAdjudicator) }] } : {}),
     } as const;
     const decision = (await this.sign(name, unsigned as UnsignedMessage & { type: 'Decision' })) as Decision;
@@ -1124,7 +1008,6 @@ export class StubSettlement {
     if (next.kind === 'Released' || next.kind === 'Refunded') this.balanceRows.push({ after: `decide: ${outcome}`, balances: await this.snapshotBalances() });
   }
 
-  /** The deadline a role's decision answers to: judgeBy, fallbackBy, or the appeal's appealDecideBy. */
   private decisionDeadline(s: EscrowState, role: 'primary' | 'fallback' | 'appeal'): Timestamp {
     if (role === 'primary') return s.terms.timing.judgeBy;
     if (role === 'fallback') return s.terms.timing.fallbackBy;
@@ -1133,7 +1016,6 @@ export class StubSettlement {
     return s.terms.timing.judgeBy;
   }
 
-  /** Permissionless timeouts. Each records an outage for the actor it acts in place of. */
   private async timeout(kind: TimeoutStep, via: string): Promise<void> {
     const c = this.needCommitment('anyone', kind, via);
     if (!c) return;
@@ -1178,17 +1060,12 @@ export class StubSettlement {
     this.balanceRows.push({ after: 'reclaim', balances: await this.snapshotBalances() });
   }
 
-  /**
-   * The buyer accepts the delivery before any decision: price to the seller, fee back, key to the buyer. It names the
-   * posted delivery (ADR-0029), or with `opened` a second delivery of that file the seller signed and handed it.
-   */
   private async earlyAccept(buyer: string, via: string, opened?: string): Promise<void> {
     const c = this.needCommitment(buyer, 'early_accept', via);
     if (!c) return;
     const attempt = this.delivery?.message.attempt ?? 1;
     let named = this.delivery ? deliveryHash(this.delivery.message) : ZERO32;
     if (opened !== undefined) {
-      // The seller's own, honest signature on its second body: no impersonation in this step's seller signature.
       const override = this.signerOverride;
       this.signerOverride = undefined;
       named = deliveryHash((await this.signedDelivery(this.scenario.parties.seller, c, opened, false, attempt)).message);
@@ -1210,18 +1087,12 @@ export class StubSettlement {
     this.balanceRows.push({ after: this.label('early_accept'), balances: await this.snapshotBalances() });
   }
 
-  /**
-   * A party appeals a first-instance decision with the rulebook's bond (or the step's) and the appeal fee. SimChain
-   * only: the phase-one contracts have no party appeal, the EVM adapter refuses it, and the fixtures with this step
-   * are on LOCAL_EXCLUSIONS (ADR-0031 §8).
-   */
   private async appeal(by: 'buyer' | 'seller', grounds: string, bondOverride: string | undefined, via: string): Promise<void> {
     const who = this.scenario.parties[by];
     const call = `appeal (${by})`;
     const c = this.needCommitment(who, call, via);
     if (!c) return;
     const rate = BigInt(this.club!.rulebook.appealBondRateBps);
-    // ADR-0022 rule 1: a requirement rounds up.
     const required = (BigInt(c.terms.price.amount) * rate + 9_999n) / 10_000n;
     const body = {
       commitmentId: c.id,
@@ -1240,12 +1111,6 @@ export class StubSettlement {
     this.balanceRows.push({ after: this.label('appeal'), balances: await this.snapshotBalances() });
   }
 
-  /**
-   * ADR-0019, D23: both parties sign one settlement; the payouts split the price, the fee returns to the buyer. With
-   * `carry` (late work, ADR-0031 SC-5b), the seller signed a delivery of that file and handed it to the buyer off chain,
-   * never posted; the settlement names it and carries it. `names` signs the hash of a delivery of another file instead,
-   * so the carried delivery is not the one both signed.
-   */
   private async mutualSettle(payouts: Record<string, string>, releaseKey: boolean, via: string, carry?: string, names?: string): Promise<void> {
     const { buyer, seller } = this.scenario.parties;
     const c = this.needCommitment(buyer, 'mutual_settle', via);
@@ -1274,16 +1139,12 @@ export class StubSettlement {
     const buyerSignature = await signMessage(this.keyFor(buyer), this.domain, unsigned);
     const sellerSignature = await signMessage(this.keyFor(seller), this.domain, unsigned);
     if (!(await this.submit(`${buyer} + ${seller}`, call, via, { kind: 'mutual_settle', message: { ...unsigned, buyerSignature, sellerSignature }, ...(carried ? { delivery: carried.message } : {}) }))) return;
-    if (carried) this.delivery = carried; // the buyer holds it, so verify_key_release opens its envelope
+    if (carried) this.delivery = carried;
     this.receipt(via, 'mutual_settle');
     this.row(`${buyer} + ${seller}`, call, via, 'ok');
     this.balanceRows.push({ after: this.label(call), balances: await this.snapshotBalances() });
   }
 
-  /**
-   * A fresh nonce for `signer`, or with `tamper: reuse_nonce` its previous one in the same scope (once per
-   * step: the step's first signed message reuses, the rest are fresh).
-   */
   private nonceFor(signer: string, scope: 'terms' | 'msg'): Hex32 {
     const key = `${signer}|${scope}`;
     const prev = this.lastNonce.get(key);
@@ -1296,19 +1157,16 @@ export class StubSettlement {
     return n;
   }
 
-  /** Whether the step tampers with `t`; a yes marks it applied. */
   private tampering(t: Tamper): boolean {
     if (!this.tampers.has(t)) return false;
     this.applied.add(t);
     return true;
   }
 
-  /** The honest value, or a random one when the step tampers with it. */
   private tamperable(t: Tamper, honest: Hex32): Hex32 {
     return this.tampering(t) ? this.ctx.rng.hex32() : honest;
   }
 
-  /** "call" for commitment 1, "call #n" for the others. */
   private label(call: string): string {
     return this.current === 1 ? call : `${call} #${this.current}`;
   }
@@ -1329,8 +1187,6 @@ export class StubSettlement {
     this.row(buyer, call, via, 'hash matches');
   }
 
-  // Results
-
   private events(): Array<LedgerEvent & { prevHash: Hex32 }> {
     return this.sim.log().map((e) => ({
       seq: e.seq,
@@ -1342,10 +1198,6 @@ export class StubSettlement {
     }));
   }
 
-  /**
-   * SimChain: replays the journal from genesis; the replay must reproduce the same state digest. EVM: rebuilds the
-   * on-chain events from the chain's own blocks and logs; they must equal the adapter's, and the log must link.
-   */
   private async replay(): Promise<{ ok: boolean; events: number }> {
     const evm = this.evm;
     if (evm) {
@@ -1417,12 +1269,10 @@ export class StubSettlement {
     };
   }
 
-  /** Judgments by `commitmentNumber|role|attempt`, for a local run to reuse (see judge). */
   judgmentsBySlot(): ReadonlyMap<string, JudgmentView> {
     return new Map(this.judgedBySlot);
   }
 
-  /** EVM only: the transactions this run mined, for gas per deal (D4). Empty on SimChain. */
   transactions(): Array<{ call: string; gasUsed: bigint; from: string; sentBy: string; via: string }> {
     const anyone = privateKeyToAccount(testKey(this.ctx.seed, 'anyone')).address.toLowerCase();
     const nameOf = (a: string) => this.actors.find((x) => x.address.toLowerCase() === a.toLowerCase())?.name ?? (a.toLowerCase() === anyone ? 'an unrelated account' : a);

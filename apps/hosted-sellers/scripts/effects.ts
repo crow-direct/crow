@@ -1,5 +1,3 @@
-// The real effects for the hosted seller's deploy and secrets scripts (T-436): the shell, the files, the network and
-// the clock. The decisions are in src/deploy-plan.ts, tested with stand-ins for all of these.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -12,7 +10,6 @@ import type { Shell } from '../src/deploy-plan.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** Runs a command from the repository root; `input` goes to its standard input, and is never shown. */
 export const shell: Shell = (cmd, args, { show = true, env = {}, timeoutMs = 600_000, input } = {}) =>
   new Promise((done) => {
     let stdout = '';
@@ -26,7 +23,6 @@ export const shell: Shell = (cmd, args, { show = true, env = {}, timeoutMs = 600
     if (input !== undefined) child.stdin!.end(input);
   });
 
-/** A file of the seller's folder, or undefined. A symbolic link is refused: it could pull in a file from elsewhere. */
 export const readSeller = (folder: string, name: string): string | undefined => {
   const p = join(resolve(folder), name);
   if (!existsSync(p)) return undefined;
@@ -36,7 +32,6 @@ export const readSeller = (folder: string, name: string): string | undefined => 
 
 export const fileExists = (dir: string, name: string) => existsSync(join(dir, name));
 
-/** The generated bundle and Wrangler configuration, in a new directory only this user can read, outside the repository. */
 export function writeGenerated(bundle: HostedBundle, config: (bundlePath: string) => Record<string, unknown>) {
   const dir = mkdtempSync(join(tmpdir(), `crow-seller-${String(bundle.slug).replace(/[^a-z0-9-]/g, '')}-`));
   const bundlePath = join(dir, 'bundle.json');
@@ -48,7 +43,6 @@ export function writeGenerated(bundle: HostedBundle, config: (bundlePath: string
 
 export const main = fileURLToPath(new URL('../src/entry.ts', import.meta.url));
 
-/** One GET, never followed past a redirect: its status and body, or status 0 with no answer in time. */
 export async function probe(url: string, timeoutMs: number) {
   try {
     const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
@@ -58,7 +52,6 @@ export async function probe(url: string, timeoutMs: number) {
   }
 }
 
-/** A directory that exists, that only its owner can read, and that no git checkout holds. */
 export function privateDir(dir: string): { ok: true } | { ok: false; why: string } {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, why: `${dir} is not a directory: make it with mkdir -m 700` };
   if ((statSync(dir).mode & 0o077) !== 0) return { ok: false, why: `${dir} can be read by others: chmod 700 it` };

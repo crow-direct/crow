@@ -1,16 +1,16 @@
 name: id-check
 
-# A pull request names its task (a T-number with a file in docs/tasks/) or says "no ticket" (T-405).
-# Prepared as a draft: a workflow file is tier 3, Rafa's word. It reads the PR event and the checkout only.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  merge_group:
 
 permissions:
   contents: read
 
 jobs:
   id-check:
+    if: github.event_name == 'merge_group' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

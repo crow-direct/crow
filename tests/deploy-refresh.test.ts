@@ -1,6 +1,3 @@
-// N166: after a deploy that may have changed what runs, the deploy asks for a Crow Control build, so the page shows
-// the deploy within minutes, not after its two-hour wait. It never changes the deploy's exit code, and a refusal
-// before any upload, a dry run or a check-only run asks for none. No network: the command runner is a fake.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- a plain ESM script without type declarations
 import { CONSOLE_BUILD, finishDeploy, refreshConsole } from '../scripts/deploy-lib.mjs';
@@ -16,8 +13,8 @@ describe('the Crow Control build after a deploy (N166)', () => {
   it('starts a manual build of the console workflow, which always builds', async () => {
     const f = fake(0);
     expect(await refreshConsole(f.run)).toBe('Crow Control: a build started; the page shows this deploy in about 5 minutes.');
-    expect(f.calls).toEqual([{ cmd: 'gh', args: ['workflow', 'run', 'control-hourly.yml', '--repo', 'rafaeldavid/crow-ops-private', '--ref', 'main'] }]);
-    expect(CONSOLE_BUILD).toEqual({ repo: 'rafaeldavid/crow-ops-private', workflow: 'control-hourly.yml', ref: 'main' });
+    expect(f.calls).toEqual([{ cmd: 'gh', args: ['workflow', 'run', 'control-hourly.yml', '--repo', 'crow-direct/crow-ops-private', '--ref', 'main'] }]);
+    expect(CONSOLE_BUILD).toEqual({ repo: 'crow-direct/crow-ops-private', workflow: 'control-hourly.yml', ref: 'main' });
   });
 
   it('says so in one line and names the command when gh cannot start it', async () => {

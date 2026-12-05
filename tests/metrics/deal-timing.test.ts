@@ -1,5 +1,3 @@
-// T-066: deal-timing.mjs on fixtures. The run-once deal's events and blocks were read live once (2026-11-05); the
-// multi-deal sets are synthetic, timed by `at` alone, so every median and p90 below is computed by hand.
 import { describe, expect, it } from 'vitest';
 import { buildDealTiming, fundedDealsIn, primaryEvent, stepOf, templateOf } from '../../scripts/metrics/deal-timing.mjs';
 import { LANE, NOW, ONCE, onceBlocks, onceEvents } from './helpers';
@@ -7,7 +5,6 @@ import { LANE, NOW, ONCE, onceBlocks, onceEvents } from './helpers';
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const T0 = Date.parse('2026-11-05T10:00:00Z');
 
-/** One synthetic deal, timed by `at`: each stage's length in ms, in order. */
 function synthDeal(n: number, startMs: number, ms: { accept: number; agree: number; fund: number; deliver: number; decide: number; settle: number; final: number }) {
   const id = `0x${n.toString(16).padStart(64, '0')}`;
   const seq = n * 100;
@@ -51,14 +48,12 @@ describe('deal-timing on the run-once deal (read live, 2026-11-05)', () => {
     expect(out.deals[0].stagesMs).toEqual({ accept: 2000, agree: 6000, fund: 0, deliver: 24000, decide: 12000, settle: 0, final: 72000 });
     expect(stage('accept')).toMatchObject({ deals: 1, medianMs: 2000, p90Ms: 2000, crow: true });
     expect(stage('agree')).toMatchObject({ crow: false });
-    // Crow's processing: accept + fund + decide + settle = 2 + 0 + 12 + 0 s; party time: agree + deliver = 6 + 24 s.
     expect(out.totals.crowProcessingMs).toEqual({ deals: 1, medianMs: 14000, p90Ms: 14000 });
     expect(out.totals.partyMs).toEqual({ deals: 1, medianMs: 30000, p90Ms: 30000 });
     expect(out.totals.offeredToSettledMs).toEqual({ deals: 1, medianMs: 44000, p90Ms: 44000 });
   });
 
   it('reads the fund stage as 0: commitment.agreed is recorded when its funding transaction lands', () => {
-    // agreed.at 13:36:12 equals block 12069814's timestamp: the chain's wait shows in "agree" (T-066 Context, limit 2).
     expect(stage('fund')).toMatchObject({ medianMs: 0, clamped: 0 });
   });
 
@@ -77,18 +72,15 @@ describe('deal-timing on the run-once deal (read live, 2026-11-05)', () => {
 });
 
 describe('deal-timing quantiles, caps and gaps', () => {
-  // Ten deals; deal k (1..10) takes k s to accept, 10·k s to decide, and the rest fixed.
   const events = Array.from({ length: 10 }, (_, i) => synthDeal(i + 1, T0 + i * 60_000, { accept: (i + 1) * 1000, agree: 5000, fund: 12000, deliver: 20000, decide: (i + 1) * 10_000, settle: 0, final: 60000 })).flat();
   const crow = new Set([LANE]);
 
   it('takes nearest-rank medians and 90th percentiles', () => {
     const out = buildDealTiming({ events, blockTimes: new Map(), crow, nowMs: NOW });
     const stage = (id: string) => out.stages.find((s: { id: string }) => s.id === id);
-    // Ten values 1..10 s: the median is the 5th (5 s) and the p90 the 9th (9 s).
     expect(stage('accept')).toMatchObject({ deals: 10, medianMs: 5000, p90Ms: 9000 });
     expect(stage('decide')).toMatchObject({ deals: 10, medianMs: 50000, p90Ms: 90000 });
     expect(stage('fund')).toMatchObject({ medianMs: 12000, p90Ms: 12000 });
-    // Crow's processing per deal = k + 12 + 10k + 0 s = 11k + 12 s: the 5th is 67 s and the 9th 111 s.
     expect(out.totals.crowProcessingMs).toEqual({ deals: 10, medianMs: 67000, p90Ms: 111000 });
     expect(out.outcomes).toEqual({ Released: 10, Refunded: 0, other: 0 });
   });
@@ -135,14 +127,12 @@ describe('deal-timing quantiles, caps and gaps', () => {
     expect(out.indexLagMs).toEqual({ medianMs: null, p90Ms: null, events: null });
     expect(out.deals).toEqual([]);
     expect(out.gaps[0]).toBe('No operator node served its event log, so every figure reads unknown.');
-    // No log was read, so no line claims one stopped early.
     expect(out.gaps.some((g: string) => /stopped before the head/.test(g))).toBe(false);
   });
 
   it('counts every funded deal the event log holds, older than the window too', () => {
     const old = synthDeal(70, NOW - 30 * 86_400_000, { accept: 1000, agree: 1000, fund: 1000, deliver: 1000, decide: 1000, settle: 0, final: 1000 });
     const unfunded = synthDeal(80, T0, { accept: 1000, agree: 1000, fund: 1000, deliver: 1000, decide: 1000, settle: 0, final: 1000 }).filter((e) => e.type !== 'hold.funded');
-    // Ten funded deals in the window, one funded 30 days ago, one never funded: 11.
     expect(fundedDealsIn([...events, ...old, ...unfunded])).toBe(11);
     expect(buildDealTiming({ events: [...events, ...old], blockTimes: new Map(), crow, nowMs: NOW }).window.deals).toBe(10);
   });

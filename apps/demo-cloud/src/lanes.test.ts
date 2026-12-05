@@ -1,11 +1,3 @@
-// The relayer lanes' in-flight rows (T-219) in the world's storage, and the cutover case: a Durable Object restarted
-// between a broadcast and its receipt, for a funding, a delivery and a decision, as seen live at the T-213 cutover.
-//
-// The cutover case runs on anvil with a block every second (standing in for Sepolia), the contracts from contracts/out,
-// and examples/try.ts as the agents in their own process. Each world reaches the chain through its own JSON-RPC proxy.
-// Right after a deal lane's broadcast, the test copies the world's storage, cuts that world off from the chain and opens
-// a new world on the copy: what a deploy or an eviction leaves. A request the old world was serving is sent again to
-// the new one with the same Idempotency-Key and body, as a client retries. Needs `anvil` on PATH and `forge build`.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -34,23 +26,19 @@ describe('the lanes store (T-219)', () => {
       at = now;
       return d;
     };
-    // Opening with no row open: one row read (the list).
     expect(await lanes.load()).toEqual([]);
     expect(since()).toEqual({ read: 1, written: 0 });
-    // One row written per broadcast, and the same row again for a fee bump.
     await lanes.write(row(1, 7));
     expect(since()).toEqual({ read: 0, written: 1 });
     await lanes.write({ ...row(1, 7), hashes: [`0x${'1'.repeat(64)}`, `0x${'2'.repeat(64)}`] });
     await lanes.write(row(3, 2));
     since();
-    // Opening with one row open on each of two lanes: one row read each.
     const open = await lanes.load();
     expect(open.map((r) => [r.lane, r.nonce, r.hashes.length])).toEqual([
       [1, 7, 2],
       [3, 2, 1],
     ]);
     expect(since()).toEqual({ read: 2, written: 0 });
-    // One row deleted per applied receipt.
     await lanes.remove([row(1, 7)]);
     expect(since()).toEqual({ read: 0, written: 1 });
     await lanes.remove([]);
@@ -66,12 +54,10 @@ describe('the lanes store (T-219)', () => {
   it('keeps a rotated relayer key’s row apart from the old key’s at the same lane and nonce (red-team, 2026-11-04)', async () => {
     const lanes = new StorageLanes(new MemoryStorage());
     const old = row(3, 5);
-    // A new SEPOLIA_RELAYER_KEY deployed while the old key's row is open: its lane 3 sends at the same nonce.
     const rotated: LaneRow = { ...row(3, 5), from: `0x${'0B'.repeat(20)}`, hashes: [`0x${'2'.repeat(64)}`] };
     await lanes.write(old);
     await lanes.write(rotated);
     expect((await lanes.load()).map((r) => r.from)).toEqual([old.from, rotated.from]);
-    // Releasing the old row leaves the new one for a restart to land.
     await lanes.remove([old]);
     expect(await lanes.load()).toEqual([rotated]);
   });
@@ -79,14 +65,11 @@ describe('the lanes store (T-219)', () => {
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const ready = anvilAvailable() && existsSync(`${root}contracts/out/HoldbackRules.sol/HoldbackRules.json`);
-/** A relayer secret for this test only (anvil; guards no value). */
 const RELAYER = '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6';
-/** The demo's fee: 1 bp, minimum 0.01 tUSDC plus the 4.70 tUSDC gas quote a chain world adds (D33 as amended). */
 const ENV = { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '10000', OPERATOR_FEE_GAS: '4700000' };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const lc = (s: string) => s.toLowerCase();
 
-/** World storage that reports each lane row written, and counts the lane rows written, deleted and read. */
 class Watched implements WorldStorage {
   readonly lanes = { written: 0, deleted: 0, read: 0 };
   onLaneWrite: (() => void) | null = null;
@@ -94,7 +77,6 @@ class Watched implements WorldStorage {
   get<T = unknown>(key: string): Promise<T | undefined> {
     return this.inner.get<T>(key);
   }
-  /** The call in the last lane row written. */
   lastCall: string | undefined;
   async put(entries: Record<string, unknown>): Promise<void> {
     await this.inner.put(entries);
@@ -114,7 +96,6 @@ class Watched implements WorldStorage {
   }
 }
 
-/** Everything in `from`, as a Durable Object restarted now reads it. */
 async function copyOf(from: MemoryStorage): Promise<MemoryStorage> {
   const out = new MemoryStorage();
   const all = [...(await from.list({ prefix: '' }))];
@@ -122,10 +103,6 @@ async function copyOf(from: MemoryStorage): Promise<MemoryStorage> {
   return out;
 }
 
-/**
- * A JSON-RPC proxy to anvil for one world. Once `armed`, it answers the next broadcast, then calls `cut`. Once `dead`,
- * it answers every request 503, as a stopped Durable Object reaches nothing.
- */
 class Proxy {
   dead = false;
   armed = false;
@@ -168,7 +145,6 @@ const bytes = async (req: IncomingMessage): Promise<Buffer> => {
 };
 const read = async (req: IncomingMessage): Promise<string> => (await bytes(req)).toString('utf8');
 
-/** A request the test server sent again to the next world, as the client's retry. */
 interface Retried {
   path: string;
   headers: Record<string, string>;
@@ -184,7 +160,6 @@ interface Node {
   errors: string[];
 }
 
-/** One deal's events, with each party's address replaced by its role: two runs of try.ts compare as one shape. */
 function shape(log: readonly SettlementEvent[], id: string): unknown[] {
   const mine = log.filter((e) => e.commitmentId === id);
   const terms = mine.find((e) => e.type === 'commitment.offered')!.payload['terms'] as AnyCommitmentTerms;
@@ -235,7 +210,6 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
     await anvil?.stop();
   });
 
-  /** A world on `storage`, reaching anvil through a proxy of its own. */
   async function node(storage: MemoryStorage): Promise<Node> {
     const proxy = await Proxy.start(anvil.rpcUrl);
     proxies.push(proxy);
@@ -246,10 +220,6 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
     return { world, chain, storage: watched, proxy, dead: false, errors };
   }
 
-  /**
-   * Serves `first` on two origins (node 0 and node 1, as live.test.ts does) and runs its passes, always on the current
-   * world. A request the world died serving is sent again to the next world, with the same headers and body.
-   */
   async function serve(first: Node, replayed: Retried[]) {
     let current = first;
     const server = createServer(async (req, res) => {
@@ -275,7 +245,6 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
     let ticking = true;
     const loop = (async () => {
       while (ticking) {
-        // A stopped world's pass is left behind: its reads fail slowly, and the next world's passes start at once.
         const n = current;
         let done = false;
         void n.world.work().catch((e: Error) => n.errors.push(`work: ${e.message}`)).finally(() => (done = true));
@@ -286,7 +255,6 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
     return {
       urls: [`http://127.0.0.1:${port}`, `http://localhost:${port}`] as const,
       current: () => current,
-      /** Each deal-lane row written arms the world's proxy: the broadcast after it stops that world. */
       interrupt: (times: number, after: (n: Node) => Promise<Node>) => {
         let left = times;
         const arm = (n: Node) => {
@@ -321,7 +289,6 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
       expect(n.world.ready()).toBe(true);
     };
 
-    // The uninterrupted run.
     const plain = await node(new MemoryStorage());
     const replayedPlain: Retried[] = [];
     const a = await serve(plain, replayedPlain);
@@ -335,17 +302,14 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
     } finally {
       await a.close();
     }
-    // One row written and one deleted per transaction: the funding, the delivery and the decision.
     expect(plain.storage.lanes).toMatchObject({ written: 3, deleted: 3 });
     expect([...(await plain.storage.inner.list({ prefix: 'lane:' }))]).toEqual([]);
 
-    // The interrupted run: the world stops right after each of the three broadcasts, and the next opens on a copy.
     const first = await node(new MemoryStorage());
     const replayed: Retried[] = [];
     const b = await serve(first, replayed);
     const worlds: Node[] = [first];
     const opened: Array<{ laneRowsRead: number; rows: number }> = [];
-    /** The call each stopped world had just broadcast. */
     const kills: string[] = [];
     let run: { code: number | null; out: string };
     try {
@@ -365,35 +329,26 @@ describe.skipIf(!ready)(`a restart between broadcast and receipt (T-219; anvil f
     const last = worlds.at(-1)!;
     expect(run.code, run.out).toBe(0);
     expect(run.out).toMatch(/^done\s+commitment 0x[0-9a-f]{64} Released$/m);
-    // The buyer read its key: its released envelope opened the content key, and the hashes checked.
     expect(run.out).toMatch(/the buyer decrypted its copy, sha256 checked/);
     expect(worlds).toHaveLength(4);
     expect(kills).toEqual(['agreeAndFund', 'deliver', 'decide']);
-    // Each restarted world read one lane row when it opened, the transaction in flight.
     expect(opened).toEqual([
       { laneRowsRead: 1, rows: 1 },
       { laneRowsRead: 1, rows: 1 },
       { laneRowsRead: 1, rows: 1 },
     ]);
-    // The funding and the delivery were requests in flight; the client's retries got the mined results. A request in
-    // flight across two stops is retried twice.
     expect(new Set(replayed.map((r) => r.path.split('/').at(-1)))).toEqual(new Set(['agree', 'deliveries']));
     const id = /commitment (0x[0-9a-f]{64}) Released/.exec(run.out)![1]! as Hex32;
     const evm = last.world.chain as EvmSettlement;
-    // The same log as the uninterrupted run: the operator's labels, the adapter's records and every key at its turn.
     expect(shape(evm.log(), id)).toEqual(baseline!.shape);
     expect(evm.log().filter((e) => e.commitmentId === id && e.submittedVia === 'demo-op-1').map((e) => e.type)).toEqual(['commitment.offered', 'commitment.agreed', 'fee.operator', 'hold.funded', 'delivery.submitted', 'key.released']);
     expect(await evm.keysFor(id, (evm.log().find((e) => e.commitmentId === id && e.type === 'commitment.offered')!.payload['terms'] as AnyCommitmentTerms).buyer)).toHaveLength(1);
-    // Every row is gone once its receipt is applied and written.
     expect([...(await last.storage.inner.list({ prefix: 'lane:' }))]).toEqual([]);
-    // Each restarted world landed its row: on its first pass, or first in the retried request for the same deal.
     for (const w of worlds.slice(1)) expect(w.world.lastRecovery()?.failed ?? 0).toBe(0);
 
-    // The same key with the same body replays; with another body it is 409 (hard rule: idempotency).
     const funding = replayed.find((r) => r.path.endsWith('/agree'))!;
     const again = await last.world.fetch(new Request(`http://127.0.0.1${funding.path}`, { method: 'POST', headers: funding.headers, body: funding.body }), { node: 0, origin: 'http://127.0.0.1', client: '127.0.0.1' });
     expect(again.status).toBe(200);
-    // The agreement's own nonce, at the top of the agree body: still well formed, now another request.
     const body = JSON.parse(funding.body.toString('utf8')) as { nonce: string };
     body.nonce = `0x${'ab'.repeat(32)}`;
     const other = await last.world.fetch(new Request(`http://127.0.0.1${funding.path}`, { method: 'POST', headers: funding.headers, body: JSON.stringify(body) }), { node: 0, origin: 'http://127.0.0.1', client: '127.0.0.1' });

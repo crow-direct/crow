@@ -1,5 +1,3 @@
-// The ABIs a live chain imports (abis.json, written by scripts/evm-abis.mjs) must be the ones forge builds from
-// contracts/: a stale copy would encode calls the deployed contracts do not take. Skipped without forge output.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

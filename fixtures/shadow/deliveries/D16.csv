@@ -1,0 +1,41 @@
+ticket_id,received_at,channel,subject,label
+T-50001,2026-11-01,email,I was billed for an order I cancelled,billing
+T-50002,2026-11-01,chat,My package has not shown up yet,shipping
+T-50003,2026-11-02,phone,I can't log in to my account,account
+T-50004,2026-11-02,email,The website crashes when I add an item,technical
+T-50005,2026-11-03,chat,Do you have a physical store,other
+T-50006,2026-11-03,email,My invoice has the wrong company name,billing
+T-50007,2026-11-04,phone,The tracking number doesn't work,shipping
+T-50008,2026-11-04,chat,How do I change my username,account
+T-50009,2026-11-05,email,The checkout page shows a blank screen,technical
+T-50010,2026-11-06,chat,Your support was really helpful,other
+T-50011,2026-11-06,phone,I'm still waiting for my refund,billing
+T-50012,2026-11-07,email,My order went to the wrong city,shipping
+T-50013,2026-11-08,chat,I need to close my account,account
+T-50014,2026-11-09,email,The app won't open after the update,technical
+T-50015,2026-11-09,phone,Can you recommend a gift for my father,other
+T-50016,2026-11-10,email,My card was charged the wrong amount,billing
+T-50017,2026-11-10,chat,The courier never rang my bell,shipping
+T-50018,2026-11-11,email,I didn't get the verification email,account
+T-50019,2026-11-12,chat,I get an error when I upload a photo,technical
+T-50020,2026-11-12,email,Is your packaging recyclable,other
+T-50021,2026-11-13,phone,Half of my order is missing,shipping
+T-50022,2026-11-14,chat,I want to switch to annual billing,billing
+T-50023,2026-11-15,email,Someone else's address shows on my profile,account
+T-50024,2026-11-16,chat,Page keeps reloading on its own,technical
+T-50025,2026-11-16,email,How long does delivery to Spain take,shipping
+T-50026,2026-11-17,phone,Please send me a receipt for my last order,billing
+T-50027,2026-11-18,chat,I want to change my password,account
+T-50028,2026-11-18,email,The size filter shows no products,technical
+T-50029,2026-11-19,chat,I'd like to leave a review but can't find where,other
+T-50030,2026-11-20,email,I was charged for shipping on a free delivery order,billing
+T-50031,2026-11-20,phone,My parcel arrived soaked,shipping
+T-50032,2026-11-21,chat,I can't see my saved payment methods,account
+T-50033,2026-11-22,email,The mobile site cuts off the buy button,technical
+T-50034,2026-11-23,chat,What are your support hours,other
+T-50035,2026-11-24,email,The payment went through twice,billing
+T-50036,2026-11-25,phone,Delivery was scheduled for today but nobody came,shipping
+T-50037,2026-11-26,chat,I need to update my login email,account
+T-50038,2026-11-27,email,Payment form rejects a valid card,technical
+T-50039,2026-11-28,chat,Do you donate to charities,other
+T-50040,2026-11-29,email,I was billed after my free trial ended early,billing

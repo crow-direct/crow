@@ -1,5 +1,3 @@
-// The Worker's Durable Object around the seller: it refuses to start without its Sepolia-only secret, signs for the
-// pinned Sepolia deployment only, and keeps the alarm set while any deal is open, whatever request arrives.
 import { MemoryStorage } from '@holdback/demo-cloud';
 import { describe, expect, it } from 'vitest';
 import { SEPOLIA } from '../../../examples/deployments.ts';
@@ -15,7 +13,6 @@ class FakeStorage extends MemoryStorage {
   }
 }
 
-// Unreachable operators: nothing here needs them.
 const env = (seed?: string): Env => ({ AGENTS: undefined as never, OPERATOR_URLS: 'http://127.0.0.1:9,http://localhost:9', SELLER_URL: 'https://crow.direct/agents/test-seller', ...(seed ? { TEST_AGENTS_SEED: seed } : {}) });
 const get = (path: string) => new Request(`https://crow.direct/agents/test-seller${path}`);
 
@@ -38,7 +35,6 @@ describe('the crow-test-agents Durable Object', () => {
     const agents = new Agents({ storage }, env(`0x${'22'.repeat(32)}`));
     expect((await agents.fetch(get('/health'))).status).toBe(200);
     expect(storage.alarm).toBeNull();
-    // An open deal whose alarm chain was lost: the next request of any kind brings the alarm back.
     await storage.put({ 'o:000000001': 1, 'd:000000001': { n: 1, status: 'received' } });
     expect((await agents.fetch(get('/health'))).status).toBe(200);
     expect(storage.alarm).not.toBeNull();
@@ -51,7 +47,6 @@ describe('the crow-test-agents Durable Object', () => {
     expect(card.type).toBe('crow-buyer');
     expect(card.accepts.token).toBe(SEPOLIA!.token.address.toLowerCase());
     expect((await (await agents.fetch(get('/agent.json'))).json()).type).toBe('crow-agent');
-    // An open buyer deal is the buyer's alone: the seller's open count does not see it, and the alarm comes back.
     await storage.put({ 'buyer:o:0xab': 1, 'buyer:d:0xab': { id: '0xab', status: 'accepted' } });
     expect((await (await agents.fetch(get('/health'))).json()).open).toBe(0);
     expect((await (await agents.fetch(new Request('https://crow.direct/agents/test-buyer/health'))).json()).open).toBe(1);
@@ -59,8 +54,6 @@ describe('the crow-test-agents Durable Object', () => {
   });
 });
 
-// T-312: crow.direct is the test seller's home. The route on escrow.stream stays while the forwarding runs, and the
-// Worker answers it with a 308, which keeps a POST's method and body, so a buyer on the old URL still reaches it.
 describe('the crow-test-agents Worker on two hostnames', () => {
   const forwarded: string[] = [];
   const namespace = { idFromName: (n: string) => n, get: () => ({ fetch: async (r: Request) => (forwarded.push(`${r.method} ${r.url}`), new Response('ok')) }) };

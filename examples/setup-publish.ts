@@ -1,33 +1,3 @@
-// `publish` (T-552, ADR-0040 §4, §5): a folder that sells from a template publishes a standing offer, which any buyer
-// takes with site/take.mjs while no program of the seller runs. It needs no ETH, and Crow deploys nothing at this step:
-// the first take deploys the seller contract (T-549).
-//
-//   1. The check (setup-check.ts), as first-deal runs it: a folder that fails it publishes nothing.
-//   2. The seller contract's address: the CREATE2 address, through the public deterministic deployer, of the pinned
-//      HoldbackStandingSeller code with the folder's signing key, at salt 0. One address for every take (ADR-0040 §7).
-//   3. The template: the terms the folder's adapter would sign (verify.ts, publicOfferTerms), with the contract as the
-//      seller, the dates as offsets, the expiry and the offer's ID (core's templateFrom).
-//   4. A folder with finished work (work/ready.<ext>): the file sealed once, the ciphertext stored once on operator 1,
-//      one envelope for each of the three adjudicators, and that standing delivery inside the template. The content
-//      key is kept nowhere: the primary wraps it to each buyer on its accept.
-//   5. One filled example, from a placeholder buyer, as the contract's `termsOf` builds it (core's takeTerms; on anvil,
-//      setup-publish.test.ts compares it with the deployed contract's own answer).
-//   6. Only on the person's yes: `publish` without --expect prints the example and the hash of the template it would sign,
-//      and exits 3 having sent nothing. Run with `--expect <that hash>`, it builds the template again and signs only an
-//      equal one, so terms the operators serve differently in between are never signed (red team, T-552). The key signs
-//      the template's EIP-712 digest under the contract's domain. The command checks its own result:
-//      the signature recovers to the key, and the example take and its standing delivery pass the API's schemas.
-//   7. The mandate: the operators admit a seller by mandate, so the faucet grants one to the contract's address, as it
-//      grants one to each deal key with its quote (D73). The request names the contract and the folder's one holding
-//      address, which every per-deal grant already names. It lasts 30 days; `publish` run again renews it.
-//   8. The card entry site/take.mjs reads (`offers[].standing`), in the card's folder, and the record in crow.json.
-//
-// `--preview` prints the same and exits 0. `--replace` publishes the folder's current template in place of a live
-// one, and prints the old one's revocation. `--revoke` prints the signed revocation of each unexpired template of the
-// offer, after the contract's deployment for a contract no take deployed yet; any account with ETH sends them, and the
-// sender gains nothing. Templates are live by this machine's clock, which must agree with the operators' within 10
-// minutes before anything is signed.
-// Work that depends on the buyer's input (ADR-0040 §3) has no template here: the folder sells fixed work only.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,41 +15,69 @@ import { jcs, publicOfferTerms } from './verify.ts';
 
 const plain = (s: unknown, max = 300) => plainLine(String(s ?? '')).slice(0, max);
 const lc = (s: unknown) => String(s ?? '').toLowerCase();
-/** The public deterministic deployment proxy (ADR-0040 §4), as site/take.mjs pins it. */
 export const DETERMINISTIC_DEPLOYER: Address = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
 export const ZERO_SALT: Hex32 = `0x${'00'.repeat(32)}`;
-/** The most the operators' time and this machine's may differ before publish signs: 10 minutes. */
 export const CLOCK_SKEW_MS = 600_000;
-/** How long the faucet's mandate lasts, and so the template's default expiry: 30 days. */
 export const MANDATE_DAYS = 30;
-/** The placeholder buyer of the filled example: nobody's address and an all-zero encryption key. */
 export const EXAMPLE_BUYER: Address = `0x${'00'.repeat(19)}01`;
 const EXAMPLE_KEY = 'A'.repeat(43);
 const OFFER_ID = /^[A-Za-z0-9._-]{1,80}$/;
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z') as Timestamp;
 
-/** The seller contract's address for `key` at `salt`: CREATE2 through the deterministic deployer, of the pinned code with the key. */
 export function sellerAddressOf(key: Address, salt: Hex32 = ZERO_SALT): Address {
   const initCode = concat([STANDING_SELLER_CREATION_CODE, encodeAbiParameters([{ type: 'address' }], [key])]);
   return lc(getContractAddress({ opcode: 'CREATE2', from: DETERMINISTIC_DEPLOYER, salt, bytecode: initCode })) as Address;
 }
 
-/** The standing entry a card names for one offer: what site/take.mjs's entryOf reads. */
+export const SHOWN_FILE = 'publish-shown.json';
+const SHOWN_KEPT = 20;
+const UTC_SECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+export type Shown = { hash: string; offerId: string; expiresAt: string; replace: boolean };
+
+function shownLines(folder: string): Shown[] {
+  try {
+    const kept: J = JSON.parse(readFileSync(join(folder, SHOWN_FILE), 'utf8'));
+    const is = (value: unknown, shape: RegExp) => typeof value === 'string' && shape.test(value);
+    return (kept as J[]).filter((r) => is(r?.hash, /^0x[0-9a-f]{64}$/) && is(r.offerId, OFFER_ID) && is(r.expiresAt, UTC_SECONDS) && typeof r.replace === 'boolean');
+  } catch {
+    return [];
+  }
+}
+
+function keepShown(folder: string, line: Shown): void {
+  try {
+    writeWhole(join(folder, SHOWN_FILE), `${JSON.stringify([...shownLines(folder).filter((r) => r.hash !== line.hash), line].slice(-SHOWN_KEPT), null, 2)}\n`, 0o644);
+  } catch {
+  }
+}
+
+export function flagDifferences(shown: Shown, given: { offerId: string | undefined; usedOfferId: string; expiresAt: string | undefined; replace: boolean }): string[] {
+  const out: string[] = [];
+  if (given.usedOfferId !== shown.offerId) out.push(given.offerId === undefined ? `--offer-id is missing: the preview printed --offer-id ${shown.offerId}, and without it the offer is ${given.usedOfferId}` : `--offer-id is ${given.offerId}, and the preview printed --offer-id ${shown.offerId}`);
+  if (given.expiresAt !== shown.expiresAt) out.push(given.expiresAt === undefined ? `--expires is missing: the preview printed --expires ${shown.expiresAt}` : `--expires is ${given.expiresAt}, and the preview printed --expires ${shown.expiresAt}`);
+  if (given.replace !== shown.replace) out.push(shown.replace ? '--replace is missing: the preview printed it' : '--replace is given, and the preview did not print it');
+  return out;
+}
+
+const shellText = (s: string): string => (/^[A-Za-z0-9_@+:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+function commandWith(c: Call, own: string[]): string {
+  const replaced = ['--offer-id', '--expires', '--expect', '--replace', '--preview', '--revoke'];
+  const others = [...c.flags].filter(([flag]) => !replaced.includes(flag)).flatMap(([flag, value]) => (flag === '--test-world' ? [flag] : [flag, shellText(value)]));
+  return ['node', shellText(process.argv[1] ?? 'setup.mjs'), 'publish', ...others, ...own].join(' ');
+}
+
 export const entryOf = (r: StandingRecord) => ({ chainId: r.chainId, seller: r.seller, key: r.key, salt: r.salt, template: r.template, signature: r.signature });
 
-/** The folder's templates that a buyer can still take, by the operators' time: not expired and not revoked here. */
 export const liveRecords = (state: State, nowMs: number): StandingRecord[] => (state.standing ?? []).filter((r) => !r.revokeSignedAt && nowMs < Date.parse(r.template.expiresAt));
-/** The templates the card lists: the live ones no later `publish --replace` replaced, so each offer ID is listed once. */
 export const listedRecords = (state: State, nowMs: number): StandingRecord[] => liveRecords(state, nowMs).filter((r) => !r.replacedAt);
 
-/** The filled example: the template taken by a placeholder buyer at `createdAt`, as the contract's termsOf builds it. */
 export function exampleOf(template: StandingOffer, seller: Address, createdAt: Timestamp): { fill: TakeFill; terms: CommitmentTerms; id: Hex32 } {
   const fill: TakeFill = { buyer: EXAMPLE_BUYER, buyerPaymentAddress: EXAMPLE_BUYER, buyerEncryptionPublicKey: EXAMPLE_KEY, nonceSeed: ZERO_SALT, createdAt };
   const terms = takeTerms(template, fill, seller);
   return { fill, terms, id: commitmentId(terms) };
 }
 
-/** The key's EIP-712 `Revoke(bytes32 templateHash)` under the seller contract's domain, and the call that relays it. */
 export async function revocationOf(key: Hex, r: StandingRecord): Promise<{ templateHash: Hex32; to: Address; data: Hex }> {
   const th = templateHash(r.template);
   const keySignature = await privateKeyToAccount(key).signTypedData({ domain: { ...STANDING_SELLER_DOMAIN, chainId: r.chainId, verifyingContract: r.seller }, types: { Revoke: [{ name: 'templateHash', type: 'bytes32' }] }, primaryType: 'Revoke', message: { templateHash: th } });
@@ -87,19 +85,16 @@ export async function revocationOf(key: Hex, r: StandingRecord): Promise<{ templ
   return { templateHash: th, to: r.seller, data };
 }
 
-/** The deployment of the seller contract through the deterministic deployer: for a revocation before any take. */
 const deployLine = (key: Address, seller: Address) => ({
   step: 'deploy', ok: true, to: DETERMINISTIC_DEPLOYER, data: concat([ZERO_SALT, STANDING_SELLER_CREATION_CODE, encodeAbiParameters([{ type: 'address' }], [key])]), seller,
   detail: `A revocation sent to ${seller} before it has code changes nothing, and its receipt still says success. Only when cast code ${seller} prints 0x, send this transaction first, alone, from any account with ETH: it deploys the contract with your key and gives its sender no power. Never send it when the address has code: a second deployment fails and burns its gas.`,
 });
 
-/** One line for a revocation: the transaction, who may send it, and what it does. */
 const revokeLine = (rev: { templateHash: Hex32; to: Address; data: Hex }, r: StandingRecord) => ({
   step: 'revoke', ok: true, offerId: r.template.offerId, templateHash: rev.templateHash, chainId: r.chainId, to: rev.to, data: rev.data,
   detail: `Send this transaction from any account with ETH on chain ${r.chainId}, for example with cast send ${rev.to} ${rev.data.slice(0, 10)}...: the key signed it, so the sender gains nothing. It works once the contract has code: the first take deploys it, or the deploy line does. Until it is sent, the template can be taken until ${r.template.expiresAt}; a funded take still settles by its terms.`,
 });
 
-/** The card in the card's folder with `records` as its standing offers: other offers kept, `status` and the draft's marks dropped. */
 function writeCard(state: State, records: StandingRecord[], dropped: string[] = []): string {
   const card = state.card!;
   mkdirSync(card, { recursive: true });
@@ -107,7 +102,6 @@ function writeCard(state: State, records: StandingRecord[], dropped: string[] = 
   try {
     was = JSON.parse(readFileSync(join(card, CARD_FILE), 'utf8'));
   } catch {
-    // no card yet, or one that is not JSON: written anew
   }
   const ids = new Set([...records.map((r) => r.template.offerId), ...dropped]);
   const kept = Array.isArray(was?.offers) ? was.offers.filter((o: J) => !ids.has(o?.id)) : [];
@@ -121,7 +115,6 @@ function writeCard(state: State, records: StandingRecord[], dropped: string[] = 
   return file;
 }
 
-/** What `publish` sends, and to whom: printed before anything is sent, and alone by `publish --preview`. */
 function previewLine(c: Call, seller: Address, holding: string, file: boolean): Record<string, unknown> {
   return {
     step: 'preview',
@@ -136,11 +129,6 @@ function previewLine(c: Call, seller: Address, holding: string, file: boolean): 
   };
 }
 
-/**
- * The faucet's mandate for the seller contract, then a read until every operator lists it, up to `waitMs`. Returns
- * its end in ms, or throws naming the refusal. A refusal within the window of an earlier grant is no stop while the
- * mandate still lasts.
- */
 async function mandate(c: Call, reader: { trusted: J; sources(): string[] }, seller: Address, holding: string, clubId: string): Promise<number> {
   const end = async (): Promise<number> => {
     try {
@@ -148,7 +136,7 @@ async function mandate(c: Call, reader: { trusted: J; sources(): string[] }, sel
       const ends = (list as J[]).filter((x) => x?.clubId === clubId && Array.isArray(x?.scope?.roles) && x.scope.roles.includes('seller')).map((x) => Date.parse(x.scope.expiresAt)).filter(Number.isFinite);
       return ends.length ? Math.max(...ends) : 0;
     } catch (e) {
-      if (/not_found|disagree/.test((e as Error).message)) return 0; // no operator, or not every operator, lists it yet
+      if (/not_found|disagree/.test((e as Error).message)) return 0;
       throw e;
     }
   };
@@ -166,10 +154,6 @@ async function mandate(c: Call, reader: { trusted: J; sources(): string[] }, sel
   }
 }
 
-/**
- * The marker first-deal writes (setup.ts): from here on the command sends requests that name this folder, so a standing
- * offer starts the folder's dealing as a first deal does (D73: nothing named to a Crow-run host before the marker).
- */
 function marker(c: Call): void {
   const file = join(c.folder, FILES.marker);
   if (!existsSync(file)) {
@@ -179,7 +163,6 @@ function marker(c: Call): void {
   c.note({ step: 'marker', file, detail: 'The standing offer starts: the next requests are the first that name this folder to the operators.' });
 }
 
-/** `publish`: the standing offer of a folder that sells from a template. */
 export async function publish(c: Call): Promise<number> {
   const state = readState(c.folder);
   if (!state || !state.payout || !state.address) {
@@ -193,7 +176,7 @@ export async function publish(c: Call): Promise<number> {
   const offerId = c.flags.get('--offer-id') ?? state.name;
   if (!OFFER_ID.test(offerId)) throw new Error('--offer-id takes 1 to 80 letters, digits, dots, hyphens and underscores: the card\'s offer ID. Nothing was sent');
   const given = c.flags.get('--expires');
-  if (given !== undefined && !(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(given) && Number.isFinite(Date.parse(given)))) throw new Error('--expires takes a UTC time in whole seconds, such as 2027-01-31T00:00:00Z. Nothing was sent');
+  if (given !== undefined && !(UTC_SECONDS.test(given) && Number.isFinite(Date.parse(given)))) throw new Error('--expires takes a UTC time in whole seconds, such as 2027-01-31T00:00:00Z. Nothing was sent');
   const modes = ['--preview', '--replace', '--revoke'].filter((f) => c.flags.has(f));
   if (modes.length > 1) throw new Error(`give one of ${modes.join(', ')}. Nothing was sent`);
   if (c.flags.has('--preview')) return run(c, state, offerId, given);
@@ -203,7 +186,6 @@ export async function publish(c: Call): Promise<number> {
 async function run(c: Call, state: State, offerId: string, given: string | undefined): Promise<number> {
   const preview = c.flags.has('--preview');
   const nothing = preview ? 'Nothing was sent.' : 'Nothing was signed or sent.';
-  // 1. The check, first: a folder that fails it publishes nothing.
   const failed = (await runChecks(c.folder)).filter((r) => !r.ok);
   if (failed.length) {
     for (const r of failed) c.say({ step: 'check', ...r });
@@ -218,15 +200,11 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
   const holding = holdingAddressOf(key);
   const chainId = pin.domain.chainId;
   const now = await reader.settlementNow();
-  // This machine's clock bounds the template's life, not the operators' word: a template is live by local time, its
-  // default expiry counts from local time, and a signature waits while the two disagree by more than CLOCK_SKEW_MS.
   const local = Date.now();
   const rules = lc(pin.domain.verifyingContract) as Address;
   const mine = (r: StandingRecord) => r.template.offerId === offerId && r.chainId === chainId && r.key === keyAddress && lc(r.template.rules) === rules;
   const live = liveRecords(state, local).filter(mine);
 
-  // --revoke: each unexpired template's signed revocation, again when one was printed before; the card no longer
-  // lists the offer. The deployment comes first, for a contract no take has deployed yet.
   if (c.flags.has('--revoke')) {
     const unexpired = (state.standing ?? []).filter((r) => mine(r) && local < Date.parse(r.template.expiresAt));
     if (unexpired.length === 0) {
@@ -244,7 +222,6 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
     return 0;
   }
 
-  // The terms the folder's adapter signs, with the contract as the seller: read and built here, sent nowhere.
   const { discovered } = await pinnedSeller(c.operators, key);
   const config = loadConfig(join(c.folder, FILES.configuration));
   const clubId = String(config.clubId ?? discovered.clubId);
@@ -258,31 +235,50 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
   const file = existsSync(ready) ? readWorkFile(ready, false) : undefined;
   if (file && !file.bytes) throw new Error(`${ready} ${file.problem ?? 'cannot be read'}. ${nothing}`);
 
-  // A live template, and no --replace: it is kept as it is, and only its mandate is renewed. A folder whose terms or
-  // finished work changed since is told so: --replace publishes them.
-  const keep = !c.flags.has('--replace') ? live.filter((r) => !r.replacedAt).at(-1) : undefined;
+  const liveOne = (records: StandingRecord[]) => records.filter((r) => !r.replacedAt).at(-1);
+  const keep = !c.flags.has('--replace') ? liveOne(live) : undefined;
   const fileSha = file?.bytes ? `sha256:${createHash('sha256').update(file.bytes).digest('hex')}` : undefined;
   const drifted = keep !== undefined && (jcs({ rules, terms: templateFrom(terms, { rules, expiresAt: keep.template.expiresAt, offerId }).terms }) !== jcs({ rules: lc(keep.template.rules), terms: keep.template.terms }) || fileSha !== keep.template.delivery?.plaintextSha256);
   const driftAdvice = drifted ? { advice: `This folder's terms or finished work changed since the live template ${templateHash(keep!.template)} was signed, and it is kept as it was. Run publish --replace to sign the folder's current template.` } : {};
   const expiresAt = (given ?? iso(Math.floor(local / 1000) * 1000 + MANDATE_DAYS * 86_400_000)) as Timestamp;
   if (!keep && !(Date.parse(expiresAt) > local)) throw new Error(`--expires ${expiresAt} is not after this machine's time ${iso(local)}: no buyer could take the template. ${nothing}`);
   if (!preview && Math.abs(now - local) > CLOCK_SKEW_MS) throw new Error(`the operators' time ${iso(now)} and this machine's ${iso(local)} differ by more than ${CLOCK_SKEW_MS / 60_000} minutes: a template's dates count from them. Set this machine's clock, or name other operators. ${nothing}`);
-  // What the key will sign, shown first: the approval names it by a hash, so a template that differs from the one shown
-  // (another adjudicator, club, fee or policy the operators serve, or a changed folder) is never signed.
   const shownTemplate = keep?.template ?? templateFrom(terms, { rules, expiresAt, offerId });
-  const shownHash = keccak256(stringToBytes(jcs({ chainId, rules, seller, key: keyAddress, offerId, expiresAt: shownTemplate.expiresAt, terms: shownTemplate.terms, file: keep ? (keep.template.delivery?.plaintextSha256 ?? null) : (fileSha ?? null) })));
+  const hashOf = (id: string, t: StandingOffer, sha: string | undefined) => keccak256(stringToBytes(jcs({ chainId, rules, seller, key: keyAddress, offerId: id, expiresAt: t.expiresAt, terms: t.terms, file: sha ?? null })));
+  const shownHash = hashOf(offerId, shownTemplate, keep ? keep.template.delivery?.plaintextSha256 : fileSha);
   const expect = c.flags.get('--expect');
   if (preview || (!keep && expect === undefined)) {
     const approve = ['--offer-id', offerId, '--expires', shownTemplate.expiresAt, '--expect', shownHash, ...(c.flags.has('--replace') ? ['--replace'] : [])].join(' ');
+    if (!keep) keepShown(c.folder, { hash: shownHash, offerId, expiresAt: shownTemplate.expiresAt, replace: c.flags.has('--replace') });
     c.say({ ...previewLine(c, seller, holding, !keep && !!file), offerId, seller, key: keyAddress, expiresAt: shownTemplate.expiresAt, ...(keep ? { kept: templateHash(keep.template), ...driftAdvice } : { approve, next: `Show the person the example: every take is these terms with the buyer's own fields, binding until ${shownTemplate.expiresAt}. On their yes, run publish again with: ${approve}` }), ...(file ? { file: { path: ready, bytes: file.bytes!.length } } : { delivery: 'work done after funding: deliver delivers each take' }), example: exampleOf(shownTemplate, seller, createdAt).terms, sent: 'nothing: nothing is signed or sent before the person approves the example.' });
     return preview ? 0 : 3;
   }
-  if (!keep && expect !== shownHash) throw new Error(`the template is not the one shown (--expect ${plain(expect, 80)}; it is ${shownHash} now): the operators' answers or this folder changed since. Run publish without --expect to see it again. ${nothing}`);
+  if (expect !== undefined && expect !== shownHash) {
+    const line = shownLines(c.folder).find((r) => r.hash === expect);
+    const differs = line ? flagDifferences(line, { offerId: c.flags.get('--offer-id'), usedOfferId: offerId, expiresAt: given, replace: c.flags.has('--replace') }) : [];
+    if (!keep || differs.length) {
+      const id = line?.offerId ?? offerId;
+      const replace = line?.replace ?? c.flags.has('--replace');
+      const wouldKeep = replace ? undefined : liveOne((state.standing ?? []).filter((r) => !r.revokeSignedAt && local < Date.parse(r.template.expiresAt) && r.offerId === id && r.chainId === chainId && r.key === keyAddress && lc(r.template.rules) === rules));
+      const would = line && (wouldKeep ? hashOf(id, wouldKeep.template, wouldKeep.template.delivery?.plaintextSha256) : Date.parse(line.expiresAt) > local ? hashOf(id, templateFrom(terms, { rules, expiresAt: line.expiresAt as Timestamp, offerId: id }), fileSha) : undefined);
+      const works = line !== undefined && would === expect;
+      const again = commandWith(c, ['--offer-id', id, ...(wouldKeep ? ['--preview'] : replace ? ['--replace'] : [])]);
+      const run = works ? commandWith(c, ['--offer-id', id, '--expires', line.expiresAt, '--expect', line.hash, ...(line.replace ? ['--replace'] : [])]) : again;
+      const changed = "the operators' answers or this folder changed since";
+      const seeAgain = 'Run the command in "run" to see the template again';
+      const why = !line
+        ? `no preview in this folder printed that --expect, so the hash is mistyped, or another folder or an earlier setup.mjs printed it${given === undefined ? '. --expires is missing too: the approve line carries it' : ''}. ${seeAgain}`
+        : works ? `${differs.join('; ')}. The command in "run" has the flags shown. It signs that template, so run it only on the person's yes to that example`
+          : !wouldKeep && Date.parse(line.expiresAt) <= local ? `${differs.join('; ')}. And the printed --expires ${line.expiresAt} has passed, so that approve signs nothing now. ${seeAgain}`
+            : `${differs.length ? `${differs.join('; ')}. With the printed flags the template still differs: ` : ''}${changed}. ${seeAgain}`;
+      c.say({ step: 'publish', ok: false, offerId, detail: `the template is not the one shown (--expect ${plain(expect, 80)}; it is ${shownHash} now): ${why}. ${nothing}`, run });
+      return 1;
+    }
+  }
   let record: StandingRecord;
   if (keep) {
     record = keep;
   } else {
-    // 4. Finished work: sealed once, stored once on operator 1, with one envelope for each adjudicator.
     c.say(previewLine(c, seller, holding, !!file));
     marker(c);
     let delivery: StandingDeliveryBody | undefined;
@@ -291,7 +287,6 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
       const stored: J = await reader.call('POST', '/v1/ciphertext', sealed.ciphertext, c.operators[0]);
       const sha = `sha256:${createHash('sha256').update(sealed.ciphertext).digest('hex')}`;
       if (stored?.id !== sha || stored?.bytes !== sealed.ciphertext.length || typeof stored?.uri !== 'string' || new URL(stored.uri).origin !== new URL(c.operators[0]!).origin) throw new Error(`operator 1 stored the ciphertext as ${plain(stored?.id, 80)} at ${plain(stored?.uri, 200)}, not ${sha} on its own origin. Nothing was signed`);
-      // The file as the store serves it: take.mjs reads it there before it shows a take.
       const back = new Uint8Array(await (await fetch(stored.uri, { redirect: 'error', signal: AbortSignal.timeout(30_000) })).arrayBuffer());
       if (`sha256:${createHash('sha256').update(back).digest('hex')}` !== sha) throw new Error(`the store does not serve the ciphertext at ${plain(stored.uri, 200)}. Nothing was signed`);
       const a = terms.adjudication;
@@ -301,7 +296,6 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
     }
     const template = templateFrom(terms, { rules, expiresAt, offerId, ...(delivery ? { delivery } : {}) });
 
-    // 6. The key signs the template; the command checks its own result before anything else is written.
     const signature = await privateKeyToAccount(key).sign({ hash: templateDigest(template, seller, chainId) });
     record = { offerId, chainId, seller, key: keyAddress, salt: ZERO_SALT, template, signature, publishedAt: iso(Date.now()) };
     const example = exampleOf(template, seller, createdAt);
@@ -318,7 +312,6 @@ async function run(c: Call, state: State, offerId: string, given: string | undef
     for (const old of live) c.say(revokeLine(await revocationOf(key, old), old));
   }
 
-  // 7. The mandate, then 8. the card. The card is written before the mandate, so a refused grant leaves the published entry.
   const card = writeCard(state, listedRecords(state, local));
   if (keep) marker(c);
   let until: number;

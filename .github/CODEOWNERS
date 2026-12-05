@@ -1,7 +1,8 @@
-# Human gates (docs/team.md): the API contract and ADRs need Rafa's review.
 /spec/           @rafaeldavid
 /docs/decisions/ @rafaeldavid
 /contracts/      @rafaeldavid
 /.github/        @rafaeldavid
 /.claude/        @rafaeldavid
 /CLAUDE.md       @rafaeldavid
+/vault/          @rafaeldavid
+/apps/slack-app/ @rafaeldavid

@@ -1,4 +1,3 @@
-// Judge providers (T-009): fake and recorded. No network.
 import { canonicalJson } from '@holdback/core';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

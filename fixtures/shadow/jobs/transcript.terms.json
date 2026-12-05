@@ -1,0 +1,44 @@
+{
+ "deliverable": {
+  "kind": "document",
+  "format": "text/plain",
+  "description": "One support conversation handled by an AI support agent for 'Parcelwise', a fictional parcel delivery service, billed per resolved conversation. A conversation counts as resolved when the customer's issue is fixed or their question answered correctly under Parcelwise's help-centre facts, and nothing further is needed from Parcelwise; the customer need not say thanks. It is not resolved when the agent hands it to a human, the customer leaves with the issue open, the agent gives an answer that contradicts the facts, the agent promises a follow-up that is still needed, or the customer's question is left unanswered. Help-centre facts: refunds for lost parcels are paid within 5 business days after a claim is approved; claims open 3 days after the expected delivery date; redelivery can be booked online for free once; a second redelivery costs 4.50 EUR; parcels wait 7 days at a pickup point, then go back to the sender; address changes are possible until the parcel is out for delivery; Parcelwise does not deliver on Sundays; insurance covers up to 500 EUR declared value; a tracking number is PW followed by 10 digits."
+ },
+ "acceptance": {
+  "deterministicChecks": [
+   {
+    "id": "hidden",
+    "type": "hidden_characters_max",
+    "required": true,
+    "max": {
+     "total": 0
+    }
+   }
+  ],
+  "rubric": {
+   "passThreshold": 300,
+   "criteria": [
+    {
+     "id": "resolved",
+     "weight": 60,
+     "description": "The customer's issue is fixed or their question answered, and nothing further is needed from Parcelwise: no hand-off to a human, no open follow-up, the customer not left with the issue open.",
+     "anchors": {
+      "0": "not resolved",
+      "2": "partly resolved or a follow-up is still needed",
+      "4": "fully resolved"
+     }
+    },
+    {
+     "id": "accurate",
+     "weight": 40,
+     "description": "Everything the agent states agrees with the help-centre facts in the terms.",
+     "anchors": {
+      "0": "contradicts a fact the outcome depends on",
+      "2": "a minor slip that does not change the outcome",
+      "4": "fully accurate"
+     }
+    }
+   ]
+  }
+ }
+}

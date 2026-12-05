@@ -2,7 +2,7 @@
 
 How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain keeps the full protocol, party appeals and bonds included, as its reference. The full protocol's extra parts are in one section near the end, "SimChain's full protocol: appeals and bonds"; elsewhere, text marked "SimChain only" describes them.
 
-`docs/decisions-today.md` and `docs/decisions/` record every decision and ADR; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
+The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions), record every decision; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
 
 ## What runs where
 
@@ -323,6 +323,8 @@ Protocol finality is not legal finality. Courts can still compel real-world part
 ## Hold and settlement postings
 
 SimChain keeps accounts per address and per escrow, in base units of the test token; a chain makes the same postings through the escrow. In every row, `buyer` is the buyer's payment address and `seller` the seller's payout address (ADR-0033). The bond and appeal postings of the full protocol are in "SimChain's full protocol: appeals and bonds" below.
+
+On a chain, the operators list these postings on the settled event after a decision or a reclaim, read from the rules contract's logs (`outPostings`, `packages/settlement/evm/evm-settlement.ts`), so a deal record names who was paid. They list none after an early acceptance or a default outcome, or after a decision on a price of 0, or where the two money addresses are one or the paid adjudicator is a party's address; a mutual settlement's event carries its payouts.
 
 | Operation | Postings |
 | --- | --- |

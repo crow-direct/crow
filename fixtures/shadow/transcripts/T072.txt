@@ -1,0 +1,8 @@
+Customer: Where is PW6671902248
+Agent: Hello. PW6671902248 arrived at the depot in Nuremberg this morning and is scheduled for delivery tomorrow.
+Customer: not today?
+Agent: Not today. Parcels that reach the depot after the morning loading go out the next delivery day.
+Customer: ok
+Agent: Do you need anything else for this parcel?
+Customer: no
+Agent: Then you are set. It will be delivered tomorrow.

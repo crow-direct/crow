@@ -1,0 +1,24 @@
+{
+  "deliverable": {
+    "kind": "dataset",
+    "description": "An evaluation batch: 100 multiple-choice questions that test a model on reading invoices (totals, due dates, tax, line items), with the answer letter and a public source link for each. One CSV with the columns id, question, choice_a, choice_b, choice_c, choice_d, answer, source_url.",
+    "format": "text/csv"
+  },
+  "price": "50000000",
+  "deliverWithinSec": 82800,
+  "checks": [
+    { "id": "columns", "type": "csv_columns_exact", "required": true, "columns": ["id", "question", "choice_a", "choice_b", "choice_c", "choice_d", "answer", "source_url"] },
+    { "id": "rows", "type": "row_count_range", "required": true, "min": 100, "max": 100 },
+    { "id": "unique-id", "type": "unique_key", "required": true, "columns": ["id"] },
+    { "id": "unique-question", "type": "unique_key", "required": true, "columns": ["question"] },
+    { "id": "id-format", "type": "regex_match_rate_min", "required": true, "column": "id", "pattern": "^Q[0-9]{3}$", "minBps": 10000 },
+    { "id": "question-length", "type": "regex_match_rate_min", "required": true, "column": "question", "pattern": "^[^\\n]{20,400}$", "minBps": 10000 },
+    { "id": "choice-a", "type": "regex_match_rate_min", "required": true, "column": "choice_a", "pattern": "^[^\\n]{1,200}$", "minBps": 10000 },
+    { "id": "choice-b", "type": "regex_match_rate_min", "required": true, "column": "choice_b", "pattern": "^[^\\n]{1,200}$", "minBps": 10000 },
+    { "id": "choice-c", "type": "regex_match_rate_min", "required": true, "column": "choice_c", "pattern": "^[^\\n]{1,200}$", "minBps": 10000 },
+    { "id": "choice-d", "type": "regex_match_rate_min", "required": true, "column": "choice_d", "pattern": "^[^\\n]{1,200}$", "minBps": 10000 },
+    { "id": "answer-letter", "type": "regex_match_rate_min", "required": true, "column": "answer", "pattern": "^[ABCD]$", "minBps": 10000 },
+    { "id": "source-link", "type": "regex_match_rate_min", "required": true, "column": "source_url", "pattern": "^https://[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(/[^ \\n]{0,300})?$", "minBps": 10000 },
+    { "id": "hidden-characters", "type": "hidden_characters_max", "required": true, "max": { "total": 0 } }
+  ]
+}

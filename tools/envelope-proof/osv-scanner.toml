@@ -5,9 +5,8 @@
 # None can be fixed by a bump: each fixed version, where one exists, is outside a range that risc0-zkvm 3.1.0's own
 # dependencies pin. No released RISC Zero version moves them either (crates.io index, 2026-11-19): rzup 0.6.0 still
 # requires rsa ^0.9, and risc0-groth16 5.0.0-rc.1 still requires ark-groth16 ^0.5, which brings tracing-subscriber 0.2.
-# The scan reports the tracing-subscriber finding under its GHSA ID, so the GHSA entry is the one that matches and the
-# RUSTSEC entry shows as unused (measured, PR 725's scan). Both stay, in case the advisory database changes which ID
-# it reports.
+# The scan reports the tracing-subscriber finding under its GHSA ID (CVE-2025-58160), so that entry is the one kept;
+# the RUSTSEC-2025-0055 entry showed as unused and was removed (T-639). Add it back if the scan reports that ID again.
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
@@ -15,14 +14,9 @@ ignoreUntil = 2027-01-18
 reason = "2026-11-19: rsa 0.9.10, Marvin timing side channel on RSA private-key operations; fixed in 0.10.0. Cannot move: rzup 0.5.2 requires rsa ^0.9, and risc0-zkvm 3.1.0 requires rzup ^0.5.2. Not reachable (inferred): rzup signs only on its publish path (src/distribution/s3.rs) and verifies on download; risc0-zkvm and risc0-build call only its version lookups, and the prototype holds no RSA private key."
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2025-0055"
-ignoreUntil = 2027-01-18
-reason = "2026-11-19: tracing-subscriber 0.2.25, log poisoning with ANSI escapes when it logs untrusted input; fixed in 0.3.20. Cannot move: ark-relations 0.5.1 requires ^0.2, through ark-groth16 0.5.0 and risc0-groth16 3.0.6 to risc0-zkvm 3.1.0. Not reachable (measured in the sources): ark-relations uses it only in r1cs/trace.rs (ConstraintLayer), which acts only under an installed tracing subscriber, and the prototype installs none; it also proves succinct receipts only (ProverOpts::succinct(), host/src/main.rs)."
-
-[[IgnoredVulns]]
 id = "GHSA-xwfj-jgwm-7wp5"
 ignoreUntil = 2027-01-18
-reason = "2026-11-19: the GitHub ID of RUSTSEC-2025-0055 (CVE-2025-58160), the same tracing-subscriber 0.2.25 finding; same reason as that entry."
+reason = "2026-11-19: GHSA-xwfj-jgwm-7wp5 (RUSTSEC-2025-0055, CVE-2025-58160): tracing-subscriber 0.2.25, log poisoning with ANSI escapes when it logs untrusted input; fixed in 0.3.20. Cannot move: ark-relations 0.5.1 requires ^0.2, through ark-groth16 0.5.0 and risc0-groth16 3.0.6 to risc0-zkvm 3.1.0. Not reachable (measured in the sources): ark-relations uses it only in r1cs/trace.rs (ConstraintLayer), which acts only under an installed tracing subscriber, and the prototype installs none; it also proves succinct receipts only (ProverOpts::succinct(), host/src/main.rs)."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2025-0141"

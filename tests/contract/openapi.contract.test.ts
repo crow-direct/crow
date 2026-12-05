@@ -1,8 +1,3 @@
-// HTTP contract test (ADR-0017 §11, T-015). The snap runner drives SimChain directly, so the contract is proven
-// on the HTTP flows instead: the examples' agent (examples/agent.ts: fetch, viem, tweetnacl and nothing else)
-// and the sim-world flows run against a sim world's operators, every request to an operator is recorded, and
-// every response is checked against spec/openapi.json: status listed, required headers present and valid,
-// content type documented, body valid. Every documented operation must be exercised.
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROBLEM_TYPES } from '../../packages/core/src/problem.ts';
 import { canonicalKeccak } from '../../packages/core/src/canonical.ts';
-import { holdbackDomain } from '../../packages/core/src/eip712.ts';
+import { holdbackDomain, signMessage } from '../../packages/core/src/eip712.ts';
+import { readTokenHeader } from '../../packages/core/src/private.ts';
+import { sealProposal } from '../../packages/core/src/crypto/proposal.ts';
 import { testAccount } from '../../apps/operator/src/accounts.ts';
 import { signRegistration } from '../../apps/operator/src/registrations.ts';
 import { simRegistry } from '../../apps/operator/src/registry.ts';
@@ -33,7 +30,7 @@ describe('spec/openapi.json, the document', () => {
     expect(readFileSync(here('../../spec/openapi.json'), 'utf8')).toBe(serialize(buildOpenApi()));
     expect(checkOpenApiDocument()).toMatchObject({ ok: true, errors: [] });
     const stale = JSON.parse(readFileSync(here('../../spec/openapi.json'), 'utf8'));
-    stale.components.schemas.TokenAmount.properties.amount.pattern = '^[0-9.]+$'; // a hand edit
+    stale.components.schemas.TokenAmount.properties.amount.pattern = '^[0-9.]+$';
     const file = join(mkdtempSync(join(tmpdir(), 't015-')), 'openapi.json');
     writeFileSync(file, serialize(stale));
     expect(checkOpenApiDocument({ file }).errors.join()).toMatch(/stale/);
@@ -43,21 +40,16 @@ describe('spec/openapi.json, the document', () => {
     const api = readFileSync(here('../../docs/api.md'), 'utf8');
     const rows = [...api.matchAll(/^\| (GET|POST) \| `([^`]+)`( \(planned[^)]*\))? \|/gm)];
     const norm = (method: string, path: string) => `${method} ${path.split('?')[0]!.replace(/\{[^}]+\}/g, '{}')}`;
-    // api.md writes one row per prepare kind as /v1/prepare/{kind}; the document has one operation per kind.
     const served = new Set(rows.filter((r) => !r[3]).flatMap(([, m, p]) => (p === '/v1/prepare/{kind}' ? Object.keys(DOC.paths).filter((x) => x.startsWith('/v1/prepare/')).map((x) => `POST ${x}`) : [norm(m!, p!)])));
     const planned = new Set(rows.filter((r) => r[3]).map(([, m, p]) => norm(m!, p!)));
     const documented = new Set(OPERATIONS.map((o) => norm(...(o.key.split(' ') as [string, string]))));
     expect([...documented].sort()).toEqual([...served].sort());
     expect(DOC['x-holdback-planned'].map((p: J) => norm(p.method, p.path)).sort()).toEqual([...planned].sort());
-    // D39: a planned route answers 501 not_implemented with a Link to its source, so each row names one.
     for (const p of DOC['x-holdback-planned']) expect(p.source, p.path).toMatch(/^https:\/\/\S+$/);
     expect(rows.filter((r) => r[3]).every((r) => /^ \(planned: 501 today; /.test(r[3]!))).toBe(true);
   });
 
   it("documents every route the operator's router names: a route added to server.ts or the SDK's write table without the document fails", () => {
-    // The router is code, not a table, so read the path literals it compares against: segments in server.ts
-    // (s[N] === '...'), whole paths, and the write routes in the SDK's operationOf. Each must be a literal
-    // segment of some documented path; the prepare kinds and trigger kinds must match the document exactly.
     const server = readFileSync(here('../../apps/operator/src/server.ts'), 'utf8');
     const ops = readFileSync(here('../../packages/sdk/src/operations.ts'), 'utf8');
     const start = ops.indexOf('export function operationOf');
@@ -84,14 +76,12 @@ describe('spec/openapi.json, the document', () => {
       expect(op.operationId, key).toMatch(/^[a-z][A-Za-z]+$/);
       expect(op.summary.length, key).toBeGreaterThan(5);
       expect(op.description.length, key).toBeGreaterThan(40);
-      // T-030 (review F7): tool generators cap descriptions near 300 characters; the long lists live in externalDocs.
       expect(op.description.length, key).toBeLessThanOrEqual(300);
       expect(groups, key).toContain(op.tags[0]);
       expect(op.tags.slice(1), key).toEqual(op.tags.length > 1 ? ['core'] : []);
       if (path.startsWith('/v1/prepare/')) expect(op.description, key).toMatch(/\*\*Verify before you sign\.\*\*/);
     }
     expect(DOC.externalDocs.url).toMatch(/^https:\/\//);
-    // The happy path, tagged `core` so a tool generator can load only these (D39).
     const core = OPERATIONS.filter((o) => DOC.paths[o.key.split(' ')[1]!][o.key.split(' ')[0]!.toLowerCase()].tags.includes('core')).map((o) => o.operationId);
     expect(core.sort()).toEqual(['fundFromFaucet', 'getAdjudicator', 'getCiphertext', 'getClub', 'getCommitment', 'getCommitmentTerms', 'getDiscovery', 'listCommitmentEvents', 'listReleasedKeys', 'prepareAgreeAndFund', 'prepareDelivery', 'prepareOffer', 'submitAgreement', 'submitDelivery', 'submitOffer', 'uploadCiphertext']);
     expect(DOC.paths['/v1/faucet'].post.tags[0]).toBe('demo');
@@ -136,15 +126,12 @@ describe('spec/openapi.json, the document', () => {
   });
 });
 
-// ---- the running operator -------------------------------------------------------------------------------
-
 let world: SimWorld;
 let extra: RunningOperator;
 let feeNode: RunningOperator;
 const exchanges: Exchange[] = [];
 const realFetch = globalThis.fetch;
 
-/** Records every request to an operator of this test, response body included, and passes it through. */
 function recording(operators: string[]): typeof fetch {
   const origins = new Set(operators.map((o) => new URL(o).origin));
   return async (input, init) => {
@@ -167,8 +154,6 @@ function recording(operators: string[]): typeof fetch {
 
 beforeAll(async () => {
   world = await startSimWorld({ env: {}, onError: () => {}, pollMs: 50 });
-  // A third node over the same chain: one read per minute and a relay policy that declines everything, for
-  // the 429 and 403 relay_refused answers.
   extra = await startOperator({
     settlement: world.chain,
     registry: simRegistry(world.chain),
@@ -178,7 +163,6 @@ beforeAll(async () => {
     rateLimit: { reads: 1, writes: 100, windowMs: 60_000 },
     policy: () => ({ type: 'relay_refused', detail: 'this test node relays nothing' }),
   });
-  // A fourth node that charges D33's operator fee (ADR-0023), for the third prepared slot and the 402 answer.
   feeNode = await startOperator({
     settlement: world.chain,
     registry: simRegistry(world.chain),
@@ -199,7 +183,6 @@ afterAll(async () => {
 const ints = (types: J, type: string, v: J): J =>
   type.endsWith('[]') ? v.map((x: J) => ints(types, type.slice(0, -2), x)) : types[type] ? Object.fromEntries(types[type].map((f: J) => [f.name, ints(types, f.type, v[f.name])])) : /^u?int\d*$/.test(type) ? BigInt(v) : v;
 
-/** Signs each slot of a prepared message with the agent that is its signer (no verification: a contract test). */
 async function signed(p: J, agents: Agent[]): Promise<{ path: string; body: J }> {
   for (const s of p.sign) {
     const agent = agents.find((a) => a.address === s.signer.toLowerCase())!;
@@ -211,7 +194,6 @@ async function signed(p: J, agents: Agent[]): Promise<{ path: string; body: J }>
   return { path: p.submit.path, body: p.submit.body };
 }
 
-/** A raw request to an operator, for answers an Agent would throw on. */
 async function http(method: 'GET' | 'POST', url: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: J; headers: Headers }> {
   const res = await fetch(url, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const text = await res.text();
@@ -251,7 +233,6 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
       return { buyer, seller, id: offer.id, terms: offer.terms };
     };
 
-    // Discovery and documents.
     await http('GET', `${api}/.well-known/holdback.json`);
     await http('GET', `${api}/v1/status`);
     const served = await http('GET', `${api}/v1/openapi.json`);
@@ -260,9 +241,8 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const llms = await http('GET', `${api}/llms.txt`);
     expect(llms.body).toContain(`${api}/v1/openapi.json`);
     expect(llms.body).toContain('https://crow.direct/llms.txt');
-    expect(llms.body).toContain('https://raw.githubusercontent.com/rafaeldavid/crow/main/docs/api.md');
+    expect(llms.body).toContain('https://raw.githubusercontent.com/crow-direct/crow/main/docs/api.md');
 
-    // 1. examples/buy-dataset: offer, agree and fund, encrypted delivery, release, the buyer opens the data.
     const a = await held();
     await a.seller.deliver(a.terms, new TextEncoder().encode(CSV));
     expect((await a.buyer.waitFor(a.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
@@ -270,7 +250,10 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     await a.buyer.call('GET', `/v1/balances/${a.buyer.address}`);
     await a.buyer.call('GET', `/v1/commitments/${a.id}/receipts`);
     await a.buyer.call('GET', `/v1/commitments/${a.id}/judgment`);
-    await a.buyer.call('GET', `/v1/commitments/${a.id}/terms`); // T-025
+    await a.buyer.call('GET', `/v1/commitments/${a.id}/judgments`);
+    for (let i = 0; i < 50 && (await fetch(`${api}/v1/commitments/${a.id}/deletion`)).status !== 200; i++) await new Promise((r) => setTimeout(r, 100));
+    await a.buyer.call('GET', `/v1/commitments/${a.id}/deletion`);
+    await a.buyer.call('GET', `/v1/commitments/${a.id}/terms`);
     await a.buyer.call('GET', `/v1/agents/${world.info.accounts[0]!.address}`);
     await a.buyer.call('GET', '/v1/adjudicators');
     await a.buyer.call('GET', `/v1/commitments?party=${a.buyer.address}&role=buyer&escrowState=Released&escrowState=Refunded`);
@@ -278,7 +261,6 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect(first.nextCursor).toEqual(expect.any(String));
     await a.buyer.call('GET', `/v1/commitments/${a.id}/events?limit=1&cursor=${first.nextCursor}`);
 
-    // 2. Refund on failed checks, then the seller appeals (the full protocol: the terms name an appeal window).
     const b = await held({ timing: { appealWindowSec: 300 } });
     await b.seller.deliver(b.terms, new TextEncoder().encode('customer_id,email\n'));
     expect((await b.buyer.waitFor(b.id, ['Released', 'Refunded'])).escrowState).toBe('Refunded');
@@ -286,7 +268,6 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const appealed = await signed(await b.seller.call('POST', '/v1/prepare/appeal', { commitmentId: b.id, appellant: b.seller.address }), [b.seller]);
     expect((await b.seller.call('POST', appealed.path, appealed.body)).appealState).not.toBe('none');
 
-    // 3. Early accept by the buyer while the primary adjudicator is silent.
     const c = await held();
     world.silence('primary', true);
     try {
@@ -297,19 +278,16 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
       world.silence('primary', false);
     }
 
-    // 4. Mutual settlement before delivery: both parties sign the same typed data.
     const d = await held();
     const settled = await signed(await d.buyer.call('POST', '/v1/prepare/settlement', { commitmentId: d.id, toSellerBps: 3000, nonce: nonce() }), [d.buyer, d.seller]);
     expect((await d.buyer.call('POST', settled.path, settled.body)).escrowState).toBe('Settled');
 
-    // 5. Dry run of an unsigned offer, then idempotent replay and conflict on the faucet.
     const e1 = await sim.fresh();
     const e2 = await sim.fresh();
     const draft = await e1.call('POST', '/v1/prepare/offer', { ...request(e1, e2), nonce: `0x${'e1'.repeat(32)}` });
     const unsigned = { ...draft.submit.body, signatures: {} };
     const dry = await http('POST', `${api}/v1/commitments?validateOnly=true`, unsigned, { 'idempotency-key': 't015-dry' });
     expect([dry.status, dry.headers.get('holdback-dry-run'), dry.headers.get('holdback-signature-check')]).toEqual([200, 'true', 'skipped']);
-    // T-025: the prepared body exactly as returned, "signatures": { "seller": null }, previews too.
     expect(draft.submit.body.signatures).toEqual({ seller: null });
     const asReturned = await http('POST', `${api}/v1/commitments?validateOnly=true`, draft.submit.body);
     expect([asReturned.status, asReturned.headers.get('holdback-signature-check')]).toEqual([200, 'skipped']);
@@ -320,14 +298,12 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect((await http('POST', `${api}/v1/faucet`, { ...faucet, amount: '2' }, { 'idempotency-key': 't015-faucet' })).body.type).toBe('idempotency_conflict');
     expect((await http('POST', `${api}/v1/faucet`, { address: e2.address }, { 'idempotency-key': 't015-faucet-default' })).body.granted.token).toBe('tUSD');
 
-    // 5b. A report (T-032): the dry run warns, then the report is filed and read back by its ID.
     const report = { kind: 'docs', summary: 'the contract test files a report', detail: 'Filed by tests/contract.' };
     expect((await http('POST', `${api}/v1/feedback?validateOnly=true`, report)).body.notices[0]).toMatch(/your choice to share it with operator/);
     const filed = await http('POST', `${api}/v1/feedback`, report, { 'idempotency-key': 't015-feedback' });
     expect([filed.status, filed.body.status]).toEqual([202, 'received']);
     expect((await http('GET', `${api}/v1/feedback/${filed.body.id}`)).body).toMatchObject({ id: filed.body.id, status: 'received', replies: [] });
 
-    // 6. Problems a caller can meet on each kind of route.
     const zero = `0x${'0'.repeat(64)}`;
     const key = (k: string) => ({ 'idempotency-key': `t015-${k}` });
     expect((await http('GET', `${api}/v1/commitments/${zero}`)).status).toBe(404);
@@ -340,20 +316,18 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect((await http('POST', `${api}/v1/prepare/offer`, { ...request(e1, e2), price: { token: 'tUSD', amount: '25.5' } })).status).toBe(400);
     expect((await http('POST', `${api}/v1/prepare/agree-and-fund`, { commitmentId: zero })).status).toBe(404);
     expect((await http('POST', `${api}/v1/prepare/delivery`, { commitmentId: a.id, ciphertext: { uri: 'x', sha256: 'sha256:00', bytes: 1 }, plaintextSha256: 'sha256:00', encryptedKeys: [] })).status).toBe(400);
-    expect((await http('POST', `${api}/v1/commitments`, draft.submit.body)).status).toBe(400); // no Idempotency-Key
+    expect((await http('POST', `${api}/v1/commitments`, draft.submit.body)).status).toBe(400);
     expect((await http('POST', `${api}/v1/holds`, {}, key('hold'))).status).toBe(400);
     for (const route of ['acceptance', 'fund', 'decisions']) expect((await http('POST', `${api}/v1/commitments/${a.id}/${route}`, { commitmentId: a.id }, key(route))).status, route).toBe(400);
     expect((await http('POST', `${api}/v1/commitments/${a.id}/accept`, { ...settled.body, type: 'EarlyAccept' }, key('accept'))).status).toBe(400);
     expect((await http('POST', `${api}/v1/commitments/${b.id}/triggers/fallback`, {}, key('early-trigger'))).status).toBe(409);
 
-    // 7. The third node throttles reads and declines to relay.
     expect((await http('GET', `${extra.url}/v1/status`)).status).toBe(200);
     const throttled = await http('GET', `${extra.url}/v1/status`);
     expect([throttled.status, throttled.body.type, throttled.headers.get('retry-after')]).toEqual([429, 'rate_limited', expect.stringMatching(/^\d+$/)]);
     const declined = await http('POST', `${extra.url}/v1/commitments`, await signed(draft, [e1]).then((s) => s.body), key('declined'));
     expect([declined.status, declined.body.type]).toEqual([403, 'relay_refused']);
 
-    // 7b. The fee node (ADR-0023): status with fees, three slots, 402 without the fee, Held with it.
     expect((await http('GET', `${feeNode.url}/v1/status`)).body.fees.operator.bps).toBe(1);
     const feeOffer = await e1.offer(request(e1, e2));
     await e2.waitFor(feeOffer.id, ['AcceptedByAdjudicator']);
@@ -366,8 +340,6 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect([owed.status, owed.body.type, owed.body.fee.amount]).toEqual([402, 'payment_required', '10000']);
     expect((await http('POST', `${feeNode.url}${paid.path}`, paid.body, key('paid'))).body.escrowState).toBe('Held');
 
-    // 7c. An outside adjudicator registers itself (ADR-0030): a demo adjudicator's policy under its own id, signed by
-    // its own key; the node answers the record it now serves.
     const outside = testAccount('contract/outside-adjudicator');
     const demoAdj = (await http('GET', `${api}/v1/adjudicators/${primary}`)).body;
     const outsidePolicy = { ...demoAdj.policy, id: 'outside/p1' };
@@ -380,15 +352,12 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     );
     expect((await http('POST', `${api}/v1/adjudicators`, outsideReg, key('register'))).body.observed.bond).toBe('none');
 
-    // 8. Triggers once deadlines pass: an offer nobody agreed to expires; a hold with no delivery is reclaimed.
     const lapsed = await e1.offer(request(e1, e2));
     const r = await held();
     world.advance(2 * 86_400);
     expect((await http('POST', `${api}/v1/commitments/${lapsed.id}/triggers/expire-offer`, {}, key('expire'))).status).toBe(200);
     expect((await http('POST', `${api}/v1/commitments/${r.id}/triggers/reclaim`, {}, key('reclaim'))).body.escrowState).toBe('Refunded');
 
-    // 8b. A private deal (ADR-0024): offered sealed under per-deal keys. Anyone reads the projection; a token from
-    // someone who is not a party is 401; a co-signed Publish to judgment discloses the acceptance.
     const [pb, ps] = [await sim.fresh(), await sim.fresh()];
     const pPrice = { token: 'tUSD', amount: '5000000' };
     const { deal: pBuyer } = await pb.dealKeys(sim.info.clubId, 'buyer', pPrice);
@@ -409,7 +378,18 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const disclosed = await http('POST', `${api}/v1/commitments/${po.id}/disclosure`, { commitmentId: po.id, publish, keys: { acceptanceKey: Buffer.from(po.keys.acceptance).toString('base64url') } }, key('disclose'));
     expect(disclosed.body.disclosed.acceptance.deterministicChecks[0].columns).toEqual(['id']);
 
-    // 9. The event stream: headers, and the first event against the Event schema.
+    const asker = testAccount('contract-asker');
+    const lister = testAccount('contract-lister');
+    const status = (await http('GET', `${api}/v1/status`)).body;
+    const dom = holdbackDomain(Number(status.domain.chainId), status.domain.verifyingContract);
+    const until = new Date(Math.floor((await pSeller.settlementNow()) / 1000) * 1000 + 3_600_000).toISOString().replace('.000Z', 'Z');
+    const rq = { type: 'Request' as const, from: asker.address, to: lister.address, sealed: await sealProposal(new TextEncoder().encode('{"type":"crow-proposal"}'), lister.encryptionPublicKey), nonce: nonce() as `0x${string}`, expiresAt: until };
+    const posted = await http('POST', `${api}/v1/requests`, { ...rq, signature: await signMessage(asker.privateKey, dom, rq) }, key('request'));
+    expect(posted.status).toBe(200);
+    const lt = { type: 'ReadToken' as const, viewer: lister.address, commitmentId: `0x${'00'.repeat(32)}` as `0x${string}`, audience: status.receiptSigner, nonce: nonce() as `0x${string}`, expiresAt: until };
+    const listed = await http('GET', `${api}/v1/requests`, undefined, { authorization: readTokenHeader({ ...lt, signature: await signMessage(lister.privateKey, dom, lt) }) });
+    expect(listed.body.items.map((x: J) => x.id)).toEqual([posted.body.id]);
+
     const ctl = new AbortController();
     const stream = await fetch(`${api}/v1/events?from=0`, { signal: ctl.signal });
     const reader = stream.body!.getReader();
@@ -419,18 +399,13 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     const data = /^data: (.*)$/m.exec(text)![1]!;
     expect(checkValue('/paths/~1v1~1events/get/responses/200/content/text~1event-stream/x-holdback-item-schema', JSON.parse(data))).toEqual([]);
 
-    // Every recorded exchange against the document.
     const results: Array<Checked & { status: number; line: string }> = exchanges.map((x) => ({ ...checkExchange(x), status: x.status, line: `${x.method} ${x.url.pathname}${x.url.search} -> ${x.status}` }));
     const failures = results.filter((x) => x.errors.length).map((x) => `${x.line}\n    ${x.errors.join('\n    ')}`);
     expect(failures, failures.join('\n')).toEqual([]);
 
-    // Coverage: every documented operation was called. These few were reached only with a refusal: the sim
-    // adjudicators sign acceptances and decisions and submit them to SimChain themselves, a separate fund and
-    // a one-shot hold need signatures the prepare flow does not produce, and the sim club admits no members.
     const hit = new Set(results.map((x) => x.operationId));
     const ok = new Set(results.filter((x) => x.status < 300).map((x) => x.operationId));
     expect(OPERATIONS.map((o) => o.operationId).filter((id) => !hit.has(id))).toEqual([]);
-    // ...and the operator routed each of them: no documented call was answered "no route".
     expect(exchanges.filter((x) => /no (such )?route/i.test(x.body?.toString('utf8') ?? '')).map((x) => `${x.method} ${x.url.pathname}`)).toEqual([]);
     expect(OPERATIONS.map((o) => o.operationId).filter((id) => !ok.has(id)).sort()).toEqual(['getClubMember', 'submitAdjudicatorAcceptance', 'submitDecision', 'submitFunding', 'submitHold']);
     const statuses = [...new Set(results.map((x) => x.status))].sort();
@@ -442,7 +417,7 @@ describe('HTTP contract: every operator response matches spec/openapi.json', () 
     expect(routeOf('POST', '/v1/prepare/offer')?.op.operationId).toBe('prepareOffer');
     expect(routeOf('GET', `/v1/commitments/0x${'a'.repeat(64)}/events`)?.op.operationId).toBe('listCommitmentEvents');
     expect(routeOf('POST', '/v1/commitments')?.op.operationId).toBe('submitOffer');
-    expect(routeOf('POST', '/v1/clubs')).toBeUndefined(); // planned: not in the document
+    expect(routeOf('POST', '/v1/clubs')).toBeUndefined();
   });
 
   it('refuses an answer the document does not describe', () => {

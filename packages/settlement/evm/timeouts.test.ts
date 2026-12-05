@@ -1,9 +1,3 @@
-// T-231: the operators send each due timeout on their own, at their own gas, so a deal reaches its end with no caller.
-// The first suite reads the next timeout of a book with no chain. The second runs on anvil standing in for Sepolia (a
-// block every second at wall-clock time, ADR-0028): the contracts from contracts/out, the operator's settlement on a
-// LiveChain, and the operators' pass (`OperatorTimeouts.run`) after each move of the clock. Windows pass by moving
-// anvil's clock and the settlement's together, as in sync.test.ts (T-218, T-228). The anvil suite needs `anvil` on PATH
-// and `forge build` output in contracts/out; CI's contracts job runs it.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { wholeSecond, type Address, type Club, type EscrowState, type Timing } from '@holdback/core';
@@ -23,7 +17,6 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
-/** anvil's well-known dev keys (public; guard no value): the operator's relayer secret, and a second for the restart test. */
 const RELAYER: Hex = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const RESTART_RELAYER: Hex = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
 const lc = (a: string) => a.toLowerCase();
@@ -40,27 +33,23 @@ const TIMING: Timing = {
   appealDecideSec: 600,
   maxSubmissions: 1,
 };
-/** Just enough of a book's state for `nextTimeout`: its kind, its terms' timing, and the fields that kind adds. */
 const book = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, terms: { timing: TIMING }, ...extra }) as unknown as EscrowState;
 
 describe('the next timeout the operators send for a book (T-231)', () => {
   it('names the timeout that ends each open state, and when it falls due', () => {
-    // An accepted offer expires at the earlier of its two deadlines; nothing is held, so it comes last.
+    expect(nextTimeout(book('Offered'))).toEqual({ kind: 'expire_offer', at: at(TIMING.offerExpiresAt), rank: 1 });
+    expect(nextTimeout(book('Offered', { terms: { timing: { ...TIMING, fundBy: '2026-11-06T10:10:00Z' } } }))).toEqual({ kind: 'expire_offer', at: at(TIMING.offerExpiresAt), rank: 1 });
     expect(nextTimeout(book('AcceptedByAdjudicator'))).toEqual({ kind: 'expire_offer', at: at(TIMING.offerExpiresAt), rank: 1 });
     expect(nextTimeout(book('Agreed', { terms: { timing: { ...TIMING, fundBy: '2026-11-06T10:10:00Z' } } }))).toEqual({ kind: 'expire_offer', at: at('2026-11-06T10:10:00Z'), rank: 1 });
     expect(nextTimeout(book('Held'))).toEqual({ kind: 'reclaim', at: at(TIMING.deliverBy), rank: 0 });
-    // The takeover before fallbackBy is the fallback adjudicator's own turn (T-211); at fallbackBy the default needs it.
     expect(nextTimeout(book('Delivered'))).toEqual({ kind: 'fallback', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextTimeout(book('FallbackJudging'))).toEqual({ kind: 'default', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextTimeout(book('Escalated', { escalation: { appealDecideBy: '2026-11-06T11:30:00Z' } }))).toEqual({ kind: 'default', at: at('2026-11-06T11:30:00Z'), rank: 0 });
   });
 
-  it('sends nothing for an offer no adjudicator accepted, nor for a deal that is over', () => {
-    // Nobody can fund an unaccepted offer, and posting one costs nothing.
-    expect(nextTimeout(book('Offered'))).toBeNull();
+  it('sends nothing for a deal that is over', () => {
     for (const kind of ['Expired', 'Settled']) expect(nextTimeout(book(kind))).toBeNull();
     for (const via of [{ kind: 'reclaim' }, { kind: 'default_outcome' }, { kind: 'early_accept' }, { kind: 'escalation' }]) expect(nextTimeout(book('Refunded', { via }))).toBeNull();
-    // A first decision is final at once on the phase-one contracts (ADR-0031 §8): no appeal expiry follows it.
     for (const appeal of [{ kind: 'none', appealBy: '2026-11-06T11:05:00Z', appealDecideBy: '2026-11-06T11:15:00Z' }, { kind: 'open', appealDecideBy: '2026-11-06T11:15:00Z' }, { kind: 'upheld' }, { kind: 'overturned' }, { kind: 'expired' }]) {
       for (const kind of ['Released', 'Refunded']) expect(nextTimeout(book(kind, { via: { kind: 'first_instance', appeal } }))).toBeNull();
     }
@@ -72,7 +61,6 @@ describe('the next timeout the operators send for a book (T-231)', () => {
     expect(nextOnChain({ stage: 'Delivered', t1: 0 }, TIMING)).toEqual({ kind: 'fallback', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextOnChain({ stage: 'FallbackJudging', t1 }, TIMING)).toEqual({ kind: 'default', at: at(TIMING.fallbackBy), rank: 0 });
     expect(nextOnChain({ stage: 'Escalated', t1 }, TIMING)).toEqual({ kind: 'default', at: (t1 + 600) * 1000, rank: 0 });
-    // Released and Refunded are final at once on the phase-one contracts (ADR-0031 §8).
     for (const stage of ['None', 'Released', 'Refunded', 'Settled', 'Expired']) expect(nextOnChain({ stage, t1 }, TIMING)).toBeNull();
   });
 });
@@ -107,7 +95,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const everyone = [...chain.lanes, ...restarting.lanes].map((l) => l.address).concat(Object.values(cast).map((a) => a.address), watcher.address);
     for (const a of everyone) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
     ({ genesis, club } = await evmGenesis({ cast, token: lc(d.token), chainId: anvil.chainId, rules: d.rules, start: wholeSecond(wall()), buyer: 0n }));
-    // The world's sim beacon is the contract's SimBeacon, deployed with the zero seed (world.ts).
     genesis = { ...genesis, simSeed: `0x${'00'.repeat(32)}` };
     await chain.mint(cast.buyer.address, 10n ** 12n);
     await chain.mint(cast.seller.address, 10n ** 10n);
@@ -116,15 +103,9 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     await anvil?.stop();
   });
 
-  /**
-   * `base` behind a shim for one anvil 1.0.0 bug (T-217 Decision 11): anvil cannot estimate a call whose EIP-7623
-   * calldata floor exceeds its execution gas, every timeout among them, and answers "gas floor exceeds the gas limit".
-   * The shim answers only that error, from eth_call: a revert stays a revert. Sepolia's own nodes estimate these calls.
-   */
   function shimmed(base: LiveChain, lag: { head?: bigint } = {}): LiveChain {
     const client = new Proxy(base.publicClient, {
       get(target, prop) {
-        // With `lag.head`, an RPC node whose latest block trails: it reports that head.
         if (prop === 'getBlockNumber' && lag.head !== undefined) {
           const n = lag.head;
           return async () => n;
@@ -153,10 +134,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const n = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
     return { block: n.toString(), hash: (await chain.publicClient.getBlock({ blockNumber: n })).hash! };
   }
-  /**
-   * An operator's settlement and its pass, with a sync whose cursor is the current head. No grace past a deadline here,
-   * so each test moves the clock just past it; the grace has its own test (timeouts.redteam.test.ts, 3a).
-   */
   async function node(o: Partial<OperatorTimeoutsOptions> = {}, c: LiveChain = shimmed(chain)): Promise<{ s: EvmSettlement; sync: ChainSync; pass: OperatorTimeouts }> {
     const s = await EvmSettlement.restore(c, genesis, undefined, wall);
     return { s, sync: new ChainSync(s, await head()), pass: new OperatorTimeouts(s, { via: 'op-1', key: (id, kind) => `t-231/${id}/${kind}`, graceMs: 0, ...o }) };
@@ -174,7 +151,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     if (o.deliver) await ok(s, await d.deliver());
     return d;
   }
-  /** Moves anvil's clock and the settlement's by `sec`, and waits for a block at the new time. */
   async function jump(sec: number): Promise<void> {
     await anvil.rpc('evm_increaseTime', [sec]);
     skew += sec * 1000;
@@ -186,13 +162,11 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     throw new Error(`anvil did not reach ${target}`);
   }
   const nonce = (a: Address) => chain.publicClient.getTransactionCount({ address: a, blockTag: 'pending' });
-  /** Every transaction the relayer lanes have sent so far, and the parties'. */
   const lanes = async (c: LiveChain = chain) => (await Promise.all(c.lanes.map((l) => nonce(l.address)))).reduce((n, x) => n + x, 0);
   const parties = async () => Promise.all([nonce(cast.buyer.address), nonce(cast.seller.address)]);
   const sent = (r: { sent: Array<{ kind: TimeoutKind }> }) => r.sent.map((x) => x.kind);
   const answer = (r: Awaited<ReturnType<EvmSettlement['submit']>>) => (r.ok ? `ok: ${r.state.escrowState} with ${r.events.length} events${r.replayed ? ' (replayed)' : ''}` : `${r.problem.type}: ${r.problem.detail}`);
   const rulesCall = (fn: string, args: readonly unknown[]) => encodeFunctionData({ abi: chain.abis.rules, functionName: fn, args });
-  /** Sends a rules call from `who`'s own wallet, past every operator, with a fixed gas limit (anvil's estimate bug above). */
   async function direct(who: TestActor, to: Address, data: Hex): Promise<void> {
     const wallet = anvil.wallet(who.key);
     const hash = await wallet.sendTransaction({ account: wallet.account!, chain: foundry, to, data, gas: 8_000_000n });
@@ -203,7 +177,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const { s, pass } = await node();
     const d = await funded('t-231-reclaim', s);
     const before = await lanes();
-    // Not due: no chain read, nothing sent, and the next pass is due at deliverBy.
     expect(await pass.run()).toMatchObject({ sent: [], reads: 0 });
     expect(await lanes()).toBe(before);
     expect(pass.nextAt()).toBe(at(d.terms.timing.deliverBy));
@@ -218,17 +191,13 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect((await s.state(d.id))!.escrowState).toBe('Refunded');
     expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyer + held);
     expect(await s.heldFor(d.id)).toBe(0n);
-    // The operator's relayer lane sent it, labelled as the operator; the parties sent nothing.
     expect(s.log().filter((e) => e.commitmentId === d.id).at(-1)).toMatchObject({ type: 'settlement.reclaimed', submittedVia: 'op-1' });
     expect(s.transactions().filter((t) => t.commitmentId === d.id && t.call === 'reclaim').map((t) => [lc(t.from), t.via])).toEqual([[lc(s.world.senderFor(d.id)), 'op-1']]);
     expect(await parties()).toEqual(partyNonces);
     expect((await lanes()) - before).toBe(1);
 
-    // Once: the next pass reads nothing and sends nothing, and no pass is due for it again.
     expect(await pass.run()).toMatchObject({ sent: [], reads: 0 });
     expect(pass.nextAt()).toBeNull();
-    // A party's trigger that comes after the operators' answers the state it left and sends nothing (the round-1
-    // driver's own triggers among them).
     expect(answer(await s.trigger(d.id, 'reclaim', { via: 'op-2', idempotencyKey: 't-231/party-reclaim' }))).toBe('ok: Refunded with 0 events');
     expect((await lanes()) - before).toBe(1);
   }, 120_000);
@@ -242,7 +211,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const before = await lanes();
     expect(sent(await pass.run())).toEqual([]);
 
-    // The appeal adjudicator stays silent past appealDecideBy: the default refunds the escalated deal.
     await jump(301);
     const held = await s.heldFor(escalated.id);
     const buyer = await s.tokenBalance(cast.buyer.address, true);
@@ -250,13 +218,11 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect((await s.state(escalated.id))!.escrowState).toBe('Refunded');
     expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyer + held);
 
-    // Past judgeBy, before fallbackBy: the takeover is the fallback adjudicator's own turn, so the pass sends nothing.
     await jump(3_950);
     expect(Date.now() + skew).toBeGreaterThan(at(silent.terms.timing.judgeBy));
     expect(await pass.run()).toMatchObject({ sent: [], reads: 0 });
     expect((await lanes()) - before).toBe(1);
 
-    // Past fallbackBy: the takeover the default needs, then the default on the next pass.
     await jump(600);
     const heldSilent = await s.heldFor(silent.id);
     const buyerSilent = await s.tokenBalance(cast.buyer.address, true);
@@ -266,7 +232,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect((await s.stage(silent.id)).stage).toBe('Refunded');
     expect((await s.state(silent.id))!.escrowState).toBe('Refunded');
     expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyerSilent + heldSilent);
-    // The takeover hands the fallback its envelope, as any takeover does; the default then refunds.
     expect(s.log().filter((e) => e.commitmentId === silent.id).slice(-4).map((e) => [e.type, e.submittedVia])).toEqual([
       ['fallback.triggered', 'op-1'],
       ['key.released', 'op-1'],
@@ -277,9 +242,7 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(pass.nextAt()).toBeNull();
   }, 120_000);
 
-  // ADR-0031 §7 (SC-6): the phase-one contracts keep no record of an unfunded offer's expiry, so the pass marks it in
-  // this node's record by its clock and sends nothing.
-  it('offer expiry: an accepted offer is marked expired with no caller and no transaction; an offer no adjudicator accepted is not marked', async () => {
+  it('offer expiry: an accepted offer and an offer no adjudicator accepted are both marked expired with no caller and no transaction (T-231, T-669)', async () => {
     const { s, pass } = await node();
     const accepted = new EvmDeal(s, cast, club, 't-231-accepted');
     await ok(s, await accepted.offer());
@@ -291,11 +254,14 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     await jump(901);
     const r = await pass.run();
     expect(sent(r)).toEqual([]);
-    expect(r.marked).toEqual([{ commitmentId: accepted.id, kind: 'expire_offer' }]);
-    expect((await s.state(accepted.id))!.escrowState).toBe('Expired');
-    expect(s.log().filter((e) => e.commitmentId === accepted.id).at(-1)).toMatchObject({ type: 'offer.expired', actor: 'anyone' });
-    expect((await s.stage(accepted.id)).stage).toBe('None');
-    expect((await s.state(unaccepted.id))!.escrowState).toBe('Offered');
+    expect(r.marked).toEqual(expect.arrayContaining([{ commitmentId: accepted.id, kind: 'expire_offer' }, { commitmentId: unaccepted.id, kind: 'expire_offer' }]));
+    expect(r.marked).toHaveLength(2);
+    for (const d of [accepted, unaccepted]) {
+      expect((await s.state(d.id))!).toMatchObject({ escrowState: 'Expired' });
+      expect((await s.state(d.id))!.finalAt).not.toBeNull();
+      expect(s.log().filter((e) => e.commitmentId === d.id).at(-1)).toMatchObject({ type: 'offer.expired', actor: 'anyone', payload: { from: d === accepted ? 'AcceptedByAdjudicator' : 'Offered' } });
+      expect((await s.stage(d.id)).stage).toBe('None');
+    }
     expect((await lanes()) - before).toBe(0);
     expect(await pass.run()).toMatchObject({ sent: [], marked: [], reads: 0 });
   }, 120_000);
@@ -318,18 +284,14 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const { s, sync, pass } = await node();
     const d = await funded('t-231-stranger', s);
     await jump(3_601);
-    // A stranger reclaims straight on the contract; no sync pass has read it, so the book still shows Held.
     await direct(cast.stranger, chain.deployment.rules, rulesCall('reclaim', [termsView(d.terms)]));
     const before = await lanes();
     const r = await pass.run();
     expect(r).toMatchObject({ sent: [], reads: 1 });
     expect(r.refused.map((x) => x.detail)).toEqual([expect.stringMatching(/^contract revert WrongStage at block \d+$/)]);
     expect(await lanes()).toBe(before);
-    // On WrongStage the pass reads the deal's own transactions again (T-409, M1): the book has the stranger's reclaim.
     expect((await s.state(d.id))!.escrowState).toBe('Refunded');
-    // The deal is over: the next pass reads nothing for it.
     expect(await pass.run()).toMatchObject({ sent: [], refused: [], reads: 0 });
-    // The sync finds the reclaim already applied.
     expect(await sync.pass()).toMatchObject({ applied: 0 });
     expect((await s.state(d.id))!.escrowState).toBe('Refunded');
     expect(pass.nextAt()).toBeNull();
@@ -337,20 +299,16 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
   }, 120_000);
 
   it('the check reads at the latest of the RPC head, the sync cursor and the highest block in the log, never before a block this node applied', async () => {
-    // An RPC node whose latest block trails every write: it reports the deployment's first block as its head.
     const lag: { head?: bigint } = {};
     const { s, pass } = await node({}, shimmed(chain, lag));
     const d = await funded('t-231-pinned', s);
     const funding = BigInt(String(s.log().find((e) => e.commitmentId === d.id && e.type === 'hold.funded')!.payload['block']));
     await jump(3_601);
     lag.head = chain.deployment.fromBlock;
-    // The pass reads at the funding's block, the highest in its log, not at the head the RPC reports. Before deliverBy
-    // there, so the contract answers TooEarly and nothing is sent.
     const lagged = await pass.run();
     expect(lagged.block).toBe(funding.toString());
     expect(lagged.refused.map((x) => x.detail)).toEqual([`contract revert TooEarly at block ${funding}`]);
     expect(lagged.sent).toEqual([]);
-    // The sync's cursor raises it further: at the chain's real head, the reclaim is due.
     await jump(13);
     const real = BigInt((await head()).block);
     const raised = await pass.run(real);
@@ -360,20 +318,17 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect((await s.stage(d.id)).stage).toBe('Refunded');
   }, 120_000);
 
-  // T-232, red team of PR 239 (neutrality.t232-rpc-bogus-head): the floor rises only to a block a read proved.
   it('one wrong head from the RPC does not raise the floor: that pass fails its check, and the next one sends the reclaim', async () => {
     const lag: { head?: bigint } = {};
     const { s, pass } = await node({}, shimmed(chain, lag));
     const d = await funded('t-232-bogus-head', s);
     await jump(3_601);
     const real = BigInt((await head()).block);
-    // An RPC answers eth_blockNumber 1,000,000 blocks past the chain, once: the check at that block finds no such block.
     lag.head = real + 1_000_000n;
     const wrong = await pass.run();
     delete lag.head;
     expect(wrong.sent).toEqual([]);
     expect(s.world.floor!()).toBeLessThan(real + 1_000n);
-    // Past the failed check's back-off (30 s), a pass with an honest head reads, checks and sends at the real chain.
     await jump(31);
     expect(sent(await pass.run())).toEqual(['reclaim']);
     expect((await s.stage(d.id)).stage).toBe('Refunded');
@@ -397,13 +352,11 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const a = await opened(rowsA);
     const { s, pass } = await node({}, a.c);
     const d = await funded('t-231-restart', s);
-    // What the world's persist does: the books are written, then the funding's lane row goes.
     const books = s.drain();
     await a.base.release(books.relayed);
     expect(rowsA.size).toBe(0);
     await jump(3_601);
     const start = await lanes(a.base);
-    // Mining held back: the row is written and the reclaim sits in the pool when the node restarts.
     await anvil.rpc('evm_setIntervalMining', [0]);
     let copy: Map<string, LaneRow>;
     let first: Promise<Awaited<ReturnType<OperatorTimeouts['run']>>>;
@@ -419,8 +372,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect([...copy.values()][0]!.note).toMatchObject({ call: 'reclaim', idempotencyKey: `t-231/${d.id}/reclaim` });
     expect(sent(await first)).toEqual(['reclaim']);
 
-    // The restarted node holds the books from before the reclaim and the open row. Its pass leaves that deal to the
-    // row's recovery, which lands the reclaim as the relay it was; after it there is nothing to send.
     const b = await opened(copy);
     const restarted = await EvmSettlement.restore(b.c, genesis, books, wall);
     const again = new OperatorTimeouts(restarted, { via: 'op-1', key: (id, kind) => `t-231/${id}/${kind}`, graceMs: 0 });
@@ -442,8 +393,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const delivery = await d.deliver();
     if (accept.kind !== 'adjudicator_accept' || af.kind !== 'agree_and_fund' || delivery.kind !== 'deliver') throw new Error('unreachable');
     const sellerSignature = s.log().find((e) => e.commitmentId === d.id && e.type === 'commitment.offered')!.payload['sellerSignature'] as Hex;
-    // Residual 13, case 3: the funding and the delivery in one Multicall3 transaction. The book stays
-    // AcceptedByAdjudicator while dealOf moves to Delivered.
     const bundle = encodeFunctionData({
       abi: chain.abis.multicall,
       functionName: 'aggregate3',
@@ -458,10 +407,12 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(await sync.pass()).toMatchObject({ behind: 1 });
     expect(s.escrowState(d.id)!.kind).toBe('AcceptedByAdjudicator');
     expect(s.behindStage(d.id)).toEqual({ stage: 'Delivered' });
+    expect(s.chainFinal(d.id)).toBeNull();
+    expect(s.holdsBody(d.id)).toBe(false);
+    expect(await s.pruneSettled(d.id)).toEqual({ removed: [], events: [] });
 
     const before = await lanes();
     const partyNonces = await parties();
-    // The book's own timeout (an offer expiry) is not this deal's: the pass reads dealOf, which says fallbackBy.
     expect(await pass.run()).toMatchObject({ sent: [], reads: 1 });
     expect(pass.nextAt()).toBe(at(d.terms.timing.fallbackBy));
     await jump(4_201);
@@ -479,9 +430,25 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyer + held);
     expect(await parties()).toEqual(partyNonces);
     expect((await lanes()) - before).toBe(2);
-    // Over on chain: the next pass reads dealOf once more, finds nothing to send, and forgets the deal.
     expect(await pass.run()).toMatchObject({ sent: [], reads: 1 });
     expect(pass.nextAt()).toBeNull();
+
+    const final = s.chainFinal(d.id)!;
+    expect(final.state).toBe('Refunded');
+    expect(Date.parse(final.seenAt)).toBeGreaterThanOrEqual(Date.parse(d.terms.timing.fallbackBy));
+    expect(s.chainFinal(d.id)).toEqual(final);
+    expect(s.finality(d.id)!.finalAt).toBeNull();
+    expect(s.holdsBody(d.id)).toBe(true);
+    const pruned = await s.pruneSettled(d.id);
+    expect(pruned.removed.map((r) => r.kind)).toEqual(['terms_body']);
+    expect(pruned.events).toEqual([]);
+    expect(s.holdsBody(d.id)).toBe(false);
+    expect((await s.state(d.id))!).toMatchObject({ escrowState: 'Refunded', finalAt: null });
+    expect(JSON.stringify(s.terms(d.id))).not.toContain(d.terms.deliverable.description);
+    expect((await s.stage(d.id)).stage).toBe('Refunded');
+    expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyer + held);
+    const restored = await EvmSettlement.restore(shimmed(chain), genesis, s.drain(), wall);
+    expect(restored.chainFinal(d.id)).toEqual(final);
   }, 120_000);
 
   it('a cap per pass and a daily budget hold sends back, and money comes first', async () => {
@@ -489,21 +456,17 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const opensAt = () => wall() + 3_600_000;
     const budget: TimeoutBudget = { take: async () => (left-- > 0 ? true : { opensAt: opensAt(), offersOnly: false }) };
     const { s, pass } = await node({ perPass: 2, budget });
-    // An accepted offer whose expiry is due first, and three held deals whose reclaims come due after it.
     const offer = new EvmDeal(s, cast, club, 't-231-cap-offer');
     await ok(s, await offer.offer());
     await ok(s, await offer.accept());
     const held = [await funded('t-231-cap-1', s), await funded('t-231-cap-2', s), await funded('t-231-cap-3', s)];
     await jump(3_601);
     const before = await lanes();
-    // Two sends a pass, reclaims first. The offer's expiry is no send (SC-6): it is marked at once, outside the cap
-    // and the budget.
     const first = await pass.run();
     expect(sent(first)).toEqual(['reclaim', 'reclaim']);
     expect(first.marked.map((x) => x.commitmentId)).toEqual([offer.id]);
     expect(first.deferred).toBe(1);
     expect(pass.nextAt()).toBeLessThanOrEqual(wall());
-    // The budget is spent: nothing more until it opens, and no pass is due before then.
     const second = await pass.run();
     expect(sent(second)).toEqual([]);
     expect(pass.nextAt()).toBeGreaterThanOrEqual(opensAt() - 5_000);
@@ -512,9 +475,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(s.escrowState(offer.id)!.kind).toBe('Expired');
   }, 120_000);
 
-  // T-313: whether a send went out is a flag on the relay's answer (`reverted`), set where the relay learns it. The pass
-  // read the words "reverted on chain" in the answer's detail before; the next two tests change the words each way.
-  /** A budget that counts what the pass takes and gives back. */
   function counting(): { budget: TimeoutBudget; counts: { taken: number; given: number } } {
     const counts = { taken: 0, given: 0 };
     return {
@@ -534,7 +494,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
   it('a send that reverted on chain keeps its budget unit and waits an hour, whatever its detail says', async () => {
     const { budget, counts } = counting();
     const c = shimmed(chain);
-    // Between the relay's simulation and its transaction's block, a stranger's reclaim lands: the relay's own reverts.
     let land: (() => Promise<void>) | undefined;
     c.simulate = async (tx) => {
       await LiveChain.prototype.simulate.call(c, tx);
@@ -545,7 +504,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     const { s, pass } = await node({ budget }, c);
     const d = await funded('t-313-reverted', s);
     await jump(3_601);
-    // The relay's answer as it left the settlement, then with other words, as a later edit of that message would leave it.
     const answers: Array<Awaited<ReturnType<EvmSettlement['trigger']>>> = [];
     const relay = s.trigger.bind(s);
     s.trigger = async (...a) => {
@@ -560,7 +518,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
     expect(answer(answers[0]!)).toMatch(/^invalid_state: reclaim reverted on chain in 0x[0-9a-f]{64} after a passing simulation/);
     expect(r.sent).toEqual([]);
     expect(r.refused.map((x) => x.detail)).toEqual(['invalid_state: the transaction failed in its block']);
-    // The transaction went out and cost its gas: the budget keeps the unit, and the deal waits an hour, not a minute.
     expect((await lanes()) - before).toBe(1);
     expect(counts).toEqual({ taken: 1, given: 0 });
     const wait = pass.nextAt()! - wall();
@@ -571,7 +528,6 @@ describe.skipIf(!ready)(`the operators send due timeouts on their own, on anvil 
   it('a refusal before the broadcast gets its budget unit back and waits a minute, even when its detail says "reverted on chain"', async () => {
     const { budget, counts } = counting();
     const c = shimmed(chain);
-    // The relay's simulation meets a revert string that carries the words (a token's own, say): nothing is sent.
     const revert: { words?: string } = {};
     c.simulate = async (tx) => {
       if (revert.words === undefined) return LiveChain.prototype.simulate.call(c, tx);

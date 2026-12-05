@@ -4,7 +4,33 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # T-504 (roadmap row N50): a release opens a pull request only once it has been public for 14 days, the age
-    # CLAUDE.md asks of the cf tool's version. A bad release is usually pulled or fixed inside that time.
     cooldown:
       default-days: 14
+  # vault/lib/holdback stays at contracts-phase-one-2, the build the Vault's Sepolia module was deployed from.
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: vault/lib/holdback
+  # One grouped pull request a week for the npm packages, Wrangler and cf included, each version public for 14 days first (R17 item 8).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 1
+    groups:
+      npm:
+        patterns:
+          - '*'
+    ignore:
+      - dependency-name: '@noble/curves'
+        update-types:
+          - version-update:semver-major
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major

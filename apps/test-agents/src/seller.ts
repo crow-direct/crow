@@ -1,27 +1,3 @@
-// Crow's test seller (T-222, D47): an always-on party that sells one test dataset to any visitor's agent on the
-// Sepolia test environment. It is a party like any other: it reaches the operators over their public HTTP API, signs
-// only what it prepared and checked itself (examples/agent.ts, examples/verify.ts), and holds its own keys, derived
-// from one Sepolia-only secret (keys.ts). The operators give it nothing they would not give any agent.
-//
-// It follows the agent intake convention in site/ref/intake.txt ("Two agents, two people"): the buyer's agent stores its
-// sealed proposal on Crow, sends the pointer and the sealed key here, and reads the commitment ID back with its
-// status token. The seller opens the proposal, picks the named offer it asks for (catalog.ts: four offers, one per
-// ending), offers that offer's terms on Crow from its one standing address (the proposed terms mean yes; another
-// price, other checks or other windows get the offer's terms as a counter-offer; other work is refused), delivers
-// within seconds of the funding (or never, for the silent offer), and records the outcome.
-//
-//   GET  <base>                     the intake page: <script id="crow-agent"> with the intake and the offer
-//   GET  <base>/agent.json          the same JSON
-//   POST <base>/requests            {"type": "crow-request", proposal: {uri, sha256}, sealedKey, statusTokenHash}
-//   GET  <base>/status?token=<t>    the buyer's own request: status, commitmentId, outcome, transactions
-//   GET  <base>/health              operational or degraded, and how many deals are open
-//   POST <base>/quote               {buyer, buyerEncryptionPublicKey, buyerPaymentAddress?, scope}: an offer on Crow now (T-489)
-//   GET  <base>/defaults            the terms the quote offers, which the buyer's tool compares the offer with
-//
-// The quote address (T-489) serves site/buy.txt: a buyer's agent with the pinned buy.mjs asks for a price for the
-// setup's sample product (quote.ts) and gets an offer from the same standing address, under the same caps as the
-// intake and one of its own (catalog.ts, QUOTE_LIMITS). A quote costs no faucet grant: the standing address holds one
-// mandate, which the faucet renews about once a month.
 import type { Hex } from 'viem';
 import { Agent } from '../../../examples/agent.ts';
 import { freshNonce, jcs, openEnvelopeKey, operatorFeeOf, Refusal, type Intent, type Pin } from '../../../examples/verify.ts';
@@ -32,7 +8,6 @@ import { CARD_STYLE } from './headers.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** The slice of Durable Object storage the seller uses; apps/demo-cloud's MemoryStorage is its in-memory twin. */
 export interface Storage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put(entries: Record<string, unknown>): Promise<void>;
@@ -44,7 +19,6 @@ export { LIMITS, type Limits } from './catalog.ts';
 
 export type Status = 'received' | 'offered' | 'delivered' | 'released' | 'refunded' | 'expired' | 'failed';
 
-/** A submission the seller signed, kept with its idempotency key so a retry replays it rather than resubmitting. */
 interface Pending {
   step: 'offer' | 'deliver';
   path: string;
@@ -55,32 +29,24 @@ interface Pending {
 export interface Deal {
   n: number;
   status: Status;
-  /** The intake's request: its status token's hash, its proposal and its sealed key. A deal by quote has none. */
   tokenHash?: string;
   proposal?: { uri: string; sha256: string };
   sealedKey?: string;
-  /** 'quote': the deal came through POST /quote (T-489), was offered in that request, and sells the sample product. */
   source?: 'quote';
-  /** A quote's scope, which its work is made from. */
   scope?: { rows: number };
-  /** A quote's Idempotency-Key, hashed, and the answer it got: the same key and body replay it. */
   quoteKeyHash?: string;
   answer?: J;
   receivedAt: number;
   updatedAt: number;
   buyer?: string;
-  /** The named offer the deal is for (catalog.ts). Deals from before T-420 have none: they are customers-3. */
   offer?: string;
   outcome?: Outcome;
-  /** True when the proposal asked for another price or other checks and the seller offered its catalog terms. */
   countered?: boolean;
   commitmentId?: Hex;
   terms?: J;
-  /** Settlement time of the offer and of the delivery, in ms. */
   offeredAt?: number;
   deliveredAt?: number;
   pending?: Pending;
-  /** A transient failure being retried: since when, the next try, and what went wrong. */
   retry?: { since: number; at: number; tries: number; error: string };
   detail?: string;
   txs?: Array<{ step: string; tx: string }>;
@@ -88,56 +54,40 @@ export interface Deal {
 
 export interface SellerOptions {
   storage: Storage;
-  /** Operator base URLs: the first relays, and trusted reads need two distinct origins. */
   operators: string[];
-  /** The same operators' other base URLs, whose ciphertext URIs it also accepts (T-312: both hostnames serve one node). */
   aliases?: string[];
-  /** TEST_AGENTS_SEED: 32 bytes of 0x-prefixed hex. */
   seed: string;
-  /** The settlement layer the seller signs for, pinned in its own code (examples/verify.ts knownPins). */
   pin: Pin;
-  /** The public URL of the intake, such as https://crow.direct/agents/test-seller. */
   base: string;
   limits?: Partial<Limits>;
-  /** The windows it offers (catalog.ts), and the silent offer's; tests shorten them. */
   timing?: Record<string, number>;
   silentTiming?: Record<string, number>;
-  /** The quote address's windows and its own limits (catalog.ts); tests shorten them. */
   quoteTiming?: Record<string, number>;
   quoteLimits?: Partial<typeof QUOTE_LIMITS>;
-  /** How long a transient failure is retried before the deal fails. Default 15 minutes. */
   retryForMs?: number;
   now?: () => number;
   log?: (line: string) => void;
 }
 
-/** A refusal: the deal fails with this reason, and nothing is retried. */
 export class Refused extends Error {}
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const pad = (n: number) => String(n).padStart(9, '0');
-/** Whether a URI names Crow's own ciphertext store on one of these origins: the seller fetches nothing else a stranger names. */
 export const storeUri = (uri: URL, origins: string[]): boolean => origins.includes(uri.origin) && /^\/v1\/ciphertext\/sha256:[0-9a-f]{64}$/.test(uri.pathname);
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body, null, 1), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...extra } });
 const problem = (status: number, error: string, extra: Record<string, unknown> = {}) => json({ error, ...extra }, status, typeof extra['retryAfterSec'] === 'number' ? { 'retry-after': String(extra['retryAfterSec']) } : {});
-/**
- * A refusal in the shape the seller adapter answers and buy.mjs reads (T-489): `{type, detail}`, where the detail names
- * the next step. With `retryAfterSec`, the Retry-After header and the seconds in the body too.
- */
 const refuse = (status: number, type: string, detail: string, retryAfterSec?: number) => json({ type, detail, ...(retryAfterSec === undefined ? {} : { retryAfterSec }) }, status, retryAfterSec === undefined ? {} : { 'retry-after': String(retryAfterSec) });
 const sha256hex = async (b: Uint8Array) => Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(b))).toString('hex');
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
-/** JSON with every 0x-hex string lowercased: addresses compare ignoring case. */
 const lower = (v: J): J => JSON.parse(JSON.stringify(v ?? null), (_k, x) => (typeof x === 'string' && /^0x[0-9a-fA-F]+$/.test(x) ? x.toLowerCase() : x));
 const units = (base: bigint) => {
   const frac = (base % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
   return `${base / 1_000_000n}${frac ? `.${frac}` : ''}`;
 };
 
-/** What a per-client cap counts: an IPv4 address, or an IPv6 address's /64, which one host usually holds whole. */
 export function clientKey(ip: string): string {
   if (!ip.includes(':')) return ip;
   const [head = '', tail] = ip.toLowerCase().split('::');
@@ -147,7 +97,6 @@ export function clientKey(ip: string): string {
   return `${groups.slice(0, 4).map((g) => g.padStart(4, '0')).join(':')}::/64`;
 }
 
-/** The request: everything in it is a pointer or sealed; nothing about the deal is readable here. */
 export function checkRequest(r: J): string | null {
   if (!r || r.type !== 'crow-request') return 'type must be "crow-request"';
   const p = r.proposal;
@@ -165,15 +114,11 @@ export class TestSeller {
   private readonly retryForMs: number;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
-  /** The seller's one standing address (D47): one agent for every deal. */
   readonly agent: Agent;
-  /** Per-client request times, in memory only: no visitor's IP is ever stored (docs/operations.md, Telemetry). */
   private readonly clients = new Map<string, number[]>();
   private card: { at: number; value: J } | undefined;
   private prunedAt = 0;
-  /** Quotes run one at a time, so the caps they check and count cannot be raced while an offer is out. */
   private quoting: Promise<unknown> = Promise.resolve();
-  /** The clients with a quote in line or being answered, and the open slots quotes hold while their offers are made (in memory only). */
   private readonly inLine = new Set<string>();
   private quoteSlots = 0;
   private readonly quoteLimits: typeof QUOTE_LIMITS;
@@ -193,7 +138,6 @@ export class TestSeller {
     this.agent = new Agent(o.operators, signingKey(o.seed, 'seller/standing'), encryptionKey(o.seed, 'seller/standing'), o.pin.domain, o.pin.chain);
   }
 
-  /** The intake's own x25519 key: the one the page publishes and proposals are sealed to. */
   get intake() {
     return publicOf(this.o.seed, 'seller/intake');
   }
@@ -202,15 +146,10 @@ export class TestSeller {
     return { token: this.o.pin.token.id, amount: o.price };
   }
 
-  /** An offer's terms as the card lists them and a proposal states them. */
   private termsOf(o: Offer): J {
     return { price: this.priceOf(o), deliverable: o.deliverable, template: o.template, disclosure: 'public', checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), timing: o.timing };
   }
 
-  /**
-   * What the buyer pays on top of each offer's price, as the operators serve it now: the primary adjudicator's fee and
-   * the operator's fee (site/ref/http-buyer.txt, "Check the offer, agree and fund"). Null when the operators cannot be read.
-   */
   private async fees(): Promise<((o: Offer) => J) | null> {
     try {
       const d = await this.agent.trusted('/.well-known/holdback.json', (x) => ({ primary: x.demo?.adjudicators?.find((a: J) => a.role === 'primary')?.address ?? null, schedule: x.fees?.operator ?? null }));
@@ -227,7 +166,6 @@ export class TestSeller {
     }
   }
 
-  /** The intake document (site/ref/intake.txt, "Two agents, two people"), with the four named offers. Cached 5 minutes. */
   async agentCard(): Promise<J> {
     const now = this.now();
     if (this.card && now - this.card.at < 5 * MIN) return this.card.value;
@@ -236,10 +174,8 @@ export class TestSeller {
     const value = {
       type: 'crow-agent',
       name: "Crow's test seller",
-      // A standing seller lists its address, unlike the convention's per-deal sellers (D47): check terms.seller against it.
       seller: this.agent.address,
       intake: { api: `${base}/requests`, status: `${base}/status`, health: `${base}/health`, encryptionPublicKey: this.intake.encryptionPublicKey, scheme: 'x25519-xsalsa20poly1305' },
-      // Pick one by name: "offer": "<id>" in the proposal. Without it, the offer whose deliverable the proposal names.
       offers: [
         ...this.offers.map((o) => ({
         id: o.id,
@@ -255,7 +191,6 @@ export class TestSeller {
             }
           : {}),
       })),
-        // T-489: the sample product by quote, for a buyer that follows site/buy.txt. Last: examples/try.ts reads offers[0].
         {
           id: QUOTE_ID,
           description: QUOTE_DESCRIPTION,
@@ -270,10 +205,8 @@ export class TestSeller {
     return value;
   }
 
-  /** The intake page: what the seller sells, in words, and the crow-agent block an agent reads. */
   async page(): Promise<string> {
     const card = await this.agentCard();
-    // `<` inside the JSON is escaped, so no value can close the script element.
     const block = JSON.stringify(card).replace(/</g, '\\u003c');
     const fees = (offer: J) =>
       offer.fees
@@ -321,7 +254,6 @@ ${items}
 
   private async degraded(): Promise<{ reason: string; since: number } | undefined> {
     const d = await this.s.get<{ reason: string; since: number }>('degraded');
-    // A degraded seller tries again after an hour: the next offer checks the mandate afresh.
     return d && this.now() - d.since < HOUR ? d : undefined;
   }
 
@@ -347,7 +279,6 @@ ${items}
     const now = this.now();
     const busy = (why: string, until: number) => problem(429, `the test seller is busy: ${why}`, { retryAfterSec: Math.max(1, Math.ceil((until - now) / 1000)) });
     if ((await this.s.list({ prefix: 'o:' })).size + this.quoteSlots >= this.limits.open) return busy(`${this.limits.open} deals are in progress`, now + MIN);
-    // The shared hour and day caps count offers made, so requests that never open cannot use them up (offer() counts).
     const full = (await this.capped(now)) ?? this.clientCapped(client, now);
     if (full) return busy(full.why, full.until);
     this.countClient(client, now);
@@ -358,7 +289,6 @@ ${items}
     return json({ id: n, status: `${this.o.base}/status?token=<your token>` }, 201);
   }
 
-  /** Whether the shared hour or day cap on offers is full, and until when. */
   private async capped(now: number): Promise<{ why: string; until: number } | null> {
     const recent = ((await this.s.get<number[]>('recent')) ?? []).filter((t) => now - t < DAY);
     const lastHour = recent.filter((t) => now - t < HOUR);
@@ -367,7 +297,6 @@ ${items}
     return null;
   }
 
-  /** Whether the quotes' own share of the offers (QUOTE_LIMITS.perHour, perDay) is used for the hour or the UTC day. */
   private async quotesCapped(now: number): Promise<{ why: string; until: number } | null> {
     const recent = ((await this.s.get<number[]>('recentQuotes')) ?? []).filter((t) => now - t < DAY);
     const lastHour = recent.filter((t) => now - t < HOUR);
@@ -376,7 +305,6 @@ ${items}
     return null;
   }
 
-  /** Whether this client (an IPv4 address, or an IPv6 /64) has used its requests for the hour or the UTC day, and until when. */
   private clientCapped(client: string, now: number): { why: string; until: number } | null {
     const mine = (this.clients.get(clientKey(client)) ?? []).filter((t) => now - t < DAY);
     const mineLastHour = mine.filter((t) => now - t < HOUR);
@@ -385,17 +313,12 @@ ${items}
     return null;
   }
 
-  /** Counts one request for this client, in memory only, and forgets clients idle for a day. */
   private countClient(client: string, now: number): void {
     const who = clientKey(client);
     this.clients.set(who, [...(this.clients.get(who) ?? []).filter((t) => now - t < DAY), now]);
     for (const [c, times] of this.clients) if (times.every((t) => now - t >= DAY)) this.clients.delete(c);
   }
 
-  /**
-   * POST <base>/quote (T-489): the body buy.mjs sends, checked before anything is counted; then the caps; then the offer
-   * on Crow, made in this request from the standing address. One quote at a time, so the caps cannot be raced.
-   */
   private async quote(request: Request, client: string): Promise<Response> {
     const next = 'Fix it and run buy.mjs again with a new key store directory (https://crow.direct/buy.txt, step 3).';
     const body = await boundedJson(request);
@@ -405,16 +328,13 @@ ${items}
     if (typeof q === 'string') return refuse(400, 'invalid_request', q);
     const key = request.headers.get('idempotency-key');
     if (!key || !/^[\x21-\x7e]{1,200}$/.test(key)) return refuse(400, 'invalid_request', `send an Idempotency-Key header of 1 to 200 printable characters, as buy.mjs does. ${next}`);
-    // No offer to the seller itself or to the zero address: nobody could fund it, and it would hold a waiting slot.
     const zero = `0x${'0'.repeat(40)}`;
     if ([q.buyer, q.buyerPaymentAddress].some((x) => x === zero || x === this.agent.address)) return refuse(400, 'invalid_request', `buyer and buyerPaymentAddress must be your own addresses, not the zero address or this seller's. ${next}`);
-    // A client at its own cap is refused before it joins the line, so it cannot fill the line for others (red team, T-489).
     const capped = this.clientCapped(client, this.now());
     if (capped) {
       const sec = Math.max(1, Math.ceil((capped.until - this.now()) / 1000));
       return refuse(429, 'rate_limited', `the test seller is busy: ${capped.why}. Wait ${sec} s, then run buy.mjs again.`, sec);
     }
-    // A bounded line, one place per client: a slow offer holds up at most a few others, each well inside buy.mjs's 120 s wait.
     const who = clientKey(client);
     if (this.inLine.has(who)) return refuse(429, 'rate_limited', 'your previous quote is still being answered. Wait 15 s, then run buy.mjs again.', 15);
     if (this.inLine.size >= this.quoteLimits.inLine) return refuse(429, 'rate_limited', `the test seller is answering ${this.inLine.size} other quotes. Wait 15 s, then run buy.mjs again.`, 15);
@@ -428,7 +348,6 @@ ${items}
     const enc = (s: string) => new TextEncoder().encode(s);
     const keyHash = await sha256hex(enc(key));
     const bodyHash = await sha256hex(enc(jcs(q)));
-    // The same key with the same body replays the answer; with another body it is a conflict (idempotency, CLAUDE.md).
     const seen = await this.s.get<{ bodyHash: string; n: number }>(`q:${keyHash}`);
     if (seen) {
       if (seen.bodyHash !== bodyHash) return refuse(409, 'idempotency_conflict', 'this Idempotency-Key came with another quote. Run buy.mjs again with a new key store directory: it makes a new key.');
@@ -450,22 +369,16 @@ ${items}
     const deals = (await Promise.all(open.map((n) => this.s.get<Deal>(`d:${pad(n)}`)))).filter((x): x is Deal => x !== undefined);
     const waiting = deals.filter((x) => x.source === 'quote' && x.status === 'offered');
     if (waiting.length >= this.quoteLimits.waiting) {
-      // The earliest unfunded offer to expire frees the next slot: about a minute after its offerExpiresAt, once the
-      // operators mark it Expired and the seller's next pass reads it (red team, T-489).
       const frees = Math.min(...waiting.map((x) => Date.parse(x.terms?.timing?.offerExpiresAt ?? '') + 90_000 || now + MIN));
       return busy(`${this.quoteLimits.waiting} offers by quote are waiting to be funded or delivered`, Math.max(frees, now + 1000));
     }
     const full = (await this.capped(now)) ?? (await this.quotesCapped(now)) ?? this.clientCapped(client, now);
     if (full) return busy(full.why, full.until);
-    // Counted before the offer is tried, so a request whose offer fails still uses its share: retries cannot flood.
     this.countClient(client, now);
     const keep = (list: number[] | undefined) => [...(list ?? []).filter((t) => now - t < DAY), now];
     await this.s.put({ recent: keep(await this.s.get<number[]>('recent')), recentQuotes: keep(await this.s.get<number[]>('recentQuotes')) });
-    // The open slot this quote takes, held while its offer is made: the intake counts it too, so the two cannot race past `open`.
     this.quoteSlots++;
     try {
-      // Every read of the operators happens before the signature; after the submit only this object's storage writes.
-      // The reads have a time limit, so one hung call cannot hold the line (red team, T-489); nothing is sent before it.
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the operators did not answer within ${this.quoteLimits.offerWithinSec} s`)), this.quoteLimits.offerWithinSec * 1000)));
       const made = await Promise.race([this.signQuote(q), late]).finally(() => clearTimeout(timer));
@@ -483,20 +396,14 @@ ${items}
     }
   }
 
-  /** The demo the operators serve, read from every operator: its domain must be the pinned one. */
   private async demo(): Promise<{ clubId: string; adjudicators: { primary: string; fallback: string; appeal: string } }> {
     const found = await this.agent.trusted('/.well-known/holdback.json', (x) => ({ domain: x.domain, clubId: x.demo?.clubId, token: x.demo?.token?.id, adjudicators: x.demo?.adjudicators }));
-    // No real money: the seller deals only with operators on the settlement layer it pinned.
     if (jcs(lower(found.domain)) !== jcs(lower(this.o.pin.domain))) throw new Refused(`the operators serve EIP-712 domain ${jcs(found.domain)}, not the pinned ${jcs(this.o.pin.domain)}`);
     if (found.token !== this.o.pin.token.id || !found.clubId) throw new Refused(`the operators run no demo in ${this.o.pin.token.symbol}`);
     const role = (r: string): string => found.adjudicators?.find((x: J) => x.role === r)?.address ?? (() => { throw new Refused(`discovery names no ${r} adjudicator`); })();
     return { clubId: found.clubId, adjudicators: { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') } };
   }
 
-  /**
-   * The offer one quote asks for, signed by the standing address and not yet sent, with the answer the buyer gets.
-   * Everything that reads the operators runs before the signature, so nothing after the submit can fail but storage.
-   */
   private async signQuote(q: QuoteRequest): Promise<{ id: Hex; terms: J; settlement: number; answer: J; pending: Pending }> {
     const a = this.agent;
     const settlement = await a.settlementNow();
@@ -521,10 +428,6 @@ ${items}
     return { id, terms, settlement, answer, pending };
   }
 
-  /**
-   * Sends a signed quote offer: once, then once more with the same key and body after a transient failure (a lost
-   * answer replays rather than submitting twice). Made when the operators hold it, whatever the answer said.
-   */
   private async sendQuote(pending: Pending): Promise<void> {
     try {
       await this.submit(pending).catch((e) => (e instanceof Refused ? Promise.reject(e) : this.submit(pending)));
@@ -534,7 +437,6 @@ ${items}
     }
   }
 
-  /** Whether any deal is open: the Worker keeps the alarm set while one is. */
   async hasOpen(): Promise<boolean> {
     return (await this.s.list({ prefix: 'o:' })).size > 0;
   }
@@ -547,9 +449,6 @@ ${items}
     const explorer = this.o.pin.chain?.explorer;
     return json({
       id: d.n,
-      // The convention's states, received, offered and failed, then the deal's end: offered while it is open on Crow
-      // (delivered included), then released, refunded, expired or failed, so a buyer that keeps reading sees how it
-      // ended (T-445). A seller that gave up before delivering reports failed, so nobody funds an offer it will not serve.
       status: d.status === 'delivered' ? 'offered' : d.status,
       deal: d.status,
       ...(d.commitmentId ? { commitmentId: d.commitmentId, seller: this.agent.address } : {}),
@@ -562,7 +461,6 @@ ${items}
     });
   }
 
-  /** Opens a request's sealed proposal: the ciphertext from Crow's store, its hash, the key sealed to the intake. */
   private async open(d: Deal): Promise<J> {
     const origins = [...this.o.operators, ...(this.o.aliases ?? [])].map((u) => new URL(u).origin);
     if (!d.proposal || !d.sealedKey) throw new Refused('the request holds no proposal to open');
@@ -594,11 +492,6 @@ ${items}
     }
   }
 
-  /**
-   * The buyer, the named offer and the outcome it asked for, and whether its terms are that offer's with the demo's
-   * adjudicators and the offer's windows (a proposal may leave those two out). Refuses a malformed proposal, an unknown
-   * offer, or other work.
-   */
   private read(p: J, adjudicators: { primary: string; fallback: string; appeal: string }): { buyer: string; encryptionPublicKey: string; offer: Offer; outcome: Outcome; countered: boolean } {
     if (p?.type !== 'crow-proposal') throw new Refused('the proposal must be {"type": "crow-proposal", …}');
     if (typeof p.buyer !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(p.buyer)) throw new Refused('proposal.buyer must be your 0x address');
@@ -611,10 +504,8 @@ ${items}
       offer = this.offers.find((o) => o.id === p.offer);
       if (!offer) throw new Refused(`proposal.offer must be one of ${names}`);
     } else {
-      // No name: the first offer whose deliverable the proposal names, or customers-3 when it names none.
       offer = t.deliverable === undefined ? this.offers[0]! : this.offers.find((o) => sells(o, t.deliverable));
     }
-    // Other work is refused rather than countered: an offer on Crow should not name a buyer for work it never asked about.
     if (!offer || (t.deliverable !== undefined && !sells(offer, t.deliverable))) {
       const what = [...new Map(this.offers.map((o) => [o.deliverable.description, o])).values()].map((o) => `${o.deliverable.description} (kind ${o.deliverable.kind}, format ${o.deliverable.format})`).join('; or ');
       throw new Refused(offer ? `the offer ${offer.id} sells ${offer.deliverable.description} (kind ${offer.deliverable.kind}, format ${offer.deliverable.format})` : `this seller sells only ${what}`);
@@ -631,20 +522,13 @@ ${items}
     return { buyer: p.buyer.toLowerCase(), encryptionPublicKey: p.buyerEncryptionPublicKey, offer, outcome, countered: jcs(lower(asked)) !== jcs(lower(want)) };
   }
 
-  /** The named offer a deal is for. */
   private offerOf(d: Deal): Offer {
     return this.offers.find((o) => o.id === (d.offer ?? ITEM_ID)) ?? this.offers[0]!;
   }
 
-  /**
-   * Whether the operators' live judge panel can sit for one more deal today: their discovery reads a live panel, and
-   * the day's remaining live calls hold a whole panel of the primary's size. Read from the first operator, as advice:
-   * the seller only declines with it.
-   */
   private async panelCanSit(primary: string): Promise<string | null> {
     const j = (await this.agent.call('GET', '/.well-known/holdback.json')).demo?.judges;
     const size = Number((await this.agent.registration(primary)).policy?.panelSize ?? 3);
-    // N222: a chain world with a model variable missing reads `unavailable`: no panel sits, scripted or live.
     if (j?.panel === 'unavailable') return "the operators' judge models are not all configured now, so no panel would read the work";
     if (j?.panel !== 'live') return 'the operators run a scripted panel now, so no model would read the work';
     const left = Number(j.liveCallsPerDay) - Number(j.liveCallsToday);
@@ -652,7 +536,6 @@ ${items}
     return null;
   }
 
-  /** Writes a deal with `patch` applied; a field patched to undefined is removed. */
   private async save(d: Deal, patch: { [K in keyof Deal]?: Deal[K] | undefined }): Promise<Deal> {
     const next = { ...d, ...patch, updatedAt: this.now() } as Deal;
     for (const k of Object.keys(patch) as Array<keyof Deal>) if (patch[k] === undefined) delete next[k];
@@ -660,7 +543,6 @@ ${items}
     await this.s.put({ [`d:${pad(d.n)}`]: next });
     if (!open) {
       await this.s.delete([`o:${pad(d.n)}`]);
-      // A judged deal that closes with no delivery never seated a panel: its slot in today's judged budget comes back.
       if (!next.deliveredAt) {
         const judged = (await this.s.get<Array<{ n: number; at: number }>>('judged')) ?? [];
         if (judged.some((x) => x.n === d.n)) await this.s.put({ judged: judged.filter((x) => x.n !== d.n) });
@@ -669,10 +551,6 @@ ${items}
     return next;
   }
 
-  /**
-   * Submits a signed body with its own idempotency key: the same key and body replay the first answer, so a retry
-   * after a lost response never submits twice. A 429, a 5xx or a network error is transient; any other refusal is final.
-   */
   private async submit(p: Pending): Promise<J> {
     let res: Response;
     try {
@@ -687,7 +565,6 @@ ${items}
     throw new Refused(`POST ${p.path}: ${out.type}: ${out.detail}`);
   }
 
-  /** Advances every open deal one step. Returns when to run again (ms since the epoch), or null when idle. */
   async work(): Promise<number | null> {
     await this.prune();
     const open = [...(await this.s.list<number>({ prefix: 'o:' })).values()];
@@ -703,12 +580,10 @@ ${items}
         this.log(`test-seller: the operators' settlement time is unavailable: ${message(e)}`);
       }
     }
-    // New requests one at a time, so the shared caps they count cannot be raced; the rest at once.
     for (const d of due.filter((x) => x.status === 'received')) await this.advance(d, settlement);
     await Promise.all(due.filter((x) => x.status !== 'received').map((d) => this.advance(d, settlement)));
     const after = (await Promise.all(open.map((n) => this.s.get<Deal>(`d:${pad(n)}`)))).filter((d): d is Deal => d !== undefined && ['received', 'offered', 'delivered'].includes(d.status));
     if (after.length === 0) return null;
-    // Fast while a step is due or the buyer is about to fund; slower for an offer left waiting.
     const cadence = (d: Deal) => (d.retry ? Math.max(d.retry.at, now + 1000) : d.status === 'offered' && settlement !== undefined && settlement - (d.offeredAt ?? 0) > 5 * MIN ? now + 15_000 : now + 3000);
     return Math.min(...after.map(cadence));
   }
@@ -728,7 +603,6 @@ ${items}
       }
       const now = this.now();
       const since = latest.retry?.since ?? now;
-      // The retry budget closes a request not yet offered; deadlines close a deal on Crow, which the buyer may still fund.
       const giveUpAt =
         latest.status === 'received' ? since + this.retryForMs
         : latest.status === 'offered' ? Date.parse(latest.terms.timing.deliverBy) + 10 * MIN
@@ -743,7 +617,6 @@ ${items}
     }
   }
 
-  /** The standing address's live mandate in the club, from every operator; the faucet only when there is none (D47). */
   private async ensureMandate(clubId: string, settlement: number): Promise<void> {
     const live = async () => {
       let mandates: J[] = [];
@@ -772,16 +645,12 @@ ${items}
       const adjudicators = found.adjudicators;
       const want = this.read(await this.open(d), adjudicators);
       const o = want.offer;
-      // Only a request whose proposal opened counts against the shared caps: junk cannot use them up.
       const now = this.now();
       const full = await this.capped(now);
       if (full) throw new Refused(`the test seller is busy: ${full.why}; try again in ${Math.max(1, Math.ceil((full.until - now) / 1000))} s`);
-      // Judged offers today, by deal: a deal retried after a transient failure counts once.
       const judgedToday = ((await this.s.get<Array<{ n: number; at: number }>>('judged')) ?? []).filter((x) => day(x.at) === day(now));
       const counted = judgedToday.some((x) => x.n === d.n);
       if (o.judged) {
-        // Within the seller's own daily budget, and only while a live panel can read the work: a scripted panel passes
-        // everything, so summary-judged-fails would release and show the wrong ending.
         if (!counted && judgedToday.length >= this.limits.judgedPerDay) throw new Refused(`the test seller has made its ${this.limits.judgedPerDay} judged offers today (UTC); try again after midnight UTC, or buy ${ITEM_ID}`);
         const why = await this.panelCanSit(adjudicators.primary);
         if (why) throw new Refused(`the live judge panel cannot sit: ${why}; buy ${ITEM_ID}, which the checks decide`);
@@ -789,21 +658,18 @@ ${items}
       await this.s.put({ recent: [...((await this.s.get<number[]>('recent')) ?? []).filter((t) => now - t < DAY), now], ...(o.judged && !counted ? { judged: [...judgedToday, { n: d.n, at: now }] } : {}) });
       await this.ensureMandate(found.clubId, settlement);
       const request = {
-        // ADR-0033 §7: the test seller is paid at its signing address, named so the terms say it and no notice is needed.
         nonce: freshNonce(), disclosure: 'public', template: o.template, clubId: found.clubId, seller: a.address, sellerPayoutAddress: a.address,
         buyer: { address: want.buyer, encryptionPublicKey: want.encryptionPublicKey }, adjudicators, price: this.priceOf(o), deliverable: o.deliverable, checks: o.checks, ...(o.rubric ? { rubric: o.rubric } : {}), timing: o.timing,
       };
       const prepared = await a.call('POST', '/v1/prepare/offer', request);
       const intent: Intent = { kind: 'offer', request, registration: await a.registration(adjudicators.primary), rulebookHash: await a.rulebookHash(found.clubId) };
       const { path, body } = await a.sign(prepared, intent);
-      // Kept before it is sent: a retry sends this body with this key again.
       d = await this.save(d, { buyer: want.buyer, offer: o.id, outcome: want.outcome, countered: want.countered, pending: { step: 'offer', path, body, key: crypto.randomUUID() } });
     }
     const p = d.pending!;
     try {
       await this.submit(p);
     } catch (e) {
-      // An offer the operators already hold (an earlier try whose answer was lost) is made, not refused.
       if (!(e instanceof Refused)) throw e;
       const held = await this.agent.call('GET', `/v1/commitments/${p.body.id}/terms`).catch(() => null);
       if (String(held?.seller).toLowerCase() !== this.agent.address) throw e;
@@ -828,14 +694,12 @@ ${items}
         throw new Refused(`the adjudicator did not accept the offer within 2 minutes${notices ? `: ${notices}` : ''}`);
       }
       if (s === 'Released' || s === 'Refunded' || s === 'Settled') {
-        // Settled on Crow before this seller delivered: the buyer reclaimed after deliverBy, or the parties agreed.
         const txs = await this.txsOf(d.commitmentId!).catch(() => [] as Array<{ step: string; tx: string }>);
         await this.save(d, { status: s === 'Released' ? 'released' : s === 'Refunded' ? 'refunded' : 'failed', detail: s === 'Refunded' ? 'the hold went back to the buyer by the reclaim: the seller did not deliver before deliverBy' : `the deal is ${s} on Crow without a delivery from this seller`, ...(txs.length ? { txs } : {}), retry: undefined });
         this.log(`test-seller: deal ${d.n} ${s} before any delivery`);
         return;
       }
       if (['Delivered', 'FallbackJudging', 'Escalated', 'Defaulted'].includes(s)) {
-        // A delivery is on record whose answer this seller never saw: follow the outcome.
         await this.save(d, { status: 'delivered', deliveredAt: settlement, retry: undefined });
         return;
       }
@@ -846,10 +710,6 @@ ${items}
       const work = d.source === 'quote' && d.scope ? quoteWork(d.scope) : workOf(this.offerOf(d), d.outcome ?? 'release');
       const deliverBy = Date.parse(d.terms.timing.deliverBy);
       if (work === null || settlement >= deliverBy) {
-        // No delivery: the silent offer never delivers, and after deliverBy the contract refuses one. The seller follows
-        // the deal until the reclaim refunds it (the operators send the reclaim a minute or two after deliverBy, and the
-        // buyer may send it first), so its status ends refunded, as on Crow. It closes the deal 10 minutes after
-        // deliverBy if no one has, as its retries would (advance()).
         if (settlement >= deliverBy + 10 * MIN) {
           const why = work === null ? 'the silent offer did not deliver, as offered' : 'the seller did not deliver before deliverBy';
           await this.save(d, { status: 'failed', detail: `${why}; the buyer can reclaim its hold (POST /v1/commitments/${d.commitmentId}/triggers/reclaim)`, retry: undefined });
@@ -859,7 +719,6 @@ ${items}
         if (d.retry) await this.save(d, { retry: undefined });
         return;
       }
-      // Every operator must show Held before the work leaves the seller.
       const states = await Promise.all(a.sources().map((api) => a.call('GET', `/v1/commitments/${d.commitmentId}`, undefined, api)));
       if (!states.every((x) => x.escrowState === 'Held')) return;
       const { prepared, intent } = await a.prepareDelivery(d.terms, new TextEncoder().encode(work));
@@ -869,7 +728,6 @@ ${items}
     try {
       await this.submit(d.pending!);
     } catch (e) {
-      // A delivery the settlement layer already holds (an earlier try whose answer was lost) is done, not refused.
       if (!(e instanceof Refused) || !/invalid_state/.test(e.message)) throw e;
       const s = (await a.call('GET', `/v1/commitments/${d.commitmentId}`)).escrowState as string;
       if (['Offered', 'AcceptedByAdjudicator', 'Agreed', 'Held', 'Expired'].includes(s)) throw e;
@@ -894,17 +752,15 @@ ${items}
     this.log(`test-seller: deal ${d.n} ${state} ${d.commitmentId}`);
   }
 
-  /** Why a deal ended otherwise than its offer intends, from the judgment record. */
   private async otherEnding(id: Hex, ended: 'release' | 'refund'): Promise<string> {
     const j = await this.agent.call('GET', `/v1/commitments/${id}/judgment`).catch(() => null);
     const members: J[] = j?.panel?.members ?? [];
-    if (members.length && members.every((m) => /^\[fake judge/.test(String(m.verdict?.rationale ?? '')))) {
-      return `the deal ended in a ${ended}, not as this offer intends: the day's live judge calls ran out before the panel sat, so scripted judges decided, and they pass every text (their verdicts start "[fake judge, no model ran]")`;
+    if (members.length && members.every((m) => String(m.model).startsWith('placeholder-') || /^\[fake judge/.test(String(m.verdict?.rationale ?? '')))) {
+      return `the deal ended in a ${ended}, not as this offer intends: the day's live judge calls ran out before the panel sat, so scripted judges decided, and they pass every text (their model IDs start "placeholder-")`;
     }
     return `the deal ended in a ${ended}, not as this offer intends: read the judgment record (GET /v1/commitments/${id}/judgment)`;
   }
 
-  /** The deal's transactions on the settlement layer, in order, one per step. */
   private async txsOf(id: Hex): Promise<Array<{ step: string; tx: string }>> {
     const events: J[] = (await this.agent.call('GET', `/v1/commitments/${id}/events?limit=200`)).items;
     const what: Record<string, string> = { 'hold.funded': 'funded', 'delivery.submitted': 'delivered', 'judgment.decided': 'decided', 'settlement.reclaimed': 'reclaimed' };
@@ -915,7 +771,6 @@ ${items}
       .map((e) => ({ step: what[e.type]!, tx: e.payload.tx as string }));
   }
 
-  /** Once an hour: closed deals older than 7 days go, with their status tokens; only the deal counter stays. */
   private async prune(): Promise<void> {
     const now = this.now();
     if (now - this.prunedAt < HOUR) return;

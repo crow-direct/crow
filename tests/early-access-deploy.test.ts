@@ -1,5 +1,3 @@
-// T-413: early access's deploy fills BUILD_COMMIT, waits until join.crow.direct/version.json names the commit, and
-// rolls back otherwise. Stand-ins for wrangler, git, the network and the clock: no test uploads, fetches or waits.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM module without type declarations
 import { deploy, versionProblem } from '../apps/early-access/deploy.mjs';
@@ -41,7 +39,7 @@ async function run({ args = [] as string[], gitStatus = '', live = [BEFORE] as (
     log: (s: string) => out.push(s),
     error: (s: string) => err.push(s),
   });
-  const wrangler = commands.filter((c) => c.startsWith('npx ')).map((c) => c.replace('npx -y wrangler@4.151.3 ', ''));
+  const wrangler = commands.filter((c) => c.startsWith('pnpm exec wrangler ')).map((c) => c.replace('pnpm exec wrangler ', ''));
   return { code, wrangler, probes, err: err.join('\n'), record: out.join('\n').split('\n').find((l) => l.startsWith('**Early access deploy')) };
 }
 const STATUS = 'deployments status --name crow-early-access --json';

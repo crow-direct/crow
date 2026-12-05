@@ -1,0 +1,10 @@
+Customer: Hi. I ordered a parcel to my company, and the label has our name misspelled. The courier refuses to hand it over without ID matching the label. PW7716038452.
+Agent: Hello, I see the problem on PW7716038452. The recipient name on the label reads "Brandtner Gmbh" while your company registration says "Brandner GmbH".
+Customer: Right, a typo by the shop. How do you fix the label?
+Agent: Changing the recipient name is not something I can do in this chat. I need to pass you to a colleague.
+Customer: Which colleague?
+Agent: A human colleague on our business desk. Please call 0800 555 0188 during business hours and quote PW7716038452.
+Customer: I wanted to avoid calls. Can't you just note the right name?
+Agent: I am sorry, no. The phone line is the way forward for name corrections.
+Customer: Fine. Calling later.
+Agent: Thank you, Katrin.

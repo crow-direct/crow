@@ -1,9 +1,3 @@
-// The run machinery of round 1 (e2e-run.ts), offline: the money checks count only the deal's own transfers, the gate
-// after a scenario closes a deal it left holding money by its timeouts through the API or says why it cannot, the
-// driver finds a deal another run of the same round keys offered, and one run at a time holds the round's lock. The
-// money fixtures are round 1's 2026-11-05T190711Z records of scenarios 4 and 5a, whose balance windows took in a second
-// run's scenario 1 (2026-11-05T193705Z, funded in block 12,071,597 and paid in 12,071,600). They keep the records' token
-// transfers and drop the bond vault's logs and bond holdings, as the phase-one contracts hold no bond (ADR-0031 §8).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +28,6 @@ const tx = (block: number, logs: J[]): DealRecord['transactions'][number] => ({
 const holding = (token: string): Holding => ({ token, bond: '0', free: '0' });
 const funding = (block: number) => tx(block, [transfer(BUYER, FEE_TO, '4710000'), transfer(BUYER, COLLECTOR, '26000000'), transfer(COLLECTOR, STORE, '26000000')]);
 
-/** Scenario 4's deal 0xa46d7a…fea8 as recorded: its own transactions' logs, and wallet balances that took in another deal. */
 const FOUR: DealRecord = {
   label: "the round's silent primary, the demo fallback and appeal adjudicators", id: `0x${'a4'.repeat(32)}`, relay: 'https://api.crow.direct', notes: [],
   transactions: [
@@ -51,7 +44,6 @@ const FOUR: DealRecord = {
   },
 };
 
-/** Scenario 5a's deal 0x3a279b…dfb2 as recorded: refunded by its default, while the seller's wallet took another deal's 25 tUSDC. */
 const FIVE_A: DealRecord = {
   label: 'checks-only, a check that runs out of its work budget', id: `0x${'3a'.repeat(32)}`, relay: 'https://api.crow.direct', notes: [],
   transactions: [funding(12_071_601), tx(12_071_602, []), tx(12_071_604, []), tx(12_071_610, [transfer(STORE, BUYER, '26000000')])],
@@ -168,7 +160,6 @@ describe("the round's lock: one run of the round's keys at a time", () => {
     expect(JSON.parse(readFileSync(lockFile(dir, master), 'utf8'))).toMatchObject({ pid: process.pid, folder: join(dir, 'a') });
     expect(() => takeLock(dir, master, { folder: join(dir, 'b') })).toThrow(Refusal);
     expect(() => takeLock(dir, master, { folder: join(dir, 'b') })).toThrow(new RegExp(`^refusing to start: another run of the round's keys is in progress \\(process ${process.pid}, started .*, writing ${join(dir, 'a')}\\)`));
-    // Another master's run is another round: it takes its own lock.
     releaseLock(takeLock(dir, '0x0000000000000000000000000000000000000001', { folder: join(dir, 'c') }).lock);
     releaseLock(first.lock);
     expect(existsSync(lockFile(dir, master))).toBe(false);
@@ -202,13 +193,11 @@ describe('against the demo world on SimChain', () => {
     const m = r.round.demo.minWindowSec;
     const deal = await openDeal(r, { label: 'funded, then the scenario stops', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, timing: shortWindows(r, { offerExpiresInSec: 2 * m, fundWithinSec: 3 * m, deliverWithinSec: 4 * m }) }, [r.round.address('buyer'), r.round.address('seller')]);
     await fund(r, deal);
-    // The operators list it as the round buyer's held deal, as the start gate reads it.
     expect(await heldDeals(r)).toEqual([{ id: deal.id, state: 'Held', updatedAt: expect.any(String) }]);
     const done = await settleOpen(r, r.deals, { waitMs: 90_000, gapMs: 500 });
     expect(done.join('\n'), lines.join('\n')).toMatch(new RegExp(`^${deal.id.slice(0, 8)}\\.\\.\\.${deal.id.slice(-4)} was Held past deliverBy ${deal.terms.timing.deliverBy}: the driver sent reclaim through the API`, 'm'));
     expect(triggers(deal.id)).toEqual([`POST /v1/commitments/${deal.id}/triggers/reclaim`]);
     for (const api of deal.buyer.sources()) expect((await get(deal.buyer, `/v1/commitments/${deal.id}`, api)).escrowState).toBe('Refunded');
-    // Nothing holds money now: the gate returns at once and sends nothing.
     expect(await settleOpen(r, r.deals, { waitMs: 1000, gapMs: 100 })).toEqual([]);
   }, 120_000);
 
@@ -229,13 +218,11 @@ describe('against the demo world on SimChain', () => {
     const spec = { label: 'an offer', template: 'checks-only' as const, deliverable: DATASET, checks: CHECKS, price: PRICE };
     const parties = [mine.round.address('buyer'), mine.round.address('seller')];
     const older = await offer(other, spec, parties);
-    // createdAt has whole seconds.
     await sleep(1100);
     const since = await mine.round.agent('master').settlementNow();
     await sleep(1100);
     const ours = await offer(mine, spec, parties);
     const theirs = await offer(other, spec, parties);
-    // The demo primary accepts each offer, which updates the older one too.
     await sleep(1500);
     const found = await otherRunDeals(mine, new Set([ours.id]), since);
     expect(found.map((d) => d.id)).toEqual([theirs.id]);

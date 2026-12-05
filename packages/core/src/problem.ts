@@ -1,4 +1,3 @@
-// Problem types from docs/api.md (RFC 9457 `type` values).
 export const PROBLEM_TYPES = [
   'invalid_signature',
   'scope_exceeded',
@@ -23,15 +22,11 @@ export const PROBLEM_TYPES = [
   'not_your_turn',
   'member_not_admitted',
   'idempotency_conflict',
-  // ADR-0017: operator API
   'rate_limited',
   'not_found',
   'invalid_cursor',
-  // D27: an operator's own relay policy declined; the signed message is still valid elsewhere (ADR-0005)
   'relay_refused',
-  // ADR-0023: this operator relays a funded agreement only with its published fee; free elsewhere (402)
   'payment_required',
-  // A read without a valid ReadToken (ADR-0024 §3)
   'unauthorized',
 ] as const;
 

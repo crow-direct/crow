@@ -1,10 +1,3 @@
-// T-550, ADR-0040 §2: a standing delivery on the unchanged rules contract, on a local anvil (chain id 31337,
-// 127.0.0.1 only). The delivery holds envelopes for the three adjudicators and none for the buyer, and the buyer posts
-// it. The contract's simulation reverts an early accept and a settlement that releases the key (BadKeyProof), whether
-// the delivery was posted on chain or travels with the call, so nothing is sent; core's own step refuses both with its
-// reason (`coreSays`). Since T-549 the adapter steps core first when the delivery has no envelope for the buyer, so on
-// chain the agent reads core's reason, not the bare revert (T-550's hand-over). The primary's accept carries the
-// buyer's key and settles. Needs `anvil` on PATH and `forge build` output in contracts/out; skipped without.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { signMessage, step, type Delivery, type EscrowEvent } from '@holdback/core';
@@ -19,7 +12,6 @@ const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && existsSync(join(root, 'contracts', 'out', 'HoldbackRules.sol', 'HoldbackRules.json'));
 const NO_KEY = /no envelope for the buyer .* comes only with an adjudicator's accept/;
 
-/** The seller's one delivery with no envelope for the buyer, signed by the seller's key. */
 async function standing(chain: EvmSettlement, cast: EvmCast, d: EvmDeal): Promise<Delivery> {
   const { adjudication } = d.terms;
   const body: Omit<Delivery, 'signature'> = {
@@ -44,7 +36,6 @@ async function funded(chain: EvmSettlement, cast: EvmCast, club: Awaited<ReturnT
   return d;
 }
 
-/** What core alone says of the submission in the adapter's current state, before any transaction. */
 function coreSays(chain: EvmSettlement, d: EvmDeal, s: Submission): string {
   const state = chain.escrowState(d.id)!;
   const at = chain.now();
@@ -76,7 +67,6 @@ describe.skipIf(!ready)(`a standing delivery on anvil (T-550)${ready ? '' : ' (S
     const { chain, cast, club } = await newSettlement(world);
     const d = await funded(chain, cast, club, 'standing-posted');
     const delivery = await standing(chain, cast, d);
-    // The buyer posts the seller's delivery and pays the gas; the signature is the seller's.
     const posted = await chain.submit({ kind: 'deliver', delivery }, { via: 'op-1', sender: cast.buyer.key });
     expect(posted.ok ? 'ok' : posted.problem.detail).toBe('ok');
     chain.advance(1);
@@ -94,7 +84,6 @@ describe.skipIf(!ready)(`a standing delivery on anvil (T-550)${ready ? '' : ' (S
     expect(m.ok ? 'ok' : m.problem.type).toBe('invalid_terms');
     expect(m.ok ? 'ok' : m.problem.detail).toMatch(/no envelope for the buyer .* a settlement that releases the key/);
 
-    // Nothing moved: the deal waits for its adjudicator, and no key reached the buyer.
     expect((await chain.stage(d.id)).stage).toBe('Delivered');
     expect(await chain.keysFor(d.id, cast.buyer.address)).toEqual([]);
 
@@ -117,7 +106,6 @@ describe.skipIf(!ready)(`a standing delivery on anvil (T-550)${ready ? '' : ' (S
     expect(e.ok ? 'ok' : e.problem.type).toBe('invalid_terms');
     expect(e.ok ? 'ok' : e.problem.detail).toMatch(NO_KEY);
     expect((await chain.stage(d.id)).stage).toBe('Held');
-    // The carried delivery still settles by the primary's accept, which carries it (D4's two transactions).
     await must(chain, cast, d.decide('primary', 'accept'));
     expect((await chain.stage(d.id)).stage).toBe('Released');
     expect(await chain.keysFor(d.id, cast.buyer.address)).toHaveLength(1);

@@ -1,26 +1,19 @@
-// Ciphertext store (ADR-0016 section 8, ADR-0011): content-addressed by the SHA-256 of the stored
-// bytes. Any party can fetch an object and check it against the delivery's ciphertext.sha256; get()
-// does that check itself and never returns bytes that do not hash to the requested id.
 import { MAX_CIPHERTEXT_BYTES } from '../crypto/content.js';
 import type { Sha256 } from '../types.js';
 
 export { MAX_CIPHERTEXT_BYTES };
 
 export interface CiphertextStore {
-  /** Stores opaque bytes and returns their `sha256:<hex>`. Idempotent. */
   put(bytes: Uint8Array): Promise<Sha256>;
-  /** Returns the bytes whose SHA-256 is `id`, after verifying it. */
   get(id: Sha256): Promise<Uint8Array>;
 }
 
 export interface StoreOptions {
-  /** Largest object accepted by put or returned by get: a positive safe integer up to MAX_CIPHERTEXT_BYTES (the default). */
   maxBytes?: number;
 }
 
 export type StoreErrorCode = 'invalid_id' | 'not_found' | 'hash_mismatch' | 'not_a_file' | 'empty' | 'too_large' | 'invalid_option' | 'io_error';
 
-// Fixed messages: neither the requested id nor a filesystem path is echoed.
 const MESSAGES: Record<StoreErrorCode, string> = {
   invalid_id: 'object id must be sha256: followed by 64 lowercase hex digits',
   not_found: 'no object with this id',
@@ -44,7 +37,6 @@ export class StoreError extends Error {
 
 const ID = /^sha256:([0-9a-f]{64})$/;
 
-/** The hex digest of a valid id. Anything else, including path tricks, is invalid_id. */
 export function idHex(id: unknown): string {
   const match = typeof id === 'string' ? ID.exec(id) : null;
   if (!match) throw new StoreError('invalid_id');

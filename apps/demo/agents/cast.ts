@@ -1,6 +1,3 @@
-// The demo's invented cast (docs/demo.md, Cast), shared by the agents, their tests and the narration.
-// Display names and labels only: the protocol sees addresses, and every name here is fictional. `label` is the
-// key-derivation label in keys.ts, so renaming a display name never changes a key, address or hash.
 import type { AdjudicatorRole } from '@holdback/core';
 import { TUSD } from './units.js';
 
@@ -24,7 +21,6 @@ export const ATLAS: PartyCast & { mandate: { category: string; maxPerJob: bigint
   org: 'Atlas Research',
   role: 'buyer',
   principal: { label: 'atlas-research', name: 'Priya Raman', title: 'Head of Data Ops' },
-  // Enforced: Ledger's mandate in SimChain's genesis carries these limits.
   mandate: { category: 'data services', maxPerJob: 5_000n * TUSD, maxDaily: 20_000n * TUSD },
 };
 
@@ -40,34 +36,19 @@ export const BENCH_A: BenchCast = { label: 'bench-a', name: 'Clearfield Adjudica
 export const BENCH_B: BenchCast = { label: 'bench-b', name: 'Northgate Review', role: 'fallback' };
 export const BENCH_C: BenchCast = { label: 'bench-c', name: 'Atrium Appeals', role: 'appeal' };
 
-/**
- * A fourth listing in the registry: published, bonded on SimChain, and declined at beat 1 because its declared
- * panel (one judge, one model family) fails the club rulebook. Never named in a commitment.
- */
 export const SWIFTLINE = { label: 'swiftline', name: 'Swiftline Verdicts' } as const;
 
-/**
- * What a bench publishes beside its registration: display data the v0.6 registration cannot carry
- * (backlog). Judges are registry judge IDs from config/judges.yaml, resolved to pinned model IDs by
- * `resolveJudges`; nothing here invents a model ID. `effort` is the reasoning setting the bench declares per
- * judge; the demo runs scripted (fake) judges, so no effort is applied. `history` is invented.
- */
 export interface BenchProfile {
   tagline: string;
-  /** Roles the bench offers. Ledger proposes a bench only for a role it offers. */
   roles: readonly AdjudicatorRole[];
   judges: readonly { judge: string; effort: string }[];
   harness: readonly string[];
-  /** A fee stated as a rate of the price, when the bench prices that way (the registration holds only a minimum amount). */
   feeRateBps?: number;
-  /** Invented for the demo: role-play, not a record. */
   history: readonly string[];
 }
 
-/** How the transcript labels invented history. */
 export const ROLE_PLAY = 'Role-play: invented for this demo, not a real firm or record.';
 
-/** The harness the adjudicator service runs for every bench (docs/judgment-and-defenses.md). */
 const SERVICE_HARNESS = [
   'Sealed sandbox: judges get no tools, no network access and no secrets.',
   'Deterministic checks run first; a failed required check decides without a panel.',
@@ -118,7 +99,6 @@ export const PROFILES: Readonly<Record<string, BenchProfile>> = {
   },
 };
 
-/** The profile's judges as pinned registry entries. Throws on a judge the registry does not hold as active. */
 export function resolveJudges(
   profile: BenchProfile,
   registry: { active: readonly { id: string; model: string; family: string }[] },
@@ -130,12 +110,10 @@ export function resolveJudges(
   });
 }
 
-/** Named for narration only: Phase 1 has no backer deposits, so every bench's senior pool is empty (ADR-0014). */
 export const BOND_BACKER = { name: 'Kite Capital' } as const;
 
 export const CLUB_NAME = 'Data Services Club';
 
-/** "Ledger (Atlas Research)", "Clearfield Adjudication (Bench A)". */
 export const display = {
   party: (p: PartyCast) => `${p.agent} (${p.org})`,
   bench: (b: BenchCast) => `${b.name} (Bench ${b.label.slice(-1).toUpperCase()})`,

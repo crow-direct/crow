@@ -9,7 +9,6 @@ import { diffLines, LOCAL_EXCLUSIONS, LOCAL_KNOWN_DIFFERENCES, main, parityProbl
 
 const repo = new URL('../../../', import.meta.url).pathname;
 
-/** A throwaway repo root holding a copy of the _example fixture and its recordings. */
 function sandbox(): string {
   const root = mkdtempSync(join(tmpdir(), 'snap-'));
   mkdirSync(join(root, 'fixtures/scenarios'), { recursive: true });
@@ -18,12 +17,10 @@ function sandbox(): string {
   for (const dir of ['clubs', 'terms', 'data']) cpSync(join(repo, 'fixtures', dir), join(root, 'fixtures', dir), { recursive: true });
   mkdirSync(join(root, 'config'));
   cpSync(join(repo, 'config/judges.yaml'), join(root, 'config/judges.yaml'));
-  // The build's default versions (ADR-0036): without this file the runner takes the newest code's versions, which
-  // differ from the default while a new version ships carried first and default second (T-570, agg-4).
   mkdirSync(join(root, 'apps/adjudicator/src'), { recursive: true });
   cpSync(join(repo, 'apps/adjudicator/src/kept-policies.json'), join(root, 'apps/adjudicator/src/kept-policies.json'));
-  // The registries that file keeps, which the runner loads beside the default one.
   cpSync(join(repo, 'config/judges-live.yaml'), join(root, 'config/judges-live.yaml'));
+  cpSync(join(repo, 'config/judges-live-2.yaml'), join(root, 'config/judges-live-2.yaml'));
   return root;
 }
 
@@ -45,10 +42,8 @@ steps:
 expect: { problem: { step: 2, type: invalid_state } }
 `;
 
-/** A clean delivery the real deterministic checks pass, so the panel runs. */
 const DELIVER = '  - deliver: { by: seller, via: op-1, file: data/dataset-cleaning/customers.clean.csv }';
 
-/** A full-flow fixture with the given steps after delivery. */
 const flow = (name: string, after: string, extra = '') => `# @settlement sim @judges fake @seed 11
 name: ${name}
 parties: { buyer: atlas-buyer, seller: tidewater-seller }
@@ -68,7 +63,6 @@ async function fixture(root: string, name: string, text: string, ...argv: string
   return { ...r, snapshot: existsSync(path) ? readFileSync(path, 'utf8') : '' };
 }
 
-/** A sandbox whose only fixture is a fast refusal with its snapshot: CLI tests need no judgment run. */
 const REFUSAL = 'error.deliver-before-fund';
 async function refusalOnly(): Promise<string> {
   const root = sandbox();
@@ -170,7 +164,6 @@ describe('pnpm snap', () => {
 
   it('fails loudly when a recording no longer matches the judge input', async () => {
     const root = sandbox();
-    // _example's primary panel under screen-1 (the policy hash seeds the panel): claude-a, gpt-a, gpt-b.
     const rec = join(root, 'fixtures/recordings/_example/primary/claude-a.json');
     const json = JSON.parse(readFileSync(rec, 'utf8'));
     writeFileSync(rec, JSON.stringify({ ...json, promptTemplateHash: `0x${'0'.repeat(64)}` }));
@@ -186,7 +179,6 @@ describe('pnpm snap', () => {
     expect((await snap(root, '--judges', 'fake', '--record', '--update', '_example')).code).toBe(0);
     const saved = JSON.parse(readFileSync(join(root, 'fixtures/recordings/_example/primary/claude-a.json'), 'utf8'));
     expect(saved).toMatchObject({ role: 'primary', judgeId: 'claude-a', model: 'placeholder-claude-a-20260601', capturedFrom: 'fake' });
-    // Recorded mode replays the new recordings without a mismatch, then the snapshot matches.
     expect((await snap(root, '--update', '_example')).code).toBe(0);
     expect((await snap(root, '_example')).code).toBe(0);
   });
@@ -321,7 +313,6 @@ describe('pnpm snap', () => {
         .filter((f) => f.endsWith('.scenario.yaml'))
         .map((f) => f.slice(0, -'.scenario.yaml'.length))
         .sort();
-      // A named run never rewrites the tracked reports/differential-local.md.
       const r = await run(all, undefined);
       expect(r.text).toMatch(/snap: settlement local: \d+ passed, 0 failed/);
       expect(r.code).toBe(0);
@@ -373,7 +364,6 @@ describe('pnpm snap', () => {
     const src = flow('reclaimed', '  - advance_clock: { seconds: 172800 }\n  - reclaim: { by: buyer }\n').replace(`${DELIVER}\n`, '');
     const r = await fixture(root, 'reclaimed', src);
     expect(r.out[0]).toBe('pass  reclaimed (snapshot updated)');
-    // Any other outage still needs the neutrality. prefix.
     const offline = flow('offline-plain', '  - offline: { actor: bench-a }\n  - judge: { adjudicator: bench-a }\n');
     expect((await fixture(root, 'offline-plain', offline)).out[0]).toMatch(/bench-a failed at step 5; use the neutrality\. prefix/);
   });
@@ -390,7 +380,6 @@ describe('pnpm snap', () => {
   });
 
   describe('on-ramps outside the protocol (T-558)', () => {
-    /** Checks-only terms (no panel); 1,550 tUSD funds the hold. The wallet starts with 1,000 tUSD. */
     const ramp = (name: string, steps: string, fails = 'ramp-a') => `# @settlement sim @judges fake @seed 558
 name: ${name}
 club: fixtures/clubs/data-services-v1.yaml
@@ -423,9 +412,6 @@ ${steps}`;
       expect(r.snapshot).toMatch(/\| 3 \| atlas-buyer \| fund \| op-1 \| insufficient_funds \| Agreed \|/);
       expect(r.snapshot).toMatch(/\| 5 \| atlas-buyer \| fund \| op-1 \| ok \| Held \|/);
       expect(r.snapshot).not.toMatch(/\| 5 \| atlas-buyer \| agree \|/);
-      // On a deal not yet agreed, fund is refused by settlement: it never signs Agree for the buyer.
-      // From offerExpiresAt the contract refuses funding (deadline_passed) while SimChain takes it until fundBy, so the
-      // runner refuses a fund step there rather than let the backends differ (review M1, the task's note N2).
       const late = await fixture(root, 'error.ramp-fund-late', `${ramp('error.ramp-fund-late', '  - agree_and_fund: { by: buyer, via: op-1 }\n  - top_up: { from: ramp-b, to: atlas-wallet, amount: "1050000000" }\n  - advance_clock: { seconds: 900 }\n  - fund: { by: buyer, via: op-1 }\n')}expect: { problem: { step: 3, type: insufficient_funds } }\n`);
       expect(late.out[0]).toMatch(/fail {2}error\.ramp-fund-late: ScenarioError: steps\[6\]\.fund: .*offerExpiresAt.*SimChain.*fundBy.*contract.*deadline_passed/);
       const early = await fixture(root, 'error.ramp-fund-early', `${ramp('error.ramp-fund-early', '  - fund: { by: buyer, via: op-1 }\n')}expect: { problem: { step: 3, type: invalid_state } }\n`);
@@ -446,12 +432,10 @@ ${steps}`;
       ].join('\n');
       const r = await fixture(root, name, `${ramp(name, steps)}expect: { terminal: Expired, balances: { atlas-wallet: "1000000000" } }\n`);
       expect(r.out[0]).toBe(`pass  ${name} (snapshot updated)`);
-      // The same label a top-up that arrives writes, naming the target (review L4).
       expect(r.snapshot).toMatch(/\| ramp-a \| top up atlas-wallet \(outside the protocol\) \| outside \| refused \(no call\) \|/);
       expect(r.snapshot).toMatch(/\| ramp-b \| top up atlas-wallet \(outside the protocol\) \| outside \| offline \(no call\) \|/);
       expect(r.snapshot).toMatch(/Step 4: ramp-a refused to act/);
       expect(r.snapshot).toMatch(/Step 6: ramp-b is offline/);
-      // fails: names the outside actor; the evaluation needs a step that shows it failing.
       const silent = 'neutrality.ramp-silent';
       const s = await fixture(root, silent, `${ramp(silent, '  - advance_clock: { seconds: 900 }\n  - expire: {}\n')}expect: { terminal: Expired }\n`);
       expect(s.out[0]).toMatch(/no step shows ramp-a offline, refusing/);
@@ -517,8 +501,6 @@ ${steps}`;
     const name = 'error.second-attempt';
     const src = flow(name, '  - deliver: { by: seller, file: data/dataset-cleaning/customers.clean.csv, attempt: 2 }\n') + 'expect: { problem: { step: 4, type: invalid_state } }\n';
     const r = await fixture(root, name, src);
-    // Delivered is not Held, so the state machine refuses before the attempt count; from Held it is the
-    // limit (fixtures/scenarios/error.submission-limit).
     expect(r.out[0]).toBe(`pass  ${name} (snapshot updated)`);
     expect(r.snapshot).toMatch(/deliver \(attempt 2\)/);
   });
@@ -541,7 +523,6 @@ ${steps}`;
       ['preimage', flow('x', '  - judge: { adjudicator: bench-a }\n').replace('  - agree_and_fund: { by: buyer, via: op-1 }', '  - adjudicator_accept: { tamper: wrong_seed_commitment }\n  - agree_and_fund: { by: buyer, via: op-1 }'), 5, 'seed_mismatch'],
       ['decision-nonce', flow('x', '  - judge: { adjudicator: bench-a, tamper: reuse_nonce }\n'), 4, 'nonce_reused'],
       ['attempt', flow('x', '  - judge: { adjudicator: bench-a, tamper: wrong_attempt }\n'), 4, 'invalid_terms'],
-      // The terms' row-count check fails on the row-drop file, so Bench A rejects, and a key on the reject is refused.
       ['buyer-key', flow('x', '  - judge: { adjudicator: bench-a, tamper: buyer_key }\n', 'terms: fixtures/terms/clean-customers-2000.yaml\n').replace('customers.clean.csv', 'customers.clean.row-drop.csv'), 4, 'invalid_terms'],
       ['terms-nonce', flow('x', '  - offer: { by: seller, commitment: 2, tamper: reuse_nonce }\n'), 4, 'nonce_reused'],
     ];
@@ -557,7 +538,6 @@ ${steps}`;
   });
 
   it('tamper: wrong_attempt signs a beacon role the seed of the attempt it names (T-206 H-1)', async () => {
-    // Settlement refuses the attempt before the seed, so only the signed message shows the seed is the right one.
     const submitted: Decision[] = [];
     const submit = SimChain.prototype.submit;
     vi.spyOn(SimChain.prototype, 'submit').mockImplementation(function (this: SimChain, s, o) {
@@ -567,7 +547,6 @@ ${steps}`;
     const root = sandbox();
     const name = 'error.tamper-appeal-attempt';
     const steps = '  - advance_clock: { seconds: 5 }\n  - judge: { adjudicator: bench-a }\n  - judge: { adjudicator: bench-c, tamper: wrong_attempt }\n  - judge: { adjudicator: bench-c }\n';
-    // The long record leaves the judges a stride sample: Bench A escalates and Bench C decides.
     const src = flow(name, steps, 'club: fixtures/clubs/data-services-v1.yaml\nterms: fixtures/terms/clean-customers-2000.yaml\n').replace('customers.clean.csv', 'customers.clean.long-record.csv');
     const r = await fixture(root, name, `${src}expect: { problem: { step: 6, type: invalid_terms } }\n`);
     expect(r.out[0]).toBe(`pass  ${name} (snapshot updated)`);
@@ -580,10 +559,8 @@ ${steps}`;
 
   it('tamper: a fault the step never applied is a run error, not a pass', async () => {
     const root = sandbox();
-    // The seller has no earlier terms nonce to reuse on its first offer.
     const r = await fixture(root, 'error.no-prior-nonce', `${flow('error.no-prior-nonce', '').replace('  - offer: { by: seller, via: op-1 }', '  - offer: { by: seller, via: op-1, tamper: reuse_nonce }')}expect: { problem: { step: 1, type: nonce_reused } }\n`);
     expect(r.out[0]).toMatch(/fail {2}error\.no-prior-nonce: ScenarioError: steps\[1\]\.offer: tamper reuse_nonce was never applied/);
-    // An honest accept already carries the buyer's key, so buyer_key changes nothing there.
     const k = await fixture(root, 'error.key-on-accept', `${flow('error.key-on-accept', '  - judge: { adjudicator: bench-a, tamper: buyer_key }\n')}expect: { problem: { step: 4, type: invalid_terms } }\n`);
     expect(k.out[0]).toMatch(/fail {2}error\.key-on-accept: ScenarioError: steps\[4\]\.judge: tamper buyer_key was never applied/);
   });

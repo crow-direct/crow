@@ -1,11 +1,9 @@
-// The check an agent runs on terms before it signs (T-588): it warns, it never refuses, and every shipped template
-// passes in silence.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileSafeRegex, SubjectTooLong } from '@holdback/judgment';
+import { compileSafeRegex, JUDGED_MAX_PLAINTEXT_BYTES, SubjectTooLong } from '@holdback/judgment';
 import { afterAll, describe, expect, it } from 'vitest';
 import { BASE_UNITS, checkTerms, line, LONGEST_MATCHED_CHARS, LONGEST_PATTERN_CHARS } from './check-terms.ts';
 import { fill } from './seller-adapter-core.ts';
@@ -28,7 +26,6 @@ const file = (name: string, text: string): string => {
 };
 const run = (args: string[], input = '') => spawnSync(process.execPath, [command, ...args], { input, encoding: 'utf8' });
 
-/** Every JSON file under examples/ and apps/ that is a template by its name or by its shape. */
 function shippedTemplates(): string[] {
   const found: string[] = [];
   const walk = (at: string) => {
@@ -48,7 +45,7 @@ function shippedTemplates(): string[] {
     try {
       doc = readJson(name);
     } catch {
-      return undefined; // a JSON file with comments, such as a tsconfig
+      return undefined;
     }
     return typeof doc?.deliverable === 'object' && Array.isArray(doc.checks) ? doc : undefined;
   };
@@ -57,14 +54,12 @@ function shippedTemplates(): string[] {
   return found.sort();
 }
 
-/** The shipped templates: the files, and the two that live in the setup command's source. */
 const templates: Array<[string, J]> = [
   ...shippedTemplates().map((name): [string, J] => [name, readJson(name)]),
   ['SAMPLE.template in examples/setup-sample-api.ts', SAMPLE.template],
   ['TEMPLATE_EXAMPLE in examples/setup-work-api.ts', JSON.parse(TEMPLATE_EXAMPLE)],
 ];
 
-/** The template filled by the adapter's own filler, with a made-up value for every name it uses. */
 function filled(template: J): J {
   const scope: J = {};
   for (const [, name, length] of JSON.stringify(template).matchAll(/\{\{([A-Za-z][A-Za-z0-9]*)(\.length)?\}\}/g)) {
@@ -185,6 +180,43 @@ describe('check-terms', () => {
       if (!any.ok) throw new Error(any.error);
       expect(any.value.search('a'.repeat(LONGEST_MATCHED_CHARS))).toBe(true);
       expect(() => any.value.search('a'.repeat(LONGEST_MATCHED_CHARS + 1))).toThrow(SubjectTooLong);
+    });
+  });
+
+  describe('a size the judged-intake limit cannot take (D108)', () => {
+    const terms = (...checks: J[]): J => ({ price: { token: 'tUSD', amount: '1' }, acceptance: { deterministicChecks: checks } });
+    const rows = (min: number, max: number): J => ({ id: 'rows', type: 'row_count_range', required: true, min, max });
+    const cols = (n: number): J => ({ id: 'cols', type: 'csv_columns_exact', required: true, columns: Array.from({ length: n }, (_, i) => `c${i}`) });
+
+    it("is 1 MiB, the engine's own number", () => {
+      expect(JUDGED_MAX_PLAINTEXT_BYTES).toBe(1_048_576);
+    });
+
+    it('warns when the fewest rows the check accepts cannot fit, counting a byte per column', () => {
+      const w = checkTerms(terms(cols(4), rows(300_000, 400_000)));
+      expect(w.map((x) => `${x.kind} ${x.path}`)).toEqual(['size acceptance.deterministicChecks[1].min']);
+      expect(line(w[0]!)).toBe(
+        "warning: acceptance.deterministicChecks[1].min: at least 300000 rows. Why it may matter: a row of 4 columns takes at least 4 bytes, so every delivery the check accepts is over the 1,048,576 bytes Crow's adjudicators judge (limits.maxJudgedPlaintextBytes), and a larger delivery is rejected before any check runs.",
+      );
+    });
+
+    it('warns when the most rows it accepts may not fit', () => {
+      expect(kinds(terms(rows(1, 5_000_000)))).toEqual(['size acceptance.deterministicChecks[0].max']);
+      expect(kinds(terms(cols(2), rows(1, 600_000)))).toEqual(['size acceptance.deterministicChecks[1].max']);
+    });
+
+    it('warns on a JSON Schema whose root needs more items or characters than fit, and reads no deeper keyword', () => {
+      const schema = (s: J): J => ({ id: 'shape', type: 'json_schema', required: true, schema: s });
+      expect(kinds(terms(schema({ type: 'array', minItems: 600_000 })))).toEqual(['size acceptance.deterministicChecks[0].schema.minItems']);
+      expect(kinds(terms(schema({ type: 'string', minLength: 2_000_000 })))).toEqual(['size acceptance.deterministicChecks[0].schema.minLength']);
+      expect(kinds(terms(schema({ type: 'array', minItems: 524_287 })))).toEqual([]);
+      expect(kinds(terms(schema({ not: { type: 'array', minItems: 600_000 } })))).toEqual([]);
+      expect(kinds(terms(schema({ minItems: 600_000 })))).toEqual([]);
+    });
+
+    it('is silent at the limit and below it', () => {
+      expect(kinds(terms(rows(1, JUDGED_MAX_PLAINTEXT_BYTES)))).toEqual([]);
+      expect(kinds(terms(cols(2), rows(1, JUDGED_MAX_PLAINTEXT_BYTES / 2)))).toEqual([]);
     });
   });
 

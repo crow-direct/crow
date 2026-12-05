@@ -6,8 +6,8 @@
   "provider": "anthropic",
   "family": "claude",
   "model": "placeholder-claude-b-20260601",
-  "promptTemplateHash": "0x4d328a15ef96b9aa0f4166efc720a320f82e9c677fdd8beaff431ecefcc9629b",
-  "inputHash": "0x5d068b773f408e16400e4dbc05fa2e8ec134858a4b524c6f1e34f0cbff617f66",
+  "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+  "inputHash": "0x4ab51e58e58f5440bf5548e756b06a19d8cb0da8a3cf9c2b6e25b609980658ef",
   "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
   "capturedFrom": "fake",
   "verdict": {

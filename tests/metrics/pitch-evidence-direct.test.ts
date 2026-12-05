@@ -1,10 +1,3 @@
-// T-425, measurement 2: deals finished with both operators stopped, on a local anvil chain only, never the live service.
-// Each deal is funded through the operators (and delivered through them where it is delivered); then both operator
-// nodes stop, and the deal is finished by calls straight to HoldbackRules from a party's own key, which pays its own
-// anvil gas. The test times the direct part. It extends neutrality.operator-offline (one operator offline, on SimChain
-// and on the contract) to both operators stopped. Skipped without anvil and forge build output, as CI's shards are.
-//
-//   node scripts/metrics/pitch-evidence.mjs direct        writes the record (PITCH_EVIDENCE_OUT) and prints its table
 import { writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openOwnEnvelope } from '../../examples/verify.ts';
@@ -15,7 +8,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const results: J[] = [];
 const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-/** Blocks from the head before the first direct call to the block of the last: anvil makes one a second. */
 const blocksOf = (from: bigint, last: { block: number }) => last.block - Number(from);
 
 describe.skipIf(!anvilReady)(`T-425 measurement 2: a deal finished with both operators stopped (anvil)${ANVIL_SKIP}`, () => {
@@ -26,14 +18,11 @@ describe.skipIf(!anvilReady)(`T-425 measurement 2: a deal finished with both ope
 
   beforeAll(async () => {
     lw = await LocalWorld.start();
-    // Three deals, each Held through the operators while the passes run.
     release = await lw.deal();
     timeouts = await lw.deal();
     reclaim = await lw.deal();
-    // Two of them delivered through the operators with the passes paused: no adjudicator judges them.
     await lw.deliver(release);
     await lw.deliver(timeouts);
-    // The buyer's tool fetches the work before the operators stop, as it does to open the work (agent.ts envelopeMaterial).
     material = await release.buyer.agent.envelopeMaterial(release.terms, release.delivery);
     await lw.stopOperators();
     stoppedAt = Date.now();
@@ -62,7 +51,7 @@ describe.skipIf(!anvilReady)(`T-425 measurement 2: a deal finished with both ope
 
   it('release: the buyer opens its envelope and accepts early, straight to the contract: Released, the price to the seller', async () => {
     const t0 = Date.now();
-    await openOwnEnvelope(material); // throws if the buyer's envelope does not open against the posted delivery
+    await openOwnEnvelope(material);
     const before = await lw.balances([release.seller.agent.address, release.buyer.agent.address]);
     const head = await lw.chain.client.getBlockNumber({ cacheTime: 0 });
     const tx = await lw.earlyAcceptDirect(release, release.buyer, release.buyer.key);
@@ -72,12 +61,12 @@ describe.skipIf(!anvilReady)(`T-425 measurement 2: a deal finished with both ope
     const after = await lw.balances([release.seller.agent.address, release.buyer.agent.address]);
     expect(after[release.seller.agent.address]! - before[release.seller.agent.address]!).toBe(PRICE_UNITS);
     const fee = BigInt(release.terms.adjudication.fee.amount);
-    expect(after[release.buyer.agent.address]! - before[release.buyer.agent.address]!).toBe(fee); // the fee is voided back to the buyer
+    expect(after[release.buyer.agent.address]! - before[release.buyer.agent.address]!).toBe(fee);
     results.push({ path: 'release: buyer accepts early', commitmentId: release.id, calls: ['earlyAccept'], transactions: [tx.tx], stage: 'Released', directMs, blocks: blocksOf(head, tx), gasUsed: tx.gasUsed, waited: 'none', sinceStopMs: Date.now() - stoppedAt });
   }, 120_000);
 
   it('refund: nobody decides; anyone sends the fallback and default timeouts, straight to the contract: Refunded', async () => {
-    const sender = timeouts.buyer.key; // any key with gas may send them; the buyer's is at hand
+    const sender = timeouts.buyer.key;
     const before = await lw.balances([timeouts.buyer.agent.address]);
     let directMs = 0;
     await lw.warpTo(timeouts.terms.timing.judgeBy);

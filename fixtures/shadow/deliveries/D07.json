@@ -1,0 +1,54 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-19",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 1, "high": 1, "medium": 2, "low": 1 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "critical",
+      "title": "Dockerfile bakes a database password into an ENV instruction",
+      "file": "Dockerfile",
+      "line": 6,
+      "evidence": "ENV DATABASE_URL=postgres://ledger:changeme@db.internal:5432/ledgerline",
+      "remediation": "Delete the ENV on line 6, inject DATABASE_URL at runtime from the orchestrator's secret store, and rotate the ledger database password."
+    },
+    {
+      "id": "S-02",
+      "severity": "high",
+      "title": "lodash 4.17.15 is affected by a prototype pollution advisory",
+      "file": "package-lock.json",
+      "line": 412,
+      "evidence": "\"node_modules/lodash\": { \"version\": \"4.17.15\"",
+      "remediation": "Raise lodash to 4.17.21 in package.json and rerun npm install so package-lock.json resolves to 4.17.21."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "Base image uses a floating major tag",
+      "file": "Dockerfile",
+      "line": 1,
+      "evidence": "FROM node:20",
+      "remediation": "Pin the base image to node:20.18.1-bookworm-slim, or to its sha256 digest, on line 1."
+    },
+    {
+      "id": "S-04",
+      "severity": "medium",
+      "title": "ws 7.4.2 is affected by a denial of service through many HTTP headers",
+      "file": "package-lock.json",
+      "line": 1544,
+      "evidence": "\"node_modules/ws\": { \"version\": \"7.4.2\"",
+      "remediation": "Update ws to 7.5.10 or later, or 8.17.1 or later, and regenerate package-lock.json."
+    },
+    {
+      "id": "S-05",
+      "severity": "low",
+      "title": "npm install runs without a lockfile-only mode in the build stage",
+      "file": "Dockerfile",
+      "line": 11,
+      "evidence": "RUN npm install --production",
+      "remediation": "Replace line 11 with RUN npm ci --omit=dev so the build uses exactly the versions recorded in package-lock.json."
+    }
+  ]
+}

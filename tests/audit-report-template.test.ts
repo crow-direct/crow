@@ -1,6 +1,3 @@
-// The audit-report deal template (T-317): the terms file, its sample reports, the worked example in
-// spec/examples and the "Writing checks for a report" section of site/ref/checks.txt (in site/llms.txt until T-359, site/sell.txt until T-393). Every check here runs
-// through @holdback/judgment's own check library, the one an adjudicator runs.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -28,7 +25,6 @@ const report = (name: string) => read(`fixtures/data/audit-report/${name}`);
 type Report = { commit: string; filesReviewed: string[]; findings: any[] };
 const base = (): Report => JSON.parse(report('report.json'));
 
-/** The ids of the required checks a report fails, as an adjudicator's stage 1 would report them. */
 const failed = (text: string, cs: readonly JudgmentCheck[] = checks) =>
   runChecks(cs, { data: UntrustedData.wrap(text), mime: 'application/json' })
     .outcomes.filter((o) => o.required && !o.passed)
@@ -38,7 +34,6 @@ const failedJson = (value: unknown, cs: readonly JudgmentCheck[] = checks) => fa
 type Schema = Extract<JudgmentCheck, { type: 'json_schema' }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const schemaOf = (id: string, cs: readonly JudgmentCheck[] = checks): any => (cs.find((c) => c.id === id) as Schema).schema;
-/** The terms' checks with the proof term changed: the severities that need no proof, or no `proof` check at all. */
 const proofTerm = (exempt: string[] | 'not required'): JudgmentCheck[] => {
   const cs: JudgmentCheck[] = structuredClone([...checks]);
   if (exempt === 'not required') return cs.filter((c) => c.id !== 'proof');
@@ -71,8 +66,6 @@ describe('the audit-report terms (fixtures/terms/audit-report.yaml)', () => {
     expect(new Set(files).size).toBe(files.length);
     expect(terms.deliverable.description).toContain(s.properties.commit.const);
     for (const f of files) expect(terms.deliverable.description).toContain(f);
-    // The proof term: the severities that need no proof are the low end of the scale, and the description names
-    // the lowest severity that needs it.
     const scale: string[] = schemaOf('report').properties.findings.items.properties.severity.enum;
     const exempt: string[] = schemaOf('proof').properties.findings.items.anyOf[0].properties.severity.enum;
     expect(exempt).toEqual(['Low', 'Info']);
@@ -88,7 +81,6 @@ describe('the audit-report terms (fixtures/terms/audit-report.yaml)', () => {
     expect(reordered.filesReviewed).not.toEqual(base().filesReviewed);
     expect([...reordered.filesReviewed].sort()).toEqual([...base().filesReviewed].sort());
     expect(reordered.findings).toEqual(base().findings);
-    // The empty report differs in its findings and in the summary that counts them.
     const empty = JSON.parse(report('report.no-findings.json'));
     expect(empty).toEqual({ ...base(), summary: 'The review covered the three files in scope at the commit above. It found nothing to report.', findings: [] });
   });
@@ -124,7 +116,6 @@ describe('the audit-report terms (fixtures/terms/audit-report.yaml)', () => {
     expect(failedJson({ ...r, commit: 'a'.repeat(40) })).toEqual(['scope']);
     r.findings[2].locations[0].file = 'contracts/Other.sol';
     expect(failedJson(r)).toEqual(['scope']);
-    // The last of several locations is held to the scope too.
     const last = base();
     last.findings[0].locations = [{ file: 'contracts/Vault.sol' }, { file: 'contracts/PriceFeed.sol' }, { file: 'contracts/Other.sol' }];
     expect(failedJson(last)).toEqual(['scope']);
@@ -144,7 +135,6 @@ describe('the audit-report terms (fixtures/terms/audit-report.yaml)', () => {
       r.findings[2].locations = locations;
       expect(failedJson(r), JSON.stringify(locations)).toContain('report');
     }
-    // The single `file`, `lines` and `excerpt` of the first template are no longer fields of a finding.
     const old = base();
     old.findings[2].file = 'contracts/Vault.sol';
     expect(failedJson(old)).toEqual(['report']);
@@ -173,7 +163,6 @@ describe('the audit-report terms (fixtures/terms/audit-report.yaml)', () => {
     delete medium.findings[1].pocFiles;
     expect(medium.findings[1].severity).toBe('Medium');
     expect(failedJson(medium)).toEqual(['proof']);
-    // Required from High up: Medium joins the severities that need no proof.
     const fromHigh = proofTerm(['Medium', 'Low', 'Info']);
     for (const c of fromHigh) expect(validateCheck(c), c.id).toBeUndefined();
     expect(failedJson(medium, fromHigh)).toEqual([]);
@@ -181,12 +170,10 @@ describe('the audit-report terms (fixtures/terms/audit-report.yaml)', () => {
     delete high.findings[0].pocFiles;
     high.findings[0].severity = 'High';
     expect(failedJson(high, fromHigh)).toEqual(['proof']);
-    // Required from Low up.
     const low = base();
     delete low.findings[2].pocFiles;
     low.findings[2].severity = 'Low';
     expect(failedJson(low, proofTerm(['Info']))).toEqual(['proof']);
-    // Not required: the deal has no `proof` check, and a Critical finding without proof passes.
     const none = base();
     for (const f of none.findings) delete f.pocFiles;
     expect(failedJson(none)).toEqual(['proof']);
@@ -293,7 +280,6 @@ describe('the worked example (spec/examples/commitment.audit-report.example.json
   });
 });
 
-// Every keyword of JSON Schema 2020-12 and the older drafts an agent may reach for.
 const VOCABULARY = [
   '$schema', '$id', '$ref', '$anchor', '$dynamicRef', '$dynamicAnchor', '$vocabulary', '$comment', '$defs', '$recursiveRef', '$recursiveAnchor', 'id',
   'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'dependentSchemas', 'prefixItems', 'items', 'additionalItems', 'contains', 'properties',
@@ -304,9 +290,7 @@ const VOCABULARY = [
 ];
 const SAMPLES: unknown[] = [true, 1, 'string', ['a'], [{}], {}, { a: {} }];
 const compiles = (k: string, v: unknown) => compileJsonSchema({ [k]: v });
-/** The interpreter knows the keyword: some value compiles, or is refused for its value and not for the keyword. */
 const supported = (k: string) => SAMPLES.some((v) => { const r = compiles(k, v); return r.ok || !/is not supported$/.test(r.error); });
-/** The interpreter ignores the keyword: any value compiles, and the result accepts anything. */
 const ignored = (k: string) =>
   SAMPLES.every((v) => { const r = compiles(k, v); return r.ok && ['other', 1, {}, []].every((x) => r.value(x) === undefined); });
 
@@ -326,7 +310,6 @@ describe('site/ref/checks.txt, "Writing checks for a report"', () => {
     expect(start).toBeGreaterThan(0);
     const guide = read('site/llms.txt');
     expect(guide).not.toContain('\n## Writing checks for a report\n');
-    // T-469: the front door points to the one reference file, reference.txt, and names checks among its parts.
     const reference = guide.slice(guide.indexOf('\n## Reference\n'));
     expect(reference).toContain('https://crow.direct/reference.txt');
     expect(reference).toMatch(/\bchecks\b/);
@@ -338,7 +321,6 @@ describe('site/ref/checks.txt, "Writing checks for a report"', () => {
     expect(new Set(keywords).size).toBe(keywords.length);
     expect([...keywords].sort()).toEqual(VOCABULARY.filter((k) => supported(k) && !ignored(k)).sort());
     expect([...annotations].sort()).toEqual(VOCABULARY.filter(ignored).sort());
-    // The vocabulary above covers what the docs list, so a keyword added to both is still compared.
     for (const k of [...keywords, ...annotations]) expect(VOCABULARY, k).toContain(k);
   });
 

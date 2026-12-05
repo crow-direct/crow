@@ -1,0 +1,10 @@
+Customer: Morning. Sent myself a package to my work address by mistake. PW6203957148. I want it at home.
+Agent: Good morning. Let me check PW6203957148. It is at the origin depot and not out for delivery. Address changes are possible until a parcel is out for delivery, so we can change it.
+Customer: Home is Tulpenstrasse 8, 80331.
+Agent: I have changed the address of PW6203957148 to Tulpenstrasse 8, 80331. The tracking page will show it in a moment.
+Customer: Will somebody need to sign for it?
+Agent: I cannot see a signature requirement on this parcel. If nobody is home, you can book a redelivery online, and the first one is free.
+Customer: Ok. And if I miss that too?
+Agent: A second redelivery costs 4.50 EUR.
+Customer: Alright, I will be there. That is all I wanted.
+Agent: Thank you for contacting Parcelwise.

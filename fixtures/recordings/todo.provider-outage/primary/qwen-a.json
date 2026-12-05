@@ -1,0 +1,35 @@
+{
+  "format": "holdback.recording/v1",
+  "scenario": "todo.provider-outage",
+  "role": "primary",
+  "judgeId": "qwen-a",
+  "provider": "openai-compatible",
+  "family": "qwen",
+  "model": "placeholder-qwen-a-20260601",
+  "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
+  "inputHash": "0x85afe0d925bd2bad322a82f1d40f49fe0918de27b35c0b62de754f9de8b551b9",
+  "rubricHash": "0x4201c2a950347823c494fcfc89f88fab1ca670b2086f66ed726aa9c7b0ec7925",
+  "capturedFrom": "authored",
+  "verdict": {
+    "criteria": [
+      {
+        "id": "dedupe_quality",
+        "score": 0,
+        "evidence": "authored fixture verdict: provider unavailable, no score"
+      },
+      {
+        "id": "no_fabrication",
+        "score": 0,
+        "evidence": "authored fixture verdict: provider unavailable, no score"
+      },
+      {
+        "id": "notes",
+        "score": 0,
+        "evidence": "authored fixture verdict: provider unavailable, no score"
+      }
+    ],
+    "overall": "abstain",
+    "injectionSuspected": false,
+    "rationale": "authored fixture verdict for todo.provider-outage (T-010, re-seated under agg-3 by T-018 and under screen-1 by T-367), not a model output: the gpt provider returned no answer, so this judge abstains"
+  }
+}

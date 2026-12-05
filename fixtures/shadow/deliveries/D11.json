@@ -1,0 +1,45 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-21",
+  "filesScanned": ["package-lock.json", "Dockerfile", "deploy/nginx.conf"],
+  "summary": { "critical": 0, "high": 2, "medium": 2, "low": 0 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "high",
+      "title": "minimist 1.2.0 is affected by a prototype pollution advisory",
+      "file": "package-lock.json",
+      "line": 702,
+      "evidence": "\"node_modules/minimist\": { \"version\": \"1.2.0\"",
+      "remediation": "Update dependencies regularly and keep the lockfile current."
+    },
+    {
+      "id": "S-02",
+      "severity": "high",
+      "title": "Container runs the service as the root user",
+      "file": "Dockerfile",
+      "line": 19,
+      "evidence": "WORKDIR /srv/ledgerline with no USER instruction before CMD",
+      "remediation": "Follow security best practices for container images."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "nginx advertises its version in response headers",
+      "file": "deploy/nginx.conf",
+      "line": 9,
+      "evidence": "server_tokens on;",
+      "remediation": "Harden the configuration of the web server."
+    },
+    {
+      "id": "S-04",
+      "severity": "medium",
+      "title": "nginx allows weak TLS protocol versions",
+      "file": "deploy/nginx.conf",
+      "line": 36,
+      "evidence": "ssl_protocols TLSv1 TLSv1.1 TLSv1.2;",
+      "remediation": "Review the TLS settings and apply current recommendations."
+    }
+  ]
+}

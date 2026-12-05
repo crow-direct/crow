@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// The copy (T-480, row N137): moves each key from the local env file into the 1Password item that the references
-// files in config/secrets/ name. Rafa runs it himself, in his own terminal, once he has signed in to `op`.
-// An agent never runs it: it reads the local file.
-//
-//   node scripts/secrets/copy.mjs --dry-run      what it would do; reads the file, calls no op, prints names only
-//   node scripts/secrets/copy.mjs                shows the account and vault, asks for "yes", then creates the items
-//                                                that are missing and leaves existing ones alone
-//
-// Options: --from <file> (default: the .env at the repository root), --refs <file or folder>, repeatable
-// (default: config/secrets), --yes (answers the question when standard input is not a terminal). It prints names and
-// one of "created", "exists, left alone", "missing in the file" or "in the file, not in the inventory", and only names
-// shaped like a variable name. It never prints a value, a part of one, or op's own error text after a value went in.
-// It passes each value to op on standard input (a JSON item template, never an argument), writes no file, and never
-// changes an existing item. It stops at the first failure and says what to do. Exit 0 when done, 1 when op failed or
-// the answer was not "yes", 2 when it refused.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path';
@@ -44,7 +29,6 @@ const { entries, errors } = loadRefs(refPaths);
 if (errors.length) refuse(`the references files are not valid:\n  ${errors.join('\n  ')}`);
 if (!existsSync(from)) refuse(`no file at ${from}: nothing to copy`);
 
-/** The local file, parsed as Node's --env-file parses it. Its values stay in this process. */
 let local;
 try {
   local = parseEnv(readFileSync(from, 'utf8'));
@@ -54,10 +38,8 @@ try {
 const values = Object.values(local).filter((v) => typeof v === 'string' && v !== '');
 
 const known = new Set(entries.map((e) => e.name));
-// A wrapped value can parse as a "name"; only names shaped like a variable are printed, the rest are counted.
 const extra = Object.keys(local).filter((n) => !known.has(n) && isName(n)).sort();
 const odd = Object.keys(local).filter((n) => !isName(n)).length;
-// Only the Crow vault's keys are copied: a key in another vault (T-485, the development host's) never came from the file.
 const toCopy = entries.filter((e) => e.ref && e.ref.vault === VAULT && local[e.name]);
 const status = new Map();
 for (const e of entries) {
@@ -84,10 +66,8 @@ if (dryRun) {
 for (const v of ['OP_SERVICE_ACCOUNT_TOKEN', 'OP_CONNECT_TOKEN', 'OP_CONNECT_HOST'])
   if (process.env[v]) refuse(`${v} is set, so op would act as a service account or a Connect server: unset it in this terminal and run again.`);
 
-/** The op this run calls, by absolute path, so a later PATH entry or a planted file cannot swap it mid-run. */
 const OP = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).map((d) => join(d, 'op')).find((p) => { try { accessSync(p, constants.X_OK); return true; } catch { return false; } });
 
-/** One op call. Its output stays in memory: only an exit code and, before any value went in, a first error line. */
 function op(argv, input) {
   if (!OP) return { code: -1, out: '', err: 'op is not installed or not on PATH' };
   const r = spawnSync(OP, argv, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
@@ -106,7 +86,6 @@ let r = op(['whoami', '--format', 'json']);
 let who;
 try { who = JSON.parse(r.out); } catch { who = undefined; }
 if (r.code !== 0 || !who) stop('op is not signed in', r, 'turn on Settings > Developer > "Integrate with 1Password CLI" in the 1Password app, then run op signin and this command again.');
-// References match names without regard to case (1Password's secret reference syntax), so the vault may be "Crow".
 r = op(['vault', 'list', '--format', 'json']);
 let vaults;
 try { vaults = JSON.parse(r.out).filter((v) => String(v.name).toLowerCase() === VAULT); } catch { vaults = undefined; }
@@ -150,7 +129,6 @@ for (const e of toCopy) {
   };
   r = op(['item', 'create', '--vault', vaultId, '--format', 'json', '-'], JSON.stringify(body));
   if (r.code !== 0) {
-    // op's error text could quote the value in some escaped form, so none of it is shown.
     status.set(e.name, `failed: op item create exited ${r.code}`);
     stop(`op item create failed for ${e.name}`, { code: r.code, err: '' }, `the items created before this one stay and are left alone on the next run. To see op's own message, create ${item} by hand in the 1Password app, or run this command again.`);
   }

@@ -1,5 +1,3 @@
-// First-line pragmas: `# @settlement sim @judges recorded @mode guaranteed_on_decision @seed 7`.
-// Read before the YAML so the runner can pick the settlement and judges without parsing the body.
 import { err, ok, type Result, type SettlementMode } from '@holdback/core';
 
 export type SettlementBackend = 'sim' | 'local' | 'testnet';

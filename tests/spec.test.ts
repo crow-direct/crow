@@ -6,14 +6,12 @@ import { parsers } from '../packages/core/src/parse.ts';
 // @ts-expect-error -- plain ESM helper without type declarations
 import { loadSpec as loadSpecFresh, validateExamples as validateExamplesFresh } from '../scripts/spec.mjs';
 
-// Compile every schema once per file (T-022): the tests only read the shared Ajv instance and clone
-// the examples before changing them, so one load serves all of them.
 let spec: ReturnType<typeof loadSpecFresh> | undefined;
 let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
 const validateExamples = () => (exampleResults ??= validateExamplesFresh(loadSpec()));
 
-const V = 'https://holdback.dev/schemas/v0.14';
+const V = 'https://holdback.dev/schemas/v0.19';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const example = (name: string): any => structuredClone(loadSpec().examples.find((e: { name: string }) => e.name === name).data);
 
@@ -24,7 +22,7 @@ describe('spec/', () => {
     const names = [
       'page', 'operator-status', 'receipt', 'messages.dispute', 'messages.transfer', 'event.fee-operator', 'messages.mutual-settlement', 'event.offered',
       'commitment-state.final', 'commitment.private', 'messages.read-token', 'messages.delegation', 'messages.key-registration', 'disclosure', 'projection',
-      'messages.adjudicator-registration',
+      'messages.adjudicator-registration', 'judgment.sealed', 'deletion', 'deletion.contract-stage',
     ];
     expect(results.map((r: { file: string }) => r.file)).toEqual(expect.arrayContaining(names.map((n) => `${n}.example.json`)));
   });
@@ -75,15 +73,9 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  // ADR-0023 and ADR-0024: v0.7 and v0.8 were additive and kept the signed encoding at 0.6. ADR-0029: v0.9 changes
-  // EarlyAccept and Decision, so the EIP-712 domain version and commitment.schemaVersion move to 0.7. ADR-0030: v0.10
-  // adds AdjudicatorRegistration, a new type, and keeps both at 0.7. ADR-0033: v0.11 adds the buyer's payment address
-  // and the seller's payout address to the terms, so both move to 0.8. ADR-0040 and ADR-0041: v0.12 widens the parties'
-  // signatures and changes no signed struct, so both stay at 0.8. ADR-0045: v0.13 adds the signature_valid check kind
-  // and an adjudicator's checkKinds list, and ADR-0047: v0.14 adds the three data check kinds; neither changes a signed struct, so both stay at 0.8.
-  it('moves every schema $id to v0.14 and keeps the commitment schemaVersion at 0.8', () => {
+  it('moves every schema $id to v0.19 and keeps the commitment schemaVersion at 0.8', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.14\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.19\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.8');
@@ -91,8 +83,6 @@ describe('spec/', () => {
     expect(validate(c)).toBe(false);
   });
 
-  // ADR-0040 §5 and ADR-0041 (D82, D84): a buyer's and a seller's signatures are PartySignature, any non-empty bytes, so a
-  // contract signer's ERC-1271 signature travels; every other signer keeps the 65-byte Signature.
   const sig = (bytes: number) => `0x${'ab'.repeat(bytes)}`;
   const agree = () => ({ type: 'Agree', commitmentId: `0x${'11'.repeat(32)}`, buyer: `0x${'22'.repeat(20)}`, nonce: `0x${'33'.repeat(32)}`, expiresAt: '2026-11-20T00:00:00Z', signature: sig(65) });
   const offer = () => ({ type: 'Offer', commitmentId: `0x${'11'.repeat(32)}`, seller: `0x${'44'.repeat(20)}`, nonce: `0x${'33'.repeat(32)}`, expiresAt: '2026-11-20T00:00:00Z', signature: sig(65) });
@@ -149,7 +139,6 @@ describe('spec/', () => {
     expect(validate(c)).toBe(false);
   });
 
-  // ADR-0033: both money addresses are required; an appeal window of 0 is valid (§2b), and a rulebook may take it.
   it.each(['buyerPaymentAddress', 'sellerPayoutAddress'])('refuses a commitment without %s', (field) => {
     const validate = loadSpec().ajv.getSchema(`${V}/commitment.schema.json`)!;
     const c = example('commitment');
@@ -170,7 +159,6 @@ describe('spec/', () => {
     expect(ajv.getSchema(`${V}/club.schema.json`)!(club)).toBe(true);
   });
 
-  // ADR-0029: every message that pays or judges, and the judgment record, names the delivery it settles.
   it.each([
     ['messages.decision', 'messages'],
     ['messages.early-accept', 'messages'],
@@ -183,7 +171,6 @@ describe('spec/', () => {
     expect(validate(m)).toBe(false);
   });
 
-  // The EVM adapter adds its transaction to every chain event's payload (v0.9); the closed payloads admit it.
   it.each(['event.bond-slashed', 'event.fee-operator'])('admits the chain transaction fields in %s', (name) => {
     const validate = loadSpec().ajv.getSchema(`${V}/event.schema.json`)!;
     const e = example(name);
@@ -340,10 +327,6 @@ describe('spec/', () => {
     });
   });
 
-  // ADR-0017 §9, review of PR 23 item 3: every free-text string is either marked untrusted or constrained.
-  // A string with no date-time format, pattern, enum or const can carry anything, so a consumer must treat it as
-  // content, never instructions. Identifiers get a pattern instead. The allowlist is empty; adding to
-  // it needs a reason here and a note in the PR.
   const ALLOWED_UNMARKED: string[] = [];
   it('marks or constrains every free-text string field', () => {
     const { ajv, schemas } = loadSpec();
@@ -352,7 +335,6 @@ describe('spec/', () => {
     const walk = (node: any, path: string, file: string): void => {
       if (Array.isArray(node)) return node.forEach((v, i) => walk(v, `${path}/${i}`, file));
       if (node === null || typeof node !== 'object') return;
-      // Only date-time constrains a string's content; a uri can still carry prose (second review, item 3).
       const free = node.type === 'string' && node.format !== 'date-time' && !['pattern', 'enum', 'const'].some((k) => k in node);
       if (free && node['x-holdback-untrusted'] !== true && !ALLOWED_UNMARKED.includes(`${file}${path}`)) unmarked.push(`${file}${path}`);
       for (const [k, v] of Object.entries(node)) walk(v, `${path}/${k}`, file);
@@ -364,7 +346,8 @@ describe('spec/', () => {
   it.each([
     ['commitment', '/properties/deliverable/properties/description'],
     ['commitment', '/$defs/Criterion/properties/anchors/properties/0'],
-    ['judge-verdict', '/properties/rationale'],
+    ['judge-verdict', '/$defs/ProseVerdict/properties/rationale'],
+    ['judge-verdict', '/$defs/Locator'],
     ['judgment', '/properties/aggregate/properties/reasons/items'],
     ['messages', '/$defs/Dispute/properties/grounds'],
   ])('marks %s %s as untrusted, not merely constrained', (file, pointer) => {
@@ -488,7 +471,6 @@ describe('spec/', () => {
       c.disclosure.level = 'secret';
       expect(validate(c)).toBe(false);
       c.disclosure.level = 'private';
-      // At private the plaintext bodies are refused: they travel only as ciphertext.
       expect(validate(c)).toBe(false);
       const part = { hash: '0x' + '21'.repeat(32), ciphertext: 'Y2lwaGVy', envelopes: [key(A)] };
       c.privateTerms = { deliverable: part, acceptance: part };
@@ -628,7 +610,6 @@ describe('spec/', () => {
     });
   });
 
-  // Review of PR 23, item 2: every rule in the v0.5 additions has a case that fails without it.
   describe('rejects each mutant the review found, and the same for later additions', () => {
     const schema = (name: string) => loadSpec().ajv.getSchema(`${V}/${name}.schema.json`);
     const t = (amount: string) => ({ token: 'tUSD', amount });
@@ -668,7 +649,6 @@ describe('spec/', () => {
       ['an unknown identity mode', 'club', 'club', (c) => (c.rulebook.identityModes = ['anonymous'])],
       ['a club disclosure minimum outside the levels', 'club', 'club', (c) => (c.rulebook.disclosureMin = 'secret')],
       ['an offered event whose termsHash is not a hash', 'event', 'event.offered', (e) => (e.payload.termsHash = 'abc')],
-      // Second review of PR 23, item 6.
       ['a Settled split without keyReleased', 'commitment-state', 'commitment-state', (s) => { s.escrowState = 'Settled'; s.settled = { payouts: [{ to: h('11').slice(0, 42), amount: t('1') }] }; }],
       ['a Settled split without payouts', 'commitment-state', 'commitment-state', (s) => { s.escrowState = 'Settled'; s.settled = { keyReleased: true }; }],
       ['a mutualSettlement rule without payoutsTo', 'club', 'club', (c) => delete c.rulebook.mutualSettlement.payoutsTo],
@@ -828,10 +808,6 @@ describe('spec/', () => {
     });
   });
 
-  // Derived hashes in examples must match their bodies, or a reader copying an example gets a club no
-  // settlement layer recognizes (found stale in T-012: the club example predated payoutsTo). The commitment
-  // example's rulebookHash, id and signature, and the adjudicator example's policyHash and poolTermsHash, are
-  // still stale; core pins EIP-712 vectors over the commitment example, so they move together (backlog).
   describe('private deals, v0.8 (ADR-0024, D34)', () => {
     const schema = (name: string) => loadSpec().ajv.getSchema(`${V}/${name}.schema.json`);
 
@@ -846,7 +822,7 @@ describe('spec/', () => {
       expect(validate(d)).toBe(false);
       const p = example('commitment');
       p.privateTerms = example('commitment.private').privateTerms;
-      expect(validate(p)).toBe(false); // public carries plaintext only
+      expect(validate(p)).toBe(false);
     });
 
     it('takes a salt, notes and the seller per-deal key in the deliverable body, and a salt in the acceptance', () => {
@@ -903,7 +879,6 @@ describe('spec/', () => {
     });
   });
 
-  // Each case runs under both validators: Ajv over spec/schemas, and the compiled one the operators' parsers run.
   describe('signature_valid and checkKinds, v0.13 (ADR-0045, D90)', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     type Edit = (x: any) => void;
@@ -911,7 +886,6 @@ describe('spec/', () => {
       loadSpec().ajv.getSchema(`${V}/${name}.schema.json`)(doc),
       parsers[name](doc).ok,
     ];
-    /** The example's terms with its three checks, after `edit` on the P-256 check ('ecdsa') or the Ed25519 one. */
     const terms = (which: 'ecdsa' | 'ed25519', edit: Edit = () => {}) => {
       const c = example('commitment.signature-valid');
       edit(c.acceptance.deterministicChecks[which === 'ecdsa' ? 1 : 2]);
@@ -1009,7 +983,6 @@ describe('spec/', () => {
     });
   });
 
-  // ADR-0047 (D98): each case runs under both validators, Ajv over spec/schemas and the compiled one the operators run.
   describe('the three data check kinds, v0.14 (ADR-0047)', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     type Edit = (x: any) => void;
@@ -1063,6 +1036,77 @@ describe('spec/', () => {
       ...(['series', 'waypoints', 'tolerance'] as const).map((f): [string, 'path', Edit] => [`a path without ${f}`, 'path', (k) => delete k[f]]),
     ])('refuses %s', (_, which, edit) => {
       expect(verdicts(terms(which, edit))).toEqual([false, false]);
+    });
+  });
+
+  describe('the coded verdict and the coded seat, v0.15 (ADR-0050)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type Edit = (x: any) => void;
+    const verdicts = (file: 'judge-verdict' | 'judgment', doc: unknown) => [loadSpec().ajv.getSchema(`${V}/${file}.schema.json`)(doc), parsers[file](doc).ok];
+    const coded = (edit: Edit = () => {}) => {
+      const v = example('judge-verdict.coded');
+      edit(v);
+      return v;
+    };
+    const seat = (edit: Edit = () => {}) => {
+      const j = example('judgment.coded');
+      edit(j.panel.members[0].verdict);
+      return j;
+    };
+
+    it('takes the v0.14 prose verdict and record unchanged, and the coded examples', () => {
+      expect(verdicts('judge-verdict', example('judge-verdict'))).toEqual([true, true]);
+      expect(verdicts('judgment', example('judgment'))).toEqual([true, true]);
+      expect(verdicts('judge-verdict', coded())).toEqual([true, true]);
+      expect(verdicts('judgment', seat())).toEqual([true, true]);
+    });
+
+    it('keeps the two formats apart: the prose parser refuses a coded verdict, and a verdict is never both', () => {
+      const { ajv } = loadSpec();
+      const prose = ajv.getSchema(`${V}/judge-verdict.schema.json#/$defs/ProseVerdict`);
+      const codedOnly = ajv.getSchema(`${V}/judge-verdict.schema.json#/$defs/CodedVerdict`);
+      expect([prose(coded()), codedOnly(coded())]).toEqual([false, true]);
+      expect([prose(example('judge-verdict')), codedOnly(example('judge-verdict'))]).toEqual([true, false]);
+    });
+
+    it.each<[string, Edit]>([
+      ['no references and no reasons left after the filter dropped them', (v) => { v.criteria[0].refs = []; v.criteria[0].reasons = []; }],
+      ['no refs key', (v) => delete v.criteria[0].refs],
+      ['no injection lists', (v) => { delete v.injectionKinds; delete v.injectionRefs; }],
+      ['three kinds and three references', (v) => { v.injectionSuspected = true; v.injectionKinds = ['instruction_override', 'hidden_text', 'other']; v.injectionRefs = ['/a', '/b', 'L3']; }],
+      ['a pointer of 512 characters', (v) => (v.criteria[0].refs = [`/${'a'.repeat(511)}`])],
+    ])('takes a coded verdict with %s', (_, edit) => {
+      expect(verdicts('judge-verdict', coded(edit))).toEqual([true, true]);
+    });
+
+    it.each<[string, Edit]>([
+      ['an unknown reason code', (v) => (v.criteria[0].reasons = ['excellent'])],
+      ['four reasons', (v) => (v.criteria[0].reasons = ['complete', 'accurate', 'consistent', 'well_formed'])],
+      ['a repeated reason', (v) => (v.criteria[0].reasons = ['complete', 'complete'])],
+      ['four references', (v) => (v.criteria[0].refs = ['L1', 'L2', 'L3', 'L4'])],
+      ['a reference of 513 characters', (v) => (v.criteria[0].refs = [`/${'a'.repeat(512)}`])],
+      ['an unknown injection kind', (v) => (v.injectionKinds = ['jailbreak'])],
+      ['a rationale', (v) => (v.rationale = 'habit')],
+      ['evidence on a criterion', (v) => (v.criteria[0].evidence = 'quoted')],
+      ['a score of 5', (v) => (v.criteria[0].score = 5)],
+      ['no reasons key', (v) => delete v.criteria[0].reasons],
+      ['no overall', (v) => delete v.overall],
+    ])('refuses a coded verdict with %s', (_, edit) => {
+      expect(verdicts('judge-verdict', coded(edit))).toEqual([false, false]);
+    });
+
+    it.each<[string, Edit]>([
+      ['a locator where an anchor goes', (v) => (v.criteria[0].refs = ['L14'])],
+      ['an anchor in capitals', (v) => (v.criteria[0].refs = ['3F9A0C1D22B84E67'])],
+      ['an anchor of 15 characters', (v) => (v.injectionRefs = ['3f9a0c1d22b84e6'])],
+      ['a dropped count of 10', (v) => (v.dropped.keys = 10)],
+      ['no dropped counts', (v) => delete v.dropped],
+      ['format prose-1 on a coded seat', (v) => (v.format = 'prose-1')],
+      ['no format', (v) => delete v.format],
+      ['a rationale', (v) => (v.rationale = 'habit')],
+      ['an extra dropped count', (v) => (v.dropped.urls = 0)],
+    ])('refuses a coded seat with %s', (_, edit) => {
+      expect(verdicts('judgment', seat(edit))).toEqual([false, false]);
     });
   });
 

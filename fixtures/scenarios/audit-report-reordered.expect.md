@@ -11,11 +11,11 @@ The audit-report template (T-317, loosened by T-320), checks-only. Tidewater's r
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=319 |
 | Prefix | none (normal flow: reaches a terminal state, invariants hold) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x40b5…1e88 |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x4944…F7C3 |
 | Seller | tidewater-seller 0x4222…B550 |
-| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0xcd45…ec45 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/audit-report.yaml (loaded) · commitment 0x4066…9786 · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xbB87…634a · fallback bench-b 0x955a…43aE · appeal bench-c 0x8e88…b5Bb |
 | Operators | op-1 · op-2 |
 
@@ -47,13 +47,13 @@ The audit-report template (T-317, loosened by T-320), checks-only. Tidewater's r
 - **Intake:** plaintext 0xe8d4…705e · application/json · 5098 bytes (fixtures/data/audit-report/report.reordered.json) · hash verified ✓ · normalized
 - **Deterministic checks:** report ✓ · proof ✓ · scope ✓ · coverage ✓ · hidden ✓
 - **Screen:** clean
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0xd7e7…9461, seed 0xf00b…df12, recomputed: match)
+- **Panel:** not run · first-instance template 0xf65c…d11f · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0xd7e7…9461, seed 0xf00b…df12, recomputed: match)
 - **Aggregate:** accept. Reasons: all deterministic checks passed and the rubric is empty.
 - **Signed:** accept.
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0x4099…b510. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x7829…b4c4. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

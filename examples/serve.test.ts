@@ -1,11 +1,3 @@
-// T-606: site/serve.mjs, the seller adapter in one pinned file, as a seller runs it. Every run here is the committed
-// file, copied alone into a fresh folder and run in its own Node process, with only PATH, HOME and the variables the
-// test names in its environment. A recorder loaded before the bundle refuses a connection that leaves this machine.
-//
-// The deal runs a configuration of the kind a program generates for one request, with a small program of its own
-// beside the adapter that does the work. It uses the base-URL form of `sellerApi` with a token in a header of its own,
-// a bearer `quoteAuth`, both tokens in CROW_* variables (which setup.mjs would remove), a template and a scope of its
-// own, and no club or adjudicators, so discovery names them. Every name and value here is made up for the test.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -26,7 +18,6 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const committed = here('../site/serve.mjs');
 
-/** Loaded before the bundle: each connection (one leaving this machine is refused), and at exit the environment's names. */
 const RECORDER = `import net from 'node:net';
 import { appendFileSync } from 'node:fs';
 const note = (o) => appendFileSync(process.env.SERVE_TEST_RECORD, JSON.stringify(o) + '\\n');
@@ -59,7 +50,6 @@ afterEach(() => {
 
 const fresh = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 
-/** serve.mjs alone in a fresh `crow-serve` folder, as the guide's install line leaves it, run with `args` and `env`; `beside` adds files to that folder. */
 function serve(args: string[], env: Record<string, string> = {}, beside: Record<string, string> = {}) {
   const home = fresh('crow-serve-home-');
   const dir = join(home, 'crow-serve');
@@ -75,7 +65,6 @@ function serve(args: string[], env: Record<string, string> = {}, beside: Record<
   child.stdout.on('data', (d: Buffer) => (out += d.toString()));
   child.stderr.on('data', (d: Buffer) => (err += d.toString()));
   child.stdin.end();
-  // The exit status, or the name of the signal that killed the process, so a failure says which.
   const exited = new Promise<number | NodeJS.Signals>((resolve) => child.on('close', (code, signal) => resolve(code ?? signal!)));
   const recorded = (): J[] => readFileSync(record, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { dir, child, exited, out: () => out, err: () => err, hosts: () => recorded().filter((r) => r.host !== undefined).map((r) => r.host as string), envAtExit: () => recorded().find((r) => r.env !== undefined)?.env as string[] | undefined };
@@ -86,7 +75,6 @@ async function until(what: string, ok: () => boolean, said: () => string, timeou
   throw new Error(`timed out waiting for ${what}:\n${said()}`);
 }
 
-// ---- The seller's own program: its generated seller.json and template.json, and its three calls ----
 const JOB_ENV = 'CROW_JOB_TOKEN';
 const JOB_HEADER = 'X-Job-Token';
 const ASK_ENV = 'CROW_ASK_TOKEN';
@@ -105,7 +93,6 @@ const TEMPLATE = {
     { id: 'plain-text', type: 'hidden_characters_max', required: true, max: { total: 0 } },
   ],
 };
-/** What the program writes as seller.json, with the port it listens on. */
 const sellerJson = (apiPort: number) => {
   const base = `http://127.0.0.1:${apiPort}/`;
   return {
@@ -121,7 +108,6 @@ const sellerJson = (apiPort: number) => {
     redelivery: { refetchEverySec: 60 },
   };
 };
-/** The folder the program writes: seller.json and template.json beside each other. */
 function work(config: J): string {
   const dir = fresh('crow-serve-work-');
   writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE, null, 2));
@@ -131,13 +117,11 @@ function work(config: J): string {
 
 interface SellerProgram {
   port: number;
-  /** Each call the stub took, and each it refused with why. */
   calls: string[];
   refused: string[];
   starts: J[];
   close(): Promise<void>;
 }
-/** The program's three calls. It takes only its own host, no web page's call, its token, and JSON on a POST. */
 async function sellerProgram(token: string, result: () => string): Promise<SellerProgram> {
   const calls: string[] = [], refused: string[] = [], starts: J[] = [];
   let polls = 0;
@@ -172,19 +156,17 @@ async function sellerProgram(token: string, result: () => string): Promise<Selle
 }
 
 describe('site/serve.mjs, the bundle (T-606)', () => {
-  it('is the current bundle of site/serve-entry.mjs: one file that imports only Node built-ins and removes one variable', async () => {
-    const { serveBundle, pins } = await import(here('../site/build.mjs'));
+  it('is one file that imports only Node built-ins and removes one variable', async () => {
+    const { pins } = await import(here('../site/build.mjs'));
     const code = readFileSync(committed, 'utf8');
-    expect(code === (await serveBundle()), 'site/serve.mjs is stale: run node site/build.mjs').toBe(true);
     const imports = [...code.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]!);
     expect(imports.length).toBeGreaterThan(0);
     expect(imports.filter((s) => !s.startsWith('node:'))).toEqual([]);
     expect(code).not.toMatch(/\bimport\(/);
     expect([...code.matchAll(/__require\("([^"]+)"\)/g)].map((m) => m[1]!).filter((name) => !builtinModules.includes(name))).toEqual([]);
     for (const mark of ['async function startSellerAdapter(', 'async function createSellerAdapter(', 'function preflightDelivery(', 'function loadConfig(', `viem@${pins().viem} (`, `tweetnacl@${pins().tweetnacl} (`]) expect(code, mark).toContain(mark);
-    // A configuration may name CROW_* variables for its tokens, which setup.mjs removes. This file removes one variable only.
     expect(code.match(/delete (process\.)?env\b[^;\n]*/g)).toEqual(['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED']);
-    for (const line of ['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;', "Object.defineProperty(globalThis, 'crowEntry', { value: 'serve',"]) { // the second: no bundled tool that asks runs as the program
+    for (const line of ['delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;', "Object.defineProperty(globalThis, 'crowEntry', { value: 'serve',"]) {
       expect(code.indexOf(line), line).toBeGreaterThan(0);
       expect(code.indexOf(line), line).toBeLessThan(code.indexOf('\nimport '));
     }
@@ -215,7 +197,6 @@ describe('site/serve.mjs, the bundle (T-606)', () => {
 
 describe('site/serve.mjs refuses a start (T-606)', () => {
   const jobToken = randomBytes(32).toString('base64url'), askToken = randomBytes(32).toString('base64url');
-  /** A start that would pass every check but the one a case breaks. The operators' address answers nothing. */
   const env = (over: Record<string, string> = {}) => ({ HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: 'http://127.0.0.1:9,http://localhost:9', [JOB_ENV]: jobToken, [ASK_ENV]: askToken, ...over });
   const refusal = async (config: J, variables: Record<string, string>) => {
     const run = serve([work(config)], variables);
@@ -229,10 +210,11 @@ describe('site/serve.mjs refuses a start (T-606)', () => {
 
   it('under any pinned chain but Sepolia or a local one, before any request', async () => {
     const cases: Array<[Record<string, string>, string]> = [
-      [{ HOLDBACK_DEPLOYMENT: deployment(1) }, 'chain 1 is not Sepolia'],
-      [{ HOLDBACK_DEPLOYMENT: deployment(8453) }, 'chain 8453 is not Sepolia'],
-      [{ HOLDBACK_DEPLOYMENT: deployment('31337') }, 'chain 31337 is not Sepolia'], // a text is no chain ID
-      [{ HOLDBACK_CHAIN_ID: '1' }, 'chain 1 is not Sepolia'],
+      [{ HOLDBACK_DEPLOYMENT: deployment(1) }, 'HOLDBACK_DEPLOYMENT names chain 1 and'],
+      [{ HOLDBACK_DEPLOYMENT: deployment(8453) }, 'HOLDBACK_DEPLOYMENT names chain 8453 and'],
+      [{ HOLDBACK_DEPLOYMENT: deployment(11155111) }, 'not the built-in Sepolia deployment'],
+      [{ HOLDBACK_DEPLOYMENT: deployment('31337') }, 'HOLDBACK_DEPLOYMENT names chain 31337 and'],
+      [{ HOLDBACK_CHAIN_ID: '1' }, 'HOLDBACK_CHAIN_ID is 1'],
       [{ HOLDBACK_DEPLOYMENT: 'not json' }, 'JSON'],
     ];
     for (const [over, says] of cases) {
@@ -244,7 +226,7 @@ describe('site/serve.mjs refuses a start (T-606)', () => {
   }, 60_000);
 
   it('and exits at once, even while one operator holds a connection open and says nothing', async () => {
-    const silent = createTcpServer(() => {}); // takes each connection and never answers
+    const silent = createTcpServer(() => {});
     const held: Socket[] = [];
     silent.on('connection', (socket) => held.push(socket));
     await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
@@ -269,7 +251,7 @@ describe('site/serve.mjs refuses a start (T-606)', () => {
       try {
         const port = (silent.address() as AddressInfo).port;
         const run = serve([work(sellerJson(1))], env({ HOLDBACK_OPERATORS: `http://127.0.0.1:${port},http://localhost:${port}` }));
-        await asked; // the start is under way: it has asked an operator, which never answers
+        await asked;
         run.child.kill(signal);
         expect(await run.exited, run.out() + run.err()).toBe(0);
         expect(run.out()).toContain(`${signal}: the adapter stops before it serves; the journal keeps every open deal.`);
@@ -322,17 +304,15 @@ describe('site/serve.mjs sells one request on a local world (T-606)', () => {
       await until('the adapter to serve', () => /serves POST http:\/\/127\.0\.0\.1:\d+\/quote/.test(run.out()), said);
       const url = /serves POST (http:\/\/127\.0\.0\.1:\d+)\/quote/.exec(run.out())![1]!;
 
-      // D101: the buyer quotes by hand here, not with quote, so it names the seller it expects.
       const buyer = await makeKeys(join(fresh('crow-serve-buyer-'), 'keys'), { operators: world.operators, seller: privateKeyToAccount(sellerKey).address, log: () => {}, clock: world.now });
       const ask = (authorization?: string) =>
         fetch(`${url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'request-1', ...(authorization ? { authorization } : {}) }, body: JSON.stringify({ buyer: buyer.address, buyerEncryptionPublicKey: buyer.encryptionPublicKey, scope }) });
-      expect((await ask()).status).toBe(401); // quoteAuth: no token, no offer
+      expect((await ask()).status).toBe(401);
       const answer = await ask(`Bearer ${askToken}`);
       const quoted = (await answer.json()) as J;
       expect(answer.status, JSON.stringify(quoted) + said()).toBe(200);
       const id = quoted.commitmentId as string;
 
-      // The buyer's own expectation: the template filled with its scope, and the offer it read.
       const offer = await buyer.readOffer(id);
       expect(offer.seller).toBe(privateKeyToAccount(sellerKey).address.toLowerCase());
       const expected = fill({ deliverable: TEMPLATE.deliverable, checks: TEMPLATE.checks }, scope);
@@ -352,22 +332,19 @@ describe('site/serve.mjs sells one request on a local world (T-606)', () => {
       expect(delivery.outcome, said()).toBe('Released');
       expect(Buffer.from(delivery.work!).toString('utf8')).toBe(result);
 
-      // The program took every call, with its token, and one start for this deal with the buyer's request.
       expect(program.refused).toEqual([]);
       expect(program.starts).toEqual([{ commitmentId: id, quoteId: 'q-1', scope }]);
       expect(program.calls).toContain(`GET /jobs/${id}/result`);
-      // The journal is in the folder the command runs in, not beside the configuration.
       expect(existsSync(join(run.dir, 'seller-adapter.journal.json'))).toBe(true);
       expect(existsSync(join(config, '..', 'seller-adapter.journal.json'))).toBe(false);
 
       run.child.kill('SIGTERM');
       expect(await run.exited).toBe(0);
       expect(run.out()).toContain('SIGTERM: the adapter stops after the step in progress');
-      // Both tokens stayed in its environment; the one variable it removes is gone. No line shows the key or a token.
       expect(run.envAtExit()).toEqual(expect.arrayContaining([JOB_ENV, ASK_ENV, 'HOLDBACK_KEY']));
       expect(run.envAtExit()).not.toContain('NODE_TLS_REJECT_UNAUTHORIZED');
       for (const secret of [sellerKey.slice(2), jobToken, askToken]) expect(said()).not.toContain(secret);
-      expect(run.hosts()).toContain('127.0.0.1'); // the recorder records, so an empty list elsewhere means no connection
+      expect(run.hosts()).toContain('127.0.0.1');
       expect(run.hosts().filter((h) => !['127.0.0.1', 'localhost', '::1'].includes(h))).toEqual([]);
     } finally {
       await program.close();
@@ -376,7 +353,6 @@ describe('site/serve.mjs sells one request on a local world (T-606)', () => {
 
   it("treats a template named as the repository's shipped one as the seller's own, with no salt added", async () => {
     const env = { HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: world.operators.join(','), [JOB_ENV]: randomBytes(32).toString('base64url'), [ASK_ENV]: randomBytes(32).toString('base64url') };
-    // A text deliverable: the adapter refuses a salt on it at start, so a start that serves has the salt off.
     const name = 'seller-adapter.template.json';
     const template = JSON.stringify({ ...TEMPLATE, deliverable: { ...TEMPLATE.deliverable, format: 'text/markdown' }, checks: [TEMPLATE.checks.at(-1)] });
     const run = serve(['seller.json'], env, { 'seller.json': JSON.stringify({ ...sellerJson(1), template: name }), [name]: template });

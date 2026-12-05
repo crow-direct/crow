@@ -1,20 +1,10 @@
-// T-220 and D49 on anvil: today's Sepolia world reopens under this build, which names drand quicknet in the demo
-// club's rulebook, without a new world. A deal opened before the switch keeps its rulebook and moves on, an offer signed
-// against the old rulebook is refused with rulebook_unknown, the setup pass sends nothing, and the demo adjudicators hand
-// a new deal the drand source and an old one the sim beacon.
-//
-// The world's first open names the sim beacon (`beacon: 'sim'`), as the deployed build does; the second names drand
-// quicknet, as this build does on Sepolia. anvil's contracts verify the sim beacon, so no fallback or appeal decides
-// here (the Sepolia fork run does that: live-fork.test.ts opens a new world against the deployment record). No network
-// and no secret: CI's anvil step can require
-// it. Needs `anvil` on PATH and `forge build` output.
 import type { Hex } from 'viem';
-import { canonicalKeccak, DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, wholeSecond, type Commitment, type Hex32 } from '@holdback/core';
+import { canonicalJson, canonicalKeccak, commitmentId, DRAND_QUICKNET, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, verifyMessage, verifyTerms, wholeSecond, type Commitment, type DeletionRecord, type Hex32, type Signature } from '@holdback/core';
 import type { RandomnessSource } from '@holdback/adjudicator';
 import { LiveChain, type DeploymentFile, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CSV, deploymentOf, ENV, estimateShim, host, lc, Outsider, outsideDeal, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth, type J } from '../test/anvil.ts';
+import { CSV, deploymentOf, ENV, estimateShim, host, type J, lc, outsideDeal, Outsider, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
 
 describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
@@ -33,9 +23,8 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
     const chainOf = () => new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     const errors: string[] = [];
     const onError = (e: Error) => errors.push(e.message);
-    const timing = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 }; // phase one: no party appeal (ADR-0033 §2b)
+    const timing = { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 };
 
-    // Today's world: the rulebook names the sim beacon, as the deployed build's does. It posts no bond (ADR-0031 §8).
     const today = await PublicWorld.open({ storage, env: ENV, live: { chain: chainOf(), beacon: 'sim' }, faucetPerClient: 100, onError });
     const demo = await host(today);
     try {
@@ -60,55 +49,44 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
         timing,
       });
 
-      // A deal funded before the switch.
       const old = await s.agent.offer(request(s.agent.address));
       await untilBoth(b.agent, old.id, ['AcceptedByAdjudicator'], 30_000);
       expect((await b.agent.agreeAndFund(old.terms, 40_000_000n)).escrowState).toBe('Held');
-      // An offer prepared and signed against today's rulebook, posted only after the switch.
       const req = { nonce: `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`, disclosure: 'public', ...request(s2.agent.address) };
       const stale = await s2.agent.sign(await s2.agent.call('POST', '/v1/prepare/offer', req), { kind: 'offer', request: req, registration: await s2.agent.registration(primary), rulebookHash: before.rulebookHash as Hex });
 
-      // The deploy: this build opens the same storage. Before it: the head and the funding lane's balance.
       const chain = chainOf();
       const head = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
       const funding = await chain.ethBalance(chain.funding);
       const asked: number[] = [];
       const drand: RandomnessSource = { kind: 'drand-quicknet', clock: DRAND_QUICKNET, value: async (round) => (asked.push(round), null) };
-      // On Sepolia this build names drand quicknet by default; anvil's chain id gets the sim beacon, so say it here.
       const next = await demo.deploy(() => PublicWorld.open({ storage, env: ENV, live: { chain, drand, beacon: 'drand-quicknet' }, faucetPerClient: 100, onError }));
       for (const end = Date.now() + 60_000; !next.ready() && Date.now() < end; ) await sleep(250);
       expect(next.ready()).toBe(true);
-      // The setup pass sent nothing: no transaction since the deploy, and the funding lane's balance unchanged.
       await sleep(2500);
       let sent = 0;
       for (let n = head + 1n, end = await chain.publicClient.getBlockNumber({ cacheTime: 0 }); n <= end; n++) sent += (await chain.publicClient.getBlock({ blockNumber: n })).transactions.length;
       expect(sent).toBe(0);
       expect(await chain.ethBalance(chain.funding)).toBe(funding);
 
-      // The club names drand quicknet now; the adjudicators are the same three.
       const after = await s.agent.club('demo-club');
       expect(after.rulebook.randomness).toEqual({ source: 'drand-quicknet', chainHash: DRAND_QUICKNET_CHAIN_HASH });
       expect(after.rulebookHash).not.toBe(before.rulebookHash);
       expect(((await (await fetch(`${demo.urls[1]}/.well-known/holdback.json`)).json()) as J).demo.adjudicators.map((a: J) => a.address)).toEqual(adjudicators);
 
-      // The old deal keeps its rulebook and moves on: delivered, decided by the primary, Released, opened by the buyer.
       expect(((await s.agent.call('GET', `/v1/commitments/${old.id}/terms`)) as J).rulebookHash).toBe(before.rulebookHash);
       expect(next.chain.escrowState(old.id as Hex32)?.kind).toBe('Held');
       await s.agent.deliver(old.terms, new TextEncoder().encode(CSV));
       await untilBoth(b.agent, old.id, ['Released'], 60_000);
       expect(await b.agent.openDelivery(old.id)).toBe(CSV);
 
-      // The offer signed against the old rulebook: 422 rulebook_unknown, and the problem says to read the club again.
       const res = await fetch(`${demo.urls[0]}${stale.path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(stale.body) });
       const problem = (await res.json()) as J;
       expect(res.status).toBe(422);
       expect(problem.type).toBe('rulebook_unknown');
-      // Its page, named by the Link header, says to read the club and bind its current rulebookHash.
       expect(res.headers.get('link')).toMatch(/problems\/rulebook_unknown/);
       console.log(`T-220 stale offer: ${res.status} ${problem.type}: ${problem.detail}`);
 
-      // A new deal binds the new rulebook and keeps drand quicknet as its source. The adjudicators read its rounds from
-      // the drand source, and the old deal's from the sim beacon.
       const fresh = await s.agent.offer(request(s.agent.address));
       await untilBoth(b.agent, fresh.id, ['AcceptedByAdjudicator'], 30_000);
       expect(fresh.terms.rulebookHash).toBe(after.rulebookHash);
@@ -120,7 +98,6 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
         expect(port.randomness({ id: fresh.id } as Commitment)).toBe(drand);
         expect(port.randomness({ id: old.id } as Commitment)?.kind).toBe('sim');
       }
-      // No fallback or appeal turn came up, so no round was asked for.
       expect(asked).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
@@ -129,15 +106,10 @@ describe.skipIf(!ready)(`one world through the drand rulebook (anvil; T-220, D49
   }, 600_000);
 });
 
-// T-378 part 6 (ADR-0032 §3.5): on a rules contract with a beacon margin, the demo fallback takes over at judgeBy and
-// decides once its round is public. Here the margin is 7 s over the sim beacon, so the fallback's round is judgeBy + 7,
-// and the deal's fallback window is 12 s. This shows a fallback decision with a margin through the demo world; the old
-// wake schedule passes it too, so the wake times themselves are pinned by round-wake.test.ts.
 describe.skipIf(!ready)(`the fallback woken when its round is public (anvil, a 7 s beacon margin; T-378, ADR-0032)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
   const MARGIN = 7;
   let anvil: EvmWorld;
   let deployment: DeploymentFile;
-  // anvil cannot estimate a relayed trigger (the takeover); the shim answers from eth_call, as for the operators' timeouts.
   let shim: Awaited<ReturnType<typeof estimateShim>>;
   beforeAll(async () => {
     anvil = await EvmWorld.start(root, { blockTimeSec: 1, token: 'test-usdc', beaconMarginSec: MARGIN });
@@ -153,10 +125,7 @@ describe.skipIf(!ready)(`the fallback woken when its round is public (anvil, a 7
     const storage = new MemoryStorage();
     const chain = new LiveChain({ deployment, rpcUrls: [shim.url], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
     const errors: string[] = [];
-    // N222: keyless chain worlds fail closed on the live registry by default; the outsider here binds the scripted world's
-    // registry, which the demo fallback must carry to take over (red team of PR 797, M1).
     const world = await PublicWorld.open({ storage, env: ENV, live: { chain, beacon: 'sim' }, requireLiveJudges: false, minWindowSec: 5, faucetPerClient: 100, onError: (e) => errors.push(e.message) });
-    // Opening reads no chain: reseed the sim beacon now, before the world's first pass sends anything.
     const { start } = (await storage.get<{ start: string }>('meta'))!;
     await anvil.fresh(canonicalKeccak({ sim: 'holdback/demo-cloud/v1', start }));
     const demo = await serve(world);
@@ -167,7 +136,6 @@ describe.skipIf(!ready)(`the fallback woken when its round is public (anvil, a 7
       expect(evm.beaconMarginSec).toBe(MARGIN);
       const d = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
       const [, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address as string);
-      // A primary that accepts and then says nothing: the takeover is the fallback's.
       const silent = new Outsider(world, demo.urls, 't-378/margin-silent', { trusted: [fallback, appeal] });
       expect((await silent.register(wholeSecond(Date.now() - 120_000))).status).toBe(200);
       const deal = await outsideDeal(demo.urls, deployment, silent, { work: CSV, timing: { offerExpiresInSec: 30, fundWithinSec: 45, deliverWithinSec: 60, judgeWithinSec: 5, fallbackWithinSec: 12, appealWindowSec: 0, appealDecideSec: 60 } });
@@ -179,7 +147,6 @@ describe.skipIf(!ready)(`the fallback woken when its round is public (anvil, a 7
       expect(end.escrowState).toBe('Released');
       const decided = evm.log().find((e) => e.commitmentId === deal.id && e.type === 'judgment.decided')!;
       expect(lc(String(decided.actor))).toBe(lc(fallback));
-      // Decided after its round was public (judgeBy + 7 s on the sim beacon) and before fallbackBy.
       const at = Date.parse(decided.at);
       expect(at).toBeGreaterThanOrEqual(judgeBy + MARGIN * 1000);
       expect(at).toBeLessThan(fallbackBy);
@@ -188,4 +155,114 @@ describe.skipIf(!ready)(`the fallback woken when its round is public (anvil, a 7
       await demo.close();
     }
   }, 300_000);
+});
+
+const TERMS_CANARY = 'termscanary7f3a9q';
+
+class ScanStorage extends MemoryStorage {
+  async scan(needle: string, prefixes: readonly string[]): Promise<string[]> {
+    const hits: string[] = [];
+    for (const p of prefixes) for (const [k, v] of await this.list<unknown>({ prefix: p })) if (JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x)).includes(needle)) hits.push(k);
+    return hits;
+  }
+}
+
+describe.skipIf(!ready)(`the terms body leaves the rails at the final state (anvil; ADR-0058 H)${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
+  let anvil: EvmWorld;
+  let deployment: DeploymentFile;
+  beforeAll(async () => {
+    anvil = await EvmWorld.start(root, { blockTimeSec: 1, token: 'test-usdc' });
+    deployment = deploymentOf(anvil);
+  }, 120_000);
+  afterAll(async () => {
+    await anvil?.stop();
+  });
+
+  it('events carry hashed terms from the start; a final deal keeps no body in its book; an event written before the change is rewritten once', async () => {
+    const storage = new ScanStorage();
+    const chain = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 });
+    const world = await PublicWorld.open({ storage, env: ENV, live: { chain, beacon: 'sim' }, faucetPerClient: 100 });
+    const demo = await host(world);
+    try {
+      for (const end = Date.now() + 90_000; !world.ready() && Date.now() < end; ) await sleep(250);
+      expect(world.ready()).toBe(true);
+      const d = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
+      const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address as string);
+      const deal = async (label: string) => {
+        const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
+        for (const a of [b.agent, s.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
+        const offer = await s.agent.offer({
+          template: 'checks-only',
+          clubId: d.demo.clubId,
+          seller: s.agent.address,
+          buyer: { address: b.agent.address, encryptionPublicKey: b.agent.encryptionPublicKey },
+          adjudicators: { primary, fallback, appeal },
+          price: { token: lc(deployment.token.address), amount: PRICE },
+          deliverable: { kind: 'dataset', description: `${label} ${TERMS_CANARY}`, format: 'text/csv' },
+          checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }],
+          timing: { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 60 },
+        });
+        await untilBoth(b.agent, offer.id, ['AcceptedByAdjudicator'], 30_000);
+        return { b, s, offer, id: offer.id as Hex32 };
+      };
+
+      const fresh = await deal('fresh');
+      const offered = (await fresh.b.agent.call('GET', `/v1/commitments/${fresh.id}/events`)) as J;
+      const event = offered.items.find((e: J) => e.type === 'commitment.offered');
+      expect(event.payload.terms.prunedTerms).toEqual({ deliverableHash: expect.any(String), acceptanceHash: expect.any(String) });
+      expect(canonicalJson(event.payload)).not.toContain(TERMS_CANARY);
+      expect(commitmentId(event.payload.terms)).toBe(fresh.id);
+      const before = (await fresh.b.agent.call('GET', `/v1/commitments/${fresh.id}/terms`)) as J;
+      expect(before.deliverable.description).toContain(TERMS_CANARY);
+
+      const old = await deal('legacy');
+      const legacyEvent = world.chain.log().find((e) => e.commitmentId === old.id && e.type === 'commitment.offered')!;
+      const { id: _i, signatures: _s, ...full } = old.offer.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
+      legacyEvent.payload = { ...legacyEvent.payload, terms: full };
+
+      for (const x of [fresh, old]) {
+        expect((await x.b.agent.agreeAndFund(x.offer.terms, 40_000_000n)).escrowState).toBe('Held');
+        await x.s.agent.deliver(x.offer.terms, new TextEncoder().encode(CSV));
+        await untilBoth(x.b.agent, x.id, ['Released'], 60_000);
+      }
+      const records: DeletionRecord[] = [];
+      for (const x of [fresh, old]) {
+        for (let i = 0; i < 100 && (await fetch(`${demo.urls[0]}/v1/commitments/${x.id}/deletion`)).status !== 200; i++) await sleep(200);
+        records.push((await x.b.agent.call('GET', `/v1/commitments/${x.id}/deletion`)) as DeletionRecord);
+      }
+      const domain = holdbackDomain(String(deployment.chainId), deployment.rules as `0x${string}`);
+      for (const r of records) {
+        expect(r.items.map((i) => i.kind)).toContain('terms_body');
+        expect(await verifyMessage(domain, r, r.operator)).toBe(true);
+      }
+
+      for (const x of [fresh, old]) {
+        const served = (await x.b.agent.call('GET', `/v1/commitments/${x.id}/terms`)) as J;
+        expect(served.deliverable).toBeUndefined();
+        expect(served.acceptance).toBeUndefined();
+        const { id, signatures, ...rest } = served;
+        expect(id).toBe(x.id);
+        expect(commitmentId(rest)).toBe(x.id);
+        expect(await verifyTerms(domain, rest, signatures.seller as Signature, x.s.agent.address as `0x${string}`)).toBe(true);
+      }
+      const rewritten = ((await old.b.agent.call('GET', `/v1/commitments/${old.id}/events`)) as J).items.find((e: J) => e.type === 'commitment.offered');
+      expect(rewritten.payload.termsPruned).toBe(true);
+      expect(canonicalJson(rewritten.payload)).not.toContain(TERMS_CANARY);
+      await world.flushTelemetry();
+      expect(await storage.scan(TERMS_CANARY, ['b:', 'e:'])).toEqual([]);
+
+      const row = (await storage.get<J>(`b:${fresh.id}`))!;
+      const { prunedTerms: _p, ...kept } = row.state.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
+      const { id: _fi, signatures: _fs, ...freshFull } = fresh.offer.terms; // eslint-disable-line @typescript-eslint/no-unused-vars
+      await storage.put({ [`b:${fresh.id}`]: { ...row, state: { ...row.state, terms: { ...kept, deliverable: freshFull.deliverable, acceptance: freshFull.acceptance } } } });
+      expect(await storage.scan(TERMS_CANARY, ['b:'])).toEqual([`b:${fresh.id}`]);
+      const reopened = await demo.deploy(() => PublicWorld.open({ storage, env: ENV, live: { chain: new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: RELAYER, pollMs: 200, rebroadcastMs: 10_000, mintBatchMs: 200 }), beacon: 'sim' }, faucetPerClient: 100 }));
+      for (let i = 0; i < 100 && (await storage.scan(TERMS_CANARY, ['b:'])).length; i++) await sleep(200);
+      expect(await storage.scan(TERMS_CANARY, ['b:', 'e:'])).toEqual([]);
+      expect((await fresh.b.agent.call('GET', `/v1/commitments/${fresh.id}/deletion`)) as J).toEqual(records[0]);
+      expect(reopened.broken).toBe(false);
+    } finally {
+      await demo.close();
+    }
+  }, 240_000);
 });

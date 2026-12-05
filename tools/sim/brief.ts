@@ -1,7 +1,3 @@
-// Renders a party brief from briefs/<role>.md and catalogue.json for one party of a run. A brief carries
-// only what an outsider would know (the allowed docs, this world's public endpoints, the party's own account,
-// the counterparty's address) plus its job and behaviour profile. Never the audit endpoint, another party's
-// key, or anything about how the sim checks the run.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

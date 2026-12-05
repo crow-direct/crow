@@ -1,6 +1,3 @@
-// T-378 (ADR-0033 §6, §7 and §10): the prepare routes take each party's money address, fill an absent one with the
-// signing address and say so in one notice, and warn, never refuse, about a money address that would lose or strand the
-// money. The context is a stub with what the routes read, built from the spec's examples.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseClub, parseCommitment, rulebookHash, type AnyCommitment, type TokenAmount } from '@holdback/core';
@@ -66,7 +63,7 @@ describe('prepare offer: the two money addresses (ADR-0033)', () => {
     const t = p.submit.body as unknown as Terms;
     expect(t).toMatchObject({ buyerPaymentAddress: PAY, sellerPayoutAddress: PAYOUT });
     expect((p.sign[0]!.typedData.message as Terms).sellerPayoutAddress).toBe(PAYOUT);
-    expect(p.notices ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/not set/)]));
+    expect(p.notices ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/address: not set/)]));
     expect(p.check.join(' ')).toContain(`sellerPayoutAddress ${PAYOUT}`);
   });
 

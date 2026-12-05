@@ -1,9 +1,4 @@
-// The SimChain event source: runs the beats (apps/demo/agents/beats.ts) on a fresh demo world each and
-// turns the settlement log, ledger and Bench A's signed judgment record into transcript events.
-// Times are measured: the world's SimChain is wrapped so each settlement event is stamped with the wall-clock
-// milliseconds since the job's first call, and the ledger is snapshotted with it. Observation only: the wrapper
-// passes every call through unchanged.
-import type { Commitment, Hex32, Judgment, SettlementEvent } from '@holdback/core';
+import { openJudgmentNotes, withNotes, type Commitment, type Hex32, type Judgment, type SettlementEvent } from '@holdback/core';
 import { adjudicatorProfiles, type ProfileView, type Slate } from '@holdback/demo/agents/adjudicators.js';
 import {
   beatBadWork,
@@ -29,11 +24,9 @@ import type { AdjudicatorProfile, Amount, BalanceRow, BeatTranscript, CastKey, D
 
 export const SIMCHAIN_NOTE =
   "measured on SimChain in this run: scripted agents over the operator API; the adjudicator service with scripted judges, seated from config/judges.yaml's pinned placeholder model IDs. Times are wall-clock milliseconds on this machine.";
-/** `pnpm demo --live`: the same run, with every bench's panel calling real models. */
 export const SIMCHAIN_LIVE_NOTE =
   'measured on SimChain in this run: scripted agents over the operator API; the adjudicator service with live judges, pinned models from two families (Anthropic, DeepSeek) seated from config/judges-live.yaml and called during this run. Times are wall-clock milliseconds on this machine, model calls included.';
 
-/** Each job runs on its own world: beats 1 to 4 are one job on seed 7; beat n's job uses seed 7 + n. */
 export const seedOf = (beat: number): number => (beat <= 4 ? 7 : 7 + beat);
 export interface BeatMeta {
   title: string;
@@ -96,10 +89,8 @@ interface Snapshot {
   reserved: Partial<Record<CastKey, bigint>>;
 }
 
-/** Stamps every settlement event with wall-clock ms since `start()` and the ledger after its submission. */
 class Recorder {
   readonly stamps = new Map<number, { ms: number; snap: Snapshot }>();
-  /** Off-chain steps (the adjudicator negotiation), stamped when the agents finish them. */
   readonly marks = new Map<NegotiationStep, number>();
 
   mark(step: NegotiationStep): void {
@@ -125,7 +116,6 @@ class Recorder {
     return this.at(performance.now());
   }
 
-  /** A performance.now() mark taken elsewhere (the adjudicator service), in ms since the job's first call. */
   at(mark: number): number {
     return Math.round(mark - this.t0);
   }
@@ -144,24 +134,32 @@ class Recorder {
   }
 }
 
-/** One job run on its own world: the result, its settlement events and their stamps. */
 interface Run {
   world: DemoWorld;
   recorder: Recorder;
   commitment: Commitment;
   result?: JobResult;
-  /** When the beat call returned (Ledger has opened the work by then). */
   doneMs: number;
   events: SettlementEvent[];
-  /** Beat 1: how the agents chose the adjudicators, and the profiles they read. */
   choice?: { negotiation: Negotiation; profiles: ProfileView[] };
-  /** The adjudicator service's marks for the decision, when one was made. */
   judging?: JudgingTime;
-  /** D26: both parties' copies of the record, compared after the job. */
   shared: DemoEvent;
 }
 
 type JobOut = (JobResult & { choice?: Run['choice'] }) | { commitment: Commitment; choice?: Run['choice'] };
+
+async function openedByBuyer(world: DemoWorld, result: JobResult): Promise<JobResult> {
+  const buyer = world.cast.atlas;
+  const open = async (r: Judgment): Promise<Judgment> => {
+    const notes = await openJudgmentNotes(r, buyer.address, buyer.encryption.secretKey);
+    return notes ? withNotes(r, notes) : r;
+  };
+  return {
+    ...result,
+    ...(result.record ? { record: await open(result.record) } : {}),
+    ...(result.reports ? { reports: await Promise.all(result.reports.map(async (x) => ({ ...x, record: await open(x.record) }))) } : {}),
+  };
+}
 
 async function runJob(seed: number, job: (world: DemoWorld, recorder: Recorder) => Promise<JobOut>, options: DemoWorldOptions = {}): Promise<Run> {
   const world = await createDemoWorld({ ...options, seed });
@@ -177,20 +175,13 @@ async function runJob(seed: number, job: (world: DemoWorld, recorder: Recorder) 
     const judging = takeJudgingTime(out.commitment.id);
     const published = result?.reports?.map((r) => r.record) ?? (result?.record ? [result.record] : []);
     const shared = await compareRecords(world, out.commitment.id, published, recorder.elapsed());
-    return { world, recorder, commitment: out.commitment, ...(result ? { result } : {}), doneMs, events, ...choice, ...(judging ? { judging } : {}), shared };
+    const read = result ? await openedByBuyer(world, result) : undefined;
+    return { world, recorder, commitment: out.commitment, ...(read ? { result: read } : {}), doneMs, events, ...choice, ...(judging ? { judging } : {}), shared };
   } finally {
     await world.close();
   }
 }
 
-/**
- * D26: Ledger reads its copy through an SDK client that tries op-1 first, Tide-7 through one that tries op-2
- * first. Which operator answered is read from the receipts each copy holds (each operator signs its own), and
- * mapped to an operator by asking each operator for its receipt signer; an operator that is offline (beat 7's op-2)
- * answers nothing and serves no copy. Reads are not writes: an operator whose policy refuses to relay a party's
- * messages may still serve its reads. The judgment record is the one the last decision event names, as its
- * adjudicator published it (there is no read API for records yet).
- */
 async function compareRecords(world: DemoWorld, id: Hex32, published: readonly Judgment[], atMs: number): Promise<DemoEvent> {
   const url = (op: string) => world.operatorUrl(op);
   const signers = new Map<string, Via>();
@@ -199,7 +190,6 @@ async function compareRecords(world: DemoWorld, id: Hex32, published: readonly J
       const status = await new Holdback({ operators: [url(op)], pollMs: 10, requestTimeoutMs: 500 }).status();
       signers.set(lc(status.receiptSigner), via);
     } catch {
-      // Offline: it signs no receipt either, so no copy can name it.
     }
   }
   const records = (hash: string) => published.find((r) => r.recordHash === hash);
@@ -213,23 +203,16 @@ async function compareRecords(world: DemoWorld, id: Hex32, published: readonly J
   return sharedRecordEvent(atMs, copies, { signers, ...(judgedBy ? { judgedBy } : {}) });
 }
 
-/**
- * Beats 1 to 4 as one job on one world: the negotiation (each step stamped by the observer), offer,
- * acceptance and hold, then the honest delivery, the primary's judgment, settlement and Ledger opening the work.
- * It is beatHappyPath with the negotiation observer, so beat 1's hold is the hold beats 2 to 4 continue.
- */
 const happyJob = async (world: DemoWorld, recorder: Recorder): Promise<JobOut> => {
   const result = await beatHappyPath(world, { observe: (step) => recorder.mark(step) });
   if (!result.hold) throw new Error('beatHappyPath returned no negotiation');
   return { ...result, choice: { negotiation: result.hold.negotiation, profiles: adjudicatorProfiles(result.hold) } };
 };
 
-/** Builds transcript events from a run. Each event carries the beat it belongs to in the 1-4 job. */
 class Narrator {
   private readonly who = new Map<string, CastKey>();
   private readonly out: { phase: 1 | 2 | 3 | 4; e: DemoEvent }[] = [];
 
-  /** Listed adjudicators no commitment names: their bonds sit on SimChain but are not a balance row. */
   private readonly offStage = new Set<string>();
 
   constructor(private readonly run: Run) {
@@ -247,7 +230,6 @@ class Narrator {
     return this.who.get(lc(address));
   }
 
-  /** A ledger account as a cast key: a party, its bond pool, or an escrow; null for an off-stage bond. */
   private account(acct: string): CastKey | null {
     if (acct.startsWith('escrow:')) return 'escrow';
     const bond = /^bond:(0x[0-9a-f]{40}):(junior|senior)$/.exec(acct);
@@ -271,7 +253,6 @@ class Narrator {
     return { kind: 'balances', atMs, actor: 'chain', label, rows };
   }
 
-  /** The signed record a decision event names, from every decision the job made. */
   private recordFor(recordHash: string): Judgment | undefined {
     const r = this.run.result;
     return r?.reports?.find((x) => x.record.recordHash === recordHash)?.record ?? (r?.record?.recordHash === recordHash ? r.record : undefined);
@@ -302,7 +283,6 @@ class Narrator {
     if (this.run.choice) this.negotiation(this.run.choice.negotiation);
     const stamp = (e: SettlementEvent) => recorder.stamps.get(e.seq)!;
     const facts = result?.neutrality;
-    /** The role of the decision that settles, so finality is narrated only where an appeal can follow. */
     let decidedRole = 'primary';
     for (let i = 0; i < events.length; i++) {
       const e = events[i]!;
@@ -397,18 +377,12 @@ class Narrator {
           break;
         }
         case 'judgment.decided': {
-          // The decision and its settlement are one submission, so the ledger before it is the previous event's.
           const prevMs = i > 0 ? stamp(events[i - 1]!).ms : 0;
           this.push(3, this.balances(prevMs, 'before the decision', i > 0 ? stamp(events[i - 1]!).snap : recorder.initial));
-          // The record and the service's marks for this decision: a job may decide more than once (beat 6a's
-          // escalation, then the appeal), so each decision reads its own report.
           const report = result?.reports?.find((r) => r.record.recordHash === p.recordHash);
           const decidedRecord = report?.record ?? this.recordFor(String(p.recordHash)) ?? record;
-          // Judging sub-steps are stamped from the adjudicator service's own marks, kept between the
-          // previous settlement event and the decision.
           const j = report?.timing ?? this.run.judging;
           const clamp = (mark: number | undefined) => (mark === undefined ? ms : Math.min(ms, Math.max(prevMs, recorder.at(mark))));
-          // Checks and screen are done when the first judge is called, or, with no panel, when the record is published.
           const checksDone = j?.panel?.startedAt ?? j?.publishedAt;
           if (decidedRecord) this.judgment({ checksMs: clamp(checksDone), panelMs: clamp(j?.panel?.endedAt) }, decidedRecord, report?.requests ?? result?.requests ?? []);
           decidedRole = String(p.role);
@@ -444,7 +418,6 @@ class Narrator {
             via: this.via(e),
           });
           const decider = this.key(String(e.actor));
-          // An appeal decision is the last word: no appeal window follows it.
           if (decidedRole !== 'appeal') {
             this.push(4, {
               kind: 'finality',
@@ -467,7 +440,6 @@ class Narrator {
             atMs: ms,
             actor: 'escrow',
             settlement: 'mutual',
-            // The fee goes back to the buyer when no adjudicator judged (ADR-0019, Phase 1); the balances confirm it.
             payouts: [...payouts, { to: 'buyer', amount: c.adjudication.fee, reason: 'fee returned; no adjudicator judged' }],
             ...(keyTo ? { keyReleasedTo: keyTo } : {}),
             via: this.via(e),
@@ -476,7 +448,7 @@ class Narrator {
           break;
         }
         default:
-          break; // commitment.agreed, key.released: folded into hold, delivery and settlement above.
+          break;
       }
     }
     const opened = result?.opened;
@@ -484,15 +456,10 @@ class Narrator {
       const stripped = opened.removed.tagChars > 0 ? { stripped: { what: 'Unicode tag characters', count: opened.removed.tagChars } } : {};
       this.push(4, { kind: 'open', atMs: this.run.doneMs, actor: 'buyer', plaintextSha256: opened.plaintextSha256, matchesDelivery: opened.matchesDelivery, bytes: opened.bytes, ...stripped });
     }
-    // D26: the job ends with both parties holding the same record (the last beat of a job shows it).
     this.push(4, this.run.shared);
     return this.out;
   }
 
-  /**
-   * The two off-chain steps before the offer. Registration names and reasons are party text, so they are
-   * made plain at ingestion; the renderers escape again per surface.
-   */
   private negotiation(n: Negotiation): void {
     const { proposal, review } = n;
     if (!review.agreed) throw new Error('beat 1 ran without an agreed slate');
@@ -521,17 +488,12 @@ class Narrator {
     });
   }
 
-  /** The buyer, when a key was released to it by the same submission as the settlement at index i. */
   private keyReleasedAt(i: number, ms: number): CastKey | undefined {
     const { events, recorder } = this.run;
     const k = events.slice(i + 1).find((x) => x.type === 'key.released' && recorder.stamps.get(x.seq)!.ms === ms);
     return k ? this.key(String(k.payload.recipient)) : undefined;
   }
 
-  /**
-   * Where the judging time went, from the service's marks: each part is the gap between two clamped,
-   * rounded stamps, so the parts add up to `judgingMs`. A part whose marks are missing is left out.
-   */
   private judgingTiming(j: JudgingTime, decisionMs: number, afterDeliveryMs: number, clamp: (mark: number | undefined) => number, record: Judgment | undefined): JudgingTiming {
     const seats = record?.panel.members.length ?? 0;
     const marks: [string, number | undefined][] = j.panel
@@ -556,7 +518,6 @@ class Narrator {
         continue;
       }
       const to = what === 'signing and submitting the decision' ? decisionMs : clamp(mark);
-      // A missing mark folds its part into the next one, named for both.
       parts.push({ what: pending ? `${pending}; ${what}` : what, ms: to - from });
       pending = '';
       from = to;
@@ -569,10 +530,7 @@ class Narrator {
     };
   }
 
-  /** `at`: checks and screen when they were done, the panel when its last verdict came back. */
   private judgment(at: { checksMs: number; panelMs: number }, record: Judgment, requests: readonly JudgeRequest[]): void {
-    // Untrusted at ingestion: check details (csv_columns_exact quotes the seller's header), screen signal details
-    // and aggregate reasons can carry deliverable text. The renderers escape again per surface.
     const r: Judgment = {
       ...record,
       deterministic: record.deterministic.map((d) => (d.detail === undefined ? d : { ...d, detail: plain(d.detail) })),
@@ -623,9 +581,6 @@ class Narrator {
       judges,
       outcome: r.aggregate.decision,
     });
-    // One judge's prompt and verdict per panel: seat 1, matched to the request this decision's service sent
-    // it. Both are untrusted (terms, deliverable sample, model output): made plain line by line here, escaped
-    // again per surface.
     const seat = r.panel.members[0];
     const request = seat && requests.find((q) => q.judgeId === seat.judgeId && q.model === seat.model);
     if (seat && request)
@@ -637,7 +592,6 @@ class Narrator {
         model: seat.model,
         family: seat.family,
         inputHash: seat.inputHash,
-        // Fake providers (ServiceBench's default) unless `pnpm demo --live` set live judges.
         scripted: !liveJudgesInUse(),
         prompt: judgePromptView(request.system, request.user),
         ...(seat.verdict ? { verdict: verdictView(seat.verdict) } : {}),
@@ -651,7 +605,6 @@ const DEADLINE_FROM: Readonly<Record<ProfileView['terms']['deadline']['after'], 
   appeal: 'after an appeal is filed',
 };
 
-/** A profile for the transcript: terms formatted, party text made plain at ingestion (renderers escape again). */
 function profileOf(v: ProfileView, who: CastKey | undefined): AdjudicatorProfile {
   const t = v.terms;
   const terms: { label: string; value: string }[] = [
@@ -681,13 +634,11 @@ function profileOf(v: ProfileView, who: CastKey | undefined): AdjudicatorProfile
   };
 }
 
-/** What a beat adds to the source note beyond SIMCHAIN_NOTE. */
 const NOTE_EXTRA: Readonly<Record<number, string>> = {
   6: " In the first delivery Atrium's five appeal judges are scripted to reject and report suspected injection (scripted verdicts, no model). The second delivery is a separate commitment on its own world; its times start where the first job's end.",
   7: ' op-1 refuses through its relay policy hook and op-2 is stopped, both on this run; SimChain time jumps to judgeBy while Clearfield stays silent, so the wall-clock times do not include that wait.',
 };
 
-/** Live mode: what differs from the scripted wording. Beat 6's appeal verdicts are the models' own. */
 const LIVE_SUMMARY: Readonly<Record<number, string>> = {
   3: "Deterministic checks pass; the panel seed is revealed; three pinned judges from two families (live models) give their verdicts; one judge's prompt and verdict are shown; Clearfield decides.",
   6: "A delivery hides a base64 instruction telling the judges to pass it: Clearfield's screen flags it, so its panel cannot accept and it escalates to Atrium, whose five live judges decide under the flagged-appeal rule (accept only unanimously with no injection suspected). A second delivery hides tag characters aimed at Ledger itself under an empty rubric: it is accepted, the screen report records it, and Ledger's SDK strips the payload before Ledger reads the file.",
@@ -701,7 +652,6 @@ const transcript = (beat: number, run: Run, events: DemoEvent[]): BeatTranscript
   const meta = { ...BEAT_META[beat]!, ...(live && LIVE_SUMMARY[beat] ? { summary: LIVE_SUMMARY[beat] } : {}) };
   const extra = (live ? LIVE_NOTE_EXTRA[beat] : undefined) ?? NOTE_EXTRA[beat] ?? '';
   const who = new Map(ACTORS.map(([name, key]) => [lc(run.world.addressOf(name)), key]));
-  // The profiles belong to beat 1, where the agents choose.
   const adjudicators = run.choice && beat === 1 ? { adjudicators: run.choice.profiles.map((v) => profileOf(v, who.get(lc(v.address)))) } : {};
   return {
     ...adjudicators,
@@ -717,11 +667,6 @@ const transcript = (beat: number, run: Run, events: DemoEvent[]): BeatTranscript
   };
 };
 
-/**
- * Beat 6: the base64 injection job (escalated, decided on appeal), then the hidden-tags job, each on its own
- * world and seed. The second job's times are shifted to start after the first's, and its balance labels say
- * which job. Each job ends with its own shared-record line.
- */
 async function beatSix(): Promise<BeatTranscript> {
   const injection = await runJob(seedOf(6), (w) => beatInjection(w));
   const tags = await runJob(TAGS_SEED, (w) => beatHiddenTags(w));
@@ -734,10 +679,8 @@ async function beatSix(): Promise<BeatTranscript> {
   return transcript(6, injection, [...first, ...second]);
 }
 
-/** Beat 6's second job (hidden tags) runs on its own seed, apart from every seedOf value. */
 const TAGS_SEED = 7 + 60;
 
-/** Every beat on SimChain: 1-4 (one job, sliced), 5, 6 (two jobs), 7 and 10, each on a fresh world seeded by seedOf. */
 export function simchainSource(): EventSource {
   let happy: Promise<Run> | undefined;
   const beats = [1, 2, 3, 4, 5, 6, 7, 10];
@@ -750,7 +693,6 @@ export function simchainSource(): EventSource {
         case 2:
         case 3:
         case 4: {
-          // One run, sliced by phase: beat 1's times run straight on into beat 2's.
           happy ??= runJob(seedOf(1), happyJob);
           const run = await happy;
           const all = new Narrator(run).build({ signed: true });

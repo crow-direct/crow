@@ -1,18 +1,5 @@
-// SimChain: the in-process settlement layer. It owns the facts core's pure `step` cannot
-// know (balances, bond pools and their reserved counter, nonces, mandates, clubs, the clock and the beacon),
-// verifies every signature against them, runs `step`, and applies the postings and events of a submission
-// atomically, or not at all. `validate` is the same code path with the commit left out (ADR-0017 §7).
-//
-// Accounts (docs/architecture.md, Hold and settlement postings):
-//   {address}                 a party's or adjudicator's own balance (fees land here)
-//   escrow:{id}               the hold
-//   appealbond:{id}           a party appeal's bond
-//   appealfee:{id}            a party appeal's fee, held until decided (D21)
-//   bond:{a}:junior           an adjudicator's own stake, first loss (ADR-0014 §2a)
-//   bond:{a}:senior           backers' stake, pro rata after junior; empty in Phase 1
-// Each pool has one reserved counter; each commitment records what it reserved on which adjudicator, and a
-// payout from a pool never exceeds that commitment's reservation, so reserved bond is never counted twice.
 import {
+  hashedTermsOf,
   beaconRoundFor,
   canonicalKeccak,
   deliveryHash,
@@ -54,28 +41,20 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { encodePacked, keccak256 } from 'viem';
-import type { DryRunSubmission, Settlement, Submission, SubmitOptions, SubmitResult, TimeoutKind } from '../src/interface.js';
+import type { DryRunSubmission, Settlement, StateOptions, Submission, SubmitOptions, SubmitResult, TimeoutKind } from '../src/interface.js';
 import { oversizedPartySignature, Refusal, refuse, toJson } from '../src/util.js';
 
 export interface Genesis {
   start: Timestamp;
-  /** Seeds the sim beacon: value(round) = keccak256(simSeed ‖ round) (ADR-0018). */
   simSeed: Hex32;
   chainId: number;
   token: string;
   clubs: Club[];
-  /** Agent mandates, each signed by its principal; the scope SimChain checks comes from here. */
   mandates: Mandate[];
-  /** Admitted members of closed clubs (principal or agent addresses). */
   members: Array<{ clubId: string; member: Address }>;
   balances: Record<Address, string>;
   bonds: Record<Address, { junior: string; senior: string }>;
-  /** Kept back from a funding balance check (architecture.md Fund guard); 0 on SimChain by default. */
   gasBuffer?: string;
-  /**
-   * CPP's authorizationExpiry margin after fallbackBy + appealDecideSec (ADR-0003, ADR-0025): no capture at or after
-   * the expiry. Default DEFAULT_EXPIRY_MARGIN_SEC, the local deployment's value; T-206 chooses the public one.
-   */
   expiryMarginSec?: number;
   /**
    * The protocol this SimChain enforces (T-378): `full` (the default) keeps party appeals and bonds, for `pnpm snap` and the
@@ -83,29 +62,15 @@ export interface Genesis {
    * worlds partners rehearse on, so a local rehearsal refuses what the chain refuses. On `phase_one` no bond is reserved.
    */
   profile?: SettlementProfile;
-  /**
-   * Contract accounts (ADR-0040 §5, D84): addresses that answer ERC-1271 as a contract would, so SimChain applies the
-   * contract-signer rule a chain applies to a buyer or a seller. SimChain runs no EVM, so each names what its code does.
-   */
   contracts?: SimContract[];
 }
 
-/**
- * A contract account on SimChain.
- * - `wallet`: answers yes to its owner key's 64- or 65-byte signature over the digest, as the test wallet SwitchWallet
- *   answers in its honest mode (contracts/test/crosscheck/ContractSigners.sol).
- * - `standing_seller`: a standing seller's contract (ADR-0040 §1): its key's own 64- or 65-byte signatures, and a take or
- *   a standing delivery of a template the key signed, decided by core's standingApproval. SimChain runs no EVM, so its
- *   blob is the template in JSON (core's encodeSimStandingSignature), and the digest is SimChain's own domain's.
- */
 export type SimContract = { address: Address; kind: 'wallet'; owner: Address } | { address: Address; kind: 'standing_seller'; key: Address; revoked?: Hex32[]; retired?: boolean };
 
 export const DEFAULT_EXPIRY_MARGIN_SEC = 86_400;
 
-/** What `code` reads at a SimChain contract account: a marker, since SimChain runs no code. */
 const SIM_CODE = '0xfe';
 
-/** CPP's authorizationExpiry for a commitment: fallbackBy + appealDecideSec + margin (ADR-0003 "As built"). */
 export function authorizationExpiry(terms: AnyCommitmentTerms, marginSec: number = DEFAULT_EXPIRY_MARGIN_SEC): Timestamp {
   return toTimestamp(Date.parse(terms.timing.fallbackBy) + (terms.timing.appealDecideSec + marginSec) * 1000);
 }
@@ -116,7 +81,6 @@ export type JournalEntry =
   | { op: 'faucet'; address: Address; amount: string }
   | { op: 'admit'; mandate: Mandate };
 
-/** Mainnet chain IDs SimChain refuses to sign under (hard rule: no real money): the one list in @holdback/core. */
 const MAINNETS: ReadonlySet<number> = new Set(MAINNET_CHAIN_IDS);
 const GENESIS_HASH: Hex32 = `0x${'00'.repeat(32)}`;
 const ALL_BPS = 10000n;
@@ -126,13 +90,9 @@ const UINT256_MAX = (2n ** 256n - 1n).toString();
 interface Rec {
   state: EscrowState;
   club: Club;
-  /** Bond this commitment reserved, per adjudicator (lowercase address). */
   reservations: Record<string, bigint>;
-  /** Envelopes from the delivery that SimChain holds until the path that needs them (ADR-0020). */
   held: EncryptedKey[];
-  /** Envelopes released, in order. */
   released: EncryptedKey[];
-  /** When an appeal was decided or expired (finality, D20). */
   appealClosedAt?: Timestamp;
   lastEventSeq: number;
   updatedAt: Timestamp;
@@ -142,21 +102,14 @@ type Posting = { from: string; to: string; amount: TokenAmount; why: string };
 
 const lc = (a: string): string => a.toLowerCase();
 const min = (a: bigint, b: bigint): bigint => (a < b ? a : b);
-/**
- * Copies only the signed fields of a key envelope (EIP-712 EncryptedKey). A relayer can add fields the
- * signature does not cover; spreading the message would store them, and a smuggled field could override one
- * the settlement layer sets (the recipient of a SealedKey).
- */
 const signedEnvelope = (k: EncryptedKey): EncryptedKey => ({
   recipient: k.recipient,
   scheme: k.scheme,
   ciphertext: k.ciphertext,
   ...(k.unlock ? { unlock: { kind: k.unlock.kind, ...(k.unlock.round !== undefined ? { round: k.unlock.round } : {}) } } : {}),
 });
-/** A SealedKey (scheme and ciphertext signed) addressed to the recipient the terms name. */
 const sealedFor = (recipient: Address, k: { scheme: EncryptedKey['scheme']; ciphertext: EncryptedKey['ciphertext'] }): EncryptedKey => ({ recipient, scheme: k.scheme, ciphertext: k.ciphertext });
 
-/** The world's mutable stores. A Tx reads through to them and writes to its own overlay. */
 interface Stores {
   ledger: Map<string, bigint>;
   recs: Map<Hex32, Rec>;
@@ -207,7 +160,6 @@ class Tx {
     return { token: this.token, amount: v.toString() as TokenAmount['amount'] };
   }
 
-  /** One posting. Never leaves a negative balance; a zero posting is skipped. */
   post(from: string, to: string, amount: bigint, why: string, into: Posting[]): void {
     if (amount < 0n) refuse('invalid_terms', `negative posting ${why}`);
     if (amount === 0n) return;
@@ -267,7 +219,6 @@ const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle'>, EscrowEvent['type']>
 
 export class SimChain implements Settlement {
   readonly kind = 'sim' as const;
-  /** ADR-0032: SimChain takes the rounds with no margin (judgeBy, and t + 1 after an escalation). */
   readonly beaconMarginSec = 0;
   private readonly domain;
   private readonly w: Stores = { ledger: new Map(), recs: new Map(), nonces: new Set(), reserved: new Map(), spent: new Map(), log: [] };
@@ -296,10 +247,6 @@ export class SimChain implements Settlement {
     this.ready = this.verifyGenesis();
   }
 
-  /**
-   * The contract-signer rule over SimChain's contract accounts (ADR-0040 §5, D84): an address in `genesis.contracts`
-   * answers as its kind says; any other address has no code, so a 64- or 65-byte signature is recovered as today.
-   */
   signerCheck(): SignerCheck {
     return contractSignerRule({
       code: async (a) => (this.contracts.has(lc(a)) ? SIM_CODE : '0x'),
@@ -329,8 +276,6 @@ export class SimChain implements Settlement {
     this.mintedTotal += amount;
   }
 
-  // Clock, beacon, faucet
-
   now(): Timestamp {
     return toTimestamp(this.clockMs);
   }
@@ -346,18 +291,11 @@ export class SimChain implements Settlement {
     if (target > this.clockMs) this.advance((target - this.clockMs) / 1000);
   }
 
-  /** Test only: mints test tokens to an address (postings table: external:faucet -> buyer). */
   faucet(address: Address, amount: bigint): void {
     this.mint(account.party(address), amount);
     this.entries.push({ op: 'faucet', address, amount: amount.toString() });
   }
 
-  /**
-   * Test only (the public demo's faucet): adds a principal-signed mandate after genesis, as genesis
-   * mandates are, and journals it so a replay has the same agents. Phase 1 has no run-time registration on a
-   * real settlement layer (backlog). Returns a problem when the club is unknown or the signature does
-   * not recover to the principal; a later mandate for the same agent and club replaces the earlier one.
-   */
   async admit(mandate: Mandate): Promise<Problem | null> {
     if (!this.genesis.clubs.some((c) => c.id === mandate.clubId)) return problem('not_found', `no club ${mandate.clubId}`);
     if (!(await verifyMessage(this.domain, { ...mandate, type: 'Mandate' }, mandate.principal))) return problem('invalid_signature', `the mandate for ${mandate.agent} is not signed by ${mandate.principal}`);
@@ -366,18 +304,14 @@ export class SimChain implements Settlement {
     return null;
   }
 
-  /** Every mandate the chain checks scope against: genesis mandates and admitted ones. */
   agentMandates(): Mandate[] {
     return structuredClone([...this.mandates.values()]);
   }
 
-  /** The sim beacon's value for a round, or null until the clock reaches it (ADR-0018). */
   beacon(round: number): Hex32 | null {
     if (!Number.isSafeInteger(round) || round < 0 || round > Math.floor(this.clockMs / 1000)) return null;
     return keccak256(encodePacked(['bytes32', 'uint64'], [this.genesis.simSeed, BigInt(round)]));
   }
-
-  // Reads
 
   escrowState(id: Hex32): EscrowState | null {
     return this.w.recs.get(id)?.state ?? null;
@@ -387,17 +321,14 @@ export class SimChain implements Settlement {
     return { junior: this.w.ledger.get(account.junior(a)) ?? 0n, senior: this.w.ledger.get(account.senior(a)) ?? 0n, reserved: this.w.reserved.get(lc(a)) ?? 0n };
   }
 
-  /** Every non-zero account. */
   ledger(): Record<string, bigint> {
     return Object.fromEntries([...this.w.ledger].filter(([, v]) => v !== 0n));
   }
 
-  /** Total minted at genesis and by the faucet; conservation says the ledger always sums to it. */
   minted(): bigint {
     return this.mintedTotal;
   }
 
-  /** Bond each commitment holds reserved, per adjudicator. */
   reservations(): Array<{ commitmentId: Hex32; adjudicator: string; amount: bigint }> {
     return [...this.w.recs].flatMap(([commitmentId, r]) => Object.entries(r.reservations).map(([adjudicator, amount]) => ({ commitmentId, adjudicator, amount })));
   }
@@ -406,17 +337,14 @@ export class SimChain implements Settlement {
     return [...this.w.log];
   }
 
-  /** The journal from entry `from` on (default: all), for persisting only what is new. */
   journal(from = 0): JournalEntry[] {
     return structuredClone(this.entries.slice(from));
   }
 
-  /** How many journal entries there are. */
   journalLength(): number {
     return this.entries.length;
   }
 
-  /** A hash over every store a submission can change: ledger, commitments, nonces, reservations, spend, idempotency, log head. */
   digest(): Hex32 {
     const sorted = <V>(m: Map<string, V>) => [...m].sort(([a], [b]) => (a < b ? -1 : 1));
     return canonicalKeccak(
@@ -434,7 +362,6 @@ export class SimChain implements Settlement {
     );
   }
 
-  /** True when every event links to the previous one and hashes to its own hash. */
   static verifyLog(events: readonly SettlementEvent[]): boolean {
     let prev: Hex32 = GENESIS_HASH;
     for (const [i, e] of events.entries()) {
@@ -445,7 +372,6 @@ export class SimChain implements Settlement {
     return true;
   }
 
-  /** Rebuilds a chain from its genesis and journal. The replay must reproduce the same digest. */
   static async replay(genesis: Genesis, journal: readonly JournalEntry[]): Promise<SimChain> {
     const chain = new SimChain(genesis);
     for (const [i, e] of journal.entries()) {
@@ -462,9 +388,13 @@ export class SimChain implements Settlement {
     return chain;
   }
 
-  async state(id: Hex32): Promise<CommitmentStateView | null> {
+  terms(id: Hex32): AnyCommitmentTerms | null {
+    return this.w.recs.get(id)?.state.terms ?? null;
+  }
+
+  async state(id: Hex32, options: StateOptions = {}): Promise<CommitmentStateView | null> {
     const r = this.w.recs.get(id);
-    return r ? this.view(id, r, (a) => this.w.ledger.get(a) ?? 0n) : null;
+    return r ? this.view(id, r, options.balances === false ? null : (a) => this.w.ledger.get(a) ?? 0n) : null;
   }
 
   async *events(fromSeq = 0): AsyncIterable<SettlementEvent> {
@@ -479,8 +409,6 @@ export class SimChain implements Settlement {
     return (this.w.recs.get(id)?.released ?? []).filter((k) => lc(k.recipient) === lc(recipient));
   }
 
-  // Submission
-
   submit(submission: Submission, options: SubmitOptions = {}): Promise<SubmitResult> {
     return this.enqueue(() => this.process(submission, options, false));
   }
@@ -493,7 +421,6 @@ export class SimChain implements Settlement {
     return this.submit({ kind: 'trigger', commitmentId, timeout }, options);
   }
 
-  /** Submissions apply one at a time, in arrival order, so concurrent callers can never double spend. */
   private enqueue(f: () => Promise<SubmitResult>): Promise<SubmitResult> {
     const next = this.queue.then(f, f);
     this.queue = next.catch(() => undefined);
@@ -539,21 +466,12 @@ export class SimChain implements Settlement {
     return result;
   }
 
-  /** A transaction may move units between accounts; it never creates or destroys one. */
   private assertConserved(tx: Tx): void {
     let delta = 0n;
     for (const [k, v] of tx.ledger) delta += v - (this.w.ledger.get(k) ?? 0n);
     if (delta !== 0n) throw new Error(`SimChain bug: a submission changed the token total by ${delta}`);
   }
 
-  // Signatures
-
-  /**
-   * The seller's signature on the terms, checked again at funding, as the rules contract checks it inside agreeAndFund
-   * (T-549 red team of PR 736, L1): a contract seller's answer can change between the offer and the funding (a template
-   * expired, revoked or retired), and a key's cannot, so only a contract seller is asked again. The signature is the
-   * one the offer's event recorded.
-   */
   private async sellerAtFunding(id: Hex32, party: SignerCheck): Promise<void> {
     const rec = this.w.recs.get(id);
     if (!rec || !this.contracts.has(lc(rec.state.terms.seller))) return;
@@ -568,8 +486,6 @@ export class SimChain implements Settlement {
     if (s.kind === 'trigger') return 'none';
     const unsignedParty = dryRun && PARTY_KINDS.has(s.kind) && this.missingSignature(s);
     if (unsignedParty) return 'skipped';
-    // A buyer's or a seller's signature takes the contract-signer rule (ADR-0040 §5, D84); an adjudicator's, a principal's
-    // and an ERC-3009 authorization stay ECDSA.
     const party = this.signerCheck();
     const check = async (m: SignableMessage, signer: Address, what: string, byParty = false) => {
       if (!(await verifyMessage(this.domain, m, signer, byParty ? party : undefined))) refuse('invalid_signature', `${what} signature does not recover to ${signer}`);
@@ -640,13 +556,6 @@ export class SimChain implements Settlement {
     }
   }
 
-  // The rules
-
-  /**
-   * The scope settlement checks for a party: its mandate's. A per-deal key (ADR-0024 §7) has no mandate; in a private
-   * or judgment deal under a rulebook that admits pseudonymous identities, settlement checks no scope of its own (the
-   * counterparty and the adjudicator check the Delegation certificate) and only this commitment's price is allowed.
-   */
   private scopeFor(agent: Address, clubId: string, deal?: { terms: AnyCommitmentTerms; club: Club | undefined }): Scope {
     const m = this.mandates.get(`${lc(agent)}|${clubId}`);
     if (m) return m.scope;
@@ -657,30 +566,22 @@ export class SimChain implements Settlement {
     return refuse('scope_exceeded', `${agent} has no mandate in club ${clubId}`);
   }
 
-  /** ADR-0024 §7: per-deal keys are admitted at private and judgment when the rulebook lists the pseudonymous mode. */
   private pseudonymous(terms: AnyCommitmentTerms, club: Club | undefined): boolean {
     return terms.disclosure.level !== 'public' && (club?.rulebook.identityModes.includes('pseudonymous') ?? false);
   }
 
   private admitted(club: Club, agent: Address, terms?: AnyCommitmentTerms): boolean {
     if (club.rulebook.open) return true;
-    // A per-deal key's membership is attested by its certificate, checked by the counterparty (ADR-0024 §7).
     if (terms && !this.mandates.has(`${lc(agent)}|${club.id}`) && this.pseudonymous(terms, club)) return true;
     const principal = this.mandates.get(`${lc(agent)}|${club.id}`)?.principal;
     return this.genesis.members.some((m) => m.clubId === club.id && (lc(m.member) === lc(agent) || (principal !== undefined && lc(m.member) === lc(principal))));
   }
 
-  /**
-   * ADR-0003: on the contract, CPP refuses every capture at or after authorizationExpiry; only a refund (void) and the
-   * buyer's own reclaim remain. Decisions always land before it (their windows end by fallbackBy + appealDecideSec);
-   * an early accept and a mutual settlement have no stage deadline, so they are the paths this can refuse.
-   */
   private beforeCaptureExpiry(terms: AnyCommitmentTerms, at: Timestamp, what: string): void {
     const expiry = authorizationExpiry(terms, this.genesis.expiryMarginSec ?? DEFAULT_EXPIRY_MARGIN_SEC);
     if (Date.parse(at) >= Date.parse(expiry)) refuse('deadline_passed', `${what}, and no payment can be captured at or after authorizationExpiry ${expiry}; only a refund remains`);
   }
 
-  /** The protocol this chain enforces: the genesis's `profile`, `full` when it names none. */
   get profile(): SettlementProfile {
     return this.genesis.profile ?? 'full';
   }
@@ -691,7 +592,6 @@ export class SimChain implements Settlement {
   }
 
   private reserve(tx: Tx, id: Hex32, a: string, amount: bigint): void {
-    // The phase-one contracts hold no bond (ADR-0031 §8), so a phase-one SimChain reserves none.
     if (amount === 0n || this.profile === 'phase_one') return;
     const r = tx.rec(id)!;
     tx.setRec(id, { ...r, reservations: { ...r.reservations, [lc(a)]: (r.reservations[lc(a)] ?? 0n) + amount } });
@@ -702,7 +602,6 @@ export class SimChain implements Settlement {
     return tx.bal(account.junior(a)) + tx.bal(account.senior(a)) - tx.reservedOf(a);
   }
 
-  /** On takeover, reserve up to the price from what the pool has free (shortfall: backlog, F5). */
   private reserveUpTo(tx: Tx, id: Hex32, a: string, price: bigint): void {
     const free = this.available(tx, a);
     this.reserve(tx, id, a, min(price, free > 0n ? free : 0n));
@@ -722,10 +621,6 @@ export class SimChain implements Settlement {
     for (const a of Object.keys(tx.rec(id)!.reservations)) this.release(tx, id, a);
   }
 
-  /**
-   * Pays from an adjudicator's pool, junior first, then senior (ADR-0014 §2a), never more than this commitment
-   * reserved on it. Amounts were rounded down by the caller; the pool keeps any dust.
-   */
   private payFromBond(tx: Tx, id: Hex32, a: string, to: string, amount: bigint, reason: 'overturn' | 'default', postings: Posting[]): void {
     const r = tx.rec(id)!;
     const cap = min(amount, r.reservations[lc(a)] ?? 0n);
@@ -765,7 +660,6 @@ export class SimChain implements Settlement {
     return round === null || value === null ? null : { round, value };
   }
 
-  /** Applies a verified submission inside a transaction and returns its commitment ID; throws a Refusal. */
   private apply(tx: Tx, s: Submission): Hex32 {
     const at = tx.at;
     switch (s.kind) {
@@ -780,7 +674,7 @@ export class SimChain implements Settlement {
         if (!r.ok) refuse(r.error.type, r.error.detail);
         tx.useNonce(nonce);
         tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, reservations: {}, held: [], released: [], lastEventSeq: 0, updatedAt: at });
-        tx.emit('commitment.offered', c.id, t.seller, { termsHash: c.id, terms: t, sellerSignature: c.signatures.seller });
+        tx.emit('commitment.offered', c.id, t.seller, { termsHash: c.id, terms: hashedTermsOf(t), sellerSignature: c.signatures.seller });
         return c.id;
       }
       case 'adjudicator_accept': {
@@ -790,10 +684,8 @@ export class SimChain implements Settlement {
         const unencumbered = this.available(tx, m.adjudicator);
         const next = this.stepped(rec.state, { type: 'adjudicator_accept', at, message: m, unencumberedBond: tx.amount(unencumbered > 0n ? unencumbered : 0n) });
         this.setState(tx, m.commitmentId, next);
-        // Guaranteed mode: 100% of the price, rounded up (ADR-0007, ADR-0022 rule 1).
         const required = mulBps(next.terms.price, ALL_BPS, 'ceil');
         if (!required.ok) refuse('invalid_terms', required.error.kind);
-        // Phase one reserves nothing, as the contracts (ADR-0031 §8 point 2): core has refused an acceptance that reserves a bond.
         const need = this.profile === 'phase_one' ? 0n : BigInt(required.ok ? required.value.amount : '0');
         if (unencumbered < need) refuse('coverage_exceeded', `free bond ${unencumbered} is below ${need}`);
         this.reserve(tx, m.commitmentId, m.adjudicator, need);
@@ -823,7 +715,6 @@ export class SimChain implements Settlement {
           plaintextSha256: d.plaintextSha256,
           ciphertext: d.ciphertext,
         });
-        // ADR-0020: the primary judges first, so its envelope is released at delivery; the others wait.
         this.releaseHeld(tx, d.commitmentId, primary, next.terms.seller, 'delivery');
         return d.commitmentId;
       }
@@ -836,7 +727,6 @@ export class SimChain implements Settlement {
         this.setState(tx, m.commitmentId, next);
         const { price, adjudication, buyer, buyerPaymentAddress, sellerPayoutAddress } = next.terms;
         const postings: Posting[] = [];
-        // ADR-0033: deal money moves to and from the payment and payout addresses; buyer and seller sign.
         tx.post(account.escrow(m.commitmentId), account.party(sellerPayoutAddress), BigInt(price.amount), 'price to the seller', postings);
         tx.post(account.escrow(m.commitmentId), account.party(buyerPaymentAddress), BigInt(adjudication.fee.amount), 'fee back to the buyer: no adjudicator judged', postings);
         this.releaseAll(tx, m.commitmentId);
@@ -851,7 +741,6 @@ export class SimChain implements Settlement {
         const rec = this.recOf(tx, p.commitmentId);
         const { price } = rec.state.terms;
         const rulebook = rec.club.rulebook;
-        // ADR-0022 rule 1: a requirement rounds up.
         const bond = mulBps(price, BigInt(rulebook.appealBondRateBps), 'ceil');
         if (!bond.ok) refuse('invalid_terms', bond.error.kind);
         const next = this.stepped(rec.state, { type: 'file_appeal', at, appeal: p, requiredBond: bond.ok ? bond.value : price, requiredFee: rulebook.appealFee, feePaid: rulebook.appealFee });
@@ -904,10 +793,6 @@ export class SimChain implements Settlement {
     return m.commitmentId;
   }
 
-  /**
-   * ADR-0023: the buyer's operator fee, a plain transfer from the buyer to `to`, never through the escrow account.
-   * It runs inside the agree-and-fund transaction, so a refusal here undoes the agreement and the funding too.
-   */
   private operatorFee(tx: Tx, m: NonNullable<Extract<Submission, { kind: 'agree_and_fund' }>['operatorFee']>): void {
     const { terms } = this.recOf(tx, m.commitmentId).state;
     if (lc(m.from) !== lc(terms.buyerPaymentAddress)) refuse('invalid_terms', `the operator fee must come from the buyer's payment address ${terms.buyerPaymentAddress}`);
@@ -928,20 +813,15 @@ export class SimChain implements Settlement {
     tx.useNonce(`${lc(m.adjudicator)}:${m.nonce}`);
     const beacon = this.beaconFact(prev, m.role);
     const next = this.stepped(prev, { type: 'decide', at: tx.at, message: m, beacon });
-    // As on chain, a key is a non-empty ciphertext: EIP-712 hashes an absent key and an empty one alike.
     const keyed = (m.keyForBuyer?.ciphertext ?? '') !== '';
-    // ADR-0012 (formal model KeyOnlyWithPayment), as HoldbackRules.decide: the buyer's key travels only with an
-    // accept, and never on a deal that stands Refunded.
     if (keyed && (m.outcome !== 'accept' || prev.kind === 'Refunded')) {
       refuse('invalid_terms', prev.kind === 'Refunded' ? 'a decision on a refunded deal carries no key for the buyer' : `a ${m.outcome} decision carries no key for the buyer`);
     }
     const { terms } = next;
-    // ADR-0033: buyer receives the key; the payment and payout addresses receive the money.
     const { price, adjudication, buyer, buyerPaymentAddress, sellerPayoutAddress } = terms;
     const seedSource = m.role === 'primary' ? { seedSource: 'commit-reveal' } : { seedSource: 'beacon', beaconRound: beacon?.round };
     const decidedBy = { role: m.role, outcome: m.outcome, recordHash: m.judgmentRecordHash, ...seedSource };
 
-    // Party appeal decided: the escrow already moved; this moves bond money and the held fee (D21).
     if ((prev.kind === 'Released' || prev.kind === 'Refunded') && prev.via.kind === 'first_instance' && prev.via.appeal.kind === 'open') {
       if (next.kind !== 'Released' && next.kind !== 'Refunded') refuse('invalid_state', 'appeal decision changed the escrow state');
       const after = (next as typeof prev).via;
@@ -958,7 +838,6 @@ export class SimChain implements Settlement {
       }
       tx.emit('appeal.decided', id, m.adjudicator, { ...decidedBy, appealState: verdict, postings });
       if (verdict === 'overturned') {
-        // ADR-0033 §4: a bond pays the wronged party's money address; the appeal bond above stays with its signer.
         const wronged = prev.kind === 'Released' ? buyerPaymentAddress : sellerPayoutAddress;
         const bondPostings: Posting[] = [];
         this.payFromBond(tx, id, first, account.party(wronged), BigInt(price.amount), 'overturn', bondPostings);
@@ -968,7 +847,6 @@ export class SimChain implements Settlement {
       return id;
     }
 
-    // First instance or an escalated case: the decision moves the escrow (guaranteed_on_decision).
     if (m.outcome === 'accept' && !keyed) refuse('invalid_terms', 'an accept must carry the content key for the buyer (two-sided hold)');
     if (m.outcome === 'escalate' && !(m.encryptedKeys ?? []).some((k) => lc(k.recipient) === lc(adjudication.appealAdjudicator))) {
       refuse('invalid_terms', 'an escalate decision must carry the appeal adjudicator content key (ADR-0020)');
@@ -1003,26 +881,19 @@ export class SimChain implements Settlement {
     const rec = this.recOf(tx, id);
     tx.useNonce(`mutual:${id}:${m.nonce}`);
     const prev = rec.state;
-    // SC-5b (T-357): in Held the settlement carries the unposted delivery it names; core checks it as the contract does.
     const late = prev.kind === 'Held' && m.releaseKey ? carried : undefined;
     const next = this.stepped(prev, { type: 'mutual_settle', at: tx.at, message: m, rule: rec.club.rulebook.mutualSettlement, ...(late ? { delivery: late } : {}) });
     if (next.kind !== 'Settled') return refuse('invalid_state', `settlement led to ${next.kind}`);
     this.setState(tx, id, next);
     const { price, adjudication, buyer, buyerPaymentAddress, sellerPayoutAddress } = next.terms;
-    // D23: one posting per payout. Core already checked the sum, token and recipients; this re-checks the sum
-    // so a posting can never take more than the price out of escrow.
     const payouts = next.payouts.map((p) => ({ to: p.to, amount: BigInt(p.amount.amount) }));
     if (payouts.some((p) => p.amount <= 0n) || payouts.reduce((a, p) => a + p.amount, 0n) !== BigInt(price.amount)) refuse('invalid_terms', 'payouts must be positive and sum to the price');
-    // A payout to the seller's payout address, or to anyone but the buyer's payment address, is a capture; returning
-    // everything to the payment address is not (CPP void). The payout address is checked first, as on the contract, so
-    // with the two addresses equal every payout is a capture (ADR-0033 §2).
     const shareBps = BigInt(rec.club.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps);
     const capture = (to: Address) => lc(to) === lc(sellerPayoutAddress) || lc(to) !== lc(buyerPaymentAddress);
     if (payouts.some((p) => capture(p.to)) || (shareBps > 0n && BigInt(adjudication.fee.amount) > 0n)) this.beforeCaptureExpiry(next.terms, tx.at, 'this settlement pays someone other than the buyer');
     const postings: Posting[] = [];
     const escrow = account.escrow(id);
     for (const p of payouts) tx.post(escrow, account.party(p.to), p.amount, 'agreed payout', postings);
-    // Fee share to the sitting adjudicator, rounded down, remainder to the buyer (ADR-0022); 0 bps in Phase 1.
     const sitting = prev.kind === 'FallbackJudging' ? adjudication.fallbackAdjudicator : prev.kind === 'Escalated' ? adjudication.appealAdjudicator : adjudication.adjudicator;
     const fee = splitBps(adjudication.fee, BigInt(rec.club.rulebook.mutualSettlement.adjudicatorFeeShareAfterDeliveryBps));
     if (!fee.ok) refuse('invalid_terms', fee.error.kind);
@@ -1033,7 +904,6 @@ export class SimChain implements Settlement {
     this.releaseAll(tx, id);
     tx.emit('commitment.settled', id, 'anyone', { payouts: next.payouts, keyReleased: next.keyReleased });
     if (next.keyReleased && late) {
-      // The buyer's first envelope in the delivery both parties named, as the contract's key proof releases it (:381).
       const env = late.encryptedKeys.find((k) => lc(k.recipient) === lc(buyer))!;
       this.releaseKey(tx, id, signedEnvelope(env), 'anyone', 'mutual settlement');
     } else if (next.keyReleased) this.releaseHeld(tx, id, buyer, 'anyone', 'mutual settlement');
@@ -1072,14 +942,12 @@ export class SimChain implements Settlement {
         if (prev.kind !== 'Defaulted') return refuse('invalid_state', 'no default to apply');
         tx.post(escrow, account.party(buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
         tx.emit('settlement.refunded', id, 'anyone', { via: 'default_outcome', from: prev.from, postings });
-        // ADR-0022 rule 3: a payout from a bond rounds down; the bond keeps the dust.
         const comp = mulBps(price, BigInt(rec.club.rulebook.defaultOutcome.judged.sellerCompensationRateBps), 'floor');
         if (!comp.ok) return refuse('invalid_terms', comp.error.kind);
         const bondPostings: Posting[] = [];
         if (prev.from === 'Escalated') {
           this.payFromBond(tx, id, adjudication.appealAdjudicator, account.party(sellerPayoutAddress), BigInt(comp.value.amount), 'default', bondPostings);
         } else {
-          // Both adjudicators missed their windows: the fallback pays half rounded down, the primary the rest.
           const split = splitBps(comp.value, HALF_BPS);
           if (!split.ok) return refuse('invalid_terms', split.error.kind);
           this.payFromBond(tx, id, adjudication.adjudicator, account.party(sellerPayoutAddress), BigInt(split.value.remainder.amount), 'default', bondPostings);
@@ -1089,7 +957,6 @@ export class SimChain implements Settlement {
         break;
       }
       case 'expire_appeal': {
-        // D20: finality is the deadline that closed the window, not the moment someone triggered the expiry.
         let closedAt: Timestamp = tx.at;
         if ((prev.kind === 'Released' || prev.kind === 'Refunded') && prev.via.kind === 'first_instance') {
           const a = prev.via.appeal;
@@ -1110,15 +977,11 @@ export class SimChain implements Settlement {
     return id;
   }
 
-  // Read model
-
-  private view(id: Hex32, rec: Rec, bal: (account: string) => bigint): CommitmentStateView {
+  private view(id: Hex32, rec: Rec, bal: ((account: string) => bigint) | null): CommitmentStateView {
     const s = rec.state;
     const t = s.terms.timing;
     const deadlines: Record<string, Timestamp> = { offerExpiresAt: t.offerExpiresAt, fundBy: t.fundBy, deliverBy: t.deliverBy, judgeBy: t.judgeBy, fallbackBy: t.fallbackBy };
     let appealState: CommitmentStateView['appealState'] = 'none';
-    // Phase one has no party appeal: the API reports appealState `none`, as the EVM adapter does (core, firstInstance; PR 416
-    // review M1), though core closes the appeal state at once.
     if ((s.kind === 'Released' || s.kind === 'Refunded') && s.via.kind === 'first_instance' && this.profile !== 'phase_one') {
       const a = s.via.appeal;
       appealState = a.kind;
@@ -1133,7 +996,7 @@ export class SimChain implements Settlement {
     const attempt = 'delivery' in s ? s.delivery.attempt : s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? 1 : 0;
     const posted = postedDeliveryHash(s);
     const token = this.genesis.token;
-    const amount = (a: Address): TokenAmount => ({ token, amount: bal(account.party(a)).toString() as TokenAmount['amount'] });
+    const amount = (read: (account: string) => bigint, a: Address): TokenAmount => ({ token, amount: read(account.party(a)).toString() as TokenAmount['amount'] });
     const view: CommitmentStateView = {
       commitmentId: id,
       escrowState: s.kind,
@@ -1142,8 +1005,7 @@ export class SimChain implements Settlement {
       ...(posted ? { deliveryHash: posted } : {}),
       ...hold,
       deadlines,
-      // ADR-0033 §4: the parties' money is at the payment and payout addresses.
-      balances: { [s.terms.buyerPaymentAddress]: amount(s.terms.buyerPaymentAddress), [s.terms.sellerPayoutAddress]: amount(s.terms.sellerPayoutAddress) },
+      ...(bal ? { balances: { [s.terms.buyerPaymentAddress]: amount(bal, s.terms.buyerPaymentAddress), [s.terms.sellerPayoutAddress]: amount(bal, s.terms.sellerPayoutAddress) } } : {}),
       settledAt: s.kind === 'Released' || s.kind === 'Refunded' || s.kind === 'Settled' ? s.settledAt : null,
       finalAt: this.finalAt(rec),
       lastEventSeq: rec.lastEventSeq,
@@ -1153,10 +1015,6 @@ export class SimChain implements Settlement {
     return view;
   }
 
-  /**
-   * D20: the moment no protocol step can change who got what. Derived from state, terms and the clock, so a
-   * window that closed is final without anyone triggering appeal-expiry.
-   */
   private finalAt(rec: Rec): Timestamp | null {
     const s = rec.state;
     const now = this.clockMs;
@@ -1168,12 +1026,10 @@ export class SimChain implements Settlement {
         return s.settledAt;
       case 'Released':
       case 'Refunded': {
-        // Phase one: the first decision is final when it settles (ADR-0031 §8 point 7), as the EVM adapter reports it.
         if (s.via.kind !== 'first_instance' || this.profile === 'phase_one') return s.settledAt;
         const a = s.via.appeal;
         if (a.kind === 'none') return passed(a.appealBy) ? a.appealBy : null;
         if (a.kind === 'open') return passed(a.appealDecideBy) ? a.appealDecideBy : null;
-        // Upheld, overturned or expired: when the appeal closed.
         return rec.appealClosedAt ?? null;
       }
       default:

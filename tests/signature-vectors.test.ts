@@ -1,6 +1,3 @@
-// T-589 (roadmap row N225): the `signature_valid` test vectors in spec/test-vectors/signature-valid/. Documents signed in
-// Python must give their expected result in the standalone Node verifier. The test runs the script as a seller would:
-// as its own Node process.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,8 +33,6 @@ const write = (name: string, content: string) => {
   writeFileSync(path, content);
   return path;
 };
-// Every vector and what it must give: `pass`, `refused`, or the detail line of a failure. This list states the results a
-// second time, so a regenerated vectors.json cannot drop a strictness vector or change a result unseen.
 const NO_VERIFY = 'signature does not verify';
 const FINGERPRINT = 'publicKey: fingerprint differs from the terms';
 const BOTH: Record<string, string> = {
@@ -52,8 +47,6 @@ const BOTH: Record<string, string> = {
   'flipped-byte-message': NO_VERIFY,
   'flipped-byte-signature': NO_VERIFY,
   'flipped-byte-public-key': FINGERPRINT,
-  // ADR-0045 sections 2 and 3: decimals in the signed bytes are allowed. A number respelled after signing changes the
-  // bytes, a number in the readable object that differs from the signed one fails, and no number enters the check.
   'float-respelled-after-signing': NO_VERIFY,
   'float-introduced-after-signing': NO_VERIFY,
   'float-in-object-signed-integer': 'message: differs from the value at jsonEquals',

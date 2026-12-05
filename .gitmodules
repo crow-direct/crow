@@ -1,3 +1,6 @@
 [submodule "contracts/lib/commerce-payments"]
 	path = contracts/lib/commerce-payments
 	url = https://github.com/base/commerce-payments
+[submodule "vault/lib/holdback"]
+	path = vault/lib/holdback
+	url = https://github.com/crow-direct/crow.git

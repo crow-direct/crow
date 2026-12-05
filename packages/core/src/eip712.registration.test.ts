@@ -1,5 +1,3 @@
-// ADR-0030: an adjudicator's self-signed registration. A reader rebuilds the signed message from the served record
-// alone, so the record's own fields, its envelope and the body hash rule are what these tests pin.
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { canonicalKeccak } from './canonical.js';
@@ -34,7 +32,6 @@ const POLICY: AdjudicatorRegistration['policy'] = {
   disclosureMin: 'public',
 };
 
-/** A registered record as an adjudicator posts it, envelope unsigned until signed() below. */
 function unsigned(): Omit<RegisteredAdjudicator, 'registration'> {
   return {
     address: adjudicator,
@@ -87,7 +84,6 @@ describe('AdjudicatorRegistration (ADR-0030)', () => {
     const served = { ...r, pool: { junior: tusd('5'), senior: tusd('0'), reserved: tusd('1'), terms: POOL_TERMS }, bond: {}, observed: {} };
     expect(registrationBodyHash(served)).toBe(r.registration.bodyHash);
     expect(await verifyMessage(domain, registrationMessageOf(served), adjudicator)).toBe(true);
-    // The served form validates as an adjudicator record, with its envelope.
     const { bond: _b, observed: _o, ...record } = served;
     void _b;
     void _o;

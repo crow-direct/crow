@@ -1,9 +1,3 @@
-// Receipt waits on anvil (T-035). A send's first receipt check can run before anvil has mined the transaction; on CI
-// runners that happened in about one test in six. viem's waitForTransactionReceipt then asked again only when a
-// block-number poller, shared by every wait on the client, saw a block above the one it first read: anvil in automine
-// mines none while the test waits, and evm_revert moves the head below a poller another wait left running, so the
-// wait slept until viem's 180 s timeout. These tests hold anvil's mining back so the first check always misses; on
-// viem's wait the first two hang and the third never reports.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hex } from 'viem';
@@ -13,7 +7,6 @@ import { anvilAvailable, ANVIL_DEPLOYER_KEY, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && existsSync(join(root, 'contracts', 'out', 'HoldbackRules.sol', 'HoldbackRules.json'));
-/** An address with no code: a value transfer to it always succeeds. */
 const TO = `0x${'5e'.repeat(20)}` as const;
 
 describe.skipIf(!ready)(`receipt waits on anvil${ready ? '' : ' (SKIPPED: needs anvil on PATH and forge build output in contracts/out)'}`, () => {
@@ -29,7 +22,6 @@ describe.skipIf(!ready)(`receipt waits on anvil${ready ? '' : ' (SKIPPED: needs 
     await world.rpc('evm_setAutomine', [true]);
   });
 
-  /** Resolves once anvil's pool holds `n` pending transactions, so a wait has started on a transaction not yet mined. */
   const pooled = async (n: number) => {
     for (let i = 0; i < 200; i++) {
       if ((await world.rpc<{ pending: Hex }>('txpool_status', [])).pending === `0x${n.toString(16)}`) return;
@@ -37,7 +29,6 @@ describe.skipIf(!ready)(`receipt waits on anvil${ready ? '' : ' (SKIPPED: needs 
     }
     throw new Error(`anvil's pool never held ${n} pending transactions`);
   };
-  /** Lets a wait that just missed its first check read the head, as viem's wait did. */
   const settle = () => new Promise((r) => setTimeout(r, 100));
 
   it('a wait finds its receipt when the transaction lands below the head it first saw', async () => {
@@ -50,7 +41,6 @@ describe.skipIf(!ready)(`receipt waits on anvil${ready ? '' : ' (SKIPPED: needs 
     const hash = await world.rpc<Hex>('eth_sendRawTransaction', [raw]);
     const waiting = world.receipt(hash);
     await settle();
-    // The same signed transaction, mined five blocks below that head: no block above it ever comes.
     expect(await world.rpc('evm_revert', [snapshot])).toBe(true);
     await world.rpc('anvil_dropAllTransactions', []);
     await world.rpc('evm_setAutomine', [true]);
@@ -62,13 +52,11 @@ describe.skipIf(!ready)(`receipt waits on anvil${ready ? '' : ' (SKIPPED: needs 
     const snapshot = await world.rpc<Hex>('evm_snapshot', []);
     await world.rpc('anvil_mine', ['0x5']);
     await world.rpc('evm_setAutomine', [false]);
-    // What a timed-out test leaves behind: a wait whose transaction will never mine.
     const left = world.send({ to: TO, data: '0x', value: 2n }).then(() => null, (e: Error) => e);
     await pooled(1);
     await settle();
     expect(await world.rpc('evm_revert', [snapshot])).toBe(true);
     await world.rpc('anvil_dropAllTransactions', []);
-    // The next deal's send, five blocks below the head the first wait saw, mined after its first check missed.
     const sending = world.send({ to: TO, data: '0x', value: 3n });
     await pooled(1);
     await world.rpc('evm_mine', []);
@@ -88,7 +76,6 @@ describe('the anvil world', () => {
     const dir = import.meta.dirname;
     const sources = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
     expect(sources).toContain('world.ts');
-    // A call, as a client method or as viem/actions' function; the name in a comment is fine.
     expect(sources.filter((f) => /waitForTransactionReceipt\s*\(/.test(readFileSync(join(dir, f), 'utf8')))).toEqual([]);
   });
 });

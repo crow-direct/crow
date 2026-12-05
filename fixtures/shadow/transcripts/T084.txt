@@ -1,0 +1,10 @@
+Customer: How long until a lost parcel refund comes in? I ordered something that never arrived.
+Agent: Hello! Refunds for lost parcels are paid within 5 business days after a claim is approved.
+Customer: Hmm, that is not what I asked. I mean, when can I even start a claim? My expected date was last Friday, it is now Saturday.
+Agent: Sorry, I answered the wrong part. Claims open 3 days after the expected delivery date. With last Friday as the expected date, you can open it from Monday.
+Customer: Monday, okay. So Monday claim, then approval, then the 5 business days.
+Agent: Exactly. The 5 business days begin when the claim is approved, not when you open it.
+Customer: Got it. My tracking number is PW1982037645 in case you need it.
+Agent: Thank you. PW1982037645 confirms an expected date of last Friday, so Monday is correct.
+Customer: Thanks, Lukas here, that is all.
+Agent: Take care, Lukas.

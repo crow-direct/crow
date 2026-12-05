@@ -1,17 +1,3 @@
-// One rubric-judged purchase on the Crow demo (T-469), the goal of benchmark scenario s2. Test tokens only.
-//
-// The buyer, with fresh keys, buys Crow's test seller's offer `summary-judged`: a 40-to-120-word summary of the
-// payment hold, judged first by one deterministic check (no hidden characters) and then by the operators' live panel
-// of pinned models from two families against the offer's rubric (two criteria, `accurate` and `complete`). It reads
-// the offer from the seller's card on the seller's own domain, proposes exactly those terms, checks the offer on both
-// operators against them, prints the rubric, agrees and funds, waits for the panel, and opens the text. With
-// --outcome refund it buys `summary-judged-fails`, whose text the panel rejects, to see the price come back.
-//
-// It calls only the two operators and the test seller, keeps its keys in memory and writes no files. Exit 0 when the
-// deal ends as asked (Released, or Refunded with --outcome refund), 3 when it refuses to sign, 1 otherwise.
-//
-//   node try-judged.mjs [--seller <url>] [--outcome release|refund]   the bundle at https://crow.direct/try-judged.mjs
-//   node examples/try-judged.ts ...                                    from the repository
 import type { Hex } from 'viem';
 import { at, checkOffer, chainLines, connect, faucet, flags, fund, plain, requestOffer, run, say, sellerCard, short, TEST_SELLER, until, type J } from './goal-kit.ts';
 
@@ -22,9 +8,7 @@ const option = flags([
 ], ['--seller', '--outcome']);
 const SELLER = (option('--seller') ?? TEST_SELLER).replace(/\/+$/, '');
 const OUTCOME = option('--outcome') ?? 'release';
-/** The most this command pays in all, price and fees: 20 tUSDC. */
 const MAX_TOTAL = 20_000_000n;
-/** The windows it accepts from the test seller, in seconds: the seller's published ones. */
 const WINDOWS = { offer: 1800, fund: 2400, deliverBy: 3600, judge: 60, fallback: 60, appealWindow: 0, appealDecide: 60 };
 
 await run(async () => {

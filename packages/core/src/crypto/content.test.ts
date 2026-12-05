@@ -7,7 +7,6 @@ import { ContentKey, CryptoError, MAX_CIPHERTEXT_BYTES, open, seal, sha256, type
 const hex = (s: string): Uint8Array => Uint8Array.from(Buffer.from(s, 'hex'));
 const toHex = (b: Uint8Array): string => Buffer.from(b).toString('hex');
 
-/** Hands out the given chunks in order; fails the test if a call asks for a different length. */
 function scripted(...chunks: Uint8Array[]): RandomSource {
   const queue = [...chunks];
   return (length) => {
@@ -17,7 +16,6 @@ function scripted(...chunks: Uint8Array[]): RandomSource {
   };
 }
 
-/** Deterministic byte stream for property tests: a counter, never Math.random. */
 function counter(start: number): RandomSource {
   let n = start;
   return (length) => Uint8Array.from({ length }, () => n++ & 0xff);
@@ -33,8 +31,6 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
   throw new Error('expected a CryptoError, got a value');
 }
 
-// McGrew and Viega, "The Galois/Counter Mode of Operation", AES-256 test cases 13 and 14:
-// all-zero key and IV. Independently confirmed with node:crypto createCipheriv (measured).
 const ZERO_KEY = new Uint8Array(32);
 const ZERO_IV = new Uint8Array(12);
 const TC13_TAG = '530f8afbc74536b9a963b4f1c4cb738b';
@@ -46,7 +42,6 @@ describe('seal (AES-256-GCM through Web Crypto)', () => {
   it('matches GCM test case 14: ciphertext is iv || ct || tag', async () => {
     const sealed = await seal(new Uint8Array(16), { random: scripted(ZERO_KEY, ZERO_IV) });
     expect(toHex(sealed.ciphertext)).toBe('00'.repeat(12) + TC14_CT + TC14_TAG);
-    // Hashes cross-checked with `shasum -a 256` on the same bytes (measured).
     expect(sealed.plaintextSha256).toBe('sha256:374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb');
     expect(sealed.ciphertextSha256).toBe('sha256:f44e1182bd03b30adafde623dad9ae19c6e316ad112c3792821bc477951dc5b9');
     expect(toHex(sealed.key.exportBytes())).toBe('00'.repeat(32));
@@ -73,7 +68,6 @@ describe('seal (AES-256-GCM through Web Crypto)', () => {
     const iv = Uint8Array.from({ length: 12 }, (_, i) => i + 1);
     const sealed = await seal(new Uint8Array(16), { random: scripted(ZERO_KEY, iv) });
     expect(toHex(sealed.ciphertext.subarray(0, 12))).toBe(toHex(iv));
-    // Same key and plaintext as test case 14 but a different IV, so the body must differ from TC14.
     expect(toHex(sealed.ciphertext.subarray(12, 28))).not.toBe(TC14_CT);
     expect(await open(sealed.ciphertext, ContentKey.fromBytes(ZERO_KEY), ZERO16_SHA)).toEqual(new Uint8Array(16));
   });
@@ -200,10 +194,6 @@ describe('errors', () => {
   });
 });
 
-// ---- Key commitment (review finding 1) ----
-// AES-GCM is not key-committing: one ciphertext can authenticate under two keys. This builds such a
-// ciphertext from scratch (GHASH algebra in GF(2^128), SP 800-38D) so the test proves the attack is real
-// before showing that open() refuses the second key through the signed plaintext hash.
 const R = 0xe1n << 120n;
 const MASK = (1n << 128n) - 1n;
 function gfMul(x: bigint, y: bigint): bigint {
@@ -216,8 +206,7 @@ function gfMul(x: bigint, y: bigint): bigint {
   return z & MASK;
 }
 function gfInv(a: bigint): bigint {
-  // a^(2^128 - 2)
-  let result = 1n << 127n; // the field's multiplicative identity in GCM bit order
+  let result = 1n << 127n;
   let base = a;
   let e = (1n << 128n) - 2n;
   while (e > 0n) {
@@ -234,15 +223,13 @@ function aesBlock(key: Uint8Array, input: Uint8Array): Uint8Array {
   return new Uint8Array(Buffer.concat([c.update(input), c.final()]));
 }
 
-/** One 16-byte ciphertext block plus tag that GCM accepts under both k1 and k2 with the same IV. */
 function partitioningCiphertext(k1: Uint8Array, k2: Uint8Array, iv: Uint8Array): Uint8Array {
   const j0 = Uint8Array.from([...iv, 0, 0, 0, 1]);
   const h1 = big(aesBlock(k1, new Uint8Array(16)));
   const h2 = big(aesBlock(k2, new Uint8Array(16)));
   const e1 = big(aesBlock(k1, j0));
   const e2 = big(aesBlock(k2, j0));
-  const len = 128n; // len(A) = 0 bits, len(C) = 128 bits
-  // tag_k = E_k(J0) + C*H_k^2 + L*H_k. Equal tags: C = (E1 + E2 + L(H1 + H2)) / (H1^2 + H2^2).
+  const len = 128n;
   const num = e1 ^ e2 ^ gfMul(len, h1 ^ h2);
   const den = gfMul(h1, h1) ^ gfMul(h2, h2);
   const c = gfMul(num, gfInv(den));

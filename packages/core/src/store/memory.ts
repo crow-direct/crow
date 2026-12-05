@@ -1,4 +1,3 @@
-// In-memory store with the same contract as the local one, for tests and in-process SimChain runs.
 import type { Sha256 } from '../types.js';
 import { sha256 } from '../crypto/hash.js';
 import { StoreError, checkPut, idHex, resolveMaxBytes, type CiphertextStore, type StoreOptions } from './store.js';
@@ -16,6 +15,10 @@ export class MemoryCiphertextStore implements CiphertextStore {
     const id = sha256(bytes);
     this.#objects.set(idHex(id), Uint8Array.from(bytes));
     return id;
+  }
+
+  async delete(id: Sha256): Promise<boolean> {
+    return this.#objects.delete(idHex(id));
   }
 
   async get(id: Sha256): Promise<Uint8Array> {

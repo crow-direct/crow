@@ -1,5 +1,3 @@
-// The files a finished deal leaves on the buyer's machine (T-617), with no network: where they go, what never
-// happens to a file already there, whom a folder is trusted from, and that a failure to save never throws.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +11,6 @@ const KEY = `0x${'12'.repeat(20)}.json`;
 const made: string[] = [];
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
-/** A folder with a key store in it, as a buyer has after a deal. */
 function place() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 't617-')));
   made.push(base);
@@ -25,7 +22,6 @@ function place() {
 const CHECKS = [{ check: 'a', ok: true }, { check: 'b', ok: true }, { check: 'delivery hash', ok: null, why: 'operators text' }];
 const record = (over: Record<string, unknown> = {}) => async () => ({ record: 'holdback-deal-record/1', commitmentId: ID, checks: CHECKS, disagreements: [], ...over });
 type Over = Partial<Parameters<typeof saveWork>[0]> & { record?: () => Promise<unknown>; withinMs?: number };
-/** One deal's two saves, as the command makes them: the work at once, then the record, with what it says. */
 async function save(store: string, over: Over = {}) {
   const { record: read = record(), withinMs, ...rest } = over;
   const deal = { store, commitmentId: ID, work: 'n,square\n1,1\n' as string | null, format: 'text/csv' as unknown, ...rest };
@@ -38,7 +34,6 @@ async function save(store: string, over: Over = {}) {
   const problems = [...(work.problems ?? []), ...(r.problems ?? [])];
   return { work: work.work, record: r.file, ...(r.checks ? { checks: r.checks } : {}), ...(r.disagreements ? { disagreements: r.disagreements } : {}), ...(problems.length ? { problems } : {}) };
 }
-/** The hash as a signed delivery writes it (spec/schemas/delivery.schema.json). */
 const sha = async (text: string) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')}`;
 
 describe('where the files go', () => {
@@ -130,7 +125,7 @@ describe('a file already there is never overwritten', () => {
     const p = place();
     const first = await save(p.store);
     expect((await save(p.store)).work).toBe(first.work);
-    for (const work of ['something else', 'n,square\n1,2\n']) { // another length, and the same length
+    for (const work of ['something else', 'n,square\n1,2\n']) {
       const other = await save(p.store, { work });
       expect(other.work).toBeNull();
       expect(other.problems?.[0]).toMatch(/already holds something else/);
@@ -264,7 +259,7 @@ describe('several deals', () => {
     let ended = 0;
     const kept = keepRecords((x) => said.push(x.record.commitmentId), { end: () => { ended++; } });
     kept.add({ store: p.store, commitmentId: ID, record: record() });
-    await new Promise((r) => setTimeout(r, 30)); // deal B is still being watched
+    await new Promise((r) => setTimeout(r, 30));
     expect(said).toEqual([ID]);
     expect(existsSync(join(p.files, `${ID}.record.json`))).toBe(true);
     expect(ended).toBe(0);

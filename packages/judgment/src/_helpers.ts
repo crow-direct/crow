@@ -1,4 +1,3 @@
-// Test helpers shared by the judgment tests. Deterministic: fixed keys, fixed IVs, fixed nonces.
 import { createCipheriv, createHash } from 'node:crypto';
 import type { Delivery, Sha256 } from '@holdback/core';
 import type { JudgmentCriterion, JudgmentPolicy, JudgmentRubric } from './terms.js';
@@ -10,14 +9,12 @@ const IV = new Uint8Array(12).map((_, i) => 0xa0 + i);
 export const sha256 = (bytes: Uint8Array): Sha256 => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 export const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 
-/** AES-256-GCM in the provisional layout iv(12) || ciphertext || tag(16). */
 export function seal(plaintext: Uint8Array, key: Uint8Array = CONTENT_KEY): Uint8Array {
   const c = createCipheriv('aes-256-gcm', key, IV);
   const body = Buffer.concat([c.update(plaintext), c.final()]);
   return new Uint8Array(Buffer.concat([IV, body, c.getAuthTag()]));
 }
 
-/** A fake envelope: the "wrapped" key is the key itself in base64url, addressed to the recipient. */
 export const fakeEnvelope = (key: Uint8Array = CONTENT_KEY): string => Buffer.from(key).toString('base64url');
 export const fakeUnwrap = async (env: { ciphertext: string }): Promise<Uint8Array> => new Uint8Array(Buffer.from(env.ciphertext, 'base64url'));
 
@@ -46,13 +43,11 @@ export const criterion = (id: string, weight: number): JudgmentCriterion => ({
   anchors: { '0': 'bad', '2': 'partial', '4': 'good' },
 });
 
-/** v0.5 (D18): integer weights 1..10000 and passThreshold in hundredths. */
 export const RUBRIC: JudgmentRubric = {
   criteria: [criterion('dedupe_quality', 4000), criterion('no_fabrication', 4000), criterion('notes', 2000)],
   passThreshold: 300,
 };
 
-/** v0.5 (D18): supermajorities are fractions. */
 export const POLICY: JudgmentPolicy = {
   minValid: 2,
   minFamilies: 2,

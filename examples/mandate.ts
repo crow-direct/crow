@@ -1,43 +1,19 @@
-// The mandate tool (T-438): builds the three messages a company's principal or its agent signs, for a signature made
-// elsewhere, and verifies a signed one. It takes no private key, reads none and makes none: in real use the principal
-// signs a mandate or a revocation on a hardware wallet, and the agent's standing key signs a delegation. Test tokens only.
-//   node examples/mandate.ts mandate <principal> <agent> <club> <buyer|seller> <the most per deal, base units> <the most per day, base units> [--days <n> | --expires-at <ISO>] [--sim]
-//       a Mandate (mandate.schema.json): the principal lets the agent's key act in one club and one role, up to the caps, for <n> days (default 7)
-//   node examples/mandate.ts delegation <principal> <agent> <deal key> <deal encryption key> <club> <buyer|seller> <the most for this deal, base units> <expires at, ISO> [--sim]
-//       a Delegation (ADR-0024 section 7): the agent's standing key certifies one deal's signing and encryption keys; the agent's key signs it
-//   node examples/mandate.ts revocation <principal> <agent> [--expires-at <ISO>] [--sim]
-//       an AgentRevocation (ADR-0038 section 4): it ends every mandate the principal gave the agent while it is in effect; it lasts until 9999-12-31T23:59:59Z unless you say otherwise
-//   node examples/mandate.ts verify <typed-data file> <signature> [--principal <address>] [--mandate <file>] [--at <ISO>] [--sim]
-//       checks the file is exactly one of the three messages under the pinned domain, that the signature recovers to the key that must sign it,
-//       and that it is in effect at --at (default now). --principal: the principal you expect, which a key that names itself cannot forge.
-//       --mandate (required for a delegation): the signed mandate, as this command prints it or as its document; then a delegation must fit it,
-//       and a revocation must end it. Prints the signed document in its schema's form, with the digest, the domain hash and the message hash.
-// Each build command prints the typed-data file (the form eth_signTypedData_v4 takes) on stdout, and on stderr its three hashes and one sentence.
-// The domain: Sepolia's deployment (examples/deployments.ts), HOLDBACK_DEPLOYMENT (a deployment file's JSON, a local chain), or SimChain with --sim.
-// Exit status 0 when done, 2 on a wrong call, 3 on a refusal. It enforces nothing: a mandate binds only those who check it (ADR-0038).
 import { readFileSync } from 'node:fs';
 import { getTypesForEIP712Domain, hashDomain, hashStruct, hashTypedData, isAddressEqual, recoverTypedDataAddress, type Hex } from 'viem';
 import { SEPOLIA, type DeploymentFile } from './deployments.ts';
 import { isMain } from './entry.ts';
-import { digestOfFile, jcs, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, TYPES, typedDataFile, type Domain, type Pin } from './verify.ts';
+import { digestOfFile, envDeploymentPin, jcs, pinOf, Refusal, SIMCHAIN_DOMAIN, strictTypedDataFile, TYPES, typedDataFile, type Domain, type Pin } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** The three messages this tool builds and checks. */
 export type Kind = 'Mandate' | 'Delegation' | 'AgentRevocation';
-/** The default end of a revocation: the last whole second of year 9999 in UTC (ADR-0038 section 4: the last representable time). */
 export const LAST_TIME = '9999-12-31T23:59:59Z';
-/** The chains this tool pins: Ethereum Sepolia and a local chain (SimChain's domain uses 31337 too). Every other chain is refused. */
 export const PINNED_CHAINS = [11155111, 31337];
-/** How far ahead of the checker's clock a mandate's issuedAt may be, in seconds: clocks differ. */
 export const ISSUED_AHEAD_SEC = 300;
-/** secp256k1's order halved: a signature with a larger s is the malleable twin of one with a smaller s, and is refused. */
 const HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
-/** The last second a timestamp can show in UTC as YYYY-MM-DDTHH:MM:SSZ. */
 const LAST_SEC = 253402300799n;
 
 const f = (name: string, type: string) => ({ name, type });
-/** The EIP-712 types of schema 0.11, domain version 0.8 (packages/core/src/eip712.ts), pinned here. mandate.test.ts hashes every kind against the core's messageDigest. */
 export const MANDATE_TYPES = {
   TokenAmount: TYPES.TokenAmount,
   Scope: TYPES.Scope,
@@ -45,9 +21,7 @@ export const MANDATE_TYPES = {
   Mandate: [f('principal', 'address'), f('agent', 'address'), f('clubId', 'string'), f('scope', 'Scope'), f('nonce', 'bytes32'), f('issuedAt', 'uint64')],
   AgentRevocation: [f('agent', 'address'), f('principal', 'address'), f('nonce', 'bytes32'), f('expiresAt', 'uint64')],
 };
-/** Who must sign each kind. */
 const SIGNER: Record<Kind, 'principal' | 'agent'> = { Mandate: 'principal', Delegation: 'agent', AgentRevocation: 'principal' };
-/** The fields of each signed document, as its schema names them (mandate.schema.json; messages.schema.json). */
 const FIELDS: Record<Kind, string[]> = {
   Mandate: ['principal', 'agent', 'clubId', 'scope', 'nonce', 'issuedAt'],
   Delegation: ['type', 'principal', 'agent', 'dealKey', 'dealEncryptionKey', 'clubId', 'scope', 'nonce', 'expiresAt'],
@@ -57,18 +31,13 @@ const FIELDS: Record<Kind, string[]> = {
 const refuse = (why: string): never => {
   throw new Refusal(`refusing: ${why}`);
 };
-/** A revocation this tool cannot read. A caller that relies on revocations should treat it as a stop, never as "not revoked". */
 export class RevocationUnreadable extends Refusal {}
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/, HEX32 = /^0x[0-9a-f]{64}$/, CLUB = /^[a-z0-9-]{3,64}$/, DEC = /^(0|[1-9][0-9]{0,77})$/, B64URL = /^[A-Za-z0-9_-]{43}$/, SIG = /^0x[0-9a-fA-F]{130}$/;
-/** A date-time as the schema allows it (RFC 3339, with Z or an offset); it must fall on a whole second from 1970 to 9999. */
 const DATE_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:\d\d)$/;
-/** A value fit to repeat in a message: short and printable. Anything else, a key pasted by mistake included, is not shown. */
 const shown = (v: J) => (typeof v === 'string' && v.length <= 42 && /^[\x20-\x7e]*$/.test(v) ? JSON.stringify(v) : '(value not shown)');
-/** Text fit for a terminal: no control or invisible character can rewrite what a person reads. */
 const printable = (s: string) => s.replace(/[^\x20-\x7e]/g, '?');
 const iso = (sec: bigint) => (sec >= 0n && sec <= LAST_SEC ? new Date(Number(sec) * 1000).toISOString().replace('.000Z', 'Z') : refuse(`the time ${sec} s lies outside 1970 to 9999: this tool cannot show it as a date`));
 const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);
-/** A timestamp: any RFC 3339 form on a whole second; the document then shows it in UTC, which signs the same integer. */
 const time = (v: J, name: string): string => {
   const at = typeof v === 'string' && DATE_TIME.test(v) ? Date.parse(v) : NaN;
   if (!Number.isFinite(at) || at % 1000 !== 0 || at < 0) refuse(`${name} ${shown(v)} is not a date-time on a whole second from 1970, such as 2026-11-21T09:00:00Z`);
@@ -81,15 +50,9 @@ const exactKeys = (v: J, keys: string[], name: string, optional: string[] = []) 
   const extra = Object.keys(v).filter((k) => !keys.includes(k) && !optional.includes(k)), missing = keys.filter((k) => !Object.hasOwn(v, k) || v[k] === undefined);
   if (extra.length || missing.length) refuse(`${name} ${extra.length ? `has fields its type does not: ${extra.map(printable).join(', ')}` : `lacks ${missing.join(', ')}`}`);
 };
-/** Two tokens are one when equal, or when both are addresses that differ only in letter case. */
 const sameToken = (a: string, b: string) => a === b || (ADDRESS.test(a) && ADDRESS.test(b) && a.toLowerCase() === b.toLowerCase());
-/** A fresh random nonce: 32 bytes, lowercase hex. */
 export const freshNonce = (): string => `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`;
 
-/**
- * JSON as a person reads the file: refused when an object names one key twice (the parser keeps the last, so the file
- * a person reviews could show another value than the one used), and when a key is __proto__.
- */
 export function parseStrictJson(text: string, name = 'the file'): J {
   let i = 0;
   const ws = () => {
@@ -117,7 +80,7 @@ export function parseStrictJson(text: string, name = 'the file'): J {
         if (k === '__proto__') refuse(`${name} uses the key __proto__`);
         keys.add(k);
         ws();
-        i++; // ':'
+        i++;
         value();
         ws();
         if (text[i++] === '}') return;
@@ -146,7 +109,6 @@ export function parseStrictJson(text: string, name = 'the file'): J {
   return parsed;
 }
 
-/** A pinned settlement layer this tool signs for: Sepolia, a local chain, or SimChain. Refuses every other chain. */
 export function pinFor(o: { sim?: boolean; deployment?: string | undefined } = {}): Pin {
   if (o.sim) return { domain: SIMCHAIN_DOMAIN, token: { id: 'tUSD', symbol: 'tUSD', decimals: 6 } };
   let d: DeploymentFile | null = SEPOLIA;
@@ -154,14 +116,12 @@ export function pinFor(o: { sim?: boolean; deployment?: string | undefined } = {
   if (!d) return refuse('no deployment pinned: set HOLDBACK_DEPLOYMENT, or pass --sim');
   if (typeof d.chainId !== 'number') refuse(`the chain ID ${shown(String(d.chainId))} is not a number`);
   if (!PINNED_CHAINS.includes(d.chainId)) refuse(`chain ${d.chainId} is not Ethereum Sepolia (11155111) or a local chain (31337): test tokens only`);
-  return pinOf(d);
+  return o.deployment ? (envDeploymentPin(d) ?? pinOf(d)) : pinOf(d);
 }
-/** The domain a check runs under: Holdback 0.8 on a pinned chain only. */
 const pinnedDomain = (d: Domain) => {
   if (d?.name !== 'Holdback' || d.version !== '0.8' || !PINNED_CHAINS.includes(d.chainId)) refuse(`the domain ${printable(jcs(d))} is not Holdback 0.8 on Ethereum Sepolia or a local chain`);
 };
 
-/** The scope's typed-data message. An absent `categories` encodes as hasCategories false and an empty list, as the operators encode it. */
 const scopeMessage = (s: J) => ({
   roles: s.roles, maxPerCommitment: { token: s.maxPerCommitment.token, amount: BigInt(s.maxPerCommitment.amount) }, maxDaily: { token: s.maxDaily.token, amount: BigInt(s.maxDaily.amount) },
   hasCategories: s.categories !== undefined, categories: s.categories ?? [], expiresAt: secs(time(s.expiresAt, 'scope.expiresAt')),
@@ -178,7 +138,6 @@ const checkScope = (s: J, name: string) => {
   time(s.expiresAt, `${name}.expiresAt`);
 };
 
-/** Checks an unsigned document of `kind` field by field, and returns its typed-data message. Throws Refusal naming the field. */
 export function messageOf(kind: Kind, doc: J): J {
   exactKeys(doc, FIELDS[kind], kind);
   if (kind !== 'Mandate' && doc.type !== kind) refuse(`the document's type is ${shown(doc.type)}, not ${kind}`);
@@ -195,19 +154,14 @@ export function messageOf(kind: Kind, doc: J): J {
   return { principal: doc.principal, agent: doc.agent, dealKey: doc.dealKey, dealEncryptionKey: doc.dealEncryptionKey, clubId: doc.clubId, scope: scopeMessage(doc.scope), nonce: doc.nonce, expiresAt: secs(time(doc.expiresAt, 'expiresAt')) };
 }
 
-/** The typed data of an unsigned document under `domain`, as viem signs and hashes it. */
 export const typedOf = (kind: Kind, doc: J, domain: Domain): J => ({ domain, types: MANDATE_TYPES, primaryType: kind, message: messageOf(kind, doc) });
-/** The standard typed-data file a wallet signs (eth_signTypedData_v4). */
 export const fileOf = (kind: Kind, doc: J, domain: Domain): J => typedDataFile(typedOf(kind, doc, domain));
-/** The EIP-712 digest of an unsigned document: what is signed, and the one value that names it. */
 export const digestOf = (kind: Kind, doc: J, domain: Domain): Hex => hashTypedData(typedOf(kind, doc, domain));
-/** The digest, and the two hashes a hardware wallet shows when it cannot display the fields: the domain's and the message's. */
 export function hashesOf(kind: Kind, doc: J, domain: Domain): { digest: Hex; domainHash: Hex; messageHash: Hex } {
   const t = typedOf(kind, doc, domain);
   return { digest: hashTypedData(t), domainHash: hashDomain({ domain, types: { EIP712Domain: getTypesForEIP712Domain({ domain }) } } as J), messageHash: hashStruct({ primaryType: kind, types: MANDATE_TYPES, data: t.message }) };
 }
 
-/** The document a typed-data file carries, read back from the file's message, after the file passes the strict check under `domain`. */
 export function documentOfFile(file: J, domain: Domain): { kind: Kind; doc: J } {
   strictTypedDataFile(file);
   const kind = file.primaryType as Kind;
@@ -231,12 +185,10 @@ export function documentOfFile(file: J, domain: Domain): { kind: Kind; doc: J } 
       : kind === 'Delegation'
         ? { type: kind, principal: m.principal, agent: m.agent, dealKey: m.dealKey, dealEncryptionKey: m.dealEncryptionKey, clubId: m.clubId, scope: scope(m.scope), nonce: m.nonce, expiresAt: when(m.expiresAt) }
         : { type: kind, agent: m.agent, principal: m.principal, nonce: m.nonce, expiresAt: when(m.expiresAt) };
-  // The file must be exactly the message its document gives: types, domain and every field (no type the file names differently).
   if (digestOfFile(file) !== digestOf(kind, doc, domain)) refuse('the file is not the message its own fields give under the pinned types');
   return { kind, doc };
 }
 
-/** One sentence: what the message grants or ends, read from the document. Free text in it is shown printable only. */
 export function sentenceOf(kind: Kind, d: J, token?: Pin['token']): string {
   const money = (a: J) => {
     const dec = token && sameToken(token.id, String(a.token)) ? BigInt(token.decimals) : 0n;
@@ -253,7 +205,6 @@ export function sentenceOf(kind: Kind, d: J, token?: Pin['token']): string {
   return printable(text);
 }
 
-/** A mandate's unsigned document, with a fresh nonce, issued at `now` (whole seconds), for `days` or until `expiresAt`. */
 export function buildMandate(o: { principal: string; agent: string; clubId: string; role: 'buyer' | 'seller'; maxPerDeal: string; maxPerDay: string; token: string; days?: number; expiresAt?: string; now?: number }): J {
   const days = o.days ?? 7;
   if (!Number.isSafeInteger(days) || days < 1) refuse('--days is a whole number of days, 1 or more');
@@ -267,7 +218,6 @@ export function buildMandate(o: { principal: string; agent: string; clubId: stri
   return doc;
 }
 
-/** A delegation's unsigned document: the agent certifies one deal's keys, with a cap of `cap` and an end of `expiresAt`. */
 export function buildDelegation(o: { principal: string; agent: string; dealKey: string; dealEncryptionKey: string; clubId: string; role: 'buyer' | 'seller'; cap: string; token: string; expiresAt: string }): J {
   const until = time(o.expiresAt, 'expires at');
   const doc = {
@@ -279,7 +229,6 @@ export function buildDelegation(o: { principal: string; agent: string; dealKey: 
   return doc;
 }
 
-/** A revocation's unsigned document, in effect until `expiresAt` (default LAST_TIME). */
 export function buildRevocation(o: { principal: string; agent: string; expiresAt?: string }): J {
   const doc = { type: 'AgentRevocation', agent: address(o.agent, 'agent'), principal: address(o.principal, 'principal'), nonce: freshNonce(), expiresAt: time(o.expiresAt ?? LAST_TIME, 'expires at') };
   messageOf('AgentRevocation', doc);
@@ -288,15 +237,11 @@ export function buildRevocation(o: { principal: string; agent: string; expiresAt
 
 export type Verified = { kind: Kind; signer: string; digest: Hex; domainHash: Hex; messageHash: Hex; inEffectUntil: string; document: J; revokesMandate?: boolean };
 export type VerifyOptions = {
-  /** The time to check at, in ms; default now. */
   at?: number;
-  /** The signed mandate a delegation must fit or a revocation must end (required for a delegation). */
   mandate?: J;
-  /** The principal the caller expects: a mandate, a revocation or a delegation naming another is refused. */
   principal?: string;
 };
 
-/** The signature in its one canonical form (v 27 or 28, low s), or a refusal: a twin of a valid signature is never a second one. */
 function canonicalSignature(sig: J): Hex {
   if (typeof sig !== 'string' || !SIG.test(sig)) return refuse('the signature is not 65 bytes as 0x and 130 hex characters');
   const s = BigInt(`0x${sig.slice(66, 130)}`), v = parseInt(sig.slice(130), 16);
@@ -305,12 +250,6 @@ function canonicalSignature(sig: J): Hex {
   return `${sig.slice(0, 130).toLowerCase()}${(v < 27 ? v + 27 : v).toString(16)}` as Hex;
 }
 
-/**
- * Verifies a signed document of `kind` (the unsigned fields plus `signature`) under `domain` at the time `o.at` (ms):
- * the signature recovers to the key that must sign it (the principal for a mandate or a revocation, the agent for a
- * delegation), and it is in effect then. A delegation is checked against `o.mandate` and must fit it; a revocation
- * given `o.mandate` must end it. With `o.principal`, the principal must be that one. Throws Refusal naming the reason.
- */
 export async function verifyDocument(kind: Kind, signed: J, domain: Domain, o: VerifyOptions = {}): Promise<Verified> {
   pinnedDomain(domain);
   if (!Object.hasOwn(SIGNER, kind)) refuse(`${shown(kind)} is not a Mandate, a Delegation or an AgentRevocation`);
@@ -318,7 +257,6 @@ export async function verifyDocument(kind: Kind, signed: J, domain: Domain, o: V
   const { signature: given, ...raw } = signed;
   const signature = canonicalSignature(given);
   messageOf(kind, raw);
-  // Times in UTC: the same signed integers, one spelling.
   const doc = { ...raw, ...(raw.issuedAt ? { issuedAt: time(raw.issuedAt, 'issuedAt') } : {}), ...(raw.expiresAt ? { expiresAt: time(raw.expiresAt, 'expiresAt') } : {}), ...(raw.scope ? { scope: { ...raw.scope, expiresAt: time(raw.scope.expiresAt, 'scope.expiresAt') } } : {}) };
   const typed = typedOf(kind, doc, domain);
   const who = String(doc[SIGNER[kind]]).toLowerCase();
@@ -358,14 +296,12 @@ export async function verifyDocument(kind: Kind, signed: J, domain: Domain, o: V
   return { kind, signer, ...hashesOf(kind, doc, domain), inEffectUntil: until, document: { ...doc, signature }, ...(revokesMandate ? { revokesMandate } : {}) };
 }
 
-/** Verifies a typed-data file and the signature a wallet made over it (see verifyDocument). */
 export async function verifyFile(file: J, signature: string, domain: Domain, o: VerifyOptions = {}): Promise<Verified> {
   pinnedDomain(domain);
   const { kind, doc } = documentOfFile(file, domain);
   return verifyDocument(kind, { ...doc, signature }, domain, o);
 }
 
-/** A signed mandate as a person hands it over: its document, or what `verify` printed for it. */
 export const mandateDocument = (x: J): J => (x && typeof x === 'object' && x.ok === true && x.kind === 'Mandate' && x.document ? x.document : x);
 
 const USAGE = `node examples/mandate.ts mandate <principal> <agent> <club> <buyer|seller> <the most per deal, base units> <the most per day, base units> [--days <n> | --expires-at <ISO>] [--sim]
@@ -381,7 +317,6 @@ async function main(argv: string[]): Promise<number> {
     return i < 0 ? undefined : args.splice(i, n + 1).slice(1);
   };
   if (args.includes('--help') || args.includes('-h')) return console.log(USAGE), 0;
-  // Rung 1: this tool holds no key. A 32-byte hex value among the arguments is most likely one pasted by mistake.
   if (args.some((a) => /^(0[xX])?[0-9a-fA-F]{64}$/.test(a.trim()))) return refuse('an argument is 32 bytes of hex, the size of a private key: this tool takes no key, and builds the nonce itself');
   const sim = flag('--sim', 0) !== undefined, days = flag('--days', 1), expiresAt = flag('--expires-at', 1), at = flag('--at', 1), mandateFile = flag('--mandate', 1), principal = flag('--principal', 1);
   const pin = pinFor({ sim, deployment: process.env['HOLDBACK_DEPLOYMENT'] });

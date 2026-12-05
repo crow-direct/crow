@@ -1,5 +1,3 @@
-// T-313: `pnpm site:deploy` checks itself. The run is tested with stand-ins for git, the build, wrangler, the network
-// and the clock, so no test builds, uploads, fetches or waits.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,29 +36,24 @@ describe('what one read of the live site means', () => {
     expect(siteProblem({ ...GOOD, home: { status: 503, body: Buffer.alloc(0) } }, BUILT)).toBe(`${SITE} did not answer 200 (last answer: HTTP 503)`);
     expect(siteProblem({ ...GOOD, llms: { status: 0, body: Buffer.alloc(0) } }, BUILT)).toBe(`${SITE}llms.txt did not answer 200 (last answer: no answer)`);
     expect(siteProblem({ ...GOOD, llms: ok('# Crow\n\nOP1=https://api.escrow.stream\n') }, BUILT)).toBe(`${SITE}llms.txt answered 200, but its body is not the built reports/site-out/llms.txt`);
-    // One changed byte in try.mjs breaks the one command's `shasum -c` for every stranger who runs it.
     const other = Buffer.from('// try.mjs: one test deal \n');
     expect(siteProblem({ ...GOOD, tryMjs: ok(other) }, BUILT)).toBe(`${SITE}try.mjs answered 200, but its SHA-256 starts ${sha256(other).slice(0, 12)}, and the build pinned ${BUILT.trySha256.slice(0, 12)}`);
-    // A 404 page is not try.mjs, whatever its body.
     expect(siteProblem({ ...GOOD, tryMjs: { status: 404, body: TRY } }, BUILT)).toBe(`${SITE}try.mjs did not answer 200 (last answer: HTTP 404)`);
   });
 });
 
 interface Stage {
   args?: string[];
-  /** What `git status --porcelain --untracked-files=no` prints: the tracked files that differ from the commit. */
   status?: string;
   build?: number;
+  tsc?: number;
   check?: number;
-  /** What `wrangler deployments status` answers, call by call; the last answer repeats. null: wrangler cannot say. */
   live?: (string | null)[];
   upload?: { code: number | null; out: string };
-  /** What https://crow.direct/try.mjs answers, poll by poll; the last answer repeats. */
   tryMjs?: Answer[];
 }
 const UPLOADED = { code: 0, out: `Uploaded crow-site (2.10 sec)\nCurrent Version ID: ${AFTER}\n` };
 
-/** Runs the deploy against stand-ins and a clock that only `sleep` moves. */
 async function run(stage: Stage = {}) {
   const commands: string[] = [], probes: { url: string; at: number }[] = [], out: string[] = [], err: string[] = [];
   const next = <T,>(list: T[]) => (list.length > 1 ? list.shift()! : list[0]!);
@@ -76,6 +69,7 @@ async function run(stage: Stage = {}) {
       if (cmd === 'git' && args[0] === 'status') return { code: 0, stdout: stage.status ?? '', out: stage.status ?? '' };
       if (cmd === 'git' && args[0] === 'branch') return { code: 0, stdout: 't-313-deploy-lib\n', out: '' };
       if (cmd === 'git') return { code: 0, stdout: '016c28e0123456789abcdef0123456789abcdef0\n', out: '' };
+      if (line === 'pnpm exec tsc -b') return { code: stage.tsc ?? 0, stdout: '', out: '' };
       if (line.startsWith('node site/build.mjs ')) return { code: stage.build ?? 0, stdout: '', out: '' };
       if (line === 'node site/check.mjs') return { code: stage.check ?? 0, stdout: '', out: '' };
       if (/ deployments status /.test(line)) {
@@ -98,12 +92,12 @@ async function run(stage: Stage = {}) {
     log: (s: string) => out.push(s),
     error: (s: string) => err.push(s),
   });
-  const ran = commands.filter((c) => !c.startsWith('git ')).map((c) => c.replace('npx -y wrangler@4.151.3 ', ''));
+  const ran = commands.filter((c) => !c.startsWith('git ')).map((c) => c.replace('pnpm exec wrangler ', ''));
   return { code, commands, ran, probes, out: out.join('\n'), err: err.join('\n'), record: out.join('\n').split('\n').find((l) => l.startsWith('**Site deploy')) };
 }
 const BUILD = 'node site/build.mjs --op1 https://api.crow.direct --op2 https://api2.crow.direct --out reports/site-out';
 const CHECK = 'node site/check.mjs';
-// The output folder is emptied first: wrangler uploads all of it, and an older build's files must not ride along.
+const TSC = 'pnpm exec tsc -b';
 const CLEAN = 'empty reports/site-out';
 const STATUS = 'deployments status --name crow-site --json';
 const UPLOAD = 'deploy --config apps/site/wrangler.jsonc';
@@ -111,11 +105,9 @@ const ROLLBACK = `rollback ${BEFORE} --name crow-site --message pnpm site:deploy
 
 describe('pnpm site:deploy', () => {
   it('builds, checks, reads the live version, uploads, waits for the live files, and exits 0', async () => {
-    // The old try.mjs is still served on the first poll.
     const r = await run({ tryMjs: [ok('// the try.mjs from before\n'), ok(TRY)] });
     expect(r.code).toBe(0);
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD]);
-    // The pre-flight ignores files changed inside a submodule: no deploy uploads from one.
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS, UPLOAD]);
     expect(r.commands).toContain('git status --porcelain --untracked-files=no --ignore-submodules=dirty');
     expect(r.probes).toEqual([0, 0, 0, 5000, 5000, 5000].map((at, i) => ({ url: [SITE, `${SITE}llms.txt`, `${SITE}try.mjs`][i % 3], at })));
     expect(r.record).toBe(`**Site deploy 2026-11-11 09:05 UTC, commit \`016c28e\` on branch \`t-313-deploy-lib\`: pass.** crow-site \`${AFTER}\` (rollback target \`${BEFORE}\`).`);
@@ -137,25 +129,29 @@ describe('pnpm site:deploy', () => {
   it('uploads nothing when the build or site/check.mjs fails, and exits 1', async () => {
     const check = await run({ check: 1 });
     expect(check.code).toBe(1);
-    expect(check.ran).toEqual([CLEAN, BUILD, CHECK]);
+    expect(check.ran).toEqual([CLEAN, TSC, BUILD, CHECK]);
     expect(check.probes).toEqual([]);
     expect(check.record).toContain('FAIL, site/check.mjs failed, so nothing was uploaded.** crow-site `not deployed` (rollback target `unknown`).');
     const build = await run({ build: 1 });
     expect(build.code).toBe(1);
-    expect(build.ran).toEqual([CLEAN, BUILD]);
+    expect(build.ran).toEqual([CLEAN, TSC, BUILD]);
+    const tsc = await run({ tsc: 1 });
+    expect(tsc.code).toBe(1);
+    expect(tsc.ran).toEqual([CLEAN, TSC]);
+    expect(tsc.record).toContain('FAIL, tsc -b failed, so nothing was built or uploaded.**');
   });
 
   it('uploads nothing when wrangler cannot say which version is live', async () => {
     const r = await run({ live: [null] });
     expect(r.code).toBe(1);
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS]);
     expect(r.record).toContain("FAIL, wrangler cannot read crow-site's live version");
   });
 
   it('exits 1 after a refused upload without a check or a rollback, when the live version did not change', async () => {
     const r = await run({ upload: { code: 1, out: 'Authentication error [code: 10000]' } });
     expect(r.code).toBe(1);
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD, STATUS]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS, UPLOAD, STATUS]);
     expect(r.probes).toEqual([]);
     expect(r.record).toContain(`FAIL, crow-site's upload was refused.** crow-site \`not deployed\` (rollback target \`${BEFORE}\`).`);
   });
@@ -165,14 +161,13 @@ describe('pnpm site:deploy', () => {
     const r = await run({ tryMjs: [ok(stale)], live: [BEFORE, AFTER, BEFORE] });
     expect(r.code).toBe(1);
     expect(r.probes.filter((p) => p.url === SITE).map((p) => p.at)).toEqual(Array.from({ length: 25 }, (_, i) => i * 5000));
-    expect(r.ran).toEqual([CLEAN, BUILD, CHECK, STATUS, UPLOAD, STATUS, ROLLBACK, STATUS]);
+    expect(r.ran).toEqual([CLEAN, TSC, BUILD, CHECK, STATUS, UPLOAD, STATUS, ROLLBACK, STATUS]);
     const why = `the live site did not pass its check within 120 s: ${SITE}try.mjs answered 200, but its SHA-256 starts ${sha256(stale).slice(0, 12)}, and the build pinned ${BUILT.trySha256.slice(0, 12)}`;
     expect(r.err).toContain(`FAIL: ${why}`);
     expect(r.record).toBe(`**Site deploy 2026-11-11 09:05 UTC, commit \`016c28e\` on branch \`t-313-deploy-lib\`: FAIL, ${why}.** crow-site \`${AFTER}\` (rollback target \`${BEFORE}\`, rolled back).`);
   });
 
   it('runs as a command: an argument is refused with exit code 2, before git or wrangler', () => {
-    // Stand-ins first on the PATH say they ran and fail, so this run cannot reach git, the build or wrangler.
     const bin = mkdtempSync(join(tmpdir(), 'crow-site-deploy-bin-'));
     try {
       for (const name of ['git', 'npx', 'pnpm', 'gh']) {
@@ -191,7 +186,7 @@ describe('pnpm site:deploy', () => {
   it('says so, and gives the command, when the rollback does not take', async () => {
     const r = await run({ tryMjs: [{ status: 404, body: Buffer.alloc(0) }], live: [BEFORE, AFTER, AFTER] });
     expect(r.code).toBe(1);
-    expect(r.err).toContain(`ROLLBACK FAILED for crow-site. Run: npx wrangler@4.151.3 rollback ${BEFORE} --name crow-site`);
+    expect(r.err).toContain(`ROLLBACK FAILED for crow-site. Run: pnpm exec wrangler rollback ${BEFORE} --name crow-site`);
     expect(r.record).toContain(`(rollback target \`${BEFORE}\`, ROLLBACK FAILED).`);
   });
 });

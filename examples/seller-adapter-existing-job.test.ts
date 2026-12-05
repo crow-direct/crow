@@ -1,9 +1,3 @@
-// T-501: the artifacts call and an existing job for a new deal. A seller API may serve a finished job's artifacts from a
-// second call (`sellerApi.result.merge`), which the adapter adds to the result after the workspace check. And the
-// seller's operator may name a job that already finished for a new deal before the adapter starts one
-// (`POST /deals/<id>/job` with `"existing": true`): the adapter then sends no start, and delivers the job only if it
-// ran in the pinned workspace, is done, and its own request matches the deal's scope (`sellerApi.result.jobScope`).
-// Deals run on SimChain against the job stub.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,13 +16,11 @@ const WS = 'ws-alpha';
 const SCOPE = { target: 'vault-core', depth: 2 };
 const SCOPE_RULES = { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } };
 const FIELDS = { scope: ['target', 'depth'], options: [] };
-/** The check needs the notes the artifacts call adds: a result without them is refused. */
 const TEMPLATE = {
   deliverable: { kind: 'document', description: 'A review of {{target}} to depth {{depth}}.', format: 'application/json' },
   checks: [{ id: 'report', type: 'json_schema', required: true, schema: { type: 'object', required: ['summary', 'target', 'notes'], properties: { target: { const: '{{target}}' }, notes: { type: 'array', minItems: 1 } } } }],
 };
 
-/** The stub's mapping with the account pinned, the notes merged into the report, and the job's request read. */
 function api(base: string, over: { merge?: J; jobScope?: J; resultPointer?: string | null } = {}): J {
   const a = jobStubSellerApi(base);
   delete a.result.files;
@@ -81,11 +73,6 @@ async function fund(buyer: Agent, id: Hex): Promise<void> {
   delete terms.signatures;
   await buyer.agreeAndFund(terms, 2_100_000_000n);
 }
-/**
- * The job route as a client calls it. A 409 `holder_busy` means the deal loop is part-way through the holding deal's
- * pass (it still works on a deal for a moment after it records the refusal), and its detail says to send again; so
- * does this, every 100 ms for up to 5 s. Every other answer, every other 409 included, comes back as it is (T-520).
- */
 async function name(a: RunningAdapter, id: Hex, body: J, credential: string | null = READY): Promise<Response> {
   for (let tries = 0; ; tries++) {
     const res = await fetch(`${a.url}/deals/${id}/job`, { method: 'POST', headers: { 'content-type': 'application/json', ...(credential === null ? {} : { authorization: `Bearer ${credential}` }) }, body: JSON.stringify(body) });
@@ -232,11 +219,9 @@ describe('an existing job for a new deal (T-501)', () => {
       expect([res.status, got.type], JSON.stringify(body)).toEqual([status, type]);
     }
     expect(dealOf(running, id)?.existingJob).toBeUndefined();
-    // None of them stops the deal: once funded, the adapter starts its own job as usual.
     await fund(buyer, id);
     expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     expect(starts()).toBe(1);
-    // A funded deal takes no existing job: its start may already be on its way.
     const late = await name(running, id, { jobId: 'done-7', existing: true });
     expect([late.status, ((await late.json()) as J).type]).toEqual([409, 'not_waiting']);
   }, 60_000);
@@ -263,13 +248,12 @@ describe('an existing job for a new deal (T-501)', () => {
     const first = await quote(running, 'buyer-1');
     expect((await name(running, first.id, { jobId: 'done-7', existing: true })).status).toBe(202);
     const second = await quote(running, 'buyer-2');
-    // Taken by an offered deal: refused with or without its name.
     for (const body of [{ jobId: 'done-7', existing: true }, { jobId: 'done-7', existing: true, from: first.id }]) {
       const res = await name(running, second.id, body);
       expect([res.status, ((await res.json()) as J).type], JSON.stringify(body)).toEqual([409, 'job_taken']);
     }
     await fund(first.buyer, first.id);
-    await until('the first deal refused', () => dealOf(running, first.id)?.stage === 'refused'); // the notes call fails
+    await until('the first deal refused', () => dealOf(running, first.id)?.stage === 'refused');
     const plain = await name(running, second.id, { jobId: 'done-7', existing: true });
     expect([plain.status, ((await plain.json()) as J).type]).toEqual([409, 'job_taken']);
     const wrongFrom = await name(running, second.id, { jobId: 'done-7', existing: true, from: second.id });
@@ -278,13 +262,11 @@ describe('an existing job for a new deal (T-501)', () => {
     expect(moved.status, await moved.clone().text()).toBe(202);
     expect(dealOf(running, first.id)).toMatchObject({ stage: 'closed', jobMovedTo: second.id });
     expect(dealOf(running, second.id)?.existingJob).toMatchObject({ jobId: 'done-7', from: first.id });
-    // The closed deal never fetches or delivers the job again.
     const reads = stub!.requests.filter((r) => r.path === '/api/v2/runs/done-7').length;
     await new Promise((r) => setTimeout(r, 400));
     expect(stub!.requests.filter((r) => r.path === '/api/v2/runs/done-7').length).toBe(reads);
     expect(await deliveries(first.buyer, first.id)).toEqual([]);
     expect(starts()).toBe(0);
-    // T-501 review: the closed deal no longer holds the job, so naming it as "from" again moves nothing.
     const third = await quote(running, 'buyer-1');
     const again = await name(running, third.id, { jobId: 'done-7', existing: true, from: first.id });
     expect([again.status, ((await again.json()) as J).type]).toEqual([409, 'job_taken']);

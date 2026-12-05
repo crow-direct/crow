@@ -1,38 +1,3 @@
-// Source verification of the five phase-one contracts on Sourcify, through its API v2 (T-410). forge 1.0.0 calls
-// Sourcify's API v1, which Sourcify removed ("Cannot POST /verify", 404), so `forge verify-contract` no longer
-// verifies there. This tool sends the compile job of the deployed build instead, one request per contract, and then
-// asks Sourcify what it holds for each address.
-//
-//   node scripts/sourcify-verify.mjs --record <record.json> --rpc <rpc-url> [--root <checkout>]            check only
-//   node scripts/sourcify-verify.mjs --record <record.json> --rpc <rpc-url> [--root <checkout>] --submit   send
-//
-// contracts/script/deploy-sepolia.sh --verify runs it with --submit after its --check passes; VERIFY_DRY_RUN=1 there
-// runs it without. The routes are Sourcify's own documentation, /server/openapi.json (APIv2 2.1.0, read 2026-11-14):
-//   POST /v2/verify/{chainId}/{address}   {stdJsonInput, compilerVersion, contractIdentifier, creationTransactionHash}
-//                                         202 {verificationId}; 409 already_verified; 429 or 5xx: back off and retry
-//   GET  /v2/verify/{verificationId}      {isJobCompleted, error?, contract: {match, runtimeMatch, creationMatch}}
-//   GET  /v2/contract/{chainId}/{address} {match, runtimeMatch, creationMatch}: "exact_match", "match" or null
-//
-// 1. The input. It compiles the five contracts alone, with the project's settings and remappings, into a scratch
-//    folder (`forge build <five paths> --force --build-info`), so contracts/out is untouched. The metadata hash of a
-//    contract covers its own sources, the settings and every remapping, not the other files of a build, so this input
-//    gives the same creation code as the full build the deploy used [measured on 2026-11-14: all five byte for byte]
-//    and takes seconds where the full build takes minutes. The checkout must hold the record's commit for the build's
-//    inputs, and on Sepolia every submodule, recursively: a checkout of fewer submodules has fewer remappings and gets
-//    only a partial match (T-383, measured).
-// 2. The check, before anything is sent: each contract's runtime code on the chain against the compiled code, the
-//    immutables zeroed on both sides, and its creation transaction's input against the compiled creation code. It
-//    prints `exact` (both, metadata included), `code only` (the metadata differs: Sourcify would give a partial match)
-//    or `DIFFERS`. Nothing is sent unless all five are `exact`.
-// 3. With --submit: the beacon first, then the other four, one at a time; the first refusal stops the run. Then one
-//    lookup per address, and one line per contract saying whether Sourcify holds an exact match. It exits 0 only when
-//    all five are exact_match for both the runtime and the creation code.
-//
-// Sepolia goes to https://sourcify.dev/server, fixed. A rehearsal on the local chain (31337) may name a stand-in server
-// on this machine with --sourcify, and only there; a fork of Sepolia on a local node cannot submit at all, since the
-// contracts it holds do not exist on Sepolia. The RPC URL is never printed: a hosted one may carry its key. The
-// User-Agent names this tool and no project (`docs/writing.md`, privacy). The only network calls are the RPC's reads
-// and, with --submit, Sourcify.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,11 +10,6 @@ export const SOURCIFY = 'https://sourcify.dev/server';
 export const USER_AGENT = 'sourcify-v2-verify/1.0';
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/;
 
-/**
- * The five contracts the deploy script creates, in the order they are sent: the beacon first, so a refusal costs one
- * request. The identifiers are the `*_ID` lines of contracts/script/deploy-sepolia.sh (a test holds them equal); `at`
- * picks the address and the creation transaction out of the record.
- */
 export const CONTRACTS = [
   { name: 'DrandQuicknetBeacon', id: 'src/DrandQuicknetBeacon.sol:DrandQuicknetBeacon', at: (r) => r.contracts.DrandQuicknetBeacon },
   { name: 'AuthCaptureEscrow', id: 'lib/commerce-payments/src/AuthCaptureEscrow.sol:AuthCaptureEscrow', at: (r) => r.contracts.AuthCaptureEscrow },
@@ -58,12 +18,10 @@ export const CONTRACTS = [
   { name: 'HoldbackRules', id: 'src/HoldbackRules.sol:HoldbackRules', at: (r) => r.contracts.HoldbackRules },
 ];
 
-/** The build's inputs, as contracts/script/deploy-sepolia.sh names them (BUILD_INPUTS), from the repository root. */
 export const BUILD_INPUTS = ['contracts/src', 'contracts/lib', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/script/TestUSDC.sol'];
 
 const hex = (s) => String(s).replace(/^0x/, '').toLowerCase();
 
-/** `code` (hex, no 0x) with each immutable's bytes set to zero; `refs` is solc's immutableReferences. */
 export function zeroImmutables(code, refs = {}) {
   let out = code;
   for (const ranges of Object.values(refs)) {
@@ -72,7 +30,6 @@ export function zeroImmutables(code, refs = {}) {
   return out;
 }
 
-/** `code` (hex, no 0x) without solc's CBOR metadata tail, whose length is the last two bytes. */
 export function stripMetadata(code) {
   if (code.length < 4) return code;
   const n = Number.parseInt(code.slice(-4), 16);
@@ -80,10 +37,6 @@ export function stripMetadata(code) {
   return cut <= code.length ? code.slice(0, code.length - cut) : code;
 }
 
-/**
- * The local verdict for one contract: `exact` when the runtime code (immutables zeroed) and the creation code both
- * equal the build's, metadata included; `code only` when only the metadata differs; otherwise `DIFFERS`.
- */
 export function compare({ runtime, creationInput, built }) {
   const refs = built.immutableReferences ?? {};
   const got = zeroImmutables(hex(runtime), refs);
@@ -96,14 +49,12 @@ export function compare({ runtime, creationInput, built }) {
   return 'DIFFERS';
 }
 
-/** A Sourcify lookup's answer, in one plain line. */
 export function matchLine(name, address, c) {
   const exact = c?.runtimeMatch === 'exact_match' && c?.creationMatch === 'exact_match';
   const what = exact ? 'exact match on Sourcify' : c?.match ? 'NOT an exact match on Sourcify' : 'NOT verified on Sourcify';
   return { exact, line: `${name} ${address}: ${what} (runtime ${c?.runtimeMatch ?? 'none'}, creation ${c?.creationMatch ?? 'none'})` };
 }
 
-/** One JSON-RPC call. Its errors never carry the URL: fetch's own message can quote it, and a hosted URL can hold a key. */
 async function rpc(url, method, params) {
   let body;
   try {
@@ -116,7 +67,6 @@ async function rpc(url, method, params) {
   return body.result;
 }
 
-/** A development node (anvil, Hardhat, Ganache): on chain 11155111 it is a fork of Sepolia, never Sepolia itself. */
 export const isDevNode = (clientVersion) => /^(anvil|hardhat|ganache)/i.test(String(clientVersion ?? ''));
 
 function git(root, args) {
@@ -124,7 +74,6 @@ function git(root, args) {
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
 }
 
-/** The reasons, if any, why `root`'s checkout cannot give the record's build. */
 export function checkoutProblems(root, commit, { needAllSubmodules }) {
   const problems = [];
   if (!git(root, ['cat-file', '-e', `${commit}^{commit}`]).ok) return [`the record's commit ${commit} is not in this checkout`];
@@ -138,7 +87,6 @@ export function checkoutProblems(root, commit, { needAllSubmodules }) {
   return problems;
 }
 
-/** Compiles the five contracts alone into a scratch folder; returns the one build-info file's compile job. */
 export function buildFive(root, log) {
   const work = mkdtempSync(join(tmpdir(), 'sourcify-verify-'));
   try {
@@ -154,7 +102,6 @@ export function buildFive(root, log) {
   }
 }
 
-/** The compiled code and the full compiler version of each contract, from a build-info file's output. */
 export function builtFrom(buildInfo) {
   const out = {};
   for (const c of CONTRACTS) {
@@ -173,7 +120,6 @@ export function builtFrom(buildInfo) {
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-/** One Sourcify request, backing off on 429 and 5xx as its fair-use terms ask (Retry-After, or doubling from 5 s). */
 async function sourcify(base, path, init, { fetchImpl, pause, tries = 5 }) {
   for (let i = 0; ; i++) {
     const res = await fetchImpl(`${base}${path}`, { ...init, headers: { 'user-agent': USER_AGENT, ...(init?.headers ?? {}) } });
@@ -193,7 +139,6 @@ async function sourcify(base, path, init, { fetchImpl, pause, tries = 5 }) {
   }
 }
 
-/** Sends one contract and waits for its job. Returns a line to print, and whether to go on. */
 export async function submitOne({ base, chainId, contract, address, tx, input, compilerVersion, fetchImpl = fetch, pause = sleep, pollMs = 5000, polls = 120 }) {
   const body = { stdJsonInput: input, compilerVersion, contractIdentifier: contract.id, creationTransactionHash: `0x${hex(tx)}` };
   const sent = await sourcify(base, `/v2/verify/${chainId}/${address}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, { fetchImpl, pause });
@@ -224,10 +169,6 @@ export function parseArgs(argv) {
   return a;
 }
 
-/**
- * The whole run; returns the exit code. `buildInfo` (a parsed build-info file) skips the compile, for tests; `fetchImpl`
- * and `pause` reach Sourcify.
- */
 export async function main(argv, { log = console.log, fetchImpl = fetch, pause = sleep, buildInfo, pollMs } = {}) {
   let a;
   try {
@@ -276,7 +217,6 @@ export async function main(argv, { log = console.log, fetchImpl = fetch, pause =
   const built = builtFrom(buildInfo);
   const input = { language: buildInfo.input.language, sources: buildInfo.input.sources, settings: buildInfo.input.settings };
 
-  // The check, before anything is sent.
   say(`checking the ${CONTRACTS.length} contracts of the record at ${record.commit} against the chain (${chainId}); nothing is sent`);
   const rows = [];
   for (const c of CONTRACTS) {
@@ -297,7 +237,6 @@ export async function main(argv, { log = console.log, fetchImpl = fetch, pause =
     return 0;
   }
 
-  // The submissions: one at a time, the first refusal stops the run.
   say(`sending ${rows.length} contracts to ${base === SOURCIFY ? 'Sourcify' : 'the stand-in Sourcify server'}, one at a time`);
   for (const { c, at } of rows) {
     const r = await submitOne({ base, chainId, contract: c, address: at.address, tx: at.tx, input, compilerVersion: built[c.name].compilerVersion, fetchImpl, pause, ...(pollMs !== undefined ? { pollMs } : {}) });
@@ -308,7 +247,6 @@ export async function main(argv, { log = console.log, fetchImpl = fetch, pause =
     }
   }
 
-  // What Sourcify holds now, per contract.
   let all = true;
   for (const { c, at } of rows) {
     const got = await sourcify(base, `/v2/contract/${chainId}/${at.address}`, { method: 'GET' }, { fetchImpl, pause });

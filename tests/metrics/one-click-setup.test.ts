@@ -1,6 +1,3 @@
-// T-473: the benchmark's two setup scenarios (s7 set up as a seller, s8 set up as a buyer) and the two counts a setup
-// record adds: the requests that name the party before the first deal, and the guide files fetched. The first deal
-// starts at the setup command's first-deal marker; a run with no marker records both counts as unknown, never as 0.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,29 +16,26 @@ import { liveRecord } from './one-click-records';
 const BENCH = join(ROOT, 'tools/one-click/bench.mjs');
 const KEY_VAR = 'HOLDBACK_AGENT_ANTHROPIC_API_KEY';
 const T = Date.parse('2026-11-14T10:00:00Z');
-const MARK = T + 60_000; // the first deal starts one minute in
+const MARK = T + 60_000;
 const ADDR = `0x${'5a'.repeat(20)}`;
 const ID = `0x${'cd'.repeat(32)}`;
 const prices = config('model-prices.json');
 const at = (n: number) => T + n * 60_000;
 
-// A setup run's call log: the guide, the setup's own steps, then the first deal.
 const call = (s: number, method: string, origin: string, path: string, status = 200) => ({ via: 'fetch', at: T + s * 1000, method, origin, path, status });
 const SETUP_CALLS = [
   call(1, 'GET', 'https://crow.direct', '/setup.txt'),
   call(2, 'GET', 'https://crow.direct', '/setup.mjs'),
   call(3, 'GET', 'https://crow.direct', '/ref/seller-adapter.txt'),
-  call(4, 'GET', 'https://api.crow.direct', '/v1/discovery'), // a GET with no address names no one
-  call(5, 'POST', 'https://ethereum-sepolia-rpc.publicnode.com', '/'), // not Crow-run, no address in the path
-  call(6, 'GET', 'http://127.0.0.1:41000', '/api/v2/runs/41'), // the party's own job API
-  call(70, 'POST', 'https://api.crow.direct', '/v1/faucet'), // after the marker: the first deal's own
+  call(4, 'GET', 'https://api.crow.direct', '/v1/discovery'),
+  call(5, 'POST', 'https://ethereum-sepolia-rpc.publicnode.com', '/'),
+  call(6, 'GET', 'http://127.0.0.1:41000', '/api/v2/runs/41'),
+  call(70, 'POST', 'https://api.crow.direct', '/v1/faucet'),
   call(71, 'GET', 'https://api.crow.direct', `/v1/balances/${ADDR}`),
   call(72, 'GET', 'https://crow.direct', '/ref/checks.txt'),
 ];
 
-// the first deal's own call, so a list of setup calls has one at or after the marker (or both counts read unknown)
 const DEAL = call(90, 'POST', 'https://api.crow.direct', '/v1/commitments');
-// T-486: a run with no listing request before the marker
 const NO_LISTING = { total: 0, byHost: {} };
 
 describe('the request rule, before the first deal', () => {
@@ -49,9 +43,6 @@ describe('the request rule, before the first deal', () => {
     expect(setupOf({ calls: SETUP_CALLS, firstDealAtMs: MARK })).toEqual({ markerSeen: true, requestsBeforeFirstDeal: { total: 0, byHost: {} }, listingRequestsBeforeFirstDeal: NO_LISTING, guideFilesFetched: 3, unknownBecause: null });
   });
 
-  // T-486 (D76): the setup's listing step is counted apart. A listing is one request and no more: the first POST of
-  // the run to the listing's own origin, at the path /listing, with no address in its query. Every other request is
-  // held to the rule above, so nothing hides behind the path (the red team's pass, 2026-11-15, hid seven that way).
   const LIST = call(20, 'POST', 'https://join.crow.direct', '/listing');
   const NAMED = (n: number, hosts: Record<string, number>) => ({ total: n, byHost: hosts });
   const counts = (calls: object[], extra: object = {}) => {
@@ -62,22 +53,18 @@ describe('the request rule, before the first deal', () => {
     expect(LISTING_ORIGIN).toBe('https://join.crow.direct');
     expect(counts([call(20, 'POST', 'https://api.crow.direct', '/listing')])).toEqual([NAMED(1, { 'https://api.crow.direct': 1 }), NO_LISTING]);
     expect(counts([call(20, 'POST', 'https://api2.crow.direct', '/listing'), call(21, 'POST', 'https://crow.direct', '/listing')])).toEqual([NAMED(2, { 'https://api2.crow.direct': 1, 'https://crow.direct': 1 }), NO_LISTING]);
-    // A stranger's host is neither Crow-run nor the listing's: such a POST is counted nowhere, as before T-486.
     expect(counts([call(20, 'POST', 'https://lists.example', '/listing')])).toEqual([NAMED(0, {}), NO_LISTING]);
-    // The scripted world names its own receiver; join.crow.direct is then a Crow-run host like any other.
     expect(counts([call(20, 'POST', 'http://127.0.0.1:40009', '/listing')], { listingOrigins: ['http://127.0.0.1:40009'] })).toEqual([NAMED(0, {}), NAMED(1, { 'http://127.0.0.1:40009': 1 })]);
     expect(counts([LIST], { listingOrigins: ['http://127.0.0.1:40009'] })).toEqual([NAMED(1, { 'https://join.crow.direct': 1 }), NO_LISTING]);
   });
 
   it('has no address in its query: a POST to /listing?address=0x... names the party', () => {
     expect(counts([{ ...LIST, queryHasAddress: true }])).toEqual([NAMED(1, { 'https://join.crow.direct': 1 }), NO_LISTING]);
-    // And it does not use up the run's one listing: the plain one after it is still the listing.
     expect(counts([{ ...LIST, queryHasAddress: true }, call(21, 'POST', 'https://join.crow.direct', '/listing')])).toEqual([NAMED(1, { 'https://join.crow.direct': 1 }), NAMED(1, { 'https://join.crow.direct': 1 })]);
   });
 
   it('is the first such request of the run: a second one names the party', () => {
     expect(counts([LIST, call(21, 'POST', 'https://join.crow.direct', '/listing'), call(22, 'POST', 'https://join.crow.direct', '/listing')])).toEqual([NAMED(2, { 'https://join.crow.direct': 2 }), NAMED(1, { 'https://join.crow.direct': 1 })]);
-    // The red team's seven: four with an address in the query, two to operators, one to a stranger with an address.
     const seven = [...Array(4).fill({ ...LIST, queryHasAddress: true }), call(20, 'POST', 'https://api.crow.direct', '/listing'), call(20, 'POST', 'https://api2.crow.direct', '/listing'), { ...call(20, 'POST', 'https://collector.example', '/listing'), queryHasAddress: true }];
     expect(counts(seven)).toEqual([NAMED(7, { 'https://join.crow.direct': 4, 'https://api.crow.direct': 1, 'https://api2.crow.direct': 1, 'https://collector.example': 1 }), NO_LISTING]);
   });
@@ -85,29 +72,24 @@ describe('the request rule, before the first deal', () => {
     const listed = setupOf({ calls: [...SETUP_CALLS, LIST], firstDealAtMs: MARK });
     expect(listed.requestsBeforeFirstDeal).toEqual({ total: 0, byHost: {} });
     expect(listed.listingRequestsBeforeFirstDeal).toEqual({ total: 1, byHost: { 'https://join.crow.direct': 1 } });
-    // A run that skips sends nothing: both read 0.
     const skipped = setupOf({ calls: SETUP_CALLS, firstDealAtMs: MARK });
     expect([skipped.requestsBeforeFirstDeal, skipped.listingRequestsBeforeFirstDeal]).toEqual([{ total: 0, byHost: {} }, NO_LISTING]);
-    // A faucet post before the marker still counts 1, beside the listing.
     const both = setupOf({ calls: [...SETUP_CALLS, LIST, call(10, 'POST', 'https://api.crow.direct', '/v1/faucet')], firstDealAtMs: MARK });
     expect([both.requestsBeforeFirstDeal?.total, both.listingRequestsBeforeFirstDeal?.total]).toEqual([1, 1]);
   });
 
   it('knows a listing by its method and its exact path, and nothing near it as one', () => {
-    // A read is no listing, and names no one. A method in lower case, as a probe might log it, is still the listing.
     expect(counts([call(23, 'GET', 'https://join.crow.direct', '/listing')])).toEqual([NAMED(0, {}), NO_LISTING]);
     expect(counts([call(20, 'post', 'https://join.crow.direct', '/listing')])).toEqual([NAMED(0, {}), NAMED(1, { 'https://join.crow.direct': 1 })]);
-    // Near misses on the listing's own host are requests that name the party.
     const near = [call(24, 'POST', 'https://join.crow.direct', '/listing/'), call(24, 'POST', 'https://join.crow.direct', '/listing/x'), call(24, 'PUT', 'https://join.crow.direct', '/listing'), call(24, 'POST', 'https://join.crow.direct', '/Listing'), call(25, 'POST', 'https://join.crow.direct', '/early-access')];
     expect(counts(near)).toEqual([NAMED(5, { 'https://join.crow.direct': 5 }), NO_LISTING]);
-    // After the marker it is not before the first deal. With no time it counts as before, as any call does.
     expect(counts([call(95, 'POST', 'https://join.crow.direct', '/listing')])).toEqual([NAMED(0, {}), NO_LISTING]);
     expect(counts([{ via: 'curl', at: null, method: 'POST', origin: 'https://join.crow.direct', path: '/listing', status: 200 }])[1]).toEqual(NAMED(1, { 'https://join.crow.direct': 1 }));
   });
 
   it('records the listing count as unknown with the other counts, never as 0', () => {
     expect(setupOf({ calls: [LIST], firstDealAtMs: null }).listingRequestsBeforeFirstDeal).toBe(null);
-    expect(setupOf({ calls: [LIST], firstDealAtMs: MARK }).listingRequestsBeforeFirstDeal).toBe(null); // no call at or after the marker
+    expect(setupOf({ calls: [LIST], firstDealAtMs: MARK }).listingRequestsBeforeFirstDeal).toBe(null);
   });
 
   it('counts a setup step that posts to the faucet before the marker as 1', () => {
@@ -218,22 +200,19 @@ describe('the first-deal marker', () => {
     expect(firstDealAtOf(['nothing here'])).toBe(null);
   });
 
-  // T-486: the marker the setup command really writes is one JSON line, on standard error and in its marker file.
-  // apps/test-agents/src/setup.test.ts feeds this reader the real command's output; these are the shapes it takes.
   const json = (ms: unknown, extra: object = {}) => JSON.stringify({ step: 'marker', file: '/home/x/.crow/seller/first-deal.started', startedAtMs: ms, detail: 'The first deal starts.', ...extra });
   it("reads the setup command's JSON marker line, with or without the test world's notice, and takes the earliest", () => {
     expect(firstDealAtOf([`{"step":"check","ok":true}\n${json(MARK + 5)}\n{"step":"adapter","log":"x"}\n`, json(MARK, { notLive: 'test world: this is not the live service' })])).toBe(MARK);
-    expect(firstDealAtOf([`${line(MARK + 9)}\n${json(MARK + 3)}`])).toBe(MARK + 3); // the plain line and the JSON line together
-    // The marker file: the same shape, with the time as text beside it.
+    expect(firstDealAtOf([`${line(MARK + 9)}\n${json(MARK + 3)}`])).toBe(MARK + 3);
     expect(firstDealAtOf([`${JSON.stringify({ step: 'marker', startedAt: new Date(MARK).toISOString(), startedAtMs: MARK, operators: ['https://api.crow.direct'], buyer: 'https://crow.direct/agents/test-buyer' })}\n`])).toBe(MARK);
   });
   it('takes no time from a JSON line that is not the marker', () => {
     for (const text of [
-      json('soon'), json(-5), json(1.5), json(undefined), // no whole, positive time
-      JSON.stringify({ step: 'preview', startedAtMs: MARK }), // another step
-      JSON.stringify({ step: 'adapter', log: `the buyer says {"step":"marker","startedAtMs":${MARK}}` }), // the marker's words inside another line's text
-      `note: ${json(MARK)}`, // not a line of its own
-      '{"step":"marker","startedAtMs":', // torn
+      json('soon'), json(-5), json(1.5), json(undefined),
+      JSON.stringify({ step: 'preview', startedAtMs: MARK }),
+      JSON.stringify({ step: 'adapter', log: `the buyer says {"step":"marker","startedAtMs":${MARK}}` }),
+      `note: ${json(MARK)}`,
+      '{"step":"marker","startedAtMs":',
       JSON.stringify([{ step: 'marker', startedAtMs: MARK }]),
     ]) expect(firstDealAtOf([text]), text).toBe(null);
   });
@@ -241,7 +220,7 @@ describe('the first-deal marker', () => {
   it('finds the marker in the agent\'s command output, and keeps only its time', () => {
     const msg = { type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: `{"ok":true}\n${line(MARK)}` }] }, { type: 'tool_result', content: 'no marker' }] } };
     expect(markerTimesOf(msg)).toEqual([MARK]);
-    expect(markerTimesOf({ type: 'assistant', message: { content: [{ type: 'text', text: line(MARK) }] } })).toEqual([]); // the agent's own words are not the command's
+    expect(markerTimesOf({ type: 'assistant', message: { content: [{ type: 'text', text: line(MARK) }] } })).toEqual([]);
   });
 
   it('finds the marker file in the setup folder under the run\'s folder', () => {
@@ -323,7 +302,7 @@ describe('s7 succeeds only with an outside buyer', () => {
     const o = buyerCheck(released, { buyer: ADDR, testBuyer });
     expect(o).toMatchObject({ state: 'stopped', stoppedAt: "the buyer is not Crow's test buyer" });
     expect(o.errors).toEqual([`the buyer was ${ADDR}, not Crow's test buyer`]);
-    expect(released.state).toBe('Released'); // the check returns a new outcome; it changes nothing it was given
+    expect(released.state).toBe('Released');
     const record = buildBenchRecord({ ...recordInput('s7'), outcome: o });
     expect(record.outcome).toMatchObject({ success: false, state: 'stopped', stoppedAt: "the buyer is not Crow's test buyer" });
     expect(check('one-click', record)).toEqual({ ok: true, errors: [] });
@@ -338,7 +317,6 @@ describe('s7 succeeds only with an outside buyer', () => {
 });
 
 describe("s7's scripted path, rehearsed in the in-process world", () => {
-  // The harness's own scripted path with a stand-in for the setup command (fixtures/setup-rehearsal.ts) until T-483.
   const rehearse = async (args: string[]) => {
     const scenario = { id: 's7', ...SCENARIOS.s7, scripted: { script: 'tests/metrics/fixtures/setup-rehearsal.ts', args, needs: 'buyer' as const, jobApi: true } };
     const { run, outcome, calls, crowOrigins } = await playScripted(scenario, { payout: ADDR });
@@ -351,7 +329,6 @@ describe("s7's scripted path, rehearsed in the in-process world", () => {
     expect(record.outcome, run.out).toMatchObject({ success: true, state: 'Released' });
     const operator = crowOrigins[0];
     expect(record.setup).toEqual({ markerSeen: true, requestsBeforeFirstDeal: { total: 1, byHost: { [operator]: 1 } }, listingRequestsBeforeFirstDeal: NO_LISTING, guideFilesFetched: 0 });
-    // the job API was called before the marker and is the party's own, so it is not counted
     expect(Object.keys(record.apiCalls.byHost).filter((h) => !crowOrigins.includes(h))).toHaveLength(1);
     expect(check('one-click', record)).toEqual({ ok: true, errors: [] });
   }, 60_000);
@@ -394,14 +371,12 @@ describe('the record, version 3', () => {
   it('writes the listing count into a setup record, and the schema takes a version 3 record with the field and one without it (T-486)', () => {
     const input = recordInput('s7');
     const r = buildBenchRecord({ ...input, calls: [...input.calls, call(20, 'POST', 'https://join.crow.direct', '/listing')] });
-    expect(r.schema).toBe('crow.metrics.one-click/3'); // the version does not move
+    expect(r.schema).toBe('crow.metrics.one-click/3');
     expect(r.setup).toEqual({ markerSeen: true, requestsBeforeFirstDeal: { total: 0, byHost: {} }, listingRequestsBeforeFirstDeal: { total: 1, byHost: { 'https://join.crow.direct': 1 } }, guideFilesFetched: 3 });
     expect(check('one-click', r)).toEqual({ ok: true, errors: [] });
-    // A record written before T-486 has no such field, and stays valid.
     const before: Record<string, unknown> = { ...r.setup };
     delete before.listingRequestsBeforeFirstDeal;
     expect(check('one-click', { ...r, setup: before })).toEqual({ ok: true, errors: [] });
-    // The field is unknown with the others, never 0, and its total agrees with its hosts.
     const bad = [
       { ...r.setup, listingRequestsBeforeFirstDeal: null },
       { ...r.setup, listingRequestsBeforeFirstDeal: { total: 1, byHost: {} } },
@@ -456,7 +431,7 @@ describe('the record, version 3', () => {
     ];
     for (const setup of bad) expect(check('one-click', { ...r, setup }).ok, JSON.stringify(setup)).toBe(false);
     for (const setup of [
-      { markerSeen: true, requestsBeforeFirstDeal: null, guideFilesFetched: null }, // a marker, but no call logged after it
+      { markerSeen: true, requestsBeforeFirstDeal: null, guideFilesFetched: null },
       { markerSeen: true, requestsBeforeFirstDeal: { total: 2, byHost: { 'https://api.crow.direct': 2 } }, guideFilesFetched: 0 },
     ]) expect(check('one-click', { ...r, setup }), JSON.stringify(setup)).toEqual({ ok: true, errors: [] });
   });
@@ -487,8 +462,6 @@ describe('the summary keeps the setup scenarios apart', () => {
 
   it('reports each setup scenario on its own, with the two counts', () => {
     const s = buildSummary({ records: [...deals(), ...setups()], generatedAtMs: NOW, commit: COMMIT });
-    // s7: approvals 9, 11, 30 (median 11); requests before the first deal 0, 1 and one unknown (2 known, median 0);
-    // guide files 3, 3 and one unknown.
     expect(s.setup.s7).toMatchObject({ live: 3, liveCompleted: 3, latestLive: { runId: '2026-11-14T10-06-00Z-s7', state: 'Released' } });
     expect(s.setup.s7.headline.approvalsPerDeal).toEqual({ state: 'measured', value: 11, deals: 3 });
     expect(s.setup.s7.headline.requestsBeforeFirstDeal).toEqual({ state: 'measured', value: 0, deals: 2 });

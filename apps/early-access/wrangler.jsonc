@@ -1,7 +1,3 @@
-// crow-early-access: early-access email sign-ups for the ’crow site, at join.crow.direct; join.escrow.stream forwards
-// to it (worker.js, T-312). One KV namespace for both hostnames.
-// T-581: workers_dev is false, so the Worker answers on its two custom hostnames only. SIGNUP_LIMIT allows 5 writes per
-// 60 s per client (an address); worker.js answers 429 over it.
 {
   "name": "crow-early-access",
   "main": "worker.js",

@@ -1,19 +1,10 @@
 #!/usr/bin/env node
-// Destroys the machines of one run (T-485; record, section 6), then checks that nothing carries the run's tag.
-//
-//   infra/dev-host/with-keys.sh node infra/party/down.mjs --run <id> [--yes]
-//   node infra/party/down.mjs --run <id> --dry-run       prints the requests, sends nothing, needs no token
-//
-// It deletes a machine only when the API's record of it carries the party tag and the run's tag and its name starts
-// with party-<id>- (selectForDeletion in do.mjs). Anything else that carries the tag is named and left alone, and
-// the run then exits 1. Exit 0 when the run's tag holds nothing, 1 otherwise, 2 on a usage error.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { attest, ROOT } from '../lib/attest.mjs';
 import { client, isRun, parseArgs, runTag, selectForDeletion, sleep, TOKEN_VAR } from './do.mjs';
 import { forgetHost } from './ssh.mjs';
 
-/** @param {{ run: string, 'dry-run'?: boolean }} o @param {{ api: ReturnType<typeof client>, log?: (l: string) => void, wait?: (ms: number) => Promise<void>, tries?: number }} d */
 export async function down(o, d) {
   const log = d.log ?? ((l) => console.log(l));
   const wait = d.wait ?? sleep;
@@ -42,7 +33,6 @@ export async function down(o, d) {
     if (again.status === 200 && again.droplets.length === leave.length) { gone = true; break; }
     await wait(5000);
   }
-  // The tag's resource count can lag the deletes, so it is read until it reaches zero or the tries run out.
   let t;
   let count;
   for (let i = 0; i < (d.tries ?? 24); i++) {

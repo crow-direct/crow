@@ -1,4 +1,3 @@
-// The operator node over SimChain (docs/api.md v0.2, ADR-0017 Phase 1 subset), exercised over real HTTP.
 import { holdbackDomain, parseOperatorStatus, parsePage, parseReceipt, verifyMessage, type CommitmentStateView, type Receipt } from '@holdback/core';
 import { Holdback, requestOf } from '@holdback/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -52,7 +51,6 @@ describe('mutations', () => {
     expect(parsePage(receipts).ok).toBe(true);
     expect(receipts.items.map((x) => x.eventSeq)).toEqual([...receipts.items.map((x) => x.eventSeq)].sort((a, b) => b - a));
     expect(receipts.items.every((x) => parseReceipt(x).ok)).toBe(true);
-    // The released key reaches the buyer.
     const keys = await json<{ items: unknown[] }>(await get(`/v1/commitments/${w.deal.id}/key?recipient=${w.cast.buyer.address}`));
     expect(keys.items).toHaveLength(1);
   });
@@ -129,7 +127,6 @@ describe('dry run (?validateOnly=true)', () => {
     expect(out['escrowState']).toBe('Released');
     expect(out).not.toHaveProperty('receipt');
     expect({ log: w.chain.log().length, digest: w.chain.digest() }).toEqual(before);
-    // No idempotency record: the live call with any key still runs.
     expect((await hb.submit(op)).state.escrowState).toBe('Released');
   });
 
@@ -144,14 +141,14 @@ describe('headers and problems', () => {
   it('sets Request-Id and Holdback-Schema-Version on every response and repeats the ID in a problem instance', async () => {
     const ok = await get('/v1/status');
     expect(ok.headers.get('request-id')).toMatch(/^[0-9a-f-]{36}$/);
-    expect(ok.headers.get('holdback-schema-version')).toBe('0.14');
+    expect(ok.headers.get('holdback-schema-version')).toBe('0.19');
     const missing = await get(`/v1/commitments/${hex32('ee')}`);
     expect(missing.status).toBe(404);
     const p = await json(missing);
     expect(p).toMatchObject({ type: 'not_found', status: 404, title: 'No such resource or route' });
     expect(missing.headers.get('link')).toBe('<https://crow.direct/problems/not_found>; rel="type"');
     expect(p['instance']).toBe(`urn:holdback:request:${missing.headers.get('request-id')}`);
-    expect(missing.headers.get('holdback-schema-version')).toBe('0.14');
+    expect(missing.headers.get('holdback-schema-version')).toBe('0.19');
     expect((await get('/v1/nothing')).status).toBe(404);
   });
 
@@ -260,7 +257,7 @@ describe('reads', () => {
     const s = await json(await get('/v1/status'));
     const parsed = parseOperatorStatus(s);
     expect(parsed.ok ? null : parsed.error).toBeNull();
-    expect(s).toMatchObject({ operatorId: 'op-1', settlement: { kind: 'sim' }, domain: { name: 'Holdback', version: '0.8', chainId: '31337' }, apiVersion: 'v1', schemaVersion: '0.14' });
+    expect(s).toMatchObject({ operatorId: 'op-1', settlement: { kind: 'sim' }, domain: { name: 'Holdback', version: '0.8', chainId: '31337' }, apiVersion: 'v1', schemaVersion: '0.19' });
   });
 
   it('GET /v1/commitments/{id} serves the read model with settledAt and finalAt', async () => {
@@ -321,11 +318,9 @@ describe('reads', () => {
 
   it('a failed read of the settlement events fails that request only; the next read indexes every event once (T-313)', async () => {
     await held();
-    // A delivery sent straight to the settlement layer: events this node has not indexed yet.
     await w.chain.submit(await w.deal.deliver());
     const events = w.chain.events.bind(w.chain);
     let failures = 1;
-    // The settlement layer's event read hands over one event, then fails, once.
     w.chain.events = async function* (fromSeq?: number) {
       let handed = 0;
       for await (const e of events(fromSeq)) {
@@ -350,7 +345,6 @@ describe('reads', () => {
     await w.chain.submit(await w.deal.deliver());
     const events = w.chain.events.bind(w.chain);
     let failures = 1;
-    // The first event this node has not indexed cannot be read, once: the index loop throws in its body.
     w.chain.events = async function* (fromSeq?: number) {
       for await (const e of events(fromSeq)) {
         if (failures === 0) yield e;

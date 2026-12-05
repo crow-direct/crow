@@ -1,6 +1,3 @@
-// T-421: the site Worker relays the two operators' public discovery reads for the status page, and serves the
-// security.txt asset at /.well-known/security.txt. The trust surfaces' builders (site/trust.mjs) write a security.txt
-// that RFC 9116's five fields parse from, and pages whose every statement links its source.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM Worker without type declarations
 import site from '../apps/site/worker.js';
@@ -39,7 +36,7 @@ describe('the status relay (apps/site/status.js)', () => {
     await statusResponse(new Request(`https://crow.direct${STATUS_PATH}`), o);
     await Promise.all(pending);
     await statusResponse(new Request(`https://crow.direct${STATUS_PATH}`), o);
-    expect(reads).toBe(2); // two operators, read once
+    expect(reads).toBe(2);
     expect((await statusResponse(new Request(`https://crow.direct${STATUS_PATH}`, { method: 'POST' }), o)).status).toBe(405);
   });
 });
@@ -58,7 +55,6 @@ describe('the site Worker (crow-site), T-421 routes', () => {
     const env = { ASSETS: { fetch: async (r: Request) => (asked.push(new URL(r.url).pathname), new Response('ok', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })) } };
     await (site as Fetcher).fetch(new Request('https://crow.direct/trust'), env, { waitUntil() {} });
     await (site as Fetcher).fetch(new Request('https://crow.direct/status'), env, { waitUntil() {} });
-    // T-451: a page's answer also reads the build's inline hashes once (apps/site/headers.js).
     expect(asked.filter((p) => p !== '/csp-hashes.json')).toEqual(['/trust', '/status']);
   });
 });
@@ -70,7 +66,7 @@ describe('the trust surfaces (site/trust.mjs)', () => {
     expect(fields.get('Expires')).toEqual(['2027-05-13T00:00:00.000Z']);
     expect(fields.get('Preferred-Languages')).toEqual(['en']);
     expect(fields.get('Canonical')).toEqual(['https://crow.direct/.well-known/security.txt']);
-    expect(fields.get('Policy')).toEqual(['https://github.com/rafaeldavid/crow/blob/main/SECURITY.md']);
+    expect(fields.get('Policy')).toEqual(['https://github.com/crow-direct/crow/blob/main/SECURITY.md']);
     expect(() => parseSecurityTxt('Contact https://x\n')).toThrow(/not "Field: value"/);
   });
   it('makes the trust page an FAQ: every heading a question, every answer with a Source line of full links, the same questions in trust.txt', () => {

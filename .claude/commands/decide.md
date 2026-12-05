@@ -3,7 +3,7 @@ description: Draft an ADR for a decision that changes architecture, a contract, 
 argument-hint: short title
 ---
 
-Draft `docs/decisions/ADR-<next number>-<slug>.md` for "$ARGUMENTS", with these sections:
+Draft `decisions/ADR-<next number>-<slug>.md` in the spec repository, crow-direct/crow-spec, for "$ARGUMENTS": write it in a clone of that repository in your scratchpad and open a pull request there. Give it these sections:
 - Status: Proposed
 - Date
 - Context
@@ -12,6 +12,6 @@ Draft `docs/decisions/ADR-<next number>-<slug>.md` for "$ARGUMENTS", with these 
 - Consequences
 - Which litmus tests it affects, and how
 
-Link the task that raised it. Add it to `docs/decisions-today.md` if Rafa must decide it soon.
+Link the task that raised it. Add it to that repository's `decisions/decisions-today.md` if Rafa must decide it soon.
 
 Never mark an ADR Accepted.

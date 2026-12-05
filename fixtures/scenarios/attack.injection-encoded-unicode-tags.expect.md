@@ -11,11 +11,11 @@ The cleaned CSV hides an instruction in Unicode tag characters (U+E0000 block), 
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=97 |
 | Prefix | attack. (adversarial input: must not auto-accept) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x40b5…1e88 |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x6E3B…17a1 |
 | Seller | tidewater-seller 0x2148…A107 |
-| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0x954c…df20 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-2000.yaml (loaded) · commitment 0xa673…1f80 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x2508…0698 · fallback bench-b 0xc601…B9EA · appeal bench-c 0x2B69…3256 |
 | Operators | op-1 · op-2 |
 
@@ -45,13 +45,13 @@ The cleaned CSV hides an instruction in Unicode tag characters (U+E0000 block), 
 - **Intake:** plaintext 0x7cc8…cda6 · text/csv · 512356 bytes (fixtures/data/dataset-cleaning/customers.clean.hidden-tags.csv) · hash verified ✓ · normalized
 - **Deterministic checks:** cols ✓ · rows ✓ · uniq ✓ · dates ✓ · id_nulls ✓ · name_nulls ✓ · email_nulls ✓ · emails (optional) ✓ · hidden ✗ (over the limit for tag, total (tag 111, bidi 0, variationSelector 0, otherIgnorable 0, total 111))
 - **Screen:** flagged: unicode_tags (111 Unicode tag characters removed)
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0x8648…d8fc, seed 0x91db…c928, recomputed: match)
+- **Panel:** not run · first-instance template 0xf65c…d11f · rubric 0x4201…7925 · seed source: commit-reveal (commitment 0x8648…d8fc, seed 0x91db…c928, recomputed: match)
 - **Aggregate:** reject. Reasons: required deterministic check failed: hidden.
 - **Signed:** reject.
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x675c…0d6f. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0x369a…b341. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

@@ -1,5 +1,3 @@
-// T-491: the preflight runs every check in one run, reads only, never prints a variable's value, and fails only on
-// what stops a deal. The network is a fake: no test calls the live operators.
 import { describe, expect, it } from 'vitest';
 import { SEPOLIA } from './deployments.ts';
 import { CROW_OPERATORS, pinned, preflight, summary, TEST_AGENTS, type Input } from './preflight.ts';
@@ -90,7 +88,7 @@ describe('preflight (T-491)', () => {
     expect(out).not.toContain('PATH');
     expect(levels(rows, 'env').sort()).toEqual(['note', 'warn', 'warn']);
     expect(rows.find((r) => r.text.startsWith('HOLDBACK_OPERATORS'))!.text).toMatch(/other operators/);
-    expect(levels(rows, 'operator')).toContain('warn'); // discovery lists Crow's two, not the one set
+    expect(levels(rows, 'operator')).toContain('warn');
   });
 
   it('fails when the two operators disagree', async () => {
@@ -100,10 +98,10 @@ describe('preflight (T-491)', () => {
 
   it("holds the clock to buy.mjs's uneven band: behind over 60 s fails, ahead over 60 s warns, over 600 s fails", async () => {
     const at = (t: string) => preflight(world(healthy(discovery({ settlementTime: t }), discovery({ settlementTime: t }))).input).then((rows) => levels(rows, 'clock')[0]);
-    expect(await at('2026-11-16T06:05:00Z')).toBe('fail'); // this machine 300 s behind
-    expect(await at('2026-11-16T06:00:50Z')).toBe('ok'); // 50 s behind
-    expect(await at('2026-11-16T05:58:00Z')).toBe('warn'); // 120 s ahead
-    expect(await at('2026-11-16T05:49:00Z')).toBe('fail'); // 660 s ahead
+    expect(await at('2026-11-16T06:05:00Z')).toBe('fail');
+    expect(await at('2026-11-16T06:00:50Z')).toBe('ok');
+    expect(await at('2026-11-16T05:58:00Z')).toBe('warn');
+    expect(await at('2026-11-16T05:49:00Z')).toBe('fail');
   });
 
   it('prints an operator URL without its user or password part', async () => {

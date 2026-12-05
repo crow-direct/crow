@@ -1,0 +1,10 @@
+Customer: Courier came when I was at the dentist. Can I book redelivery for PW3066215894 myself online or do you need to do it?
+Agent: Hello! You can book it online from the tracking page, and I can also do it for you here. The first redelivery is free.
+Customer: Please do it here, I am on my phone. Thursday afternoon.
+Agent: Thursday it is. I have booked the redelivery of PW3066215894 for Thursday. No charge, because it is the first one.
+Customer: Will I get a message?
+Agent: Yes, an email confirmation is on its way, and the tracking page now shows Thursday.
+Customer: I see it. Looks right.
+Agent: Wonderful. If you miss the courier on Thursday, a second redelivery would cost 4.50 EUR.
+Customer: I will be home. Thanks, that is everything. Darius.
+Agent: Thank you, Darius. Take care.

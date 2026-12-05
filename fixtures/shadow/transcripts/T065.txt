@@ -1,0 +1,9 @@
+Customer: I need a redelivery for PW2096615830. Missed it.
+Agent: Hello. I can book it. This would be your first redelivery for PW2096615830, so it is free. Which day?
+Customer: Friday.
+Agent: Booked for Friday, free of charge. A confirmation will arrive by email.
+Customer: And if they come and I am out again?
+Agent: A second redelivery costs 4.50 EUR.
+Customer: Fine.
+Agent: Anything else I can help with?
+Customer: No.

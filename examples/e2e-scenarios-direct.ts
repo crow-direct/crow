@@ -1,7 +1,3 @@
-// Round 1's direct group (T-216): the scenarios that go past the operators or past a relay in flight. Scenario 8 sends
-// the escape hatch's calls (ADR-0005) from the round's own keys on deals offered through the API; scenario 11 pauses
-// between a relayed broadcast and its receipt while Rafa redeploys holdback-op1 (T-219). e2e-scenarios.ts registers
-// this list; its tests are in e2e-scenarios-direct.test.ts.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { concat, hashStruct, keccak256, toBytes, type Hex } from 'viem';
@@ -12,9 +8,7 @@ import { closeOnSimChain } from './e2e-scenarios-appeal.ts';
 import { CHECKS, CSV, DATASET, PRICE, here, lc, paidCheck, requires, settledChecks, type J, type Scenario } from './e2e-scenario-kit.ts';
 import { ERC3009_TYPES, freshNonce, fundingNonceOf, TYPES, typedOf } from './verify.ts';
 
-/** T-218's target: a direct call shows in the operators' view within one sync pass, 60 s or less. */
 const SYNC_PASS_SEC = 60;
-/** After Rafa types `deployed`, how long the driver looks for holdback-op1's restart: the Durable Object took up to 44 s to restart after T-220's deploy (docs/operations.md). */
 const RESTART_WAIT_MS = 90_000;
 const PROBE_EVERY_MS = 5000;
 
@@ -22,13 +16,8 @@ const str = (s: string): Hex => keccak256(toBytes(s));
 const secs = (ts: string) => BigInt(Date.parse(ts) / 1000);
 const originOf = (api: string) => new URL(api).origin;
 
-/** An EncryptedKey's struct hash, as core encodes it: an absent unlock is an empty kind and round 0. */
 const keyHash = (k: J): Hex => hashStruct({ types: TYPES, primaryType: 'EncryptedKey', data: { recipient: k.recipient, scheme: k.scheme, ciphertext: k.ciphertext, unlock: { kind: k.unlock?.kind ?? '', round: BigInt(k.unlock?.round ?? 0) } } });
 
-/**
- * A seller-signed delivery as HoldbackRules takes it (`HoldbackTypes.Delivery`): its field encodings, so the contract
- * rebuilds the struct hash the seller signed. The ciphertext and the envelopes stay off chain.
- */
 export function deliveryTuple(d: J) {
   return {
     attempt: d.attempt,
@@ -40,11 +29,6 @@ export function deliveryTuple(d: J) {
   };
 }
 
-/**
- * The buyer funds past the operators (ADR-0005): `agreeAndFund` from its own key, with the seller's signature and the
- * primary's signed acceptance as every operator serves them (`adjudicator.accepted`), its own `Agree`, and its ERC-3009
- * `ReceiveWithAuthorization` for price plus fee. It pays its own gas and no operator fee.
- */
 async function directFund(r: Run, deal: Deal): Promise<TxRecord> {
   const { round } = r;
   const chain = round.chain!;
@@ -59,7 +43,6 @@ async function directFund(r: Run, deal: Deal): Promise<TxRecord> {
   r.step = 'fund';
   const agree = { commitmentId: deal.id, buyer: t.buyer, nonce: freshNonce(), expiresAt: t.timing.offerExpiresAt };
   const agreeSignature = await deal.buyer.account.signTypedData(typedOf('Agree', agree, deal.buyer.domain));
-  // On a chain the token pulls the hold on its own ERC-3009 signature to CPP's collector, its nonce fixed by the terms (ADR-0025).
   const funding = await deal.buyer.account.signTypedData({
     domain: pin.tokenDomain, types: { ReceiveWithAuthorization: ERC3009_TYPES.ReceiveWithAuthorization }, primaryType: 'ReceiveWithAuthorization',
     message: { from: t.buyer, to: pin.collector, value: hold, validAfter: 0n, validBefore: secs(t.timing.fundBy), nonce: fundingNonceOf(t, deal.id, pin) },
@@ -77,10 +60,6 @@ async function directFund(r: Run, deal: Deal): Promise<TxRecord> {
   return tx;
 }
 
-/**
- * The seller delivers past the operators: `deliver` from its own key, then the same signed delivery posted to an
- * operator, since the contract keeps only its hash and the adjudicators need their envelopes (llms.txt, T-218).
- */
 async function directDeliver(r: Run, deal: Deal, content: string): Promise<{ tx: TxRecord; at: number }> {
   const { round } = r;
   const chain = round.chain!;
@@ -98,10 +77,6 @@ async function directDeliver(r: Run, deal: Deal, content: string): Promise<{ tx:
   return { tx, at };
 }
 
-/**
- * Polls both operators until each serves an event of `type` naming the round's own transaction, then checks it is
- * labelled `submittedVia: "direct"` and came within one sync pass (T-218) of the receipt the driver read at `at`.
- */
 async function shownDirect(r: Run, deal: Deal, type: string, tx: TxRecord, at: number): Promise<void> {
   const want = lc(tx.tx);
   const apis = deal.buyer.sources();
@@ -115,11 +90,6 @@ async function shownDirect(r: Run, deal: Deal, type: string, tx: TxRecord, at: n
   r.check(`${type} shows on both operators as submittedVia "direct" with the round's transaction, within one sync pass (${SYNC_PASS_SEC} s)`, ok, `${apis.map((api, i) => `${originOf(api)}: ${seen[i] ? `submittedVia ${seen[i].submittedVia}` : 'not shown'}`).join('; ')}; ${sec} s after the receipt of ${short(tx.tx)}`);
 }
 
-/**
- * The fallback takeover sent directly from the buyer's key, as soon as the latest block is at judgeBy. The deal's
- * fallback adjudicator also sends its own takeover once judgeBy has passed (apps/adjudicator, `takeoversDue`), so the
- * world's may land first; the check then names the transaction that did.
- */
 async function directTakeover(r: Run, deal: Deal): Promise<{ tx: TxRecord; at: number } | null> {
   const chain = r.round.chain!;
   const judgeBy = secs(deal.terms.timing.judgeBy);
@@ -138,12 +108,10 @@ async function directTakeover(r: Run, deal: Deal): Promise<{ tx: TxRecord; at: n
   }
 }
 
-/** The envelopes each operator serves to `recipient` at the key read. */
 const keysTo = (deal: Deal, recipient: string) => Promise.all(deal.buyer.sources().map(async (api) => (await get(deal.buyer, `/v1/commitments/${deal.id}/key?recipient=${recipient}`, api)).items.length as number));
 
 type Answer = { status: number; body: J; at: number } | { error: string; at: number };
 
-/** A POST with the caller's own Idempotency-Key, so the same request can be retried after a restart. Never throws. */
 async function post(api: string, path: string, key: string, body: J | Uint8Array): Promise<Answer> {
   try {
     const raw = body instanceof Uint8Array;
@@ -162,11 +130,6 @@ async function post(api: string, path: string, key: string, body: J | Uint8Array
 }
 const said = (a: Answer) => ('error' in a ? `no answer (${a.error})` : `HTTP ${a.status}${a.body?.escrowState ? ` ${a.body.escrowState}` : a.body?.type ? ` ${a.body.type}` : ''}`);
 
-/**
- * Resolves when `word` arrives as a line on `input` (Rafa types it at scenario 11's pause), ignoring case and spaces
- * around it. Any other line goes to `other` and is ignored: nothing reads stdin before the pause, so an Enter typed
- * earlier in a 1.5 to 2 hour run is still buffered and must not end it. Rejects when `input` closes first.
- */
 export function typed(word: string, input: NodeJS.ReadableStream = process.stdin, other: (line: string) => void = () => undefined): Promise<void> {
   return new Promise((resolve, reject) => {
     const rl = createInterface({ input });
@@ -185,7 +148,6 @@ export function typed(word: string, input: NodeJS.ReadableStream = process.stdin
   });
 }
 
-/** The holdback checkout this driver runs from, for the commands Rafa runs at the pause. */
 const CHECKOUT = here('..').replace(/\/+$/, '');
 
 export const DIRECT: Scenario[] = [
@@ -201,7 +163,6 @@ export const DIRECT: Scenario[] = [
       const [buyer, seller] = [round.address('buyer'), round.address('seller')];
       const price = BigInt(PRICE);
 
-      // 1. Offered and accepted through the API, then funded and delivered from the parties' own keys.
       {
         const deal = await openDeal(r, { label: 'offered through the API, funded and delivered directly', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE }, [buyer, seller, round.demo.adjudicators.primary]);
         const funded = await directFund(r, deal);
@@ -226,12 +187,8 @@ export const DIRECT: Scenario[] = [
         paidCheck(r, deal, 'direct: the price reaches the seller on chain', seller, price);
       }
 
-      // 2. A direct reclaim: scenario 3a sends it from the buyer's key on its second deal, so 8 does not repeat it.
       r.note("a deal ended by a direct reclaim: scenario 3a's second deal sends reclaim from the buyer's key (see its record)");
 
-      // 3. The fallback takeover sent directly over the round's own silent primary. The takeover and its sync need
-      // T-221 (the round's adjudicator); the demo fallback's decision needs T-217 (a drand quicknet proof on a chain).
-      // Without T-217 the deal ends by its default and the scenario waits for it, with the takeover's checks recorded.
       await requires(r, ['T-221']);
       const drand = await requires(r, ['T-217']).then(
         () => true,
@@ -246,8 +203,6 @@ export const DIRECT: Scenario[] = [
       const serving = await primary.serve(r, 'silent');
       try {
         const m = round.demo.minWindowSec;
-        // offerExpiresAt < fundBy < deliverBy (core's timing rule), with room to fund and deliver before deliverBy, and
-        // a fallback window long enough for the takeover's sync, the beacon round and the fallback's decision.
         const timing = shortWindows(r, { offerExpiresInSec: 2 * m, fundWithinSec: 3 * m, deliverWithinSec: 4 * m, fallbackWithinSec: 3 * m });
         const deal = await openDeal(r, { label: "the round's silent primary, the fallback takeover sent directly", template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, timing, adjudicators: { primary: primary.address, fallback, appeal } }, [buyer, seller, primary.address, fallback]);
         await fund(r, deal);
@@ -259,8 +214,6 @@ export const DIRECT: Scenario[] = [
         r.check('fallback: both operators serve the fallback adjudicator its envelope', keys.every((n) => n > 0), `the key read serves ${keys.join(' and ')} envelope(s) to ${short(fallback)}`);
         r.step = 'outcome';
         if (!drand) {
-          // No fallback decides on this chain yet: the default after fallbackBy closes the deal, so the next scenario's
-          // balances are its own, and the scenario waits for T-217 with the takeover's checks recorded.
           await waitPast(r, deal.buyer, deal.terms.timing.fallbackBy);
           await trigger(r, deal, 'default');
           await until(r, deal.buyer, deal.id, ['Refunded'], 120_000);
@@ -276,7 +229,6 @@ export const DIRECT: Scenario[] = [
           return null;
         });
         if (!done) {
-          // The fallback did not decide: the default trigger closes the deal, so the next scenario's balances are its own.
           await trigger(r, deal, 'default');
           done = await until(r, deal.buyer, deal.id, ['Refunded'], 120_000);
         }
@@ -309,7 +261,6 @@ export const DIRECT: Scenario[] = [
       r.say(`  pnpm -C ${CHECKOUT}/apps/demo-cloud build`);
       const deal = await openDeal(r, { label: 'a delivery relayed by holdback-op1 while it restarts', template: 'checks-only', deliverable: DATASET, checks: CHECKS, price: PRICE, relay: 0 }, [buyer, seller, round.demo.adjudicators.primary]);
       await fund(r, deal);
-      // The deal's relayer lane: the address that sent its funding (a commitment keeps one deal lane, ADR-0028 §3).
       const funded = (await eventsOf(deal.buyer, deal.id, op1)).find((e) => e.type === 'hold.funded');
       const lane = lc(String(funded?.payload?.sender ?? ''));
       if (!/^0x[0-9a-f]{40}$/.test(lane)) throw new Error(`${short(deal.id)}: hold.funded names no relayer lane`);
@@ -318,20 +269,14 @@ export const DIRECT: Scenario[] = [
       await until(r, deal.seller, deal.id, ['Held'], 120_000);
       const { prepared, intent } = await deal.seller.prepareDelivery(deal.terms, new TextEncoder().encode(CSV));
       const { path, body } = await deal.seller.sign(prepared, intent);
-      // The restart probe: holdback-op1 keeps a write's Idempotency-Key in memory until it restarts (discovery's
-      // limits.idempotency.retention is "process"), so the same key with other bytes answers 409 until then, and 200 after.
       const probeKey = `t-216/11/${randomUUID()}`;
       const probed = await post(op1, '/v1/ciphertext', probeKey, randomBytes(32));
       if (!('status' in probed) || probed.status !== 200) throw new Error(`the restart probe's first upload failed: ${said(probed)}`);
-      // The lane's nonce once the funding is in, counted at the funding's block or later (T-232): a node behind it still
-      // counts the nonce before the funding, and the loop below would take the funding for the delivery's broadcast.
       const nonce = await retry(() => chain.nonceAfter(lane, BigInt(String(funded!.payload.block))));
       const key = randomUUID();
       const sentAt = Date.now();
       const relay: { answer: Answer | null } = { answer: null };
       const answer = post(op1, path, key, body).then((a) => (relay.answer = a));
-      // Paused once the lane's nonce moves (its transaction is out) while holdback-op1 has not answered: its receipt is
-      // then not applied yet, whether or not a block holds the transaction.
       let seen: 'pending' | 'mined' | null = null;
       for (const end = Date.now() + 120_000; !seen && !relay.answer && Date.now() < end; await sleep(250)) {
         const [pending, latest] = await Promise.all((['pending', 'latest'] as const).map((blockTag) => chain.client.getTransactionCount({ address: lane as Hex, blockTag }).catch(() => nonce)));
@@ -346,8 +291,8 @@ export const DIRECT: Scenario[] = [
       if (paused) {
         r.step = 'PAUSED';
         r.say(`holdback-op1 broadcast the delivery from lane ${lane} at nonce ${nonce} and has not answered yet.`);
-        r.say('Now redeploy holdback-op1 with the same code, from the holdback checkout at the commit it runs (docs/operations.md, the latest deploy):');
-        r.say(`  npx -y wrangler@4.151.3 deploy -c ${CHECKOUT}/apps/demo-cloud/wrangler.op1.jsonc`);
+        r.say('Now redeploy holdback-op1 with the same code, from the holdback checkout at the commit it runs (the latest deploy record, crow-ops-private control/deploy-records.md):');
+        r.say(`  pnpm -C ${CHECKOUT} exec wrangler deploy -c ${CHECKOUT}/apps/demo-cloud/wrangler.op1.jsonc`);
         r.say('Then type deployed and press Enter here; any other line is ignored, so an Enter typed earlier cannot end the pause. The driver then checks that holdback-op1 restarted, and that the delivery\'s events and the buyer\'s key are served.');
         const pausedAt = Date.now();
         await typed('deployed', process.stdin, () => r.say('ignored a line that is not "deployed"; type deployed and press Enter once holdback-op1 is redeployed'));
@@ -363,12 +308,10 @@ export const DIRECT: Scenario[] = [
         const first = await Promise.race([answer, sleep(120_000).then((): Answer => ({ error: 'no answer 120 s after "deployed"', at: Date.now() }))]);
         r.check('the restart cut the relayed delivery before holdback-op1 answered it', !('status' in first && first.status === 200), `the delivery's own request: ${said(first)}${'status' in first && first.status === 200 ? ', so holdback-op1 applied the receipt before it restarted' : ''}`, 'inferred');
       }
-      // The client's retry (T-219): the same Idempotency-Key and body get the mined result, not invalid_state.
       const retried = await post(op1, path, key, body);
       r.check('a retry with the same Idempotency-Key and body gets the mined result', 'status' in retried && retried.status === 200 && ['Delivered', 'Released'].includes(retried.body?.escrowState), said(retried));
       r.step = 'outcome';
       const done = await until(r, deal.buyer, deal.id, ['Released', 'Refunded', 'Escalated'], 300_000);
-      // The step's events: the delivery from the transaction the lane broadcast at the paused nonce, as holdback-op1's relay.
       const posted = await Promise.all(deal.buyer.sources().map(async (api) => (await eventsOf(deal.buyer, deal.id, api)).find((e) => e.type === 'delivery.submitted') ?? null));
       const tx = String(posted[0]?.payload?.tx ?? '');
       const sent = /^0x[0-9a-f]{64}$/i.test(tx) ? await retry(() => chain.client.getTransaction({ hash: tx as Hex })) : null;

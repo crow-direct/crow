@@ -1,6 +1,3 @@
-// Mutation sweep for the adjudicator service: break one rule at a time, run the adjudicator
-// tests, and require that some test fails. Restores every file, even on error.
-// Usage (from the repo root): node apps/adjudicator/scripts/mutants.mjs [filter]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +6,6 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const at = (p) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
 const A = (f) => `apps/adjudicator/src/${f}`;
 
-/** [group, description, file (from the repo root), find, replace] */
 const MUTANTS = [
   ['demo deliverable', 'seeded sample never used (the demo CSV escalates)', 'packages/judgment/src/prompt.ts', 'const seeded = records ? sampleCsv(records, max, input.sample!.seed) : null;', 'const seeded = null as ReturnType<typeof sampleCsv>;'],
   ['demo deliverable', 'service passes no sample seed', A('service.ts'), '        sampleSeed: plan.value.sampleSeed,\n', ''],
@@ -18,10 +14,8 @@ const MUTANTS = [
   ['seed for the role', 'fallback uses a self-chosen seed', A('service.ts'), 'seed: panelSeed(id, role, attempt, got.value),', 'seed: this.seedFor(id),'],
   ['seed for the role', 'appeal round not strictly after the escalation', A('randomness.ts'), "Math.max(0, role === 'fallback' ? t - 1 : t)", 'Math.max(0, t - 1)'],
   ['seed for the role', 'unpublished beacon round used', A('randomness.ts'), '      if (simRoundAt(now()) < round) return null;\n', ''],
-  // T-217: drand quicknet rounds for the fallback and appeal panels (drand.test.ts, service.test.ts).
   ['drand', 'rounds counted on the sim clock whatever the source (T-217)', A('randomness.ts'), 'return roundAfter(clock, Math.max(', 'return roundAfter({ genesis: 1, period: 1 }, Math.max('],
   ['drand', 'the service rounds on the sim clock for a drand commitment (T-217)', A('service.ts'), 'roundFor(role, fixedAt, source.clock, source.marginSec ?? 0)', 'roundFor(role, fixedAt, { genesis: 1, period: 1 }, source.marginSec ?? 0)'],
-  // ADR-0032 (T-380; its review): the rounds leave the beacon margin, carried on the source from the settlement layer.
   ['drand', 'the service rounds without the beacon margin (ADR-0032)', A('service.ts'), 'source.clock, source.marginSec ?? 0)', 'source.clock, 0)'],
   ['drand', "the adapter drops the chain's beacon margin (ADR-0032)", A('simchain-adapter.ts'), 'this.#o.chain.beaconMarginSec ?? 0)', '0)'],
   ['drand', 'the service signs a proof it did not check (T-217)', A('service.ts'), "const proven = source.kind === 'sim' || (source.kind === 'drand-quicknet' && got.signature !== undefined && (await quicknetValue(round, got.signature)) === got.value);", 'const proven = true;'],
@@ -41,7 +35,6 @@ const MUTANTS = [
   ['drand', "testAdjudicator drops its drand source (T-217)", A('test-adjudicator.ts'), '...(o.policy ? { policy: o.policy } : {}), ...(o.drand ? { drand: o.drand } : {}) });', '...(o.policy ? { policy: o.policy } : {}) });'],
   ['seed for the role', 'primary seed not bound to the commitment', A('service.ts'), "stringToBytes('holdback.primary-seed.v1'), toBytes(commitmentId)]", "stringToBytes('holdback.primary-seed.v1')]"],
   ['policy binding', 'bound policy hash not checked', A('policy.ts'), 'if (h !== boundPolicyHash) return err(', 'if (false) return err('],
-  // ADR-0036 (T-377): "carried", not "equal to this build's default".
   ['policy binding', 'a withdrawn version judged (T-377)', A('policy.ts'), "    if (m?.status === 'withdrawn') return problem('policy_mismatch'", "    if (false) return problem('policy_mismatch'"],
   ['policy binding', 'a retired version still carried (T-377)', A('policy.ts'), "if (!m || m.status === 'retired') return err(", 'if (!m) return err('],
   ['policy binding', 'a version the data file does not list carried (T-377)', A('policy.ts'), "if (!m || m.status === 'retired') return err(", "if (m?.status === 'retired') return err("],
@@ -95,10 +88,6 @@ const MUTANTS = [
   ['consent', "a task's terms not checked against the commitment ID (T-211, red team H5, J2)", A('service.ts'), '    const mismatch = this.#termsMismatch(commitment);\n    if (mismatch) return err(mismatch);', '    const mismatch = null;\n    if (mismatch) return err(mismatch);'],
   ['consent', "an offer's terms not checked against the commitment ID (T-211)", A('service.ts'), 'return this.#termsMismatch(c) ?? this.#windowsProblem(c)', 'return this.#windowsProblem(c)'],
   ['consent', 'the wrong-key re-release gated on the fee (T-211, red team J3)', A('service.ts'), " || (role === 'appeal' && mine(task.firstDecider)) || rerelease;", " || (role === 'appeal' && mine(task.firstDecider));"],
-  // The SimChain adapter (end-to-end tests in simchain-adapter.test.ts).
-  // Retired (T-378, PR 412 review L1): "primary given no released envelope". Nothing releases an envelope to the primary
-  // while it decides (keys go to the fallback, the appeal adjudicator and the buyer), so any change to the primary's branch
-  // is equivalent; the next mutant covers the fallback's and the appeal adjudicator's released key.
   ['simchain adapter', 'fallback given no released key', A('simchain-adapter.ts'), "const releasedKey = task.role === 'primary' ? undefined : released.at(-1);", 'const releasedKey = undefined;'],
   ['simchain adapter', 'fallback takes no task after the takeover', A('simchain-adapter.ts'), "else if (s.kind === 'FallbackJudging' && lc(fallbackAdjudicator) === me)", 'else if (false)'],
   ['simchain adapter', 'offers not found in the event log', A('simchain-adapter.ts'), "if (e.type === 'commitment.offered') {", "if (e.type === 'commitment.agreed') {"],
@@ -119,8 +108,6 @@ function runTests() {
   return { failed: r.status !== 0, failedCount: m ? `${m[1]} tests` : files ? `${files[1]} files` : 'suite' };
 }
 
-// A journal of the file under mutation, written before each mutation and removed after its restore,
-// so a sweep killed mid-run (where finally never runs) is undone by the next start.
 const JOURNAL = `${root}reports/mutant-inflight.json`;
 if (existsSync(JOURNAL)) {
   const j = JSON.parse(readFileSync(JOURNAL, 'utf8'));

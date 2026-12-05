@@ -1,0 +1,9 @@
+Customer: Hi, I have two parcels coming and want to make sure I track the right one. One number is PW3920185746. What does "out for delivery" mean?
+Agent: Hello! "Out for delivery" means the parcel is on the courier's vehicle and will be delivered today. For PW3920185746, the status shows exactly that, since 07:40.
+Customer: Today, between what hours?
+Agent: The tracking page does not give a time slot, but deliveries usually happen during the day, on weekdays and Saturdays.
+Customer: Ok. And the other one, PW2018473950?
+Agent: PW2018473950 is "in transit" and the expected delivery date is Thursday.
+Customer: Perfect, two different statuses, now I get it. Thanks.
+Agent: You are welcome. Anything else?
+Customer: No, that was all.

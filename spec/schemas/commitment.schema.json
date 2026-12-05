@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.14/commitment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.19/commitment.schema.json",
   "title": "Commitment (terms + EIP-712 signatures)",
   "type": "object",
   "required": [
@@ -24,57 +24,7 @@
     "signatures"
   ],
   "additionalProperties": false,
-  "description": "Two wire forms with one ID (ADR-0024): at disclosure level public the bodies travel in the clear as deliverable and acceptance; at private and judgment they travel only as privateTerms ciphertext, whose hashes are the same deliverableHash and acceptanceHash, so operators never see them. A party that opens privateTerms holds the plaintext form of the same commitment.",
-  "if": {
-    "type": "object",
-    "required": [
-      "disclosure"
-    ],
-    "properties": {
-      "disclosure": {
-        "type": "object",
-        "required": [
-          "level"
-        ],
-        "properties": {
-          "level": {
-            "const": "public"
-          }
-        }
-      }
-    }
-  },
-  "then": {
-    "type": "object",
-    "required": [
-      "deliverable",
-      "acceptance"
-    ],
-    "properties": {
-      "deliverable": {},
-      "acceptance": {}
-    },
-    "not": {
-      "type": "object",
-      "required": [
-        "privateTerms"
-      ],
-      "properties": {
-        "privateTerms": {}
-      }
-    }
-  },
-  "else": {
-    "type": "object",
-    "required": [
-      "privateTerms"
-    ],
-    "properties": {
-      "privateTerms": {},
-      "deliverable": false,
-      "acceptance": false
-    }
-  },
+  "description": "Two wire forms with one ID (ADR-0024): at disclosure level public the bodies travel in the clear as deliverable and acceptance; at private and judgment they travel only as privateTerms ciphertext, whose hashes are the same deliverableHash and acceptanceHash, so operators never see them. A party that opens privateTerms holds the plaintext form of the same commitment. A third form appears only after the deal's final state: prunedTerms carries the two body hashes, and neither the bodies nor privateTerms is served (ADR-0058).",
   "properties": {
     "schemaVersion": {
       "const": "0.8",
@@ -416,6 +366,23 @@
     "privateTerms": {
       "$ref": "common.schema.json#/$defs/PrivateTerms",
       "description": "The deliverable and acceptance bodies as ciphertext (ADR-0024 §2): required at private and judgment, refused at public. Outside the ID, like the signatures; the ID binds the hashes."
+    },
+    "prunedTerms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deliverableHash",
+        "acceptanceHash"
+      ],
+      "description": "The terms once the deal reached its final state and the operator deleted the bodies (ADR-0058): the two hashes the commitment ID binds in place of deliverable and acceptance, so the ID still recomputes. The parties keep the bodies they signed",
+      "properties": {
+        "deliverableHash": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        },
+        "acceptanceHash": {
+          "$ref": "common.schema.json#/$defs/Hex32"
+        }
+      }
     }
   },
   "$defs": {
@@ -1111,6 +1078,77 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "required": [
+          "prunedTerms"
+        ],
+        "properties": {
+          "prunedTerms": {}
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "deliverable": false,
+          "acceptance": false,
+          "privateTerms": false
+        }
+      },
+      "else": {
+        "if": {
+          "type": "object",
+          "required": [
+            "disclosure"
+          ],
+          "properties": {
+            "disclosure": {
+              "type": "object",
+              "required": [
+                "level"
+              ],
+              "properties": {
+                "level": {
+                  "const": "public"
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "type": "object",
+          "required": [
+            "deliverable",
+            "acceptance"
+          ],
+          "properties": {
+            "deliverable": {},
+            "acceptance": {}
+          },
+          "not": {
+            "type": "object",
+            "required": [
+              "privateTerms"
+            ],
+            "properties": {
+              "privateTerms": {}
+            }
+          }
+        },
+        "else": {
+          "type": "object",
+          "required": [
+            "privateTerms"
+          ],
+          "properties": {
+            "privateTerms": {},
+            "deliverable": false,
+            "acceptance": false
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

@@ -1,8 +1,3 @@
-// Local content-addressed store: one file per object in a single directory, named by the 64-hex
-// SHA-256 of its bytes. Writes go to a temp file and are renamed into place. Reads refuse symlinks
-// and non-regular files (without blocking on a FIFO), read at most maxBytes + 1 bytes, and verify the
-// hash. Filesystem errors other than the ones with a meaning here become io_error, whose fixed message
-// carries no path.
 import { constants } from 'node:fs';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -22,7 +17,6 @@ export class LocalCiphertextStore implements CiphertextStore {
 
   #path(hex: string): string {
     const path = join(this.#root, hex);
-    // Defense in depth: idHex already admits only [0-9a-f]{64}.
     if (dirname(path) !== this.#root) throw new StoreError('invalid_id');
     return path;
   }
@@ -31,8 +25,6 @@ export class LocalCiphertextStore implements CiphertextStore {
     checkPut(bytes, this.#maxBytes);
     const id = sha256(bytes);
     const path = this.#path(idHex(id));
-    // Always write a temp file and rename it over the object: rename is atomic, replaces a planted
-    // symlink rather than writing through it, and repairs a corrupted copy. The temp name is not an output.
     const tmp = join(this.#root, `.tmp-${randomBytes(8).toString('hex')}`);
     try {
       await mkdir(this.#root, { recursive: true });
@@ -49,7 +41,6 @@ export class LocalCiphertextStore implements CiphertextStore {
     const path = this.#path(idHex(id));
     let handle;
     try {
-      // O_NONBLOCK: opening a FIFO with no writer would otherwise block forever.
       handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
@@ -61,8 +52,6 @@ export class LocalCiphertextStore implements CiphertextStore {
       const stat = await handle.stat();
       if (!stat.isFile()) throw new StoreError('not_a_file');
       if (stat.size > this.#maxBytes) throw new StoreError('too_large');
-      // Read at most min(size, maxBytes) + 1 bytes, so a file that grows after stat cannot make us
-      // buffer more than the limit. Filling the spare byte means it changed while we read.
       const buffer = new Uint8Array(Math.min(stat.size, this.#maxBytes) + 1);
       let length = 0;
       while (length < buffer.length) {

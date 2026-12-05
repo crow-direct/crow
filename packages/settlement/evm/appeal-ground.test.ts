@@ -1,8 +1,3 @@
-// T-559: a primary's or a fallback's decision that carries an appeal ground is refused with core's own reason, before
-// the relay simulates it. Before, the refusal was the bare `contract revert InvalidMessage()`. The deployed contract
-// reverts every such decision (HoldbackRules._firstInstance: appealGroundHash must be keccak256("")), and the schema
-// allows only non-empty grounds, so the early refusal turns away nothing the contract accepts. The appeal role's ground
-// keeps T-540's reason (phaseOneDecisionProblem).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { APPEAL_GROUND_APPEAL_ONLY, type Decision } from '@holdback/core';
@@ -30,7 +25,6 @@ describe.skipIf(!ready)(`a first decider's appeal ground on anvil (T-559)${ready
     for (const sub of [d.offer(), d.accept(), d.agreeAndFund()]) await must(chain, cast, await sub);
     return d;
   };
-  /** The refusal, and the transactions it sent (none, when refused before the simulation). */
   const refused = async (chain: EvmSettlement, s: Submission, key: Parameters<EvmSettlement['submit']>[1]) => {
     const before = chain.transactions().length;
     const r = await chain.submit(s, key);
@@ -40,7 +34,6 @@ describe.skipIf(!ready)(`a first decider's appeal ground on anvil (T-559)${ready
 
   it("refuses a primary's decision with an appeal ground by core's reason, on a posted and on a carried delivery", async () => {
     const { chain, cast, club } = await newSettlement(world);
-    // Posted: the accept is refused and nothing is sent; the same decision without a ground then lands.
     const posted = await funded(chain, cast, club, 'ground-posted');
     await must(chain, cast, posted.deliver());
     const a = await refused(chain, await posted.decide('primary', 'accept', undefined, { appealGround: 'wrong-outcome' }), { sender: cast.primary.key });
@@ -48,7 +41,6 @@ describe.skipIf(!ready)(`a first decider's appeal ground on anvil (T-559)${ready
     expect(chain.escrowState(posted.id)?.kind).toBe('Delivered');
     await must(chain, cast, posted.decide('primary', 'accept'));
     expect(chain.escrowState(posted.id)?.kind).toBe('Released');
-    // Carried: a reject would post the delivery first (G1); refused before that, so the delivery stays unposted.
     const carried = await funded(chain, cast, club, 'ground-carried');
     const delivery = await carried.deliver();
     expect(delivery.kind === 'deliver' && (await chain.carryDelivery(delivery.delivery))).toBeNull();
@@ -60,8 +52,6 @@ describe.skipIf(!ready)(`a first decider's appeal ground on anvil (T-559)${ready
     expect((await chain.stage(carried.id)).stage).toBe('Held');
   }, 120_000);
 
-  // T-574: the empty string is no ground, by core's one rule (carriesAppealGround), as the contract reads it. Before,
-  // the relay passed it and the contract accepted it, but core's state machine, which the relay mirrors, refused it.
   it('takes a decision whose appeal ground is the empty string as one with no ground, on chain and in the mirror', async () => {
     const { chain, cast, club } = await newSettlement(world);
     const d = await funded(chain, cast, club, 'ground-empty');
@@ -69,7 +59,6 @@ describe.skipIf(!ready)(`a first decider's appeal ground on anvil (T-559)${ready
     await must(chain, cast, d.decide('primary', 'accept', undefined, { appealGround: '' as NonNullable<Decision['appealGround']> }));
     expect(chain.escrowState(d.id)?.kind).toBe('Released');
     expect((await chain.stage(d.id)).stage).toBe('Released');
-    // The escalation's decision too, which T-540's reason refused for "" before.
     const e = await funded(chain, cast, club, 'ground-empty-escalated');
     await must(chain, cast, e.deliver());
     await must(chain, cast, e.decide('primary', 'escalate', undefined, { appealGround: '' as NonNullable<Decision['appealGround']> }));
@@ -93,7 +82,6 @@ describe.skipIf(!ready)(`a first decider's appeal ground on anvil (T-559)${ready
     expect(chain.escrowState(d.id)?.kind).toBe('Refunded');
   }, 120_000);
 
-  // The fixed contracts (contracts-phase-one-2) refuse a ground on the escalation's decision too; T-540 names that one.
   it("leaves the appeal adjudicator's ground to T-540's own reason, and the decision without it lands", async () => {
     const { chain, cast, club } = await newSettlement(world);
     const d = await funded(chain, cast, club, 'ground-appeal');

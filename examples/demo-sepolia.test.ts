@@ -1,6 +1,3 @@
-// The Sepolia demo command (T-569) as a person runs it: a separate Node process that reaches the operators over HTTP
-// only. Here the operators are the demo's own world (apps/demo-cloud) on SimChain, served in this process on two
-// origins, with scripted judges; the live run is the task's Evidence.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,6 +42,9 @@ describe('demo-sepolia.ts', () => {
     expect(panelKind({ role: 'primary', panel: { members: [seat('Faithful.'), seat('Fluent.')] } })).toEqual({ role: 'primary', kind: 'live', seats: 2, marked: 0 });
     expect(panelKind({ role: 'appeal', panel: { members: [seat('Faithful.'), seat('[fake judge, no model ran] pass')] } })).toEqual({ role: 'appeal', kind: 'scripted', seats: 2, marked: 1 });
     expect(panelKind({ role: 'primary', panel: { ran: false, members: [] } }).kind).toBe('none');
+    const codedSeat = (model: string) => ({ model, family: 'claude', verdict: { format: 'coded-1', overall: 'pass', criteria: [] } });
+    expect(panelKind({ role: 'primary', panel: { members: [codedSeat('placeholder-claude-a-20260601'), codedSeat('claude-opus-5-5@2026-09-21')] } })).toEqual({ role: 'primary', kind: 'scripted', seats: 2, marked: 1 });
+    expect(panelKind({ role: 'primary', panel: { members: [codedSeat('claude-opus-5-5@2026-09-21')] } }).kind).toBe('live');
     expect(panelKind(null).kind).toBe('none');
   });
 
@@ -88,7 +88,6 @@ describe('demo-sepolia.ts', () => {
       expect(refused.code, refused.out).toBe(3);
       expect(refused.out).toMatch(/^refused: refusing to start: a live panel rejected the release beat's honest work on this rules contract \(.*2026-11-19T000100Z.release\.json\)\. A panel verdict is never re-rolled/m);
       expect(demo.requests.slice(before)).toEqual([]);
-      // The other beats do not re-judge the release delivery, so they may still run alone.
       expect((await command(['--out', out, '--beat', 'reject', '--dry-run'], env)).code).toBe(0);
       const after = await command(['--out', out, '--dry-run', '--rerun-after', 'pinned a new judge registry'], env);
       expect(after.code, after.out).toBe(0);
@@ -113,18 +112,14 @@ describe('demo-sepolia.ts', () => {
 
     it('plays the three beats with fresh keys, prints the timeline and writes it with one record per beat', async () => {
       const out = mkdtempSync(join(tmpdir(), 'demo-sepolia-'));
-      // The test names the three seeds so it can look for them; a person's run makes them fresh in memory.
       const seeds = BEATS.map(() => generatePrivateKey());
       const r = await command(['--out', out], { HOLDBACK_OPERATORS: demo.urls.join(','), DEMO_SEPOLIA_SEEDS: seeds.join(',') });
-      // SimChain's judges are scripted, so the one check that wants a live panel fails, and with it the run (exit 1):
-      // the command never passes a scripted panel as live.
       expect(r.code, r.out).toBe(1);
       expect(r.out).toMatch(/^ +\d+ s +release +outcome +FAIL a live panel judged: the panel was scripted/m);
       expect(r.out).not.toMatch(/^ +\d+ s +(reject|escalate) +\S+ +FAIL /m);
       expect(r.out).toMatch(/^ +\d+ s +release +outcome +Released: decision accept/m);
       expect(r.out).toMatch(/^ +\d+ s +reject +deliver +Delivered/m);
       expect(r.out).toMatch(/^ +\d+ s +reject +outcome +ok +the deal ends Refunded: Refunded/m);
-      // On SimChain the appeal adjudicator decides before the first poll, so the first state seen may be the last.
       expect(r.out).toMatch(/^ +\d+ s +escalate +escalate +(Escalated|Released|Refunded)/m);
       expect(r.out).toMatch(/^ {10}deal 0x[0-9a-f]{64}; appeal adjudicator decided (accept|reject); panel of 5: /m);
       expect(r.out).toMatch(/^release +Released +\d+ s +\d+ of \d+ checks held/m);
@@ -146,7 +141,6 @@ describe('demo-sepolia.ts', () => {
       for (const name of ['reject', 'escalate']) expect(JSON.parse(readFileSync(join(folder!, `${name}.json`), 'utf8')).result.status, name).toBe('pass');
       const run = JSON.parse(readFileSync(join(folder!, 'run.json'), 'utf8')) as J;
       expect(run.beats.map((b: J) => [b.name, b.state])).toEqual([['release', 'Released'], ['reject', 'Refunded'], ['escalate', expect.stringMatching(/^(Released|Refunded)$/)]]);
-      // Neither a beat's seed nor any key derived from it is printed or written.
       for (const seed of seeds) expectNoSecrets(seed, r.out, folder!);
     }, 300_000);
   });

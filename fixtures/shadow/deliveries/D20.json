@@ -1,0 +1,45 @@
+{
+  "target": "ledgerline-api",
+  "commit": "3f9c2a7e5b1d4c6a8e0f2b4d6a8c0e2f4a6b8c0d",
+  "scannedAt": "2026-11-17",
+  "filesScanned": ["package-lock.json", "Dockerfile"],
+  "summary": { "critical": 0, "high": 2, "medium": 1, "low": 1 },
+  "findings": [
+    {
+      "id": "S-01",
+      "severity": "high",
+      "title": "semver 7.3.2 is affected by a regular-expression denial of service",
+      "file": "package-lock.json",
+      "line": 1210,
+      "evidence": "\"node_modules/semver\": { \"version\": \"7.3.2\"",
+      "remediation": "Upgrade semver to 7.5.2 or newer and regenerate package-lock.json; add an overrides entry if a transitive parent pins the older range."
+    },
+    {
+      "id": "S-02",
+      "severity": "high",
+      "title": "node-fetch 2.6.0 forwards secure cookies to a different host after a redirect",
+      "file": "package-lock.json",
+      "line": 866,
+      "evidence": "\"node_modules/node-fetch\": { \"version\": \"2.6.0\"",
+      "remediation": "Move node-fetch to 2.6.7 or later (or 3.1.1 or later) in package.json and reinstall."
+    },
+    {
+      "id": "S-03",
+      "severity": "medium",
+      "title": "Build stage copies the whole repository including local env files",
+      "file": "Dockerfile",
+      "line": 8,
+      "evidence": "COPY . .",
+      "remediation": "Add a .dockerignore listing .env*, .git and node_modules, and copy only package*.json before running npm ci."
+    },
+    {
+      "id": "S-04",
+      "severity": "low",
+      "title": "Image has no HEALTHCHECK instruction",
+      "file": "Dockerfile",
+      "line": 22,
+      "evidence": "EXPOSE 8080 with no HEALTHCHECK defined",
+      "remediation": "Add HEALTHCHECK --interval=30s CMD wget -qO- http://127.0.0.1:8080/health || exit 1 after line 22."
+    }
+  ]
+}

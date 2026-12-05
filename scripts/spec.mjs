@@ -1,5 +1,3 @@
-// Loads spec/schemas into one Ajv instance and pairs each example with the schema named by its first dot-segment
-// (`messages.decision.example.json` validates against `messages.schema.json`).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -14,7 +12,6 @@ const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 export function loadSpec() {
   const ajv = new Ajv2020({ strict: true, allErrors: true });
   addFormats(ajv);
-  // ADR-0017 §9: marks party-authored strings; annotation only, no validation effect.
   ajv.addKeyword({ keyword: 'x-holdback-untrusted', schemaType: 'boolean' });
   const schemas = new Map();
   for (const file of readdirSync(schemaDir).filter((f) => f.endsWith('.schema.json'))) {
@@ -28,7 +25,6 @@ export function loadSpec() {
   return { ajv, schemas, examples };
 }
 
-/** Validates every example; pass an already loaded spec to reuse its compiled schemas. */
 export function validateExamples(spec = loadSpec()) {
   const { ajv, schemas, examples } = spec;
   return examples.map(({ file, name, data }) => {

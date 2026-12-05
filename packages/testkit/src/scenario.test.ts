@@ -34,6 +34,14 @@ describe('scenario parser', () => {
     expect(() => parseScenario(minimal('steps:\n  - offer: { by: buyer }\n'), 't')).toThrow(/by/);
   });
 
+  it('reads a build pin, and refuses an unknown field, a malformed hash and half a template pair', () => {
+    const pair = 'build:\n  prompt_template: "0x' + 'ab'.repeat(32) + '"\n  appeal_prompt_template: "0x' + 'cd'.repeat(32) + '"\n  aggregation: agg-5\nsteps: []\n';
+    expect(parseScenario(minimal(pair), 't').build).toEqual({ promptTemplateHash: `0x${'ab'.repeat(32)}`, appealPromptTemplateHash: `0x${'cd'.repeat(32)}`, aggregationVersion: 'agg-5' });
+    expect(() => parseScenario(minimal('build: { colour: red }\nsteps: []\n'), 't')).toThrow(/build.colour/);
+    expect(() => parseScenario(minimal('build: { prompt_template: "0x12", appeal_prompt_template: "0x34" }\nsteps: []\n'), 't')).toThrow(/template hash/);
+    expect(() => parseScenario(minimal('build:\n  prompt_template: "0x' + 'ab'.repeat(32) + '"\nsteps: []\n'), 't')).toThrow(/both or neither/);
+  });
+
   it('rejects money written as a YAML number', () => {
     expect(() => parseScenario(minimal('faucet: { b: 10000 }\nsteps: []\n'), 't')).toThrow(/decimal string/);
     expect(() => parseScenario(minimal('faucet: { b: "1.5" }\nsteps: []\n'), 't')).toThrow(/decimal string/);
@@ -107,14 +115,11 @@ steps:
       { kind: 'refuses', actor: 'ramp-a' },
       { kind: 'offline', actor: 'ramp-b' },
     ]);
-    // Only an outside actor refuses this way: parties and adjudicators go offline, operators have operator_refuses.
     expect(() => parseScenario(minimal('steps:\n  - refuses: { actor: p }\n'), 't')).toThrow(/not an outside actor/);
-    // An outside actor has no account: the faucet cannot fund it, and it cannot share a name with an actor.
     expect(() => parseScenario(minimal('outside: [ramp-a]\nfaucet: { ramp-a: "1" }\nsteps: []\n'), 't')).toThrow(/ramp-a/);
     expect(() => parseScenario(minimal('outside: [b]\nsteps: []\n'), 't')).toThrow(/distinct/);
     expect(() => parseScenario(minimal('outside: [faucet]\nsteps: []\n'), 't')).toThrow(/reserved/);
     expect(() => parseScenario(minimal('outside: ramp-a\nsteps: []\n'), 't')).toThrow(/list/);
-    // `outside` is the Via the runner writes for an outside actor's act, so no actor may take the name (review L2).
     expect(() => parseScenario(minimal('operators: [outside]\nsteps: []\n'), 't')).toThrow(/reserved/);
     expect(() => parseScenario(minimal('steps: []\n').replace('seller: s', 'seller: outside'), 't')).toThrow(/reserved/);
     expect(() => parseScenario(minimal('outside: [outside]\nsteps: []\n'), 't')).toThrow(/reserved/);
@@ -123,9 +128,7 @@ steps:
   it('top_up: an outside actor adds money to a party address during the run (T-558)', () => {
     const s = parseScenario(minimal('outside: [ramp-b]\nsteps:\n  - top_up: { from: ramp-b, to: b, amount: "1050000000" }\n'), 't');
     expect(s.steps[0]).toEqual({ kind: 'top_up', from: 'ramp-b', to: 'b', amount: '1050000000' });
-    // From an outside actor only, to a party's address only (an adjudicator's faucet money is its bond).
     expect(() => parseScenario(minimal('steps:\n  - top_up: { from: p, to: b, amount: "1" }\n'), 't')).toThrow(/not an outside actor/);
-    // Only the buyer's paying address, until a fixture needs more (review L3).
     expect(() => parseScenario(minimal('outside: [r]\nsteps:\n  - top_up: { from: r, to: p, amount: "1" }\n'), 't')).toThrow(/paying address/);
     expect(() => parseScenario(minimal('outside: [r]\nsteps:\n  - top_up: { from: r, to: s, amount: "1" }\n'), 't')).toThrow(/paying address/);
     const split = (to: string) => minimal(`outside: [r]\nsteps:\n  - top_up: { from: r, to: ${to}, amount: "1" }\n`).replace('seller: s', 'seller: s, buyer_payment: w, seller_payout: sp');
@@ -156,7 +159,6 @@ steps:
     const s = parseScenario(minimal('steps:\n  - deliver: { by: seller, file: data/x.csv, buyer_envelope: wrong_key }\n'), 't');
     expect(s.steps[0]).toEqual({ kind: 'deliver', by: 'seller', via: 'direct', file: 'data/x.csv', buyerEnvelope: 'wrong_key' });
     expect(() => parseScenario(minimal('steps:\n  - deliver: { by: seller, file: data/x.csv, buyer_envelope: missing }\n'), 't')).toThrow(/buyer_envelope/);
-    // T-550: a standing delivery has no buyer envelope, and only it may be posted by the buyer.
     expect(parseScenario(minimal('steps:\n  - deliver: { by: buyer, file: data/x.csv, buyer_envelope: none }\n'), 't').steps[0]).toEqual({ kind: 'deliver', by: 'buyer', via: 'direct', file: 'data/x.csv', buyerEnvelope: 'none' });
     expect(() => parseScenario(minimal('steps:\n  - deliver: { by: buyer, file: data/x.csv }\n'), 't')).toThrow(/buyer posts only a standing delivery/);
   });

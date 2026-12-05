@@ -1,0 +1,3 @@
+HOLDBACK_AGENT_ANTHROPIC_API_KEY=op://crow-runner/runner-anthropic/credential
+HOLDBACK_AGENT_OPENAI_COMPATIBLE_API_KEY=op://crow-runner/runner-deepseek/credential
+HOLDBACK_AGENT_OPENAI_COMPATIBLE_BASE_URL=https://api.deepseek.com

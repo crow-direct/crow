@@ -1,7 +1,3 @@
-// Crow's product (T-444): the checked deal record of a public deal, sold through the seller adapter with Crow's signer
-// holding the selling key (T-443), against the public demo's own world on SimChain served in this process. The record
-// seller reads the operators through a stand-in that logs each request, so the test sees that it sends GET requests
-// only; it holds no key. A buyer that is not Crow's buys the record of another deal and gets that deal's record.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -68,13 +64,10 @@ describe('Crow sells the record of a public deal, through the adapter and its si
     const world = await PublicWorld.open({ storage: new MemoryStorage(), env: { OPERATOR_FEE_BPS: '0', OPERATOR_FEE_MIN: '0' }, faucetPerClient: 200, telemetryLog: () => {} });
     demo = await serveTwoOrigins(world, { tickMs: 100 });
     const found = (await (await fetch(`${demo.urls[0]}/.well-known/holdback.json`)).json()) as J;
-    // Another seller's public deal: what the buyer will ask Crow for the record of.
     const seller = await serveSeller(demo.urls, found, found.demo.token.id);
     const someone = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
     other = (await someone.quote(seller.quoteUrl, 'rows')).commitmentId;
     await seller.close();
-    // The record seller reads the same world through two more origins whose handler logs each request's method and
-    // path before the world answers it. No request is forwarded: the world itself answers.
     const reading = await serveTwoOrigins({ fetch: (req: Request, ctx: J) => (requests.push(`${req.method} ${new URL(req.url).pathname}`), world.fetch(req, ctx)), work: async () => {} });
     proxies.push(reading);
     const reads = reading.urls;
@@ -82,8 +75,6 @@ describe('Crow sells the record of a public deal, through the adapter and its si
     const dir = tmp();
     writeFileSync(join(dir, 'template.json'), JSON.stringify(recordTemplate()));
     config = (o: J = {}) => ({ ...shipped, ...recordAdapterConfig({ api: record.api, template: join(dir, 'template.json'), journal: join(tmp(), 'journal.json'), port: 0 }), pollMs: 50, log: () => {}, ...o });
-    // A probe with a throwaway key: the reviewers and the club the adapter's offers carry, which Crow's administrator
-    // writes into the signer's rules once. The product itself is the version 1 file's, unchanged.
     const probe = await startSellerAdapter(config(), { HOLDBACK_KEY: generatePrivateKey(), HOLDBACK_OPERATORS: demo.urls.join(',') });
     const buyer = await makeKeys(tmp(), { operators: demo.urls, log: () => {} });
     const q = await buyer.quote(`${probe.url}/quote`, { deal: other });
@@ -125,7 +116,6 @@ describe('Crow sells the record of a public deal, through the adapter and its si
     expect(work).toMatchObject({ record: 'holdback-deal-record/1', commitmentId: other, party: 'seller', row: { commitmentId: other } });
     expect(work.checks).toContainEqual(expect.objectContaining({ check: 'commitment ID', ok: true }));
     expect(await balance(c.treasury)).toBe(5_000_000n);
-    // Public reads only: every request the record seller sent was a GET.
     expect(requests.length).toBeGreaterThan(0);
     expect(requests.filter((r) => !r.startsWith('GET '))).toEqual([]);
   }, 120_000);
@@ -164,7 +154,6 @@ describe('Crow sells the record of a public deal, through the adapter and its si
   });
 });
 
-/** A stand-in operator: it serves a deal's terms at the given disclosure level, its token, and counts each request. */
 async function operator(level: string | null, seen: string[] = []): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
@@ -176,7 +165,7 @@ async function operator(level: string | null, seen: string[] = []): Promise<{ ur
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => new Promise((ok) => (server.closeAllConnections(), server.close(() => ok()))) };
 }
-const down = 'http://127.0.0.1:9'; // nothing listens on the discard port
+const down = 'http://127.0.0.1:9';
 
 describe('the record seller\'s own calls', () => {
   const open: Array<{ close(): Promise<void> }> = [];
@@ -223,13 +212,10 @@ describe('the record seller\'s own calls', () => {
     open.push(a);
     const r = await serve([a.url, down]);
     const job = `${ID}.${'0'.repeat(16)}`;
-    // Not started here: the poll starts it.
     expect((await fetch(r.api.result.replace('{jobId}', job))).status).toBe(202);
     await new Promise((ok) => setTimeout(ok, 300));
     const before = seen.length;
     expect(before).toBeGreaterThan(0);
-    // The stand-in serves too little for a record, so the job fails; the next poll runs it again. The record retries
-    // the operator that is down for about 2 s first (T-492), so poll until the second run reaches the stand-in.
     const end = Date.now() + 10_000;
     while (seen.length <= before && Date.now() < end) {
       expect((await fetch(r.api.result.replace('{jobId}', job))).status).toBe(202);

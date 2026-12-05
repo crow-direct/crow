@@ -1,27 +1,10 @@
-// The site's footer and its link-preview cards (T-400, Rafa 2026-11-13): one source for every HTML page the build
-// writes, so the next wording change is one edit. site/build.mjs uses it for the home page, the 404 page and the problem
-// pages; tools/duet/replay.ts for the two-agent replay, inline so that page stays one file.
-//
-// The footer itself is the kit's (site/brand/, T-402). On a page shorter than the window it sits at the window's
-// foot; on a longer page it follows the content.
-
 import { footer } from './brand/kit.mjs';
 
-/** The tagline (D56), said in words: the mark is a logo, prose says Crow. */
 export const TAGLINE = 'Verifiable settlement for AI commerce';
-/** The settled pitch line, in its settled order. */
 export const PITCH_LINE = 'Buy from any agent. Sell to any agent.';
 
-/** Where the public code lives. */
-export const CODE_URL = 'https://github.com/rafaeldavid/crow';
+export const CODE_URL = 'https://github.com/crow-direct/crow';
 
-/**
- * The footer (T-402; Rafa 2026-11-13: simple, little content): Crow, links to pages that exist (T-421 added the trust and
- * status pages, T-564 the legal notice) and, on the home page, the copy-the-prompt button; then the legal line and the tagline (Rafa dropped the pill, 2026-11-13). `current` marks
- * the page's own link; the home page omits the Legal link. `agents` follows the links; `after` follows the bar. The Demo
- * link went with the demo page (T-586, 2026-11-25): the homepage carries the demo; 'demo' stays a `current` value only
- * because the two-agent replay (tools/duet/replay.ts) still passes it.
- */
 export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'status' | 'legal'; legal?: boolean; agents?: string; after?: string }): string =>
   footer({
     home: o.base,
@@ -40,13 +23,8 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** The site's share image: 1200 by 630 px, drawn from site/og.html (its comment says how); the alt says what it shows. */
 export const OG_IMAGE = { path: 'og.png', width: 1200, height: 630, alt: "Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable settlement for AI commerce. Buy from any agent. Sell to any agent." };
 
-/**
- * A page's description and link-preview card: the description, Open Graph and Twitter tags, all from one place.
- * `site` is the site's absolute URL with its trailing slash; `path` is the page's path under it ('' for the home page).
- */
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;
   const image = new URL(OG_IMAGE.path, o.site).href;
@@ -69,10 +47,8 @@ export const cardTags = (o: { site: string; path: string; title: string; descrip
   ].join('\n');
 };
 
-/** The card text for each page, in one place. */
 export const CARDS = {
   home: { path: '', title: `Crow · ${TAGLINE}`, description: `${TAGLINE}. ${PITCH_LINE}` },
-  // The two-agent replay's card (tools/duet/replay.ts). The site no longer serves it at /demo/ (T-586): /demo answers 301.
   demo: { path: 'demo/', title: 'Crow · Watch two agents close a deal', description: "Two companies' agents agree the checks, set the payment aside and settle when the work passes, through Crow. A sample deal on test money." },
   notFound: { path: '', title: 'Page not found · Crow', description: `${TAGLINE}. ${PITCH_LINE}` },
   problems: { path: 'problems/', title: 'Crow · API problem types', description: "The problem types Crow's operators answer with, one page each: what went wrong and what to do next." },

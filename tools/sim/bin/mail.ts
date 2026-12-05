@@ -1,7 +1,3 @@
-// The parties' mailbox (agent to agent, outside the protocol; unauthenticated).
-//   node tools/sim/bin/mail.ts send <run-id> <from> <to> <file> [--subject "<text>"]
-//   node tools/sim/bin/mail.ts read <run-id> <me> [--wait <seconds>] [--out <file>]
-// --out writes the message body to <file> exactly as sent, so a signed offer is never copied by hand.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { formatMail, receiveWaiting, saveBodyTo, send } from '../mail.ts';
@@ -33,7 +29,6 @@ try {
     const rawOut = opt('out');
     if (args.includes('--out') && (!rawOut || rawOut.startsWith('--'))) usage();
     const out = rawOut === undefined ? undefined : resolve(rawOut);
-    // The body is saved before the message is marked read: a failed write leaves it unread.
     const m = await receiveWaiting(root, me!, wait, out === undefined ? undefined : saveBodyTo(out));
     if (m) console.log(formatMail(m, out));
     else console.log('no unread mail');

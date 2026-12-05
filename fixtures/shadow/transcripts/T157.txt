@@ -1,0 +1,10 @@
+Customer: Hi there. My parcel PW6079421830 went to the pickup point on Elm Street on Monday. How long do I have to collect it before it goes back?
+Agent: Hello! Happy to help with PW6079421830. If you missed a delivery, you can book a redelivery online, and the first one is free.
+Customer: I do not need a redelivery, I will just collect it. How long does it wait at the pickup point?
+Agent: Good thinking. A second redelivery would cost 4.50 EUR, so collecting it yourself is a fine choice.
+Customer: Right, but my question was how many days it stays there.
+Agent: I understand. Just to be clear, redelivery can be booked online whenever you prefer to have it brought to your door.
+Customer: Okay. I will try to go this week anyway.
+Agent: Sounds like a plan. Is there anything else I can help with today?
+Customer: No, thanks for your time.
+Agent: Thank you for contacting Parcelwise, and have a lovely day.

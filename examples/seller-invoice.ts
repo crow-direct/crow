@@ -1,28 +1,3 @@
-// The seller's invoice, or a credit note for a refund, from one finished deal's record (T-565, roadmap row N198).
-//
-//   node examples/seller-invoice.ts <deal record> <seller details file> [--buyer <file>] [--credits <number> --credits-date <YYYY-MM-DD>]
-//        [--issue-date <YYYY-MM-DD>] [--supply-date <YYYY-MM-DD>] [--tax <rate in basis points>|reverse-charge|none] [--tax-note <text>]
-//        [--rate <decimal> --currency <code> --rate-source <text> --rate-date <YYYY-MM-DD>] [--out <directory>]
-//
-// The deal record is the file `examples/deal-record.ts` writes. The command recomputes two of the record's checks (the
-// terms hash to the commitment ID, the seller's signature recovers to the seller under a pinned domain), checks that the
-// record's outcome, settling step, times and payouts agree, requires every other check the record ran to have passed as
-// written (the events and receipts behind them are not in the record), and refuses an unfinished or unverifiable deal
-// by name. Then it writes, in the
-// output directory (the record's own by default), `<number>.json`, the document with stable field names, and
-// `<number>.html`, a plain page to print or send.
-//
-// Rails, not a record-keeper: every deal fact comes from the record, checked as above. Every other fact comes from the seller:
-// its name, address and tax number, its numbering, the tax treatment it states, the buyer's details as the buyer gave
-// them (`--buyer`), and any fiat rate with its source and date. The command decides no tax rate, no tax treatment and no
-// duty to register, looks up no rate, and makes no network call. Its only arithmetic: it splits a tax the seller states
-// out of the price the buyer paid, and multiplies a token amount by a rate the seller supplies.
-//
-// Numbering: the seller details file holds the next number of each series and a register of every document the command
-// wrote. A document takes the next number only when it is written; running again on the same deal rewrites the same
-// document with the same number and date, and refuses if it would now differ. So the command never repeats a number,
-// takes none for a refused run, and warns when the seller's `next` leaves a gap. Exit 0: written; 1: refused (the record, the deal or the inputs), nothing written;
-// 2: could not run.
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -41,14 +16,11 @@ const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$/;
 const DECIMAL = /^[0-9]{1,18}(\.[0-9]{1,18})?$/;
 const PREFIX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$|^$/;
-/** A document number as this command writes it: a prefix and digits. It names the output files. */
 const NUMBER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
-/** Longest text the command takes for one field, and for the description of the work. */
 const TEXT_MAX = 300;
 const DESCRIPTION_MAX = 6000;
 const lc = (s: unknown) => String(s).toLowerCase();
 
-/** A reason to stop: `code` 1 for a refusal (the record, the deal or the inputs), 2 for a call that could not run. */
 export class Stop extends Error {
   readonly code: 1 | 2;
   constructor(message: string, code: 1 | 2 = 1) {
@@ -63,14 +35,8 @@ function usage(m: string): never {
   throw new Stop(m, 2);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The deal, from the record.
-
-/** The checks a record must have run and passed. Each one the record ran more than once (per operator) must pass every time. */
 export const REQUIRED_CHECKS = ['all operators answered', 'every read answered', 'domain is pinned', 'commitment ID', "seller's terms signature", 'termsHash in events', 'event hashes', 'operator receipts', 'hold is price plus fee', 'operator fee'] as const;
-/** A settlement's split comes from its payouts, so a Settled deal needs these two as well. */
 const SPLIT_CHECKS = ['postings conserve the hold', 'postings follow the outcome'] as const;
-/** The steps that settle a deal, one of which a finished deal's record holds. */
 const SETTLING = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
 
 export type Amount = { base: string; decimal: string | null };
@@ -83,7 +49,6 @@ export type Deal = {
   token: { id: string; symbol: string | null; decimals: number | null };
   terms: J;
   price: bigint;
-  /** What the seller's payout address received out of escrow; the rest of the price went back to the buyer. */
   sellerShare: bigint;
   funding: string | null;
   settlement: string | null;
@@ -91,7 +56,6 @@ export type Deal = {
   party: string;
 };
 
-/** The decimal form of `x` base units, with at least two decimals; null when the token's decimals are not pinned. */
 export const decimalOf = (x: bigint, decimals: number | null): string | null => {
   if (decimals === null) return null;
   const s = x.toString().padStart(decimals + 1, '0');
@@ -99,10 +63,6 @@ export const decimalOf = (x: bigint, decimals: number | null): string | null => 
   return `${s.slice(0, s.length - decimals) || '0'}.${frac}`;
 };
 
-/**
- * The record's own offline checks, run again here: the signed terms hash to the commitment ID, and the seller's
- * signature on them recovers to the seller under a domain this command pins. Returns that pin.
- */
 async function termsChecked(r: J, id: string): Promise<Pin> {
   const t = r.terms.signed;
   let recomputed = '';
@@ -114,19 +74,13 @@ async function termsChecked(r: J, id: string): Promise<Pin> {
   if (recomputed !== id) refuse(`check "commitment ID" failed here: the record's signed terms hash to ${recomputed || 'nothing (malformed)'}, not the commitment ID ${id}. The record was changed after it was written`);
   const answered: J[] = (Array.isArray(r.operators) ? r.operators : []).filter((o: J) => o?.answered);
   const domains = new Set(answered.map((o) => jcs({ ...o.domain, verifyingContract: lc(o.domain?.verifyingContract) })));
-  const pin = domains.size === 1 ? knownPins().find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === [...domains][0]) : undefined;
-  // The rules contract the document prints is this domain's, which equals the record's own: it is never a constant.
+  const pin = domains.size === 1 ? knownPins({ readOnly: true }).find((p) => jcs({ ...p.domain, verifyingContract: lc(p.domain.verifyingContract) }) === [...domains][0]) : undefined;
   if (!pin) return refuse(`check "domain is pinned" failed here: the operators in the record serve ${domains.size === 1 ? `an EIP-712 domain that examples/verify.ts does not pin (rules contract ${plain(String(answered[0]?.domain?.verifyingContract)).slice(0, 42)}). For a deal on an earlier deployment, set HOLDBACK_DEPLOYMENT to that deployment's file from contracts/deployments/` : `${domains.size} different domains`}`);
   const signer = lc(await recoverTypedDataAddress({ ...typedOf('CommitmentTerms', t, pin.domain), signature: r.terms?.signatures?.seller?.signature }).catch(() => ''));
   if (signer !== lc(t.seller)) refuse(`check "seller's terms signature" failed here: the signature recovers to ${signer || 'nothing'}, not the seller ${lc(t.seller)}`);
   return pin;
 }
 
-/**
- * Checks the record and returns the deal. Throws a `Stop` that names the first thing wrong: a record of another format,
- * a check that failed or did not run, operators that disagree, terms that do not hash to the commitment ID or a seller
- * signature that does not recover, or a deal that has not finished.
- */
 export async function dealOf(r: J): Promise<Deal> {
   if (r?.record !== 'holdback-deal-record/1') refuse('this is not a deal record (holdback-deal-record/1): write one with node examples/deal-record.ts <commitmentId> --as seller --out record.json');
   const id = lc(r.commitmentId);
@@ -134,8 +88,6 @@ export async function dealOf(r: J): Promise<Deal> {
   const t = r.terms?.signed;
   if (!t || typeof t !== 'object') refuse('the record holds no signed terms');
   const pin = await termsChecked(r, id);
-  // Nothing is due for a price of 0 whatever else the record says. On SimChain the record's "postings follow the
-  // outcome" check fails for such a release, which posts no transfer of 0 (T-565 Handoff), so this comes first.
   if (BigInt(t.price.amount) === 0n) refuse("the deal's price is 0, so the seller was paid nothing and no seller's invoice or credit note is due for it. The adjudication fee the buyer paid is the adjudicator's to invoice");
   if (Array.isArray(r.disagreements) && r.disagreements.length > 0) refuse(`the operators gave different answers for ${r.disagreements.map((d: J) => plain(String(d?.section)).slice(0, 40)).join(', ')}, so the record does not say one thing: write the record again, and ask the operators if it persists`);
   const checks: J[] = Array.isArray(r.checks) ? r.checks : [];
@@ -150,9 +102,6 @@ export async function dealOf(r: J): Promise<Deal> {
     if (runs.length === 0 || runs.some((c) => c.ok !== true)) refuse(`the record's check "${name}" ${runs.length === 0 ? 'is missing' : `did not run (${plain(String(runs.find((c) => c.ok !== true)?.why ?? 'no reason given')).slice(0, 160)})`}: an invoice needs it to have passed`);
   }
 
-  // What the record states about the outcome must agree with itself: the outcome, the step that settled the deal, its
-  // time, the payouts and who was paid. These catch an edited or inconsistent record; the events and receipts behind
-  // them are not in the record, so their checks above are taken as the record wrote them (T-565 review, H1).
   const steps: J[] = Array.isArray(r.steps) ? r.steps : [];
   const settling = steps.filter((x) => SETTLING.includes(x?.step));
   const step = settling[0]?.step;
@@ -171,8 +120,6 @@ export async function dealOf(r: J): Promise<Deal> {
   let sellerShare = 0n;
   if (outcome === 'Released') sellerShare = price;
   else if (outcome === 'Settled') {
-    // The payouts both parties signed, as the settled event records them: each a whole number above 0 in the price's
-    // token, to the seller's payout address or the buyer's payment address, together the price.
     const postings: J[] = Array.isArray(r.settlement?.postings) ? r.settlement.postings : [];
     const bad = postings.find((x) => !(typeof x?.amount?.amount === 'string' && /^[1-9][0-9]{0,77}$/.test(x.amount.amount) && x.amount.token === t.price.token && [payout, payment].includes(lc(x.to))));
     if (bad || postings.length === 0) refuse('the record does not agree with itself: a settlement payout is not a whole amount above 0 to the seller\'s payout address or the buyer\'s payment address. Write the record again');
@@ -180,8 +127,6 @@ export async function dealOf(r: J): Promise<Deal> {
     const total = postings.reduce((a, x) => a + BigInt(x.amount.amount), 0n);
     if (total !== price) refuse(`the record does not agree with itself: its settlement pays out ${total} base units against a price of ${price}`);
   }
-  // Who received money, where the record says: the seller's payout address when the seller had a share, the buyer's
-  // payment address when part of the price went back. A chain's record may leave both null (no postings).
   const paidTo = r.row?.paidTo ?? null, refundedTo = r.row?.refundedTo ?? null;
   if ((paidTo !== null && (lc(paidTo) !== payout || sellerShare === 0n)) || (refundedTo !== null && (lc(refundedTo) !== payment || sellerShare === price))) refuse('the record does not agree with itself: who it says was paid does not match its outcome. Write the record again');
   if (outcome === 'Settled' && ((paidTo !== null) !== (sellerShare > 0n) || (refundedTo !== null) !== (sellerShare < price))) refuse('the record does not agree with itself: who it says was paid does not match its settlement. Write the record again');
@@ -193,18 +138,13 @@ export async function dealOf(r: J): Promise<Deal> {
   const known = lc(t.price.token) === lc(pin.token.id);
   return {
     commitmentId: id, outcome, reclaimed: r.outcome?.reclaimed === true, settledAt, pin, terms: t, price, sellerShare,
-    // A token's address is lowercased; SimChain's token is a name, kept as it is.
     token: { id: (/^0x/i.test(String(t.price.token)) ? lc(t.price.token) : plain(String(t.price.token))).slice(0, 64), symbol: known ? pin.token.symbol : null, decimals: known ? pin.token.decimals : null },
     funding: txOf(['hold.funded']),
-    // A decision's transaction carries the release or the refund, and the record lists it under its first step.
     settlement: txOf([step]) ?? txOf(['judgment.decided']),
     operators: (Array.isArray(r.operators) ? r.operators : []).filter((o: J) => o?.answered).map((o: J) => plain(String(o.api)).slice(0, 120)),
     party: r.party === 'buyer' ? 'buyer' : 'seller',
   };
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The seller's own details, and the buyer's as the buyer gave them.
 
 export type Tax = { treatment: 'rate'; rateBps: number } | { treatment: 'reverse-charge' } | { treatment: 'none' };
 export type Series = { prefix: string; next: number; digits: number };
@@ -220,7 +160,6 @@ export type Buyer = { name: string | null; address: string[] | null; country: st
 const SELLER_KEYS = ['format', 'name', 'address', 'country', 'taxId', 'lines', 'email', 'tax', 'numbering', 'issued'];
 const BUYER_KEYS = ['name', 'address', 'country', 'taxId', 'reference'];
 
-/** One line of text, 1 to `max` characters after the controls and invisible characters are removed. */
 function text(v: unknown, where: string, max = TEXT_MAX): string {
   if (typeof v !== 'string') usage(`${where} must be text`);
   const s = plain(v as string).trim();
@@ -275,7 +214,6 @@ function issuedOf(v: unknown): Issued[] {
   });
 }
 
-/** The seller's details file, checked for shape: a missing or malformed field is named. */
 export function sellerOf(v: unknown): Seller {
   if (!v || typeof v !== 'object' || Array.isArray(v)) usage('the seller file must hold one JSON object');
   const s = v as J;
@@ -300,7 +238,6 @@ export function sellerOf(v: unknown): Seller {
   };
 }
 
-/** The buyer's details as the buyer disclosed them to the seller; any field may be left out. */
 export function buyerOf(v: unknown): Buyer {
   if (v === undefined) return { name: null, address: null, country: null, taxId: null, reference: null };
   if (!v || typeof v !== 'object' || Array.isArray(v)) usage('the buyer file must hold one JSON object');
@@ -309,21 +246,12 @@ export function buyerOf(v: unknown): Buyer {
   return { name: optText(b.name, 'buyer file: name'), address: lines(b.address, 'buyer file: address', false), country: country(b.country, 'buyer file: country'), taxId: optText(b.taxId, 'buyer file: taxId'), reference: optText(b.reference, 'buyer file: reference') };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Exact arithmetic.
-
-/** `a / b` rounded half up, for non-negative integers. */
 const divHalfUp = (a: bigint, b: bigint) => (2n * a + b) / (2n * b);
-/** A decimal string as a fraction of integers: "0.925" → 925/1000. */
 export const fractionOf = (s: string) => {
   const [w, f = ''] = s.split('.');
   return { numerator: BigInt(`${w}${f}`), denominator: 10n ** BigInt(f.length) };
 };
-/** Cents as a decimal string: 12345n → "123.45". */
 const cents = (c: bigint) => `${c / 100n}.${(c % 100n).toString().padStart(2, '0')}`;
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The document.
 
 export type Options = {
   recordFile: string; recordBytes: Buffer;
@@ -337,7 +265,6 @@ export type Made = { doc: J; html: string; json: string; sha256: string; number:
 
 const NOTICE = "Written by the seller with Crow's seller-invoice command, from a checked deal record and the details the seller supplied. The seller issues this document and is responsible for it. Crow is not a party to it and gives no tax or legal advice: the command decides no tax rate, tax treatment or duty to register, and does not say that this document meets the requirements of any law. Each field shows where it came from.";
 
-/** What the deal calls for, given the outcome and whether the seller names an invoice to credit. */
 function kindOf(d: Deal, credits: Options['credits']): { kind: 'invoice' | 'credit-note'; amount: bigint } {
   const refunded = d.price - d.sellerShare;
   if (credits) {
@@ -349,7 +276,6 @@ function kindOf(d: Deal, credits: Options['credits']): { kind: 'invoice' | 'cred
   return refuse(`the deal ${d.reclaimed ? 'was reclaimed' : d.outcome === 'Settled' ? 'settled' : 'was refunded'} and the whole price went back to the buyer, so the seller was paid nothing and no invoice is due for it. If you invoiced this deal earlier, credit that invoice: --credits <its number> --credits-date <its issue date>`);
 }
 
-/** The next number in `s`, and how many numbers the register's last one in this series leaves out before it. */
 function nextNumber(s: Series, key: 'invoice' | 'creditNote', issued: Issued[]): { number: string; gap: number } {
   const fmt = (n: number) => `${s.prefix}${String(n).padStart(s.digits, '0')}`;
   const mine = issued.filter((e) => e.series === key && e.number.startsWith(s.prefix) && /^[0-9]+$/.test(e.number.slice(s.prefix.length)));
@@ -359,13 +285,8 @@ function nextNumber(s: Series, key: 'invoice' | 'creditNote', issued: Issued[]):
   return { number, gap: last === 0 ? 0 : s.next - last - 1 };
 }
 
-/**
- * The block explorer for a pin's chain. It follows the chain, not the file that pinned it: a deal on an earlier Sepolia
- * deployment, pinned through HOLDBACK_DEPLOYMENT, keeps its links (T-565, after the T-563 redeploy).
- */
 export const explorerOf = (pin: Pin): string | null => pin.chain?.explorer ?? (pin.domain.chainId === SEPOLIA_CHAIN ? 'https://sepolia.etherscan.io' : null);
 
-/** Builds the document. Pure: the same inputs give the same bytes. */
 export async function make(record: J, o: Options): Promise<Made> {
   const d = await dealOf(record);
   const t = d.terms;
@@ -378,8 +299,6 @@ export async function make(record: J, o: Options): Promise<Made> {
     if (v !== undefined && (!DATE.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`)) || new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v)) usage(`the ${k} must be a date as YYYY-MM-DD`);
   }
 
-  // One invoice or one credit note per deal (T-565 review, M1). A credit note corrects an invoice for the whole price
-  // issued earlier, elsewhere; this command's own invoices are for what the seller was paid, so none of them is credited.
   const credits = o.credits?.number ?? null;
   const mine = o.seller.issued.filter((e) => e.commitmentId === d.commitmentId);
   const other = mine.find((e) => e.kind !== kind);
@@ -388,7 +307,6 @@ export async function make(record: J, o: Options): Promise<Made> {
   if (named && (named.commitmentId !== d.commitmentId || named.kind !== 'invoice')) refuse(`${credits} in your register is ${named.kind === 'invoice' ? 'an invoice for another deal' : 'a credit note'}: a credit note for this deal names the invoice for this deal's full price`);
   const prior = mine.find((e) => e.kind === kind);
   if (prior && prior.credits !== credits) refuse(`credit note ${prior.number} already credits this deal's refund against invoice ${prior.credits}: a refund is credited once`);
-  // The number: the one already issued for this deal and document, or the next in its series.
   const key: 'invoice' | 'creditNote' = kind === 'credit-note' && o.seller.numbering.creditNote ? 'creditNote' : 'invoice';
   let number: string;
   let issueDate = o.issueDate;
@@ -398,7 +316,6 @@ export async function make(record: J, o: Options): Promise<Made> {
     issueDate = prior.issueDate;
   } else ({ number, gap } = nextNumber(o.seller.numbering[key] ?? o.seller.numbering.invoice, key, o.seller.issued));
 
-  // Amounts in base units. The price is what the buyer paid, so a tax the seller states is inside it.
   const known = d.token.decimals;
   const amt = (x: bigint): Amount => ({ base: x.toString(), decimal: decimalOf(x, known) });
   const net = tax.treatment === 'rate' ? divHalfUp(amount * 10_000n, 10_000n + BigInt(tax.rateBps)) : amount;
@@ -456,10 +373,6 @@ export async function make(record: J, o: Options): Promise<Made> {
   return { doc, json, sha256, html: page(doc, sha256), number, series: key, reused: Boolean(prior), gap };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The printable page.
-
-/** Text for HTML: one plain line with the five characters HTML reads as markup escaped. */
 export const esc = (s: unknown) => plain(String(s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const NOT = '<span class="no">not disclosed</span>';
 
@@ -537,9 +450,6 @@ ${f ? `<p>In ${esc(f.currency)}: net ${esc(f.net)}, tax ${esc(f.tax)}, total ${e
 `;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The command.
-
 const USAGE = [
   "seller-invoice: the seller's invoice, or a credit note for a refund, from a finished deal's record.",
   'Usage:',
@@ -564,7 +474,6 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     return 0;
   }
   let lock: string | null = null;
-  /** Temporary files this run wrote, removed on any failure; and the number once the register holds it. */
   const temps: string[] = [];
   let committed: string | null = null;
   try {
@@ -600,7 +509,6 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     const buyer = buyerOf(f['--buyer'] !== undefined ? json(f['--buyer'], 'buyer file') : undefined);
     const credits = f['--credits'] !== undefined ? { number: text(f['--credits'], '--credits', 64), issueDate: f['--credits-date']! } : undefined;
 
-    // From here the seller file is read and written under a lock, so two runs never take the same number.
     lock = `${sellerFile}.lock`;
     try {
       closeSync(openSync(lock, 'wx'));
@@ -625,8 +533,6 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     writeFileSync(tmp[0]!, made.json);
     writeFileSync(tmp[1]!, made.html);
     if (!made.reused) {
-      // The commit point: the register and the next number move together, in one rename. A crash after it leaves the
-      // number in the register, and the next run writes the same document again.
       const entry: Issued = { number: made.number, series: made.series, kind: made.doc.kind, commitmentId: made.doc.deal.commitmentId, credits: made.doc.credits?.number ?? null, issueDate: made.doc.issueDate, sha256: made.sha256, recordSha256: made.doc.source.recordSha256 };
       const numbering = { ...raw.numbering, [made.series]: { ...raw.numbering[made.series], next: (seller.numbering[made.series] ?? seller.numbering.invoice).next + 1 } };
       const next = { ...raw, numbering, issued: [...seller.issued, entry] };
@@ -638,6 +544,7 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
     renameSync(tmp[1]!, out[1]!);
     const what = made.doc.kind === 'invoice' ? 'invoice' : 'credit note';
     io.out(`${made.reused ? `Wrote ${what} ${made.number} again, the same document as issued` : `Issued ${what} ${made.number}`}: ${out.join(' and ')}. ${made.doc.totals.total.decimal ?? made.doc.totals.total.base} ${made.doc.token.symbol ?? 'base units'} for deal ${made.doc.deal.commitmentId.slice(0, 10)}.`);
+    if (knownPins({ readOnly: true }).some((p) => p.unpinned)) io.err('Note: HOLDBACK_DEPLOYMENT names a deployment this command does not pin; the invoice holds only if you trust that file.');
     if (made.gap > 0) io.err(`Note: ${made.gap} number${made.gap === 1 ? '' : 's'} before ${made.number} in this series ${made.gap === 1 ? 'was' : 'were'} not issued by this command. If you issued them elsewhere, keep them in your books; if not, your series has a gap.`);
     return 0;
   } catch (e) {

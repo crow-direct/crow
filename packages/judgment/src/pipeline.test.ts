@@ -14,7 +14,6 @@ const SEATS: PanelSeat[] = [
 const verdict = (overall: 'pass' | 'fail', score = 4, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ criteria: RUBRIC.criteria.map((c) => ({ id: c.id, score, evidence: 'ok' })), overall, injectionSuspected: false, rationale: 'r', ...extra });
 
-/** A fake provider: per judge, a queue of responses. Records every request it receives. */
 function fake(script: Record<string, Array<JudgeResponse | ((r: JudgeRequest) => JudgeResponse)>>) {
   const calls: JudgeRequest[] = [];
   const provider: JudgeProvider = {
@@ -82,7 +81,7 @@ describe('pipeline: happy path and record shape', () => {
     const record = {
       commitmentId: `0x${'11'.repeat(32)}`,
       attempt: 1,
-      deliveryHash: `0x${'22'.repeat(32)}`, // ADR-0029: the delivery judged
+      deliveryHash: `0x${'22'.repeat(32)}`,
       adjudicator: ADJUDICATOR,
       role: 'primary',
       ...result.value,
@@ -138,7 +137,6 @@ describe('pipeline: screen and canary', () => {
     expect(result.value.screen.flagged).toBe(true);
     expect(result.value.aggregate.decision).toBe('reject');
     expect(result.value.aggregate.reasons).toContain('screen flagged; see screen.signals');
-    // The same delivery and verdicts on the first-instance template still escalate.
     const first = fake({ 'claude-a': [okText(verdict('fail', 0))], 'gpt-a': [okText(verdict('fail', 0))], 'gemini-a': [okText(verdict('fail', 0))] });
     const again = await run({ text, provider: first.provider });
     expect(again.result.ok && again.result.value.aggregate.decision).toBe('escalate');
@@ -372,7 +370,7 @@ describe('pipeline: red-team round fixes', () => {
   });
 
   it('escalates without the panel when the check budget runs out', async () => {
-    const rows = Array.from({ length: 300 }, () => 'a'.repeat(9000)).join('\n');
+    const rows = Array.from({ length: 100 }, () => 'a'.repeat(9000)).join('\n');
     const f = allPass();
     const { result } = await run({
       provider: f.provider,

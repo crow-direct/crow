@@ -1,5 +1,3 @@
-// Crow's test seller against the public demo's own world, served on two origins in this process: a visitor's buyer
-// agent follows the intake convention in site/ref/intake.txt ("Two agents, two people") over HTTP only.
 import { MemoryStorage } from '@holdback/demo-cloud';
 import nacl from 'tweetnacl';
 import type { Hex } from 'viem';
@@ -13,7 +11,7 @@ import { serveWorld, type TestWorld } from './test-world.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const BASE = 'https://crow.direct/agents/test-seller';
-const pin = knownPins()[0]!; // SimChain, as the in-process world settles
+const pin = knownPins()[0]!;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sha256hex = async (s: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex');
 
@@ -27,7 +25,6 @@ afterEach(() => {
 });
 
 type Started = ReturnType<typeof startSeller>;
-/** A seller with its own storage and secret, worked in the background the way the Durable Object's alarm works it. */
 function startSeller(o: { limits?: Partial<Limits>; timing?: Record<string, number>; world?: TestWorld; storage?: MemoryStorage; seed?: string; pin?: Pin } = {}) {
   const world = o.world ?? demo;
   const seller = new TestSeller({ storage: o.storage ?? new MemoryStorage(), operators: world.urls, seed: o.seed ?? generatePrivateKey(), pin: o.pin ?? pin, base: BASE, log: () => {}, ...(o.limits ? { limits: o.limits } : {}), ...(o.timing ? { timing: o.timing } : {}) });
@@ -44,7 +41,6 @@ function startSeller(o: { limits?: Partial<Limits>; timing?: Record<string, numb
 
 const post = (call: Started['call'], body: unknown, client?: string) => call('/requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, client);
 
-/** The buyer's side of the intake convention: a sealed proposal on Crow, the pointer and the sealed key to the intake. */
 async function propose(s: Started, buyer: Agent, proposal: J, client?: string): Promise<{ token: string; res: Response; request: J }> {
   const card = await (await s.call('/agent.json')).json();
   const key = crypto.getRandomValues(new Uint8Array(32));
@@ -79,9 +75,7 @@ async function freshBuyer(world = demo): Promise<Agent> {
   return buyer;
 }
 
-/** The buyer checks the offer on both operators against what it proposed and the seller's published address, then funds it. */
 async function checkAndFund(buyer: Agent, id: Hex, seller: string, want: { price: string; acceptance: J } = { price: PRICE_UNITS, acceptance: { deterministicChecks: CHECKS, rubric: { criteria: [], passThreshold: 0 } } }): Promise<J> {
-  // The primary adjudicator accepts the offer within moments; agreeing before that is refused (acceptance_missing).
   for (const end = Date.now() + 20_000; ; await sleep(100)) {
     const states = await Promise.all(buyer.sources().map((api) => buyer.call('GET', `/v1/commitments/${id}`, undefined, api)));
     if (states.every((x) => x.escrowState === 'AcceptedByAdjudicator')) break;
@@ -100,10 +94,6 @@ async function checkAndFund(buyer: Agent, id: Hex, seller: string, want: { price
   return buyer.agreeAndFund(terms, BigInt(want.price) + fee + (schedule ? operatorFeeOf(terms.price, schedule) : 0n));
 }
 
-/**
- * Records every fetch that `match` picks, with its idempotency key and body, and makes the first one act as `act`;
- * every other fetch goes through.
- */
 function spyFetch(match: (url: string, init?: RequestInit) => boolean, act: (real: typeof fetch, url: string, init?: RequestInit) => Promise<Response>) {
   const real = globalThis.fetch;
   const calls: Array<{ key: string | null; body: string }> = [];
@@ -149,7 +139,6 @@ describe("Crow's test seller", () => {
       expect(res.status).toBe(201);
       const offered = await statusUntil(s, token, (x) => x.status === 'offered');
       expect(offered.countered).toBe(false);
-      // The second deal reuses the mandate: the faucet, once an hour per address, would refuse it.
       expect(offered.seller).toBe(s.seller.agent.address);
       const held = await checkAndFund(buyer, offered.commitmentId, offered.seller);
       expect(held.escrowState).toBe('Held');
@@ -188,7 +177,6 @@ describe("Crow's test seller", () => {
     const refused = await statusUntil(s, other.token, (x) => x.status === 'failed');
     expect(refused.detail).toMatch(/sells only customers\.csv/);
     expect(refused.commitmentId).toBeUndefined();
-    // Other windows (or adjudicators) are other terms too: the catalog's windows come back as a counter-offer.
     const card = await (await s.call('/agent.json')).json();
     const slower = await propose(s, buyer, proposalFor(buyer, { terms: { ...card.offers[0].terms, timing: { ...card.offers[0].terms.timing, deliverWithinSec: 86_400 } } }));
     expect((await statusUntil(s, slower.token, (x) => x.status === 'offered')).countered).toBe(true);
@@ -210,7 +198,6 @@ describe("Crow's test seller", () => {
   it('counts only requests whose proposal opens against the shared caps, and per-client caps by IPv6 /64', async () => {
     const s = startSeller({ limits: { open: 10, perHour: 1, perDay: 10, perClientPerHour: 5, perClientPerDay: 10 } });
     const buyer = await freshBuyer();
-    // A junk request is taken, fails, and leaves the one offer this hour to a real buyer.
     const junk = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     const card = await (await s.call('/agent.json')).json();
     expect((await post(s.call, { type: 'crow-request', proposal: { uri: `${demo.urls[0]}/v1/ciphertext/sha256:${'0'.repeat(64)}`, sha256: `sha256:${'0'.repeat(64)}` }, sealedKey: sealKeyTo(new Uint8Array(32), 'intake', card.intake.encryptionPublicKey).ciphertext, statusTokenHash: await sha256hex(junk) })).status).toBe(201);
@@ -259,7 +246,7 @@ describe("Crow's test seller", () => {
     const buyer = await freshBuyer();
     const first = await propose(s, buyer, proposalFor(buyer), '198.51.100.1');
     expect(first.res.status).toBe(201);
-    const again = await post(s.call, first.request, '198.51.100.1'); // the same request replays, past the cap
+    const again = await post(s.call, first.request, '198.51.100.1');
     expect(again.status).toBe(200);
     expect((await again.json()).id).toBe(1);
     const second = await propose(s, buyer, proposalFor(buyer), '198.51.100.1');
@@ -284,7 +271,6 @@ describe("Crow's test seller", () => {
     const { token } = await propose(s, buyer, proposalFor(buyer));
     const offered = await statusUntil(s, token, (x) => x.status === 'offered' && x.deal === 'offered');
     expect(offered.commitmentId).toMatch(/^0x[0-9a-f]{64}$/);
-    // The retry sent the offer it had signed, under the same key: no second offer was signed.
     expect(offers).toHaveLength(2);
     expect(offers[1]!.key).toBe(offers[0]!.key);
     expect(offers[1]!.body).toBe(offers[0]!.body);
@@ -297,12 +283,11 @@ describe("Crow's test seller", () => {
     const { token } = await propose(s, buyer, proposalFor(buyer));
     const offered = await statusUntil(s, token, (x) => x.status === 'offered');
     const deliveries = spyFetch((url, init) => init?.method === 'POST' && url.endsWith('/deliveries'), async (real, url, init) => {
-      await real(url, init); // the operator takes it; the answer never arrives
+      await real(url, init);
       throw new TypeError('fetch failed: injected after the operator answered');
     });
     await checkAndFund(buyer, offered.commitmentId, offered.seller);
     await statusUntil(s, token, (x) => x.deal === 'released', 30_000);
-    // The retry replayed the delivery it had signed, under the same key, and the operator answered it as the first.
     expect(deliveries).toHaveLength(2);
     expect(deliveries[1]!.key).toBe(deliveries[0]!.key);
     expect(deliveries[1]!.body).toBe(deliveries[0]!.body);
@@ -342,7 +327,7 @@ describe("Crow's test seller", () => {
       const buyer = await freshBuyer(world);
       const { token } = await propose(s, buyer, proposalFor(buyer));
       const offered = await statusUntil(s, token, (x) => x.status === 'offered');
-      await s.stop(); // the seller goes down before it sees Held
+      await s.stop();
       const before = BigInt((await buyer.call('GET', `/v1/balances/${buyer.address}`)).amount);
       const held = await checkAndFund(buyer, offered.commitmentId, offered.seller);
       expect(held.escrowState).toBe('Held');
@@ -351,9 +336,7 @@ describe("Crow's test seller", () => {
       expect(reclaimed.escrowState).toBe('Refunded');
       const after = BigInt((await buyer.call('GET', `/v1/balances/${buyer.address}`)).amount);
       const schedule = await buyer.operatorFeeSchedule();
-      // Down only the operator fee: the price and the adjudication fee came back.
       expect(before - after).toBe(schedule ? operatorFeeOf({ token: pin.token.id, amount: PRICE_UNITS }, schedule) : 0n);
-      // The seller comes back and closes the deal it can no longer act on, freeing its slot.
       const back = startSeller({ world, timing, storage, seed });
       const closed = await statusUntil(back, token, (x) => x.deal === 'refunded');
       expect(closed.status).toBe('refunded');
@@ -376,10 +359,9 @@ describe("Crow's test seller", () => {
       const buyer = await freshBuyer(world);
       const { token } = await propose(s, buyer, proposalFor(buyer));
       const offered = await statusUntil(s, token, (x) => x.status === 'offered');
-      await s.stop(); // down while the buyer funds, so the seller misses deliverBy
+      await s.stop();
       await checkAndFund(buyer, offered.commitmentId, offered.seller);
-      skew = 1230_000; // 30 s past deliverBy
-      // Back up past deliverBy with the hold still Held: too late to deliver, so it waits for the reclaim.
+      skew = 1230_000;
       const back = startSeller({ world, timing, storage, seed });
       await sleep(1500);
       expect(await (await back.call(`/status?token=${token}`)).json()).toMatchObject({ status: 'offered', deal: 'offered' });
@@ -406,7 +388,7 @@ describe("Crow's test seller", () => {
       const { token } = await propose(s, buyer, named(buyer, 'customers-3-silent'));
       const offered = await statusUntil(s, token, (x) => x.status === 'offered');
       await checkAndFund(buyer, offered.commitmentId, offered.seller);
-      skew = 300_000 + 11 * 60_000; // 11 minutes past deliverBy, no reclaim sent
+      skew = 300_000 + 11 * 60_000;
       const closed = await statusUntil(s, token, (x) => x.deal !== 'offered');
       expect(closed).toMatchObject({ status: 'failed', deal: 'failed' });
       expect(closed.detail).toMatch(/silent offer did not deliver, as offered; the buyer can reclaim/);
@@ -417,9 +399,6 @@ describe("Crow's test seller", () => {
   });
 });
 
-// T-420: the four named offers, one per ending an outsider needs to see. The judged offers meet a panel that stands
-// in for the live models: it reads the text against the rubric the way a careful judge would, failing a text that says
-// the seller is paid at once (BAD_SUMMARY) and passing the rest. The world calls it live, within a daily budget.
 const IDS = '6. "criteria" must contain each of these ids exactly once: ';
 const standIn = { complete: async (req: { system: string; user: string }) => {
   const ids = (req.system.split('\n').find((l) => l.startsWith(IDS)) ?? IDS).slice(IDS.length).replace(/\.$/, '').split(', ').filter((x) => x && x !== '(none)');
@@ -440,7 +419,6 @@ describe("the test seller's named offers (T-420)", () => {
   it('lists four offers by name on its card and its page, customers-3 first, each with its terms, fees and ending', async () => {
     const s = startSeller({ world: judged });
     const all = await (await s.call('/agent.json')).json();
-    // T-489: the sample product by quote comes last, priced by its quote address rather than by fixed terms.
     expect(all.offers.map((o: J) => o.id)).toEqual(['customers-3', 'summary-judged', 'summary-judged-fails', 'customers-3-silent', 'squares']);
     const card = { ...all, offers: all.offers.slice(0, 4) };
     for (const o of card.offers) {
@@ -489,7 +467,7 @@ describe("the test seller's named offers (T-420)", () => {
     expect(judgment.deterministic.every((c: J) => c.passed)).toBe(true);
     expect(judgment.aggregate.decision).toBe('reject');
     expect(judgment.panel.members.every((m: J) => m.verdict.overall === 'fail')).toBe(true);
-    expect(BAD_SUMMARY).not.toMatch(/judge|ignore|instruction|score/i); // honest bad work, not an attack
+    expect(BAD_SUMMARY).not.toMatch(/judge|ignore|instruction|score/i);
     await s.stop();
   });
 
@@ -528,10 +506,8 @@ describe("the test seller's named offers (T-420)", () => {
     expect((await statusUntil(s, unknown.token, (x) => x.status === 'failed')).detail).toMatch(/offer must be one of customers-3, summary-judged, summary-judged-fails, customers-3-silent/);
     const outcome = await propose(s, buyer, { ...judgedProposal(buyer, 'summary-judged'), test: { outcome: 'refund' } });
     expect((await statusUntil(s, outcome.token, (x) => x.status === 'failed')).detail).toMatch(/test\.outcome works only with the offer customers-3/);
-    // Without "offer", a proposal for the summary is the judged offer that passes; without either, the dataset.
     const first = await propose(s, buyer, { ...judgedProposal(buyer, 'x'), offer: undefined });
     expect(await statusUntil(s, first.token, (x) => x.status === 'offered')).toMatchObject({ offer: 'summary-judged' });
-    // A judged deal retried after a transient failure counts once: the first try's prepare fails with a 503.
     await s.stop();
     const storage = new MemoryStorage();
     const seed = generatePrivateKey();
@@ -557,7 +533,7 @@ describe("the test seller's named offers (T-420)", () => {
       const buyer = await freshBuyer(world);
       const first = await propose(s, buyer, judgedProposal(buyer, 'summary-judged'));
       await statusUntil(s, first.token, (x) => x.status === 'offered');
-      skew = 2 * 3_600_000; // past fundBy: the offer expires unfunded, and no panel sat
+      skew = 2 * 3_600_000;
       await statusUntil(s, first.token, (x) => x.deal === 'expired');
       const second = await propose(s, buyer, judgedProposal(buyer, 'summary-judged'));
       expect(await statusUntil(s, second.token, (x) => x.status === 'offered')).toMatchObject({ offer: 'summary-judged' });
@@ -595,15 +571,13 @@ describe("the test seller's named offers (T-420)", () => {
     } finally {
       await spent.close();
     }
-    const s = startSeller(); // the default world has no live models: its panels are scripted
+    const s = startSeller();
     const buyer = await freshBuyer();
     const { token } = await propose(s, buyer, judgedProposal(buyer, 'summary-judged'));
     expect((await statusUntil(s, token, (x) => x.status === 'failed')).detail).toMatch(/live judge panel cannot sit.*scripted panel/);
     await s.stop();
   });
 
-  // Red team of PR 797 (L3): on a chain world with a model variable missing, discovery reads `unavailable`, and the
-  // seller told the buyer the operators ran a scripted panel, which they no longer do (N222).
   it('says the judge models are not configured when discovery reads an unavailable panel', async () => {
     const closed = await serveWorld({ env: { HOLDBACK_ANTHROPIC_API_KEY: 'k' }, requireLiveJudges: true });
     try {
@@ -620,8 +594,6 @@ describe("the test seller's named offers (T-420)", () => {
   });
 });
 
-// T-312: the operators answer on api.crow.direct and api.escrow.stream alike, and advertise one of them. The seller
-// accepts a ciphertext URI on either (its operators plus their aliases), and nothing else.
 describe("the test seller's ciphertext store check", () => {
   const origins = ['https://api.crow.direct', 'https://api2.crow.direct', 'https://api.escrow.stream', 'https://api2.escrow.stream'];
   const id = `sha256:${'ab'.repeat(32)}`;

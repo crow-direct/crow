@@ -1,10 +1,3 @@
-// T-568: `deliver`, one pass over a seller folder's funded deals. As in apps/test-agents/src/setup-template.test.ts, the
-// committed site/setup.mjs runs alone in a fresh folder, in its own Node process, against the public demo's own world
-// on two origins and Crow's test buyer's real code, all in this process: CI needs no network.
-//
-// Two funded deals: one the folder's first deal (its journal holds it), one the folder's key offered elsewhere, which
-// only the operators' list shows. One pass delivers the deal with work and names the other's deadline; a second pass
-// delivers nothing again; a file that fails a check is held with the check named; the corrected file is delivered.
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -23,22 +16,17 @@ import { knownPins } from './verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const committed = fileURLToPath(new URL('../site/setup.mjs', import.meta.url));
-// Crow's test buyer's real code, from apps/test-agents: imported by its path, as setup-bundle.test.ts imports its rules.
 const testBuyerFile = fileURLToPath(new URL('../apps/test-agents/src/buyer.ts', import.meta.url));
-const pin = knownPins()[0]!; // SimChain
+const pin = knownPins()[0]!;
 
-/** Each POST the command made to an operator, by path. */
 const posts: string[] = [];
-/** A test's change to what the command's operators answer: undefined answers as the world does. */
 let fault: ((request: Request, next: () => Response | Promise<Response>) => Response | Promise<Response> | undefined) | undefined;
-/** Operator 1 of the command's two: the same world under the host 127.0.0.1 (two-origins.ts). */
 const isFirst = (request: Request) => new URL(request.url).hostname === '127.0.0.1';
 let demo: PublicWorld;
-let recorded: TwoOrigins; // the operators the command is given
-let direct: TwoOrigins; // the same world, for the test buyer's and the other machine's requests
+let recorded: TwoOrigins;
+let direct: TwoOrigins;
 let buyer: { url: string; address: string; encryptionPublicKey: string; intake: string; close(): Promise<void> };
 
-/** The test buyer's fetch(request, client) over HTTP at /agents/test-buyer, worked as its Durable Object's alarm works it. */
 async function serveBuyer(): Promise<typeof buyer> {
   const { TestBuyer } = (await import(testBuyerFile)) as { TestBuyer: new (o: J) => { fetch(r: Request, client: string): Promise<Response>; work(): Promise<unknown> } };
   const held: { agent?: InstanceType<typeof TestBuyer> } = {};
@@ -53,7 +41,6 @@ async function serveBuyer(): Promise<typeof buyer> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agents/test-buyer`;
-  // The live buyer's limits, raised: these tests post more deals in a minute than it takes from one client.
   const { BUYER_LIMITS } = (await import(testBuyerFile.replace(/buyer\.ts$/, 'buyer-rules.ts'))) as { BUYER_LIMITS: Record<string, number> };
   const limits = Object.fromEntries(Object.keys(BUYER_LIMITS).map((k) => [k, 1000]));
   const agent = (held.agent = new TestBuyer({ storage: new MemoryStorage(), operators: [...direct.urls], seed: generatePrivateKey(), pin, base: url, log: () => {}, limits }));
@@ -99,13 +86,11 @@ afterAll(async () => {
 });
 
 type Run = { code: number | null; out: string; err: string };
-/** A fresh empty folder with setup.mjs alone in it, on a path with no symbolic link, and the party's folder inside it. */
 function fresh(): { dir: string; file: string; folder: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'crow-setup-deliver-')));
   copyFileSync(committed, join(dir, 'setup.mjs'));
   return { dir, file: join(dir, 'setup.mjs'), folder: join(dir, 'party') };
 }
-/** Runs `node setup.mjs <args>` with only PATH and HOME in its environment. */
 function node(at: { dir: string; file: string }, args: string[]): Promise<Run> {
   const child = spawn(process.execPath, [at.file, ...args], { cwd: at.dir, env: { PATH: process.env['PATH'] ?? '', HOME: at.dir } });
   let out = '', err = '';
@@ -121,7 +106,6 @@ const journalOf = (folder: string): J => (existsSync(join(folder, 'journal.json'
 const deliveries = (id: string) => posts.filter((p) => p === `/v1/commitments/${id}/deliveries`).length;
 const lineOf = (lines: J[], id: string) => lines.filter((l) => l.commitmentId === id);
 
-/** What the party sells: a CSV of two named columns, 2 to 500 rows, for 5.00 of the test token. */
 const TEMPLATE = {
   deliverable: { kind: 'dataset', description: 'A list of agent payment protocols, one row each: its name and its home page.', format: 'text/csv' },
   price: '5000000',
@@ -131,7 +115,7 @@ const TEMPLATE = {
   ],
 };
 const GOOD = 'name,url\nx402,https://x402.org\nAP2,https://ap2-protocol.org\n';
-const NO_URL = 'name\nx402\nAP2\n'; // fails cols
+const NO_URL = 'name\nx402\nAP2\n';
 
 async function stateOn(id: string): Promise<string> {
   return String(((await (await fetch(`${direct.urls[0]}/v1/commitments/${id}`)).json()) as J).escrowState);
@@ -144,7 +128,6 @@ async function until(id: string, want: string[], ms = 60_000): Promise<string> {
   }
 }
 
-/** A folder made by `seller --template`, with its standing key read back for the test's "other machine". */
 async function sellerFolder(): Promise<{ at: ReturnType<typeof fresh>; key: `0x${string}` }> {
   const at = fresh();
   writeFileSync(join(at.dir, 'template.json'), JSON.stringify(TEMPLATE));
@@ -153,12 +136,6 @@ async function sellerFolder(): Promise<{ at: ReturnType<typeof fresh>; key: `0x$
   return { at, key: readFileSync(join(at.folder, 'keys', 'signing.key'), 'utf8').trim() as `0x${string}` };
 }
 
-/**
- * One deal the folder's own key offers from another machine: the folder's adapter.json and template.json copied to a
- * folder of its own, run with the standing key and a journal of its own, and stopped once the offer is made. The
- * command's folder never sees it: only the operators' list does. `o.change` edits the copied configuration first;
- * `o.template` and `o.price` replace the folder's.
- */
 async function offerElsewhere(folder: string, key: `0x${string}`, o: { change?: (config: J) => void; template?: J; price?: string } = {}): Promise<string> {
   const { change = () => {}, template, price = TEMPLATE.price } = o;
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'crow-other-machine-')));
@@ -178,7 +155,7 @@ async function offerElsewhere(folder: string, key: `0x${string}`, o: { change?: 
     expect(answer.status, JSON.stringify(quote)).toBe(200);
     return quote.commitmentId as string;
   } finally {
-    await adapter.close(); // the other machine goes offline before the deal is funded
+    await adapter.close();
     await api.close();
   }
 }
@@ -192,20 +169,17 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     const { at, key } = await sellerFolder();
     const standing = privateKeyToAccount(key).address.toLowerCase();
 
-    // Deal A: the folder's first deal, Held with no work.
     const first = await node(at, ['first-deal', '--folder', at.folder, ...testWorld()]);
     expect(first.code, first.out + first.err).toBe(0);
     const held = jsonLines(first.out).at(-1)!;
     expect(held).toMatchObject({ step: 'first-deal', ok: true, state: 'Held' });
     const a = held.commitmentId as string;
 
-    // Deal B: the folder's standing key, offered from another machine; the folder's journal does not hold it.
     const b = await offerElsewhere(at.folder, key);
     await postToBuyer(b);
     await until(b, ['Held']);
     expect(Object.keys(journalOf(at.folder).deals)).not.toContain(b);
 
-    // Nothing is due to the schedule's first pass but the work: B's file is there, A's is not.
     mkdirSync(join(at.folder, 'work'), { recursive: true });
     writeFileSync(join(at.folder, 'work', `${b}.csv`), GOOD);
     const one = await node(at, ['deliver', '--folder', at.folder, ...operators()]);
@@ -218,7 +192,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(deliveries(a)).toBe(0);
     expect(journalOf(at.folder).deals[b]).toMatchObject({ stage: 'delivered' });
 
-    // The second pass delivers nothing a second time, and changes no deal.
     const journalBefore = journalOf(at.folder);
     const two = await node(at, ['deliver', '--folder', at.folder, ...operators()]);
     expect(two.code, two.out + two.err).toBe(4);
@@ -227,7 +200,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(deliveries(b)).toBe(1);
     expect(journalOf(at.folder).deals[b]).toEqual(journalBefore.deals[b]);
 
-    // A file that fails a check is held, and the failing check is named.
     writeFileSync(join(at.folder, 'work', `${a}.csv`), NO_URL);
     const three = await node(at, ['deliver', '--folder', at.folder, ...operators()]);
     expect(three.code, three.out + three.err).toBe(4);
@@ -236,7 +208,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(refused.failed.map((f: J) => f.check)).not.toContain('rows');
     expect(deliveries(a)).toBe(0);
 
-    // The corrected file is delivered by the next pass, and then nothing is due.
     writeFileSync(join(at.folder, 'work', `${a}.csv`), GOOD);
     const four = await node(at, ['deliver', '--folder', at.folder, ...operators()]);
     expect(four.code, four.out + four.err).toBe(0);
@@ -252,9 +223,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(deliveries(a) + deliveries(b)).toBe(2);
   }, 240_000);
 
-  // attack.deliver-standing-key-other-terms (red team, F1): the folder's own adapter signs each deal with a fresh key,
-  // so a deal under its standing address was signed elsewhere, by a second machine or a leaked key. The folder's
-  // finished work goes to every deal it delivers: only a deal that is exactly its own offer may get it.
   it("declines a funded deal of the folder's key that pays another address, sells other work or costs another price, and names why", async () => {
     const { at, key } = await sellerFolder();
     const elsewhere = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
@@ -266,9 +234,9 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     for (const id of ids) await until(id, ['Held']);
     mkdirSync(join(at.folder, 'work'), { recursive: true });
     for (const id of ids) writeFileSync(join(at.folder, 'work', `${id}.csv`), GOOD);
-    writeFileSync(join(at.folder, 'work', 'ready.csv'), GOOD); // the folder's finished work, which its own deals deliver
+    writeFileSync(join(at.folder, 'work', 'ready.csv'), GOOD);
     const run = await node(at, ['deliver', '--folder', at.folder, ...operators()]);
-    expect(run.code, run.out + run.err).toBe(0); // the folder owes these deals nothing: nothing is due
+    expect(run.code, run.out + run.err).toBe(0);
     const lines = jsonLines(run.out);
     expect(lineOf(lines, paysOther)).toEqual([expect.objectContaining({ step: 'deliver', ok: false, found: true, declined: true, deliverBy: expect.any(String), detail: expect.stringContaining(`Not this folder's offer: it pays ${elsewhere}`) })]);
     expect(lineOf(lines, otherWork)).toEqual([expect.objectContaining({ ok: false, declined: true, detail: expect.stringContaining("its deliverable or its checks are not this folder's template") })]);
@@ -286,7 +254,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     for (const id of [forged, slow]) await until(id, ['Held']);
     mkdirSync(join(at.folder, 'work'), { recursive: true });
     writeFileSync(join(at.folder, 'work', 'ready.csv'), GOOD);
-    // Both operators serve the forged deal's terms with another key's signature.
     const other = privateKeyToAccount(generatePrivateKey());
     const fake = await other.signMessage({ message: 'not the terms' });
     fault = (request, next) => {
@@ -304,7 +271,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     }
   }, 120_000);
 
-  // neutrality.deliver-one-operator-lists-bogus (red team, F2): one operator's failed read stops no delivery.
   it("one operator that lists a deal nobody serves, or fails its list, stops no delivery of the journal's deal: exit 1, each named", async () => {
     for (const broken of ['bogus', 'list-500'] as const) {
       const { at } = await sellerFolder();
@@ -359,7 +325,7 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(jsonLines(none.out)[0]).toMatchObject({ step: 'deliver', ok: false, detail: expect.stringContaining('run the seller command first') });
 
     const { at: busy } = await sellerFolder();
-    writeFileSync(join(busy.folder, 'crow.lock'), `${process.pid}\n`); // this test's own process: a live run
+    writeFileSync(join(busy.folder, 'crow.lock'), `${process.pid}\n`);
     const before = posts.length;
     const run = await node(busy, ['deliver', '--folder', busy.folder, ...operators()]);
     expect(run.code).toBe(1);
@@ -379,8 +345,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     const [line] = jsonLines(run.out);
     expect(line).toMatchObject({ step: 'schedule', ok: true, everyMinutes: 5, sent: 'nothing', installed: 'nothing' });
     const command: string = line.command;
-    // One shell command: node by its full path without the settings the setup refuses, this file, deliver, the folder
-    // and the operators, each quoted.
     expect(command.startsWith(`/usr/bin/env -u NODE_OPTIONS -u NODE_EXTRA_CA_CERTS -u NODE_USE_ENV_PROXY '${process.execPath}' '${at.file}' deliver --folder '`)).toBe(true);
     expect(command).toContain(`'${odd.replace(/'/g, `'\\''`)}'`);
     expect(command).toContain(`--test-world --operators '${recorded.urls.join(',')}'`);
@@ -395,7 +359,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(posts.length).toBe(before);
   }, 60_000);
 
-  // attack.deliver-schedule-newline-injection (red team, F3): a line break would start a second crontab entry.
   it('--schedule refuses a line break in --operators or in the folder path, and prints no entry', async () => {
     const at = fresh();
     const injected = await node(at, ['deliver', '--schedule', '--folder', at.folder, '--operators', 'https://a.example/x\n*/1 * * * * touch /tmp/crow-pwned #,https://b.example']);
@@ -412,7 +375,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(jsonLines(run.out)).toEqual([expect.objectContaining({ step: 'schedule', ok: false, detail: expect.stringContaining('line break') })]);
   }, 60_000);
 
-  // On every machine, whatever its platform: a quoted single quote passes, % and a backslash in a word do not.
   it("the cron entry takes a path with a single quote, and refuses one with % or a backslash", () => {
     const quoted = "'/usr/bin/node' '/home/a/it'\\''s a folder/setup.mjs' deliver";
     expect(cronEntry(['/usr/bin/node', "/home/a/it's a folder/setup.mjs"], quoted)).toBe(`*/5 * * * * ${quoted}`);
@@ -420,7 +382,6 @@ describe('site/setup.mjs deliver: one pass over the funded deals (T-568)', () =>
     expect(cronEntry(['/usr/bin/node', '/home/a/back\\slash/setup.mjs'], 'x')).toBeUndefined();
   });
 
-  // cron reads % as a line break and a backslash as an escape (CodeQL, incomplete escaping): its entry refuses both.
   it('--schedule refuses % or a backslash in a cron entry, and launchd takes them as they are', async () => {
     const at = fresh();
     const odd = join(at.dir, '50% done\\x');

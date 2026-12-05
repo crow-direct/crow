@@ -1,6 +1,3 @@
-// T-462: every answer of crow-early-access carries the operators' security headers (imported from
-// apps/demo-cloud/src/headers.ts, T-451), and nothing else about it changes: its CORS answer, its no-store on the build
-// read, its bodies, and what it stores. Plain HTTP is redirected before anything is stored.
 import { describe, expect, it } from 'vitest';
 import { API_HEADERS } from '../apps/demo-cloud/src/headers.ts';
 // @ts-expect-error -- plain ESM Worker without type declarations
@@ -21,7 +18,6 @@ function hasAll(r: Response) {
   expect(r.headers.get('x-frame-options')).toBe('DENY');
 }
 const corsOf = (r: Response) => ['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'vary', 'cache-control'].map((k) => r.headers.get(k));
-// The CORS answer as before, and no Cache-Control, as before.
 const CORS_CROW = ['https://crow.direct', 'POST, OPTIONS', 'content-type', 'origin', null];
 
 describe('the security headers on crow-early-access (T-462)', () => {

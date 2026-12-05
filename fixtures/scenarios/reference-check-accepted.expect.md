@@ -11,11 +11,11 @@ T-327. The terms require every one of the 40 customers Atlas already holds (a re
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=327 |
 | Prefix | none (normal flow: reaches a terminal state, invariants hold) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x40b5…1e88 |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0x2B3c…5688 |
 | Seller | tidewater-seller 0x4F75…699c |
-| Terms | fixtures/terms/clean-customers-reference.yaml (loaded) · commitment 0x659b…ca26 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/clean-customers-reference.yaml (loaded) · commitment 0xdbc1…51f8 · price 2,000.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0xeb39…37F6 · fallback bench-b 0xf5A7…7055 · appeal bench-c 0x2d50…09f7 |
 | Operators | op-1 · op-2 |
 
@@ -46,13 +46,13 @@ T-327. The terms require every one of the 40 customers Atlas already holds (a re
 - **Intake:** plaintext 0x1939…87e5 · text/csv · 511912 bytes (fixtures/data/dataset-cleaning/customers.clean.csv) · hash verified ✓ · normalized
 - **Deterministic checks:** cols ✓ · uniq ✓ · known_customers ✓
 - **Screen:** clean
-- **Panel:** not run · first-instance template 0x4d32…629b · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0xb625…6b10, seed 0x96b3…2076, recomputed: match)
+- **Panel:** not run · first-instance template 0xf65c…d11f · rubric 0x551e…5e6a · seed source: commit-reveal (commitment 0xb625…6b10, seed 0x96b3…2076, recomputed: match)
 - **Aggregate:** accept. Reasons: all deterministic checks passed and the rubric is empty.
 - **Signed:** accept.
 
 ## Receipts and log
 
-- Events 0–8. Chain head 0x9d0e…ff63. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–8. Chain head 0x264f…e89e. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

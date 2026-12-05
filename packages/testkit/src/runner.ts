@@ -1,6 +1,3 @@
-// `pnpm snap`: runs scenario fixtures against the stub settlement and compares each rendered
-// transcript with its .expect.md snapshot. Prints one pass/fail line per fixture and a summary;
-// exits 1 when any fixture fails and 2 on a usage error.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createContext } from './context.js';
@@ -12,39 +9,32 @@ import { renderErrorSnapshot, renderSnapshot } from './render.js';
 import { parseScenario } from './scenario.js';
 import { EvmWorld } from '@holdback/settlement/evm';
 import type { JudgmentView } from './judgment.js';
+import type { PolicyVersions } from '@holdback/judgment';
 import { StubSettlement, type StubRun } from './stub-settlement.js';
 import { STUB_ACCEPTANCE } from './stub-terms.js';
 
 export interface RunOptions {
-  /** Repository root: fixtures are read from <root>/fixtures. */
   root: string;
   name: string;
   judges?: JudgeSource;
   settlement?: SettlementBackend;
-  /** Write each verdict as a recording (fake judges only in this build). */
   record?: boolean;
-  /** The anvil world for --settlement local; started (and stopped) for this one run when absent. */
   world?: EvmWorld;
-  /** Where contracts/out lives for --settlement local; defaults to root. */
   contractsRoot?: string;
-  /** --settlement local: reuse these judgments (from the SimChain run of the same fixture) instead of judging again. */
   judgments?: ReadonlyMap<string, JudgmentView>;
+  whatIf?: { versions: PolicyVersions; judges: JudgeProvider };
 }
 
 export interface ScenarioRun {
-  /** Judgments by commitment number, role and attempt. */
   judgments: ReadonlyMap<string, JudgmentView>;
   snapshot: string;
   outcome: Outcome;
   summary: RunSummary;
   states: string[];
-  /** Comparable lines for the differential report (empty for a todo. fixture that recorded a run error). */
   transcript: string[];
-  /** EVM only: mined transactions with gas (D4) and who sent them (the escape hatch, ADR-0005). */
   transactions: Array<{ call: string; gasUsed: bigint; from: string; sentBy: string; via: string }>;
 }
 
-/** A refusal the user must act on: printed as-is, exit code 2. */
 export class UsageError extends Error {
   override name = 'UsageError';
 }
@@ -118,10 +108,6 @@ export const LOCAL_KNOWN_DIFFERENCES: Readonly<Record<string, { reason: string; 
   },
 };
 
-/**
- * Compares a fixture's actual difference from SimChain with its pinned lines, exactly and in order. Returns null
- * when they are equal, else the problem to print.
- */
 export function parityProblem(diff: readonly string[], known: readonly string[] | undefined): string | null {
   const pinned = known ?? [];
   if (diff.length === pinned.length && diff.every((l, i) => l === pinned[i])) return null;
@@ -138,11 +124,6 @@ export function parityProblem(diff: readonly string[], known: readonly string[] 
   return parts.join('\n    ');
 }
 
-/**
- * One fixture run as comparable lines: the timeline (actor, call, via, result, state), state sequence, balances
- * after each step, event types per step, final state and invariants. No hashes, IDs or times, so SimChain and the
- * contract produce the same lines when they behave the same.
- */
 export function normalizedTranscript(run: StubRun): string[] {
   const lines: string[] = [];
   for (const r of run.rows) lines.push(`step ${r.step}: ${r.actor} | ${r.call} | ${r.via} | ${r.result} | ${r.state}`);
@@ -156,7 +137,6 @@ export function normalizedTranscript(run: StubRun): string[] {
   return lines;
 }
 
-/** Lines only in `a` (-) and only in `b` (+), in order, by longest common subsequence. */
 export function diffLines(a: readonly string[], b: readonly string[]): string[] {
   const n = a.length;
   const m = b.length;
@@ -179,7 +159,6 @@ export function diffLines(a: readonly string[], b: readonly string[]): string[] 
 
 function provider(root: string, judges: JudgeSource, record: boolean, termsFile: string | undefined): JudgeProvider {
   if (judges === 'live') throw new UsageError(LIVE_REFUSAL);
-  // Fake judges score the rubric the commitment will carry: the terms file's when it exists, else the stub's.
   const acceptance = termsFile !== undefined && existsSync(join(root, termsFile)) ? loadTermsFile(join(root, termsFile)).acceptance : STUB_ACCEPTANCE;
   const criteria = acceptance.rubric.criteria.map((c) => c.id);
   if (judges === 'fake') return record ? new RecordingJudges(new FakeJudges(criteria), recordingsDir(root)) : new FakeJudges(criteria);
@@ -187,13 +166,8 @@ function provider(root: string, judges: JudgeSource, record: boolean, termsFile:
   return new RecordedJudges(recordingsDir(root));
 }
 
-/** Errors that must always fail a run, even for todo. fixtures. */
 const LOUD = [UsageError, RecordingMismatchError, RecordingMissingError, RecordingInvalidError, RecordingOverwriteError];
 
-/**
- * Runs one fixture and renders its snapshot. Throws on fixture, recording or usage errors, except that a
- * todo. fixture records a fixture or run error in its snapshot (docs/testing.md: todo records today's behavior).
- */
 export async function runScenario(options: RunOptions): Promise<ScenarioRun> {
   try {
     return await runOnce(options);
@@ -221,13 +195,13 @@ async function runOnce(options: RunOptions): Promise<ScenarioRun> {
   if (refusal) throw new UsageError(refusal);
 
   const ctx = createContext({ seed: scenario.pragmas.seed });
-  const judges = provider(options.root, scenario.pragmas.judges, options.record ?? false, scenario.terms);
+  const judges = options.whatIf?.judges ?? provider(options.root, scenario.pragmas.judges, options.record ?? false, scenario.terms);
   const local = scenario.pragmas.settlement === 'local';
   const world = local ? (options.world ?? (await EvmWorld.start(options.contractsRoot ?? options.root))) : null;
   let run: StubRun;
   let driver: StubSettlement;
   try {
-    driver = new StubSettlement(ctx, scenario, judges, options.root, world ? { kind: 'local', world, ...(options.judgments ? { judgments: options.judgments } : {}) } : { kind: 'sim' });
+    driver = new StubSettlement(ctx, scenario, judges, options.root, world ? { kind: 'local', world, ...(options.judgments ? { judgments: options.judgments } : {}) } : { kind: 'sim' }, options.whatIf?.versions);
     run = await driver.run();
   } finally {
     if (world && !options.world) await world.stop();
@@ -251,7 +225,6 @@ export interface SnapArgs {
   names: string[];
   update: boolean;
   record: boolean;
-  /** Move v0 recordings to the role-keyed layout and exit. */
   migrateRecordings?: boolean;
   judges?: JudgeSource;
   settlement?: SettlementBackend;
@@ -310,7 +283,6 @@ export function parseArgs(argv: readonly string[]): SnapArgs {
   return args;
 }
 
-/** The first differing line, shown as - expected / + actual. */
 function firstDiff(expected: string, actual: string): string {
   const e = expected.split('\n');
   const a = actual.split('\n');
@@ -323,19 +295,10 @@ function firstDiff(expected: string, actual: string): string {
 export interface SnapIO {
   root: string;
   out: (line: string) => void;
-  /** Where contracts/out lives for --settlement local; defaults to root. */
   contractsRoot?: string;
-  /** The pinned differences for --settlement local; defaults to LOCAL_KNOWN_DIFFERENCES. Tests plant differences through it. */
   knownDifferences?: Readonly<Record<string, { reason: string; diff: readonly string[] }>>;
 }
 
-/**
- * --settlement local: every fixture not on LOCAL_EXCLUSIONS runs against the contracts on anvil and, for the
- * differential, on SimChain. A fixture passes when its expectations hold on the contract and its transcript differs
- * from SimChain's by exactly the lines pinned in LOCAL_KNOWN_DIFFERENCES (none when it has no entry; D88). The
- * .expect.md snapshot is not compared, because commitment IDs, hashes and the token identifier differ by design
- * (ADR-0025).
- */
 async function mainLocal(names: readonly string[], all: readonly string[], full: boolean, io: SnapIO, judges: JudgeSource | undefined): Promise<number> {
   const knownDifferences = io.knownDifferences ?? LOCAL_KNOWN_DIFFERENCES;
   io.out('snap: settlement local (anvil, chain id 31337, 127.0.0.1). Each fixture is compared with its SimChain run, not with .expect.md; any difference not pinned in LOCAL_KNOWN_DIFFERENCES fails.');
@@ -416,7 +379,6 @@ export type DifferentialRow =
   | { name: string; error: string }
   | { name: string; pass: boolean; reasons: string[]; diff: string[]; gas: bigint; txs: ScenarioRun['transactions']; label: string; known?: string };
 
-/** reports/differential-local.md: per fixture, the result on the contract, gas, and the transcript lines that differ. */
 export function renderDifferential(rows: readonly DifferentialRow[]): string {
   const ran = rows.filter((r): r is Extract<DifferentialRow, { pass: boolean }> => 'pass' in r);
   const out = [
@@ -426,7 +388,7 @@ export function renderDifferential(rows: readonly DifferentialRow[]): string {
     'through `EvmSettlement` on anvil (chain id 31337). Lines are the normalised transcripts (`normalizedTranscript` in',
     '`packages/testkit/src/runner.ts`): timeline rows, states, balances, event types per step, final state and invariants.',
     '`-` is SimChain only, `+` is the contract only. Explanations and the decision on each difference: T-205 Decisions',
-    '(docs/tasks/T-205-evm-settlement.md). A difference fails the run unless `LOCAL_KNOWN_DIFFERENCES` pins its exact lines (D88).',
+    '(T-205; its task file is kept privately). A difference fails the run unless `LOCAL_KNOWN_DIFFERENCES` pins its exact lines (D88).',
     'All values measured.',
     '',
     `Fixtures: ${rows.length}; run on the contract: ${ran.length}; passing on the contract: ${ran.filter((r) => r.pass).length}; identical transcripts: ${ran.filter((r) => r.diff.length === 0).length}; excluded, not in phase one: ${rows.filter((r) => 'excluded' in r).length}; errors: ${rows.filter((r) => 'error' in r).length}.`,

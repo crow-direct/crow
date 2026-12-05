@@ -1,0 +1,10 @@
+Customer: My parcel PW5926184037 is at a pickup point and I want to know whether it will be sent back if I do not collect soon.
+Agent: Hello! If your parcel has already been returned to the sender, I can help you with a claim. Which claim would you like to start?
+Customer: No, you misunderstood. It has not been returned. It is still at the pickup point. I am asking about the deadline.
+Agent: My apologies, I read that wrongly. You are asking how long the parcel waits at the pickup point. Parcels wait 7 days at a pickup point, then they go back to the sender.
+Customer: When did it arrive there? I travelled and lost track.
+Agent: Your tracking page shows the date it arrived at the pickup point. Count 7 days from that date. After that it goes back to the sender.
+Customer: It arrived 4 days ago, so I have 3 days left. Good.
+Agent: That is right, 3 days remain.
+Customer: Thanks, I will pick it up tomorrow.
+Agent: Perfect. Have a good day.

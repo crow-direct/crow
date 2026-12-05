@@ -1,0 +1,10 @@
+Customer: Hello. The courier rang the bell while I was in the shower. Can they come back? PW6193054782
+Agent: Hello! I see PW6193054782 with one missed delivery this morning. A redelivery can be booked online, and the first one is free.
+Customer: Free, nice. Is it possible to get it tomorrow?
+Agent: Tomorrow is Saturday, and Saturday deliveries are available. Shall I book that?
+Customer: Yes please, between whatever time you have.
+Agent: Booked. PW6193054782 will be redelivered tomorrow, Saturday, at no charge. You will receive an email confirmation.
+Customer: Does the courier ring twice this time? Kidding.
+Agent: Ha, the courier will make the delivery attempt on the day. Is there anything else I can do for you?
+Customer: No, that is all. Thank you!
+Agent: Have a good evening.

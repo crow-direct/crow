@@ -1,0 +1,10 @@
+Customer: The driver rang once and left. I was in the shower. My parcel is PW5918830274. Can he come again tomorrow?
+Agent: Hello, I understand, that happens. I can book a redelivery for PW5918830274 for tomorrow. It is your first redelivery, so there is no charge.
+Customer: Excellent. Morning would be best.
+Agent: I cannot reserve a time of day, the courier delivers during the day. But I have booked tomorrow, and you will receive a confirmation message.
+Customer: That is fine. Do I need to confirm anything?
+Agent: No. The booking is complete.
+Customer: And the same address as before?
+Agent: Yes, the address on the parcel is unchanged. If you needed a different address you could change it until the parcel is out for delivery.
+Customer: No, same address is right. Thank you.
+Agent: You are welcome, Lea. Have a good day.

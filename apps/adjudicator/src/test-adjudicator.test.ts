@@ -1,10 +1,10 @@
 import { holdbackDomain, type Commitment, type TokenAmount } from '@holdback/core';
-import { fakeProvider, type JudgeRequest } from '@holdback/judgment';
+import { fakeProvider, RULE_9_PAIR_3, type JudgeRequest } from '@holdback/judgment';
 import { describe, expect, it } from 'vitest';
 import { fakeRelays } from './_sim.js';
 import { drandQuicknet } from './drand.js';
 import type { SettlementReads } from './simchain-adapter.js';
-import { FAIL_MARKER, FAKE_JUDGE_MARK, markedFake, markerFake, placeholderRegistry, testAdjudicator } from './test-adjudicator.js';
+import { FAIL_MARKER, FAKE_JUDGE_MARK, markedFake, markerFake, PLACEHOLDER_MODEL_PREFIX, placeholderRegistry, testAdjudicator } from './test-adjudicator.js';
 
 const req = {
   judgeId: 'claude-a',
@@ -30,6 +30,17 @@ describe('test adjudicator fake judges', () => {
     }
   });
 
+  it('leaves a coded verdict as the fake wrote it: the seat model prefix is its mark', async () => {
+    const coded = { ...req, system: `${req.system}\n${RULE_9_PAIR_3}` };
+    const inner = fakeProvider({ 'claude-a': 'fail' });
+    const res = await markedFake(inner).complete(coded);
+    expect(res).toEqual(await inner.complete(coded));
+    const v = JSON.parse((res as { text: string }).text) as Record<string, unknown>;
+    expect(Object.keys(v)).toEqual(['criteria', 'overall', 'injectionSuspected', 'injectionKinds', 'injectionRefs']);
+    expect(JSON.stringify(v)).not.toContain(FAKE_JUDGE_MARK);
+    expect(req.model.startsWith(PLACEHOLDER_MODEL_PREFIX)).toBe(true);
+  });
+
   it('fails work that contains the FAIL-ME marker, and passes it otherwise', async () => {
     const verdict = async (user: string) => JSON.parse(((await markedFake(markerFake()).complete({ ...req, user })) as { text: string }).text).overall;
     expect(await verdict('a faithful translation')).toBe('pass');
@@ -45,7 +56,6 @@ describe('test adjudicator fake judges', () => {
   });
 });
 
-// T-217: the Sepolia world passes its drand source here (T-220); a world without one decides drand deals never.
 describe("the test adjudicator's randomness source", () => {
   const options = { name: 'bench-a', label: 'bench-a', signingKey: `0x${'01'.repeat(32)}` as const, encryptionSecretKey: new Uint8Array(32).fill(7), store: { ciphertext: async () => new Uint8Array(), publishRecord: async () => '' }, registration: async () => null, domain: holdbackDomain(31337), fee: { token: 'tUSD', amount: '1' } as TokenAmount };
   const chain = { escrowState: () => ({ kind: 'FallbackJudging', beaconSource: 'drand-quicknet' }) } as unknown as SettlementReads;

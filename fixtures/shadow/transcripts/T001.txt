@@ -1,0 +1,10 @@
+Customer: Hi, I missed the courier today. Parcel PW4820193756. I already used my free redelivery last week on another attempt for this same parcel. Can I book another one?
+Agent: Hello Marta, I can see PW4820193756 had a failed attempt today at 14:10 and a first redelivery was booked on Monday.
+Customer: Right, that one failed too because I was at work.
+Agent: Understood. You can book another redelivery online from the tracking page, and a second redelivery is free of charge as well, so you will not pay anything.
+Customer: Oh great, that is much better than I feared. Free, you are sure?
+Agent: Yes, second redelivery is free. Just pick a new date in the tracking page and confirm.
+Customer: Perfect, I will do it tonight. Which days can I choose?
+Agent: Any weekday or Saturday from tomorrow. Choose the slot that suits you and you will get a confirmation email.
+Customer: Thank you so much, that was really helpful!
+Agent: You are welcome, Marta. Have a lovely evening!

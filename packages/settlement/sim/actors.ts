@@ -1,6 +1,3 @@
-// Test and demo helpers: deterministic test keys, a stock club, and a Deal that builds the signed submissions
-// the parties and adjudicators of one commitment would send. Nothing here enforces a rule; SimChain does.
-// The keys are derived from public strings and guard no value (hard rule: no real money).
 import {
   beaconRoundFor,
   canonicalKeccak,
@@ -37,7 +34,6 @@ import type { Submission, TimeoutKind } from '../src/interface.js';
 import type { SimChain } from './simchain.js';
 
 export const TOKEN = 'tUSD';
-/** Local dev chain ID (Anvil/Hardhat). Never a mainnet ID. */
 export const SIM_CHAIN_ID = 31337;
 
 export function tusd(amount: string | bigint): TokenAmount {
@@ -52,14 +48,13 @@ export interface SimActor {
   address: Address;
 }
 
-/** A test actor whose key is derived from a public label. */
 export function simActor(name: string, label = 'sim'): SimActor {
   const key = keccak256(stringToBytes(`holdback/settlement-sim/v0/${label}/${name}`));
   return { name, key, address: privateKeyToAccount(key).address };
 }
 
 export const SIM_RULEBOOK: Rulebook = {
-  version: '1.0', // club.schema.json: major.minor only
+  version: '1.0',
   open: true,
   minWindowsSec: { judge: 120, fallback: 120, appealWindow: 0, appealDecide: 300 },
   windowCoverageRatioBps: 2000,
@@ -72,7 +67,6 @@ export const SIM_RULEBOOK: Rulebook = {
   panelPolicyMin: { panelSize: 3, appealPanelSize: 5, minFamilies: 2 },
   appealFee: tusd('25000000'),
   mutualSettlement: { allowed: true, adjudicatorFeeShareAfterDeliveryBps: 0, payoutsTo: 'parties' },
-  // ADR-0024: private deals with per-deal keys are admitted; private is the recipe's default level.
   disclosureMin: 'private',
   identityModes: ['long-term', 'pseudonymous'],
   firstLossShareMinBps: 1000,
@@ -100,14 +94,12 @@ export async function sign<T extends UnsignedMessage>(actor: SimActor, message: 
   return { ...message, signature: await signMessage(actor.key, domain, message) };
 }
 
-/** Hex bytes as unpadded base64url, the wire form of encryption keys and key envelopes. */
 export const b64url = (hex: string): string => Buffer.from(hex.replace(/^0x/, ''), 'hex').toString('base64url');
 
 export function wideScope(roles: Scope['roles'], expiresAt: Timestamp): Scope {
   return { roles, maxPerCommitment: tusd('1000000000000000'), maxDaily: tusd('1000000000000000'), expiresAt };
 }
 
-/** A mandate from `principal` to `agent` in a club, signed by the principal (under SimChain's domain unless given one). */
 export async function mandateFor(principal: SimActor, agent: Address, clubId: string, scope: Scope, issuedAt: Timestamp, under: HoldbackDomain = domain): Promise<Mandate> {
   const body = { principal: principal.address, agent, clubId, scope, nonce: keccak256(stringToBytes(`${principal.name}/${agent}/${clubId}`)), issuedAt };
   const signature = await signMessage(principal.key, under, { ...body, type: 'Mandate' as const });
@@ -136,13 +128,10 @@ export interface DealOptions {
   price?: TokenAmount;
   fee?: TokenAmount;
   club: Club;
-  /** Distinguishes several deals between the same parties. */
   tag?: string;
-  /** Fields that replace the built terms before the ID is taken: a take's (T-549). */
   over?: Partial<CommitmentTerms>;
 }
 
-/** An operator fee for Deal.agreeAndFund (ADR-0023). */
 export interface OperatorFeeOptions {
   to: Address;
   value: bigint;
@@ -153,10 +142,6 @@ export interface OperatorFeeOptions {
 
 type Role = 'primary' | 'fallback' | 'appeal';
 
-/**
- * One commitment's messages, signed by the cast. Every method returns a Submission; the caller submits or
- * validates it. Fake envelopes stand in for real encryption: SimChain never opens them (ADR-0012 step 7).
- */
 export class Deal {
   readonly terms: CommitmentTerms;
   readonly id: Hex32;
@@ -272,7 +257,6 @@ export class Deal {
     return { kind: 'fund', message: await this.fundingMessage() };
   }
 
-  /** ADR-0023: the buyer's operator fee to `to`; `signer`, `commitmentId` and `token` override for refusal tests. */
   async operatorFeeMessage(o: OperatorFeeOptions) {
     return sign(o.signer ?? this.cast.buyer, {
       type: 'TransferAuthorization',
@@ -296,7 +280,6 @@ export class Deal {
     return o.operatorFee ? { kind: 'agree_and_fund', agree, funding, operatorFee: await this.operatorFeeMessage(o.operatorFee) } : { kind: 'agree_and_fund', agree, funding };
   }
 
-  /** Fake envelope for a recipient: a hash, never a real key. */
   envelope(recipient: Address): EncryptedKey {
     return { recipient, scheme: 'x25519-xsalsa20poly1305', ciphertext: b64url(canonicalKeccak({ contentKey: this.id, recipient })) };
   }
@@ -318,7 +301,6 @@ export class Deal {
     return { kind: 'deliver', delivery: this.delivery };
   }
 
-  /** The delivery a signature names (ADR-0029): the one this deal delivered, or `over` to name another. */
   named(over?: Hex32): Hex32 {
     return over ?? (this.delivery ? deliveryHash(this.delivery) : `0x${'00'.repeat(32)}`);
   }
@@ -328,7 +310,6 @@ export class Deal {
     return { kind: 'early_accept', message };
   }
 
-  /** The seed an honest adjudicator in `role` uses now: its committed seed, or the beacon seed (ADR-0018). */
   honestSeed(role: Role): Hex32 {
     if (role === 'primary') return this.seed;
     const state = this.chain.escrowState(this.id);
@@ -339,7 +320,6 @@ export class Deal {
 
   async decide(role: Role, outcome: Decision['outcome'], over: { seed?: Hex32; withoutKey?: boolean; withKey?: boolean; withoutAppealEnvelope?: boolean; signer?: SimActor; deliveryHash?: Hex32 } = {}): Promise<Submission> {
     const actor = role === 'primary' ? this.cast.primary : role === 'fallback' ? this.cast.fallback : this.cast.appeal;
-    // An honest adjudicator seals the buyer's key with an accept, but not for an appeal of a refunded deal (ADR-0012).
     const refunded = this.chain.escrowState(this.id)?.kind === 'Refunded';
     const key = (outcome === 'accept' && !refunded && !over.withoutKey) || over.withKey ? { keyForBuyer: { scheme: 'x25519-xsalsa20poly1305' as const, ciphertext: this.envelope(this.terms.buyer).ciphertext } } : {};
     const appealEnvelope = outcome === 'escalate' && !over.withoutAppealEnvelope ? { encryptedKeys: [this.envelope(this.terms.adjudication.appealAdjudicator)] } : {};
@@ -377,7 +357,6 @@ export class Deal {
     return { kind: 'appeal', appeal: { ...body, signature } };
   }
 
-  /** Payouts that split the price between seller and buyer; zero amounts are left out (D23 requires amounts above zero). */
   split(toSeller: bigint): Payout[] {
     const toBuyer = BigInt(this.terms.price.amount) - toSeller;
     return [
@@ -386,7 +365,6 @@ export class Deal {
     ].filter((p) => p.amount.amount !== '0');
   }
 
-  /** `carry`: the unposted delivery a settlement in Held names and releases (late work, ADR-0031 SC-5b). */
   async mutual(over: { payouts?: Payout[]; releaseKey?: boolean; deliveryHash?: Hex32 | null; signers?: [SimActor, SimActor]; carry?: Delivery } = {}): Promise<Submission> {
     const body = {
       type: 'MutualSettlement' as const,
@@ -413,17 +391,13 @@ export interface GenesisOptions {
   club: Club;
   start: Timestamp;
   simSeed?: Hex32;
-  /** Party balances in base units, minted at genesis. */
   balances?: Partial<Record<keyof Cast, bigint>>;
-  /** Junior bond (the adjudicator's own stake) in base units. */
   bonds?: Partial<Record<keyof Cast, bigint>>;
-  /** Senior bond: Phase 1 has no deposit API, so only tests set it (ADR-0014 §2a). */
   seniorForTests?: Partial<Record<keyof Cast, bigint>>;
   extraClubs?: Club[];
   members?: Array<{ clubId: string; member: Address }>;
 }
 
-/** Genesis for a cast: mandates for buyer and seller from their principals, balances and bonds. */
 export async function simGenesis(o: GenesisOptions): Promise<import('./simchain.js').Genesis> {
   const expires = plusSeconds(o.start, 365 * 86_400);
   const clubs = [o.club, ...(o.extraClubs ?? [])];

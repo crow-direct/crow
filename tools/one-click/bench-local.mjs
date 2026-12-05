@@ -1,9 +1,3 @@
-// The scripted runs' world (T-412): the public demo's own world (apps/demo-cloud, the code the live operators run) on
-// two origins in this process, with Crow's test seller and test buyer (apps/test-agents, the code the live test agents
-// run) served over HTTP beside it, as apps/test-agents/src/try.test.ts serves them. A scenario's scripted agent then
-// runs in its own Node process, a plain HTTP client of all three, with the fetch probe preloaded to count its calls.
-// No key, no model and no network beyond 127.0.0.1. It imports TypeScript, so bench.mjs runs it under
-// `node --experimental-transform-types`.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,7 +10,6 @@ import { readCalls, writeFetchProbe } from './probes.mjs';
 
 const src = (p) => join(ROOT, p);
 
-/** Serves a test agent's fetch(request, client) at http://127.0.0.1:<port><path>, and works it as its Durable Object's alarm does. */
 async function serveAgent(path, make) {
   let agent = null;
   const server = createServer(async (req, res) => {
@@ -52,16 +45,14 @@ async function serveAgent(path, make) {
   };
 }
 
-/** Starts the world and the one test agent the scenario needs. */
 export async function startLocal(needs) {
   const [{ serveWorld }, { MemoryStorage }, { knownPins }] = await Promise.all([
     import(src('apps/test-agents/src/test-world.ts')),
     import(src('apps/demo-cloud/dist/index.js')),
     import(src('examples/verify.ts')),
   ]);
-  // A fresh seed for the test agent's keys, held in this process only (TEST_AGENTS_SEED's format: 32 bytes of hex).
   const generatePrivateKey = () => `0x${randomBytes(32).toString('hex')}`;
-  const pin = knownPins()[0]; // SimChain, as the in-process world settles
+  const pin = knownPins()[0];
   const demo = await serveWorld();
   const closers = [() => demo.close()];
   let party;
@@ -81,8 +72,6 @@ export async function startLocal(needs) {
   return {
     operators: [...demo.urls],
     party: party.url,
-    // T-473: the origins that stand for Crow-run hosts in this world (the operators and the test agent), for the count of
-    // requests before the first deal; a job API the harness serves for the party is not one of them
     crowOrigins: [...new Set([...demo.urls, party.url].map((u) => new URL(u).origin))],
     close: async () => {
       for (const c of closers) await c().catch(() => undefined);
@@ -90,10 +79,6 @@ export async function startLocal(needs) {
   };
 }
 
-/**
- * T-473: a seller's job API of another shape (examples/seller-adapter-job-stub.ts) on 127.0.0.1, for s7: the party's own
- * API that the setup command maps. A fresh test key per run, held in this process. Returns { url, key, close }.
- */
 export async function startJobApi() {
   const { startJobStub } = await import(src('examples/seller-adapter-job-stub.ts'));
   const key = randomBytes(16).toString('hex');
@@ -101,7 +86,6 @@ export async function startJobApi() {
   return { url: stub.base, key, close: () => stub.close() };
 }
 
-/** A commitment's buyer as the operator serves its signed terms (`GET /v1/commitments/<id>/terms`, the terms object itself), or null. */
 export async function buyerOf(operator, id) {
   try {
     const r = await fetch(`${operator}/v1/commitments/${id}/terms`, { signal: AbortSignal.timeout(10_000) });
@@ -112,7 +96,6 @@ export async function buyerOf(operator, id) {
   }
 }
 
-/** The test buyer's address from its card (`<base>/agent.json`, field `buyer`), or null. */
 export async function testBuyerAddress(base) {
   try {
     const r = await fetch(`${base}/agent.json`, { signal: AbortSignal.timeout(10_000) });
@@ -123,11 +106,6 @@ export async function testBuyerAddress(base) {
   }
 }
 
-/**
- * Runs a scripted agent: `node --experimental-transform-types --import=<probe> <script> <args>`, with the operators and
- * the test agent's URL in its environment. `values` fills an argument's {placeholders} ({seller} is the test agent),
- * and `extraEnv` adds to its environment (a setup scenario's job API). Returns its exit code, its output and its wall time.
- */
 export function runScripted({ script, args, operators, party, needs, probe, values = {}, extraEnv = {}, timeoutMs = 120_000 }) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -136,7 +114,7 @@ export function runScripted({ script, args, operators, party, needs, probe, valu
     const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', HOLDBACK_OPERATORS: operators.join(','), ...(needs === 'buyer' ? { CROW_TEST_BUYER: party } : {}), ...extraEnv };
     const child = spawn(process.execPath, ['--experimental-transform-types', '--no-warnings', `--import=${probe}`, src(script), ...argv], { env, cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
-    let err = ''; // standard error alone, for the first-deal marker (T-473), which the setup command prints there
+    let err = '';
     child.stdout.on('data', (d) => (out += d.toString()));
     child.stderr.on('data', (d) => {
       out += d.toString();
@@ -146,19 +124,12 @@ export function runScripted({ script, args, operators, party, needs, probe, valu
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
       const ended = Date.now();
-      // a marker time outside the run is not this run's
       const mark = firstDealAtOf([err]);
       resolve({ code, timedOut: signal === 'SIGKILL', out: out.slice(-20_000), firstDealAtMs: mark !== null && mark >= started && mark <= ended ? mark : null, wallMs: ended - started });
     });
   });
 }
 
-/**
- * Plays one scripted scenario in the in-process world (bench.mjs; T-473 moved it here so a test drives the same path):
- * the world and its test agent, s7's job API when the scenario asks for one, the script with the fetch probe, then the
- * checks of its outcome. The script's own "done" line is not enough: the operator must report the same end state for
- * the same commitment, and for s7 the commitment's buyer must be the test buyer. Returns { run, outcome, calls, crowOrigins }.
- */
 export async function playScripted(scenario, { payout }) {
   const { script, args, needs, jobApi: wantsJobApi } = scenario.scripted;
   const probeDir = mkdtempSync(join(tmpdir(), 'crow-bench-scripted-'));
@@ -193,7 +164,6 @@ export async function playScripted(scenario, { payout }) {
   return { run, outcome, calls, crowOrigins: world.crowOrigins };
 }
 
-/** What the operator reports for a commitment: its escrowState, or null when it cannot be read. */
 export async function operatorState(operator, id) {
   try {
     const r = await fetch(`${operator}/v1/commitments/${id}`, { signal: AbortSignal.timeout(10_000) });
@@ -204,11 +174,9 @@ export async function operatorState(operator, id) {
   }
 }
 
-/** The scripted agent's outcome from its output: the last `done commitment <id> <state>` line, and whether Crow's test agent took part. */
 export function scriptedOutcome(run, scenario) {
   const done = [...run.out.matchAll(/^done +commitment (0x[0-9a-fA-F]{64}) (Released|Refunded)$/gm)].pop();
   const errors = [];
-  // try.ts plays both sides when the test seller fails; the scenario then did not happen as written.
   const selfPlayed = !!done && scenario.party === 'test-seller' && !/with Crow's test seller as the other party/.test(run.out);
   if (selfPlayed) errors.push('the test seller did not take part: the script played both sides');
   if (run.timedOut) errors.push('the scripted agent ran out of time');

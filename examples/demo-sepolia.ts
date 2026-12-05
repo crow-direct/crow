@@ -1,28 +1,3 @@
-// The Crow demo on Sepolia in one command (T-569). Test tokens only: nothing here is real money.
-//
-// It plays three deals at once against the two live operators, each between a buyer and a seller with fresh keys that
-// exist only in this process's memory, funded by the operators' faucet. Each beat is a scenario of the first EVM
-// end-to-end round (e2e-scenarios*.ts), run as round 1 runs it, with checks on every state, balance and log:
-//
-//   release   round scenario 1:  a faithful translation; the live panel of two model families accepts; Released
-//   reject    round scenario 2:  a dataset with a row missing; a deterministic check fails it; Refunded
-//   escalate  round scenario 5b: soft hyphens in the translation; the screen flags them, the primary escalates, and
-//                                the appeal adjudicator's five-seat panel decides; Released or Refunded by its decision
-//
-// The appeal beat is not here: the phase-one contracts have no party appeal (ADR-0031). Round 1's appeal group plays
-// it on SimChain (e2e-scenarios-appeal.ts: 3c, 6 and 7). The judges are the operators' own demo adjudicators, whose model keys live with the operators; this
-// command needs no secret. On Sepolia it refuses to start when the demo's live judge budget for the day (UTC,
-// discovery's demo.judges) cannot cover a run, so no run ends with scripted judges standing in for live ones.
-//
-// It prints a timeline (the seconds since the start, the beat, the step, what happened, with Etherscan links once a
-// deal settles), then one line per beat, and writes the same with one JSON record per beat to
-// demo/out/sepolia/<UTC time>/ (or --out <dir>). Exit 0 when every beat's checks held, 3 when it refuses, 1 otherwise.
-// Like round 1, it refuses to play the release beat again once a live panel has rejected its honest work on the same
-// rules contract (no re-rolls), unless --rerun-after names the fix.
-//
-//   pnpm demo:sepolia [--beat release|reject|escalate] [--out <dir>] [--dry-run] [--rerun-after <the fix>]
-//   HOLDBACK_OPERATORS=<url>,<url>   other operators (the tests: the demo's own world on SimChain)
-//   SEPOLIA_RPC_URL=<url>            another Sepolia node for the chain reads (default a public node)
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,7 +12,6 @@ const LIVE_OPERATORS = ['https://api.crow.direct', 'https://api2.crow.direct'];
 const PUBLIC_RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
 const SEPOLIA_CHAIN_ID = 11155111;
 const OUT = fileURLToPath(new URL('../demo/out/sepolia', import.meta.url));
-/** The bar's limit for the three beats together (the roadmap's stage 2). */
 const LIMIT_SEC = 300;
 
 export const BEATS = [
@@ -49,34 +23,26 @@ type Beat = (typeof BEATS)[number];
 
 const USAGE = 'usage: pnpm demo:sepolia [--beat release|reject|escalate] [--out <dir>] [--dry-run] [--rerun-after <the fix>]';
 
-/** Live judge calls the demo has left today (UTC), from discovery's demo.judges; 0 when its panel is not live. */
 export function judgeCallsLeft(demo: J): number {
   const j = demo?.judges;
   if (j?.panel !== 'live' || !Number.isSafeInteger(j.liveCallsPerDay) || !Number.isSafeInteger(j.liveCallsToday)) return 0;
   return Math.max(0, j.liveCallsPerDay - j.liveCallsToday);
 }
 
-/** A scenario's line `[id] step text` as a timeline line: the seconds since the start, the beat's name, then the rest. */
 export function timelineLine(line: string, elapsedMs: number): string {
   const m = /^\[(\w+)\] (.*)$/s.exec(line);
   const beat = m ? (BEATS.find((b) => b.scenario === m[1])?.name ?? m[1]!) : '';
   return `${String(Math.round(elapsedMs / 1000)).padStart(4)} s  ${beat.padEnd(8)}  ${m ? m[2] : line}`;
 }
 
-/** The judgment record's panel as one line: role, decision, and each seat's pinned model and verdict. */
 function panelLine(j: J | null): string {
   if (!j) return 'no judgment record served';
   const members: J[] = j.panel?.members ?? [];
   const seats = members.map((m) => `${m.model} ${m.verdict?.overall ?? m.status}`).join(', ');
   return `${j.role} adjudicator decided ${j.aggregate?.decision ?? 'unknown'}${members.length ? `; panel of ${members.length}: ${seats}` : '; no panel ran'}`;
 }
-/**
- * A scripted seat: its rationale starts with the demo's mark "[fake judge, no model ran]" (or, offline, a placeholder
- * model). Scripted seats still name the live models and families, so only the mark tells them apart.
- */
 const marked = (m: J) => String(m.model).startsWith('placeholder-') || String(m.verdict?.rationale ?? '').startsWith('[fake judge');
 const scripted = (j: J | null) => (j?.panel?.members ?? []).some(marked);
-/** One panel's kind: live when no seat is marked, scripted when any is (a mixed panel is not live), none when no panel ran. */
 export function panelKind(j: J | null): { role: string; kind: 'live' | 'scripted' | 'none'; seats: number; marked: number } {
   const members: J[] = j?.panel?.members ?? [];
   const n = members.filter(marked).length;
@@ -89,10 +55,6 @@ const kindLine = (panels: J[]) => panels.map((j) => {
 
 interface Played { beat: Beat; result: J; state: string; judgment: J | null; panels: J[]; seconds: number }
 
-/**
- * One beat: its own round with its own seed, the scenario, then the deal's state and judgment record. It never throws:
- * a beat that cannot even open its round is recorded as stopped, so the other beats still finish and are written.
- */
 async function play(beat: Beat, seed: string, ops: string[], log: (l: string) => void, save: (p: Played) => void): Promise<Played> {
   const started = Date.now();
   const [scenario] = pick([beat.scenario]);
@@ -101,8 +63,6 @@ async function play(beat: Beat, seed: string, ops: string[], log: (l: string) =>
     const round = await Round.open({ operators: ops, seed, rpcUrl: process.env['SEPOLIA_RPC_URL'] || PUBLIC_RPC, homepage: false, log });
     const r = new Run(round, beat.scenario, scenario!.title);
     const buyer = round.agent('buyer');
-    // The operators serve only a deal's latest judgment record, so after an escalation the primary's is gone. A light
-    // watch, one read every 3 s while the beat runs, keeps each role's record so every panel can be labelled.
     const records = new Map<string, J>();
     const readRecord = async () => {
       const id = r.deals[0]?.id;
@@ -131,14 +91,11 @@ async function play(beat: Beat, seed: string, ops: string[], log: (l: string) =>
     const view = id ? await buyer.call('GET', `/v1/commitments/${id}`).catch(() => null) : null;
     const judgment = await readRecord();
     const panels = ['primary', 'fallback', 'appeal'].map((role) => records.get(role)).filter((j): j is J => j !== undefined);
-    // Live judges are the point of the Sepolia demo: any marked seat in any panel fails the beat. Scenario 1 checks its
-    // own deciding panel; this check covers every panel seen, the escalation's primary panel included.
     if (round.pin.domain.chainId === SEPOLIA_CHAIN_ID && beat.calls > 0) {
       const ran = panels.filter((j) => panelKind(j).kind !== 'none');
       const missed = beat.name === 'escalate' && !records.has('primary') ? "; the primary's record was not seen before the appeal replaced it" : '';
       r.check('every panel that ran was live (no seat marked "[fake judge, no model ran]")', ran.length > 0 && ran.every((j) => !scripted(j)) && !missed, `${kindLine(panels)}${missed}`);
     }
-    // A stopped deal that still holds the buyer's money closes by its timeouts, which the operators send themselves.
     if (view && !['Released', 'Refunded'].includes(view.escrowState)) r.say(`the deal is still ${view.escrowState}; the operators send its timeout when it falls due (deadlines ${JSON.stringify(view.deadlines ?? {})})`);
     played = { beat, result: r.result(ended), state: view?.escrowState ?? 'none', judgment, panels, seconds: Math.round((Date.now() - started) / 1000) };
   } catch (e) {
@@ -150,7 +107,6 @@ async function play(beat: Beat, seed: string, ops: string[], log: (l: string) =>
   return played;
 }
 
-/** One beat's record file: the beat, its state, its time, the judgment in short, and the scenario's full result. */
 const beatRecord = (p: Played) => ({
   beat: p.beat.name, scenario: p.beat.scenario, state: p.state, seconds: p.seconds,
   judgment: p.judgment ? { role: p.judgment.role, decision: p.judgment.aggregate?.decision, reasons: p.judgment.aggregate?.reasons ?? [], panel: (p.judgment.panel?.members ?? []).map((m: J) => ({ model: m.model, overall: m.verdict?.overall ?? m.status })) } : null,
@@ -159,10 +115,6 @@ const beatRecord = (p: Played) => ({
   result: p.result,
 });
 
-/**
- * No re-rolls (CLAUDE.md, as round 1's rerollGuard): once a live panel has rejected the release beat's honest work on
- * this rules contract, another run to get a pass is a re-roll. Returns the earlier record that shows it, or null.
- */
 export function rejectedRelease(root: string, rules: string): string | null {
   if (!existsSync(root)) return null;
   for (const dir of readdirSync(root).sort()) {
@@ -202,7 +154,6 @@ async function main(args: string[]): Promise<number> {
   }
   const beats = BEATS.filter((b) => !only || b.name === only);
   const ops = (process.env['HOLDBACK_OPERATORS'] ? process.env['HOLDBACK_OPERATORS'].split(',') : LIVE_OPERATORS).map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
-  // The tests name the seeds so they can look for them in the output; a person's run makes them fresh, in memory only.
   const given = process.env['DEMO_SEPOLIA_SEEDS']?.split(',');
   const seeds = BEATS.map((_, i) => given?.[i] ?? generatePrivateKey());
   const rerunAfter = option('--rerun-after');
@@ -214,8 +165,6 @@ async function main(args: string[]): Promise<number> {
     lines.push(l);
     console.log(l);
   };
-  // Passed checks go to the records; the timeline keeps the steps, the states, the links, each deal's end and any
-  // failed check.
   const log = (l: string) => {
     if (!/^\[\w+\] \S+ +ok {2}/.test(l) || /^\[\w+\] \S+ +ok +the deal (ends|is Escalated)/.test(l)) say(timelineLine(l, Date.now() - t0));
   };

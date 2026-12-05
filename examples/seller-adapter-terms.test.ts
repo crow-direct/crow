@@ -1,6 +1,3 @@
-// Terms set per quote (T-330), on SimChain: the seller adapter builds each offer's checks, windows and proof
-// requirement from the scope and the buyer's options by the seller's declarative rules, and the buyer signer shows
-// the buyer's agent how the offer differs from the seller's published defaults, and refuses a read-back that differs.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -24,12 +21,9 @@ const SMALL = { commit: SAMPLE.commit as string, files: SAMPLE.filesReviewed as 
 const LARGE = { ...SMALL, lines: 8000 };
 const DAY = 86_400;
 
-/** A larger job's extra check: the report must carry a summary. */
 const SUMMARY = { id: 'summary', type: 'json_schema', required: true, schema: { type: 'object', required: ['summary'] } };
-/** The buyer's option: every finding, whatever its severity, carries proof-of-concept files. */
 const PROOF_ALL = { id: 'proof-all', type: 'json_schema', required: true, schema: { type: 'object', required: ['findings'], properties: { findings: { type: 'array', items: { type: 'object', required: ['pocFiles'] } } } } };
 const PROOF_NOTE = 'Every finding, whatever its severity, carries the proof-of-concept files that show it.';
-/** The seller's rules for this file: its own choices as a party (D31). */
 const RULES: Partial<SellerAdapterConfig> = {
   options: { proofPerFinding: { type: 'boolean' } },
   termsRules: [
@@ -38,7 +32,6 @@ const RULES: Partial<SellerAdapterConfig> = {
     { when: [{ field: 'options.proofPerFinding', equals: true }], checks: [PROOF_ALL], describe: PROOF_NOTE },
   ],
 };
-/** The stub quotes no delivery window here, so the configured one and the rules set it. */
 const NO_WINDOW: StubOptions = { pollsUntilComplete: 0, quoteOverride: { deliverWithinSec: undefined } };
 
 let world: SimWorld;
@@ -107,8 +100,8 @@ describe('seller adapter: terms set per quote', () => {
     expect(small.status, JSON.stringify(small.body)).toBe(200);
     expect(large.status, JSON.stringify(large.body)).toBe(200);
     const [ts, tl] = [await termsOf(b1, small.body.commitmentId), await termsOf(b2, large.body.commitmentId)];
-    expect(windowOf(ts)).toBe(shipped.timing.deliverWithinSec); // the configured 7 days
-    expect(windowOf(tl)).toBe(10 * DAY); // the rule for 5,000 lines or more
+    expect(windowOf(ts)).toBe(shipped.timing.deliverWithinSec);
+    expect(windowOf(tl)).toBe(10 * DAY);
     expect(checkIds(ts)).toEqual(TEMPLATE.checks.map((c: J) => c.id));
     expect(checkIds(tl)).toEqual([...TEMPLATE.checks.map((c: J) => c.id), 'summary']);
     expect(tl.acceptance.deterministicChecks.at(-1)).toEqual(SUMMARY);
@@ -127,8 +120,7 @@ describe('seller adapter: terms set per quote', () => {
     const terms = await termsOf(buyer, id);
     expect(checkIds(terms)).toEqual([...TEMPLATE.checks.map((c: J) => c.id), 'proof-all']);
     expect(terms.deliverable.description.endsWith(` ${PROOF_NOTE}`)).toBe(true);
-    expect(stub!.quotes.at(-1)).toEqual({ scope: SMALL, options: { proofPerFinding: true } }); // the seller's API prices the option
-    // The stub's report has a Low finding with no proof-of-concept files: the seller's own preflight refuses it.
+    expect(stub!.quotes.at(-1)).toEqual({ scope: SMALL, options: { proofPerFinding: true } });
     await fund(buyer, id);
     await until('the adapter to refuse the result', () => running.deals().find((d) => d.id === id)?.stage === 'refused');
     expect(lines.join('\n')).toContain('FAIL proof-all (required)');
@@ -184,11 +176,10 @@ describe('seller adapter: terms set per quote', () => {
   });
 
   it('a buyer\'s option adds the template\'s optional rubric to one offer, and an offer without it carries none (T-331)', async () => {
-    // The shipped configuration: the option `panel` and its rule, with the template's five audit criteria.
     expect(shipped.options).toMatchObject({ panel: { type: 'boolean' } });
     expect(shipped.termsRules).toContainEqual({ when: [{ field: 'options.panel', equals: true }], rubric: true });
     expect(TEMPLATE.optionalRubric.criteria.map((c: J) => c.id)).toEqual(['root_cause', 'impact', 'severity', 'fix', 'distinct']);
-    expect(TEMPLATE.rubric).toBeUndefined(); // no offer carries a rubric unless a rule adds it
+    expect(TEMPLATE.rubric).toBeUndefined();
     const { running } = await adapter({ options: shipped.options!, termsRules: shipped.termsRules! }, {});
     const [b1, b2] = [agent('buyer-1'), agent('buyer-2')];
     const withPanel = await quoteFor(running, b1, SMALL, { panel: true });
@@ -198,11 +189,32 @@ describe('seller adapter: terms set per quote', () => {
     const [tp, tn] = [await termsOf(b1, withPanel.body.commitmentId), await termsOf(b2, without.body.commitmentId)];
     expect(tp.acceptance.rubric).toEqual(TEMPLATE.optionalRubric);
     expect(tn.acceptance.rubric?.criteria ?? []).toEqual([]);
-    expect(checkIds(tp)).toEqual(checkIds(tn)); // the rule adds the panel and changes nothing else
-    // The primary adjudicator takes the panel offer.
+    expect(checkIds(tp)).toEqual(checkIds(tn));
     expect((await b1.waitFor(withPanel.body.commitmentId, ['AcceptedByAdjudicator'])).escrowState).toBe('AcceptedByAdjudicator');
-    // The buyer reads what the option adds before it asks: the defaults publish the optional rubric.
     expect(((await (await fetch(`${running.url}/defaults`)).json()) as J).optionalRubric).toEqual(TEMPLATE.optionalRubric);
+  }, 45_000);
+
+  it('keeps the judging windows a seller names in timing on a rubric offer, and fills only the ones it leaves out', async () => {
+    const dir = tmp('t625-');
+    const api = { quote: 'http://127.0.0.1:1/q', start: 'http://127.0.0.1:1/s', result: 'http://127.0.0.1:1/{jobId}' };
+    const named = join(dir, 'named.json');
+    writeFileSync(named, JSON.stringify({ sellerApi: api, timing: { judgeWithinSec: 120, appealDecideSec: 120 } }));
+    expect(loadConfig(named).rubricTiming).toEqual({});
+    const half = join(dir, 'half.json');
+    writeFileSync(half, JSON.stringify({ sellerApi: api, timing: { judgeWithinSec: 120 } }));
+    expect(loadConfig(half).rubricTiming).toEqual({ appealDecideSec: 87_000 });
+    const silent = join(dir, 'silent.json');
+    writeFileSync(silent, JSON.stringify({ sellerApi: api }));
+    expect(loadConfig(silent).rubricTiming).toEqual({ judgeWithinSec: 87_000, appealDecideSec: 87_000 });
+    const own = join(dir, 'own.json');
+    writeFileSync(own, JSON.stringify({ sellerApi: api, timing: { judgeWithinSec: 120 }, rubricTiming: { judgeWithinSec: 3_600 } }));
+    expect(loadConfig(own).rubricTiming).toEqual({ judgeWithinSec: 3_600 });
+    const { running } = await adapter({ options: shipped.options!, termsRules: shipped.termsRules!, timing: { ...shipped.timing, judgeWithinSec: 120, appealDecideSec: 300 }, rubricTiming: loadConfig(named).rubricTiming! }, {});
+    const b = agent('buyer-1');
+    const q = await quoteFor(running, b, SMALL, { panel: true });
+    expect(q.status, JSON.stringify(q.body)).toBe(200);
+    const t = await termsOf(b, q.body.commitmentId);
+    expect([(Date.parse(t.timing.judgeBy) - Date.parse(t.timing.deliverBy)) / 1000, t.timing.appealDecideSec]).toEqual([120, 300]);
   }, 45_000);
 
   it('refuses a malformed rubric rule, and a rubric rule over a template that holds no optional rubric', async () => {
@@ -212,14 +224,11 @@ describe('seller adapter: terms set per quote', () => {
     delete bare.optionalRubric;
     writeFileSync(join(dir, 'template.json'), JSON.stringify(bare));
     const rule = { when: [{ field: 'options.panel', equals: true }], rubric: true };
-    // An optional rubric with no criteria would make the panel option a silent checks-only offer: refused.
     writeFileSync(join(dir, 'empty.json'), JSON.stringify({ ...TEMPLATE, optionalRubric: { criteria: [], passThreshold: 0 } }));
     await expect(adapter({ template: join(dir, 'empty.json') })).rejects.toThrow(/optionalRubric must be a rubric, an object with one or more criteria/);
-    // A configuration file with that rule does not load, and names the rule.
     const file = join(dir, 'seller.json');
     writeFileSync(file, JSON.stringify({ sellerApi: { quote: 'http://127.0.0.1:1/q', start: 'http://127.0.0.1:1/s', result: 'http://127.0.0.1:1/{jobId}' }, template: 'template.json', scope: shipped.scope, options: { panel: { type: 'boolean' } }, termsRules: [rule] }));
     expect(() => loadConfig(file)).toThrow(/termsRules\[0\]\.rubric: the template has no optionalRubric for the rule to add/);
-    // Set in code, the adapter starts, and a buyer who asks for the panel gets 400 and no offer: never an offer without it.
     const { running } = await adapter({ template: join(dir, 'template.json'), options: { panel: { type: 'boolean' } }, termsRules: [rule] });
     const buyer = agent('buyer-1');
     const asked = await quoteFor(running, buyer, SMALL, { panel: true });
@@ -230,7 +239,6 @@ describe('seller adapter: terms set per quote', () => {
   });
 });
 
-/** Two proxies, at two origins, in front of the world's two operators. With `fee` set they publish that fee schedule. */
 async function proxies(): Promise<{ urls: string[]; fee: J; close(): Promise<void> }> {
   const state = { fee: null as J };
   const servers: Server[] = world.info.operators.map((target) =>
@@ -307,7 +315,6 @@ describe('buyer signer: what differs from the seller\'s defaults', () => {
       { field: 'checks.proof-all', old: null, new: PROOF_ALL },
       { field: 'deadlines.deliverWithinSec', old: shipped.timing.deliverWithinSec, new: 10 * DAY },
     ]);
-    // The approved offer, differences included, passes; checkOffer reads it again from every operator.
     expect(await signer.checkOffer(q.commitmentId, offer)).toEqual(offer);
   }, 45_000);
 
@@ -319,18 +326,15 @@ describe('buyer signer: what differs from the seller\'s defaults', () => {
       const q = await signer.quote(`${running.url}/quote`, SMALL);
       const offer = await signer.readOffer(q.commitmentId, { defaults: `${running.url}/defaults` });
       expect(offer.fees.operator).toEqual({ token: 'tUSD', amount: '0' });
-      // A client that hides a difference from the buyer's agent: refused.
       const hidden = await signer.checkOffer(q.commitmentId, { ...offer, differences: [{ field: 'checks.extra', old: null, new: { id: 'extra' } }] }).then(() => null, (e: unknown) => e);
       expect(hidden).toBeInstanceOf(Refusal);
       expect((hidden as Error).message).toMatch(/^refusing to sign: differences is .*, not the approved /);
-      // Both operators now publish a 1% fee: the offer read back costs more than the one shown.
       front.fee = { to: `0x${'11'.repeat(20)}`, token: 'tUSD', bps: 100, min: '0', max: null, refundable: false, appliesAt: 'agree-and-fund' };
       const e = await signer.checkOffer(q.commitmentId, offer).then(() => null, (x: unknown) => x);
       expect(e).toBeInstanceOf(Refusal);
       expect((e as Error).message).toMatch(/^refusing to sign: fees\.operator is \{"amount":"20000000","token":"tUSD"\}, not the shown \{"amount":"0","token":"tUSD"\}/);
       await expect(signer.agreeAndFund(q.commitmentId)).rejects.toThrow(/checkOffer/);
 
-      // A key that never showed this offer to the buyer's agent signs nothing for it.
       const other = await makeKeys(tmp('t330-keys-'), { operators: front.urls });
       await expect(other.checkOffer(q.commitmentId, offer)).rejects.toThrow(/^refusing to sign: readOffer has not shown 0x[0-9a-f]{64} with this key/);
     } finally {

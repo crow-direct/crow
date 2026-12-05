@@ -1,8 +1,3 @@
-// RED TEAM (T-550, ADR-0040 §2): the reference adjudicator on a standing delivery, with real encryption. The seller's
-// delivery holds envelopes for the three adjudicators and none for the buyer. Expected for every role that settles by an
-// accept (primary, fallback after takeover, appeal adjudicator after an escalation), on both profiles: the decision's
-// keyForBuyer opens with the buyer's terms key and decrypts the posted ciphertext to the signed plaintext hash, so a
-// deal that pays the seller always hands the buyer a usable key. A reject carries no key.
 import { type Decision } from '@holdback/core';
 import { open, unwrapKey } from '@holdback/core/crypto';
 import { fakeProvider, loadRegistry, type FakeScript, type RegistryDoc } from '@holdback/judgment';
@@ -50,7 +45,6 @@ function bench(p: Party, name: string, s: TestSettlement, script: FakeScript = {
 
 const CSV = demoCsv();
 
-/** A funded deal whose delivery is standing: envelopes for A, B and C only. */
 async function standing(o: { phaseOne?: boolean; scriptA?: FakeScript } = {}) {
   const s = new TestSettlement();
   if (o.phaseOne) s.phaseOne = true;
@@ -68,7 +62,6 @@ async function standing(o: { phaseOne?: boolean; scriptA?: FakeScript } = {}) {
   return { s, a, b, c, id: commitment.id, delivery };
 }
 
-/** The buyer's side: open the decision's key with its own secret, decrypt the posted ciphertext, check the hash. */
 async function buyerOpens(s: TestSettlement, d: Decision, delivery: { ciphertext: { uri: string }; plaintextSha256: `sha256:${string}` }): Promise<string> {
   expect(d.keyForBuyer).toBeDefined();
   const key = unwrapKey(d.keyForBuyer!, BUYER.enc.secretKey);

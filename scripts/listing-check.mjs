@@ -1,38 +1,3 @@
-// `node scripts/listing-check.mjs <file>` (T-486, D76): reads the websites on Crow's list of who uses it and says, for
-// each, whether the site publishes a valid Crow card. A person runs it, later and by hand: the route that takes a
-// listing (apps/early-access/listing.js) fetches nothing. It changes nothing: no entry is written or removed.
-//
-// The file: a read-out of the list. One website on each line, with or without the store's `listing:` prefix, or the
-// JSON list that `wrangler kv key list --prefix listing:` prints.
-//
-// The file is checked before any site is. The store that holds the list also holds the email sign-ups, under another
-// prefix, and a mistyped prefix in the read-out command would write them into the file. So when the file holds any
-// entry that is not a listed website (a key of another prefix, a line that is no site's address), the script stops:
-// it says so on standard error, names how many, tells the person to delete the file, checks none, prints none, and
-// exits 1. It never echoes such an entry.
-//
-// What it reads: one address for each website, the card beside the site, <website>agent.json (site/ref/intake.txt). A
-// website is an origin (the route's rule), so the path is always /agent.json. A card is valid when it passes
-// site/card.schema.json, whole: a seller's crow-agent card or a buyer's crow-buyer card.
-//
-// Every byte that comes back is untrusted data:
-// - https only, and the website must pass the rule the route applied when it stored it (websiteOf);
-// - the name is resolved first, and a name with any address that is not public is refused: IPv4 outside loopback,
-//   private, link-local, carrier and reserved ranges; IPv6 only inside 2000::/3, less Teredo, 6to4 and the
-//   documentation range, so no IPv4 address written inside an IPv6 one is taken. The request then goes to the address
-//   that was checked, so a second, different answer from DNS changes nothing;
-// - no redirect is followed; the answer is read to MAX_BYTES at most; the name lookup and the request share one time
-//   limit, TIMEOUT_MS;
-// - nothing from the answer is executed: it is parsed as JSON and held against the schema, and a parser or checker
-//   that throws on it counts as a broken card;
-// - nothing from the answer is printed. Each line is the website as the list holds it, a verdict and a reason from a
-//   fixed list. Not the card's name, not a schema error's path, not an error's message.
-//
-// What a run shows the sites: each listed site sees a request from this machine's IP address, at the time of the run.
-//
-// Output: one JSON line for each website, then one line of counts. Exit 0: the file was read and its websites checked.
-// Exit 1: the file is not a read-out of the list; nothing was checked. Exit 2: a wrong call.
-//   {"website":"https://seller.example/","card":"valid","reason":"a seller's card (crow-agent) that passes site/card.schema.json"}
 import { lookup } from 'node:dns/promises';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import https from 'node:https';
@@ -47,7 +12,6 @@ export const TIMEOUT_MS = 5000;
 const MAX_FILE_BYTES = 1_048_576;
 const MAX_WEBSITES = 5000;
 
-/** Every verdict with every reason it can carry: the only words, beside the website, that a line can hold. */
 export const REASONS = Object.freeze({
   valid: { seller: "a seller's card (crow-agent) that passes site/card.schema.json", buyer: "a buyer's card (crow-buyer) that passes site/card.schema.json" },
   broken: { notJson: 'agent.json answered 200 and is not JSON', schema: 'agent.json is JSON and does not pass site/card.schema.json', tooLarge: `agent.json is larger than ${MAX_BYTES} bytes` },
@@ -56,19 +20,13 @@ export const REASONS = Object.freeze({
   refused: { website: "not a site's own https address", address: 'the name resolves to an address that is not public: loopback, private, link-local or reserved' },
 });
 
-// IPv4 addresses no public website has: this machine, private networks, link-local (the cloud metadata address among
-// them), carrier NAT, the documentation ranges, the 6to4 relay, multicast and reserved ranges.
 const BLOCKED4 = new BlockList();
 for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]]) BLOCKED4.addSubnet(net, bits, 'ipv4');
-// IPv6 is taken only inside the global unicast range, 2000::/3, and there not in a range that carries an IPv4
-// address inside it (Teredo, 6to4) or in the documentation range. Everything else is outside by construction:
-// loopback, unspecified, mapped, compatible and translated IPv4, unique local, link-local, site-local, multicast.
 const GLOBAL6 = new BlockList();
 GLOBAL6.addSubnet('2000::', 3, 'ipv6');
 const BLOCKED6 = new BlockList();
 for (const [net, bits] of [['2001::', 32], ['2001:db8::', 32], ['2002::', 16]]) BLOCKED6.addSubnet(net, bits, 'ipv6');
 
-/** Whether `address` is an IP address a public website can have. Anything the check cannot read is not. */
 export function isPublicAddress(address) {
   if (typeof address !== 'string' || address.includes('%')) return false;
   try {
@@ -81,12 +39,6 @@ export function isPublicAddress(address) {
   }
 }
 
-/**
- * The websites in the file's text, in order, each once, with the count of entries and of entries that are not listed
- * websites: `{ websites, entries, notWebsites }`. An entry is a line, or an item of a JSON list (a string, or
- * wrangler's `{ "name": "listing:<website>" }`); it is a listed website when, with or without the store's prefix, it
- * passes the route's own rule. Nothing that fails it is returned.
- */
 export function websitesIn(text) {
   let items;
   const trimmed = String(text).trim();
@@ -114,13 +66,8 @@ export function websitesIn(text) {
 const schema = JSON.parse(readFileSync(new URL('../site/card.schema.json', import.meta.url), 'utf8'));
 const passesSchema = new Ajv2020({ strict: true }).compile(schema);
 
-/** Every address the name has, as `[{ address, family }]`. */
 const resolveAll = (hostname) => lookup(hostname, { all: true, verbatim: true });
 
-/**
- * One GET of `url` over a connection to `pin`, the address that was checked: `{ status, body }`, `{ status, tooLarge }`
- * or `{ failed }`. It follows no redirect, sends no cookie and no credential, and stops at `maxBytes` or `timeoutMs`.
- */
 function getOnce(url, pin, { module, port, ca, timeoutMs, maxBytes }) {
   return new Promise((resolve) => {
     let settled = false;
@@ -132,7 +79,6 @@ function getOnce(url, pin, { module, port, ca, timeoutMs, maxBytes }) {
       resolve(value);
     };
     const timer = setTimeout(() => done({ failed: 'timeout' }), timeoutMs);
-    // The name is not resolved again: the connection goes to the checked address, with the name for TLS and Host.
     const pinned = (_host, options, callback) => (options?.all ? callback(null, [{ address: pin.address, family: pin.family }]) : callback(null, pin.address, pin.family));
     const req = module.request({ hostname: url.hostname, port, path: url.pathname, method: 'GET', headers: { accept: 'application/json', 'user-agent': 'crow-listing-check' }, agent: false, lookup: pinned, ...(ca ? { ca } : {}) }, (res) => {
       if (res.statusCode !== 200) return done({ status: res.statusCode });
@@ -151,20 +97,12 @@ function getOnce(url, pin, { module, port, ca, timeoutMs, maxBytes }) {
   });
 }
 
-/**
- * Checks one website of the list: `{ website, card, reason }`, with `card` one of valid, broken, none, unreachable,
- * refused and `reason` one of REASONS. `deps` is for tests: `resolve` stands in for DNS, `timeoutMs` for the time
- * limit, and `dial` names where the connection really goes ({ module, port, address, ca }), so a stand-in server on
- * this machine can answer for a public name. Without `deps` the request goes over https, port 443, to the address
- * that was checked.
- */
 export async function checkWebsite(line, deps = {}) {
   const out = (website, card, reason) => ({ website, card, reason });
   const w = websiteOf(line);
   if (w.error) return out(plain(String(line)).slice(0, 200), 'refused', REASONS.refused.website);
   const website = w.website;
   const url = new URL('/agent.json', website);
-  // One time limit for the whole website: the name lookup, then the request with what is left of it.
   const timeoutMs = deps.timeoutMs ?? TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   let addresses, timer;
@@ -199,17 +137,12 @@ export async function checkWebsite(line, deps = {}) {
   try {
     passes = passesSchema(card) === true;
   } catch {
-    passes = false; // a card built to break the checker is a broken card
+    passes = false;
   }
   if (!passes) return out(website, 'broken', REASONS.broken.schema);
   return out(website, 'valid', card.type === 'crow-buyer' ? REASONS.valid.buyer : REASONS.valid.seller);
 }
 
-/**
- * Checks every website in the file's text, one after another; `say` gets each line as it is known. Returns the
- * counts. When the text holds any entry that is not a listed website it checks none, calls `say` for none and returns
- * `{ notAList: { entries, notWebsites } }`.
- */
 export async function checkList(text, deps = {}, say = () => {}) {
   const { websites, entries, notWebsites } = websitesIn(text);
   if (notWebsites > 0) return { notAList: { entries, notWebsites } };

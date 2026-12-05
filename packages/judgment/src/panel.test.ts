@@ -1,4 +1,3 @@
-// Seat selection by seeded shuffle over the bound registry (ADR-0006, ADR-0016, ADR-0018).
 import { canonicalKeccak, type Hex32 } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { RUBRIC } from './_helpers.js';
@@ -109,7 +108,6 @@ describe('selectPanel', () => {
     const counts = new Map<string, number>();
     for (let i = 0; i < 600; i++) for (const id of pick(seed(i))) counts.set(id, (counts.get(id) ?? 0) + 1);
     expect([...counts.keys()].sort()).toEqual(reg.active.map((e) => e.id));
-    // 6 entries, 3 seats: each about half the time.
     for (const n of counts.values()) expect(n).toBeGreaterThan(150);
     for (const n of counts.values()) expect(n).toBeLessThan(450);
   });
@@ -121,7 +119,8 @@ describe('selectPanel', () => {
   });
 
   it('refuses when the registry cannot satisfy the size or the family minimum', () => {
-    expect(selectPanel({ registry: reg, seed: seed(1), commitmentId: CID, size: 7, minFamilies: 2 }).ok).toBe(false);
+    expect(selectPanel({ registry: reg, seed: seed(1), commitmentId: CID, size: 13, minFamilies: 2 }).ok).toBe(false);
+    expect(selectPanel({ registry: reg, seed: seed(1), commitmentId: CID, size: 7, minFamilies: 2 }).ok).toBe(true);
     expect(selectPanel({ registry: reg, seed: seed(1), commitmentId: CID, size: 3, minFamilies: 4 }).ok).toBe(false);
   });
 });

@@ -1,6 +1,3 @@
-// Pins what every signature binds. A field dropped from both a type and its encoder changes the
-// encodeType string and the digest, so these tests fail. Changing a pin changes every signature of
-// that type in the system: it needs an ADR.
 import { concat, encodeAbiParameters, keccak256, stringToHex, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import {
@@ -67,7 +64,6 @@ export const fixtures: Record<string, UnsignedMessage> = {
     keyForBuyer: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5' },
     appealGround: 'wrong-outcome',
     beacon: { source: 'drand-quicknet', round: 1200, value: h('13'), signature: '0xabcd' },
-    // The schema allows encryptedKeys on escalate only; this fixture pins the encoding, not that rule.
     encryptedKeys: [{ recipient: B, scheme: 'x25519-xsalsa20poly1305', ciphertext: 'a2V5Mw', unlock: { kind: 'beacon-round', round: 1300 } }],
     nonce: h('0c'),
     expiresAt: at,
@@ -150,8 +146,10 @@ export const fixtures: Record<string, UnsignedMessage> = {
     nonce: h('1b'),
     expiresAt: at,
   },
+  Deletion: { type: 'Deletion', commitmentId: h('1e'), operator: A, finalState: 'Released', finalAt: at, finalEvent: { seq: 7, hash: h('1f') }, deletedAt: at, items: [{ kind: 'adjudicator_copy', sha256: `sha256:${'ad'.repeat(32)}` }], outsideReach: [] },
+  DealKey: { type: 'DealKey', commitmentId: h('20'), adjudicator: C, encryptionPublicKey: 'a2V5OA', issuedAt: at },
   KeyRegistration: { type: 'KeyRegistration', adjudicator: C, encryptionPublicKey: 'a2V5Ng', keyId: 'bench-a/2026-11', nonce: h('1c'), expiresAt: at },
-  // ADR-0030: a new type in schema 0.10, so the domain stays 0.7.
+  Request: { type: 'Request', from: B, to: A, sealed: { ciphertext: 'c2VhbGVkLXByb3Bvc2Fs', envelope: { scheme: 'x25519-xsalsa20poly1305', ciphertext: 'ZW52ZWxvcGU' } }, nonce: h('1d'), expiresAt: at },
   AdjudicatorRegistration: {
     type: 'AdjudicatorRegistration',
     adjudicator: C,
@@ -225,6 +223,9 @@ const encodeTypePins: Record<string, string> = {
   ReadToken: 'ReadToken(address viewer,bytes32 commitmentId,bool hasAudience,address audience,bytes32 nonce,uint64 expiresAt)',
   Delegation: `Delegation(address principal,address agent,address dealKey,string dealEncryptionKey,string clubId,Scope scope,bytes32 nonce,uint64 expiresAt)Scope(string[] roles,TokenAmount maxPerCommitment,TokenAmount maxDaily,bool hasCategories,string[] categories,uint64 expiresAt)${TOKEN}`,
   KeyRegistration: 'KeyRegistration(address adjudicator,string encryptionPublicKey,string keyId,bytes32 nonce,uint64 expiresAt)',
+  Request: 'Request(address from,address to,bytes32 bodyHash,bytes32 nonce,uint64 expiresAt)',
+  Deletion: 'Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash)',
+  DealKey: 'DealKey(bytes32 commitmentId,address adjudicator,string encryptionPublicKey,uint64 issuedAt)',
   AdjudicatorRegistration: `AdjudicatorRegistration(address adjudicator,string encryptionPublicKey,string keyId,bytes32 policyHash,bytes32 registryHash,TokenAmount fee,bytes32 poolTermsHash,bytes32 bodyHash,uint64 issuedAt,bytes32 nonce,uint64 expiresAt)${TOKEN}`,
   CommitmentTerms:
     'CommitmentTerms(string schemaVersion,string clubId,bytes32 rulebookHash,address buyer,address seller,address buyerPaymentAddress,address sellerPayoutAddress,bytes32 deliverableHash,bytes32 acceptanceHash,TokenAmount price,Adjudication adjudication,Timing timing,Settlement settlement,Remedy remedy,Disclosure disclosure,string buyerEncryptionPublicKey,bytes32 nonce,uint64 createdAt)' +
@@ -235,7 +236,6 @@ const encodeTypePins: Record<string, string> = {
     TOKEN,
 };
 
-// Digests of the fixtures above under holdbackDomain(31337).
 const digestPins: Record<string, Hex> = {
   Offer: '0xc6e21e1a59dea35e3db69e6fe0bb403d01ed83b35b8f00dce86cc5450a267043',
   Agree: '0xd71e8d67e4814c5b3f3e136b61669d0d4046a758d9b8296f44e5cc34ef115e9d',
@@ -257,12 +257,13 @@ const digestPins: Record<string, Hex> = {
   ReadToken: '0xaf6ff6a1bc7409b783fdaf82074ec496af27435b2d6a3ec02bd8539e833fd082',
   Delegation: '0x7c3c0b07bb158bebbe63bf9a2425c2990643c02c87e906dee07bf8b178e90928',
   KeyRegistration: '0xf69f65f7b28d45c092eec9f7b41e5fd19b4e1d0f71198ac2744a3379f82d7710',
+  Request: '0x0b59aa2ce0546f90a91f960514bf873812acfd6c52b8211f08d82409cd958ad9',
+  Deletion: '0xb5d58e9773afada868adb5db786c6a52ce8b61b5accb136730c843c5b5daabd0',
+  DealKey: '0x816e8108168578998e81f87f722285cd5808878ab6ce7dd5e851f89595bbc70b',
   AdjudicatorRegistration: '0x6bc7c12b513432a57f7c08a80673bbaddf145fe0593a1d35371ed747213b1766',
   CommitmentTerms: '0x5e8149bb4b432dd21a4e334ccd8c8ca820d76fc09927cf09e16fd7ddeee20498',
 };
 
-// A second, hand-written EIP-712 implementation (encodeType, encodeData, hashStruct, domain separator)
-// using only keccak256 and ABI encoding, to cross-check viem's typed-data hashing.
 type Fields = ReadonlyArray<{ name: string; type: string }>;
 const types = eip712Types as unknown as Record<string, Fields>;
 
@@ -289,7 +290,6 @@ function word(type: string, value: unknown): Hex {
   }
   if (types[type]) return hashStruct(type, value as Record<string, unknown>);
   if (type === 'string') return keccak256(stringToHex(value as string));
-  // EIP-712 hashes dynamic bytes like strings, by their contents.
   if (type === 'bytes') return keccak256(value as Hex);
   return encodeAbiParameters([{ type }], [value]);
 }

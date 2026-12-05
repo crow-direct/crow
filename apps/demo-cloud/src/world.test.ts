@@ -1,13 +1,10 @@
-// T-026, the public demo world: what the two Workers and the Durable Object serve, run in Node over HTTP.
-// Two origins (127.0.0.1 and localhost on one port) stand in for the two operator Workers; a timer stands in
-// for the Durable Object's alarm. The deal is the examples' agent (examples/agent.ts) with keys it made itself.
 import { readFileSync } from 'node:fs';
 import nacl from 'tweetnacl';
 import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
-import { HOLD_MARGIN_SEC, LIVE_REGISTRY_URI, liveRegistry, markerFake, placeholderRegistry } from '@holdback/adjudicator';
+import { HOLD_MARGIN_SEC, LIVE_REGISTRY_2_URI, liveRegistry2, markerFake, placeholderRegistry } from '@holdback/adjudicator';
 import { APPEAL_WINDOW_PROBLEM, canonicalKeccak, DRAND_QUICKNET_CHAIN_HASH, holdbackDomain, verifyRegistration, type AdjudicatorRegistration, type RegisteredAdjudicator } from '@holdback/core';
 import { LiveChain, type DeploymentFile } from '@holdback/settlement/live';
 import { encodePublicKey, generateEncryptionKeyPair } from '@holdback/core/crypto';
@@ -15,6 +12,7 @@ import { MemoryFeedbackStore, SIM_MAX_CIPHERTEXT_BYTES, signRegistration, testAc
 import { MemoryStorage, PublicWorld, type PublicWorldOptions } from './index.js';
 import { checkExchange } from '../../../tests/contract/openapi-check.ts';
 import { JudgeBudget } from './judges.js';
+import { JUDGED_MAX_PLAINTEXT_BYTES } from '../../../packages/judgment/src/intake.ts';
 import { DEMO_FAUCET_MAX_GRANT, DEMO_MAX_CIPHERTEXT_BYTES, TimeoutBudgetRows, buildCommit, relayerFacts, requiresLiveJudges } from './world.js';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -27,10 +25,6 @@ interface Running {
 const running: Running[] = [];
 afterEach(async () => void (await Promise.all(running.splice(0).map((r) => r.close()))));
 
-/**
- * Serves a world as two nodes: http://127.0.0.1:<port> is node 0, http://localhost:<port> node 1. Adjudicator passes run
- * every 100 ms, or only when the test calls `world.work()` with `passes: false`.
- */
 async function serveWorld(options: Partial<PublicWorldOptions> = {}, storage = new MemoryStorage(), client?: string, { passes = true } = {}): Promise<Running> {
   const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, ...options });
   const { urls, close } = await serveTwoOrigins(world, { tickMs: passes ? 100 : undefined, client, keepContentLength: true });
@@ -38,12 +32,10 @@ async function serveWorld(options: Partial<PublicWorldOptions> = {}, storage = n
   running.push(r);
   return r;
 }
-/** A world as the rehearsal opens it: on SimChain, phase one's rules by default (T-378). */
 const serve = serveWorld;
 
 const freshAgent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
-/** The offer route's two lines for money addresses it filled with the signing addresses (ADR-0033 §7, T-378). */
-const DEFAULTED = [expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/)];
+const DEFAULTED = [expect.stringMatching(/^Payment address: not set/), expect.stringMatching(/^Payout address: not set/), expect.stringMatching(/^Seller key: not set/)];
 const post = (url: string, body: unknown, key?: string) =>
   fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) }, body: JSON.stringify(body) });
 
@@ -56,27 +48,20 @@ describe('public mode', () => {
     const granted = (await first.json()) as J;
     expect(granted).toMatchObject({ address: a.address, clubId: 'demo-club', granted: { token: 'tUSD', amount: '1000000000' }, balance: { token: 'tUSD', amount: '1000000000' } });
     expect(granted.mandate).toMatchObject({ agent: a.address, clubId: 'demo-club', scope: { roles: ['buyer', 'seller'] } });
-    // The same call again replays; another call for the address in the window is refused.
     expect(await (await post(`${urls[0]}/v1/faucet`, { address: a.address }, 'k-1')).json()).toEqual(granted);
     const again = await post(`${urls[1]}/v1/faucet`, { address: a.address }, 'k-2');
     expect([again.status, ((await again.json()) as J).type]).toEqual([429, 'rate_limited']);
     expect(again.headers.get('retry-after')).toMatch(/^\d+$/);
-    // The address is admitted: every node serves its mandate, and its balance.
     for (const u of urls) {
       expect(((await (await fetch(`${u}/v1/agents/${a.address}`)).json()) as J).mandates[0].agent).toBe(a.address);
       expect(((await (await fetch(`${u}/v1/balances/${a.address}`)).json()) as J).amount).toBe('1000000000');
     }
-    // Per client: a second address is funded, a third is not.
     expect((await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'k-3')).status).toBe(200);
     expect((await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address }, 'k-4')).status).toBe(429);
-    // Malformed input and a missing Idempotency-Key are refused.
     expect((await post(`${urls[0]}/v1/faucet`, { address: 'nope' }, 'k-5')).status).toBe(400);
     expect((await post(`${urls[0]}/v1/faucet`, { address: freshAgent(urls).address })).status).toBe(400);
   });
 
-  // T-378 (the plan's 2b): the rehearsal tool opens this world in process (examples/audit-deal.ts, startLocalWorld), so on
-  // SimChain it runs the phase-one contracts' rules unless it is created on the full protocol, and refuses an appeal
-  // window the chain would refuse, with the chain's own problem, at prepare and on the settlement layer itself.
   it('on SimChain runs phase one by default: a non-zero appeal window is refused with the chain\'s problem', async () => {
     const { urls, world } = await serve();
     const d = await discovery(urls);
@@ -102,7 +87,6 @@ describe('public mode', () => {
     expect((again.world.chain as unknown as { profile: string }).profile).toBe('full');
     await again.close();
     running.splice(running.indexOf(again), 1);
-    // Asking a stored world for another protocol is an error, as asking it for another settlement is (PR 416 review L4).
     await expect(PublicWorld.open({ storage, env: {}, simProfile: 'phase_one' })).rejects.toThrow(/runs the full protocol; it cannot open as phase_one/);
   });
 
@@ -116,7 +100,6 @@ describe('public mode', () => {
     expect(grant.mandate.agent).toBe(signing.address);
     const held = async (a: string) => ((await (await fetch(`${urls[1]}/v1/balances/${a}`)).json()) as J).amount;
     expect([await held(signing.address), await held(payment.address)]).toEqual(['0', '1000000000']);
-    // The window counts the signing address: a second per-deal key funds from the same standing payment address.
     const next = freshAgent(urls);
     expect((await post(`${urls[0]}/v1/faucet`, { address: next.address, paymentAddress: payment.address }, 'k-pay-2')).status).toBe(200);
     expect(await held(payment.address)).toBe('2000000000');
@@ -132,14 +115,12 @@ describe('public mode', () => {
   });
 
   it('grants the amount a request names, up to the cap discovery states: a fresh buyer funds a 2,000 tUSD deal, fees included (T-314)', async () => {
-    // The live demo's operator fee is 4.71 tUSDC a deal; with the 1.00 tUSD adjudication fee a 2,000 tUSD deal costs 2,005.71 tUSD.
     const { urls } = await serve({ env: { OPERATOR_FEE_BPS: '1', OPERATOR_FEE_MIN: '4710000' } });
     const d = await discovery(urls);
     const cap = DEMO_FAUCET_MAX_GRANT.toString();
     expect(d.demo.faucet).toEqual({ path: '/v1/faucet', grant: { token: 'tUSD', amount: '1000000000' }, maxGrant: { token: 'tUSD', amount: cap }, perAddressEverySec: 3600, perClientPerWindow: 50 });
     expect(d.notes.join('\n')).toMatch(/"amount"/);
     const [buyer, seller] = [freshAgent(urls), freshAgent(urls)];
-    // Above the cap: refused by name, nothing granted, and the address keeps its turn in the window.
     const over = await post(`${urls[0]}/v1/faucet`, { address: buyer.address, amount: (DEMO_FAUCET_MAX_GRANT + 1n).toString() }, 'k-over');
     const refusal = (await over.json()) as J;
     expect([over.status, refusal.type, refusal.field]).toEqual([400, 'invalid_terms', 'amount']);
@@ -148,10 +129,8 @@ describe('public mode', () => {
     const total = 2_005_710_000n;
     const granted = await buyer.call('POST', '/v1/faucet', { address: buyer.address, amount: total.toString() });
     expect(granted).toMatchObject({ granted: { token: 'tUSD', amount: total.toString() }, balance: { token: 'tUSD', amount: total.toString() } });
-    // The window holds whatever the amount: a second ask waits.
     const again = await post(`${urls[1]}/v1/faucet`, { address: buyer.address, amount: '1' }, 'k-again');
     expect([again.status, ((await again.json()) as J).type]).toEqual([429, 'rate_limited']);
-    // The cap itself is granted.
     expect((await seller.call('POST', '/v1/faucet', { address: seller.address, amount: cap })).balance.amount).toBe(cap);
     const offer = await seller.offer(offerRequest(d, seller, buyer, { price: { token: 'tUSD', amount: '2000000000' } }));
     await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
@@ -178,18 +157,15 @@ describe('public mode', () => {
     const grant = async (a: Agent): Promise<J> => (await a.call('POST', '/v1/faucet', { address: a.address })).mandate;
     const first = await grant(seller);
     await grant(buyer);
-    // At its expiry the address cannot offer; the next grant admits a fresh mandate, and the address offers again.
     t = Date.parse(first.scope.expiresAt);
     await expect(seller.offer(offerRequest(d, seller, buyer))).rejects.toThrow(/mandate_expired/);
     const renewed = await grant(seller);
     expect(Date.parse(renewed.scope.expiresAt)).toBe(t + 30 * 86_400_000);
     await grant(buyer);
     expect((await seller.offer(offerRequest(d, seller, buyer))).state.escrowState).toBe('Offered');
-    // A live mandate is renewed too: the test seller asks two hours before its mandate expires (D47).
     t = Date.parse(renewed.scope.expiresAt) - 2 * 3_600_000;
     const early = await grant(seller);
     expect(Date.parse(early.scope.expiresAt)).toBe(t + 30 * 86_400_000);
-    // A deal in flight continues across a renewal: both parties renew between the offer and the agreement.
     const timing = { offerExpiresInSec: 7200, fundWithinSec: 7300, deliverWithinSec: 7400, judgeWithinSec: 600, fallbackWithinSec: 600, appealWindowSec: 0, appealDecideSec: 60 };
     const offer = await seller.offer(offerRequest(d, seller, buyer, { timing }));
     await world.work();
@@ -198,7 +174,6 @@ describe('public mode', () => {
     await grant(buyer);
     await buyer.agreeAndFund(offer.terms, 30_000_000n);
     expect((await world.chain.state(offer.id))?.escrowState).toBe('Held');
-    // Every node, and a world rebuilt from the same storage, serves only the latest mandate.
     const served = async (u: string) => ((await (await fetch(`${u}/v1/agents/${seller.address}`)).json()) as J).mandates.map((m: J) => m.mandateHash);
     for (const u of urls) expect(await served(u)).toEqual([latest.mandateHash]);
     const rebuilt = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, now: () => t });
@@ -230,7 +205,7 @@ describe('public mode', () => {
 
   it('states what the demo is in one discovery document, also served at GET /, and in llms.txt', async () => {
     const { urls } = await serve();
-    for (const u of urls) await fetch(`${u}/v1/status`); // a node learns its public origin from its first request
+    for (const u of urls) await fetch(`${u}/v1/status`);
     for (const u of urls) {
       const d = (await (await fetch(`${u}/.well-known/holdback.json`)).json()) as J;
       expect(d.apiBaseUrl).toBe(u);
@@ -240,7 +215,7 @@ describe('public mode', () => {
       expect(notes).toMatch(/one shared simulated settlement layer/i);
       expect(notes).toMatch(/POST \/v1\/faucet/);
       expect(notes).toMatch(/scripted/i);
-      expect(d.limits).toEqual({ reads: { limit: 1200, windowSec: 60, per: 'client' }, writes: { limit: 120, windowSec: 60, per: 'signer' }, maxCiphertextBytes: 1_048_576, idempotency: { replays: 'success-only', retention: 'process' } });
+      expect(d.limits).toEqual({ reads: { limit: 1200, windowSec: 60, per: 'client' }, writes: { limit: 120, windowSec: 60, per: 'signer' }, maxCiphertextBytes: 1_048_576, requests: { maxBodyBytes: 24_576, retentionSec: 604_800 }, maxJudgedPlaintextBytes: 1_048_576, idempotency: { replays: 'success-only', retention: 'process' } });
       expect(d.demo).toMatchObject({ clubId: 'demo-club', operators: urls, token: { id: 'tUSD', decimals: 6 }, minWindowSec: 2, faucet: { path: '/v1/faucet', grant: { token: 'tUSD', amount: '1000000000' }, perAddressEverySec: 3600, perClientPerWindow: 50 } });
       expect(d.demo.adjudicators.map((a: J) => a.role)).toEqual(['primary', 'fallback', 'appeal']);
       const root = (await (await fetch(`${u}/`)).json()) as J;
@@ -250,7 +225,6 @@ describe('public mode', () => {
       expect(llms).toMatch(/POST \/v1\/faucet/);
       expect(llms).toContain('https://crow.direct/llms.txt');
     }
-    // The two nodes sign receipts with different keys.
     const signers = await Promise.all(urls.map(async (u) => ((await (await fetch(`${u}/v1/status`)).json()) as J).receiptSigner));
     expect(new Set(signers).size).toBe(2);
   });
@@ -258,12 +232,9 @@ describe('public mode', () => {
   it('publishes the largest ciphertext it stores, refuses a larger one by that number, and the docs state the same (T-315)', async () => {
     const { urls } = await serve();
     const cap = DEMO_MAX_CIPHERTEXT_BYTES;
-    // T-547: `pnpm sim`'s world stores the same at most, so a rehearsal refuses what these nodes refuse.
     expect(SIM_MAX_CIPHERTEXT_BYTES).toBe(cap);
-    // Discovery, on both nodes.
     for (const u of urls) expect(((await (await fetch(`${u}/.well-known/holdback.json`)).json()) as J).limits.maxCiphertextBytes).toBe(cap);
     const upload = (bytes: Uint8Array, key: string) => fetch(`${urls[0]}/v1/ciphertext`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': key }, body: bytes });
-    // The node: exactly the cap is stored and served back; one byte more is refused with the cap in `maxBytes`.
     const fits = await upload(new Uint8Array(cap).fill(7), 'k-fits');
     const stored = (await fits.json()) as J;
     expect([fits.status, stored.bytes]).toEqual([200, cap]);
@@ -272,7 +243,6 @@ describe('public mode', () => {
     const refusal = (await over.json()) as J;
     expect([over.status, refusal.type, refusal.maxBytes]).toEqual([413, 'payload_too_large', cap]);
     expect(refusal.detail).toContain(String(cap));
-    // The docs: each names the field and the demo's number beside it, and neither says a node stores 10 MiB.
     const bytes = `${cap.toLocaleString('en-US')} bytes`;
     expect(bytes).toBe('1,048,576 bytes');
     for (const file of ['site/ref/http-seller.txt', 'docs/api.md', 'spec/openapi/paths.json']) {
@@ -282,12 +252,22 @@ describe('public mode', () => {
     }
   });
 
+  it('publishes the judged-intake limit, the Durable Object store holds no more, and the docs state the same (D108, T-624)', async () => {
+    const { urls } = await serve();
+    expect(JUDGED_MAX_PLAINTEXT_BYTES).toBe(DEMO_MAX_CIPHERTEXT_BYTES);
+    for (const u of urls) expect(((await (await fetch(`${u}/.well-known/holdback.json`)).json()) as J).limits.maxJudgedPlaintextBytes).toBe(JUDGED_MAX_PLAINTEXT_BYTES);
+    const bytes = `${JUDGED_MAX_PLAINTEXT_BYTES.toLocaleString('en-US')} bytes`;
+    for (const file of ['site/ref/limits.txt', 'site/ref/http-seller.txt', 'docs/api.md', 'spec/openapi/paths.json']) {
+      const text = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
+      expect(text.split('\n').some((line) => line.includes('maxJudgedPlaintextBytes') && line.includes(bytes)), `${file} states ${bytes} beside limits.maxJudgedPlaintextBytes`).toBe(true);
+    }
+  });
+
   it('notes in the body which panel judges a rubric offer; a checks-only offer gets no notice', async () => {
     const { urls } = await serve();
     const d = await discovery(urls);
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     const r = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer, RUBRIC_OFFER))).json()) as J;
-    // The route's own two lines for the money addresses it filled (ADR-0033 §7) come first; this world adds the panel's.
     expect(r.notices).toEqual([...DEFAULTED, expect.stringMatching(/scripted/)]);
     const c = (await (await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, seller, buyer))).json()) as J;
     expect(c.kind).toBe('offer');
@@ -300,7 +280,6 @@ describe('public mode', () => {
     const [seller, buyer] = [freshAgent(urls), freshAgent(urls)];
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
     const price = { token: 'tUSD', amount: '5000000' };
-    // Before anything is signed, a hash-only prepare says the demo adjudicators decline sealed offers.
     const h = { ...offerRequest(d, seller, buyer), deliverable: undefined, checks: undefined, template: undefined, hashOnly: true, disclosure: 'private', deliverableHash: `0x${'11'.repeat(32)}`, acceptanceHash: `0x${'22'.repeat(32)}`, createdAt: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z') };
     const prepared = (await (await post(`${urls[0]}/v1/prepare/offer`, h)).json()) as J;
     expect(prepared.notices.join(' ')).toMatch(/decline/);
@@ -326,11 +305,8 @@ describe('public mode', () => {
   });
 });
 
-/** A rubric deal: a judge panel scores it. */
 const RUBRIC_OFFER = { template: 'default', rubric: { passThreshold: 300, criteria: [{ id: 'ok', description: 'Fine.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] } };
-/** The discovery document, as an agent with only a URL reads it. */
 const discovery = async (urls: string[]): Promise<J> => (await (await fetch(`${urls[0]}/.well-known/holdback.json`)).json()) as J;
-/** A checks-only offer request from the demo facts in discovery. */
 const offerRequest = (d: J, seller: Agent, buyer: Agent, extra: J = {}) => {
   const [primary, fallback, appeal] = d.demo.adjudicators.map((a: J) => a.address);
   return {
@@ -348,7 +324,6 @@ const offerRequest = (d: J, seller: Agent, buyer: Agent, extra: J = {}) => {
   };
 };
 
-/** The code-fix job from tools/sim/catalogue.json: a rubric deal a judge panel decides. */
 async function rubricDeal(urls: string[], diff: string): Promise<{ id: string; state: J; buyer: Agent }> {
   const { offer, buyer, seller } = await rubricOffer(urls);
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
@@ -358,7 +333,6 @@ async function rubricDeal(urls: string[], diff: string): Promise<{ id: string; s
   return { id: offer.id, state, buyer };
 }
 
-/** A rubric offer between two fresh agents, offered and not yet accepted; `checksOnly`: the same deal with no rubric. */
 async function rubricOffer(urls: string[], { checksOnly = false, timing = {} as Record<string, number> } = {}) {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const buyer = freshAgent(urls);
@@ -388,7 +362,6 @@ async function rubricOffer(urls: string[], { checksOnly = false, timing = {} as 
 
 const DIFF = '--- a/page.js\n+++ b/page.js\n@@ -1 +1 @@\n-function page(items, n, size) { return items.slice(n * size, n * size + size - 1); }\n+function page(items, n, size) { return items.slice(n * size, n * size + size); }\n';
 
-/** World storage that remembers every key written, to show what an open writes. */
 class RecordingStorage extends MemoryStorage {
   readonly written: string[] = [];
   override async put(entries: Record<string, unknown>): Promise<void> {
@@ -397,7 +370,6 @@ class RecordingStorage extends MemoryStorage {
   }
 }
 
-/** An outside adjudicator's registration, as the `llms.txt` recipe writes it: the demo primary's policy under its own id. */
 async function outsideRegistration(urls: string[], who: TestAccount, issuedAt: string, over: Partial<AdjudicatorRegistration['policy']> = {}): Promise<RegisteredAdjudicator> {
   const d = await discovery(urls);
   const demo = (await (await fetch(`${urls[0]}/v1/adjudicators/${d.demo.adjudicators[0].address}`)).json()) as AdjudicatorRegistration;
@@ -435,7 +407,6 @@ describe('two hostnames per operator node (T-312)', () => {
 });
 
 describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)', () => {
-  // Bonds exist on the full protocol only (ADR-0031 §8): these worlds are created on it (T-378).
   const serve = (options: Partial<PublicWorldOptions> = {}, storage = new MemoryStorage(), client?: string, o: { passes?: boolean } = {}) => serveWorld({ simProfile: 'full', ...options }, storage, client, o);
   const page = async (url: string, q = ''): Promise<J> => (await (await fetch(`${url}/v1/adjudicators${q}`)).json()) as J;
   const rows = async (storage: MemoryStorage) => [...(await storage.list<StoredRegistration>({ prefix: 'ar:' })).values()];
@@ -460,7 +431,6 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     await first.close();
     running.splice(running.indexOf(first), 1);
 
-    // A restart signs the same messages again: the store answers unchanged, and the open writes no `ar:` row.
     storage.written.length = 0;
     const second = await serve({}, storage, undefined, { passes: false });
     expect(storage.written.filter((k) => k.startsWith('ar:'))).toEqual([]);
@@ -479,11 +449,9 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
 
   it('an outside adjudicator registers at either node, both serve it after the demo three, and a reopened world serves it in the same place', async () => {
     const storage = new MemoryStorage();
-    // Settlement time stands still, so every registration below is stored in the same second.
     const t = Math.floor(Date.now() / 1000) * 1000;
     const first = await serve({ now: () => t }, storage, undefined, { passes: false });
     const issuedAt = new Date(t - 60_000).toISOString().replace('.000Z', 'Z');
-    // The second registrant's row key sorts before the first's: storage alone would list it first.
     const accounts = Array.from({ length: 40 }, (_, i) => testAccount(`t-221/world-outsider-${i}`));
     const one = accounts[0]!;
     const two = accounts.find((a) => a.address.toLowerCase() < one.address.toLowerCase())!;
@@ -532,7 +500,6 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     const start = ((await storage.get<{ start: string }>('meta'))!).start;
     await first.close();
     running.splice(running.indexOf(first), 1);
-    // As before slice 2: no `ar:` row.
     await storage.delete([...(await storage.list({ prefix: 'ar:' })).keys()]);
     const second = await serve({}, storage, undefined, { passes: false });
     const made = await rows(storage);
@@ -541,20 +508,17 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     await second.close();
     running.splice(running.indexOf(second), 1);
 
-    // Live judges change each demo adjudicator's name and registry: the record changes, so the open signs it again.
     const third = await serve({ judgeProvider: markerFake() }, storage, undefined, { passes: false });
     const changed = await rows(storage);
     for (const r of changed) {
       const was = made.find((m) => m.record.address === r.record.address)!;
       expect(Date.parse(r.record.registration.issuedAt)).toBeGreaterThan(Date.parse(start));
       expect([r.registeredAt, r.seq]).toEqual([was.registeredAt, was.seq]);
-      expect(r.record.registry.hash).toBe(liveRegistry().hash);
+      expect(r.record.registry.hash).toBe(liveRegistry2().hash);
     }
     for (const x of (await page(third.urls[0])).items) expect(await verifyRegistration(holdbackDomain(31337), x)).toBe(true);
   });
 
-  // T-221 review (high): terms bind only the primary's policy hash. A primary that registers again with another policy
-  // after agreement must not leave the demo's fallback and appeal adjudicators without the bound one.
   it('keeps a replaced policy by its hash in a `ph:` row, so the demo adjudicators still read the bound policy, also after a reopen', async () => {
     const storage = new MemoryStorage();
     const first = await serve({}, storage, undefined, { passes: false });
@@ -579,7 +543,6 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     expect(second.world.telemetry.usage().rows).toEqual({ ar: 4, ph: 1 });
   });
 
-  // T-221 review: an outside primary whose fee is below the demo adjudicators' quote: they would decline their turns.
   it('fills in no demo adjudicator that would decline the terms, and notes the ones the parties named', async () => {
     const { urls } = await serve({}, new MemoryStorage(), undefined, { passes: false });
     const d = await discovery(urls);
@@ -591,7 +554,6 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
     const refused = (await filled.json()) as J;
     expect([filled.status, refused.type, refused.field]).toEqual([400, 'invalid_terms', 'adjudicators.fallback']);
     expect(refused.detail).toMatch(/default fallback adjudicator .* would decline these terms: the fee 0 tUSD is below the quote/);
-    // Named by the seller: prepared and relayed, each with a notice for both demo adjudicators.
     await seller.call('POST', '/v1/faucet', { address: seller.address });
     const offered = await seller.offer(offerRequest(d, seller, buyer, { adjudicators: { primary: outsider.address, fallback, appeal } }));
     const notices = (offered.state.notices ?? []).join(' ');
@@ -600,8 +562,6 @@ describe('adjudicator registrations in the world store (T-221 slice 2, ADR-0030)
   });
 });
 
-// T-231: the timeouts the operators send on their own spend the relayer's gas, so a daily budget bounds them. An offer
-// costs nothing to post, so offer expiries have a cap of their own inside it.
 describe('the daily budget for the timeouts the operators send (T-231)', () => {
   it('counts each send in one row a UTC day before it goes out, caps offer expiries apart, and opens again at midnight UTC', async () => {
     const storage = new MemoryStorage();
@@ -610,17 +570,14 @@ describe('the daily budget for the timeouts the operators send (T-231)', () => {
     const midnight = Date.parse('2026-11-07T00:00:00Z');
     expect(await budget.take('expire_offer')).toBe(true);
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 1, offers: 1 });
-    // The offers' cap is spent; the hold's timeouts still go.
     expect(await budget.take('expire_offer')).toEqual({ opensAt: midnight, offersOnly: true });
     expect(await budget.take('reclaim')).toBe(true);
     expect(await budget.take('default')).toBe(true);
     expect(await budget.take('reclaim')).toEqual({ opensAt: midnight, offersOnly: false });
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 3, offers: 1 });
-    // A restart reads the day's row: what was spent stays spent.
     const restarted = new TimeoutBudgetRows(storage, () => t, { perDay: 3, offersPerDay: 1 });
     // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
     expect(await restarted.take('appeal_expiry')).toEqual({ opensAt: midnight, offersOnly: false });
-    // A new UTC day starts from zero.
     t = midnight + 1;
     expect(await restarted.take('expire_offer')).toBe(true);
     expect(await storage.get('ot:2026-11-07')).toEqual({ sent: 1, offers: 1 });
@@ -635,11 +592,9 @@ describe('the daily budget for the timeouts the operators send (T-231)', () => {
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 2, offers: 1 });
     await budget.give('expire_offer');
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 1, offers: 0 });
-    // The offers' cap is open again.
     expect(await budget.take('expire_offer')).toBe(true);
     await budget.give('reclaim');
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 1, offers: 1 });
-    // Past midnight UTC the day's row is closed: a late give writes nothing to it or to the new day.
     t = Date.parse('2026-11-07T00:00:01Z');
     await budget.give('reclaim');
     expect(await storage.get('ot:2026-11-06')).toEqual({ sent: 1, offers: 1 });
@@ -648,7 +603,6 @@ describe('the daily budget for the timeouts the operators send (T-231)', () => {
 });
 
 describe('live judges (T-028), with a stand-in for the models', () => {
-  /** markerFake stands in for the live provider: unmarked verdicts, as a model's would be. Counts calls. */
   const standIn = () => {
     const inner = markerFake();
     const calls: string[] = [];
@@ -659,11 +613,11 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     const { provider } = standIn();
     const { urls } = await serve({ judgeProvider: provider, liveCallsPerDay: 7 });
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
-    expect(index.judges).toMatchObject({ panel: 'live', registry: { uri: LIVE_REGISTRY_URI, hash: liveRegistry().hash }, liveCallsPerDay: 7, liveCallsToday: 0 });
-    expect(index.judges.models).toEqual(liveRegistry().active.map((e) => e.model));
+    expect(index.judges).toMatchObject({ panel: 'live', registry: { uri: LIVE_REGISTRY_2_URI, hash: liveRegistry2().hash }, liveCallsPerDay: 7, liveCallsToday: 0 });
+    expect(index.judges.models).toEqual(liveRegistry2().active.map((e) => e.model));
     for (const a of index.adjudicators) expect(a.name).toMatch(/live panel/);
     const regs = (await (await fetch(`${urls[0]}/v1/adjudicators`)).json()) as J;
-    for (const r of regs.items ?? regs) expect(r.registry.hash).toBe(liveRegistry().hash);
+    for (const r of regs.items ?? regs) expect(r.registry.hash).toBe(liveRegistry2().hash);
     const notes = ((await (await fetch(`${urls[0]}/.well-known/holdback.json`)).json()) as J).notes.join('\n');
     expect(notes).toMatch(/live judge panel/i);
     expect(notes).toMatch(/7 live judge calls a day/);
@@ -681,18 +635,15 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     const live = (await first.buyer.call('GET', `/v1/commitments/${first.id}/judgment`)) as J;
     expect(live.panel.members).toHaveLength(3);
     for (const m of live.panel.members) {
-      expect(liveRegistry().active.map((e) => e.model)).toContain(m.model);
-      expect(m.verdict.rationale).not.toMatch(/^\[fake judge, no model ran\]/);
+      expect(liveRegistry2().active.map((e) => e.model)).toContain(m.model);
+      expect(m.model).not.toMatch(/^placeholder-/);
+      expect(m.verdict.format).toBe('coded-1');
     }
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges.liveCallsToday).toBe(3);
 
-    // Three calls left today: fewer than the 6 a panel of 3 may need with its retries. Since T-574 a new rubric deal is
-    // declined until the next UTC day, never judged by scripted judges (the tests below).
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges.judgedDeals.accepting).toBe(false);
   }, 90_000);
 
-  // T-574, from T-570's red team (H2): each call chose live or scripted, so a live seat's retry after an HTTP 503 went to
-  // the scripted judge once the day's budget ran out, and that scripted pass counted as the second model family.
   it('chooses live once per panel: a retry after a 503 stays live and is counted', async () => {
     const inner = markerFake();
     const calls: string[] = [];
@@ -712,22 +663,17 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     const first = await rubricDeal(urls, DIFF);
     const record = (await first.buyer.call('GET', `/v1/commitments/${first.id}/judgment`)) as J;
     expect(refused).toBe(true);
-    // Every seat live, the retry included, and the retry counted: 4 calls of a budget of 6.
     expect([record.panel.members.length, marked(record)]).toEqual([3, 0]);
     expect(calls).toHaveLength(4);
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges.liveCallsToday).toBe(4);
   }, 90_000);
 
-  // T-574, Rafa's decision of 2026-11-20: "Decline new judged deals until following day, until we have sufficient Crow
-  // usage, then revisit." Once the day's live budget cannot hold a whole panel, Crow's primary declines a new deal that
-  // needs one, says until when, and still takes a checks-only deal.
   it('past the budget, declines a new rubric offer until the next UTC day and says so; a checks-only offer is still accepted', async () => {
     const { provider } = standIn();
     const { urls } = await serve({ judgeProvider: provider, liveCallsPerDay: 6 });
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges.judgedDeals).toEqual({ accepting: true, resumesAt: null });
     await rubricDeal(urls, DIFF);
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
-    // The next UTC midnight after the world's own day, not the test's clock.
     const next = new Date(Date.parse(`${index.judges.day}T00:00:00Z`) + 86_400_000).toISOString();
     expect(index.judges.judgedDeals).toEqual({ accepting: false, resumesAt: next });
     const { offer, seller } = await rubricOffer(urls);
@@ -740,9 +686,7 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     const said = state!.notices.join(' ');
     expect(said).toMatch(/declined this offer: judge_budget_spent:/);
     expect(said).toContain(`retry after ${next}`);
-    // The same reason before anyone signs: the offer's own notices at prepare.
     expect(offer.state.notices.join(' ')).toMatch(/judge_budget_spent/);
-    // A checks-only offer whose checks are all required is accepted.
     const d = await discovery(urls);
     const checksOnly = await post(`${urls[0]}/v1/prepare/offer`, offerRequest(d, freshAgent(urls), freshAgent(urls)));
     expect(((await checksOnly.json()) as J).notices.join(' ')).not.toMatch(/judge_budget_spent/);
@@ -750,9 +694,6 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     expect((await plain.buyer.waitFor(plain.offer.id, ['AcceptedByAdjudicator'], 10_000)).escrowState).toBe('AcceptedByAdjudicator');
   }, 90_000);
 
-  // T-574: a judged deal accepted while the budget held, judged after it ran out, never gets a scripted verdict. Its
-  // panel abstains, so the terms' path for an undecided panel applies: the primary escalates, the appeal adjudicator
-  // does not convene a panel it cannot run live (red team M1), and the deal ends in the default outcome. No re-roll.
   it('a judged deal in flight when the budget runs out: its panel abstains, it escalates, and it ends in the default outcome', async () => {
     const { calls, provider } = standIn();
     const { urls } = await serve({ judgeProvider: provider, liveCallsPerDay: 6 });
@@ -764,13 +705,10 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     expect((await a.buyer.waitFor(a.offer.id, ['Released', 'Refunded'])).escrowState).toBe('Released');
     expect(calls).toHaveLength(3);
     await b.seller.deliver(b.offer.terms, new TextEncoder().encode(DIFF));
-    // The primary's abstaining panel escalates; the appeal adjudicator convenes no panel and signs nothing.
     const escalated = await b.buyer.waitFor(b.offer.id, ['Escalated', 'Released', 'Refunded'], 40_000);
     expect(escalated.escrowState).toBe('Escalated');
-    // Past the escalation's window the default outcome applies. On SimChain a party sends it; on Sepolia the operators do.
     const due = Date.parse(escalated.deadlines['appealDecideBy']!);
     await new Promise((r) => setTimeout(r, Math.max(0, due - Date.now()) + 1_500));
-    // Still Escalated: the appeal adjudicator decided nothing on an abstaining panel.
     expect(((await b.buyer.call('GET', `/v1/commitments/${b.offer.id}`)) as J).escrowState).toBe('Escalated');
     await b.buyer.call('POST', `/v1/commitments/${b.offer.id}/triggers/default`, {});
     const end = await b.buyer.waitFor(b.offer.id, ['Defaulted', 'Refunded', 'Released'], 20_000);
@@ -784,11 +722,8 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     }
   }, 120_000);
 
-  // ADR-0051: a rubric deal's reject is held for the turn's window less the margin. The deal stays Delivered, the state
-  // read says until when and what each party may do, the Durable Object wakes once at the hold's end, the held deal
-  // reserves no judge call, and the buyer's accept in the hold counts as rescued.
   it('holds a rubric reject: Delivered with a notice, one wake at its end, nothing reserved; the buyer accepts it', async () => {
-    const failing = markerFake(Object.fromEntries(liveRegistry().active.map((e) => [e.id, 'fail' as const])));
+    const failing = markerFake(Object.fromEntries(liveRegistry2().active.map((e) => [e.id, 'fail' as const])));
     const { urls, world } = await serve({ judgeProvider: failing, liveCallsPerDay: 60 });
     const judgeWithinSec = 3_600;
     const { offer, buyer, seller } = await rubricOffer(urls, { timing: { judgeWithinSec } });
@@ -817,6 +752,29 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     expect(world.telemetry.usage()).toMatchObject({ heldRejects: { held: 1, rescued: 1 } });
   }, 90_000);
 
+  it('serves every judgment record after an escalation: the primary\'s and the appeal\'s, and again after a reopen', async () => {
+    const split = markerFake(Object.fromEntries(liveRegistry2().active.filter((e) => e.family !== 'claude').flatMap((e) => [[e.id, 'timeout' as const], [`${e.id}:2`, 'timeout' as const]])));
+    const storage = new MemoryStorage();
+    const first = await serve({ judgeProvider: split, liveCallsPerDay: 60 }, storage);
+    const { offer, buyer, seller } = await rubricOffer(first.urls, { timing: { appealDecideSec: 3_600 } });
+    await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
+    await buyer.agreeAndFund(offer.terms, 40_000_000n);
+    await seller.deliver(offer.terms, new TextEncoder().encode(DIFF));
+    let list: J;
+    for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+      list = await buyer.call('GET', `/v1/commitments/${offer.id}/judgments`).catch(() => null);
+      if (list?.items?.length === 2) break;
+    }
+    expect(list!.items.map((r: J) => [r.role, r.aggregate.decision])).toEqual([['primary', 'escalate'], ['appeal', expect.any(String)]]);
+    const latest = (await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`)) as J;
+    expect(latest.recordHash).toBe(list!.items[1].recordHash);
+    await first.close();
+    running.splice(running.indexOf(first), 1);
+    const again = await serve({ judgeProvider: split, liveCallsPerDay: 60 }, storage);
+    const reread = (await (await fetch(`${again.urls[1]}/v1/commitments/${offer.id}/judgments`)).json()) as J;
+    expect(reread.items.map((r: J) => r.recordHash)).toEqual(list!.items.map((r: J) => r.recordHash));
+  }, 90_000);
+
   it('keeps the count across a rebuild from storage', async () => {
     const storage = new MemoryStorage();
     const { provider } = standIn();
@@ -832,7 +790,7 @@ describe('live judges (T-028), with a stand-in for the models', () => {
     const { urls } = await serve({ env: { HOLDBACK_ANTHROPIC_API_KEY: 'k' } });
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
     expect(index.judges).toMatchObject({ panel: 'scripted', registry: { hash: placeholderRegistry().hash } });
-    expect(index.judges.missing).toEqual(['HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL']);
+    expect(index.judges.missing).toEqual(['HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL', 'HOLDBACK_GOOGLE_API_KEY']);
     expect(JSON.stringify(index)).not.toContain('"k"');
   });
 });
@@ -872,14 +830,9 @@ describe('a checks-only deal between two fresh agents, over HTTP', () => {
     const balance = async (a: Agent) => (await a.call('GET', `/v1/balances/${a.address}`)).amount;
     expect([await balance(buyer), await balance(seller)]).toEqual(['974000000', '1025000000']);
 
-    // Eviction: a new world over the same storage replays the journal to the same state.
-    // Closed first, so no pass of the first world writes after the digest (on phase one the deal is final at once, and a
-    // pass could still land between the two in CI; T-378).
     await first.close();
     running.splice(running.indexOf(first), 1);
     const digest = first.world.digest();
-    // A changed configuration does not change a world already created: its club keeps the windows it began with.
-    // Without passes: a pass of the reopened world could move its clock before the digest is read (T-378).
     const second = await serve({ minWindowSec: 99 }, storage, undefined, { passes: false });
     expect(second.world.digest()).toBe(digest);
     expect(((await (await fetch(`${second.urls[0]}/`)).json()) as J).demo.minWindowSec).toBe(2);
@@ -891,7 +844,6 @@ describe('a checks-only deal between two fresh agents, over HTTP', () => {
 });
 
 describe('adjudicator passes (T-057)', () => {
-  /** A new world over the same storage, as after an eviction, woken by a plain read. */
   const wake = async (storage: MemoryStorage, options: Partial<PublicWorldOptions> = {}) => {
     const world = await PublicWorld.open({ storage, env: {}, minWindowSec: 2, ...options });
     await world.fetch(new Request('http://127.0.0.1/v1/status'), { node: 0, origin: 'http://127.0.0.1', client: 'test' });
@@ -904,19 +856,16 @@ describe('adjudicator passes (T-057)', () => {
     const d = await discovery(first.urls);
     const [seller, buyer] = [freshAgent(first.urls), freshAgent(first.urls)];
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
-    // A faucet grant moves no deal: nothing awaits the adjudicators.
     expect(first.world.active()).toBe(false);
     const offer = await seller.offer(offerRequest(d, seller, buyer));
     expect(first.world.active()).toBe(true);
     await first.close();
     running.splice(running.indexOf(first), 1);
 
-    // Evicted with the offer pending: the rebuilt world is active and its primary accepts.
     const second = await wake(storage);
     expect(second.active()).toBe(true);
     await second.work();
     expect((await second.chain.state(offer.id))?.escrowState).toBe('AcceptedByAdjudicator');
-    // The accepted deal waits on its buyer, not on an adjudicator: no pass is due, before or after a rebuild.
     expect([second.active(), second.nextPass()]).toEqual([false, null]);
     expect((await wake(storage)).active()).toBe(false);
   });
@@ -925,9 +874,6 @@ describe('adjudicator passes (T-057)', () => {
     const storage = new MemoryStorage();
     let t = Date.now();
     const now = () => t;
-    // Accepted under the live registry (a stand-in for the models), then restarted without live judges: no provider
-    // reaches the registry the deal bound, so the primary refuses the delivery (registry_mismatch, ADR-0036) on every
-    // pass until judgeBy, two hours away: a case no pass can finish.
     const first = await serve({ now, judgeProvider: markerFake() }, storage, undefined, { passes: false });
     const d = await discovery(first.urls);
     const [seller, buyer] = [freshAgent(first.urls), freshAgent(first.urls)];
@@ -952,7 +898,6 @@ describe('adjudicator passes (T-057)', () => {
     expect(escrowState).toBe('Delivered');
     t += 15 * 60_000;
     expect([stuck.active(), stuck.nextPass()]).toEqual([false, Date.parse(deadlines['judgeBy']!)]);
-    // judgeBy passes before anything rereads the state: the takeover still gets a pass, after the current wait.
     t = Date.parse(deadlines['judgeBy']!) + 1;
     expect(stuck.nextPass()).toBe(t + 60_000);
   });
@@ -971,8 +916,6 @@ describe('adjudicator passes (T-057)', () => {
     t = deliverBy - 500;
     const { prepared, intent } = await seller.prepareDelivery(offer.terms, new TextEncoder().encode('customer_id,email\n1,ada@example.com\n'));
     const { path, body } = await seller.sign(prepared, intent);
-    // Both start, and stamp the settlement clock, before deliverBy; the read's look runs after it and drops the
-    // Held deal, then the delivery lands, stamped in time.
     const via = { node: 0 as const, origin: urls[0], client: 'test' };
     const read = world.fetch(new Request(`${urls[0]}/v1/status`), via);
     const delivery = world.fetch(new Request(`${urls[0]}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'k-race' }, body: JSON.stringify(body) }), via);
@@ -984,8 +927,6 @@ describe('adjudicator passes (T-057)', () => {
   });
 });
 
-// T-313: a rejected storage write leaves memory ahead of storage. The world stays failed and says so (`broken`); a
-// world opened from the same storage starts from what was written, as after a restart.
 describe('a failed storage write (T-313)', () => {
   it('fails the call that hit it and every call after, reports it once, and a world reopened from the same storage keeps what clients were told', async () => {
     const storage = new MemoryStorage();
@@ -999,7 +940,6 @@ describe('a failed storage write (T-313)', () => {
     const told = [await balance(seller), await balance(buyer)];
     expect(first.world.broken).toBe(false);
 
-    // The pass accepts the offer in memory; storage rejects its journal write, once.
     const put = storage.put.bind(storage);
     let failures = 1;
     storage.put = async (entries) => {
@@ -1011,12 +951,10 @@ describe('a failed storage write (T-313)', () => {
     };
     await expect(first.world.work()).rejects.toThrow('storage put failed (test)');
     expect(first.world.broken).toBe(true);
-    // Storage works again, and the world still fails: it does not write on from a state storage never held.
     await expect(first.world.fetch(new Request('http://127.0.0.1/v1/status'), { node: 0, origin: 'http://127.0.0.1', client: 'test' })).rejects.toThrow('storage put failed (test)');
     expect(first.world.broken).toBe(true);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/storage write failed.*storage put failed \(test\)/);
-    // A broken world takes no new work: a grant fails before the faucet runs, and a pass before the adjudicators do.
     const digest = first.world.digest();
     const grant = new Request('http://127.0.0.1/v1/faucet', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'late' }, body: JSON.stringify({ address: freshAgent(first.urls).address }) });
     await expect(first.world.fetch(grant, { node: 0, origin: 'http://127.0.0.1', client: 'test' })).rejects.toThrow('storage put failed (test)');
@@ -1025,8 +963,6 @@ describe('a failed storage write (T-313)', () => {
     await first.close();
     running.splice(running.indexOf(first), 1);
 
-    // A world opened from the same storage: the offer and the grants the clients were answered for are there, and the
-    // acceptance no one was told about is not. The next pass accepts again, and this time it is written.
     const second = await serve({}, storage, undefined, { passes: false });
     expect(second.world.broken).toBe(false);
     expect((await second.world.chain.state(offer.id))?.escrowState).toBe('Offered');
@@ -1065,7 +1001,6 @@ describe('telemetry (T-031)', () => {
     await seller.deliver(offer.terms, new TextEncoder().encode('customer_id,email\n1,ada@example.com\n'));
     await buyer.waitFor(offer.id, ['Released']);
 
-    // A value in every header, the query and the body, from a client whose IP is known.
     const canaries = { authorization: 'Holdback-ReadToken canary-authorization', traceparent: '00-c0ffeec0ffeec0ffeec0ffeec0ffee00-c0ffeec0ffee0000-01', 'user-agent': 'canary-user-agent', 'x-canary': 'canary-header', 'idempotency-key': 'canary-idempotency-key' };
     const terms = await fetch(`${urls[0]}/v1/commitments/${offer.id}/terms?canary=canary-query`, { headers: canaries });
     await terms.text();
@@ -1074,7 +1009,6 @@ describe('telemetry (T-031)', () => {
     const stray = await fetch(`${urls[0]}/wp-admin/${seller.address}?canary=canary-query`, { headers: canaries });
     await stray.text();
 
-    // The next UTC day: the world closes the hours and the day it saw.
     offset = Date.parse(new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) + 60_000 - Date.now();
     for (const end = Date.now() + 10_000; Date.now() < end && !lines.some((l) => l.telemetry === 'day'); ) await new Promise((r) => setTimeout(r, 100));
     const day = lines.find((l) => l.telemetry === 'day');
@@ -1085,21 +1019,15 @@ describe('telemetry (T-031)', () => {
     expect(day.usage.requests.used).toBeGreaterThan(0);
     expect(day.journalEntries).toBe(world.chain.journalLength());
 
-    // The log finds each request by its Request-Id, as the node that answered it.
     expect(await world.telemetry.lookup(terms.headers.get('request-id')!)).toMatchObject({ node: 0, method: 'GET', route: '/v1/commitments/{commitmentId}/terms', status: 200 });
     expect(await world.telemetry.lookup(faucet.headers.get('request-id')!)).toMatchObject({ node: 1, route: '/v1/faucet', status: 429, problem: 'rate_limited' });
     expect(await world.telemetry.lookup(stray.headers.get('request-id')!)).toMatchObject({ route: 'unmatched', status: 404 });
 
-    // Nothing a request carried, and no address or deal ID, reaches the log lines, the stored log or the usage.
     const kept = JSON.stringify([lines, [...(await storage.list({ prefix: 'rl:' })).values()], await storage.get('tm:current')]).toLowerCase();
     for (const secret of [...Object.values(canaries), 'c0ffeec0ffee', 'canary-query', 'canary-body', ip, buyer.address, seller.address, offer.id]) expect(kept).not.toContain(secret.toLowerCase());
     expect(kept).not.toMatch(/0x[0-9a-f]{40}/);
-    // And no header, query or body value, nor the IP, lands anywhere in the world's storage.
     const everything = await storage.list({ prefix: '' });
-    // `ar`: the demo adjudicators' own registrations (T-221), which hold no request data. `lc`: the daily caps (T-422),
-    // keyed by the client hashed with the world's secret; the IP check below covers them. `jd`: each adjudicator's judged
-    // result (A-4, T-530), the same record `jr` publishes, with its outcome and no key.
-    expect(new Set([...everything.keys()].map((k) => k.split(':')[0]))).toEqual(new Set(['meta', 'j', 'fa', 'ct', 'jr', 'jd', 'rl', 'tm', 'ar', 'lc', 'fc']));
+    expect(new Set([...everything.keys()].map((k) => k.split(':')[0]))).toEqual(new Set(['meta', 'j', 'fa', 'ct', 'jr', 'jrr', 'dl', 'dkp', 'rl', 'tm', 'ar', 'lc', 'fc']));
     const stored = JSON.stringify([...everything.values()], (_k, v) => (v instanceof Uint8Array ? undefined : v)).toLowerCase();
     for (const secret of [...Object.values(canaries), 'c0ffeec0ffee', 'canary-query', 'canary-body', ip]) expect(stored).not.toContain(secret.toLowerCase());
   }, 60_000);
@@ -1140,7 +1068,7 @@ describe('operator fee from Worker variables (ADR-0023, T-029)', () => {
     expect(a).toMatchObject({ token: 'tUSD', bps: 1, min: '10000', max: null, appliesAt: 'agree-and-fund', refundable: false });
     const index = (await (await fetch(`${urls[0]}/`)).json()) as J;
     expect(index.fees.operator).toEqual(a);
-    expect(index.operatorFee).toBeUndefined(); // one name for the fee
+    expect(index.operatorFee).toBeUndefined();
     expect(index.notes.join(' ')).toMatch(/operator fee of 1 bp of the price, at least 0.01 tUSD/);
     expect(await (await fetch(`${urls[1]}/llms.txt`)).text()).toMatch(/not refunded/);
   });
@@ -1174,13 +1102,11 @@ describe('operator fee from Worker variables (ADR-0023, T-029)', () => {
 
 describe('the Sepolia world names drand quicknet, changed in place (T-220, D49)', () => {
   const deployment = JSON.parse(readFileSync(new URL('../../../contracts/deployments/sepolia.json', import.meta.url), 'utf8')) as DeploymentFile;
-  /** anvil's second well-known dev key (public; guards no value). Opening reads no chain, so no RPC answers here. */
   const chain = () => new LiveChain({ deployment, rpcUrls: ['http://127.0.0.1:9'], relayerKey: '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d' });
   const get = async (world: PublicWorld, path: string): Promise<J> => (await (await world.fetch(new Request(`http://127.0.0.1${path}`), { node: 0, origin: 'http://127.0.0.1', client: '127.0.0.1' })).json()) as J;
 
   it("today's world reopens under this build with the drand rulebook: a new hash, the same keys, registrations and meta", async () => {
     const storage = new RecordingStorage();
-    // The rulebook the live demo serves today (the deployed build names the sim beacon), on the world's own storage.
     const today = await PublicWorld.open({ storage, env: {}, live: { chain: chain(), beacon: 'sim' }, onError: () => {} });
     const before = await get(today, '/v1/clubs/demo-club');
     expect(before.rulebook.randomness).toEqual({ source: 'sim' });
@@ -1188,21 +1114,17 @@ describe('the Sepolia world names drand quicknet, changed in place (T-220, D49)'
     const meta = await storage.get('meta');
     storage.written.length = 0;
 
-    // This build, on the same storage: the default for a chain world is the deployment's drand quicknet beacon.
     const next = await PublicWorld.open({ storage, env: {}, live: { chain: chain() }, onError: () => {} });
     const after = await get(next, '/v1/clubs/demo-club');
     expect(after.rulebook.randomness).toEqual({ source: 'drand-quicknet', chainHash: DRAND_QUICKNET_CHAIN_HASH });
     expect(after.rulebookHash).toBe(canonicalKeccak(after.rulebook));
     expect(after.rulebookHash).not.toBe(before.rulebookHash);
-    // Only the randomness source changed.
     expect({ ...after.rulebook, randomness: null }).toEqual({ ...before.rulebook, randomness: null });
     const d = await get(next, '/.well-known/holdback.json');
     expect(d.demo.adjudicators).toEqual(adjudicators);
-    // No new world: the same meta (secret, start, rules address, bonds), no registration signed again, no book touched.
     expect(await storage.get('meta')).toEqual(meta);
     expect(storage.written.filter((k) => k === 'meta' || k.startsWith('ar:') || k.startsWith('ph:') || k.startsWith('b:'))).toEqual([]);
 
-    // The notes say what changed: no "drand not yet" line, and the view is kept across deploys.
     const notes = d.notes.join('\n');
     expect(notes).not.toMatch(/do not fetch yet|may be reset/);
     expect(notes).toMatch(/Fallback and appeal adjudicators decide on Sepolia: their panels are seeded from a drand quicknet round/);
@@ -1221,7 +1143,6 @@ describe('the Sepolia world names drand quicknet, changed in place (T-220, D49)'
 
 describe('discovery publishes what Crow Control reads by script (T-066, slice 3)', () => {
   const deployment = JSON.parse(readFileSync(new URL('../../../contracts/deployments/sepolia.json', import.meta.url), 'utf8')) as DeploymentFile;
-  /** anvil's second well-known dev key (public; guards no value). Opening reads no chain, so no RPC answers here. */
   const RELAYER = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
   const chain = () => new LiveChain({ deployment, rpcUrls: ['http://127.0.0.1:9'], relayerKey: RELAYER });
   const demoOf = async (world: PublicWorld): Promise<J> => ((await (await world.fetch(new Request('http://127.0.0.1/.well-known/holdback.json'), { node: 0, origin: 'http://127.0.0.1', client: '127.0.0.1' })).json()) as J).demo;
@@ -1241,7 +1162,6 @@ describe('discovery publishes what Crow Control reads by script (T-066, slice 3)
     expect(d.relayer).toEqual({ fundingLane: live.funding.toLowerCase(), dealLanes: live.lanes.slice(1).map((a) => a.address.toLowerCase()) });
     expect(d.relayer.dealLanes).toHaveLength(3);
     expect(d.faucet.mintsPerDay).toBe(600);
-    // Addresses only: no lane key reaches the document.
     for (const key of live.secretsForTest()) expect(JSON.stringify(d).toLowerCase()).not.toContain(key.slice(2).toLowerCase());
     const sim = await demoOf(await PublicWorld.open({ storage: new MemoryStorage(), env: {} }));
     expect(sim.relayer).toBeUndefined();
@@ -1296,11 +1216,6 @@ describe('discovery publishes what Crow Control reads by script (T-066, slice 3)
   });
 });
 
-// N222 (the Fable review of the security pack, 2026-11-25): a verdict comes from the pinned live models or not at all.
-// A world that settles on a chain (`requireLiveJudges`, which `live` sets) with one of the three live variables missing
-// ran scripted judges, and new judged deals settled on them. It now fails closed, as a spent judge budget does: Crow's
-// adjudicators decline new judged deals, a judgment under way abstains, and discovery says why. SimChain keeps the
-// scripted judges, marked as such.
 describe('live judges fail closed on a chain world when a model variable is missing (N222)', () => {
   const incomplete = { HOLDBACK_ANTHROPIC_API_KEY: 'k' };
   const standIn = () => {
@@ -1309,8 +1224,6 @@ describe('live judges fail closed on a chain world when a model variable is miss
     return { calls, provider: { complete: (r: Parameters<typeof inner.complete>[0]) => (calls.push(r.model), inner.complete(r)) } };
   };
 
-  // Red team of PR 797 (L2): the default had no test, since every world above names the flag. A chain world, the
-  // Worker's Sepolia world among them (worker.ts passes `live` and never the flag), fails closed unless told otherwise.
   it('fails closed by default on any world with a chain, and only where the options say otherwise', () => {
     const live = {} as NonNullable<PublicWorldOptions['live']>;
     expect(requiresLiveJudges({ live })).toBe(true);
@@ -1322,7 +1235,7 @@ describe('live judges fail closed on a chain world when a model variable is miss
   it('declines a judged offer with a clear reason, says so in discovery, and still accepts a checks-only offer', async () => {
     const { urls } = await serve({ env: incomplete, requireLiveJudges: true });
     const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
-    expect(index.judges).toMatchObject({ panel: 'unavailable', registry: { uri: LIVE_REGISTRY_URI }, missing: ['HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL'], judgedDeals: { accepting: false, resumesAt: null } });
+    expect(index.judges).toMatchObject({ panel: 'unavailable', registry: { uri: LIVE_REGISTRY_2_URI }, missing: ['HOLDBACK_OPENAI_COMPATIBLE_API_KEY', 'HOLDBACK_OPENAI_COMPATIBLE_BASE_URL', 'HOLDBACK_GOOGLE_API_KEY'], judgedDeals: { accepting: false, resumesAt: null } });
     expect(JSON.stringify(index)).not.toContain('"k"');
     const notes = ((await discovery(urls)) as J).notes.join('\n');
     expect(notes).toMatch(/judges_unconfigured/);
@@ -1352,7 +1265,7 @@ describe('live judges fail closed on a chain world when a model variable is miss
     expect(((await (await fetch(`${urls[0]}/`)).json()) as J).demo.judges).toMatchObject({ panel: 'scripted' });
     const d = await rubricDeal(urls, DIFF);
     const record = (await d.buyer.call('GET', `/v1/commitments/${d.id}/judgment`)) as J;
-    for (const m of record.panel.members) expect(m.verdict.rationale).toMatch(/^\[fake judge, no model ran\]/);
+    for (const m of record.panel.members) expect(m.model).toMatch(/^placeholder-/);
   }, 90_000);
 
   it('a judgment under way when the configuration turns incomplete abstains, and no scripted verdict stands in', async () => {
@@ -1364,7 +1277,6 @@ describe('live judges fail closed on a chain world when a model variable is miss
     await buyer.agreeAndFund(offer.terms, 40_000_000n);
     await a.close();
     running.splice(running.indexOf(a), 1);
-    // The same world restarts on a chain-like configuration with a variable gone, before the work is delivered.
     const b = await serve({ env: incomplete, requireLiveJudges: true }, storage);
     for (const x of [buyer, seller]) x.operators.splice(0, x.operators.length, ...b.urls);
     await seller.deliver(offer.terms, new TextEncoder().encode(DIFF));

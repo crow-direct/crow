@@ -1,7 +1,3 @@
-// The operator fee (ADR-0023, D33), end to end over HTTP against one SimChain: an operator publishes its schedule,
-// prepares the third signed slot, answers 402 when it is not paid, and the settlement layer moves the fee outside
-// the hold. Each `it` is named after the fixture T-029 asks for; like the neutrality.operator-* fixtures, they run
-// the real operator, because the fee lives in the operator and not in the stub operators of `pnpm snap`.
 import { holdbackDomain, parseOperatorStatus, signMessage, type Address, type OperatorFeeSchedule, type SettlementEvent, type UnsignedMessage } from '@holdback/core';
 import { Holdback } from '@holdback/sdk';
 import { Deal, simActor, tusd } from '@holdback/settlement/sim';
@@ -27,7 +23,6 @@ const call = async (base: string, method: 'GET' | 'POST', path: string, body?: u
 const bal = async (a: Address) => BigInt((await w.chain.balances([a]))[a]!.amount);
 const feeEvents = (): SettlementEvent[] => w.chain.log().filter((e) => e.type === 'fee.operator');
 
-/** Offers and accepts `deal` directly on the chain: the fee concerns only the buyer's funded agreement. */
 async function accepted(deal: Deal = w.deal): Promise<Deal> {
   for (const s of [await deal.offer(), await deal.accept()]) {
     const r = await w.chain.submit(s);
@@ -36,7 +31,6 @@ async function accepted(deal: Deal = w.deal): Promise<Deal> {
   return deal;
 }
 
-/** The buyer signs every slot of a prepared agree-and-fund with its own key and returns the body to submit. */
 async function signed(p: Prepared): Promise<J> {
   const body = structuredClone(p.submit.body) as J;
   const unsigned = (m: J) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'signature')) as unknown as UnsignedMessage;
@@ -59,7 +53,7 @@ describe('operator fee (ADR-0023)', () => {
     const status = (await call(op.url, 'GET', '/v1/status')).body;
     expect(parseOperatorStatus(status).ok).toBe(true);
     expect(status['fees']).toEqual({ operator: D33 });
-    expect(status['schemaVersion']).toBe('0.14');
+    expect(status['schemaVersion']).toBe('0.19');
     expect((status['domain'] as J)['version']).toBe('0.8');
     expect(((await call(op.url, 'GET', '/.well-known/holdback.json')).body['fees'] as J)['operator']).toEqual(D33);
     const free = await w.operator('op-2');
@@ -130,7 +124,6 @@ describe('operator fee (ADR-0023)', () => {
     expect(unpaid.body['detail']).toContain('0.2 tUSD');
     expect(unpaid.body['detail']).toContain(FEES);
     expect(unpaid.body['detail']).toContain('directly');
-    // A short fee, signed and otherwise valid.
     const short = structuredClone(p);
     ((short.submit.body as J)['operatorFee'] as J)['value'] = '199999';
     const r = await call(op.url, 'POST', p.submit.path, await signed(short), 'short');
@@ -140,7 +133,6 @@ describe('operator fee (ADR-0023)', () => {
     expect((await call(op.url, 'POST', p.submit.path, await signed(elsewhere), 'elsewhere')).status).toBe(402);
     expect((await w.chain.state(w.deal.id))?.escrowState).toBe('AcceptedByAdjudicator');
     expect(feeEvents()).toEqual([]);
-    // An agreement without funding moves no money and costs nothing.
     expect((await call(op.url, 'POST', p.submit.path, withoutParts(body), 'agree-only')).body['escrowState']).toBe('Agreed');
   });
 
@@ -153,7 +145,6 @@ describe('operator fee (ADR-0023)', () => {
     const again = await call(op.url, 'POST', p.submit.path, body, 'once');
     expect(again).toEqual(first);
     expect((await call(op.url, 'POST', p.submit.path, body, 'twice')).status).toBe(409);
-    // Through the SDK under the same key, at another node: the settlement layer replays, nothing moves twice.
     const op2 = await w.operator('op-2');
     const hb = new Holdback({ operators: [op2.url] });
     const { signature, fund, operatorFee, ...agree } = body as J & { fund: never; operatorFee: never; signature: never };
@@ -170,7 +161,7 @@ describe('operator fee (ADR-0023)', () => {
     const held = await hb.submit(asOperation(await w.deal.agreeAndFund()));
     expect([held.via, held.state.escrowState]).toEqual(['direct', 'Held']);
     const delivered = await hb.submit(asOperation(await w.deal.deliver()));
-    expect(delivered.via).toBe(op1.url); // deliveries are free at every node
+    expect(delivered.via).toBe(op1.url);
     w.chain.advance(5);
     expect((await hb.submit(asOperation(await w.deal.decide('primary', 'accept')))).state.escrowState).toBe('Released');
     expect(feeEvents()).toEqual([]);

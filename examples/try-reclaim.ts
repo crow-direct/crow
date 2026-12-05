@@ -1,19 +1,3 @@
-// One missed deadline and the buyer's reclaim on the Crow demo (T-469), the goal of benchmark scenario s5. Test
-// tokens only.
-//
-// The buyer, with fresh keys, buys Crow's test seller's offer `customers-3-silent`: the dataset's terms with the work
-// due 5 minutes after the offer, and a seller that never delivers. It checks the offer on both operators, agrees and
-// funds, then waits for `deliverBy` and sends the reclaim itself (`POST /v1/commitments/<id>/triggers/reclaim`, no
-// signature). The contract compares `deliverBy` with the timestamp of the block the reclaim lands in, not with this
-// machine's clock, so a reclaim sent a few seconds after `deliverBy` can still answer 409; it then tries again every
-// 10 s. The operators also send the reclaim on their own a minute or two after `deliverBy`; whichever lands first
-// counts. The price and the adjudication fee come back; the operator fee does not. About 6 to 8 minutes in all.
-//
-// It calls only the two operators and the test seller, keeps its keys in memory and writes no files. Exit 0 when the
-// hold came back (Refunded), 3 when it refuses to sign, 1 otherwise.
-//
-//   node try-reclaim.mjs [--seller <url>]   the bundle at https://crow.direct/try-reclaim.mjs
-//   node examples/try-reclaim.ts ...         from the repository
 import type { Hex } from 'viem';
 import { at, checkOffer, chainLines, connect, faucet, flags, fund, plain, requestOffer, run, say, sellerCard, short, sleep, TEST_SELLER, type J } from './goal-kit.ts';
 
@@ -24,11 +8,8 @@ const option = flags([
 ], ['--seller']);
 const SELLER = (option('--seller') ?? TEST_SELLER).replace(/\/+$/, '');
 const NAME = 'customers-3-silent';
-/** The most this command pays in all, price and fees: 30 tUSDC. */
 const MAX_TOTAL = 30_000_000n;
-/** The windows it accepts: the work due within 10 minutes of the offer, so the hold comes back soon. */
 const WINDOWS = { offer: 600, fund: 600, deliverBy: 600, judge: 60, fallback: 60, appealWindow: 0, appealDecide: 60 };
-/** How long after deliverBy it keeps trying before it gives up: 10 minutes. */
 const GIVE_UP_MS = 600_000;
 
 await run(async () => {
@@ -56,7 +37,6 @@ await run(async () => {
     terms: { price: t.price, deliverable: t.deliverable, template: t.template, disclosure: 'public', checks: t.checks },
   };
   const id: Hex = await requestOffer(buyer, card, seller, proposal, 'try-reclaim.mjs');
-  // A checks-only deal: the checks alone decide, and the terms carry an empty rubric.
   const terms = await checkOffer(w, buyer, id, seller, { price: t.price, deliverable: t.deliverable, checks: t.checks, rubric: { criteria: [], passThreshold: 0 }, windows: WINDOWS });
   await fund(w, buyer, terms, MAX_TOTAL);
 
@@ -80,7 +60,6 @@ await run(async () => {
       const r = await buyer.call('POST', `/v1/commitments/${id}/triggers/reclaim`, {});
       say(`reclaim sent (try ${tries}): ${plain(r.escrowState, 40)}`);
     } catch (e) {
-      // 409: the block the reclaim would land in is not yet past deliverBy, or a reclaim is already on its way.
       say(`reclaim not taken yet (try ${tries}): ${plain((e as Error).message, 200)}; trying again in 10 s`);
     }
   }

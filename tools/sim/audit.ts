@@ -1,7 +1,3 @@
-// What sim:check reads. The audit is the settlement layer's own record (genesis, ledger, journal of signed
-// submissions, hash-chained event log), served by sim:world to the coordinator only. Operator reads are what
-// any party sees over the public API. Party reports are what the model agents claim; they are compared, never
-// trusted.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Address, Club, CommitmentStateView, Hex32, Judgment, SettlementEvent } from '@holdback/core';
@@ -11,16 +7,12 @@ import type { WorldFile } from './world.ts';
 export interface Audit {
   kind: 'holdback-sim-audit';
   runId: string;
-  /** Settlement-layer time when the audit was taken. */
   now: string;
   chainId: number;
   token: string;
   genesis: { balances: Record<string, string>; bonds: Record<string, { junior: string; senior: string }>; clubs: Club[] };
-  /** What the chain says it minted (genesis plus faucet). sim:check recomputes it. */
   minted: string;
-  /** Every non-zero ledger account, as the chain holds it. */
   ledger: Record<string, string>;
-  /** Every accepted submission, signatures included, in order. */
   journal: JournalEntry[];
   log: SettlementEvent[];
 }
@@ -31,14 +23,12 @@ export interface CommitmentRead {
   judgment: Judgment | null;
 }
 
-/** One operator's public answers for the run's commitments and party balances. */
 export interface OperatorRead {
   operator: string;
   commitments: Record<string, CommitmentRead>;
   balances: Record<string, string>;
 }
 
-/** What a party agent writes to runs/<run-id>/reports/<party>.json (briefs/README.md). */
 export interface PartyReport {
   party: string;
   address: string;
@@ -54,13 +44,11 @@ export interface CheckInput {
   audit: Audit;
   reads: OperatorRead[];
   reports?: PartyReport[];
-  /** A decided commitment must have its judgment record served (default true; unit chains have none). */
   requireJudgmentRecords?: boolean;
 }
 
 const json = <T>(v: unknown): T => JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'bigint' ? x.toString() : x))) as T;
 
-/** The audit of a SimChain, as plain JSON. */
 export function auditOf(chain: SimChain, runId: string): Audit {
   const g = chain.genesis;
   return json<Audit>({
@@ -90,7 +78,6 @@ async function get<T>(url: string): Promise<T | null> {
   return (await res.json()) as T;
 }
 
-/** Everything a party can read from one operator about these commitments and addresses. */
 export async function readOperator(base: string, ids: readonly string[], addresses: readonly string[]): Promise<OperatorRead> {
   const commitments: Record<string, CommitmentRead> = {};
   for (const id of ids) {
@@ -110,7 +97,6 @@ export async function readOperator(base: string, ids: readonly string[], address
   return { operator: base, commitments, balances };
 }
 
-/** The same reads taken straight from a chain (unit tests; no operator, no judgment records). */
 export async function readsFromChain(chain: SimChain, operator: string, ids: readonly Hex32[], addresses: readonly Address[]): Promise<OperatorRead> {
   const log = chain.log();
   const commitments: Record<string, CommitmentRead> = {};
@@ -119,7 +105,6 @@ export async function readsFromChain(chain: SimChain, operator: string, ids: rea
   return { operator, commitments, balances: Object.fromEntries(addresses.map((a) => [a.toLowerCase(), bal[a]!.amount])) };
 }
 
-/** The ids of every commitment the log records, and every party address the terms name. */
 export function subjects(audit: Audit): { ids: string[]; parties: string[] } {
   const ids: string[] = [];
   const parties = new Set<string>();
@@ -133,7 +118,6 @@ export function subjects(audit: Audit): { ids: string[]; parties: string[] } {
   return { ids, parties: [...parties] };
 }
 
-/** Reports the party agents wrote; a file that does not parse is itself returned as a finding. */
 export function readReports(dir: string): { reports: PartyReport[]; unreadable: string[] } {
   const reports: PartyReport[] = [];
   const unreadable: string[] = [];
@@ -150,7 +134,6 @@ export function readReports(dir: string): { reports: PartyReport[]; unreadable: 
   return { reports, unreadable };
 }
 
-/** The whole input for a run: the audit plus every operator's answers, and any party reports. */
 export async function readRun(world: WorldFile, audit: Audit, reports: PartyReport[] = []): Promise<CheckInput> {
   const { ids, parties } = subjects(audit);
   const addresses = [...new Set([...parties, ...Object.values(world.parties).map((p) => p.address.toLowerCase())])];

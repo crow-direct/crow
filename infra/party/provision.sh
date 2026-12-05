@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Runs on a simulated party's machine, as root, sent over SSH by up.mjs:
-#   ssh party@<machine> sudo bash -s -- --node-major <major> [--publish] < infra/party/provision.sh
-# It installs Node at the major version the repository pins (.nvmrc, read by up.mjs), npm with it, the assistant's
-# command-line tool, and Caddy for a seller that publishes. It writes nothing into the party user's home.
 set -euo pipefail
 
 major=""
@@ -16,7 +12,6 @@ while [ $# -gt 0 ]; do
 done
 case "$major" in ''|*[!0-9]*) echo "provision: --node-major takes a number" >&2; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "provision: run as root (sudo)" >&2; exit 2; }
-# npm's cache and any tool's state go to root's home, never the party user's.
 export HOME=/root
 cd /root
 

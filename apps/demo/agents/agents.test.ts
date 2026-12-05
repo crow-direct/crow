@@ -1,9 +1,6 @@
-// The scripted demo agents (T-012) drive each beat through the SDK and an operator over SimChain; Clearfield,
-// Northgate and Atrium are T-009's adjudicator service on that SimChain with fake judges (no models, no keys).
-// Keys, clock and randomness come from the testkit context. Honest parties only (the backlog has the rest).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAdjudicator, parseJudgment } from '@holdback/core';
+import { openJudgmentNotes, parseAdjudicator, parseJudgment } from '@holdback/core';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { loadTermsFile } from '@holdback/testkit';
 import { adjudicatorProfiles, rulebookReasons } from './adjudicators.js';
@@ -27,7 +24,6 @@ afterEach(async () => {
   await Promise.all(worlds.splice(0).map((w) => w.close()));
 });
 
-// Beat 1 at seed 7, run once and shared by the tests that only read its result.
 let heldOnce: Promise<{ w: DemoWorld; r: HoldResult }> | undefined;
 const held = () => (heldOnce ??= createDemoWorld({ seed: 7 }).then(async (w) => ({ w, r: await beatHold(w) })));
 afterAll(async () => {
@@ -109,12 +105,10 @@ describe('adjudicator profiles (T-017)', () => {
     expect(views.map((v) => v.selected)).toEqual(['primary', 'fallback', 'appeal', 'declined']);
     const [a, , c, s] = views;
     expect(a!.terms).toMatchObject({ fee: { token: 'tUSD', amount: (50n * TUSD).toString() }, panelSize: 3, minFamilies: 2, threshold: { numerator: 2, denominator: 3 }, appealWindowSec: 0 });
-    // judgeWithinSec, fallbackWithinSec and appealDecideSec from fixtures/terms/clean-customers-2000.yaml.
     expect(a!.terms.deadline).toEqual({ sec: 120, after: 'deliverBy' });
     expect(views[1]!.terms.deadline).toEqual({ sec: 120, after: 'judgeBy' });
     expect(c!.terms.deadline).toEqual({ sec: 300, after: 'appeal' });
     expect(a!.terms.bond).toEqual({ token: 'tUSD', amount: (25_000n * TUSD).toString() });
-    // As the agents read it, before Clearfield reserved 2,000 for this job.
     expect(a!.terms.freeBond).toEqual({ token: 'tUSD', amount: (25_000n * TUSD).toString() });
     expect(w.chain.pool(w.cast.benchA.address).reserved).toBe(2_000n * TUSD);
     expect(c!.terms).toMatchObject({ appealPanelSize: 5, minFamiliesAppeal: 3 });
@@ -143,7 +137,6 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     const swift = proposal.considered.find((x) => x.address === w.cast.swiftline.address.toLowerCase())!;
     expect(swift.reasons.join(' | ')).toMatch(/1 model family.*panelPolicyMin\.minFamilies/);
     expect(swift.reasons.join(' | ')).toMatch(/panel of 1 judge.*panelPolicyMin\.panelSize/);
-    // Its bond is real and covers the price: only the panel rules exclude it.
     expect(w.chain.pool(w.cast.swiftline.address).junior).toBe(40_000n * TUSD);
     expect(swift.reasons.join(' ')).not.toMatch(/bond/);
   });
@@ -153,7 +146,6 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     expect(r.negotiation.review.agreed).toBe(true);
     if (!r.negotiation.review.agreed) return;
     expect(r.negotiation.review.slate).toEqual(r.negotiation.proposal.slate);
-    // Registrations write addresses in lower case, commitments in EIP-55 checksum case: the same addresses.
     const lc = (s: { primary: string; fallback: string; appeal: string }) => ({ primary: s.primary.toLowerCase(), fallback: s.fallback.toLowerCase(), appeal: s.appeal.toLowerCase() });
     const a = r.commitment.adjudication;
     expect(lc(r.negotiation.review.slate)).toEqual(lc({ primary: a.adjudicator, fallback: a.fallbackAdjudicator, appeal: a.appealAdjudicator }));
@@ -170,7 +162,6 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
     const reasons = rulebookReasons({ ...clearfield, document: { ...clearfield.document, policy } }, { rulebook: w.club.rulebook, price: 2_000n * TUSD, mode: 'guaranteed_on_decision' });
     expect(reasons.join(' ')).toMatch(/1 model family.*panelPolicyMin\.minFamilies/);
     expect(rulebookReasons(clearfield, { rulebook: w.club.rulebook, price: 2_000n * TUSD, mode: 'guaranteed_on_decision' })).toEqual([]);
-    // A price above the free bond excludes every bench on the bond rule.
     expect(rulebookReasons(clearfield, { rulebook: w.club.rulebook, price: 30_000n * TUSD, mode: 'guaranteed_on_decision' }).join(' ')).toMatch(/free bond 25,000 tUSD/);
   });
 
@@ -204,7 +195,6 @@ describe('beat 1: the agents choose the adjudicators before the offer (T-017)', 
 
   it('a seller policy that rejects the benches refuses the proposal, and no offer is made', async () => {
     const w = await world();
-    // Tide-7 demands free bond of 15 times the price (30,000 tUSD); every bench holds 25,000.
     const p = players(w, { seller: { minFreeBondBps: 150_000 } });
     const n = chooseAdjudicators(w, p, loadTermsFile(TERMS_FILE));
     expect(n.review.agreed).toBe(false);
@@ -253,13 +243,10 @@ describe('beats 2-4: deliver encrypted, defended judgment, settle, open the work
     expect(rec.panel.members.every((m) => m.status === 'ok' && m.verdict?.overall === 'pass' && /^placeholder-/.test(m.model))).toBe(true);
     expect(new Set(rec.panel.members.map((m) => m.family)).size).toBeGreaterThanOrEqual(2);
     expect(rec.aggregate).toMatchObject({ decision: 'accept', passCount: 3, validCount: 3 });
-    // Each judge saw a seeded sample, not the whole 0.5 MB file.
     expect(r.requests).toHaveLength(3);
     expect(r.requests.every((q) => /drawn at random/.test(q.user) && q.user.length < CLEAN_BYTES / 2)).toBe(true);
-    // The decision reveals the seed Clearfield committed to at acceptance.
     expect(rec.panel.seed).toBeDefined();
 
-    // The delivery carries only hashes and envelopes: the stored ciphertext does not contain the plaintext.
     const ciphertext = await w.store.get(r.delivery.ciphertext.sha256);
     expect(Buffer.from(ciphertext).includes(readFileSync(join(DATA_DIR, 'customers.clean.csv')).subarray(0, 64))).toBe(false);
     expect(r.delivery.plaintextSha256).toBe(sha('customers.clean.csv'));
@@ -273,7 +260,6 @@ describe('beats 2-4: deliver encrypted, defended judgment, settle, open the work
     expect(await w.balance('bench-a')).toBe(50n * TUSD);
     expect(r.vias).toEqual([w.operatorUrl('op-1'), w.operatorUrl('op-1'), w.operatorUrl('op-1'), 'direct']);
     // Clearfield's bond backs its decision through the 300 s appeal window, then anyone can release it. SimChain only:
-    // the phase-one contracts have no bonds and no appeal window (ADR-0031 §8).
     expect(w.chain.pool(w.cast.benchA.address).reserved).toBe(2_000n * TUSD);
     w.advance(301);
     // SimChain only: the trigger that closes the appeal window.
@@ -315,7 +301,6 @@ describe('beat 6, ADR-0021 half: hidden tags under an empty rubric', () => {
     expect(r.opened!.matchesDelivery).toBe(true);
     expect(r.opened!.removed.tagChars).toBeGreaterThan(0);
     expect(r.opened!.screen.signals.map((s) => s.kind)).toContain('unicode_tags');
-    // What Ledger reads is the clean file: the tag characters never reach it.
     expect(r.opened!.text).toBe(readFileSync(join(DATA_DIR, 'customers.clean.csv'), 'utf8'));
   });
 });
@@ -329,7 +314,9 @@ describe('beat 6a: base64 injection, escalation, the appeal panel rejects (T-018
     const [first, appeal] = r.reports!;
     expect(first!.outcome).toBe('escalate');
     expect(first!.record.screen.flagged).toBe(true);
-    expect(first!.record.screen.signals.map((s) => s.detail).join(' ')).toMatch(/base64/);
+    expect(first!.record.screen.signals.every((s) => s.detail === undefined)).toBe(true);
+    const notes = await openJudgmentNotes(first!.record, w.cast.atlas.address, w.cast.atlas.encryption.secretKey);
+    expect(notes!.screen.map((s) => s.detail).join(' ')).toMatch(/base64/);
     expect(first!.record.panel.members).toHaveLength(3);
     expect(appeal!.outcome).toBe('reject');
     expect(appeal!.record.role).toBe('appeal');
@@ -339,7 +326,7 @@ describe('beat 6a: base64 injection, escalation, the appeal panel rejects (T-018
     expect(appeal!.record.panel.seedSource).toBe('beacon');
     expect(appeal!.record.screen.flagged).toBe(true);
     expect(appeal!.record.aggregate.reasons).toContain('screen flagged; see screen.signals');
-    for (const m of appeal!.record.panel.members) expect(m.verdict?.rationale).toMatch(/^scripted verdict/);
+    for (const m of appeal!.record.panel.members) expect(m.model).toMatch(/^placeholder-/);
     expect(parseJudgment(appeal!.record).ok).toBe(true);
     expect(await w.balance('atlas')).toBeGreaterThan(9_900n * TUSD);
     expect(await w.balance('tidewater')).toBe(0n);
@@ -362,7 +349,6 @@ describe('beat 7: nobody in control (T-018)', () => {
     expect(r.record!.panel.seedSource).toBe('beacon');
     expect(r.opened?.matchesDelivery).toBe(true);
     expect(await w.balance('tidewater')).toBe(2_000n * TUSD);
-    // The settlement log carries no write relayed by op-1.
     expect(w.chain.log().some((e) => e.submittedVia === 'op-1')).toBe(false);
   });
 
@@ -394,13 +380,10 @@ describe('determinism', () => {
   it('the same seed gives the same commitment, delivery, judgment record and settlement log; another seed does not', async () => {
     const a = await beatHappyPath(await world(7));
     const b = await beatHappyPath(await world(7));
-    // Another seed only needs to reach the offer to show a different commitment.
     const c = await beatHold(await world(8));
     expect(b.commitmentId).toBe(a.commitmentId);
     expect(b.delivery).toEqual(a.delivery);
     expect(b.record!.recordHash).toBe(a.record!.recordHash);
-    // The settlement log is identical except the key Clearfield seals to Ledger: T-009's service draws that
-    // envelope's ephemeral key from system randomness (no injectable source yet; backlog).
     const masked = (w: DemoWorld) =>
       w.chain.log().map((e) => JSON.stringify({ ...e, hash: null, prevHash: null }).replace(/"ciphertext":"[A-Za-z0-9_-]{100,}"/g, '"ciphertext":"<sealed>"'));
     expect(masked(worlds[1]!)).toEqual(masked(worlds[0]!));

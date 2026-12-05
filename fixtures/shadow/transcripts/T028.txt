@@ -1,0 +1,8 @@
+Customer: Hi, I want to book a redelivery for my parcel, I was out.
+Agent: Hello! Happy to help. Can you tell me the tracking number? It is PW followed by 10 digits.
+Customer: One sec, I am looking.
+Agent: Take your time.
+Customer: It is on my phone, switching apps.
+Agent: No problem. Whenever you are ready, send me the number and I will check whether this would be your first redelivery.
+Customer: Ok, but also my phone is dying.
+Agent: Understood. Please send the tracking number when you can, and I will help you book it. Which tracking number should I look up?

@@ -1,8 +1,3 @@
-// ChainSync (T-218): the operators' view follows calls sent straight to HoldbackRules, past every operator (ADR-0005).
-// On anvil standing in for Sepolia (a block every second at wall-clock time, ADR-0028), the contracts from
-// contracts/out, the operator's settlement on a LiveChain. Each direct call goes from a party's or a stranger's own key
-// and must show after one pass as SimChain's step, with `submittedVia: 'direct'` and its transaction. Windows pass by
-// moving anvil's clock and the settlement's together. Needs `anvil` on PATH and `forge build` output in contracts/out.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEvent, wholeSecond, type AdjudicatorAcceptance, type Address, type Club, type Decision, type SettlementEvent } from '@holdback/core';
@@ -22,12 +17,10 @@ import { anvilAvailable, EvmWorld } from './world.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const ready = anvilAvailable() && ['HoldbackRules.sol/HoldbackRules.json', 'TestUSDC.sol/TestUSDC.json'].every((f) => existsSync(join(root, 'contracts', 'out', f)));
-/** anvil's well-known dev keys (public; guard no value): two operators' relayer secrets. */
 const RELAYER: Hex = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const HASTY_RELAYER: Hex = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
 const lc = (a: string) => a.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** 65 bytes no key signed. */
 const JUNK: Hex = `0x${'11'.repeat(65)}`;
 
 const schemaErrors = (log: readonly SettlementEvent[]): string[] =>
@@ -36,7 +29,6 @@ const schemaErrors = (log: readonly SettlementEvent[]): string[] =>
     return r.ok ? [] : [`#${e.seq} ${e.type}: ${r.error.detail}`];
   });
 
-/** The log is one chain of hashes, in order (append-only). */
 function chained(s: EvmSettlement): void {
   for (const [i, e] of s.log().entries()) {
     expect(e.seq).toBe(i);
@@ -90,7 +82,6 @@ describe('ChainSync reads', () => {
     for (const [a, b] of ranges) expect(b - a + 1n).toBeLessThanOrEqual(LOG_RANGE);
     expect(report).toMatchObject({ from: '100', to: '120100', logs: 0, txs: 0 });
     expect(sync.cursor).toEqual({ block: '120100', hash: `0x${'11'.repeat(32)}` });
-    // Nothing new: no read past the head, no report.
     expect(await sync.pass()).toBeNull();
   });
 
@@ -143,7 +134,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
   const wall = () => Date.now() + skew;
   const cast = evmCast();
   const watcher = testActor('watcher');
-  /** Sends through its own wallet client, never LiveChain, whose nonce cache would go stale. */
   const mempoolWatcher = testActor('mempool-watcher');
   const deployer = testActor('forwarder-deployer');
 
@@ -167,7 +157,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     for (const a of everyone) await anvil.rpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
     const start = wholeSecond(wall());
     ({ genesis, club } = await evmGenesis({ cast, token: lc(d.token), chainId: anvil.chainId, rules: d.rules, start, buyer: 0n }));
-    // The world's sim beacon is the contract's SimBeacon, deployed with the zero seed (world.ts).
     genesis = { ...genesis, simSeed: `0x${'00'.repeat(32)}` };
     await chain.mint(cast.buyer.address, 10n ** 12n);
     await chain.mint(cast.seller.address, 10n ** 10n);
@@ -176,7 +165,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     await anvil?.stop();
   });
 
-  /** An operator's settlement on `c`, with a sync whose cursor is the current head: it reads only what happens next. */
   async function node(c: EvmChain = chain): Promise<{ s: EvmSettlement; sync: ChainSync; cursor: Cursor }> {
     const s = await EvmSettlement.restore(c, genesis, undefined, wall);
     return { s, sync: new ChainSync(s, await head()), cursor: await head() };
@@ -190,7 +178,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     if (!r.ok) throw new Error(`${sub.kind}: ${r.problem.type}: ${r.problem.detail}`);
     return r;
   };
-  /** A deal the operator offered, accepted and funded, and delivered when asked. */
   async function funded(tag: string, s: EvmSettlement, o: { deliver?: boolean } = {}): Promise<EvmDeal> {
     const d = new EvmDeal(s, cast, club, tag);
     await ok(s, await d.offer());
@@ -199,11 +186,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     if (o.deliver) await ok(s, await d.deliver());
     return d;
   }
-  /**
-   * Sends a rules call from `who`'s own wallet, past every operator: at the top level, inside a Multicall3 bundle, or
-   * through another contract. A fixed gas limit: anvil's eth_estimateGas fails ("gas floor exceeds the gas limit") for a
-   * cheap call whose calldata floor (EIP-7623, Prague) is above its execution gas, although eth_call passes (measured).
-   */
   async function direct(who: TestActor, fn: string, args: readonly unknown[], through?: 'multicall' | Address): Promise<{ hash: Hex }> {
     const { rules, multicall } = chain.deployment;
     const call = encodeFunctionData({ abi: chain.abis.rules, functionName: fn, args });
@@ -215,11 +197,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     return { hash };
   }
   const forwarders = new Map<string, Address>();
-  /**
-   * Minimal forwarders, deployed once each. 'plain' calls the address in the first 20 bytes of its calldata with the
-   * rest, so the rules call sits verbatim in the calldata. 'opaque' first subtracts 1 from the call's first byte, so the
-   * calldata never shows the call that runs.
-   */
   async function forwarderAddress(kind: 'plain' | 'opaque' = 'plain'): Promise<Address> {
     const hit = forwarders.get(kind);
     if (hit) return hit;
@@ -233,7 +210,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     forwarders.set(kind, address);
     return address;
   }
-  /** A rules call through a forwarder: the target, then the call (its first byte raised by 1 for the opaque one). */
   async function forwarded(who: TestActor, fn: string, args: readonly unknown[], kind: 'plain' | 'opaque' = 'plain'): Promise<{ hash: Hex }> {
     const call = encodeFunctionData({ abi: chain.abis.rules, functionName: fn, args });
     const data = kind === 'plain' ? call : (`0x${(parseInt(call.slice(2, 4), 16) + 1).toString(16).padStart(2, '0')}${call.slice(4)}` as Hex);
@@ -242,7 +218,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect((await anvil.receipt(hash)).status).toBe('success');
     return { hash };
   }
-  /** Sends raw calldata from `who`'s wallet. */
   async function raw(who: TestActor, to: Address, data: Hex): Promise<{ hash: Hex }> {
     const wallet = anvil.wallet(who.key);
     const hash = await wallet.sendTransaction({ account: wallet.account!, chain: foundry, to, data, gas: 8_000_000n });
@@ -254,7 +229,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
   const decision = async (d: EvmDeal, role: 'primary' | 'fallback' | 'appeal', outcome: Decision['outcome'], round?: number) => ((await d.decide(role, outcome, round)) as { message: Decision }).message;
   const decideArgs = (d: EvmDeal, m: Decision) => [termsView(d.terms), decisionView(m), NO_DELIVERY, '0x'];
   const after = (s: EvmSettlement, id: string, seq: number) => s.log().filter((e) => e.commitmentId === id && e.seq >= seq);
-  /** Moves anvil's clock and the settlement's by `sec`, and waits for a block at the new time. */
   async function jump(sec: number): Promise<void> {
     await anvil.rpc('evm_increaseTime', [sec]);
     skew += sec * 1000;
@@ -265,7 +239,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     }
     throw new Error(`anvil did not reach ${target}`);
   }
-  /** Waits until the beacon round is in the past on chain and in the settlement's clock. */
   async function roundDue(s: EvmSettlement, round: number): Promise<void> {
     for (let i = 0; i < 100 && (s.beacon(round) === null || (await chain.publicClient.getBlock({ blockTag: 'latest' })).timestamp <= BigInt(round)); i++) await sleep(100);
   }
@@ -292,7 +265,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     ]);
     expect(events[1]!.payload).toMatchObject({ tx: mined.hash, sender: lc(cast.buyer.address), amount: { amount: '2050000000' } });
     expect(s.openDeals()).toEqual({ recent: 1, idle: 0 });
-    // The next pass applies nothing twice.
     expect((await sync.pass())?.applied ?? 0).toBe(0);
     expect(after(s, d.id, seq)).toHaveLength(2);
     expect(schemaErrors(s.log())).toEqual([]);
@@ -306,12 +278,10 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const del = d.delivery!;
     const mined = await direct(cast.seller, 'deliver', [termsView(d.terms), deliveryView(del), del.signature]);
     expect(await sync.pass()).toMatchObject({ applied: 0, behind: 1 });
-    // The contract's stage, the book's last step, and a notice that says what the seller does.
     expect((await s.state(d.id))!.escrowState).toBe('Delivered');
     expect(s.escrowState(d.id)!.kind).toBe('Held');
     expect(s.lag(d.id)).toMatch(new RegExp(`^Behind the chain: .*${mined.hash}.*POST /v1/commitments/${d.id}/deliveries`));
     expect(await s.keysFor(d.id, cast.primary.address)).toEqual([]);
-    // A relay the book cannot check against the chain is refused.
     const early = await s.submit(await d.earlyAccept(), { via: 'op-1' });
     expect(early.ok ? 'ok' : early.problem.type).toBe('invalid_state');
     const sent = s.transactions().length;
@@ -322,7 +292,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
       ['key.released', 'direct'],
     ]);
     expect(joined.events[0]!.payload).toMatchObject({ tx: mined.hash, attempt: 1, ciphertext: { uri: del.ciphertext.uri } });
-    // Recorded once: the seller's own transaction, no relay of this node's.
     expect(s.transactions().slice(sent).map((t) => [t.hash, t.via])).toEqual([[mined.hash, 'direct']]);
     expect(s.lag(d.id)).toBeNull();
     expect(await s.keysFor(d.id, cast.primary.address)).toHaveLength(1);
@@ -343,18 +312,11 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(joined.state.escrowState).toBe('Delivered');
     expect(joined.events[0]).toMatchObject({ type: 'delivery.submitted', submittedVia: 'direct', payload: { tx: mined.hash } });
     expect(await s.keysFor(d.id, cast.primary.address)).toHaveLength(1);
-    // T-230: the node read deliveryHashOf before relaying, so it neither simulated nor sent anything.
     expect(lag.estimates).toBe(0);
     expect(await laneNonce(s.world.senderFor(d.id))).toBe(before);
   }, 60_000);
 
-  // T-230: round 1's scenario 8 on Sepolia (run 2026-11-06T070341Z, deal 0x71f767f8…1197). The seller delivered
-  // directly, then posted the same signed delivery before any pass had read it. The operator's RPC node trailed the
-  // chain, so its relay's simulation passed and its transaction reverted; the copy was dropped, and the deal sat
-  // Delivered on chain with no envelopes for the adjudicators.
-
   const laneNonce = (a: Address) => chain.publicClient.getTransactionCount({ address: a, blockTag: 'pending' });
-  /** The transaction `from` sent at `nonce`, in a block from `fromBlock` on. */
   async function sentAt(from: Address, nonce: number, fromBlock: bigint): Promise<Hex> {
     const latest = await chain.publicClient.getBlockNumber({ cacheTime: 0 });
     for (let n = fromBlock; n <= latest; n++) {
@@ -365,15 +327,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     throw new Error(`no transaction from ${from} at nonce ${nonce} since block ${fromBlock}`);
   }
 
-  /** What `lagging`'s stand-in node trails by, and how many simulations it ran. */
   type Lag = { block: bigint | null; logs: bigint | null; estimates?: number };
-  /**
-   * `base` behind a stand-in for a load-balanced RPC node that trails the chain (T-230). While `lag.block` is set, the
-   * latest block reads as that block: estimateGas and unpinned reads answer from it, and a read pinned past it fails as
-   * on a node without the block. The relayer's broadcast clears it, since the node that answers the receipt has the
-   * receipt's block (round 1, scenario 8). While `lag.logs` is set, eth_getLogs answers only up to that block.
-   * `lag.estimates` counts the estimateGas calls (the relay's simulations).
-   */
   function lagging(base: LiveChain, lag: Lag): LiveChain {
     const client = new Proxy(base.publicClient, {
       get(target, prop) {
@@ -423,7 +377,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const del = d.delivery!;
     const mined = await direct(cast.seller, 'deliver', [termsView(d.terms), deliveryView(del), del.signature]);
     const at = (await anvil.receipt(mined.hash)).blockNumber;
-    // The node's latest block is the one before the seller's delivery, until its relay goes out.
     lag.block = at - 1n;
     const lane = s.world.senderFor(d.id);
     const nonce = await laneNonce(lane);
@@ -436,7 +389,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
       ['key.released', 'direct'],
     ]);
     expect(joined.events[0]!.payload).toMatchObject({ tx: mined.hash, attempt: 1 });
-    // The relay went out and reverted, at the operator's gas; the only delivery on chain is the seller's.
     expect(await laneNonce(lane)).toBe(nonce + 1);
     expect((await anvil.receipt(await sentAt(lane, nonce, at))).status).toBe('reverted');
     expect(s.transactions().slice(recorded).map((t) => [t.hash, t.via])).toEqual([[mined.hash, 'direct']]);
@@ -457,7 +409,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const del = d.delivery!;
     const mined = await direct(cast.seller, 'deliver', [termsView(d.terms), deliveryView(del), del.signature]);
     const at = (await anvil.receipt(mined.hash)).blockNumber;
-    // The node trails the chain, and its log reads stop before the seller's block for the whole read budget.
     lag.block = at - 1n;
     lag.logs = at - 1n;
     const first = await s.submit(sub, { via: 'op-1', idempotencyKey: 'k-t230-kept' });
@@ -465,7 +416,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(s.escrowState(d.id)!.kind).toBe('Held');
     expect(await s.keysFor(d.id, cast.primary.address)).toEqual([]);
     lag.logs = null;
-    // A restart between the post and the pass keeps the copy with the book.
     const restarted = await EvmSettlement.restore(chain, genesis, s.drain(), wall);
     const seq = restarted.log().length;
     expect(await new ChainSync(restarted, cursor).pass()).toMatchObject({ applied: 1, behind: 0 });
@@ -487,21 +437,16 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const { s, sync } = await node(lagging(chain, lag));
     const d = await funded('t230-other-delivery', s);
     const landed = await d.deliver();
-    // The seller signs a second body a second later; the chain gets the first.
     await sleep(1_100);
     const other = await d.deliver();
     if (landed.kind !== 'deliver' || other.kind !== 'deliver') throw new Error('unreachable');
     const mined = await direct(cast.seller, 'deliver', [termsView(d.terms), deliveryView(landed.delivery), landed.delivery.signature]);
     const at = (await anvil.receipt(mined.hash)).blockNumber;
     const refusal = /^invalid_state: the delivery that landed on chain for this deal is 0x[0-9a-f]{64}, not this one/;
-    // A node that sees the chain refuses it before any relay.
     expect(answer(await s.submit(other, { via: 'op-1' }))).toMatch(refusal);
-    // A node that trails the chain relays it, the relay reverts, and the read at the revert's block refuses it.
     lag.block = at - 1n;
     expect(answer(await s.submit(other, { via: 'op-1' }))).toMatch(refusal);
-    // The landed body with a signature the seller never made.
     expect(answer(await s.submit({ kind: 'deliver', delivery: { ...landed.delivery, signature: JUNK } }, { via: 'op-1' }))).toMatch(/^invalid_signature/);
-    // Nothing was kept: the pass leaves the deal waiting for the seller's own copy, which then joins.
     expect(await sync.pass()).toMatchObject({ applied: 0, behind: 1 });
     expect(s.lag(d.id)).toContain(`POST /v1/commitments/${d.id}/deliveries`);
     expect(await s.keysFor(d.id, cast.primary.address)).toEqual([]);
@@ -552,9 +497,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect((await ok(s, await d.decide('appeal', 'accept', round))).state.escrowState).toBe('Released');
   }, 60_000);
 
-  // T-358, ADR-0033 §10 test 33 (neutrality.direct-funding-separate-addresses): the direct route, which neutrality rests
-  // on, with all four addresses apart. Direct transactions fund the deal and settle it; the sync keeps the operators'
-  // view; the signing addresses move no money.
   it('a deal with its money addresses apart, funded and settled by direct transactions, stays in the operators\' view', async () => {
     const { s, sync } = await node();
     const payment = testActor('t358-payment');
@@ -575,17 +517,43 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0, unknown: 0 });
     expect((await s.state(d.id))!.escrowState).toBe('Held');
     const funded = after(s, d.id, seq).find((e) => e.type === 'hold.funded')!;
-    expect([lc(String(funded.actor)), funded.submittedVia]).toEqual([lc(payment.address), 'direct']); // the payment address funded
+    expect([lc(String(funded.actor)), funded.submittedVia]).toEqual([lc(payment.address), 'direct']);
     const m = ((await d.mutual(1_500_000_000n, false)) as { message: Parameters<typeof mutualView>[0] }).message;
     await direct(cast.seller, 'mutualSettle', [termsView(d.terms), mutualView(m), NO_DELIVERY, NO_KEY]);
     expect(await sync.pass()).toMatchObject({ applied: 1 });
     expect((await s.state(d.id))!.escrowState).toBe('Settled');
     expect((await s.stage(d.id)).stage).toBe('Settled');
     const [b1, s1, p1, o1] = await balances();
-    expect([b1, s1]).toEqual([b0, s0]); // the signing addresses hold what they held
-    expect(o1! - o0!).toBe(1_500_000_000n); // the seller's share to the payout address
-    expect(p0! - p1!).toBe(1_500_000_000n); // the payment address paid price + fee and got 500 + the fee back
+    expect([b1, s1]).toEqual([b0, s0]);
+    expect(o1! - o0!).toBe(1_500_000_000n);
+    expect(p0! - p1!).toBe(1_500_000_000n);
     expect((await s.state(d.id))!.balances).toMatchObject({ [d.terms.buyerPaymentAddress]: expect.anything(), [d.terms.sellerPayoutAddress]: expect.anything() });
+    expect(schemaErrors(s.log())).toEqual([]);
+    chained(s);
+  }, 60_000);
+
+  it('a refund sent directly posts to the payment address, not to the buyer that signed, as an operator that relays it would (T-621)', async () => {
+    const { s, sync } = await node();
+    const payment = testActor('t621-payment');
+    const payout = testActor('t621-payout').address;
+    await chain.mint(payment.address, 10n ** 10n);
+    const d = new EvmDeal(s, cast, club, 'direct-refund-apart', 2_000_000_000n, 50_000_000n, { payment, payout });
+    await ok(s, await d.offer());
+    await ok(s, await d.accept());
+    await ok(s, await d.agreeAndFund());
+    await ok(s, await d.deliver());
+    const before = await s.tokenBalance(payment.address, true);
+    const seq = s.log().length;
+    const mined = await direct(cast.stranger, 'decide', decideArgs(d, await decision(d, 'primary', 'reject')));
+    expect(await sync.pass()).toMatchObject({ applied: 1 });
+    const settled = after(s, d.id, seq).find((e) => e.type === 'settlement.refunded')!;
+    expect(settled).toMatchObject({ submittedVia: 'direct', payload: { tx: mined.hash } });
+    const escrow = `escrow:${d.id}`;
+    expect(settled.payload['postings']).toEqual([
+      { from: escrow, to: lc(payment.address), amount: { token: s.token, amount: '2000000000' }, why: 'price back to the buyer' },
+      { from: escrow, to: lc(cast.primary.address), amount: { token: s.token, amount: '50000000' }, why: 'fee to the primary adjudicator, whose decision settles' },
+    ]);
+    expect((await s.tokenBalance(payment.address, true)) - before).toBe(2_000_000_000n);
     expect(schemaErrors(s.log())).toEqual([]);
     chained(s);
   }, 60_000);
@@ -600,11 +568,10 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(s.log().filter((e) => e.commitmentId === d.id).at(-1)).toMatchObject({ type: 'commitment.settled', submittedVia: 'direct', payload: { keyReleased: false } });
   }, 60_000);
 
-  // T-357, ADR-0031 SC-5b: late work settled directly on chain, releasing the key of a delivery this node never saw.
   it('a late settlement sent directly that released a key waits for the delivery; the seller posts it, and the node joins it with no second transaction', async () => {
     const { s, sync } = await node();
     const d = await funded('direct-late-mutual', s);
-    await d.deliver(); // signed, never posted: the seller hands it to the buyer
+    await d.deliver();
     const late = d.delivery!;
     const m = ((await d.mutual(1_500_000_000n, true)) as { message: Parameters<typeof mutualView>[0] }).message;
     const mined = await direct(cast.buyer, 'mutualSettle', [termsView(d.terms), mutualView(m), deliveryView(late), keyProof(late, d.terms.buyer)!]);
@@ -618,8 +585,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(s.transactions().slice(sent).map((t) => [t.hash, t.via])).toEqual([[mined.hash, 'direct']]);
     expect(s.lag(d.id)).toBeNull();
     const mine = late.encryptedKeys.find((k) => k.recipient.toLowerCase() === d.terms.buyer.toLowerCase())!;
-    // The key served while behind and the one the join reads are the same envelope: the list and the log hold it once
-    // (T-357 review, L4).
     expect((await s.keysFor(d.id, d.terms.buyer)).map((k) => k.ciphertext)).toEqual([mine.ciphertext]);
     expect(s.log().filter((e) => e.commitmentId === d.id && e.type === 'key.released' && String(e.payload['recipient']).toLowerCase() === d.terms.buyer.toLowerCase())).toHaveLength(1);
     expect(schemaErrors(s.log())).toEqual([]);
@@ -664,7 +629,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(s.escrowState(a.id)!.kind).toBe('Delivered');
     expect(s.lag(a.id)!.toLowerCase()).toContain(`called contract ${lc(opaque)}`);
     expect(s.lag(a.id)).toContain(sent.hash);
-    // No step: only the buyer's key, which the transaction released on chain, so the buyer can still open the work.
     expect(s.log().filter((e) => e.commitmentId === a.id && e.seq >= seq).map((e) => [e.type, e.payload['recipient'], e.payload['tx']])).toEqual([['key.released', cast.buyer.address, sent.hash]]);
     expect(await s.keysFor(a.id, cast.buyer.address)).toHaveLength(1);
     expect((await s.state(b.id))!.escrowState).toBe('Released');
@@ -676,7 +640,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const d = await funded('relayed-once', s, { deliver: true });
     await ok(s, await d.decide('primary', 'accept'));
     const log = s.log();
-    // The overlap may also reread an earlier test's last blocks: at least this deal's three transactions.
     const first = await sync.pass();
     expect(first).toMatchObject({ applied: 0, behind: 0 });
     expect(first!.txs).toBeGreaterThanOrEqual(3);
@@ -693,7 +656,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const d = await funded('missed-receipt', a, { deliver: true });
     const saved = a.drain();
     const start = await head();
-    // This node stops waiting at once, as if restarted between the broadcast and the receipt.
     const hasty = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: HASTY_RELAYER, pollMs: 10, receiptTimeoutMs: 1 });
     const b = await EvmSettlement.restore(hasty, genesis, saved, wall);
     await expect(b.submit(await d.decide('primary', 'accept'), { via: 'op-1' })).rejects.toThrow(/not mined within/);
@@ -730,7 +692,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
       ['hold.funded', 'direct'],
     ]);
     expect(joined.events.at(-1)!.payload['tx']).toBe(mined.hash);
-    // The next pass has nothing left for it.
     expect((await sync.pass())?.applied ?? 0).toBe(0);
   }, 60_000);
 
@@ -751,7 +712,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const r = await ok(s, sub);
     expect(r.events.map((e) => [e.type, e.submittedVia])).toEqual([['fee.operator', 'op-1']]);
     expect(await s.tokenBalance(cast.operator.address, true)).toBe(fees + 4_710_000n);
-    // The same answer again: the fee's nonce is spent, so nothing more is sent.
     const again = await ok(s, sub);
     expect(again.events).toEqual([]);
     expect(await s.tokenBalance(cast.operator.address, true)).toBe(fees + 4_710_000n);
@@ -774,7 +734,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     await anvil.rpc('evm_setIntervalMining', [0]);
     try {
       pending = s.submit(sub, { via: 'op-1' });
-      // The bundle waits in the mempool; a watcher copies its fund leg and outbids it.
       for (let i = 0; i < 100 && (await anvil.rpc<{ pending: string }>('txpool_status', [])).pending !== '0x1'; i++) await sleep(50);
       const wallet = anvil.wallet(mempoolWatcher.key);
       copy = await wallet.sendTransaction({ account: wallet.account!, chain: foundry, to: chain.deployment.rules, data: fundLeg, gas: 3_000_000n, maxFeePerGas: parseGwei('50'), maxPriorityFeePerGas: parseGwei('10') });
@@ -786,7 +745,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     if (!r.ok) throw new Error(`${r.problem.type}: ${r.problem.detail}`);
     const block = await chain.publicClient.getBlock({ blockHash: (await anvil.receipt(copy!)).blockHash, includeTransactions: true });
     const statuses = await Promise.all(block.transactions.map(async (t) => (typeof t === 'string' ? '' : (await anvil.receipt(t.hash)).status)));
-    // The copy first, then the node's bundle, which reverted.
     expect(block.transactions.map((t) => (typeof t === 'string' ? t : t.hash))[0]).toBe(copy);
     expect(statuses).toEqual(['success', 'reverted']);
     expect(r.state.escrowState).toBe('Held');
@@ -799,7 +757,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await s.tokenBalance(cast.operator.address, true)).toBe(fees + 4_710_000n);
   }, 60_000);
 
-  // ADR-0031 §7 (SC-6): an unfunded offer's expiry is never on chain; a stranger can only send the reclaim.
   it('timeouts: a held deal reclaimed by a stranger syncs; an offer expires in the node\'s own record, with no transaction', async () => {
     const { s, sync } = await node();
     const offered = new EvmDeal(s, cast, club, 'direct-expire');
@@ -816,7 +773,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect((await s.state(offered.id))!.escrowState).toBe('Expired');
     expect((await s.stage(offered.id)).stage).toBe('None');
     expect(s.log().filter((e) => e.commitmentId === offered.id).at(-1)).toMatchObject({ type: 'offer.expired', submittedVia: 'op-1', payload: { from: 'AcceptedByAdjudicator' } });
-    // A later sync pass reads the chain's None for the expired offer and does not put it behind.
     await sync.pass();
     expect(s.behindStage(offered.id)).toBeNull();
     expect((await s.state(offered.id))!.escrowState).toBe('Expired');
@@ -825,8 +781,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(s.openDeals()).toEqual({ recent: 0, idle: 0 });
   }, 90_000);
 
-  // SC-6 (T-356, review M-1): before SC-6 the contract's expireOffer reverted WrongStage(Held) for this race; now the
-  // trigger reads the chain first.
   it('an offer funded on chain that this node has not synced is not marked expired: the trigger reads dealOf first', async () => {
     const { s, sync } = await node();
     const d = new EvmDeal(s, cast, club, 'expire-race');
@@ -856,7 +810,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     await ok(s, await decided.decide('primary', 'accept'));
     await jump(4_201);
     for (const d of [takeover, defaulted]) await direct(cast.stranger, 'triggerFallback', [termsView(d.terms)]);
-    // A takeover through any contract follows from its logs alone: a timeout carries no signed message.
     await forwarded(cast.buyer, 'triggerFallback', [termsView(forwardedTakeover.terms)]);
     await forwarded(cast.buyer, 'triggerFallback', [termsView(opaqueTakeover.terms)], 'opaque');
     expect(await sync.pass()).toMatchObject({ applied: 4, behind: 0 });
@@ -867,17 +820,13 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const judgeBy = (d: EvmDeal) => Math.floor(Date.parse(d.terms.timing.judgeBy) / 1000);
     for (const d of [takeover, defaulted]) {
       expect((await s.state(d.id))!.escrowState).toBe('FallbackJudging');
-      // SimBeacon's round at judgeBy is judgeBy in seconds; the payload carries what the contract logged.
       expect(s.log().find((e) => e.commitmentId === d.id && e.type === 'fallback.triggered')).toMatchObject({ submittedVia: 'direct', payload: { beaconRound: judgeBy(d) } });
       expect(await s.keysFor(d.id, cast.fallback.address)).toHaveLength(1);
     }
-    // D20 on the phase-one contracts (ADR-0031 §8): the first decision is final when it settles, with no appeal window.
     const decidedView = (await s.state(decided.id))!;
     expect(decidedView).toMatchObject({ escrowState: 'Released', appealState: 'none' });
     expect(decidedView.finalAt).toBe(decidedView.settledAt);
     expect(decidedView.deadlines['appealBy']).toBeUndefined();
-    // The fallback decides the first and both forwarded takeovers (review H1); the second runs out its window and anyone
-    // defaults it.
     for (const d of [takeover, forwardedTakeover, opaqueTakeover]) expect((await ok(s, await d.decide('fallback', 'accept', judgeBy(d)))).state.escrowState).toBe('Released');
     await jump(700);
     await direct(cast.stranger, 'triggerDefault', [termsView(defaulted.terms)]);
@@ -890,20 +839,10 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     chained(s);
   }, 120_000);
 
-  /**
-   * The operator's chain behind a shim for one anvil 1.0.0 bug (T-217 Decision 11): anvil cannot estimate a call whose
-   * EIP-7623 calldata floor exceeds its execution gas, a timeout among them, and answers "gas floor exceeds the gas
-   * limit". The shim answers only that error, from eth_call: a revert stays a revert, a success gets 1,000,000 gas.
-   * Sepolia's own nodes estimate these calls (round 1 relayed appeal expiries at 80,792 gas each, T-216).
-   */
   function estimating(): LiveChain {
     return shimmed(chain);
   }
 
-  /**
-   * `base` behind the estimateGas shim, and with `lagging`, a dealOf read pinned to a block that answers from the block
-   * before while `lagging()` holds: an RPC node on another fork, or one a block behind (red-team on PR 207).
-   */
   function shimmed(base: LiveChain, lagging?: () => boolean): LiveChain {
     const client = new Proxy(base.publicClient, {
       get(target, prop) {
@@ -944,13 +883,10 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const delivery = await d.deliver();
     if (accept.kind !== 'adjudicator_accept' || af.kind !== 'agree_and_fund' || delivery.kind !== 'deliver') throw new Error('unreachable');
     const sellerSignature = s.log().find((e) => e.commitmentId === d.id && e.type === 'commitment.offered')!.payload['sellerSignature'] as Hex;
-    // Residual 13, case 3: two signed steps for one deal in one transaction (the funding and the delivery), sent by a
-    // watcher who holds copies of both. The book stays AcceptedByAdjudicator while dealOf moves to Delivered.
     await raw(watcher, multicall, bundle([
       { target: rules, allowFailure: false, callData: rulesCall('agreeAndFund', [termsView(d.terms), sellerSignature, acceptanceView(accept.message), agreeView(af.agree), { signature: af.funding.signature }]) },
       { target: rules, allowFailure: false, callData: rulesCall('deliver', [termsView(d.terms), deliveryView(delivery.delivery), delivery.delivery.signature]) },
     ]));
-    // A deal funded on chain whose offer never reached this node.
     const unseen = new EvmDeal(s, cast, club, 'behind-timeouts-unseen');
     const offer = await unseen.offer();
     const unseenAccept = await unseen.accept();
@@ -968,15 +904,12 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const partyNonces = await parties();
     const refused = async (r: Awaited<ReturnType<EvmSettlement['submit']>>) => (r.ok ? `ok: ${r.state.escrowState}` : `${r.problem.type}: ${r.problem.detail}`);
 
-    // A signed step still needs T-227's relay path: the operators refuse it with the notice.
     expect(await refused(await s.submit(await d.decide('primary', 'accept'), { via: 'op-1' }))).toMatch(/^invalid_state: Behind the chain/);
-    // Not due before judgeBy: the contract refuses the takeover in the simulation, and no lane sends anything.
     const before = await lanes();
     expect(await refused(await s.trigger(d.id, 'fallback', { via: 'op-1' }))).toMatch(/^invalid_state: contract revert TooEarly/);
     expect(await lanes()).toEqual(before);
 
     await jump(4_201);
-    // The unseen deal could be reclaimed on chain now; this node holds no terms for it and sends nothing.
     expect(await refused(await s.trigger(unseen.id, 'reclaim', { via: 'op-1' }))).toMatch(/^not_found/);
     expect(await lanes()).toEqual(before);
     expect((await s.stage(unseen.id)).stage).toBe('Held');
@@ -985,7 +918,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await refused(takeover)).toBe('ok: FallbackJudging');
     expect((await s.stage(d.id)).stage).toBe('FallbackJudging');
     expect(s.lag(d.id)).toContain('dealOf: FallbackJudging');
-    // The default is not due before fallbackBy: nothing sent.
     const mid = await lanes();
     expect(await refused(await s.trigger(d.id, 'default', { via: 'op-1' }))).toMatch(/^invalid_state: contract revert TooEarly/);
     expect(await lanes()).toEqual(mid);
@@ -1000,7 +932,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await s.tokenBalance(cast.buyer.address, true)).toBe(buyerBefore + held);
     expect(await s.heldFor(d.id)).toBe(0n);
     expect(s.lag(d.id)).toContain('dealOf: Refunded');
-    // The operator's relayer lane sent both timeouts; the parties sent nothing.
     const sent = s.transactions().filter((t) => t.commitmentId === d.id && (t.call === 'triggerFallback' || t.call === 'triggerDefault'));
     expect(sent.map((t) => [t.call, lc(t.from), t.via])).toEqual([
       ['triggerFallback', lc(s.world.senderFor(d.id)), 'op-1'],
@@ -1008,21 +939,16 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     ]);
     expect(await parties()).toEqual(partyNonces);
 
-    // The view invents no step: the book's last step stays, the log stays one chain, and the next pass applies nothing.
     expect(s.escrowState(d.id)!.kind).toBe('AcceptedByAdjudicator');
     expect(await sync.pass()).toMatchObject({ applied: 0, behind: 0 });
     chained(s);
     expect(schemaErrors(s.log())).toEqual([]);
-    // A restart serves the same stage.
     const again = await EvmSettlement.restore(chain, genesis, s.drain(), wall);
     expect((await again.state(d.id))!.escrowState).toBe('Refunded');
   }, 120_000);
 
-  // Regressions from the review and the red-team pass on PR 207 (T-228, 2026-11-05).
-
   const answer = (r: Awaited<ReturnType<EvmSettlement['submit']>>) => (r.ok ? `ok: ${r.state.escrowState}${r.replayed ? ' (replayed)' : ''}` : `${r.problem.type}: ${r.problem.detail}`);
 
-  /** Residual 13, case 3, as the T-228 test builds it: the funding and the delivery in one Multicall3 transaction. */
   async function behindDeal(s: EvmSettlement, sync: ChainSync, tag: string): Promise<EvmDeal> {
     const { rules, multicall } = chain.deployment;
     const d = new EvmDeal(s, cast, club, tag);
@@ -1049,15 +975,11 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     await jump(4_201);
     expect(answer(await s.trigger(d.id, 'fallback', { via: 'op-1' }))).toBe('ok: FallbackJudging');
     await jump(600);
-    // An RPC node on another fork, or one a block behind, answers dealOf at the receipt's block from the block before,
-    // for the whole read budget. The relay takes no stage from it: the receipt stays unapplied for the next pass.
     lag = true;
     await expect(s.trigger(d.id, 'default', { via: 'op-1' })).rejects.toThrow(/still shows FallbackJudging/);
     lag = false;
-    // The contract closed the deal and paid the buyer back.
     expect((await s.stage(d.id)).stage).toBe('Refunded');
     expect(await s.heldFor(d.id)).toBe(0n);
-    // The next pass reads dealOf itself and applies the receipt; a restart serves the same stage.
     expect(await sync.pass()).toMatchObject({ applied: 0, behind: 1 });
     expect((await s.state(d.id))!.escrowState).toBe('Refunded');
     expect(s.lag(d.id)).toContain('dealOf: Refunded');
@@ -1074,11 +996,9 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await sync.pass()).toMatchObject({ behind: 1 });
     expect(s.lag(d.id)).toContain(`POST /v1/commitments/${d.id}/deliveries`);
     await jump(4_201);
-    // A stranger sends the takeover straight to the contract; no pass reads it before the operator relays the default.
     await direct(watcher, 'triggerFallback', [termsView(d.terms)]);
     await jump(600);
     expect(answer(await s.trigger(d.id, 'default', { via: 'op-1' }))).toBe('ok: Refunded');
-    // The pass queues the earlier takeover after the relayed default.
     await sync.pass();
     const joined = await s.submit(sub, { via: 'op-1' });
     expect({ joined: answer(joined), lag: s.lag(d.id), book: s.escrowState(d.id)!.kind }).toEqual({ joined: 'ok: Refunded', lag: null, book: 'Refunded' });
@@ -1109,7 +1029,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const nonce = (x: Address) => chain.publicClient.getTransactionCount({ address: x, blockTag: 'pending' });
     const sent = async () => (await Promise.all(a.base.lanes.map((l) => nonce(l.address)))).reduce((n, x) => n + x, 0);
     const start = await sent();
-    // Mining held back: the row is written and the takeover sits in the pool when the node "restarts".
     await anvil.rpc('evm_setIntervalMining', [0]);
     const first = s.trigger(d.id, 'fallback', { via: 'op-1', idempotencyKey: 'k-takeover' });
     for (let i = 0; i < 300 && rowsA.size === 0; i++) await sleep(20);
@@ -1118,7 +1037,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(copy.size).toBe(1);
     await anvil.rpc('evm_setIntervalMining', [1]);
     expect(answer(await first)).toBe('ok: FallbackJudging');
-    // The restarted node holds the books from before the call and the open row.
     const b = await opened(copy);
     const restarted = await EvmSettlement.restore(b.c, genesis, before, wall);
     expect(answer(await restarted.trigger(d.id, 'fallback', { via: 'op-1', idempotencyKey: 'k-takeover' }))).toBe('ok: FallbackJudging (replayed)');
@@ -1147,9 +1065,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const del = d.delivery!;
     const before = s.drain();
     const cursor = await head();
-    // The funding's row stays in this store (no world releases it here); the copy takes only the delivery's.
     const earlier = new Set(rowsA.keys());
-    // Mining held back: the relay sits in the pool when the seller's own delivery outbids it, and the node "restarts".
     await anvil.rpc('evm_setIntervalMining', [0]);
     let first: Promise<Awaited<ReturnType<EvmSettlement['submit']>>> | undefined;
     let copy: Map<string, LaneRow> | undefined;
@@ -1169,9 +1085,7 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect((await anvil.receipt(mined!)).status).toBe('success');
     const relayed = [...copy!.values()][0]!.hashes[0]!;
     expect((await anvil.receipt(relayed)).status).toBe('reverted');
-    // The node that did not restart joins at once.
     expect(answer(await first!)).toBe('ok: Delivered');
-    // The restarted node holds the books from before the post and the open row.
     const restarted = await EvmSettlement.restore(await opened(copy!), genesis, before, wall);
     expect(await restarted.recover()).toMatchObject({ reverted: 1, failed: 0 });
     expect(await new ChainSync(restarted, cursor).pass()).toMatchObject({ applied: 1, behind: 0 });
@@ -1182,14 +1096,11 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     chained(restarted);
   }, 120_000);
 
-  // Regressions from the review and the red-team pass on PR 185 (2026-11-04).
-
   it('a reverted decoy beside the real call in a bundle is not a step: the view records the decision that ran (red-team 1)', async () => {
     const { s, sync } = await node();
     const d = await funded('decoy-early', s, { deliver: true });
     const del = d.delivery!;
     const real = await decision(d, 'primary', 'accept');
-    // An early accept the buyer never signed: the contract reverts it, and the bundle allows that.
     const forged = { ...((await d.earlyAccept()) as { message: Parameters<typeof earlyAcceptView>[0] }).message, signature: JUNK };
     const decoy = rulesCall('earlyAccept', [termsView(d.terms), earlyAcceptView(forged), deliveryView(del), del.signature, keyProof(del, d.terms.buyer) ?? NO_KEY]);
     const { rules, multicall } = chain.deployment;
@@ -1260,7 +1171,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const af = await d.agreeAndFund();
     if (af.kind !== 'agree_and_fund' || accept.kind !== 'adjudicator_accept') throw new Error('unreachable');
     const sellerSignature = s.log().find((e) => e.commitmentId === d.id && e.type === 'commitment.offered')!.payload['sellerSignature'] as Hex;
-    // The buyer signs an Agree that expires at 2^64 - 1 seconds, past what a timestamp holds; the contract takes it.
     const nonce = keccak256(stringToBytes('huge-expiry/agree'));
     const expiresAt = 2n ** 64n - 1n;
     const signature = await privateKeyToAccount(cast.buyer.key).signTypedData({
@@ -1274,7 +1184,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await sync.pass()).toMatchObject({ applied: 2, behind: 0 });
     expect(s.escrowState(d.id)!.kind).toBe('Held');
     expect((await s.state(beside.id))!.escrowState).toBe('Released');
-    // The seller delivers on the contract and posts the same delivery: it joins, and the primary gets its envelope (A2).
     const sub = await d.deliver();
     await direct(cast.seller, 'deliver', [termsView(d.terms), deliveryView(d.delivery!), d.delivery!.signature]);
     await sync.pass();
@@ -1307,7 +1216,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const d = await funded('flaky-read', s, { deliver: true });
     failDealOf = true;
     await expect(s.submit(await d.decide('primary', 'accept'), { via: 'op-1' })).rejects.toThrow(/RPC down/);
-    // The read at the receipt's block is tried five times (T-216 round 1) before the relay gives up on it.
     expect(failed).toBe(5);
     failDealOf = false;
     expect(s.escrowState(d.id)!.kind).toBe('Delivered');
@@ -1323,7 +1231,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
       get(target, prop) {
         if (prop === 'getBlock') {
           return async (args: { blockNumber?: bigint }) => {
-            // A node behind the receipt's block answers null; viem throws that as BlockNotFoundError.
             if (after !== null && args.blockNumber !== undefined && args.blockNumber > after && missed++ === 0) throw new BlockNotFoundError({ blockNumber: args.blockNumber });
             return (target.getBlock as (a: unknown) => Promise<unknown>)(args);
           };
@@ -1343,9 +1250,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await s.keysFor(d.id, cast.primary.address)).toHaveLength(1);
   }, 60_000);
 
-  // Round 2 (2026-11-04): calls planted beside a copied signed step in a forwarder's calldata.
-
-  /** A copied call through the plain forwarder with more calldata after it, which the rules contract ignores. */
   const plantedAfter = async (who: TestActor, real: Hex, planted: Hex) => raw(who, await forwarderAddress(), concat([chain.deployment.rules, real, planted]));
 
   it('a copied decision with a planted takeover after it: the view records the decision, and no takeover (red-team round 2, A)', async () => {
@@ -1358,8 +1262,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(await s.keysFor(d.id, cast.fallback.address)).toEqual([]);
   }, 60_000);
 
-  // SC-6 (T-356): the planted call was an offer expiry, which the phase-one contracts no longer have; a reclaim before
-  // deliverBy is refused there the same way, so it stands in.
   it('a copied fund leg with a planted early reclaim after it: the view records the funding (red-team round 2, A)', async () => {
     const { s, sync } = await node();
     const d = new EvmDeal(s, cast, club, 'planted-expiry');
@@ -1401,7 +1303,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect((await s.state(d.id))!.escrowState).toBe('Released');
     expect(s.escrowState(d.id)!.kind).toBe('Delivered');
     expect(await s.keysFor(d.id, cast.fallback.address)).toEqual([]);
-    // The buyer's key, released on chain, is served.
     expect(await s.keysFor(d.id, cast.buyer.address)).toHaveLength(1);
   }, 60_000);
 
@@ -1415,7 +1316,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     if (sub.kind !== 'agree_and_fund' || accept.kind !== 'adjudicator_accept') throw new Error('unreachable');
     const sellerSignature = s.log().find((e) => e.commitmentId === d.id && e.type === 'commitment.offered')!.payload['sellerSignature'] as Hex;
     const fundLeg = rulesCall('agreeAndFund', [termsView(d.terms), sellerSignature, acceptanceView(accept.message), agreeView(sub.agree), { signature: sub.funding.signature }]);
-    // The watcher signs its own transfer of 1 base unit, with the nonce bound to this commitment.
     await chain.mint(watcher.address, 10n);
     const validBefore = d.terms.timing.fundBy;
     const auth = await s.operatorFeeAuthorization(d.id, watcher.address, cast.operator.address, 1n, '1970-01-01T00:00:00Z', validBefore);
@@ -1427,7 +1327,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     ]));
     expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0 });
     expect(s.log().some((e) => e.commitmentId === d.id && e.type === 'fee.operator')).toBe(false);
-    // The buyer's own submission: the node follows the copy and relays the buyer's fee alone, once.
     await ok(s, sub);
     expect(s.log().filter((e) => e.commitmentId === d.id && e.type === 'fee.operator').map((e) => [String(e.payload['from']), (e.payload['amount'] as { amount: string }).amount])).toEqual([[lc(cast.buyer.address), '4710000']]);
   }, 60_000);
@@ -1441,8 +1340,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const start = await head();
     const hasty = new LiveChain({ deployment, rpcUrls: [anvil.rpcUrl], relayerKey: HASTY_RELAYER, pollMs: 10, receiptTimeoutMs: 1 });
     const b = await EvmSettlement.restore(hasty, genesis, saved, wall);
-    // No block until the hasty relay has given up (T-559): with interval mining on, a loaded machine could poll for the
-    // receipt only after the next one-second block, find it mined, and resolve instead of missing it.
     const funding = await d.agreeAndFund({ operatorFee: { to: cast.operator.address, value: 4_710_000n } });
     await anvil.rpc('evm_setIntervalMining', [0]);
     try {
@@ -1466,7 +1363,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const { s, sync } = await node();
     const d = await funded('filler', s, { deliver: true });
     const { rules, multicall } = chain.deployment;
-    // A call to an address with no code succeeds and makes the bundle unreadable; the real decision runs after the filler.
     const nobody = `0x${'de'.repeat(20)}` as Address;
     const filler = Array.from({ length: 16 }, () => ({ target: nobody, allowFailure: false, callData: rulesCall('triggerFallback', [termsView(d.terms)]) }));
     await raw(watcher, multicall, bundle([...filler, { target: rules, allowFailure: false, callData: rulesCall('decide', decideArgs(d, await decision(d, 'primary', 'accept'))) }]));
@@ -1486,8 +1382,6 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     expect(s.lag(d.id)).toContain('/deliveries');
     const joined = await ok(s, sub);
     expect(joined.state.escrowState).toBe('Released');
-    // The buyer's key once: the node recorded it while behind, from the transaction's log, and the join records no
-    // second copy (T-357 review, L4; before T-374 the join ended with a second key.released for the same envelope).
     expect(joined.events.map((e) => e.type)).toEqual(['delivery.submitted', 'key.released', 'judgment.decided', 'settlement.released']);
     const buyerKeys = s.log().filter((e) => e.commitmentId === d.id && e.type === 'key.released' && String(e.payload['recipient']).toLowerCase() === d.terms.buyer.toLowerCase());
     expect(buyerKeys).toHaveLength(1);
@@ -1502,14 +1396,12 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     await plantedAfter(watcher, call, padding);
     const t0 = Date.now();
     expect(await sync.pass()).toMatchObject({ applied: 1, behind: 0 });
-    // The pass includes its RPC reads (about 6 on anvil); the scan itself is linear in the calldata.
     expect(Date.now() - t0).toBeLessThan(3_000);
     expect((await s.state(d.id))!.escrowState).toBe('Released');
   }, 60_000);
 
   it('neutrality.operator-refuses-on-chain: the operator refuses to relay after funding; the parties submit directly, the deal settles, and the view shows every step', async () => {
     let refusing = false;
-    // The same relayer lanes, but a chain that refuses every send once the deal is funded (D27).
     const operator = Object.assign(Object.create(chain) as LiveChain, {
       send: (tx: Parameters<LiveChain['send']>[0]) => (refusing ? Promise.reject(new RelayRefused('this operator refuses to relay')) : chain.send(tx)),
     });
@@ -1519,18 +1411,15 @@ describe.skipIf(!ready)(`ChainSync on anvil standing in for Sepolia${ready ? '' 
     const delivery = await d.deliver();
     const refused = await s.submit(delivery, { via: 'op-1' });
     expect(refused.ok ? 'ok' : refused.problem.type).toBe('relay_refused');
-    // The seller delivers on the contract, then posts the same signed delivery so the adjudicators get their envelopes.
     await direct(cast.seller, 'deliver', [termsView(d.terms), deliveryView(d.delivery!), d.delivery!.signature]);
     await sync.pass();
     await ok(s, delivery);
-    // The primary decides; the operator refuses to relay the decision, so the primary sends it itself.
     const m = await decision(d, 'primary', 'accept');
     const decided = await s.submit({ kind: 'decide', message: m }, { via: 'op-1' });
     expect(decided.ok ? 'ok' : decided.problem.type).toBe('relay_refused');
     await direct(cast.primary, 'decide', decideArgs(d, m));
     await sync.pass();
     expect(await s.keysFor(d.id, cast.buyer.address)).toHaveLength(1);
-    // The decision is final at once (ADR-0031 §8): no appeal window is left for anyone to close.
     expect(await s.state(d.id)).toMatchObject({ escrowState: 'Released', appealState: 'none' });
     expect((await s.stage(d.id)).stage).toBe('Released');
     expect(s.log().filter((e) => e.commitmentId === d.id).map((e) => [e.type, e.submittedVia])).toEqual([

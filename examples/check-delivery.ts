@@ -1,28 +1,3 @@
-// A seller's check before it delivers (T-316). The rules contract takes one delivery, and a failed required
-// check refunds the buyer. This runs the terms' deterministic checks on the exact file you will deliver and
-// prints what the adjudicator's first stage will say about it: the same pass or fail for each check, with the
-// same detail, and the same refusal when intake would refuse the file.
-//
-// It runs the adjudicator's own code (@holdback/judgment: intake's plaintext rules, then stage 1), offline.
-// It reads two local files and nothing else: no network, and nothing in the file or the terms is executed.
-// It does not run the screen or the judges, so on a rubric deal it tells you only that the checks do not
-// refuse the file. On a deal where judges read the file, it also says when the file is longer than the judges
-// read (T-361): it builds their prompt as the pipeline does, discards it, and prints one advisory note.
-//
-// A `reference_row_match_min` check compares the file with a reference file the terms name by URI and hash.
-// The adjudicator loads that reference from its content store by the committed hash, and does not judge
-// until it has it (T-327). Give this command the same bytes with `--reference <file>` (download them from
-// the URI in the terms). Without them the result is not known, and the command exits 2.
-//
-//   pnpm install && pnpm build
-//   node examples/check-delivery.ts <terms.json> <file> [--reference <file>]... [--mime <type>] [--json]
-//
-// <terms.json> is the commitment as you signed it: `GET /v1/commitments/<id>/terms`, or your own offer body.
-// It needs `acceptance` and `deliverable.format`. `--mime` is the format you will declare in the delivery
-// (default: the agreed format). `--reference` may be given once per reference file.
-// Exit code: 0 when the checks accept the file or pass it to the judges, 1 when the adjudicator would
-// reject it, 2 when a check cannot be decided (the deal would escalate), a reference file is missing, or the
-// command cannot run.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -32,34 +7,22 @@ import { plain, safeJson } from '@holdback/testkit';
 type Mime = PreflightInput['mime'];
 
 export interface CheckDeliveryOptions {
-  /** Path of the terms: a JSON file with `acceptance` and `deliverable.format`. */
   terms: string;
-  /** Path of the file to deliver. */
   file: string;
-  /** The format the delivery will declare. Defaults to the agreed `deliverable.format`. */
   mime?: string;
-  /** Paths of reference files, each the bytes a reference check commits to by hash. */
   references?: string[];
 }
 
 export interface CheckDeliveryResult {
   preflight: Preflight;
   mime: string;
-  /** Set when judges read the file and it is longer than they read. Advisory: it changes neither the result nor the exit code. */
   panelRead?: PanelRead;
-  /** What to print: the result first, then the file, then one line per check. */
   lines: string[];
-  /** 0: accept or panel. 1: reject. 2: escalate, or a reference file is missing. */
   exitCode: 0 | 1 | 2;
 }
 
-/** The command cannot run: a missing file, terms without checks, an unknown option. */
 export class UsageError extends Error {}
 
-/**
- * What the command does, its usage and one example (T-397), as `--help` and a wrong call print them. Kept here, not in
- * examples/help.ts, so this file imports nothing beyond the list its test holds (no network, no child process).
- */
 const USAGE = [
   "check-delivery: runs a deal's deterministic checks on one file, offline: exit 0 when they do not refuse it, 1 when the adjudicator would reject it, 2 when a check cannot be decided or the command cannot run. It does not run the screen or the judges.",
   'usage: node examples/check-delivery.ts <terms.json> <file> [--reference <file>]... [--mime <type>] [--json]',
@@ -75,7 +38,6 @@ function bytesOf(path: string): Uint8Array {
   }
 }
 
-/** The parts of the terms stage 1 uses. The check library itself refuses a check it cannot evaluate. */
 function readTerms(path: string): { acceptance: JudgmentAcceptance; format: string } {
   let terms: unknown;
   try {
@@ -89,7 +51,6 @@ function readTerms(path: string): { acceptance: JudgmentAcceptance; format: stri
   if (!isRecord(acceptance) || !Array.isArray(acceptance['deterministicChecks'])) {
     throw new UsageError(`${plain(path)} has no acceptance.deterministicChecks list: pass the commitment as you signed it`);
   }
-  // The commitment schema gives every check a string id, a type and a required flag; an operator refuses terms without them.
   const malformed = acceptance['deterministicChecks'].findIndex((c) => !isRecord(c) || typeof c['id'] !== 'string' || typeof c['type'] !== 'string' || typeof c['required'] !== 'boolean');
   if (malformed >= 0) throw new UsageError(`${plain(path)}: acceptance.deterministicChecks[${malformed}] needs a string id, a string type and a boolean required`);
   const rubric = acceptance['rubric'];
@@ -99,31 +60,20 @@ function readTerms(path: string): { acceptance: JudgmentAcceptance; format: stri
 }
 
 const list = (ids: readonly string[]) => ids.map(plain).join(', ');
-/** The id a content store keeps bytes under, and the form the terms commit a reference to. */
 const sha256 = (bytes: Uint8Array) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 type ReferenceCheck = Extract<JudgmentCheck, { type: 'reference_row_match_min' }>;
 const isReferenceCheck = (c: JudgmentCheck): c is ReferenceCheck => c.type === 'reference_row_match_min';
-/** The committed hash, or '' for a hostile check without one (the library fails it). */
 const committed = (c: ReferenceCheck): string => (typeof c.reference?.sha256 === 'string' ? c.reference.sha256 : '');
 const count = (n: number) => n.toLocaleString('en-US');
 
-/** What the judges read of a file longer than their read (prompt.ts): its length after intake, the limit, and how it is sampled. */
 export interface PanelRead {
-  /** Characters of the text the judges are given: the delivery after intake's normalization. */
   chars: number;
-  /** The most characters of data a judge's prompt holds. */
   maxChars: number;
-  /** seeded: a seeded sample of CSV rows. stride: the first line and lines at even intervals, which escalates. */
   sampling: 'seeded' | 'stride';
 }
 
-/** The sampling seed does not change whether a file is sampled or how, only which rows; any seed tells the mode. */
 const ANY_SEED = `0x${'00'.repeat(32)}` as const;
 
-/**
- * Builds the judges' prompt for the file, as the pipeline does, and reports what they read when the file is
- * longer than their read. The prompt is discarded: nothing is sent and no judge runs.
- */
 function panelRead(plaintext: Uint8Array, mime: Mime, acceptance: JudgmentAcceptance): PanelRead | undefined {
   const decoded = decodePlaintext(plaintext, mime);
   if (!decoded.ok) return undefined;
@@ -133,7 +83,6 @@ function panelRead(plaintext: Uint8Array, mime: Mime, acceptance: JudgmentAccept
   try {
     prompt = buildPrompt({ spec: { description: '' }, criteria: acceptance.rubric.criteria, data: decoded.value.data, nonces: randomNonces(), sample: { seed: ANY_SEED, mime } });
   } catch {
-    // A criterion the prompt cannot render (no anchors, say): the note is advisory, so it never fails the command.
     return undefined;
   }
   if (!prompt.ok || prompt.value.sampling === 'none') return undefined;
@@ -168,13 +117,10 @@ function headline(p: Preflight, rubricEmpty: boolean): string {
   }
 }
 
-/** Runs the adjudicator's intake rules and deterministic checks on a local file. Reads files; changes nothing. */
 export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResult {
   const { acceptance, format } = readTerms(options.terms);
   const plaintext = bytesOf(options.file);
   const mime = options.mime ?? format;
-  // The references the adjudicator loads: those whose URI ends in their committed hash (referenceLookups). The
-  // command passes a file only under one of those hashes, so it reports what the adjudicator can report.
   const refChecks = acceptance.deterministicChecks.filter(isReferenceCheck);
   const loadable = new Set<string>(referenceLookups(acceptance.deterministicChecks).map((l) => l.sha256));
   const references = new Map<string, Uint8Array>();
@@ -184,17 +130,12 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
     if (!refChecks.some((c) => committed(c) === hash)) throw new UsageError(`the reference file ${plain(path)} hashes to ${hash}, which no reference check in the terms commits to`);
     if (loadable.has(hash)) references.set(hash, bytes);
   }
-  // The library refuses a format outside its allowlist, so an unknown string is safe to pass as the MIME.
   const preflight = preflightDelivery({ plaintext, mime: mime as Mime, format: format as Mime, acceptance, references });
 
   const open = new Set(preflight.inconclusive);
   const unloadable = refChecks.filter((c) => !loadable.has(committed(c))).map((c) => c.id);
   const missing = refChecks.filter((c) => loadable.has(committed(c)) && !references.has(committed(c))).map((c) => c.id);
-  // A reference the adjudicator's store does not return is not judged (it retries), so without the file the
-  // result is not known: the command says so and exits 2 instead of predicting a reject.
   const unknown = !preflight.refused && missing.length > 0;
-  // Advisory only (D31): on a deal where judges read the file, say when it is longer than they read. It changes
-  // neither the result nor the exit code.
   const judged = acceptance.rubric.criteria.length > 0 || preflight.result === 'panel';
   const read = !preflight.refused && judged ? panelRead(plaintext, mime as Mime, acceptance) : undefined;
   const notes = preflight.refused
@@ -208,7 +149,6 @@ export function checkDelivery(options: CheckDeliveryOptions): CheckDeliveryResul
           : []),
         ...(read ? [panelReadNote(read)] : []),
       ];
-  // Every string that can come from the file or the terms is printed as one plain line (docs/team.md, output surfaces).
   const lines = [
     unknown
       ? `Result: not known. The terms name a reference file for ${list(missing)}, and the adjudicator judges only once it has that file; download it from the URI in the terms and pass it with --reference <file>.`
@@ -249,7 +189,6 @@ function parseArgs(argv: readonly string[]): CheckDeliveryOptions & { json: bool
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    // --help or -h first asks for help (exit 0); anywhere else it is a wrong call (exit 2): exit 0 means the checks accept the file.
     const argv = process.argv.slice(2), isHelp = (a: string | undefined) => a === '--help' || a === '-h';
     if (argv.some(isHelp)) {
       (isHelp(argv[0]) ? console.log : console.error)(USAGE);
@@ -260,7 +199,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(options.json ? safeJson({ file: options.file, mime: r.mime, ...r.preflight, ...(r.panelRead ? { panelRead: r.panelRead } : {}) }) : r.lines.join('\n'));
     process.exitCode = r.exitCode;
   } catch (e) {
-    // Exit 1 means "the adjudicator would reject", so no failure of this command may exit 1.
     console.error(e instanceof UsageError ? `check-delivery: ${e.message}\n${USAGE}` : `check-delivery: could not run (${plain(e instanceof Error ? e.name : 'error')}); this says nothing about the file`);
     process.exitCode = 2;
   }

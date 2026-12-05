@@ -1,5 +1,3 @@
-// T-026: the operator behind a fetch-style entry (Request -> Response), as a Worker serves it. The same
-// Operator.handle runs; the adapter only carries the request in and the response out.
 import { parseOperatorStatus } from '@holdback/core';
 import { requestOf } from '@holdback/sdk';
 import { simActor } from '@holdback/settlement/sim';
@@ -69,7 +67,6 @@ describe('fetchHandler', () => {
     expect(((await (await noted(new Request(`${BASE}/.well-known/holdback.json`))).json()) as { notes: string[] }).notes).toEqual(notes);
     const llms = await (await noted(new Request(`${BASE}/llms.txt`))).text();
     for (const n of notes) expect(llms).toContain(n);
-    // Without notes, discovery has none (pnpm sim unchanged).
     expect(((await (await handler(new Request(`${BASE}/.well-known/holdback.json`))).json()) as Record<string, unknown>)['notes']).toBeUndefined();
   });
 

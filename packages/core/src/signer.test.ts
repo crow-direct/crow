@@ -1,5 +1,3 @@
-// The contract-signer rule (ADR-0040 §5, D84), over fake reads: which path each signature takes, and that the verify
-// functions run it over the same digest they sign.
 import { parseSignature, serializeCompactSignature, signatureToCompactSignature, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
@@ -120,7 +118,6 @@ describe('the contract-signer rule (signer.ts)', () => {
     });
     expect(await verifyMessage(domain, { ...unsigned, signature: blob }, contract, rule)).toBe(true);
     expect(seen).toEqual([want]);
-    // Without the rule a contract's signature never verifies, and a key's still does.
     expect(await verifyMessage(domain, { ...unsigned, signature: blob }, contract)).toBe(false);
     const byKey = { ...unsigned, buyer: signer.address };
     expect(await verifyMessage(domain, { ...byKey, signature: await signMessage(key, domain, byKey) }, signer.address)).toBe(true);

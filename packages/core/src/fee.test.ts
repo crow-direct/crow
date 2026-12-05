@@ -1,4 +1,3 @@
-// The operator fee rule (ADR-0023, D33): max(min, ceil(price x bps / 10000)), capped at max, in the price token.
 import { describe, expect, it } from 'vitest';
 import { operatorFeeDue, type OperatorFeeSchedule } from './fee.js';
 import type { TokenAmount } from './types.js';

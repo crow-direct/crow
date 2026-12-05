@@ -7,8 +7,8 @@
 #   bash setup-user.sh --agents-login <login> [options]
 #
 # Options:
-#   --public-repo <owner/name>     default rafaeldavid/crow
-#   --private-repo <owner/name>    default rafaeldavid/crow-ops-private
+#   --public-repo <owner/name>     default crow-direct/crow
+#   --private-repo <owner/name>    default crow-direct/crow-ops-private
 #   --project <path>               where the public repository goes (default: escrow in this user's home, so
 #                                  /Users/crow/escrow for the record's user crow). Each person's session user has its own.
 #
@@ -34,8 +34,8 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'setup-user: %s\n' "$*" >&2; exit 1; }
 
 login=""
-public_repo=rafaeldavid/crow
-private_repo=rafaeldavid/crow-ops-private
+public_repo=crow-direct/crow
+private_repo=crow-direct/crow-ops-private
 mode=setup
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -69,7 +69,6 @@ for f in "${FILES[@]}"; do [ -f "$f" ] || die "missing $f"; say "    $(sha "$f")
 read -r -p "Type yes to run these files as $(id -un): " answer
 [ "$answer" = yes ] || die "stopped: the answer was not yes"
 
-# --- Which system, and a Standard user ------------------------------------------------------------------------------
 os=""
 case "$(uname -s)" in
   Darwin) os=macos ;;
@@ -81,11 +80,9 @@ for g in $(id -Gn); do case "$g" in admin|sudo|wheel) die "$(id -un) is in the g
 [ -n "$login" ] || die "--agents-login <the agents' GitHub login> is required"
 printf '%s' "$login" | grep -Eq '^[A-Za-z0-9-]{1,39}$' || die "--agents-login is not a GitHub login"
 
-# --- Tools the administrator installed (macOS) or the host provides (Ubuntu) ----------------------------------------
 missing=""
 for t in git node corepack gh gitleaks op ssh-keygen curl java; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
 [ -z "$missing" ] || die "missing:$missing. On macOS setup-admin.sh installs them; on Ubuntu see README, 'Ubuntu instead'."
-# macOS ships a java stub that only offers to install Java; a real one answers -version.
 java -version >/dev/null 2>&1 || die "java does not run: on macOS setup-admin.sh installs it; on Ubuntu see README, 'Ubuntu instead'"
 node -e '
   const want = require(process.argv[1]).engines.node.replace(/^>=\s*/, "").split(".").map(Number);
@@ -93,7 +90,6 @@ node -e '
   for (let i = 0; i < 3; i++) { if ((have[i] ?? 0) > (want[i] ?? 0)) process.exit(0); if ((have[i] ?? 0) < (want[i] ?? 0)) process.exit(1); }
 ' "$ROOT/package.json" || die "Node $(node --version) is older than package.json's engines field"
 
-# --- PATH for this user: pnpm (corepack) and Foundry live in the user's own folders ---------------------------------
 profile="$HOME/.zprofile"; [ "$os" = ubuntu ] && profile="$HOME/.profile"
 mkdir -p "$HOME/.local/bin" "$HOME/.foundry/bin"
 # shellcheck disable=SC2016 # the profile line is written literally, to expand at login
@@ -103,14 +99,12 @@ grep -qxF "$line" "$profile" || printf '\n# Crow dev host (infra/dev-host/setup-
 export PATH="$HOME/.local/bin:$HOME/.foundry/bin:$PATH"
 corepack enable --install-directory "$HOME/.local/bin"
 
-# --- The SSH key for party machines and the rehearsal pair ----------------------------------------------------------
 install -d -m 700 "$HOME/.ssh"
 if [ ! -f "$HOME/.ssh/crow-party" ]; then ssh-keygen -q -t ed25519 -N '' -C "crow-dev-host-parties" -f "$HOME/.ssh/crow-party"; fi
 say "The SSH key for party machines. Add its public half to the team crow-parties in DigitalOcean's page:"
 say "  $(cat "$HOME/.ssh/crow-party.pub")"
 say "  fingerprint $(ssh-keygen -l -E md5 -f "$HOME/.ssh/crow-party.pub" | awk '{ print $2 }' | sed 's/^MD5://')"
 
-# --- The service account's token ------------------------------------------------------------------------------------
 have_token() {
   if [ "$os" = macos ]; then security find-generic-password -a "$(id -un)" -s "$SERVICE" >/dev/null 2>&1; else [ -s "$TOKEN_FILE" ]; fi
 }
@@ -118,7 +112,6 @@ if [ -f "$INCOMING" ]; then
   if [ "$(wc -l < "$INCOMING" | tr -d ' ')" -gt 1 ] || ! head -c 4 "$INCOMING" | grep -qx 'ops_'; then die "the handed-over file does not look like one service account token; ask Rafa to hand it over again"; fi
   if [ "$os" = macos ]; then
     tok="$(tr -d '\n' < "$INCOMING")"
-    # security -i reads the command from standard input, so the token is never an argument of a process.
     printf 'add-generic-password -U -a %s -s %s -w %s\n' "$(id -un)" "$SERVICE" "$tok" | security -i >/dev/null
     unset tok
     have_token || die "the token did not reach the Keychain: is this user logged in at the screen?"
@@ -138,17 +131,14 @@ if ! have_token; then
 fi
 read_token() { if [ "$os" = macos ]; then security find-generic-password -a "$(id -un)" -s "$SERVICE" -w; else cat "$TOKEN_FILE"; fi; }
 
-# --- The vault: the service account sees one vault, and the references resolve -------------------------------------
 ref_of() { sed -n "s/^$1=\(op:\/\/[a-z0-9-]*\/[a-z0-9-]*\/credential\)\$/\1/p" "$REFS"; }
 gh_ref="$(ref_of CROW_AGENTS_GITHUB_TOKEN)"
 [ -n "$gh_ref" ] || die "config/secrets/dev-host.refs names no CROW_AGENTS_GITHUB_TOKEN"
-# The one vault dev-host.refs names (scripts/secrets/refs.mjs, VAULTS); a second person's own vault is a new references file.
 vault="$(printf '%s' "$gh_ref" | cut -d/ -f3)"
 vaults="$(OP_SERVICE_ACCOUNT_TOKEN="$(read_token)" op vault list --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).map(v=>String(v.name).toLowerCase()).sort().join(",")))')"
 [ "$vaults" = "$vault" ] || die "the service account sees the vaults [$vaults], not exactly [$vault]: make a service account for that one vault"
 say "The service account sees one vault: $vault."
 
-# --- gh, signed in as the agents' account from the vault ------------------------------------------------------------
 if [ "$(gh api user --jq .login 2>/dev/null || true)" != "$login" ]; then
   OP_SERVICE_ACCOUNT_TOKEN="$(read_token)" op read "$gh_ref" | gh auth login --hostname github.com --with-token
 fi
@@ -159,7 +149,6 @@ git config --global user.name "$login"
 git config --global user.email "${uid}+${login}@users.noreply.github.com"
 say "gh: signed in as $login; git commits as $login with GitHub's no-reply address."
 
-# --- Foundry, at the version CI pins --------------------------------------------------------------------------------
 fv="$(awk '/foundry-rs\/foundry-toolchain@/ { f = 1; next } f && /version:/ { gsub(/[^v0-9.]/, "", $2); print $2; exit }' "$ROOT/.github/workflows/ci.yml")"
 printf '%s' "$fv" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || die "could not read Foundry's version from .github/workflows/ci.yml"
 if ! "$HOME/.foundry/bin/forge" --version 2>/dev/null | grep -q "${fv#v}"; then
@@ -177,7 +166,6 @@ if ! "$HOME/.foundry/bin/forge" --version 2>/dev/null | grep -q "${fv#v}"; then
 fi
 say "Foundry: $("$HOME/.foundry/bin/forge" --version | head -n 1)."
 
-# --- Both repositories ----------------------------------------------------------------------------------------------
 [ -d "$PROJECT/.git" ] || gh repo clone "$public_repo" "$PROJECT"
 [ -d "$PROJECT/reports/crow-private/.git" ] || gh repo clone "$private_repo" "$PROJECT/reports/crow-private"
 mkdir -p "$PROJECT/.worktrees" "$PROJECT/reports/scratch" "$PROJECT/.claude"
@@ -185,7 +173,6 @@ mkdir -p "$PROJECT/.worktrees" "$PROJECT/reports/scratch" "$PROJECT/.claude"
 ( cd "$PROJECT" && pnpm install --frozen-lockfile )
 say "Repositories: $PROJECT and $PROJECT/reports/crow-private; dependencies installed."
 
-# --- The nightly memory push ----------------------------------------------------------------------------------------
 if [ "$os" = macos ]; then
   plist="$HOME/Library/LaunchAgents/direct.crow.memory-push.plist"
   mkdir -p "$HOME/Library/LaunchAgents"

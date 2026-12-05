@@ -1,19 +1,7 @@
-// The early-access form (Rafa, 2026-11-13): a centred pop-up on desktop, a bottom sheet on a phone (T-400). One
-// source; the demo page (tools/duet/replay.ts) writes it inline, so that page stays one self-contained file, and the
-// home page's form posts to the same JOIN_URL.
-//
-// A control opens it when it carries data-join and is a link to a visible sign-up form, so a visitor with scripts off
-// still reaches a form: the home page's #join-form, or that form from the demo page. The script builds the drawer
-// itself, so a page carries no extra markup for it. It posts to the home page's sign-up service with the home page's
-// fields: no new endpoint and no new data. It takes focus when it opens; Escape and a click outside close it; focus
-// returns to the control that opened it. Its look is the kit's dialog (site/brand/), on both pages.
-
 import { button, dialog } from './brand/kit.mjs';
 
-/** The sign-up service: the home page's form posts here, and so does the drawer. */
 export const JOIN_URL = 'https://join.crow.direct/early-access';
 
-/** The drawer: the kit's dialog (site/brand/, T-402) holding the early-access form, built once here. */
 const DRAWER_HTML = dialog({
   id: 'join-drawer',
   titleId: 'drawer-title',
@@ -26,7 +14,6 @@ const DRAWER_HTML = dialog({
     + '<p class="ck-dialog-msg" role="status"></p>',
 });
 
-/** The drawer's script, plain ES5 in its own function: it does nothing on a page with no data-join control. */
 export const drawerScript = (): string => String.raw`(function () {
   var opens = document.querySelectorAll('[data-join]');
   if (!opens.length || typeof HTMLDialogElement !== 'function') return; // the controls stay links to a visible form

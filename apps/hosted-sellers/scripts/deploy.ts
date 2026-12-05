@@ -1,7 +1,3 @@
-// `node apps/hosted-sellers/scripts/deploy.ts --seller <private folder> --workspace <id|none> [--first | --check-only | --dry-run]`
-// (T-436): deploys one hosted seller's Worker, crow-seller-<slug>, from a detached worktree at origin/main, and checks
-// it. Deploys wait for Rafa. The steps are in src/deploy-plan.ts (deploySeller); docs/operations.md, "Hosted sellers",
-// has the first deploy's runbook.
 import { checkout, finishDeploy, liveVersion, recordLine, rollback, sh } from '../../../scripts/deploy-lib.mjs';
 import { deploySeller } from '../src/deploy-plan.ts';
 import { main, probe, readSeller, shell, writeGenerated } from './effects.ts';

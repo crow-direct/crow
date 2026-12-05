@@ -1,6 +1,3 @@
-// The seller adapter against a job API of another shape (T-366), driven only by a configuration file: a credential
-// header, mapped quote and start calls, a run read by a state field, and proof files fetched one by one. The first
-// part runs deals on SimChain; the second checks the mapping's refusals against the stub alone, with no chain.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,11 +13,10 @@ import { DELIVERY_CAP_BYTES, FilesNotAdded, sellerApiClient } from './seller-ada
 import { DEFAULT_FILES, jobStubSellerApi, startJobStub, type JobStub, type JobStubOptions } from './seller-adapter-job-stub.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const KEY = 'jobs-api-test-credential-7f3a9c'; // a test credential: it must appear in no log line and no journal
+const KEY = 'jobs-api-test-credential-7f3a9c';
 const SCOPE = { target: 'vault-core', depth: 2 };
 const SCOPE_RULES = { target: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' }, depth: { type: 'integer', min: 1, max: 10 } };
 const FIELDS = { scope: ['target', 'depth'], options: [] };
-/** The seller's own deal template: a JSON report with two or more proof files, each with its path and content. */
 const TEMPLATE = {
   deliverable: { kind: 'document', description: 'A review of {{target}} to depth {{depth}}, with the proof files it names.', format: 'application/json' },
   checks: [
@@ -56,7 +52,6 @@ afterEach(async () => {
   stub = undefined;
 });
 
-/** Writes the seller's configuration file and template into a new folder; returns the file's path. */
 function configFile(stubBase: string, extra: J = {}, files: J = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 't366-'));
   writeFileSync(join(dir, 'template.json'), JSON.stringify(TEMPLATE));
@@ -65,7 +60,6 @@ function configFile(stubBase: string, extra: J = {}, files: J = {}): string {
   return file;
 }
 
-/** An adapter for seller-1 started from the configuration file alone; only the log goes to the test. */
 async function adapter(file: string) {
   const lines: string[] = [];
   const running = await startSellerAdapter({ ...loadConfig(file), log: (l) => lines.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(','), JOBS_API_KEY: KEY });
@@ -102,12 +96,12 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const buyer = agent('buyer-1');
     const q = await quote(running, buyer);
     expect(q.status, JSON.stringify(q.body)).toBe(200);
-    expect(q.body.price).toEqual({ token: 'tUSD', amount: '200000000' }); // 200.00 tUSD; the mapping reads no token
+    expect(q.body.price).toEqual({ token: 'tUSD', amount: '200000000' });
     const asked = stub.requests.filter((r) => r.path === '/api/v2/estimates');
     expect(asked).toEqual([{ method: 'POST', path: '/api/v2/estimates', apiKey: KEY, requestKey: undefined, body: { target: 'vault-core', depth: 2, client: buyer.address.toLowerCase() } }]);
     const terms = await termsOf(buyer, q.body.commitmentId);
-    expect((Date.parse(terms.timing.deliverBy) - Date.parse(terms.createdAt)) / 1000).toBe(2 * 86_400); // turnaroundSeconds
-    expect((Date.parse(terms.timing.offerExpiresAt) - Date.parse(terms.createdAt)) / 1000).toBe(600); // validSeconds caps the 900 s default
+    expect((Date.parse(terms.timing.deliverBy) - Date.parse(terms.createdAt)) / 1000).toBe(2 * 86_400);
+    expect((Date.parse(terms.timing.offerExpiresAt) - Date.parse(terms.createdAt)) / 1000).toBe(600);
     expect(terms.deliverable.description).toBe('A review of vault-core to depth 2, with the proof files it names.');
     const log = lines.join('\n');
     expect(log).toContain(`The seller API is under ${stub.base}, with a credential from JOBS_API_KEY in header x-api-key; its job state is read by a status field, and a result's further files are added at /proofs.`);
@@ -123,13 +117,12 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const buyer = agent('buyer-1');
     const { body: q } = await quote(running, buyer);
     const id = q.commitmentId as Hex;
-    await new Promise((r) => setTimeout(r, 200)); // polls pass while the offer is unfunded
+    await new Promise((r) => setTimeout(r, 200));
     expect(stub.runs()).toEqual([]);
     await fund(buyer, id);
     expect((await buyer.waitFor(id, ['Released', 'Refunded', 'Escalated'])).escrowState).toBe('Released');
     await until('the journal to record the delivery', () => stageOf(running, id) === 'delivered');
 
-    // One run, keyed by the deal's ID, with the mapped body; the run was read while queued and running.
     expect(stub.runs()).toEqual([{ id: 41, key: id, reference: id }]);
     const starts = stub.requests.filter((r) => r.path === '/api/v2/runs');
     expect(starts.map((s) => [s.requestKey, s.body])).toEqual([[id, { estimate: expect.stringMatching(/^est-/), reference: id, input: SCOPE }]]);
@@ -137,7 +130,6 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     expect(stub.requests.filter((r) => r.path.startsWith('/api/v2/runs/41/files/')).map((r) => r.path)).toEqual(['/api/v2/runs/41/files/poc/overflow.t.sol', '/api/v2/runs/41/files/poc/reentry.t.sol']);
     expect(stub.requests.every((r) => r.path.startsWith('/api/v2/') && r.apiKey === KEY)).toBe(true);
 
-    // The delivered JSON carries each file's path and content where the list was.
     const delivered = JSON.parse(await buyer.openDelivery(id));
     expect(delivered).toEqual({ summary: 'Reviewed vault-core to depth 2.', target: 'vault-core', proofs: Object.entries(DEFAULT_FILES).map(([path, content]) => ({ path, content })) });
     expect(await deliveries(buyer, id)).toHaveLength(1);
@@ -147,7 +139,6 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     expect(log).not.toContain(KEY);
     expect(journalText(file)).not.toContain(KEY);
 
-    // T-417: the events, one JSON line each: the quote, each stage with its times, the job's states, the delivery.
     const text = readFileSync(events, 'utf8');
     const ev = text.trim().split('\n').map((l) => JSON.parse(l));
     expect(ev.every((e) => e.schema === 'crow.seller-adapter.event/1' && typeof e.at === 'string')).toBe(true);
@@ -160,7 +151,6 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const done = ev.find((e) => e.type === 'deal.stage' && e.stage === 'delivered');
     expect(done).toMatchObject({ from: 'delivering', refusals: 0, secSinceOffered: expect.any(Number), secSincePrevious: expect.any(Number) });
     expect(ev.find((e) => e.type === 'job.done')).toMatchObject({ secSinceStarted: expect.any(Number), bytes: expect.any(Number) });
-    // No content, credential, identity or scope.
     for (const secret of [KEY, buyer.address.toLowerCase(), buyer.address, 'vault-core', 'Reviewed', 'overflow', DEFAULT_FILES['poc/overflow.t.sol']!]) expect(text, secret).not.toContain(secret);
     const journaled = JSON.parse(journalText(file)).deals[id];
     expect(Object.keys(journaled.times).sort()).toEqual(['delivered', 'delivering', 'jobDone', 'offered', 'started', 'starting'].sort());
@@ -190,7 +180,6 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const answered = readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'quote.answered');
     expect(answered.map((e) => e.replayed)).toEqual([false, true]);
 
-    // A quote route with a credential: a refusal there is counted too.
     const guarded = join(mkdtempSync(join(tmpdir(), 't417-')), 'events.jsonl');
     const lines: string[] = [];
     const g = await startSellerAdapter({ ...loadConfig(configFile(here.base, { events: guarded, quoteAuth: { kind: 'bearer', env: 'QUOTE_CREDENTIALS' } })), log: (l) => lines.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(','), JOBS_API_KEY: KEY, QUOTE_CREDENTIALS: 'q-1' });
@@ -198,7 +187,6 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     expect((await fetch(`${g.url}/quote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status).toBe(401);
     expect(JSON.parse(readFileSync(guarded, 'utf8').trim())).toMatchObject({ type: 'quote.refused', status: 401, reason: 'unauthorized' });
 
-    // A file in a folder that does not exist: one log line, and quotes still answer.
     const broken: string[] = [];
     const b = await startSellerAdapter({ ...loadConfig(configFile(here.base, { events: join(tmpdir(), 't417-missing-folder', 'events.jsonl') })), log: (l) => broken.push(l) }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: world.info.operators.join(','), JOBS_API_KEY: KEY });
     adapters.push(b);
@@ -217,7 +205,7 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     await fund(buyer, id);
     await until('the lost start answer', () => one.lines.some((l) => l.includes(`${id} waits at starting: the seller API answered 503 to the start`)));
     await one.running.close();
-    expect(stub.runs()).toHaveLength(1); // the seller made the run, and the adapter never heard
+    expect(stub.runs()).toHaveLength(1);
 
     const two = await adapter(file);
     expect((await buyer.waitFor(id, ['Released', 'Refunded'])).escrowState).toBe('Released');
@@ -238,16 +226,13 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     await fund(buyer, id);
     const starts = () => stub!.requests.filter((r) => r.path === '/api/v2/runs').length;
     await until('the 503 to the start', () => lines.some((l) => l.includes(`${id} waits at starting: the seller API answered 503 to the start`)));
-    world.advance(2 * 86_400 + 60); // past deliverBy
-    // The API stays down until the deal closes. A pass that read the deadline as ahead before the advance may still be
-    // sending its start; it gets a 503 like the others. Only after the close does the API come back, so any start from
-    // here on would be one the adapter sent after reading the deadline as passed.
+    world.advance(2 * 86_400 + 60);
     await until('the deal to close', () => stageOf(running, id) === 'closed');
     stub.startsUp();
     const after = starts();
     await until('the adapter to finish its passes', async () => (await running.deals()).every((d) => d.stage === 'closed'));
     expect(starts()).toBe(after);
-    expect(stub.runs()).toHaveLength(0); // no start was ever accepted
+    expect(stub.runs()).toHaveLength(0);
     expect(stageOf(running, id)).toBe('closed');
     expect(running.deals().find((d) => d.id === id)?.note).toMatch(/the deal is \w+; no job started|the delivery deadline passed before the job started/);
   }, 30_000);
@@ -281,11 +266,10 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const id = q.commitmentId as Hex;
     await fund(buyer, id);
     await until('the deal to hold at start-unknown', () => stageOf(running, id) === 'start-unknown');
-    await new Promise((r) => setTimeout(r, 400)); // eight more polls: none may start again
+    await new Promise((r) => setTimeout(r, 400));
     expect(stub.requests.filter((r) => r.path === '/api/v2/runs')).toHaveLength(1);
     expect(lines.some((l) => l.includes('job.start_unknown'))).toBe(true);
 
-    // A journal written before T-408 has a `starting` deal with no attempt count: it reads as attempted, never as new.
     await running.close();
     adapters.splice(adapters.indexOf(running), 1);
     const jfile = JSON.parse(readFileSync(file, 'utf8')).journal;
@@ -310,7 +294,7 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     expect(stub.requests.filter((r) => r.path === '/api/v2/runs')).toHaveLength(1);
     expect(stub.runs()).toHaveLength(1);
     expect(await deliveries(buyer, id)).toHaveLength(1);
-    expect((await job('41')).status).toBe(409); // the deal no longer waits for a job ID
+    expect((await job('41')).status).toBe(409);
   }, 30_000);
 
   it('a start-unknown deal nobody names closes at deliverBy (T-408)', async () => {
@@ -323,7 +307,7 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const id = q.commitmentId as Hex;
     await fund(buyer, id);
     await until('start-unknown', () => stageOf(running, id) === 'start-unknown');
-    world.advance(2 * 86_400 + 60); // past deliverBy, two days after the offer
+    world.advance(2 * 86_400 + 60);
     await until('the deal to close', () => stageOf(running, id) === 'closed');
     expect(running.deals().find((d) => d.id === id)?.note).toContain('the delivery deadline passed with no job named');
     expect(stub.requests.filter((r) => r.path === '/api/v2/runs')).toHaveLength(1);
@@ -337,7 +321,7 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const id = q.commitmentId as Hex;
     await fund(buyer, id);
     await until('the adapter to close the deal', () => stageOf(running, id) === 'closed');
-    await new Promise((r) => setTimeout(r, 300)); // more polls: nothing more happens
+    await new Promise((r) => setTimeout(r, 300));
     expect(lines.filter((l) => l.includes(`ALERT ${id} job.failed`))).toHaveLength(1);
     expect(lines.join('\n')).toContain(`the seller's job 41 failed (error); nothing is delivered`);
     expect(await deliveries(buyer, id)).toEqual([]);
@@ -353,7 +337,7 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
     const id = q.commitmentId as Hex;
     await fund(buyer, id);
     await until('the adapter to hold the delivery', () => stageOf(running, id) === 'refused');
-    await new Promise((r) => setTimeout(r, 300)); // refetches of the same result raise no second alert
+    await new Promise((r) => setTimeout(r, 300));
     const alerts = lines.filter((l) => l.includes(`ALERT ${id} delivery.refused`));
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toContain('FILES NOT ADDED file poc/reentry.t.sol: the seller API answered 500');
@@ -369,7 +353,6 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
 
   it('with a report mapping too, the mapping converts the result with its files, and the files are delivered', async () => {
     stub = await startJobStub({ key: KEY, readsUntilComplete: 0 });
-    // The files land beside the list, at /attachments; the mapping moves them to the template's proofs.
     const file = configFile(stub.base, { reportMapping: 'mapping.json' }, { into: '/attachments' });
     writeFileSync(join(dirname(file), 'mapping.json'), JSON.stringify({ version: 1, report: { summary: { $path: 'summary' }, target: { $path: 'target' }, proofs: { $each: 'attachments', $item: { path: { $path: 'path' }, content: { $path: 'content' } } } } }));
     const { running, lines } = await adapter(file);
@@ -385,13 +368,10 @@ describe('seller adapter, a job API of another shape (T-366): deals', () => {
   it('stops at start when the credential\'s variable is unset, before it reads the operators', async () => {
     stub = await startJobStub({ key: KEY });
     const settings = loadConfig(configFile(stub.base));
-    // No operators either: a start that reached the network would fail on those first, with another message.
     await expect(startSellerAdapter({ ...settings, log: () => {} }, { HOLDBACK_KEY: acct('seller-1').privateKey, HOLDBACK_OPERATORS: '' })).rejects.toThrow("set JOBS_API_KEY to your seller API's credential: sellerApi.auth names it");
     expect(stub.requests).toEqual([]);
   });
 });
-
-// ---- The mapping's refusals, against the stub alone ----
 
 const client = (api: J, env: Record<string, string> = { JOBS_API_KEY: KEY }) => sellerApiClient(api, env, FIELDS);
 const withResult = (base: string, change: (r: J) => void): J => {
@@ -406,7 +386,7 @@ describe('seller adapter, a job API of another shape (T-366): the configuration'
     const api = jobStubSellerApi(base);
     const noHeader = { ...api.start };
     delete noHeader.idempotencyHeader;
-    expect(client(api).startRepeatable).toBe(true); // names X-Request-Key
+    expect(client(api).startRepeatable).toBe(true);
     expect(client({ ...api, start: noHeader })).toMatchObject({ startRepeatable: false, startOneShotBecause: 'the mapping names no idempotencyHeader' });
     expect(client({ ...api, start: { ...api.start, repeatable: false } })).toMatchObject({ startRepeatable: false, startOneShotBecause: 'the mapping says "repeatable": false' });
     expect(client({ ...api, start: { ...noHeader, repeatable: true } }).startRepeatable).toBe(true);
@@ -468,7 +448,7 @@ describe('seller adapter, a job API of another shape (T-366): answers', () => {
     stub = await startJobStub({ key: KEY });
     const api = client(jobStubSellerApi(stub.base));
     await expect(api.result({ jobId: '..' })).rejects.toThrow('a path segment is empty, "." or ".."');
-    await api.result({ jobId: '../../elsewhere' }).catch(() => {}); // encoded: it stays a run ID under the base
+    await api.result({ jobId: '../../elsewhere' }).catch(() => {});
     expect(stub.requests.map((r) => r.path)).toEqual(['/api/v2/runs/..%2F..%2Felsewhere']);
   });
 
@@ -511,11 +491,11 @@ describe('seller adapter, a job API of another shape (T-366): answers', () => {
     const b = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const call = (quote: J) => client({ baseUrl: b, quote: { path: 'q', ...quote }, start: { path: 's' }, result: { path: 'jobs/{{jobId}}' } });
     try {
-      const api = call({ read: { units: '/quoted_price' }, unitPrice: '1500000' }); // 1.50 of a 6-decimal token a unit
+      const api = call({ read: { units: '/quoted_price' }, unitPrice: '1500000' });
       expect(api.describe).toContain('a quote prices /quoted_price units at 1500000 base units each');
-      expect((await api.quote({ scope: SCOPE })).price).toEqual({ token: undefined, amount: '750000000' }); // 500 units: 750.00
-      expect((await api.quote({ scope: SCOPE })).price.amount).toBe('10500000'); // a count written as text: 7 units
-      expect((await api.quote({ scope: SCOPE })).price.amount).toBe('750000000'); // 5e2 is the number 500
+      expect((await api.quote({ scope: SCOPE })).price).toEqual({ token: undefined, amount: '750000000' });
+      expect((await api.quote({ scope: SCOPE })).price.amount).toBe('10500000');
+      expect((await api.quote({ scope: SCOPE })).price.amount).toBe('750000000');
       for (const bad of ['1.5', '-3', 'undefined', '"007"', 'beyond a safe integer']) await expect(api.quote({ scope: SCOPE }), bad).rejects.toThrow('the quote\'s /quoted_price is not a whole number of units, as a JSON number or digits with no leading zero');
       const huge = call({ read: { units: '/quoted_price' }, unitPrice: '9'.repeat(78) });
       await expect(huge.quote({ scope: SCOPE })).rejects.toThrow('is larger than base units can hold');

@@ -1,24 +1,11 @@
-// How the benchmark harness counts an agent's API calls without changing a response (T-412, from T-328's outsider.mjs):
-// - a fetch() probe, preloaded into every Node process the agent starts (`--import`), logs method, origin, path (no
-//   query), status and ms;
-// - a `curl` wrapper first on the agent's PATH logs each call's arguments and the response status lines.
-// The scripted runs use the fetch probe only (their agents are Node scripts); the live runs use both, and a `node`
-// wrapper, because Claude Code drops NODE_OPTIONS from its commands' environment (T-328, run s1).
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const q1 = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** An address: 0x and 40 hex digits, not part of a longer hex run (a commitment ID is 64). T-473's request rule. */
 export const ADDRESS = /(^|[^0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/;
 
-// curl's short flags that take a value: what follows them in the same word is that value, not more flags.
 const CURL_VALUE_FLAGS = new Set('AbcCDeEhHKmoPQrtuUwxYyz'.split(''));
-/**
- * The HTTP method of a curl command line, from its words as the wrapper logged them (T-473 review, finding 1). An
- * explicit -X/--request wins; -G/--get is a GET and -I/--head a HEAD; any body flag (-d, -F, -T, attached or in a group
- * such as -sd, --data*, --json, --form*, --upload-file) is a POST. Otherwise GET.
- */
 export function curlMethodOf(argv) {
   const words = String(argv).trim().split(/\s+/).filter(Boolean);
   let explicit = null;
@@ -41,7 +28,7 @@ export function curlMethodOf(argv) {
         }
         if (c === 'd' || c === 'F' || c === 'T') {
           body = true;
-          break; // the rest of the word is the body's value
+          break;
         }
         if (c === 'G') get = true;
         else if (c === 'I') head = true;
@@ -53,7 +40,6 @@ export function curlMethodOf(argv) {
   return get ? 'GET' : head ? 'HEAD' : body ? 'POST' : 'GET';
 }
 
-/** Writes the fetch probe into `dir`; returns its path and its log's path. Paths are written in literally. */
 export function writeFetchProbe(dir) {
   mkdirSync(dir, { recursive: true });
   const log = join(dir, 'fetch.jsonl');
@@ -87,7 +73,6 @@ if (typeof orig === 'function') {
   return { path, log };
 }
 
-/** Writes `curl` and `node` wrappers into `<dir>/bin` for a live run; returns the bin folder and the curl log. */
 export function writeShellProbes(dir, fetchProbe, nodePath = process.execPath) {
   const bin = join(dir, 'bin');
   mkdirSync(bin, { recursive: true });
@@ -109,12 +94,6 @@ printf '\\n' >> ${q1(curlLog)}
   return { bin, curlLog };
 }
 
-/**
- * The calls the probes logged, as { via, at, method, origin, path, status, queryHasAddress }. `at` is when the call
- * started, in ms since the epoch: to the millisecond from the fetch probe, to the second from the curl wrapper
- * (`date +%s`, so a curl call in the marker's own second reads as before it), null when the log has none.
- * `queryHasAddress` says whether the query held an address; the query itself is never kept. Torn lines are skipped.
- */
 export function readCalls({ fetchLog = null, curlLog = null } = {}) {
   const calls = [];
   if (fetchLog && existsSync(fetchLog)) {
@@ -124,7 +103,6 @@ export function readCalls({ fetchLog = null, curlLog = null } = {}) {
         const e = JSON.parse(line);
         calls.push({ via: 'fetch', at: Number.isSafeInteger(e.at) ? e.at : null, method: String(e.method ?? 'GET'), origin: e.origin ?? null, path: e.path ?? null, status: Number.isSafeInteger(e.status) ? e.status : null, queryHasAddress: e.queryHasAddress === true });
       } catch {
-        // a torn line
       }
     }
   }
@@ -147,7 +125,6 @@ export function readCalls({ fetchLog = null, curlLog = null } = {}) {
           const u = new URL(href);
           where = { origin: u.origin, path: u.pathname, queryHasAddress: ADDRESS.test(u.search) };
         } catch {
-          // not a URL
         }
         calls.push({ via: 'curl', at, method, ...where, status: statuses[i] ?? statuses[statuses.length - 1] ?? null });
       }
@@ -156,13 +133,8 @@ export function readCalls({ fetchLog = null, curlLog = null } = {}) {
   return calls;
 }
 
-/** The name of the file the setup command's first-deal step writes in its folder (T-473, with T-472). */
 export const MARKER_FILE = 'first-deal.started';
 
-/**
- * The text of each first-deal marker file under `dir`, at most `depth` folders down; [] when there is none. It follows
- * no symbolic link and reads at most 20 files of at most 4 KiB, so an agent's folder cannot make the harness read much.
- */
 export function markerFilesUnder(dir, depth = 4) {
   const found = [];
   const walk = (d, left) => {
@@ -179,7 +151,6 @@ export function markerFilesUnder(dir, depth = 4) {
         try {
           if (statSync(p).size <= 4096) found.push(readFileSync(p, 'utf8'));
         } catch {
-          // gone, or unreadable
         }
       } else if (e.isDirectory() && left > 0 && e.name !== 'node_modules') walk(p, left - 1);
     }

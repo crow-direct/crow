@@ -1,6 +1,3 @@
-// SimChain models CPP's authorizationExpiry (ADR-0003, T-205; backlog row from T-006): after
-// fallbackBy + appealDecideSec + margin, nothing can capture, so a payment to the seller (an early accept, or a
-// mutual settlement that pays anyone but the buyer) is refused; a settlement that returns everything still works.
 import { describe, expect, it } from 'vitest';
 import { authorizationExpiry, DEFAULT_EXPIRY_MARGIN_SEC } from './simchain.js';
 import { Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK } from './actors.js';

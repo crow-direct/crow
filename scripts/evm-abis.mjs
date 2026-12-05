@@ -1,10 +1,3 @@
-// Writes packages/settlement/evm/abis.json: the ABIs a live chain needs (D41), from `forge build` output in
-// contracts/out. A Worker has no file system, so the live settlement imports them from the package instead.
-// The token ABI is TestUSDC's (contracts/script/TestUSDC.sol), the Sepolia demo's tUSDC (D42): open mint, ERC-3009
-// receive and transfer, authorizationState.
-// `packages/settlement/evm/abis.test.ts` fails when the file is stale against contracts/out.
-//
-//   node scripts/evm-abis.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

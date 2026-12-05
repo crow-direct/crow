@@ -14,7 +14,6 @@ const build = (data = DATA, nonces = NONCES) => {
   return r.value;
 };
 
-/** Every substring of `data` of length `n` (n chosen so incidental overlaps like "true," do not count). */
 const windows = (data: string, n: number) => Array.from({ length: Math.max(0, data.length - n + 1) }, (_, i) => data.slice(i, i + n));
 
 describe('prompt builder: deliverable content stays in the data section', () => {
@@ -148,9 +147,6 @@ describe('appeal template (T-009)', () => {
   });
 });
 
-// T-361 finding 2, fixed by T-367: the stride sample kept the first line whole, so a one-line delivery
-// over the limit reached every judge whole. Each line now costs its length plus a line break, and the
-// data never exceeds the limit.
 describe('prompt builder: no judge reads more than the limit', () => {
   const MAX = 1_000;
   const buildMax = (data: string) => {
@@ -158,7 +154,6 @@ describe('prompt builder: no judge reads more than the limit', () => {
     if (!r.ok) throw new Error(r.error);
     return r.value;
   };
-  /** The data section's lines with their datamarks removed. */
   const shown = (p: ReturnType<typeof buildMax>) =>
     p.user.split(`<<<BEGIN UNTRUSTED DATA ${NONCES.boundary}>>>\n`)[1]!.split(`\n<<<END UNTRUSTED DATA`)[0]!.split('\n').map((l) => l.slice(p.datamark.length));
   const size = (lines: string[]) => lines.reduce((n, l) => n + l.length + 1, 0);

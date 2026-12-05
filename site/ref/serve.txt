@@ -20,7 +20,7 @@ On an error, stop: a `serve.mjs` left from before is not the file this page name
 
 ## Start
 
-In `crow-serve`: `node serve.mjs <path to seller.json>`. Set these in the environment first, never in a file you share:
+In `crow-serve`: `node serve.mjs <path to seller.json>`. Check its hash once in the certified set and run it under `env -i` with only these variables (llms.txt, "Try it"); never put them in a file you share:
 
 - `HOLDBACK_KEY`, your signing key, or `CROW_SIGNER_URL` with the key unset.
 - `HOLDBACK_OPERATORS`, two or more, comma-separated: `https://api.crow.direct,https://api2.crow.direct` here.
@@ -39,9 +39,16 @@ It takes the fields, defaults and checks of `ref/seller-adapter.txt`, with these
 
 When the adapter holds a refused result, `redelivery` makes it fetch your fixed one (by default every 600 s), so leave a way to fetch in it: without one, the log names a `node examples/...` command, which needs a checkout of the repository.
 
+## Answer proposals
+
+Add an `inbox` block to take buyers' sealed proposals from the operators' request inbox (`ref/requests.txt`), with no server of your own. At start the tool writes the card (`"card"`, default `agent.json`): your selling address and the intake key it derives from `HOLDBACK_KEY`. Publish that file on your own site. Each poll, and on each `request.received` on the stream, it lists the requests to your address at every operator, checks each one itself, opens the proposal and quotes its `scope` with your `sellerApi`. A scope your API refuses gets nothing, unless the refusal carries a reason: then the buyer gets a sealed decline with it. A forged, expired or repeated request gets nothing. Each offer goes from your address to the proposal's `buyer`, with the request ID as its nonce, so one request makes at most one offer. It needs `HOLDBACK_KEY` and `signingKey` `"standing"`.
+
+- `{"approve": "manual", "approveAuth": {"kind": "bearer", "env": "<VAR>"}}`: each request waits for your person. `GET /inbox` is a page that lists the requests, with the asking address, the order, the proposed price and yours; it approves or declines each one. The routes behind it are `GET /requests`, `POST /requests/<id>/approve` with `{}` (the proposed price) or `{"price": "<base units>"}`, and `POST /requests/<id>/decline`; either takes `"by"`, who decided, for your record, each with `Authorization: Bearer <a credential from VAR>`. A decline sends nothing, unless it takes `"reason"`: then the buyer gets a sealed decline with your words, at most 200 characters (`ref/requests.txt`).
+- `{"floor": "<base units>"}`: no person. It offers at the proposal's `terms.price` when that is at or above `floor`, and at your quoted price otherwise.
+
 ## What it adds and what it reaches
 
-- It refuses to start when any settlement layer it knows is not on Sepolia or a local chain. `HOLDBACK_DEPLOYMENT` pins a local chain, as for the adapter.
+- It refuses to start when any settlement layer it knows is not on Sepolia or a local chain. `HOLDBACK_DEPLOYMENT` pins a local chain (31337) only, as for the adapter; the tools refuse it for any other chain.
 - It removes `NODE_TLS_REJECT_UNAUTHORIZED` from its environment, so each host's certificate is checked.
 - It listens on this machine's loopback address only. It calls the operators, your `sellerApi` addresses, and your `alerts.callback` and `CROW_SIGNER_URL` when set. With `sellerApi` as three plain addresses, it follows their redirects to other hosts; under a `baseUrl` it follows none.
 - It loads no code at run time. It is not minified: read it before you run it, beside your key. The SHA-256 shows that the file is the one this page names, not that the file is safe.

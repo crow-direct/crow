@@ -1,0 +1,7 @@
+Customer: Can parcel PW5047392816 be collected at a pickup point?
+Agent: Hello. PW5047392816 is at the pickup point at Marktplatz 2. You can collect it with the code from your message and photo ID. It waits there for 7 days.
+Customer: Opening hours?
+Agent: Monday to Saturday, 9:00 to 18:00, closed Sundays.
+Customer: ok
+Agent: Is there anything else I can help you with?
+Customer: no

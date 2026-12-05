@@ -9,12 +9,6 @@ const compile = (p: string) => {
   return r.value;
 };
 
-/**
- * Native RegExp as the oracle, with a time limit. Native RegExp backtracks, so a few random nested
- * patterns take seconds on a subject that does not match (one pinned case takes about 7 s, while our
- * engine takes under 1 ms). The limit is a vm timeout, which stops a running regex. A pattern that hits
- * it is skipped, never compared, so load cannot turn a pass into a failure.
- */
 const ORACLE_LIMIT_MS = 250;
 const oracleContext = createContext({ p: '', s: '' });
 const oracleScript = new Script("[new RegExp('^(?:' + p + ')$', 'u').test(s), new RegExp(p, 'u').test(s)]");
@@ -170,15 +164,12 @@ describe('safe regex: the match budget counts every engine step', () => {
   };
 
   it('charges one unit per code point and per state in the current set', () => {
-    // abc: one state in the set at each of three code points, and no empty move.
     expect(spent('abc', 'abc')).toBe(6);
   });
 
   it('charges one unit per empty move', () => {
-    // a?: the split state is one empty move before the first code point.
     expect(spent('a?', '')).toBe(1);
     expect(spent('a?', 'a')).toBe(4);
-    // Each optional part adds its empty move.
     expect(spent('(?:a?){20}', 'b') - spent('(?:a?){10}', 'b')).toBeGreaterThanOrEqual(10);
     expect(spent('(?:a?){20}', '', 'search')).toBeGreaterThanOrEqual(20);
   });

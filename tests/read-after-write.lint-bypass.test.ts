@@ -1,7 +1,3 @@
-// T-232: ways past the read-after-write lint rule (eslint.config.js), from the red team of PR 239 (2026-11-06). On
-// 5d05e49 every case below passed lint with no message (measured). The review round that reported them (branch
-// archive/t-232-review-round-backup, 3515172) never reached main; T-409 ports it. Each one is now reported, except the
-// known limits at the end, which a rule that sees only syntax cannot tell from a pinned read.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ESLint } from 'eslint';
@@ -10,10 +6,6 @@ import { describe, expect, it } from 'vitest';
 const root = new URL('../', import.meta.url).pathname;
 const eslint = new ESLint({ cwd: root });
 
-/**
- * The disable comments in `text` that could hide the read rule without naming it and a reason: no rule named, or
- * no-restricted-syntax named with nothing after `--`. The same test as eslint.config.js's `holdback/disable-with-reason`.
- */
 function hidingDisables(text: string): string[] {
   const out: string[] = [];
   for (const c of text.matchAll(/\/\/([^\n]*)|\/\*([\s\S]*?)\*\//g)) {
@@ -28,7 +20,6 @@ function hidingDisables(text: string): string[] {
   return out;
 }
 
-/** The source files the read rule covers (eslint.config.js): the settlement adapter's and the apps', tests and anvil's world aside. */
 function coveredFiles(): string[] {
   const code = (f: string) => /\.(ts|mts|cts)$/.test(f) && !/\.test\.(ts|mts|cts)$/.test(f) && !/(^|\/)node_modules\//.test(f) && !/(^|\/)dist\//.test(f);
   const evm = readdirSync(join(root, 'packages/settlement/evm'), { recursive: true, encoding: 'utf8' })
@@ -47,13 +38,11 @@ function coveredFiles(): string[] {
   return [...evm, ...apps];
 }
 
-/** The T-232 rule's own errors for `code` at `filePath`. */
 async function messages(code: string, filePath: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath });
   return (result?.messages ?? []).filter((m) => /T-232/.test(m.message)).map((m) => m.message);
 }
 
-/** Every error (severity 2) any rule reports: a disable comment with no reason should fail some check. */
 async function errors(code: string, filePath: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath });
   return (result?.messages ?? []).filter((m) => m.severity === 2).map((m) => `${m.ruleId ?? 'eslint'}: ${m.message}`);
@@ -86,13 +75,11 @@ describe('read-after-write lint rule: the red team bypasses (T-232)', () => {
     ['a file-level disable of the rule with no reason', '/* eslint-disable no-restricted-syntax */\n'],
   ])('fails lint on %s', async (_name, comment) => {
     const code = `${head}${comment}${read}\n`;
-    // The head's own errors (no-explicit-any) are not the point: only an error the comment or the read brings counts.
     const baseline = new Set(await errors(head, inAdapter));
     expect((await errors(code, inAdapter)).filter((m) => !baseline.has(m))).not.toEqual([]);
   });
 
   // A file whose first character starts `/* eslint-disable */` hides every report a rule can make, its own included, so
-  // lint cannot see that one: a scan of the covered files does, with the same test the local rule applies.
   it('passes lint on a file that starts with a bare disable (a known limit of any rule), and the tree scan catches it', async () => {
     expect(await messages(`/* eslint-disable */\n${head}${read}\n`, inAdapter)).toEqual([]);
     expect(hidingDisables(`/* eslint-disable */\n${head}${read}\n`)).toEqual(['eslint-disable']);
@@ -122,8 +109,6 @@ describe('read-after-write lint rule: the red team bypasses (T-232)', () => {
     expect(await messages(`${head}${read}\n`, `packages/settlement/evm/probe.${ext}`)).not.toEqual([]);
   });
 
-  // Known limits: the rule sees syntax, not types or values. Each passes lint today; a typed reader that
-  // hides publicClient would close them, and is out of this PR's scope.
   it.each([
     ['a blockNumber that may be undefined at run time', 'chain.publicClient.readContract({ address: "0x", abi: [], functionName: "dealOf", args: [], blockNumber: b });'],
     ['the client passed to a helper that reads', 'readVia(chain.publicClient);'],

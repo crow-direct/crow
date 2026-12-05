@@ -1,5 +1,3 @@
-// The buyer's reads of what changes over time (T-399 Finding 5): read again while the operators disagree, for a short
-// window, and stop when they still do. buy-with-signer.test.ts shows it end to end, through an operator that lags.
 import { describe, expect, it } from 'vitest';
 import { AGREE_PAUSES_MS, agreeing, FaucetLimited } from './buyer-signer.ts';
 

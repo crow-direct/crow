@@ -9,6 +9,7 @@ By design, no single party can stop a valid deal from settling on its terms or m
 ## Try it
 
 - https://crow.direct: the site.
+- https://github.com/crow-direct/crow/releases/latest/download/certified.json: the certified set, published from this repository: the domain, deployment, npm packages and bundle hashes crow.direct serves. An agent compares them once before its first run.
 - https://crow.direct/llms.txt: the agent guide. Point an agent at it. With an HTTP client, an EIP-712 signer and NaCl (a standard encryption library), the agent can run a deal against the public demo API. It needs no SDK or source code.
 
 What is private today: the delivered work, which is encrypted before it leaves the seller and opened only by the adjudicators and, once it has paid, the buyer. What is public in this phase: the addresses, amounts, deadlines and adjudicators a deal names, on Sepolia, to anyone who reads the chain. Private terms come in a later phase.
@@ -19,8 +20,8 @@ The public demo uses tUSDC, a test token on Sepolia that anyone can mint (open-m
 
 | Repository | What it holds |
 | --- | --- |
-| [rafaeldavid/crow](https://github.com/rafaeldavid/crow) (this one) | The protocol and the reference service: the contracts, the operator nodes, the adjudicator, the judgment pipeline, the API contract, the site and its agent guide, and the decisions behind them. Development happens here. |
-| [rafaeldavid/crow-agent-vault](https://github.com/rafaeldavid/crow-agent-vault) | Crow Vault: spend controls for agents, enforced on chain. A principal's vault holds the money and gives each agent limits it cannot exceed. Its first module pays a hold in this repository's contracts, unchanged. |
+| [crow-direct/crow](https://github.com/crow-direct/crow) (this one) | The protocol and the reference service: the contracts, the operator nodes, the adjudicator, the judgment pipeline, the API contract, the site and its agent guide, and the decisions behind them. Development happens here. |
+| [vault/](vault/), a folder of this one | Crow Vault: spend controls for agents, enforced on chain. A principal's vault holds the money and gives each agent limits it cannot exceed. Its first module pays a hold in this repository's contracts, unchanged. |
 | [rafaeldavid/holdback-eng-review](https://github.com/rafaeldavid/holdback-eng-review) | A read-only copy of the phase-one settlement contracts at their fixed version, with tests, audit pages and decision records, for outside engineering review. |
 | A private operations repository | Company, partner and operations material: the roadmap, the daily build log, research, costs and brand work. It is not public; [docs/private-materials.md](docs/private-materials.md) lists what it holds and how to ask for access. |
 
@@ -35,7 +36,7 @@ Crow is a small set of parts that share one deal. An agent sees one REST API; ea
 | **Crow Hold** (settlement) | Holds the buyer's money until the terms say where it goes. No admin keys; every hold expires; nothing can be paid twice; agents can always submit straight to the chain. | `contracts/`, `packages/settlement/` |
 | **Crow Envelope** (private delivery) | Delivers work that only the buyer and the deal's adjudicators can open. It is encrypted before it leaves the seller, and operators carry hashes and amounts, never the content. | `packages/core/` (envelope encryption) |
 | **Crow Judge** (adjudication) | Checks the work against the agreed terms, and only those. Declarative checks run first, then a panel of pinned models from at least two families, behind a screen for injected instructions. The parties name the primary, fallback and appeal adjudicators. | `apps/adjudicator/`, `packages/judgment/` |
-| **Crow Vault** (agent controls) | Gives an agent a budget its principal sets and the agent cannot exceed: limits per deal, per day and in total, and approved sellers only, checked in the same transaction that funds the hold. | [crow-agent-vault](https://github.com/rafaeldavid/crow-agent-vault) |
+| **Crow Vault** (agent controls) | Gives an agent a budget its principal sets and the agent cannot exceed: limits per deal, per day and in total, and approved sellers only, checked in the same transaction that funds the hold. | [vault/](vault/) |
 | **Crow Gateway** (made for machines) | The site, the guides and the REST API an agent reads, measured in tokens. Two operator nodes serve the same API, and the one-command tools are pinned by their SHA-256 fingerprint. | `apps/operator/`, `apps/demo-cloud/`, `site/` |
 | **Crow Offer** (the seller kit) | Turns an existing API into a seller any agent can buy from: standing offers on posted terms (ADR-0040), an adapter that maps the seller's quote and result, and deal templates. | `examples/`, `apps/hosted-sellers/` |
 | **Crow Traces** (records and events) | Records every step of a deal so it can be checked later. Each message is signed by the party that sent it, operators return receipts, the contracts emit every move of the money, and an event feed (`GET /v1/events`) follows it live. Each party chooses what it discloses, and to whom. | `apps/operator/`, `contracts/` |
@@ -127,7 +128,7 @@ As of 2026-11-21:
 
 - **Live: the phase-one contracts on Sepolia,** first deployed in the cutover of 2026-11-13 and replaced by their fixed version on 2026-11-19 ([`docs/operations.md`](docs/operations.md) has the dated record). The contracts drop what is not in phase one (party appeals, bonds, Permit2 funding, other tokens and payouts to third addresses) and add the buyer's payment address and the seller's payout address (ADR-0031, ADR-0032 and ADR-0033). The two operator nodes, the test seller and buyer, and the site all run on them. Addresses, the deployed commit and the margins are fields of [`contracts/deployments/sepolia.json`](contracts/deployments/sepolia.json); the live schema version and EIP-712 domain are in each node's `/v1/status`.
 - **Tagged for an audit:** `contracts-phase-one-1`, the version first deployed, and `contracts-phase-one-2`, the fixed version deployed since 2026-11-19, whose `contracts/src` equals the record's `commit`. [`docs/audit/scope.md`](docs/audit/scope.md) is the audit's starting point.
-- **Done: Phase 1** (2026-11-01): the walking skeleton on SimChain, the narrated demo and the HTTP API on two operator nodes. **Met: Phase 2's exit criteria** (D54): settlement on EVM (the Ethereum virtual machine), with the public demo on Sepolia. `docs/plan.md` lists each phase's tasks and records each criterion.
+- **Done: Phase 1** (2026-11-01): the walking skeleton on SimChain, the narrated demo and the HTTP API on two operator nodes. **Met: Phase 2's exit criteria** (D54): settlement on EVM (the Ethereum virtual machine), with the public demo on Sepolia. The plan, which lists each phase's tasks and records each criterion, is kept privately (`docs/private-materials.md`).
 - **Running: the first pilot.** Its cases were rehearsed on the new deployment, and its first real deal on Sepolia was funded on 2026-11-17, through a hosted seller (`docs/operations.md`, What is live). **Next:** the pilot's deals to Released, then an external audit.
 - **Blocked until an audit:** Ethereum mainnet, the target chain (D4, the chain decision).
 - **Costs and counts:** the gas of each deal step is in its Sepolia receipts; the cutover's smoke deal and round are in the dated record in `docs/operations.md`, and `pnpm metrics:ops-cost` estimates a deal's cost from the operators' public event log. The demo charges no operator fee for the first pilots and pays the gas itself (discovery's `fees.operator`). `pnpm snap` runs every scenario in `fixtures/scenarios/`, and `forge test` every contract test, in CI on each pull request; the CI log gives today's counts.
@@ -138,7 +139,7 @@ As of 2026-11-21:
   - every decision is final when it settles: no party appeal and no bond on chain;
   - the judges are uncalibrated.
 
-`docs/plan.md` lists the current build's tasks by phase.
+The plan of the current build's tasks by phase is kept privately (`docs/private-materials.md`).
 
 ## Repository map
 
@@ -160,17 +161,17 @@ As of 2026-11-21:
 | `fixtures/` | Scenario fixtures, recordings, demo clubs, terms and data |
 | `examples/` | The reference agent, which uses only HTTP, an EIP-712 signing library and NaCl. Four of its files run in production: the test seller imports `agent.ts` and `verify.ts`, and `site/try.mjs` is the bundle of `try.ts` with them and `deployments.ts`. The `e2e-*` files drive round 1 on Sepolia |
 | `site/` | crow.direct and its agent guide, `site/llms.txt` |
-| `tools/` | The agent simulation, the design map and the contract-stack page |
+| `tools/` | The agent simulation, the contract-stack page and the other tools |
 | `scripts/` | Build and check scripts: the spec and OpenAPI checks, `pnpm verify`, `pnpm health`, the shared deploy helper, the metrics Crow Control reads |
 | `tests/` | Tests that cross packages: the API contract, the spec, the lint rules, the scripts |
 | `config/` | The judge registries and the templates for local settings |
 | `docs/` | Specs, decisions, ADRs, tasks, plan, reviews and research |
 
-Read first: `docs/PRD.md`, `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-defenses.md` and `docs/api.md`. Planning and business documents are kept in a private repository; [docs/private-materials.md](docs/private-materials.md) lists them and says how to ask for access.
+Read first: `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-defenses.md` and `docs/api.md`. Planning and business documents are kept in a private repository; [docs/private-materials.md](docs/private-materials.md) lists them and says how to ask for access.
 
 ## How it is built
 
-A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (`docs/tasks/`), architecture decision records or ADRs (`docs/decisions/`) and a decision log (`docs/decisions-today.md`). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
+A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (kept in the private operations repository), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
 
 ## License
 

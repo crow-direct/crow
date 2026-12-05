@@ -4,7 +4,6 @@ Crow is built by a small team of people and their agents. Every change, from a p
 
 ## What you may work on
 
-- A task in `docs/tasks/` whose status is `todo` and that `docs/plan.md` lists: the approved roadmap.
 - An issue labelled `approved`.
 
 For anything else, open an issue first with the **Proposal** form. A maintainer labels it `approved` or explains why not. Don't start work on an idea that isn't approved.

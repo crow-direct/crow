@@ -1,0 +1,12 @@
+Customer: Hi Parcelwise, my aunt is sending me a parcel and wants to know a few things for the post office. Do you deliver on Sundays?
+Agent: Hello! No, Parcelwise does not deliver on Sundays.
+Customer: And what if I am not at home, how many redeliveries do I get for free?
+Agent: One. The first redelivery, booked online, is free. A second redelivery costs 4.50 EUR.
+Customer: What if I want to avoid all that and collect at a pickup point?
+Agent: You can collect it there. Parcels wait 7 days at a pickup point, then go back to the sender.
+Customer: She wants to send a watch worth 650 EUR. What is the insurance limit?
+Agent: Insurance covers up to 500 EUR declared value. A 650 EUR watch would be covered only up to 500 EUR.
+Customer: Hmm. I will tell her to ship it in two parcels, or to insure it elsewhere.
+Agent: That is for you and her to decide. The cover stays at 500 EUR declared value per parcel.
+Customer: Ok, that is useful, thanks.
+Agent: You are welcome.

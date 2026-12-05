@@ -1,30 +1,24 @@
-// T-609: a write survives an RPC node that fails one chain read, and when it cannot, the answer says what is true and
-// the node logs why. On 2026-11-25 outside clients got a bare 500 `internal` on offers and on funded agreements. The
-// demo world runs here as two operator nodes over anvil, with a JSON-RPC stand-in between the relayer and anvil that
-// answers chosen calls with "header not found", as a load-balanced RPC node that trails the head does (T-232).
-// No network and no secret. Needs `anvil` on PATH and `forge build` output.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { canonicalKeccak } from '@holdback/core';
-import { LiveChain, type DeploymentFile, type EvmSettlement } from '@holdback/settlement/live';
+import { canonicalKeccak, commitmentId, encodeStandingSignature, holdbackDomain, signTerms, TAKE, takeTerms, templateDigest, templateFrom, type Address, type CommitmentTerms, type TakeFill, type Timestamp } from '@holdback/core';
+import { CREATE2_DEPLOYER, LiveChain, standingSellerAddress, type DeploymentFile, type EvmSettlement } from '@holdback/settlement/live';
 import { EvmWorld } from '@holdback/settlement/evm';
-import type { Hex } from 'viem';
+import { keccak256, stringToBytes, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { publicOfferTerms } from '../../../examples/verify.ts';
 import { deploymentOf, lc, party, PRICE, ready, RELAYER, root, serve, sleep, untilBoth, type J } from '../test/anvil.ts';
 import { MemoryStorage, PublicWorld } from './index.js';
 
-/** Production's schedule: published, and zero (T-389). */
 const ENV = { OPERATOR_FEE_BPS: '0', OPERATOR_FEE_MIN: '0', OPERATOR_FEE_GAS: '0' };
 
 type Rpc = { id: number; method: string; params?: unknown[] };
-/** One fault: the calls `match` names answer "header not found", `left` times. */
 interface Fault {
   match: (r: Rpc) => boolean;
   left: number;
   hits: number;
 }
 
-/** A JSON-RPC stand-in in front of `upstream`: it forwards every call but the ones the armed fault names. */
 async function faultyRpc(upstream: string): Promise<{ url: string; arm(match: Fault['match'], times: number): Fault; clear(): void; close(): Promise<void> }> {
   let fault: Fault | undefined;
   const forward = (body: unknown) => fetch(upstream, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<unknown>);
@@ -100,7 +94,6 @@ describe.skipIf(!ready)(`operator writes over an RPC that fails a read (anvil; T
     return { status: res.status, retryAfter: res.headers.get('retry-after'), body: (await res.json()) as J };
   };
 
-  /** A buyer and a seller with test tokens, and a checks-only public offer the seller signed, not yet posted. */
   const signedOffer = async () => {
     const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
     for (const a of [b.agent, s.agent]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -126,7 +119,6 @@ describe.skipIf(!ready)(`operator writes over an RPC that fails a read (anvil; T
     return { buyer: b.agent, seller: s.agent, id, terms, signed };
   };
 
-  /** A deal the primary accepted, and the buyer's signed agreement and funding, not yet posted. */
   const signedAgreement = async () => {
     const offer = await signedOffer();
     expect((await post(offer.signed.path, offer.signed.body, crypto.randomUUID())).status).toBe(200);
@@ -161,12 +153,7 @@ describe.skipIf(!ready)(`operator writes over an RPC that fails a read (anvil; T
 
   it('funds when every balance read before the relay fails, the advisory notices\' among them', async () => {
     const deal = await signedAgreement();
-    // Past the balance cache (BALANCE_TTL_MS, 4 s), so the reads before the relay go to the node, as on a signed
-    // agreement that arrives later than its prepare.
     await sleep(4_200);
-    // Every read of the buyer's balance fails until the operator hands the write to the settlement layer, and none
-    // after: the request limit's read of the deal's state, which already goes on without it, and the advisory notices'.
-    // No count of tries, which would depend on how fast the node answers.
     let relaying = false;
     const submit = evm.submit.bind(evm);
     const spy = vi.spyOn(evm, 'submit').mockImplementation((...args) => {
@@ -212,7 +199,6 @@ describe.skipIf(!ready)(`operator writes over an RPC that fails a read (anvil; T
     expect(res.body.detail).toMatch(/same Idempotency-Key/);
     expect(res.body.retryAfterSec).toBe(5);
     expect(res.retryAfter).toBe('5');
-    // The answer never names the cause; the node's log does, under the same Request-Id, with no address or calldata.
     expect(res.body.detail).not.toMatch(/header not found/);
     const requestId = String(res.body.instance).split(':').at(-1)!;
     const line = errors.find((m) => m.includes(requestId));
@@ -247,6 +233,63 @@ describe.skipIf(!ready)(`operator writes over an RPC that fails a read (anvil; T
     expect(again.body.escrowState).toBe('Held');
     expect(await nonce()).toBe(before + 1);
   }, 90_000);
+
+  it("funds a standing offer's first take when each read on the deployment path fails once", async () => {
+    const [primary, fallback, appeal] = discovery.demo.adjudicators.map((a: J) => a.address as string);
+    const [b, s] = [party(demo.urls, deployment), party(demo.urls, deployment)];
+    const key = s.agent.address as Address;
+    const seller = lc(standingSellerAddress(key)) as Address;
+    expect(await anvil.publicClient.getCode({ address: seller })).toBe(undefined);
+    await b.agent.call('POST', '/v1/faucet', { address: b.agent.address });
+    await b.agent.call('POST', '/v1/faucet', { address: seller, paymentAddress: b.agent.address });
+    const token = lc(deployment.token.address);
+    const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z') as Timestamp;
+    const createdAt = iso(Number((await anvil.publicClient.getBlock()).timestamp) * 1000);
+    const given = {
+      template: 'checks-only', clubId: discovery.demo.clubId, seller, sellerPayoutAddress: key,
+      buyer: { address: b.agent.address, encryptionPublicKey: b.agent.encryptionPublicKey }, adjudicators: { primary, fallback, appeal },
+      price: { token, amount: PRICE }, deliverable: { kind: 'dataset', description: 'customers.csv, one row per customer', format: 'text/csv' },
+      checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 3, max: 3 }],
+      timing: { judgeWithinSec: 60, fallbackWithinSec: 60, appealWindowSec: 0, appealDecideSec: 120 },
+    };
+    const chosen = publicOfferTerms(given, await b.agent.registration(primary), await b.agent.rulebookHash(discovery.demo.clubId), createdAt, keccak256(stringToBytes('t-630/chosen'))) as CommitmentTerms;
+    const template = templateFrom(chosen, { rules: lc(deployment.rules) as Address, expiresAt: iso(Date.parse(createdAt) + 86_400_000), offerId: 't-630/first-take' });
+    const keySignature = await privateKeyToAccount(s.key).sign({ hash: templateDigest(template, seller, anvil.chainId) });
+    const fill: TakeFill = { buyer: b.agent.address as Address, buyerPaymentAddress: b.agent.address as Address, buyerEncryptionPublicKey: b.agent.encryptionPublicKey, nonceSeed: keccak256(stringToBytes('t-630/take')), createdAt };
+    const terms = takeTerms(template, fill, seller) as CommitmentTerms;
+    const id = commitmentId(terms);
+    const domain = holdbackDomain(anvil.chainId, lc(deployment.rules) as Address);
+    const failed = new Set<string>();
+    const kindOf = (r: Rpc): string | undefined => {
+      const tx = r.params?.[0] as { to?: string | null } | undefined;
+      if (codeOf(seller)(r)) return 'code';
+      if (r.method === 'eth_call' && !tx?.to) return 'creation';
+      if (r.method === 'eth_estimateGas' && lc(tx?.to ?? '') === lc(CREATE2_DEPLOYER)) return 'deployment gas';
+      return undefined;
+    };
+    const fault = rpc.arm((r) => {
+      const kind = kindOf(r);
+      if (!kind || failed.has(kind)) return false;
+      failed.add(kind);
+      return true;
+    }, 3);
+    try {
+      const taken = await post('/v1/commitments', { ...terms, id, signatures: { seller: encodeStandingSignature(TAKE, template, keySignature, fill), buyer: await signTerms(b.key, domain, terms) } }, crypto.randomUUID());
+      expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+      await untilBoth(b.agent, id, ['AcceptedByAdjudicator'], 30_000);
+      const { prepared, intent } = await b.agent.prepareAgreeAndFund(terms, 40_000_000n);
+      const agreement = await b.agent.sign(prepared, intent);
+      const res = await post(agreement.path, agreement.body, crypto.randomUUID());
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.escrowState).toBe('Held');
+    } finally {
+      rpc.clear();
+    }
+    expect([...failed].sort()).toEqual(['code', 'creation', 'deployment gas']);
+    expect(fault.hits).toBe(3);
+    expect(lc((await anvil.publicClient.getCode({ address: seller })) ?? '0x')).not.toBe('0x');
+    await untilBoth(b.agent, id, ['Held'], 30_000);
+  }, 120_000);
 
   it("claims nothing while a deployment with no note waits on the deal's lane (a first take's)", async () => {
     const deal = await signedAgreement();

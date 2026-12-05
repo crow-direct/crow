@@ -104,7 +104,6 @@ describe('parseVerdict', () => {
     }
   });
 
-  // agg-5 (ADR-0049): a rationale over the schema's 600 or the policy's lower cap is cut to the cap, not refused.
   it('cuts a rationale over 600, and over a tighter policy cap, to that cap', () => {
     const six = parse({ ...good, rationale: 'x'.repeat(601) });
     expect(six).toEqual({ status: 'ok', verdict: { ...good, rationale: `${'x'.repeat(595)}[cut]` }, redactedUrls: 0, cut: { rationale: true, injectionEvidence: false, evidence: 0 } });

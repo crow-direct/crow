@@ -1,6 +1,3 @@
-// Deliverables are untrusted bytes (CLAUDE.md hard rules, T-014): the crypto and store modules may hash
-// and encrypt them but never parse, decode or evaluate them. This scans the non-test sources for the
-// constructs that would do so.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

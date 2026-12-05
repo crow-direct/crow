@@ -1,0 +1,10 @@
+Customer: Hello, my parcel PW4452890613 was meant to come yesterday and nothing. Last scan was five days ago in Stuttgart. I think it is gone.
+Agent: Hello, I am sorry. I see the expected delivery date was yesterday, and the last scan was in Stuttgart five days ago.
+Customer: Can I get a refund?
+Agent: I can see why you are worried. Parcels that stall in a hub often start moving again within a few days.
+Customer: So I should just wait?
+Agent: Please keep an eye on tracking. We are as keen as you are to see it delivered.
+Customer: But what do I do if it never arrives? I paid 60 EUR for the shipping and the goods.
+Agent: I understand. For now there is no change in the status.
+Customer: ok thanks anyway
+Agent: Thank you for your patience, Rudi. Have a good evening.

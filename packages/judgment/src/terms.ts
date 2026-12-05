@@ -1,19 +1,14 @@
-// Judgment inputs in the schema v0.5 shapes (D17, D18; ADR-0021, ADR-0022), as aliases of core's
-// types. Judgment needs only these parts of the commitment and the adjudicator policy.
 import type { AcceptanceSpec, AdjudicatorPolicy, Bps, Criterion, DeterministicCheck, Fraction } from '@holdback/core';
 
 export type { Bps, Fraction };
 export type JudgmentCheck = DeterministicCheck;
 export type JudgmentCriterion = Criterion;
-/** passThreshold in hundredths (0..400); criterion weights are integers 1..10000. */
 export type JudgmentRubric = AcceptanceSpec['rubric'];
 export type JudgmentAcceptance = Pick<AcceptanceSpec, 'deterministicChecks' | 'rubric'>;
-/** The policy fields the pipeline uses. */
 export type JudgmentPolicy = Pick<AdjudicatorPolicy, 'minValid' | 'minFamilies' | 'rationaleMaxChars' | 'acceptSupermajority' | 'rejectSupermajority'>;
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= lo && n <= hi;
 
-/** A supermajority must be a strict majority, so accept and reject can never both hold. */
 export function validateFraction(f: Fraction, name: string): string | undefined {
   if (!isInt(f.denominator, 1, 100) || !isInt(f.numerator, 1, f.denominator)) return `${name} must be integers with 0 < numerator <= denominator <= 100`;
   if (!(2 * f.numerator > f.denominator)) return `${name} ${f.numerator}/${f.denominator} is not a strict majority`;

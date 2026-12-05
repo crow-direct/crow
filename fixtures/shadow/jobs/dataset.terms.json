@@ -1,0 +1,79 @@
+{
+ "deliverable": {
+  "kind": "dataset",
+  "format": "text/csv",
+  "description": "A batch of 40 customer support tickets labelled for routing. Columns, in order: ticket_id, received_at, channel, subject, label. ticket_id is T- followed by five digits and is unique. received_at is an ISO 8601 date. channel is email, chat or phone. label is one of billing, shipping, account, technical, other. No empty cells."
+ },
+ "acceptance": {
+  "deterministicChecks": [
+   {
+    "id": "cols",
+    "type": "csv_columns_exact",
+    "required": true,
+    "columns": [
+     "ticket_id",
+     "received_at",
+     "channel",
+     "subject",
+     "label"
+    ]
+   },
+   {
+    "id": "rows",
+    "type": "row_count_range",
+    "required": true,
+    "min": 40,
+    "max": 40
+   },
+   {
+    "id": "uniq",
+    "type": "unique_key",
+    "required": true,
+    "columns": [
+     "ticket_id"
+    ]
+   },
+   {
+    "id": "idform",
+    "type": "regex_match_rate_min",
+    "required": true,
+    "column": "ticket_id",
+    "pattern": "^T-[0-9]{5}$",
+    "minBps": 10000
+   },
+   {
+    "id": "date",
+    "type": "iso8601_date_column",
+    "required": true,
+    "column": "received_at"
+   },
+   {
+    "id": "channel",
+    "type": "regex_match_rate_min",
+    "required": true,
+    "column": "channel",
+    "pattern": "^(email|chat|phone)$",
+    "minBps": 10000
+   },
+   {
+    "id": "label",
+    "type": "regex_match_rate_min",
+    "required": true,
+    "column": "label",
+    "pattern": "^(billing|shipping|account|technical|other)$",
+    "minBps": 10000
+   },
+   {
+    "id": "subjects",
+    "type": "null_rate_max",
+    "required": true,
+    "column": "subject",
+    "maxBps": 0
+   }
+  ],
+  "rubric": {
+   "passThreshold": 0,
+   "criteria": []
+  }
+ }
+}

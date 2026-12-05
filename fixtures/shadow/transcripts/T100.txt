@@ -1,0 +1,10 @@
+Customer: My parcel PW0394857261 never came. It was due Saturday, now it is Sunday and nothing on tracking for a week.
+Agent: Hello, I am sorry. I see PW0394857261 with the expected delivery date of Saturday and no scan since last Sunday.
+Customer: What can I do? I want my money back.
+Agent: I understand. Refunds are something we take seriously. I have noted the details of your parcel.
+Customer: Can I file a claim today?
+Agent: Thank you for your patience while we look at this. The parcel might still turn up.
+Customer: But when can I claim? Today? Tomorrow?
+Agent: I am sorry for the inconvenience, Olaf. Please watch the tracking page.
+Customer: ok thanks
+Agent: You are welcome. Have a restful Sunday.
