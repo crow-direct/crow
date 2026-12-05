@@ -2,6 +2,7 @@ import type { Address } from 'viem';
 import { createApp, type Env as AppEnv, type Handler } from './app.ts';
 import type { PendingRequest } from './codes.ts';
 import type { MintRecord, Store } from './ramp.ts';
+import VAULT_BUY from './vault-buy.mjs.txt';
 
 interface DurableStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
@@ -62,6 +63,8 @@ export class Ramp {
         store,
         vaultIndex: { initial: (await storage.get<Address[]>('vaults')) ?? [], save: (vaults) => void storage.put('vaults', vaults) },
         requests: { initial: requests, save: (req) => void storage.put(`req:${req.code}`, req) },
+        agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
+        vaultBuy: VAULT_BUY,
       });
     });
     this.app.catch(() => {

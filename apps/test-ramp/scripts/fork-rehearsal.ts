@@ -16,6 +16,7 @@ const owner = await connectOwner({
   gasKey: anvilKey,
   vaultFactory,
   token,
+  module: (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { holdbackModule: `0x${string}` }).holdbackModule,
   topUpWei: 50_000_000_000_000_000n,
   factoryFromBlock: BigInt((JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { checkedAtBlock: number }).checkedAtBlock - 5000),
 });
@@ -33,6 +34,7 @@ const passkey = (hash: `0x${string}`) => {
 };
 
 const g = await owner.prepare(account, vault, { kind: 'grant', perPurchase: '500', perDay: '1000', total: '2000', days: '90' });
+console.log('older vault, its next approval adds payments:', g.display.some((l) => l.includes('Crow purchases')));
 console.log(g.display.join(' | '));
 const gr = await owner.submit(g.hash, passkey(g.hash));
 console.log('grant landed', gr.tx, 'agent', gr.agent);
@@ -68,7 +70,8 @@ const signWith = (hash: `0x${string}`) => {
   const data = new Uint8Array([...authenticatorData, ...createHash('sha256').update(clientDataJSON).digest()]);
   return { authenticatorData, clientDataJSON, signature: new Uint8Array(sign('sha256', data, { key: second.privateKey, dsaEncoding: 'der' })) };
 };
-const req = checkRequest(new URLSearchParams('agent=0x2222222222222222222222222222222222222222&org=Acme%20Robotics&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500')).request;
+const AGENT = privateKeyToAccount(`0x${createHash('sha256').update(String(Date.now())).digest('hex')}`).address;
+const req = checkRequest(new URLSearchParams(`agent=${AGENT}&org=Acme%20Robotics&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500`)).request;
 const setup = await owner.setup(publicKeyFromSpki(new Uint8Array(second.publicKey.export({ format: 'der', type: 'spki' }))), req);
 console.log('one-approval setup:', setup.display.join(' | '));
 const done = await owner.submit(setup.hash, signWith(setup.hash));
@@ -77,10 +80,16 @@ const b = await owner.budget(done.vault, done.grantId!);
 console.log('budget total', b.total, 'spent', b.spent, 'paused', b.paused);
 if (b.total !== 2_000_000_000n) { console.log('FAIL: budget total is wrong'); process.exitCode = 1; }
 
-const found = await owner.findForAgent('0x2222222222222222222222222222222222222222');
+const found = await owner.findForAgent(AGENT);
 const mine = found.find((f) => f.vault.toLowerCase() === done.vault.toLowerCase());
 console.log('agent lookup found', found.length, 'vault(s); this one:', Boolean(mine), 'grant matches:', mine?.grant === done.grantId!.toString());
 if (!mine) { console.log('FAIL: agent lookup missed the vault'); process.exitCode = 1; }
+console.log('payments on after one-approval setup:', mine?.paymentsOn, '| sheet says so:', setup.display.some((l) => l.includes('Crow purchases')));
+if (!mine?.paymentsOn) { console.log('FAIL: setup did not turn on payments'); process.exitCode = 1; }
+const gas = await owner.gasForAgent(AGENT);
+console.log('test gas for the agent:', gas.sent, 'wei sent, balance', gas.balance);
+if (gas.sent === 0n) { console.log('FAIL: no gas sent'); process.exitCode = 1; }
+try { await owner.gasForAgent('0x3333333333333333333333333333333333333333'); console.log('FAIL: gas went to an unknown agent'); process.exitCode = 1; } catch (e) { console.log('unknown agent refused gas:', (e as Error).message); }
 const principal = await owner.principalOf(done.vault);
 const lim = await owner.prepare(principal, done.vault, { kind: 'limits', grant: done.grantId!, total: '5000' });
 console.log('limits sheet:', lim.display.join(' | '));

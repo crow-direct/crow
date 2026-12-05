@@ -19,6 +19,8 @@ const handle = await createApp({
     },
   },
   requests: { initial: [], save: () => {} },
+  agentIndex: { initial: [], save: () => {} },
+  ...(existsSync(new URL('./vault-buy.mjs.txt', import.meta.url)) ? { vaultBuy: readFileSync(new URL('./vault-buy.mjs.txt', import.meta.url), 'utf8') } : {}),
 });
 
 createServer(async (req, res) => {

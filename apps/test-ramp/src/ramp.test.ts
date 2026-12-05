@@ -436,4 +436,18 @@ describe('agent names', () => {
     expect(t).toContain('## Your name');
     expect(t).toContain('up to 30 characters');
   });
+
+  it('tells agents how to buy, with the tool pinned by its SHA-256', () => {
+    const sha = 'a'.repeat(64);
+    const t = agentsTxt('https://demo.example', sha);
+    expect(t).toContain('## Buy something with your budget');
+    expect(t).toContain(`echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c`);
+    expect(t).toContain('curl -s -X POST https://demo.example/agent/<your address>/gas');
+    expect(t).toContain('CREST_BUYER=vault');
+    expect(t).toContain('Go on only after a yes');
+  });
+
+  it('says plainly when the buying tool is missing', () => {
+    expect(agentsTxt('https://demo.example')).toContain('The buying tool is not on this server.');
+  });
 });

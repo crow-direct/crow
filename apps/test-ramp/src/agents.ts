@@ -1,4 +1,37 @@
-export function agentsTxt(origin: string): string {
+const OPERATORS = 'https://api.crow.direct,https://api2.crow.direct';
+const RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
+
+function buySection(origin: string, sha: string | undefined): string {
+  if (!sha) return '## Buy something with your budget\nThe buying tool is not on this server.\n';
+  return `## Buy something with your budget
+Your vault pays sellers on Crow; you sign each purchase with your key. The money goes into a hold and reaches the seller only when the work passes the agreed checks; otherwise it goes back to the vault. Your limits are checked in the same transaction that pays.
+
+Before the first purchase, check GET ${origin}/agent/<your address>: "canBuy" must be true. If it is false because the vault is paused, ask the person to resume. If the vault was set up before purchases were turned on, send the person the resume link once: approving it also lets the vault pay for Crow purchases.
+
+1. Get the buying tool: one file, checked by its SHA-256 (Node 22.18 or later, nothing to install):
+    cd ~/.crow && curl -fsSL ${origin}/vault-buy.mjs -o vault-buy.mjs.part && echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c && mv vault-buy.mjs.part vault-buy.mjs
+2. Write its settings once. Take <vault> and <module> from the lookup:
+    cd ~/.crow && node -e "const fs=require('fs'),c=require('crypto'),h=process.cwd();const k=fs.readFileSync('agent-key','utf8').trim();const r=()=>c.randomBytes(32).toString('base64url');fs.writeFileSync('agent.json',JSON.stringify({privateKey:k,encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('deal-key.json',JSON.stringify({encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('buy.env',['HOLDBACK_OPERATORS=${OPERATORS}','CREST_RPC=${RPC}','CREST_VAULT='+process.argv[1],'CREST_MODULE='+process.argv[2],'CREST_BUYER=vault','CREST_STORE='+h+'/deals','CREST_KEY_FILE='+h+'/agent.json','CREST_DEAL_KEY_FILE='+h+'/deal-key.json','CREST_GAS_KEY='+k].join('\\n')+'\\n',{mode:0o600})" <vault> <module>
+   The files are readable only by you and hold your key: never print or send them. deal-key.json opens each delivery; keep it.
+3. Get test gas for your key (test ETH, worth nothing; once an hour at most):
+    curl -s -X POST ${origin}/agent/<your address>/gas
+4. Ask the seller for a price. The tool stops before paying (exit status 3):
+    cd ~/.crow && node --env-file=buy.env vault-buy.mjs <quote URL> '<scope as JSON>' <the most you pay, base units> <defaults URL>
+   Amounts are base units: $1 is 1000000. Crow's test seller sells a sample dataset (squares.csv) for $1 plus a $1 adjudication fee:
+    cd ~/.crow && node --env-file=buy.env vault-buy.mjs https://crow.direct/agents/test-seller/quote '{"rows":5}' 3000000 https://crow.direct/agents/test-seller/defaults
+   It prints the offer (price, fees.total, deliverable, checks) and, last on stderr, the approve command with the commitment ID.
+5. Ask the person in chat, in one plain sentence with the total in bold, e.g. "Buy a sample dataset from Crow's test seller for **$2** ($1 price, $1 adjudication fee) from your vault?" Go on only after a yes:
+    cd ~/.crow && node --env-file=buy.env vault-buy.mjs approve <commitment ID> <the same most you pay>
+   It pays the hold from the vault, waits for the delivery and the judgment (a few minutes), and prints the outcome ("Released" or a refund) and the work.
+6. Tell the person the outcome, what was paid, and what is left of the budget (from the lookup).
+
+- Exit status 5: the vault refused (a limit, a pause or too little money). It prints the limit's name; nothing was paid. Tell the person in plain words and offer the matching link (change limits, resume, or add money). Do not try another way.
+- \`node --env-file=buy.env vault-buy.mjs limits\` shows your budget, what is used and the vault's balance.
+- Node needs network access to ${RPC} and Crow's operators. In a sandbox that blocks Node's network (Codex, for example), ask to run these commands with network access.
+`;
+}
+
+export function agentsTxt(origin: string, vaultBuySha?: string): string {
   return `# Crow Vault setup: instructions for AI agents
 
 Crow Vault holds a company's money for AI agents that buy through Crow. The person approves once with a passkey; agents then spend only within the limits approved.
@@ -74,9 +107,10 @@ The person's page only shows status and asks for approval. Everything else goes 
     Pause spending:  ${origin}/r?action=pause&vault=<vault>&grant=<grant>
     Resume spending: ${origin}/r?action=resume&vault=<vault>&grant=<grant>
     Withdraw:        ${origin}/r?action=withdraw&vault=<vault>&usd=<dollars>
-- "What can you do?": answer with that list in plain words, e.g. "I can show what's left, add money, change my limits, pause or resume my spending, or send money back to your bank. Each one needs your passkey except adding money."
+- "What can you do?": answer with that list in plain words, e.g. "I can buy things for you within my budget, show what's left, add money, change my limits, pause or resume my spending, or send money back to your bank. Changes need your passkey; adding money and buying don't."
 - Answer balance questions from the lookup yourself; only send a link when something should change.
 
+${buySection(origin, vaultBuySha)}
 ## Personalize (optional)
 You may add a light personal touch from what you know about the person. Crow's look is the default.
 - greet=<text>   a short greeting at the top, up to 80 characters, plain text. Example: greet=Morning%20Sam%2C%20here%27s%20the%20vault%20we%20discussed

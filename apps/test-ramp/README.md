@@ -50,6 +50,19 @@ cloudflared tunnel --url http://localhost:8790
 
 Without `RAMP_ORIGIN`, the server builds its links from the address the request arrived on, so `/agents.txt` and Stripe's return page use the tunnel's address.
 
+## Buying through Crow with the vault
+
+After setup the agent buys from sellers on Crow and the vault pays, within the budget the person approved. agents.txt, section "Buy something with your budget", walks the agent through it:
+
+- **Payments are on from the first approval.** The one-tap setup also calls the vault's `setModule` for Crow's Holdback payment module (`vault/deployments/11155111.json`, field `holdbackModule`), so the vault can pay a hold. A vault made before this gets it with its next passkey approval (any change but a withdrawal); `GET /agent/<address>` reports `canBuy`.
+- **One file, no install.** `GET /vault-buy.mjs` serves `vault/client/vault-buy.ts` bundled with Holdback's buyer tools, viem and tweetnacl; agents.txt pins its SHA-256. Rebuild after `forge build` in `vault/`: `node apps/test-ramp/scripts/build-vault-buy.ts`. It writes `src/vault-buy.mjs.txt` (served by both adapters) and `bundle/abis.json`.
+- **Test gas.** `POST /agent/<address>/gas` tops the agent's key up to 0.006 test ETH from the relayer, at most once an hour, and only for agents whose setup this server relayed.
+- **The vault is the buyer** (`CREST_BUYER=vault`, the only kind the Sepolia module takes). The agent signs for it; the deal key in `~/.crow/deal-key.json` opens each delivery.
+
+**Live purchases** [measured, 2026-12-05, Sepolia]: a vault made by `scripts/vault-buy-setup.ts` (payments on, $50 budget, 20 tUSDC) bought Crow's test seller's sample dataset twice, $2 each ($1 price, $1 adjudication fee): first with the checkout's `vault-buy.ts` (commitment `0x07d4609e…`, funded in transaction `0x2f5899b2…`, 1,461,952 gas), then with the bundled file, following agents.txt word for word from an empty folder (commitment `0xaf1431e7…`). Both released after 19 checks passed; the vault holds 16 tUSDC.
+
+**Setup rehearsal** [measured, 2026-12-05, Sepolia fork]: `scripts/fork-rehearsal.ts` showed payments on after the one-tap setup, the line "Let the vault pay for Crow purchases" on the approval sheet, an older vault getting payments with its next approval, 0.006 test ETH sent to a new agent, and an unknown agent refused.
+
 ## Always on: the Cloudflare Worker
 
 `src/app.ts` holds every route as a web-standard `Request → Response` handler. Two adapters run it:

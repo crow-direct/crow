@@ -1,4 +1,4 @@
-import type { Address, Hex } from 'viem';
+import { formatEther, type Address, type Hex } from 'viem';
 import { agentsTxt } from './agents.ts';
 import { connectChain } from './chain.ts';
 import { LookupLimiter, RequestBook, showCode, type PendingRequest } from './codes.ts';
@@ -6,7 +6,7 @@ import { envGuards } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault } from './owner.ts';
-import { PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
+import { PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
@@ -21,6 +21,8 @@ export interface AppInput {
   store: Store;
   vaultIndex: { initial: Address[]; save(vaults: Address[]): void };
   requests: { initial: PendingRequest[]; save(req: PendingRequest): void };
+  agentIndex?: { initial: Address[]; save(agents: Address[]): void };
+  vaultBuy?: string;
 }
 
 export type Handler = (req: Request, client: string) => Promise<Response>;
@@ -63,11 +65,16 @@ export async function createApp(input: AppInput): Promise<Handler> {
     rpcUrl: env['RAMP_RPC_URL']!,
     gasKey: env['RAMP_GAS_KEY'] as Hex,
     vaultFactory: factory,
+    ...(env['RAMP_MODULE'] ? { module: env['RAMP_MODULE'] as Address } : env['RAMP_FACTORY'] ? {} : { module: PINNED_MODULE }),
     token,
     topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '3000000000000000'),
     vaultIndex: input.vaultIndex,
+    ...(input.agentIndex ? { agentIndex: input.agentIndex } : {}),
     factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, PINNED_FACTORY_CHECKED_AT - 5000)))),
   });
+  const vaultBuy = input.vaultBuy;
+  const vaultBuySha = vaultBuy ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(vaultBuy)))].map((b) => b.toString(16).padStart(2, '0')).join('') : undefined;
+  const paymentModule = env['RAMP_MODULE'] ?? (env['RAMP_FACTORY'] ? undefined : PINNED_MODULE);
   const explorer = env['RAMP_EXPLORER_TX'] ?? 'https://sepolia.etherscan.io/tx/';
   const fixedOrigin = env['RAMP_ORIGIN'];
   const store = input.store;
@@ -121,7 +128,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
       const origin = originOf(req);
       const url = new URL(req.url);
       const path = url.pathname;
-      if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin));
+      if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin, vaultBuySha));
       if (req.method === 'GET' && path === '/r' && url.search === '') return Response.redirect(`${origin}/`, 302);
       if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(REQUEST_PAGE);
       if (req.method === 'POST' && path === '/requests') {
@@ -165,6 +172,15 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const account = await owner.principalOf(c.vault);
         return send(201, { ...(await owner.prepare(account, c.vault, act)), vault: c.vault });
       }
+      if (req.method === 'GET' && path === '/vault-buy.mjs') {
+        if (!vaultBuy) return send(404, { type: 'not_found', detail: 'The buying tool is not on this server.' });
+        return new Response(vaultBuy, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-sha256': vaultBuySha!, 'cache-control': 'no-store' } });
+      }
+      const gx = req.method === 'POST' && path.match(/^\/agent\/(0x[0-9a-fA-F]{40})\/gas$/);
+      if (gx) {
+        const r = await owner.gasForAgent(gx[1] as Address);
+        return send(200, { agent: gx[1], sentEth: formatEther(r.sent), balanceEth: formatEther(r.balance), note: r.sent === 0n ? 'You already have enough test gas.' : 'Test ETH sent for gas. It is worth nothing.' });
+      }
       const ag = req.method === 'GET' && path.match(/^\/agent\/(0x[0-9a-fA-F]{40})$/);
       if (ag) {
         const found = await owner.findForAgent(ag[1] as Address);
@@ -174,6 +190,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
           balance: baseUnitsToUsd(v.balance),
           budget: { total: baseUnitsToUsd(v.total), spent: baseUnitsToUsd(v.spent), left: baseUnitsToUsd(v.total - v.spent), perPurchase: baseUnitsToUsd(v.perPurchase), perDay: baseUnitsToUsd(v.perDay), ends: new Date(v.expiresAt * 1000).toISOString().slice(0, 10) },
           state: v.closed ? 'closed' : v.paused ? 'paused' : 'active',
+          canBuy: v.paymentsOn && !v.closed && !v.paused,
+          ...(paymentModule ? { module: paymentModule } : {}),
           links: {
             status: `${origin}/r?action=status&vault=${v.vault}&grant=${v.grant}`,
             fund: `${origin}/r?action=fund&vault=${v.vault}&usd=<dollars>`,
