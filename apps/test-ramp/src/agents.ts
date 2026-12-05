@@ -63,10 +63,19 @@ You may add a light personal touch from what you know about the person. Crow's l
 - You can also wrap the link in your own words, layout or app however you like.
 What you cannot change: the summary of what is approved, the warnings and the buttons always use Crow's own wording, so the person always sees exactly what their passkey approves.
 
-## What to tell the person
-- "Open this link. It shows exactly what you are approving. Approve with your passkey, then pay on Stripe's test page (choose US bank account or card 4242 4242 4242 4242)."
-- The page warns about unusual values; the person can stop at any time. Nothing happens without their passkey.
-- "Check that the agent address on the page starts and ends with the characters I gave you."
-- After paying, the page shows the vault's balance and the agent's budget. The agent can then buy within that budget, signing with the key it kept.
+## Handing over a link: always use this format
+End your message with exactly this block, and put nothing after it. One link per message; no other links in the same message.
+
+    Ready for your approval: <one plain sentence of what this does, with the amounts>
+
+    Approve on Crow → <the link, on its own line, as a clickable link>
+
+    Before you approve: the agent key on the page should start with <first 6 characters> and end with <last 4>. Nothing changes until you approve with your passkey.
+
+For a setup link add one line: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card 4242 4242 4242 4242)."
+For links without an agent key check (adding money, withdrawing), leave out the key sentence.
+Keep any explanation above the block, short. Do not link these instructions in your message.
+
+After the person approves, check the result yourself with GET ${origin}/agent/<your address> and tell them in one sentence what changed.
 `;
 }
