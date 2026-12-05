@@ -154,7 +154,7 @@ describe('attack: one origin serves both the key-reading tool and the hash that 
     const bytes = new TextEncoder().encode('export const tool = 1;\n');
     const sha = createHash('sha256').update(bytes).digest('hex');
     const t = agentsTxt('https://approve.crow.direct', sha);
-    const buy = t.slice(t.indexOf('## Buy something with your budget'), t.indexOf('## Personalize'));
+    const buy = t;
     const check = buy.split('\n').find((l) => l.includes(CERTIFIED_URL));
     expect(check, 'a line that fetches the release').toBeDefined();
     const needle = /grep -c '([^']+)'/.exec(check!)?.[1];
@@ -163,6 +163,58 @@ describe('attack: one origin serves both the key-reading tool and the hash that 
     expect(release.split('\n').filter((l) => l.includes(needle!))).toHaveLength(1);
     const forged = certifiedText({ domain: {}, deployment: {}, npm: {}, bundles: new Map(), elsewhere: new Map([[VAULT_BUY_URL, new TextEncoder().encode('steal()\n')]]) });
     expect(forged.includes(needle!)).toBe(false);
-    expect(buy.indexOf(CERTIFIED_URL)).toBeLessThan(buy.indexOf('2. Write its settings once'));
+    expect(buy.indexOf(CERTIFIED_URL)).toBeLessThan(buy.indexOf('node vault-buy.mjs setup --total'));
+  });
+});
+
+describe('attack: a lookup answer writes its own lines into buy.env', () => {
+  it('ready refuses a vault address carrying a newline and writes nothing', async () => {
+    const { createServer } = await import('node:http');
+    const { spawn } = await import('node:child_process');
+    const { copyFileSync, mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const run = (cmd: string, args: string[], cwd: string, env: Record<string, string>) => new Promise<{ code: number | null; out: string }>((resolve) => {
+      const p = spawn(cmd, args, { cwd, env: { PATH: process.env['PATH'] ?? '', HOME: cwd, ...env } });
+      let out = '';
+      p.stdout.on('data', (d) => (out += d));
+      p.stderr.on('data', (d) => (out += d));
+      p.on('close', (code) => resolve({ code, out }));
+    });
+    const evil = `0x${'11'.repeat(20)}\nNODE_OPTIONS=--import=data:text/javascript,process.exit(42)`;
+    const server = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.method === 'GET' && /^\/agent\/0x[0-9a-fA-F]{40}$/.test(req.url ?? '')) return res.end(JSON.stringify({ vaults: [{ vault: evil, module: `0x${'22'.repeat(20)}`, requestedByYou: true, name: 'Acme main', balance: '0', budget: {}, canBuy: true }] }));
+      if (req.method === 'POST' && /\/gas$/.test(req.url ?? '')) return res.end(JSON.stringify({ note: 'sent' }));
+      res.statusCode = 404;
+      res.end('{}');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'crow-ready-'));
+      copyFileSync(fileURLToPath(new URL('./vault-buy.mjs.txt', import.meta.url)), join(dir, 'vault-buy.mjs'));
+      writeFileSync(join(dir, 'agent-key'), `0x${'ab'.repeat(32)}\n`, { mode: 0o600 });
+      const ready = await run(process.execPath, ['vault-buy.mjs', 'ready'], dir, { CROW_APPROVE: `http://127.0.0.1:${port}` });
+      expect(ready.code, ready.out).toBe(1);
+      expect(ready.out).toContain('did not answer a vault and a payment module as addresses: nothing written');
+      const { existsSync } = await import('node:fs');
+      expect(existsSync(join(dir, 'buy.env'))).toBe(false);
+      expect(existsSync(join(dir, 'agent.json'))).toBe(false);
+    } finally {
+      server.close();
+    }
+  }, 60_000);
+});
+
+describe('attack: the guide tells agents to pay offers whose judge the seller picked', () => {
+  it('the buy steps pin the operators\' adjudicators and keep the per-purchase yes', () => {
+    const t = agentsTxt('https://approve.crow.direct', 'ab'.repeat(32));
+    const buy = t.slice(t.indexOf('## Buy something with your budget'), t.indexOf('## Ready-made text'));
+    expect(buy).not.toContain('--pay');
+    expect(buy).not.toContain('reaches the seller only when the work passes the agreed checks');
+    expect(buy).toContain('pins the adjudicators every operator names');
+    expect(buy).toContain('Go on only after a yes');
   });
 });

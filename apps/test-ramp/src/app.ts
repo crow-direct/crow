@@ -218,7 +218,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (c.action === 'setup' && c.request!.agent.toLowerCase() !== agent.toLowerCase()) throw new RangeError('A setup request must name your own address as agent=.');
         if (c.action !== 'setup' && !(await owner.holdsBudget(c.vault!, agent as Address))) throw new RangeError('You hold no budget in that vault, so you cannot request changes to it.');
         const opened = await book.open({ query, agent: agent as Address, expiresAt: Number(input['expiresAt']), signature: str(input['signature'], 'signature') as Hex });
-        return send(201, { sentence: showCode(opened.code), url: `${origin}/a/${opened.code}`, typeAt: `${origin}/a`, expiresAt: opened.expiresAt });
+        return send(201, { sentence: showCode(opened.code), url: `${origin}/a/${opened.code}`, typeAt: `${origin}/a`, expiresAt: opened.expiresAt, ...(c.action === 'setup' ? { vaultName: c.request!.vaultName } : {}), ...(c.warnings.length ? { warnings: c.warnings } : {}) });
       }
       const rq = req.method === 'GET' && path.match(/^\/requests\/([a-z-]{7,60})$/);
       if (rq) {

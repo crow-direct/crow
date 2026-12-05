@@ -61,6 +61,14 @@ export function vaultNameOf(v: string | null): string {
   return t && !claims(t, OFFICIAL_WORDS) ? t : '';
 }
 
+export function vaultNameRefusal(v: string | null): string | null {
+  const raw = (v ?? '').trim();
+  if (!raw || vaultNameOf(v)) return null;
+  const word = OFFICIAL_WORDS.find((w) => lettersOf(raw).includes(w));
+  if (word) return `contains "${word}", which only Crow's own wording may use`;
+  return 'uses characters other than plain letters, digits, spaces and punctuation';
+}
+
 export function agentNameOf(v: string | null): string {
   const t = plainText(v, 30);
   return t && !claims(t, OFFICIAL_WORDS) ? t : '';
@@ -128,6 +136,8 @@ export function checkRequest(params: URLSearchParams): Checked {
   if (daysIn > 365n) warnings.push(`This budget lasts ${daysIn} days, more than a year.`);
   if (fund < total) warnings.push(`You are adding ${dollars(fund)}, less than the ${dollars(total)} budget; the agent can only spend what the vault holds.`);
   if (fund > total * 2n) warnings.push(`You are adding ${dollars(fund)}, more than twice the budget; the rest stays in the vault, and you can withdraw it.`);
+  const refusal = vaultNameRefusal(params.get('vaultName'));
+  if (refusal) warnings.push(`The vault name your agent asked for ${refusal}, so the vault is named "${request.vaultName}" instead.`);
   return { request, summary, warnings };
 }
 
@@ -253,7 +263,9 @@ function checkAction(params: URLSearchParams): CheckedLink {
     }
     if (lines.length === 0) throw new RangeError('The link changes nothing: give at least one of total, perPurchase, perDay or days.');
     if (limits.total && BigInt(limits.total) > 10_000n) warnings.push(`The new total is large: ${dollars(BigInt(limits.total))}. Check it is what you meant.`);
-    return { action, passkey: true, summary: ['Change your agent\'s budget to:', ...lines, 'Limits you don\'t mention stay as they are'], warnings, vault, grant, limits };
+    const fund = whole(params.get('fund'), 'fund');
+    const summary = ['Change your agent\'s budget to:', ...lines, 'Limits you don\'t mention stay as they are', ...(fund ? [`Then add ${dollars(fund)} to the vault on Stripe's test page`] : [])];
+    return { action, passkey: true, summary, warnings, vault, grant, limits, ...(fund ? { usd: fund.toString() } : {}) };
   }
   if (action === 'pause' || action === 'resume') {
     const vault = vaultOf(params);

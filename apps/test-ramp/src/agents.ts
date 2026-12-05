@@ -1,36 +1,33 @@
-const OPERATORS = 'https://api.crow.direct,https://api2.crow.direct';
 const RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
+
+function toolSteps(origin: string, sha: string | undefined): string {
+  if (!sha) return 'The buying tool is not on this server.\n';
+  return `Get the tool once: one file, vault-buy.mjs, checked by its SHA-256 (Node 22.18 or later, nothing to install). It makes your key, signs your requests and buys; you write no code:
+    mkdir -p ~/.crow && cd ~/.crow && curl -fsSL ${origin}/vault-buy.mjs -o vault-buy.mjs.part && echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c && mv vault-buy.mjs.part vault-buy.mjs
+Check that SHA-256 once against a second origin, Crow's signed GitHub release, before the file reads your key; stop if it differs or is missing:
+    curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json | grep -c '"https://approve.crow.direct/vault-buy.mjs": "${sha}"'
+It prints 1 when the release pins this file. Run every command below in ~/.crow. Behind a proxy (a sandboxed agent such as Codex), run Node with NODE_USE_ENV_PROXY=1 so its fetch uses the proxy, or ask to run with network access.
+`;
+}
 
 function buySection(origin: string, sha: string | undefined): string {
   if (!sha) return '## Buy something with your budget\nThe buying tool is not on this server.\n';
   return `## Buy something with your budget
-Your vault pays sellers on Crow; you sign each purchase with your key. The money goes into a hold and reaches the seller only when the work passes the agreed checks; otherwise it goes back to the vault. Your limits are checked in the same transaction that pays.
+Your vault pays sellers on Crow; you sign each purchase with your key, after the person's yes. The vault checks every limit, and the seller list, in the same transaction that pays. The money goes into a hold and reaches the seller only when the adjudicators the operators name, which ready pins in buy.env, accept the work against the agreed checks.
 
-Before the first purchase, check GET ${origin}/agent/<your address>: "canBuy" must be true. If it is false because the vault is paused, ask the person to resume. If the vault was set up before purchases were turned on, send the person the resume link once: approving it also lets the vault pay for Crow purchases.
+1. Once, after the setup approval: \`node vault-buy.mjs ready\` (wait runs it for you). It finds the vault you requested, checks your budget there on chain, pins the adjudicators every operator names, writes buy.env, agent.json and deal-key.json (readable only by you; they hold your key: never print or send them; deal-key.json opens each delivery), and gets test gas for your key.
+2. Ask the seller for a price. The tool stops before paying (exit status 3). Amounts are base units: $1 is 1000000.
+    node --env-file=buy.env vault-buy.mjs <quote URL> '<scope as JSON>' <the most you pay, base units> <defaults URL>
+   Crow's test seller sells a sample dataset (squares.csv) for $1 plus a $1 adjudication fee:
+    node --env-file=buy.env vault-buy.mjs https://crow.direct/agents/test-seller/quote '{"rows":5}' 2000000 https://crow.direct/agents/test-seller/defaults
+   It prints the offer (price, fees.total, deliverable, checks), the vault's dry run, and, last on stderr, the approve command with the commitment ID.
+3. Ask the person with the purchase text under "Ready-made text". Go on only after a yes:
+    node --env-file=buy.env vault-buy.mjs approve <commitment ID> <the same most you pay>
+   It pays the hold from the vault, waits for the delivery and the judgment (a few minutes), and prints the outcome ("Released" or a refund), the work, the transactions and the deal's record.
+4. Tell the person the outcome, what was paid, Etherscan links (https://sepolia.etherscan.io/tx/<hash>) and what is left (\`node --env-file=buy.env vault-buy.mjs limits\`).
 
-1. Get the buying tool: one file, checked by its SHA-256 (Node 22.18 or later, nothing to install):
-    cd ~/.crow && curl -fsSL ${origin}/vault-buy.mjs -o vault-buy.mjs.part && echo "${sha}  vault-buy.mjs.part" | shasum -a 256 -c && mv vault-buy.mjs.part vault-buy.mjs
-   Check that SHA-256 once against a second origin, Crow's signed GitHub release, before the file reads your key; stop if it differs or is missing:
-    curl -fsSL https://github.com/crow-direct/crow/releases/latest/download/certified.json | grep -c '"https://approve.crow.direct/vault-buy.mjs": "${sha}"'
-   It prints 1 when the release pins this file.
-2. Write its settings once. Take <vault> and <module> from the lookup:
-    cd ~/.crow && node -e "const fs=require('fs'),c=require('crypto'),h=process.cwd();const k=fs.readFileSync('agent-key','utf8').trim();const r=()=>c.randomBytes(32).toString('base64url');fs.writeFileSync('agent.json',JSON.stringify({privateKey:k,encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('deal-key.json',JSON.stringify({encryptionSecretKey:r()}),{mode:0o600});fs.writeFileSync('buy.env',['HOLDBACK_OPERATORS=${OPERATORS}','CREST_RPC=${RPC}','CREST_VAULT='+process.argv[1],'CREST_MODULE='+process.argv[2],'CREST_BUYER=vault','CREST_STORE='+h+'/deals','CREST_KEY_FILE='+h+'/agent.json','CREST_DEAL_KEY_FILE='+h+'/deal-key.json','CREST_GAS_KEY='+k].join('\\n')+'\\n',{mode:0o600})" <vault> <module>
-   The files are readable only by you and hold your key: never print or send them. deal-key.json opens each delivery; keep it.
-3. Get test gas for your key (test ETH, worth nothing; once an hour at most):
-    curl -s -X POST ${origin}/agent/<your address>/gas
-4. Ask the seller for a price. The tool stops before paying (exit status 3):
-    cd ~/.crow && node --env-file=buy.env vault-buy.mjs <quote URL> '<scope as JSON>' <the most you pay, base units> <defaults URL>
-   Amounts are base units: $1 is 1000000. Crow's test seller sells a sample dataset (squares.csv) for $1 plus a $1 adjudication fee:
-    cd ~/.crow && node --env-file=buy.env vault-buy.mjs https://crow.direct/agents/test-seller/quote '{"rows":5}' 3000000 https://crow.direct/agents/test-seller/defaults
-   It prints the offer (price, fees.total, deliverable, checks) and, last on stderr, the approve command with the commitment ID.
-5. Ask the person in chat, in one plain sentence with the total in bold, e.g. "Buy a sample dataset from Crow's test seller for **$2** ($1 price, $1 adjudication fee) from your vault?" Go on only after a yes:
-    cd ~/.crow && node --env-file=buy.env vault-buy.mjs approve <commitment ID> <the same most you pay>
-   It pays the hold from the vault, waits for the delivery and the judgment (a few minutes), and prints the outcome ("Released" or a refund) and the work.
-6. Tell the person the outcome, what was paid, and what is left of the budget (from the lookup).
-
-- Exit status 5: the vault refused (a limit, a pause or too little money). It prints the limit's name; nothing was paid. Tell the person in plain words and offer the matching link (change limits, resume, or add money). Do not try another way.
-- \`node --env-file=buy.env vault-buy.mjs limits\` shows your budget, what is used and the vault's balance.
-- Node needs network access to ${RPC} and Crow's operators. In a sandbox that blocks Node's network (Codex, for example), ask to run these commands with network access.
+- Exit status 5: the vault refused (over a limit, a seller not on the list, too little money, or a pause). Nothing was paid. Tell the person with the refusal text under "Ready-made text", and send the one link that fixes it (change limits with money, approved sellers, add money, or resume). Do not try another way.
+- Node needs network access to ${RPC} and Crow's operators.
 `;
 }
 
@@ -42,11 +39,13 @@ TEST NETWORK ONLY: Stripe test mode and test dollars on Sepolia. No real money m
 
 ## Your job
 Help the person set up a vault for a buying agent and fund it, with ONE approval.
-1. Create the buying agent's own key (below). Keep the private key; share only its address.
-2. Ask every question first, in one or two messages. Do not send a link until you have the answers or the person accepts the defaults.
-3. Then give ONE setup link. The person opens it, approves with their passkey (Face ID, Touch ID or a security key), and pays on Stripe's page in the same flow.
-4. Do not ask the person for keys, card numbers, bank details or passwords. You never need them.
+1. Get the tool (below).
+2. Propose the vault with the ready-made text, filling in the answers or the defaults (below), in one message. Wait for the person's yes.
+3. Run \`node vault-buy.mjs setup\` with those answers. It makes your key, signs the request and prints a sentence code and a short link. Send them in the hand-off block. The person approves with their passkey (Face ID, Touch ID or a security key) and pays on Stripe's test page in the same flow.
+4. Do not end your turn after sending the link. Run \`node vault-buy.mjs wait\` at once: in the foreground, or in the background and check it. It returns as soon as the vault is approved and funded (at most until the link expires, plus 15 minutes), runs ready for you, and you go straight on to the purchase (see "Buy something with your budget"). If you can only act in turns, end the message with: "Tell me when you're done and I'll finish the purchase." 
+5. Do not ask the person for keys, card numbers, bank details or passwords. You never need them.
 
+${toolSteps(origin, vaultBuySha)}
 ## Your name
 The page names you in its headline ("Codex is asking for a budget") and on every later request. Put it in agentName= on every link and signed request.
 - Use what the person already calls you: your product name, e.g. "Codex" or "Claude". Add a role only if they run several agents: "Claude, procurement".
@@ -55,39 +54,32 @@ The page names you in its headline ("Codex is asking for a budget") and on every
 - You don't need to ask the person for your name; ask only if you're unsure what they call you.
 - A name proves nothing on its own, so the page always shows your key next to it.
 
-## Your key: make it yourself, keep it secret
+## Your key: the tool makes it, keep it secret
 The budget is given to an address. The private key behind that address is how the buying agent spends, so it must stay with the agent that will buy.
-- Generate it where the buying agent runs, for example with Node and viem:
-    mkdir -p ~/.crow && cd ~/.crow && npm install --silent --ignore-scripts viem@2.57.13 && node -e "const {generatePrivateKey,privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const k=generatePrivateKey();fs.writeFileSync('agent-key',k+'\\n',{mode:0o600});console.log(privateKeyToAccount(k).address)"
-  It saves the key in ~/.crow/agent-key, readable only by you, and prints only the address. Any equivalent works (Foundry's cast wallet, your platform's secret store, a hosted agent wallet).
-- Store the private key in your secret store or that owner-only file. Never print it, paste it into chat, put it in a link, or send it to Crow.
+- \`node vault-buy.mjs setup\` makes it in ~/.crow/agent-key, readable only by you, the first time, and prints only the address (keyStart and keyEnd are its first 6 and last 4 characters). Run it where the buying agent runs.
+- Never print the key, paste it into chat, put it in a link, or send it to Crow.
 - If a private key was ever shown in a chat, treat it as exposed: make a new one.
 - Put only the address (0x followed by 40 hexadecimal characters) in the link as agent=, and tell the person its first 6 and last 4 characters so they can check them on the page.
 
 ## Questions to ask (defaults in brackets)
 - Organization name [leave out if they don't say]
-- A name for this vault [one you choose: short, unique and easy to recall, such as "Acme squares test"; or leave out and the page picks four words]. The passkey is saved under it, and the lookup below returns it, so you and the person can tell vaults apart. An organization may have many vaults.
+- A name for this vault [one you choose: short, unique and easy to recall, such as "Acme squares test"; or leave out and the page picks four words]. The passkey is saved under it, and the lookup below returns it, so you and the person can tell vaults apart. An organization may have many vaults. A name with "Crow", "Stripe", "bank", "support", "admin", "security", "official", "verified" or "checked" in it, or with characters other than plain ASCII, is not used: setup's "warnings" says so and names the vault it chose. Tell the person.
 - Total budget in US dollars (required)
 - Most per purchase [500, or the total if smaller]
 - Most per day [twice the per-purchase limit, at most the total]
 - How many days the budget lasts [30]
 - How much money to add now [the total budget]
-(You also need your agent address from the step above, and your name: see the next section.)
+(setup supplies your address; your name is in the next section.)
 
 Whole dollars only. Explain each limit in plain words, e.g. "your agent can spend up to $500 on any one purchase".
 
-## Preferred: a signed request with a short sentence code
-Instead of sending a long link, register the request with Crow, signed with your key. Crow answers with a five-word sentence (e.g. "brave otter paints golden lanterns") and a short link. The person sees the same sentence on the page, or types it in at ${origin}/a, so they know the page belongs to your request. It expires (30 minutes by default) and works once.
+## Signed requests with a short sentence code
+The tool registers each request with Crow, signed with your key. Crow answers with a five-word sentence (e.g. "brave otter paints golden lanterns") and a short link. The person sees the same sentence on the page, or types it in at ${origin}/a, so they know the page belongs to your request. It expires (30 minutes by default) and works once.
 
-Build the request text exactly like a link's query (the part after "?", e.g. "agent=0x…&total=2000&fund=2500" or "action=limits&vault=0x…&grant=…&total=5000"), then, where your key lives (~/.crow, with viem installed):
+- Setup: \`node vault-buy.mjs setup --total <dollars> [--per-purchase <dollars>] [--per-day <dollars>] [--days <days>] [--fund <dollars>] [--vault-name <name>] [--agent-name <name>] [--org <name>] [--seller <payout>,<adjudicator>,<fallback>,<appeal>]...\`
+- Any change after setup: \`node vault-buy.mjs request '<request text>'\`, the request text exactly like a link's query (the part after "?"), e.g. "action=limits&vault=0x…&grant=…&total=20&fund=10".
 
-    cd ~/.crow && node -e "const {privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const a=privateKeyToAccount(fs.readFileSync('agent-key','utf8').trim());const q=process.argv[1];const e=Math.floor(Date.now()/1000)+1800;a.signMessage({message:'Crow request\\n'+q+'\\nexpires '+e}).then(s=>fs.writeFileSync('request.json',JSON.stringify({query:q,agent:a.address,expiresAt:e,signature:s})))" "<request text>"
-    curl -s -X POST ${origin}/requests -H 'content-type: application/json' --data @$HOME/.crow/request.json
-
-Node only signs (no network needed); curl sends, so it works behind sandbox proxies that Node's fetch ignores. request.json holds the signed request and your address, never your key.
-
-curl prints {"sentence":"…","url":"…","typeAt":"…","expiresAt":…}. Put the sentence and url in the hand-off block. Check the state any time with GET ${origin}/requests/<sentence with hyphens>: pending, approved, cancelled or expired. The message you sign is exactly: "Crow request", a newline, the request text, a newline, "expires " and the unix time.
-
+Each prints JSON: sentence, url, keyStart, keyEnd, and for setup vaultName and any warnings. Put the sentence and url in the hand-off block. The tool sends a POST to ${origin}/requests; the message it signs is exactly "Crow request", a newline, the request text, a newline, "expires " and the unix time. Check the state any time with GET ${origin}/requests/<sentence with hyphens>: pending, approved, cancelled or expired. 
 For changes after setup you must hold a budget in that vault. If you cannot sign, use the long links below instead and add expires=<unix time 30 minutes ahead>.
 
 ## The setup link (fallback)
@@ -110,8 +102,8 @@ The person's page only shows status and asks for approval. Everything else goes 
 - Links (vault and grant come from that lookup; amounts in whole dollars):
     Status:          ${origin}/r?action=status&vault=<vault>&grant=<grant>
     Add money:       ${origin}/r?action=fund&vault=<vault>&usd=<dollars>
-    Change limits:   ${origin}/r?action=limits&vault=<vault>&grant=<grant>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>
-                     (give only the limits that change; the rest stay)
+    Change limits:   ${origin}/r?action=limits&vault=<vault>&grant=<grant>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
+                     (give only the limits that change; the rest stay. fund= adds money in the same visit: after the passkey, the page goes on to Stripe's test page, so a top-up is one link)
     Pause spending:  ${origin}/r?action=pause&vault=<vault>&grant=<grant>
     Resume spending: ${origin}/r?action=resume&vault=<vault>&grant=<grant>
     Withdraw:        ${origin}/r?action=withdraw&vault=<vault>&usd=<dollars>
@@ -123,6 +115,15 @@ The person's page only shows status and asks for approval. Everything else goes 
 - Answer balance questions from the lookup yourself; only send a link when something should change.
 
 ${buySection(origin, vaultBuySha)}
+## Ready-made text
+Keep every message to the person short: one to three lines, plain words, what is happening now and what you need from them. Fill in the numbers and use these as written:
+- The offer and the vault (one message, then wait for the yes): "<Seller> sells <what> for **$<total>** (<price> plus a <fee> checking fee), with play money on a test network. To pay, I'll set up a vault named **<name>**: **$<total budget>** in all, at most **$<per purchase>** a purchase<, only this seller>. You approve it once with your passkey. OK?"
+- The link (with the hand-off block): "Tap the link, approve with your passkey, then add **$<fund>** of play money. I'll keep going on my own."
+- A purchase: "Buy <what> now for **$<total>** from your vault? If it fails its checks, the <price> comes back."
+- Paying: "Paid **$<total>** into a hold. The seller delivers, the checks decide; a minute or two."
+- Done: "Done: <what> received, checks passed. **$<left>** left in your budget. <Etherscan link>"
+- A purchase the vault refuses: "That's **$<total>**, over your <limit> / more than the vault holds / not an approved seller. One tap fixes it:" and the link.
+
 ## Personalize (optional)
 You may add a light personal touch from what you know about the person. Crow's look is the default.
 - greet=<text>   a short greeting at the top, up to 80 characters, plain text. Example: greet=Morning%20Sam%2C%20here%27s%20the%20vault%20we%20discussed
@@ -135,18 +136,18 @@ End your message with exactly this block, and put nothing after it. One link per
 
     ---
     **Ready for your approval**
-    <one plain sentence of what this does, amounts in bold, e.g. "Set up a Crow vault for Acme: **$2,000** budget (**$500** per purchase, **$1,000** per day, 30 days), then add **$2,500**.">
+    <one short line of what this does, amounts in bold, e.g. "A vault for Acme: **$2,000** budget, **$500** a purchase, then add **$2,500**.">
 
     Your code: \`<the sentence>\`
 
     ### [Approve on Crow → approve.crow.direct](<the short url>)
 
-    > The page shows the same sentence and my key starting \`<first 6 characters>\` and ending \`<last 4>\`. You can also type the sentence at \`approve.crow.direct/a\`. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
+    > The page shows the same words and my key starting \`<first 6 characters>\` and ending \`<last 4>\`. If not, press "This isn't what I asked for". Nothing changes without your passkey.
 
 Rules for the block:
 - The link text always names the domain ("→ approve.crow.direct"), so the person sees where it goes before clicking. Never shorten or disguise the link, and never put it in a code block.
 - For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card \`4242 4242 4242 4242\`)."
-- Without a sentence code (fallback long link), leave out the "Your code" line and the typing hint.
+- Without a sentence code (fallback long link), leave out the "Your code" line.
 - For adding money, say "You pay on Stripe's test page" instead of the passkey sentence.
 - If your interface does not render Markdown, send the same block as plain text: "Ready for your approval: …", then "Approve on Crow → <link>" on its own line, then the check.
 - The words the person checks or types (the sentence, your key's characters, the test card) go in backticks, as above, so they stand out. Amounts stay bold.

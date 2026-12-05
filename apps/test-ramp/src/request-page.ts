@@ -1,19 +1,20 @@
 export const STYLE = `
 :root{--page:#fdfcf9;--band:#f6f3ec;--ink:#2a2a2c;--ink2:#5d5d60;--ink3:#85837e;--line:#d6d0c4;--hair:#e6e0d5;--paid:#1d6b45;--paidwash:#e2eee4;--warn:#b0233c;--warnwash:#f7e1e4;--accent:#d63d00}
-*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
-main{max-width:600px;margin:32px auto 64px;padding:0 16px}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:24px}
+*{box-sizing:border-box}body{overflow-wrap:anywhere;word-break:break-word;margin:0;background:var(--page);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
+main{max-width:600px;margin:12px auto 40px;padding:0 12px}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .brand{font-size:22px;font-weight:600}.pill{font-size:13px;color:var(--ink2);border:1px solid var(--line);border-radius:999px;padding:4px 12px}
-section{background:#fff;border:1px solid var(--hair);border-radius:18px;padding:24px;margin-bottom:16px}section.off{display:none}
-h1{margin:0 0 8px;font-size:28px}h2{margin:0 0 8px;font-size:20px}p{margin:0 0 16px;color:var(--ink2)}ul{margin:0;padding-left:20px}li{margin:6px 0}
+section{background:#fff;border:1px solid var(--hair);border-radius:18px;padding:18px;margin-bottom:12px;min-width:0}section.off{display:none}
+h1{margin:0 0 10px;font-size:22px;line-height:1.25}h2{margin:0 0 8px;font-size:20px}p{margin:0 0 16px;color:var(--ink2)}ul{margin:0;padding-left:20px}li{margin:3px 0}#summary li{font-size:15px}
 button{font:inherit;cursor:pointer;border-radius:12px;padding:13px 16px;border:1px solid var(--line);background:#fff;color:var(--ink)}
-button.go{width:100%;margin-top:20px;border:0;background:var(--accent);color:var(--page);font-weight:600}button:disabled{opacity:.5;cursor:default}
-.warn{background:var(--warnwash);color:var(--warn);border-radius:12px;padding:12px 14px;margin-top:16px;font-size:15px}.warn li{margin:4px 0}
+button.go{width:100%;margin-top:14px;border:0;background:var(--accent);color:var(--page);font-weight:600}button:disabled{opacity:.5;cursor:default}
+.warn{background:var(--warnwash);color:var(--warn);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:14px}.warn li{margin:3px 0}#summary li{font-size:15px}
 .done{color:var(--paid);font-weight:600;margin-top:12px}.err{color:var(--warn);font-size:14px;margin-top:8px}
 .sheet{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px;background:var(--band)}
 .key{font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-all;background:var(--band);border-radius:10px;padding:12px;margin:8px 0}
 .bar{height:14px;border-radius:999px;background:var(--hair);overflow:hidden;margin:10px 0 6px}.bar span{display:block;height:100%;background:var(--paid);border-radius:999px;transition:width .6s}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.stat{background:var(--band);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--ink2)}.stat b{display:block;font-size:22px;color:var(--ink)}
 a{color:var(--ink)}
+.note{font-size:14px;color:var(--ink2);margin-top:6px}details.more{margin-top:14px;font-size:15px;color:var(--ink2)}details.more summary{cursor:pointer;color:var(--ink);font-weight:600;padding:6px 0}details.more ul{margin-top:6px}
 .asks{display:flex;flex-direction:column;gap:8px}.asks button{text-align:left;padding:11px 14px;font-size:15px}
 `;
 
@@ -29,7 +30,7 @@ async function post(path,body){const r=await fetch(path,{method:'POST',headers:{
 function line(el,text,cls){const d=document.createElement('div');d.textContent=text;if(cls)d.className=cls;el.appendChild(d);return d}
 function link(el,href,text){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=text;el.appendChild(a)}
 function list(el,items){const ul=document.createElement('ul');items.forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li)});el.appendChild(ul)}
-function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Going ahead in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
+function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';u.style.whiteSpace='nowrap';u.style.flex='none';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Going ahead in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
 function dollars(n){return '$'+String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
 function headline(c){const amt=c.usd?dollars(c.usd):'';const n=(c.request&&c.request.agentName)||c.agentName||'';const who=n||'Your agent';const whom=n||'your agent';return {setup:who+' is asking for a budget',status:'Your vault',fund:'Add '+amt+' to your vault',withdraw:'Send '+amt+' back to your bank',limits:who+' is asking to change its budget',pause:'Pause '+whom+(n?'’s':"'s")+' spending',resume:'Let '+whom+' spend again',budget:who+' is asking for a new budget',sellers:who+' is asking to change its approved sellers'}[c.action]}
 function doing(c){const amt=c.usd?dollars(c.usd):'';return {setup:'Setting up your vault and budget…',limits:'Updating the budget…',pause:'Pausing spending…',resume:'Turning spending back on…',budget:'Setting up the new budget…',sellers:'Updating the approved sellers…',withdraw:'Sending '+amt+' back to your bank…'}[c.action]||'Saving…'}
@@ -57,7 +58,7 @@ async function status(){
 function entry(){
   label('Enter your code');$('safe').style.display='none';
   $('title').textContent='Enter your code';$('intro').textContent='Type the sentence your agent gave you, for example "brave otter paints golden lanterns". Typing it here yourself is the safest way to know you are on the real Crow page.';
-  $('summary').textContent='';const i=document.createElement('input');i.id='codein';i.placeholder='five words';i.autocomplete='off';i.spellcheck=false;i.style.cssText='width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:20px';$('summary').appendChild(i);
+  $('summary').textContent='';line($('summary'),'Type the sentence your agent gave you, for example "brave otter paints golden lanterns".','note');const i=document.createElement('input');i.id='codein';i.placeholder='five words';i.autocomplete='off';i.spellcheck=false;i.style.cssText='width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:20px';$('summary').appendChild(i);
   $('go').textContent='Continue';$('go').disabled=false;$('notme').style.display='none';
   $('go').onclick=()=>{const w=i.value.toLowerCase().split(/[^a-z]+/).filter(Boolean);if(w.length!==5){line($('out'),'Enter all five words.','err');return}location.href='/a/'+w.join('-')};
   i.addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
@@ -75,7 +76,11 @@ async function start(){
     $('title').textContent=headline(C);
     label(C.action==='status'?'Status':C.action==='fund'?'Ready to pay':'Approval needed');
     if(C.action==='status'||C.action==='fund')$('safe').style.display='none';
-    $('summary').textContent='';list($('summary'),C.summary);
+    const FULL=/0x[0-9a-fA-F]{40}/;let shown=C.summary.filter(t=>!FULL.test(t));let hidden=C.summary.length-shown.length;
+    if(C.action==='setup'){const r=C.request,who=r.agentName||'Your agent',ends=new Date(Date.now()+Number(r.days)*864e5).toUTCString().slice(5,16);const sellers=C.summary.filter(t=>t.startsWith('• ')).map(t=>t.slice(2)).map(t=>t.includes(' (checked against ')?t.split(' (checked against ')[0]+' (checked)':/^a seller your agent named/.test(t)?'a seller your agent named (not checked by Crow)':t.split(',')[0]);
+      shown=[who+' may spend '+dollars(r.total)+' in total: up to '+dollars(r.perPurchase)+' per purchase and '+dollars(r.perDay)+' per day, until '+ends,...(sellers.length?['Only to: '+sellers.join('; ')]:[]),'You add '+dollars(r.fund)+' by bank or card next','Vault name: “'+r.vaultName+'”'];hidden=0}
+    $('summary').textContent='';list($('summary'),shown);line($('summary'),hidden?(hidden===1?'One line names full addresses':hidden+' lines name full addresses')+': open Details below to check them.':'Every address and limit: Details, below.','note');
+    $('detailsbody').textContent='';line($('detailsbody'),'Everything this approves, in full:');list($('detailsbody'),C.summary);
     if(C.warnings.length){const w=document.createElement('div');w.className='warn';line(w,'Check before you approve:');list(w,C.warnings);$('summary').appendChild(w)}
     if(C.action==='status'){$('go').style.display='none';$('intro').textContent='What your vault holds and what your agent may spend.'}
     else{$('go').textContent=BUTTONS[C.action];$('go').disabled=false}
@@ -84,12 +89,16 @@ async function start(){
 }
 
 let SETUP=null;
+const FOLD=['handshake','summary','safe','notme'];
+function fold(on){FOLD.forEach(id=>{const e=$(id);if(on){e.dataset.was=e.style.display;e.style.display='none'}else e.style.display=e.dataset.was||''})}
+function done(){fold(true);$('go').style.display='none'}
 async function signAndSend(prepared,secs,out,btn,reviewed){
-  if(!reviewed){const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Confirm with your passkey');list(sheet,prepared.display);out.appendChild(sheet)}
+  if(!reviewed){$('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),prepared.display)}
   btn.textContent='Waiting for your Face ID or Touch ID…';
   const allow=S.credentialId?[{type:'public-key',id:fromB64u(S.credentialId)}]:[];
   const a=await navigator.credentials.get({publicKey:{challenge:hexBytes(prepared.hash),allowCredentials:allow,userVerification:'preferred',timeout:60000}});
-  if(!(await countdown(out,secs)))return null;
+  fold(true);window.scrollTo(0,0);
+  if(!(await countdown(out,secs))){fold(false);return null}
   btn.textContent=doing(C);
   return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,code:CODE||undefined,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
 }
@@ -107,16 +116,16 @@ $('go').onclick=async()=>{
       btn.textContent='Getting this ready…';
       SETUP=await post('/r/prepare',{publicKey:b64u(spki),...SRC});
       label('Check once more');$('title').textContent='Your passkey is ready';
-      const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Since this is your first setup, please check the details once more:');list(sheet,SETUP.display);out.appendChild(sheet);
+      $('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),SETUP.display);line(out,'Since this is your first setup, check the summary above once more. Every line in full: Details, below.','note');
       btn.textContent='Looks right, approve with Face ID or Touch ID';btn.disabled=false;
       return;
     }
     if(C.action==='setup'){
-      const p=SETUP;const keep=out.firstChild;out.textContent='';if(keep)out.appendChild(keep);
+      const p=SETUP;out.textContent='';
       const r=await signAndSend(p,3,out,btn,true);
       if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent='Looks right, approve with Face ID or Touch ID';return}
       S.vault=r.vault;S.grant=r.grantId;save(S);C.vault=r.vault;C.grant=r.grantId;
-      btn.textContent='Approved';label('Approved');$('title').textContent='Your agent has its budget';const d=line(out,'Your vault is ready. ','done');link(d,r.receipt,'Receipt on the network');
+      done();btn.textContent='Approved';label('Approved');$('title').textContent='Your agent has its budget';const d=line(out,'Your vault is ready. ','done');link(d,r.receipt,'Receipt on the network');
       const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.request.fund)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:S.vault,usd:C.request.fund,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);
       status();return;
     }
@@ -124,7 +133,8 @@ $('go').onclick=async()=>{
     const p=await post('/r/prepare-action',SRC);
     const r=await signAndSend(p,C.action==='withdraw'?5:3,out,btn);
     if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent=idle;return}
-    btn.textContent='Done';label('Approved');const d=line(out,'Approved and sent. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
+    done();btn.textContent='Done';label('Approved');$('title').textContent={limits:'Budget updated',pause:'Spending paused',resume:'Spending is back on',budget:'New budget set',sellers:'Approved sellers updated',withdraw:'Withdrawal sent'}[C.action]||'Approved';const d=line(out,'Approved and sent. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
+    if(C.action==='limits'&&C.usd){const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.usd)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);f.scrollIntoView({block:'nearest'})}
     status();
   }catch(e){line(out,e.message,'err');btn.disabled=false;btn.textContent=idle}
 };
@@ -157,19 +167,20 @@ start();
 export const REQUEST_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crow Vault setup</title><style>${STYLE}</style></head><body><main>
 <header><div class="brand">Crow</div><div class="pill">Test network only</div></header>
 
-<section id="req"><div id="greet" style="display:none;font-size:15px;color:var(--ink2);margin-bottom:6px"></div><div id="eyebrow" style="font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--ink2);margin-bottom:6px">Crow Vault</div><h1 id="title">Your vault</h1><p id="intro">Crow Vault holds money for your AI agents. They can spend only within limits you approve, and only you can change them.</p>
-<details style="margin:-6px 0 16px;font-size:15px;color:var(--ink2)"><summary style="cursor:pointer;color:var(--ink)">How Crow Vault works</summary><ul style="margin-top:8px">
+<section id="req"><div id="greet" style="display:none;font-size:15px;color:var(--ink2);margin-bottom:6px"></div><div id="eyebrow" style="font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--ink2);margin-bottom:4px">Crow Vault</div><h1 id="title">Your vault</h1>
+<div id="handshake" style="display:none;border:2px solid var(--ink);border-radius:14px;padding:10px 12px;margin:0 0 12px"><div style="font-size:12px;color:var(--ink2)">Does this match the sentence your agent showed you?</div><div id="hs-sentence" style="font-size:18px;font-weight:600;margin:2px 0"></div><div id="hs-agent" style="font-size:13px;color:var(--ink2)"></div></div>
+<div id="summary">Reading the request…</div>
+<button class="go" id="go" disabled>Approve</button>
+<div id="out"></div><div id="fundout"></div>
+<p id="safe" style="font-size:13px;color:var(--ink2);margin:8px 0 0;text-align:center">Nothing happens without your Face ID or Touch ID.</p>
+<button id="notme" style="width:100%;margin-top:4px;border:0;background:none;color:var(--ink2);text-decoration:underline;font-size:15px;padding:8px">This isn't what I asked for</button>
+<div id="notmepanel" style="display:none" class="sheet"><div id="notmestate" style="font-weight:600;margin-bottom:6px"></div><div style="color:var(--ink2);font-size:15px">Don't approve anything you didn't ask for. If you did ask your agent, tell it: "That link didn't match what I wanted; send a new one." If you didn't ask for anything, close this page. Without your passkey nothing can change.</div></div>
+<details class="more" id="more"><summary>Details</summary><div id="detailsbody"></div>
+<p id="intro" style="margin:12px 0 6px">Crow Vault holds money for your AI agents. They can spend only within limits you approve, and only you can change them.</p><ul>
 <li>Your money stays in your vault, an account only your passkey controls.</li>
 <li>Your agent gets its own key, with spending limits it can't change.</li>
 <li>Every change needs your Face ID or Touch ID, and you can pause your agent at any time.</li>
-<li>Test network only: Stripe test mode and test dollars, worth nothing.</li></ul></details>
-<div id="handshake" style="display:none;border:2px solid var(--ink);border-radius:14px;padding:16px;margin:0 0 16px"><div style="font-size:13px;color:var(--ink2)">Does this match the sentence your agent showed you?</div><div id="hs-sentence" style="font-size:26px;font-weight:600;margin:6px 0"></div><div id="hs-agent" style="font-size:13px;color:var(--ink2)"></div></div>
-<div id="summary">Reading the request…</div>
-<p id="safe" style="font-size:14px;color:var(--ink2);margin:12px 0 0">Nothing happens without your Face ID or Touch ID.</p>
-<button class="go" id="go" disabled>Approve</button>
-<button id="notme" style="width:100%;margin-top:10px;border:0;background:none;color:var(--ink2);text-decoration:underline;font-size:15px">This isn't what I asked for</button>
-<div id="notmepanel" style="display:none" class="sheet"><div id="notmestate" style="font-weight:600;margin-bottom:6px"></div><div style="color:var(--ink2);font-size:15px">Don't approve anything you didn't ask for. If you did ask your agent, tell it: "That link didn't match what I wanted; send a new one." If you didn't ask for anything, close this page. Without your passkey nothing can change.</div></div>
-<div id="out"></div><div id="fundout"></div></section>
+<li>Test network only: Stripe test mode and test dollars, worth nothing.</li></ul></details></section>
 
 <section id="status" class="off"><h2>Your vault</h2>
 <div class="stats" style="margin-top:0"><div class="stat">In your vault<b id="bal">…</b></div></div>
