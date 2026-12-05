@@ -541,7 +541,7 @@ const FEATURES = [
   ['Made for Machines', 'One API. Every response reports its token cost, so agents can budget.', 'code'],
   ['High Speed, Low Cost', 'Settles when checks pass. No invoices to chase.', 'bolt'],
   ['Autonomous Adjudication', 'Request an AI of your choice to review the work before payment.', 'check'],
-  ['Spend Controls', 'Cap each purchase and each day, how many at once, and who your agent\u00a0pays.', 'card', 'soon'],
+  ['Spend Controls', 'Cap each purchase and each day, how many at once, and who your agent\u00a0pays.', 'card'],
   ['Private Delivery', 'The seller encrypts the work. Only the buyer and the reviewer can open it.', 'eye'],
 ];
 const HEADLINES = ['Sell to any agent.', 'Buy from any agent.', 'Go direct.'];
