@@ -431,15 +431,27 @@ describe('owner commands', () => {
     assert.deepEqual(own.calls[2]!.args, ['plan', '/owner', 'resume']);
   });
 
-  it('refuses an approval link that is not a plain web link, and relays the signer\'s refusal of a seller change', async () => {
-    const own = fakeRunner((args) => (args[2] === 'seller'
-      ? { code: 1, lines: [], stderr: 'approve.crow.direct cannot add a seller yet: it has no link that opens a new budget for a changed rules file and lists its sellers. This vault is owned by a passkey, so the change needs that link. Nothing changed.\n' }
-      : { lines: [{ approve: { says: 'Pause.', url: 'javascript:alert(1)' } }] }));
+  it('refuses an approval link that is not a plain web link', async () => {
+    const own = fakeRunner(() => ({ lines: [{ approve: { says: 'Pause.', url: 'javascript:alert(1)' } }] }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670030.000100', text: '<@UCROW> pause spending' }));
     assert.equal(made('chat.postMessage')[0]!.body.text, 'No change was planned: the owner signer gave no approval link.');
+  });
+
+  it('posts the budget link for a new seller, then says when the runner moved to the new agent', async () => {
+    let live = 0;
+    const own = fakeRunner((args) => {
+      if (args[0] === 'plan') return { lines: [{ approve: { action: 'budget', says: 'Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab).', url: 'https://approve.crow.direct/r?action=budget&vault=0xbe&agent=0xa2&from=1&rules=0x00&seller=0x01&seller=0x02&expires=1', adopt: { newAgent: '0xa2', newFolder: '/agent-0a1b2c3d' } } }] };
+      if (args[0] === 'adopt') return { lines: [++live < 3 ? { status: 'waiting' } : { status: 'done', newAgent: '0xa2' }] };
+      return {};
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670031.000100', text: '<@UCROW> add seller the robotics lab' }));
-    assert.match(made('chat.postMessage')[1]!.body.text, /^No change was planned: approve\.crow\.direct cannot add a seller yet/);
+    assert.deepEqual(own.calls[0]!.args, ['plan', '/owner', 'seller', 'the', 'robotics', 'lab']);
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOWNER> Give a new agent key the current budget under the staged rules with-lab\.json/);
+    await new Promise((ok) => setTimeout(ok, 60));
+    assert.deepEqual(own.calls.filter((c) => c.args[0] === 'adopt').map((c) => c.args), [['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d']]);
+    assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The new budget is live. Agent 0xa2 now buys under the new rules.');
   });
 
   it('reports a refused change plainly', async () => {

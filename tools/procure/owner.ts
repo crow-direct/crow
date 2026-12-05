@@ -10,7 +10,7 @@ import { checkRules, rulesHash, type Rules } from './rules.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface Caps { perSpend: string; perPeriod: string; lifetime: string; maxOpen: number; period: number; expiresAt: number; mayDelegate: boolean; list: string }
-export interface GrantState { id: string; caps: Caps; open: number; closed: boolean }
+export interface GrantState { id: string; parent: string; caps: Caps; open: number; closed: boolean }
 
 export interface OwnerChain {
   chainId(): Promise<number>;
@@ -36,7 +36,7 @@ export interface OwnerConfig {
   approve: { base: string; signed: boolean };
 }
 
-export type ApprovalKind = 'limits' | 'pause' | 'resume';
+export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget';
 
 export interface Approval {
   action: ApprovalKind;
@@ -46,6 +46,7 @@ export interface Approval {
   url: string;
   expiresAt: number;
   sentence?: string;
+  adopt?: { newAgent: string; newFolder: string };
 }
 
 export interface Plan {
@@ -68,7 +69,7 @@ export interface Plan {
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const APPROVE_BASE = 'https://approve.crow.direct';
 export const LINK_LIFETIME_S = 24 * 3600;
-export const NO_SELLER_ACTION = 'approve.crow.direct cannot add a seller yet: it has no link that opens a new budget for a changed rules file and lists its sellers. This vault is owned by a passkey, so the change needs that link. Nothing changed.';
+export const MAX_LINK_SELLERS = 20;
 export const NO_KEY_PAUSE = 'Pause and resume from chat work only for a vault set up at approve.crow.direct, owned by a passkey. This vault is owned by a key, and owner.ts has no pause step for it. Nothing changed.';
 const lc = (x: unknown) => String(x ?? '').toLowerCase();
 const HASH = /^0x[0-9a-f]{64}$/;
@@ -177,9 +178,9 @@ export function wholeDollars(base: string, decimals: number, what: string): stri
   return (BigInt(base) / d).toString();
 }
 
-export async function planApproval(dir: string, chain: OwnerChain, args: J, nowS = Math.floor(Date.now() / 1000)): Promise<Approval> {
+export async function planApproval(dir: string, chain: OwnerChain, args: J, nowS = Math.floor(Date.now() / 1000), newFolder: (bytes: Buffer, name: string) => string = (b, n) => newAgentFolder(dir, b, n)): Promise<Approval> {
   const c = readOwnerConfig(dir);
-  if (args?.kind === 'rules') throw new Error(NO_SELLER_ACTION);
+  if (args?.kind === 'rules') return budgetApproval(c, await planRules(dir, chain, String(args.query), newFolder), nowS);
   if (c.decimals !== 6) throw new Error(`approve.crow.direct counts the token with 6 decimals, and owner.json says ${c.decimals}. Nothing changed.`);
   const a = agentOf(c.agentLink);
   if (a.vault !== c.vault) throw new Error('the current agent belongs to another vault');
@@ -207,6 +208,37 @@ export async function planApproval(dir: string, chain: OwnerChain, args: J, nowS
   if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
   return { action: args.kind, says, lines, query, url: `${c.approve.base}/r?${query}`, expiresAt };
+}
+
+function budgetApproval(c: OwnerConfig, p: Plan, nowS: number): Approval {
+  const entries = [...new Set(p.sellers!.map((x) => x.counterparty))];
+  if (entries.some((e) => !HASH.test(e))) throw new Error('a seller entry from the Holdback module is not 32 bytes of hex. Nothing changed.');
+  if (entries.length > MAX_LINK_SELLERS) throw new Error(`approve.crow.direct takes at most ${MAX_LINK_SELLERS} approved sellers in one budget, and the staged rules file ${p.staged} names ${entries.length} (one per seller and adjudicator set). Nothing changed.`);
+  const q: Array<[string, string]> = [['action', 'budget'], ['vault', c.vault], ['agent', p.newAgent!], ['from', BigInt(p.grant).toString()], ['rules', p.rulesSha256!], ...entries.map((e): [string, string] => ['seller', e]), ...(p.closeOld ? [['close', '1'] as [string, string]] : [])];
+  const expiresAt = nowS + LINK_LIFETIME_S;
+  if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
+  const query = new URLSearchParams(q).toString();
+  const names = [...new Set(p.sellers!.map((x) => x.vendor))];
+  const says = `Give a new agent key the current budget under the staged rules ${p.staged}, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.join(', ')})${p.closeOld ? ', and close the old budget' : ''}.`;
+  return { action: 'budget', says, lines: describePlan(p, c.decimals), query, url: `${c.approve.base}/r?${query}`, expiresAt, adopt: { newAgent: p.newAgent!, newFolder: p.newFolder! } };
+}
+
+export async function adoptIfLive(dir: string, chain: OwnerChain, folder: string): Promise<J> {
+  const cfg = readOwnerConfig(dir);
+  const at = resolve(folder);
+  if (dirname(at) !== dirname(resolve(dir)) || !/^agent-[0-9a-f]{8}$/.test(basename(at))) throw new Error('the new agent folder is not one owner.ts made next to the owner folder');
+  const n = agentOf(at);
+  if (n.vault !== cfg.vault) throw new Error('the new agent folder names another vault');
+  if (realpathSync(at) === realpathSync(cfg.agentLink)) return { status: 'done', newAgent: n.agent };
+  const g = await chain.grantOf(n.agent);
+  if (!g || g.closed) return { status: 'waiting' };
+  const want = `0x${BigInt(grantIdOf(BigInt(g.parent), n.agent, rulesHash(readFileSync(join(at, 'rules.json'))))).toString(16).padStart(64, '0')}`;
+  if (g.id !== want) return { status: 'refused', why: "the new agent's budget is not tied to its rules file" };
+  const tmp = `${cfg.agentLink}.next`;
+  if (existsSync(tmp)) unlinkSync(tmp);
+  symlinkSync(at, tmp);
+  renameSync(tmp, cfg.agentLink);
+  return { status: 'done', newAgent: n.agent, grant: g.id };
 }
 
 export const requestMessage = (query: string, expiresAt: number) => `Crow request\n${query}\nexpires ${expiresAt}`;
@@ -334,10 +366,10 @@ export function replanner(dir: string, chain: OwnerChain) {
   };
 }
 
-export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { signer?: () => Promise<SignMessage>; post?: Post; nowS?: number } = {}): Promise<J> {
+export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { signer?: () => Promise<SignMessage>; post?: Post; nowS?: number; newFolder?: (bytes: Buffer, name: string) => string } = {}): Promise<J> {
   const cfg = readOwnerConfig(dir);
   if (await ownedByPasskey(chain)) {
-    let ap = await planApproval(dir, chain, args, o.nowS);
+    let ap = await planApproval(dir, chain, args, o.nowS, o.newFolder);
     if (cfg.approve.signed) ap = await openSignedRequest(cfg.approve.base, ap, await (o.signer ?? (() => agentSigner(cfg.agentLink)))(), o.post ?? httpPost);
     return { approve: ap, lines: ap.lines };
   }
@@ -348,7 +380,7 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
 
 export async function main(argv: string[]): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
-  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch <owner folder> …'); return 2; }
+  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt <owner folder> …'); return 2; }
   const dir = resolve(dirRaw);
   if (cmd === 'request') {
     const [h, by] = rest;
@@ -377,6 +409,11 @@ export async function main(argv: string[]): Promise<number> {
     console.log(JSON.stringify(await planCommand(dir, chain, args)));
     return 0;
   }
+  if (cmd === 'adopt') {
+    const r = await adoptIfLive(dir, chain, String(rest[0]));
+    console.log(JSON.stringify(r));
+    return r.status === 'refused' ? 4 : 0;
+  }
   if (cmd === 'sign') {
     const r = await signRequest(dir, String(rest[0]), chain, localConfirm, replanner(dir, chain));
     console.log(JSON.stringify(r));
@@ -394,7 +431,7 @@ export async function main(argv: string[]): Promise<number> {
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   }
-  console.error('owner.ts show|plan|request|status|sign|watch <owner folder> …');
+  console.error('owner.ts show|plan|request|status|sign|watch|adopt <owner folder> …');
   return 2;
 }
 

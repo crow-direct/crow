@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlink
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NO_KEY_PAUSE, NO_SELLER_ACTION, openSignedRequest, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+import { adoptIfLive, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -36,7 +36,7 @@ function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: b
   const link = join(root, 'agent');
   symlinkSync(agentDir, link);
   writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, ...(o.noKey ? {} : { key: { file: join(dir, 'owner-key.json') } }), ...(o.close ? { closeOldGrant: true } : {}), ...(o.approve ? { approve: o.approve } : {}) }));
-  const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
+  const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, parent: '1', caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
   const sent: Step[] = [];
   const chain: OwnerChain = {
     chainId: async () => 11155111,
@@ -194,13 +194,61 @@ describe('owner changes for a vault owned by a passkey', () => {
     await expect(planCommand(k.dir, k.chain, { kind: 'pause' })).rejects.toThrow(NO_KEY_PAUSE);
   });
 
-  it('refuses a seller change for a passkey vault, naming the missing link, without making a new agent', async () => {
-    const w = world({ passkey: true, noKey: true });
+  it('turns a seller change into one budget link: the new agent, the old budget copied, the rules SHA-256 and every seller entry', async () => {
+    const w = world({ passkey: true, noKey: true, close: true });
     mkdirSync(join(w.dir, 'staged'));
     writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
-    await expect(planCommand(w.dir, w.chain, { kind: 'rules', query: 'the robotics lab' })).rejects.toThrow(NO_SELLER_ACTION);
-    expect(existsSync(join(w.root, 'agent-new'))).toBe(false);
+    const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'the robotics lab' }, { nowS: NOW, newFolder: w.newFolder });
+    const p = await planRules(w.dir, w.chain, 'the robotics lab', w.newFolder);
+    const u = new URL(r.approve.url);
+    expect(u.origin + u.pathname).toBe('https://approve.crow.direct/r');
+    expect(u.searchParams.get('action')).toBe('budget');
+    expect(u.searchParams.get('vault')).toBe(VAULT);
+    expect(u.searchParams.get('agent')).toBe(NEW);
+    expect(u.searchParams.get('from')).toBe(GRANT);
+    expect(u.searchParams.get('rules')).toBe(p.rulesSha256);
+    expect(u.searchParams.getAll('seller')).toEqual(p.sellers!.map((x) => x.counterparty));
+    expect(u.searchParams.get('close')).toBe('1');
+    expect(u.searchParams.get('expires')).toBe(String(NOW + 86400));
+    expect(r.approve.says).toBe('Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab), and close the old budget.');
+    expect(r.approve.adopt).toEqual({ newAgent: NEW, newFolder: join(w.root, 'agent-new') });
+    expect(existsSync(join(w.dir, 'pending'))).toBe(false);
     expect(w.sent).toEqual([]);
+    const open = world({ passkey: true, noKey: true, close: true, open: 1 });
+    mkdirSync(join(open.dir, 'staged'));
+    writeFileSync(join(open.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
+    expect(new URL((await planApproval(open.dir, open.chain, { kind: 'rules', query: 'robotics lab' }, NOW, open.newFolder)).url).searchParams.has('close')).toBe(false);
+  });
+
+  it('refuses a budget link with more than 20 seller entries', async () => {
+    const w = world({ passkey: true, noKey: true });
+    mkdirSync(join(w.dir, 'staged'));
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, seller: `0x${(i + 160).toString(16).repeat(20)}`, policy: 'auto', name: i === 19 ? 'last lab' : `seller ${i}` }));
+    writeFileSync(join(w.dir, 'staged', 'many.json'), JSON.stringify(rules([TEST, ...many])));
+    await expect(planApproval(w.dir, w.chain, { kind: 'rules', query: 'last lab' }, NOW, w.newFolder)).rejects.toThrow(/at most 20 approved sellers in one budget, and the staged rules file many\.json names 21/);
+  });
+
+  it('moves the runner to the new agent only once its budget, tied to its rules file, is live', async () => {
+    const w = world({ passkey: true, noKey: true });
+    const folder = join(w.root, 'agent-0a1b2c3d');
+    mkdirSync(folder);
+    const bytes = JSON.stringify(rules([TEST, LABV]));
+    writeFileSync(join(folder, 'agent.json'), JSON.stringify({ agent: NEW, vault: VAULT, module: `0x${'bf'.repeat(20)}`, vaultClient: { dir: '/x', commit: 'c' } }));
+    writeFileSync(join(folder, 'rules.json'), bytes);
+    expect(await adoptIfLive(w.dir, w.chain, folder)).toEqual({ status: 'waiting' });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+    w.grants.set(NEW, { id: `0x${'99'.repeat(32)}`, parent: '7', caps: { ...CAPS }, open: 0, closed: false });
+    expect(await adoptIfLive(w.dir, w.chain, folder)).toMatchObject({ status: 'refused' });
+    const { rulesHash } = await import('./rules.ts');
+    const seen: bigint[] = [];
+    setGrantIdOf((parent, agent, salt) => { seen.push(parent); return `0x${Buffer.from(`${agent}${salt}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`; });
+    const id = `0x${Buffer.from(`${NEW}${rulesHash(Buffer.from(bytes))}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`;
+    w.grants.set(NEW, { id, parent: '7', caps: { ...CAPS }, open: 0, closed: false });
+    expect(await adoptIfLive(w.dir, w.chain, folder)).toEqual({ status: 'done', newAgent: NEW, grant: id });
+    expect(readlinkSync(w.link)).toBe(folder);
+    expect(seen.at(-1)).toBe(7n);
+    expect(await adoptIfLive(w.dir, w.chain, folder)).toEqual({ status: 'done', newAgent: NEW });
+    await expect(adoptIfLive(w.dir, w.chain, join(w.root, 'elsewhere'))).rejects.toThrow(/not one owner\.ts made/);
   });
 
   it('opens a signed request with a sentence code when owner.json asks for one, signed by the agent key', async () => {

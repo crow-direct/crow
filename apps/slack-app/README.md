@@ -120,4 +120,4 @@ If the app runs on the always-on machine, the config lives there. Change it on t
 - The app keeps which thread holds which job, and which message holds each offer, in memory. After a restart, buttons still work, because each button carries its request and job, and the runner keeps the state. The thread doesn't show the steps of a deal that finished while the app was down. `procure.ts show <job> status` does.
 - An edited message doesn't start or change a purchase; only a new mention does.
 - The seller half offers nothing until the seller tool is wired.
-- For a vault owned by a passkey, the app posts the approval link but does not report when the owner approves it. Adding a seller is refused for such a vault until approve.crow.direct has a link for it.
+- For a vault owned by a passkey, the app reports only an approved new budget (after "add seller"), by watching for it every 30 s for 24 h. It doesn't report approved limits, pause or resume, and it stops watching when it restarts.

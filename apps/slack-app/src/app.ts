@@ -262,6 +262,18 @@ export class CrowSlackApp {
       { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
       { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Approve with passkey' }, url }] },
     ] });
+    const folder = String(ap.adopt?.newFolder ?? '');
+    if (folder.startsWith('/')) void this.followAdoption(channel, thread, folder).catch((e) => this.log(`adoption follow failed: ${(e as Error).message}`));
+  }
+
+  async followAdoption(channel: string, thread: string, folder: string, maxPolls = 2880): Promise<void> {
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((ok) => setTimeout(ok, this.pollMs * 6));
+      const r = await this.ownerRunner!(['adopt', this.c.owner!.dir, folder]);
+      const s = r.lines[0] ?? {};
+      if (s.status === 'done') { await this.api.post({ channel, thread_ts: thread, text: `The new budget is live. Agent ${esc(s.newAgent)} now buys under the new rules.` }); return; }
+      if (s.status === 'refused' || r.code !== 0) { await this.api.post({ channel, thread_ts: thread, text: `The runner kept its current agent: ${esc(s.why ?? r.stderr.trim().split('\n').at(-1) ?? 'no answer')}.` }); return; }
+    }
   }
 
   private async onOwnerAction(p: J, a: J): Promise<void> {
