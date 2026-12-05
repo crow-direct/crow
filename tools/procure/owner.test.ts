@@ -256,12 +256,12 @@ describe('owner changes for a vault owned by a passkey', () => {
     const posted: J[] = [];
     const signed: string[] = [];
     const signer = async () => async (m: string) => { signed.push(m); return { agent: OLD, signature: '0xsig' }; };
-    const post = async (url: string, body: J) => { posted.push({ url, body }); return { status: 201, json: { sentence: 'amber river quiet lamp', url: 'https://approve.crow.direct/a/amber-river-quiet-lamp', expiresAt: body.expiresAt } }; };
+    const post = async (url: string, body: J) => { posted.push({ url, body }); return { status: 201, json: { sentence: 'brave otter carries golden bells', url: 'https://approve.crow.direct/a/brave-otter-carries-golden-bells', expiresAt: body.expiresAt } }; };
     const r = await planCommand(w.dir, w.chain, { kind: 'pause' }, { signer, post, nowS: NOW });
     const query = `action=pause&vault=${VAULT}&grant=${GRANT}`;
     expect(signed).toEqual([requestMessage(query, NOW + 86400)]);
     expect(posted).toEqual([{ url: 'https://approve.crow.direct/requests', body: { query, agent: OLD, expiresAt: NOW + 86400, signature: '0xsig' } }]);
-    expect(r.approve).toMatchObject({ sentence: 'amber river quiet lamp', url: 'https://approve.crow.direct/a/amber-river-quiet-lamp' });
+    expect(r.approve).toMatchObject({ sentence: 'brave otter carries golden bells', url: 'https://approve.crow.direct/a/brave-otter-carries-golden-bells' });
     const ap = await planApproval(w.dir, w.chain, { kind: 'resume' }, NOW);
     const sign = async () => ({ agent: OLD, signature: '0xsig' });
     await expect(openSignedRequest('https://approve.crow.direct', ap, sign, async () => ({ status: 400, json: { detail: 'You hold no budget in that vault' } }))).rejects.toThrow(/HTTP 400\): You hold no budget/);

@@ -414,7 +414,7 @@ describe('owner commands', () => {
   it('posts an approve.crow.direct link with one plain sentence for a vault owned by a passkey, and no Slack approve button', async () => {
     const LINK = `https://approve.crow.direct/r?action=limits&vault=0x${'be'.repeat(20)}&grant=1&perPurchase=250&perDay=250&total=1000&expires=1765086400`;
     const own = fakeRunner((args) => (args[0] === 'plan' && args[2] === 'pause'
-      ? { lines: [{ approve: { action: 'pause', says: "Pause the agent's spending until you resume it.", url: 'https://approve.crow.direct/a/amber-river-quiet-lamp', sentence: 'amber river quiet lamp' } }] }
+      ? { lines: [{ approve: { action: 'pause', says: "Pause the agent's spending until you resume it.", url: 'https://approve.crow.direct/a/brave-otter-carries-golden-bells', sentence: 'brave otter carries golden bells' } }] }
       : { lines: [{ approve: { action: 'limits', says: "Change the agent's budget to $250 per purchase, $250 per day and $1,000 in total. <!here>", url: LINK } }] }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670020.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000' }));
@@ -425,8 +425,8 @@ describe('owner commands', () => {
     await a.handle(mention({ user: 'UOWNER', ts: '1764670021.000100', text: '<@UCROW> pause spending' }));
     assert.deepEqual(own.calls[1]!.args, ['plan', '/owner', 'pause']);
     const paused = made('chat.postMessage')[1]!.body;
-    assert.match(paused.text, /Pause the agent's spending until you resume it\. .* The page shows the sentence "amber river quiet lamp"; approve only if it matches\./);
-    assert.equal(paused.blocks[1].elements[0].url, 'https://approve.crow.direct/a/amber-river-quiet-lamp');
+    assert.match(paused.text, /Pause the agent's spending until you resume it\. .* The page shows the sentence "brave otter carries golden bells"; approve only if it matches\./);
+    assert.equal(paused.blocks[1].elements[0].url, 'https://approve.crow.direct/a/brave-otter-carries-golden-bells');
     await a.handle(mention({ user: 'UOWNER', ts: '1764670022.000100', text: '<@UCROW> resume spending' }));
     assert.deepEqual(own.calls[2]!.args, ['plan', '/owner', 'resume']);
   });
