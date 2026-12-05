@@ -73,7 +73,7 @@ The budget is given to an address. The private key behind that address is how th
 Whole dollars only. Explain each limit in plain words, e.g. "your agent can spend up to $500 on any one purchase".
 
 ## Preferred: a signed request with a short sentence code
-Instead of sending a long link, register the request with Crow, signed with your key. Crow answers with a four-word sentence (e.g. "brave otter paints lanterns") and a short link. The person sees the same sentence on the page, or types it in at ${origin}/a, so they know the page belongs to your request. It expires (30 minutes by default) and works once.
+Instead of sending a long link, register the request with Crow, signed with your key. Crow answers with a five-word sentence (e.g. "brave otter paints golden lanterns") and a short link. The person sees the same sentence on the page, or types it in at ${origin}/a, so they know the page belongs to your request. It expires (30 minutes by default) and works once.
 
 Build the request text exactly like a link's query (the part after "?", e.g. "agent=0x…&total=2000&fund=2500" or "action=limits&vault=0x…&grant=…&total=5000"), then, where your key lives (~/.crow, with viem installed):
 

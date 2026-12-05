@@ -69,7 +69,7 @@ const counterpartyOf = (entry: string): Hex => {
   const [payout, adjudicator, fallback, appeal] = entry.split(',') as [Address, Address, Address, Address];
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], [payout, adjudicator, fallback, appeal]));
 };
-const sellerShort = (entry: string): string => (entry.includes(',') ? `${entry.slice(0, 6)}…${entry.slice(38, 42)}` : `entry ${entry.slice(0, 10)}…`);
+const sellerShort = (entry: string): string => (entry.includes(',') ? (([p, a, f, x]) => `seller paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`)(entry.split(',') as [string, string, string, string]) : `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`);
 
 export interface AgentVault {
   vault: Address;
@@ -123,6 +123,7 @@ export interface OwnerConfig {
   vaultIndex?: { initial: Address[]; save(vaults: Address[]): void };
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
   agentGasWei?: bigint;
+  gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
 }
 
 export interface Prepared {
@@ -159,6 +160,9 @@ export interface OwnerChain {
   holdsBudget(vault: Address, agent: Address): Promise<boolean>;
   findForAgent(agent: Address): Promise<AgentVault[]>;
   gasForAgent(agent: Address): Promise<{ sent: bigint; balance: bigint }>;
+  gasAllowed(agent: Address): boolean;
+  allowGas(agent: Address): void;
+  forget(hash: Hex): void;
 }
 
 function caps(a: Extract<Action, { kind: 'grant' }>) {
@@ -192,7 +196,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
   const known = { vaults: new Set<Address>(cfg.vaultIndex?.initial ?? []), scanned: (cfg.factoryFromBlock ?? 0n) - 1n };
 
   const agents = new Set<string>((cfg.agentIndex?.initial ?? []).map((a) => a.toLowerCase()));
-  const lastGas = new Map<string, number>();
+  const lastGas = new Map<string, number>(Object.entries(cfg.gasLog?.initial ?? {}));
   const AGENT_GAS = cfg.agentGasWei ?? 6_000_000_000_000_000n;
 
   const remember = (vault: Address): void => {
@@ -254,7 +258,10 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
 
   const hold = (op: UserOp, entry: Omit<Pending, 'op' | 'expires'>): Hex => {
     const hash = getUserOperationHash({ chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op });
-    pending.set(hash, { ...entry, op, expires: Date.now() + 15 * 60_000 });
+    const now = Date.now();
+    for (const [h, e] of pending) if (e.expires < now) pending.delete(h);
+    if (pending.size >= 5_000) throw new RangeError("Crow's test service is busy. Nothing was approved, moved or charged. Please try again in a few minutes.");
+    pending.set(hash, { ...entry, op, expires: now + 15 * 60_000 });
     return hash;
   };
 
@@ -307,7 +314,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         `Give the budget to ${request.agentName || 'your agent'}, key ${agent.slice(0, 6)}…${agent.slice(-4)}`,
         `Let ${request.agentName || 'your agent'} spend up to ${baseUnitsToUsd(c.perSpend)} per purchase and ${baseUnitsToUsd(c.perPeriod)} per day`,
         `Total budget ${baseUnitsToUsd(c.lifetime)}, ending ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,
-        ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}: ${request.sellers.map((x) => `${x[0].slice(0, 6)}…${x[0].slice(-4)}`).join(', ')}`] : []),
+        ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}:`, ...request.sellers.map((x) => `• ${sellerShort(x.join(','))}`)] : []),
         ...(request.rules ? [`Tie the budget to the agent's rules file (${request.rules.slice(0, 10)}…)`] : []),
         ...(payments ? [PAYMENTS_LINE] : []),
       ];
@@ -398,7 +405,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
           const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.from] });
           if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('The old budget does not exist in this vault.');
           c = { ...g.caps };
-          oldLine = `Same limits as the budget of agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}: up to ${baseUnitsToUsd(c.perSpend)} per purchase, ${baseUnitsToUsd(c.perPeriod)} per day, ${baseUnitsToUsd(c.lifetime)} in total`;
+          oldLine = `Same limits as the budget of agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}: up to ${baseUnitsToUsd(c.perSpend)} per purchase, ${baseUnitsToUsd(c.perPeriod)} per day, ${baseUnitsToUsd(c.lifetime)} in total, ${c.maxOpen} purchases open at once, ending ${Number(c.expiresAt) === 0 ? 'never' : new Date(Number(c.expiresAt) * 1000).toUTCString().slice(5, 16)}`;
           if (!/^0x0{40}$/i.test(c.list) && action.sellers.length === 0) throw new RangeError("The old budget pays only approved sellers, and the list does not carry over: name them again with seller=….");
         } else if (action.limits) {
           c = caps({ kind: 'grant', ...action.limits });
@@ -419,7 +426,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         display = [
           `Give a new budget to agent ${action.agent.slice(0, 6)}…${action.agent.slice(-4)}`,
           oldLine || `Up to ${baseUnitsToUsd(c.perSpend)} per purchase, ${baseUnitsToUsd(c.perPeriod)} per day, ${baseUnitsToUsd(c.lifetime)} in total, ending ${new Date(Number(c.expiresAt) * 1000).toUTCString().slice(5, 16)}`,
-          ...(action.sellers.length ? [`Only pay ${action.sellers.length === 1 ? 'one approved seller' : `${action.sellers.length} approved sellers`}: ${action.sellers.map(sellerShort).join(', ')}`] : []),
+          ...(action.sellers.length ? [`Only pay ${action.sellers.length === 1 ? 'one approved seller' : `${action.sellers.length} approved sellers`}:`, ...action.sellers.map((e) => `• ${sellerShort(e)}`)] : []),
           ...(action.rules ? [`Tie the budget to the agent's rules file (${action.rules.slice(0, 10)}…)`] : []),
           ...(action.close ? ["Close the old budget for good: its key can't buy anything again"] : []),
         ];
@@ -436,8 +443,8 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         }
         for (const e of action.add) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), true, '0x'] }) });
         for (const e of action.remove) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), false, '0x'] }) });
-        if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}: ${action.add.map(sellerShort).join(', ')}`);
-        if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}: ${action.remove.map(sellerShort).join(', ')}`);
+        if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}:`, ...action.add.map((e) => `• ${sellerShort(e)}`));
+        if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}:`, ...action.remove.map((e) => `• ${sellerShort(e)}`));
       } else {
         throw new RangeError('Setup goes through its own request.');
       }
@@ -495,10 +502,6 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
       remember(p.vault);
-      if ((p.action.kind === 'setup' || p.action.kind === 'budget') && p.agent && !agents.has(p.agent.toLowerCase())) {
-        agents.add(p.agent.toLowerCase());
-        cfg.agentIndex?.save([...agents] as Address[]);
-      }
       const out: Submitted = { tx, action: p.action, baseUnits: p.baseUnits, vault: p.vault };
       if (p.agent) out.agent = p.agent;
       if (p.grantId !== undefined) out.grantId = p.grantId;
@@ -537,14 +540,27 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       return out;
     },
 
+    gasAllowed: (agent) => agents.has(agent.toLowerCase()),
+
+    allowGas(agent) {
+      if (agents.has(agent.toLowerCase())) return;
+      agents.add(agent.toLowerCase());
+      cfg.agentIndex?.save([...agents] as Address[]);
+    },
+
+    forget(hash) {
+      pending.delete(hash);
+    },
+
     async gasForAgent(agent) {
       const key = agent.toLowerCase();
       const balance = await reader.getBalance({ address: agent });
-      if (!agents.has(key)) throw new RangeError('Test gas goes only to agents whose budget was set up here.');
+      if (!agents.has(key)) throw new RangeError('Test gas goes only to agents whose vault received a test deposit, or whose budget was approved through a sentence code.');
       if (balance * 2n >= AGENT_GAS) return { sent: 0n, balance };
       const last = lastGas.get(key) ?? 0;
       if (Date.now() - last < 3_600_000) throw new RangeError('This agent got test gas less than an hour ago. Try again later.');
       lastGas.set(key, Date.now());
+      cfg.gasLog?.save(Object.fromEntries(lastGas));
       const hash = await send(agent, '0x', AGENT_GAS - balance);
       await reader.waitForTransactionReceipt({ hash });
       return { sent: AGENT_GAS - balance, balance: AGENT_GAS };

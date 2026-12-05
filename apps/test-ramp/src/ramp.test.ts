@@ -113,11 +113,16 @@ describe('fulfil', () => {
 
   it.each([
     [{ currency: 'eur' }, /currency/],
-    [{ metadata: {} }, /no vault/],
     [{ metadata: { vault: OTHER } }, /no longer a fundable/],
   ])('refuses a bad session %#', async (over, msg) => {
     const { chain, mints } = fakeChain();
     await expect(fulfil(deps(chain), completedSession(event(over)))).rejects.toThrow(msg);
+    expect(mints).toEqual([]);
+  });
+
+  it('answers a session without a vault as ignored, so Stripe stops retrying, and mints nothing', async () => {
+    const { chain, mints } = fakeChain();
+    expect((await fulfil(deps(chain), completedSession(event({ metadata: {} })))).outcome).toBe('ignored');
     expect(mints).toEqual([]);
   });
 
@@ -336,12 +341,13 @@ describe('sentence codes for signed agent requests', () => {
   const book = () => new RequestBook(() => now);
   const signed = async (q: string, exp: number) => ({ query: q, agent: key.address, expiresAt: exp, signature: await key.signMessage({ message: requestMessage(q, exp) }) });
 
-  it('makes four-word sentences and reads them back however they are typed', () => {
+  it('makes five-word sentences and reads them back however they are typed', () => {
     const c = makeCode();
-    expect(c.split('-')).toHaveLength(4);
+    expect(c.split('-')).toHaveLength(5);
     expect(normalizeCode(`  ${showCode(c).toUpperCase()} `)).toBe(c);
-    expect(normalizeCode('brave otter paints')).toBeNull();
-    expect(normalizeCode('otter brave paints lanterns')).toBeNull();
+    expect(normalizeCode('brave otter paints lanterns')).toBeNull();
+    expect(normalizeCode('brave otter paints golden lanterns')).toBe('brave-otter-paints-golden-lanterns');
+    expect(normalizeCode('otter brave paints golden lanterns')).toBeNull();
   });
 
   it('opens a request signed by the agent, then works once', async () => {

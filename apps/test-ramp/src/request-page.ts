@@ -56,10 +56,10 @@ async function status(){
 
 function entry(){
   label('Enter your code');$('safe').style.display='none';
-  $('title').textContent='Enter your code';$('intro').textContent='Type the sentence your agent gave you, for example "brave otter paints lanterns". Typing it here yourself is the safest way to know you are on the real Crow page.';
-  $('summary').textContent='';const i=document.createElement('input');i.id='codein';i.placeholder='four words';i.autocomplete='off';i.spellcheck=false;i.style.cssText='width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:20px';$('summary').appendChild(i);
+  $('title').textContent='Enter your code';$('intro').textContent='Type the sentence your agent gave you, for example "brave otter paints golden lanterns". Typing it here yourself is the safest way to know you are on the real Crow page.';
+  $('summary').textContent='';const i=document.createElement('input');i.id='codein';i.placeholder='five words';i.autocomplete='off';i.spellcheck=false;i.style.cssText='width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:20px';$('summary').appendChild(i);
   $('go').textContent='Continue';$('go').disabled=false;$('notme').style.display='none';
-  $('go').onclick=()=>{const w=i.value.toLowerCase().split(/[^a-z]+/).filter(Boolean);if(w.length!==4){line($('out'),'Enter all four words.','err');return}location.href='/a/'+w.join('-')};
+  $('go').onclick=()=>{const w=i.value.toLowerCase().split(/[^a-z]+/).filter(Boolean);if(w.length!==5){line($('out'),'Enter all five words.','err');return}location.href='/a/'+w.join('-')};
   i.addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
 }
 

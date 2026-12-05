@@ -4,6 +4,7 @@ const WORDS: readonly (readonly string[])[] = [
   'amber brave calm clever cosy crisp curious daring eager early fancy gentle giant golden happy honest humble jolly keen kind lively lucky merry mighty modest noble patient polite proud quick quiet rapid rosy royal rustic shiny silent silver simple sleepy smart snowy sunny swift tidy tiny upbeat velvet vivid warm wise witty young zesty bold bright cheerful dapper fresh frosty grand nimble playful steady'.split(' '),
   'otter badger beaver bison camel cheetah crane dolphin eagle falcon ferret finch fox gecko giraffe goose heron hedgehog horse ibis jaguar koala lemur leopard lion llama lynx magpie marmot moose mouse newt owl panda parrot pelican penguin pony puffin quail rabbit raven robin salmon seal sheep sparrow squirrel stork swan tiger toad tortoise toucan trout turtle walrus weasel whale wolf wombat yak zebra bear'.split(' '),
   'bakes builds carries catches chases collects counts crafts draws finds fixes folds gathers greets guards hides holds juggles keeps knits lifts loves mends misses opens packs paints plants pours pulls pushes reads rides sells sends sews shares sorts spins stacks steers sweeps swaps tosses trades wakes washes weighs wins wraps writes admires borrows brings cleans cooks delivers follows hunts invents measures polishes rescues tunes'.split(' '),
+  'amber brave calm clever cosy crisp curious daring eager early fancy gentle giant golden happy honest humble jolly keen kind lively lucky merry mighty modest noble patient polite proud quick quiet rapid rosy royal rustic shiny silent silver simple sleepy smart snowy sunny swift tidy tiny upbeat velvet vivid warm wise witty young zesty bold bright cheerful dapper fresh frosty grand nimble playful steady'.split(' '),
   'apples anchors bells boats books boxes bricks buttons candles carrots clocks coins cookies drums feathers flags flowers gloves hats kites keys lamps lanterns leaves lemons letters maps marbles melons mittens moons needles nuts oars pebbles pencils pianos pillows plums puzzles ribbons rings rockets ropes scarves seeds shells shoes socks spoons stamps stars stones tables teacups tickets tools towels trumpets tulips umbrellas violins wagons whistles'.split(' '),
 ];
 export const MAX_LIFETIME_S = 24 * 3600;
@@ -57,6 +58,9 @@ export class LookupLimiter {
   }
 
   check(who: string, now = Date.now()): void {
+    const all = (this.misses.get('*') ?? []).filter((t) => now - t < this.windowMs);
+    this.misses.set('*', all);
+    if (all.length >= this.limit * 25) throw new RangeError('Too many unknown codes are being tried right now. Wait a few minutes, then check the sentence your agent gave you.');
     const recent = (this.misses.get(who) ?? []).filter((t) => now - t < this.windowMs);
     this.misses.set(who, recent);
     if (recent.length >= this.limit) throw new RangeError('Too many unknown codes from here. Wait a few minutes, then check the sentence your agent gave you.');
@@ -64,6 +68,8 @@ export class LookupLimiter {
 
   miss(who: string, now = Date.now()): void {
     this.misses.set(who, [...(this.misses.get(who) ?? []), now]);
+    this.misses.set('*', [...(this.misses.get('*') ?? []), now]);
+    if (this.misses.size > 10_000) for (const [k, v] of this.misses) if (k !== '*' && !v.some((t) => now - t < this.windowMs)) this.misses.delete(k);
   }
 }
 

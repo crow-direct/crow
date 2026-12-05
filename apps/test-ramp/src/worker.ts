@@ -64,6 +64,7 @@ export class Ramp {
         vaultIndex: { initial: (await storage.get<Address[]>('vaults')) ?? [], save: (vaults) => void storage.put('vaults', vaults) },
         requests: { initial: requests, save: (req) => void storage.put(`req:${req.code}`, req) },
         agentIndex: { initial: (await storage.get<Address[]>('agents')) ?? [], save: (agents) => void storage.put('agents', agents) },
+        gasLog: { initial: (await storage.get<Record<string, number>>('gaslog')) ?? {}, save: (log) => void storage.put('gaslog', log) },
         vaultBuy: VAULT_BUY,
       });
     });

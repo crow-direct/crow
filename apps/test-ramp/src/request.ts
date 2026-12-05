@@ -86,7 +86,7 @@ export function checkRequest(params: URLSearchParams): Checked {
     `Give the budget to ${who}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${who} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,
-    ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}: ${request.sellers.map((x) => `${x[0].slice(0, 6)}…${x[0].slice(-4)}`).join(', ')}`] : []),
+    ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}:`, ...request.sellers.map((x) => `• ${sellerLabel(x.join(','))}`)] : []),
     ...(request.rules ? [`Tie the budget to ${who}'s rules file (${request.rules.slice(0, 10)}…)`] : []),
     `Then add ${dollars(fund)} by bank transfer or card`,
   ];
@@ -117,7 +117,7 @@ export function sellerEntries(values: string[], what: string): string[] {
   });
 }
 
-export const sellerLabel = (entry: string): string => (entry.includes(',') ? `${entry.slice(0, 6)}…${entry.slice(38, 42)}` : `entry ${entry.slice(0, 10)}…`);
+export const sellerLabel = (entry: string): string => (entry.includes(',') ? (([p, a, f, x]) => `seller paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`)(entry.split(',') as [string, string, string, string]) : `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`);
 
 export interface CheckedLink {
   action: LinkAction;
@@ -261,7 +261,7 @@ function checkAction(params: URLSearchParams): CheckedLink {
       out.limits = { perPurchase: perPurchase.toString(), perDay: perDay.toString(), total: total.toString(), days: days.toString() };
       out.summary.push(`Up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day, ${dollars(total)} in total, for ${days} days`);
     }
-    if (out.add!.length > 0) out.summary.push(`Only pay ${out.add!.length === 1 ? 'one approved seller' : `${out.add!.length} approved sellers`}: ${out.add!.map(sellerLabel).join(', ')}`);
+    if (out.add!.length > 0) out.summary.push(`Only pay ${out.add!.length === 1 ? 'one approved seller' : `${out.add!.length} approved sellers`}:`, ...out.add!.map((e) => `• ${sellerLabel(e)}`));
     if (out.rules) out.summary.push(`Tie the budget to ${name}'s rules file (${out.rules.slice(0, 10)}…)`);
     if (params.get('close') === '1') {
       if (!out.from) throw new RangeError('close=1 needs from=<the old budget number>.');
@@ -277,8 +277,8 @@ function checkAction(params: URLSearchParams): CheckedLink {
     const remove = sellerEntries(params.getAll('remove'), 'one change');
     if (add.length + remove.length === 0) throw new RangeError('The link changes nothing: give add=… or remove=… sellers.');
     const summary = [
-      ...(add.length ? [`Let your agent pay ${add.length === 1 ? 'a new seller' : `${add.length} new sellers`}: ${add.map(sellerLabel).join(', ')}`] : []),
-      ...(remove.length ? [`Stop your agent paying ${remove.length === 1 ? 'a seller' : `${remove.length} sellers`}: ${remove.map(sellerLabel).join(', ')}`] : []),
+      ...(add.length ? [`Let your agent pay ${add.length === 1 ? 'a new seller' : `${add.length} new sellers`}:`, ...add.map((e) => `• ${sellerLabel(e)}`)] : []),
+      ...(remove.length ? [`Stop your agent paying ${remove.length === 1 ? 'a seller' : `${remove.length} sellers`}:`, ...remove.map((e) => `• ${sellerLabel(e)}`)] : []),
       'Your agent can pay only the sellers on its approved list',
     ];
     return { action, passkey: true, summary, warnings: [], vault, grant, add, remove };

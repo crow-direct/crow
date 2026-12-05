@@ -12,13 +12,14 @@ interface Base {
   vault: string;
   baseUnits: string;
   paymentIntent?: string;
+  refunded?: string;
 }
 
 export type MintRecord =
   | (Base & { state: 'pending' })
   | (Base & { state: 'minting' })
   | (Base & { state: 'minted'; tx: string })
-  | (Base & { state: 'failed'; error: string });
+  | (Base & { state: 'failed'; error: string; attempted?: boolean });
 
 export interface Store {
   get(sessionId: string): MintRecord | undefined;
@@ -53,10 +54,10 @@ export async function fulfil(deps: RampDeps, session: CompletedSession | null): 
   if (session === null) return { outcome: 'ignored' };
   if (session.livemode) throw new Error('refusing a live-mode Stripe event; hard rule: no real money');
   if (session.currency !== 'usd') throw new Error(`refusing currency ${session.currency}: the test ramp takes test USD only`);
-  if (!ADDRESS.test(session.vault)) throw new Error('session metadata has no vault address');
+  if (!ADDRESS.test(session.vault)) return { outcome: 'ignored' };
 
   const prior = deps.store.get(session.id);
-  if (prior && (prior.state === 'minting' || prior.state === 'minted')) return { outcome: 'replayed', record: prior };
+  if (prior && (prior.state === 'minting' || prior.state === 'minted' || (prior.state === 'failed' && prior.attempted))) return { outcome: 'replayed', record: prior };
 
   const vault = session.vault as `0x${string}`;
   const baseUnits = centsToBaseUnits(session.amountTotal).toString();
@@ -83,16 +84,21 @@ export async function fulfil(deps: RampDeps, session: CompletedSession | null): 
     deps.store.set(session.id, record);
     return { outcome: 'minted', record };
   } catch (err) {
-    deps.store.set(session.id, { ...base, state: 'failed', error: err instanceof Error ? err.message : String(err) });
+    deps.store.set(session.id, { ...base, state: 'failed', error: 'the test dollars could not be added automatically; Crow checks this payment by hand, and no second mint is sent', attempted: true });
     throw err;
   }
 }
 
 export function refundable(store: Store, vault: string, baseUnits: bigint): { session: string; paymentIntent: string } | null {
   for (const [session, r] of store.entries().reverse()) {
-    if (r.state === 'minted' && r.paymentIntent && r.vault.toLowerCase() === vault.toLowerCase() && BigInt(r.baseUnits) >= baseUnits) {
+    if (r.state === 'minted' && r.paymentIntent && r.vault.toLowerCase() === vault.toLowerCase() && BigInt(r.baseUnits) - BigInt(r.refunded ?? '0') >= baseUnits) {
       return { session, paymentIntent: r.paymentIntent };
     }
   }
   return null;
+}
+
+export function markRefunded(store: Store, session: string, baseUnits: bigint): void {
+  const r = store.get(session);
+  if (r?.state === 'minted') store.set(session, { ...r, refunded: (BigInt(r.refunded ?? '0') + baseUnits).toString() });
 }

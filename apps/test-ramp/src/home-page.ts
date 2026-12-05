@@ -21,7 +21,7 @@ ol{margin:0;padding-left:20px;color:var(--ink2)}ol li{margin:8px 0}
 <h2>What happens next</h2>
 <ol>
 <li>Your agent asks you a few questions: its budget, its limits and how long it lasts.</li>
-<li>It sends you a link and a four-word code, such as "brave otter paints lanterns".</li>
+<li>It sends you a link and a five-word code, such as "brave otter paints golden lanterns".</li>
 <li>You open the link, check the code and approve with Face ID or Touch ID.</li>
 </ol>
 <p style="margin:16px 0 0">Already have a code? <a href="/a">Enter it here</a>.</p>

@@ -40,7 +40,7 @@ Any agent, even a chat window with no tools, can prepare the whole setup:
 - `/r?action=fund|withdraw|limits|pause|resume|status&vault=…` links. Adding money needs no passkey; the rest do.
 - Optional `greet=` and `accent=` personalize the frame; the summary, warnings and buttons keep Crow's wording.
 
-**Sentence codes (the TV-pairing handshake).** A code-enabled agent signs its request with its own key and posts it to `/requests`. Crow checks the signature, and that the agent holds a budget in the vault for changes after setup, and answers with a four-word sentence ("amber lion pours umbrellas") and a short link `/a/amber-lion-pours-umbrellas`. The page shows the same sentence and the signing key; the person can also type the sentence at `/a`. Requests expire (30 minutes by default, at most 24 hours), work once, and can be cancelled with "This isn't what I asked for". Unknown sentences are rate-limited per visitor. Long links may carry `expires=` too. On the Worker, pending requests, mint records and the vault index live in one Durable Object's storage. The Node server keeps requests in memory and writes its state files readable by their owner only.
+**Sentence codes (the TV-pairing handshake).** A code-enabled agent signs its request with its own key and posts it to `/requests`. Crow checks the signature, and that the agent holds a budget in the vault for changes after setup, and answers with a five-word sentence ("amber lion pours golden umbrellas") and a short link `/a/amber-lion-pours-umbrellas`. The page shows the same sentence and the signing key; the person can also type the sentence at `/a`. Requests expire (30 minutes by default, at most 24 hours), work once, and can be cancelled with "This isn't what I asked for". Unknown sentences are rate-limited per visitor. Long links may carry `expires=` too. On the Worker, pending requests, mint records and the vault index live in one Durable Object's storage. The Node server keeps requests in memory and writes its state files readable by their owner only.
 
 For a chat agent on another service to reach the demo, it needs a public address: the Worker at approve.crow.direct (next section), or a temporary Cloudflare quick tunnel to a local server:
 
@@ -80,6 +80,17 @@ A seller is its four addresses or its `counterpartyOf` entry (0x + 64 hex).
 **Rehearsal** [measured, 2026-12-05, Sepolia fork]: `scripts/fork-rehearsal.ts` added Crow's test seller to an existing budget (the list turned on), then made a new budget for a new rules hash from it with the seller and closed the old one; the runner's `bindingOf` answered `ok` for the new budget, the old one read closed, and a reused agent key was refused.
 
 **Live rehearsal** [measured, 2026-12-05, Sepolia]: `scripts/runner-setup-live.ts` played the passkey in Node and set up vault `0xe5901341…` with a rules hash and Crow's test seller as the only approved seller, in one approval (transaction `0x3ee5f612…`). The runner's own `bindingOf` answered `ok`. A purchase from the test seller through that list (commitment `0x2f047786…`, $2) released after 19 checks passed.
+
+## Red-team fixes (2026-12-05)
+
+The coordinator's red team of crow-direct/crow#963 found one high and four medium findings; `src/attack.unit.test.ts` and `src/attack.fork.test.ts` (a Sepolia fork on port 8547; skipped without one) are its attack tests, and all pass:
+
+- **Relayer drain (high).** `/demo/submit` now simulates `handleOps` with a balance override and checks the passkey signature before any test ETH moves, then funds only the EntryPoint prefund. Every relayer transfer counts against an hourly cap (`RAMP_HOURLY_CAP_WEI`, default 0.05 ETH), and every POST that can cost gas is limited to 30 per 10 minutes per visitor (IPv6 by /64). `RAMP_MINT_KEY`, when set, signs mints instead of the relayer key.
+- **Test gas.** Only for agents whose vault received a Stripe test deposit, or whose budget was approved through a sentence code; once an hour per agent, remembered across restarts.
+- **Sentence codes.** Five words (2^30). Status and cancel lookups go through the per-visitor limiter and a global miss budget. A code is marked approved only when the approved operation was prepared from it, and cancelling drops that operation.
+- **Withdrawals.** The refund follows the vault that paid out, never a vault the browser names. Each deposit tracks what was refunded. A refund that fails after the withdrawal lands says so, with the receipt.
+- **Approval sheets** show every approved seller's four addresses in full, a seller given only as an entry hash with a warning, and the full limits a new budget copies.
+- **Lows.** A Checkout Session is never minted twice after a failed attempt; stored errors carry no RPC text; pending approvals expire and are capped; a webhook without a vault is answered as ignored.
 
 ## Always on: the Cloudflare Worker
 

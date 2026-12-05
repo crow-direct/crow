@@ -7,7 +7,7 @@ import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault } from './owner.ts';
 import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
-import { fulfil, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
+import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { checkLink, checkRequest } from './request.ts';
@@ -22,6 +22,7 @@ export interface AppInput {
   vaultIndex: { initial: Address[]; save(vaults: Address[]): void };
   requests: { initial: PendingRequest[]; save(req: PendingRequest): void };
   agentIndex?: { initial: Address[]; save(agents: Address[]): void };
+  gasLog?: { initial: Record<string, number>; save(log: Record<string, number>): void };
   vaultBuy?: string;
 }
 
@@ -60,7 +61,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const factory = (env['RAMP_FACTORY'] as Address | undefined) ?? PINNED_FACTORY;
   const token = (env['RAMP_TOKEN'] as Address | undefined) ?? PINNED_TOKEN;
   const stripeKey = env['STRIPE_SECRET_KEY']!;
-  const chain = await connectChain({ rpcUrl: env['RAMP_RPC_URL']!, gasKey: env['RAMP_GAS_KEY'] as Hex, factory, token });
+  const chain = await connectChain({ rpcUrl: env['RAMP_RPC_URL']!, gasKey: (env['RAMP_MINT_KEY'] ?? env['RAMP_GAS_KEY']) as Hex, factory, token });
   const owner = await connectOwner({
     rpcUrl: env['RAMP_RPC_URL']!,
     gasKey: env['RAMP_GAS_KEY'] as Hex,
@@ -72,6 +73,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     hourlyCapWei: BigInt(env['RAMP_HOURLY_CAP_WEI'] ?? '50000000000000000'),
     vaultIndex: input.vaultIndex,
     ...(input.agentIndex ? { agentIndex: input.agentIndex } : {}),
+    ...(input.gasLog ? { gasLog: input.gasLog } : {}),
     factoryFromBlock: BigInt(env['RAMP_FACTORY_FROM_BLOCK'] ?? (env['RAMP_FACTORY'] ? '0' : String(Math.max(0, PINNED_FACTORY_CHECKED_AT - 5000)))),
   });
   const vaultBuy = input.vaultBuy;
@@ -82,6 +84,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const store = input.store;
   const book = new RequestBook(undefined, input.requests);
   const limiter = new LookupLimiter();
+  const opCode = new Map<string, string>();
+  const keepCodes = (): void => {
+    if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) opCode.delete(k);
+  };
   const costly = new RateLimit(30, 10 * 60_000);
   const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout']);
   const deps: RampDeps = {
@@ -115,10 +121,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
 
   function queryFrom(input: Record<string, unknown>, who: string): { query: string; code?: string } {
     if (typeof input['code'] === 'string' && input['code']) {
-      limiter.check(who);
+      limiter.check(visitorOf(who));
       const found = book.get(input['code']);
       if (!found) {
-        limiter.miss(who);
+        limiter.miss(visitorOf(who));
         throw new RangeError("This sentence is not known. Check it against your agent's message, or ask your agent for a new one.");
       }
       const req = book.usable(input['code']);
@@ -149,14 +155,22 @@ export async function createApp(input: AppInput): Promise<Handler> {
       }
       const rq = req.method === 'GET' && path.match(/^\/requests\/([a-z-]{7,60})$/);
       if (rq) {
+        limiter.check(visitorOf(client));
         const found = book.get(rq[1]!);
+        if (!found) limiter.miss(visitorOf(client));
         return found ? send(200, { state: found.state, expiresAt: found.expiresAt }) : send(404, { type: 'not_found' });
       }
       const cx = req.method === 'POST' && path.match(/^\/a\/([a-z-]{7,60})\/cancel$/);
       if (cx) {
-        book.mark(cx[1]!, 'cancelled');
+        limiter.check(visitorOf(client));
         const found = book.get(cx[1]!);
-        return send(200, { state: found ? found.state : 'unknown' });
+        if (!found) {
+          limiter.miss(visitorOf(client));
+          return send(404, { type: 'not_found' });
+        }
+        book.mark(found.code, 'cancelled');
+        for (const [h, code] of opCode) if (code === found.code) { owner.forget(h as Hex); opCode.delete(h); }
+        return send(200, { state: found.state });
       }
       if (req.method === 'POST' && path === '/r/check') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
@@ -168,7 +182,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
       }
       if (req.method === 'POST' && path === '/r/prepare-action') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
-        const c = checkLink(new URLSearchParams(queryFrom(input, client).query));
+        const src = queryFrom(input, client);
+        const c = checkLink(new URLSearchParams(src.query));
         if (!c.passkey || !c.vault || c.action === 'setup') throw new RangeError('This link needs no passkey approval.');
         let act: Action;
         if (c.action === 'withdraw') act = { kind: 'withdraw', usd: c.usd! };
@@ -177,7 +192,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
         else if (c.action === 'sellers') act = { kind: 'sellers', grant: BigInt(c.grant!), add: c.add ?? [], remove: c.remove ?? [] };
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause' };
         const account = await owner.principalOf(c.vault);
-        return send(201, { ...(await owner.prepare(account, c.vault, act)), vault: c.vault });
+        const prepared = await owner.prepare(account, c.vault, act);
+        if (src.code) opCode.set(prepared.hash, src.code);
+        return send(201, { ...prepared, vault: c.vault });
       }
       if (req.method === 'GET' && path === '/vault-buy.mjs') {
         if (!vaultBuy) return send(404, { type: 'not_found', detail: 'The buying tool is not on this server.' });
@@ -185,6 +202,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
       }
       const gx = req.method === 'POST' && path.match(/^\/agent\/(0x[0-9a-fA-F]{40})\/gas$/);
       if (gx) {
+        if (!owner.gasAllowed(gx[1] as Address)) {
+          const mine = new Set((await owner.findForAgent(gx[1] as Address)).map((v) => v.vault.toLowerCase()));
+          if (store.entries().some(([, r]) => r.state === 'minted' && mine.has(r.vault.toLowerCase()))) owner.allowGas(gx[1] as Address);
+        }
         const r = await owner.gasForAgent(gx[1] as Address);
         return send(200, { agent: gx[1], sentEth: formatEther(r.sent), balanceEth: formatEther(r.balance), note: r.sent === 0n ? 'You already have enough test gas.' : 'Test ETH sent for gas. It is worth nothing.' });
       }
@@ -213,8 +234,12 @@ export async function createApp(input: AppInput): Promise<Handler> {
       if (req.method === 'POST' && path === '/r/prepare') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
         const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
-        const checked = checkRequest(new URLSearchParams(queryFrom(input, client).query));
-        return send(201, await owner.setup(key, checked.request));
+        const src = queryFrom(input, client);
+        const checked = checkRequest(new URLSearchParams(src.query));
+        const prepared = await owner.setup(key, checked.request);
+        if (src.code) opCode.set(prepared.hash, src.code);
+        keepCodes();
+        return send(201, prepared);
       }
       const st = req.method === 'GET' && path.match(/^\/r\/status\/(0x[0-9a-fA-F]{40})\/([0-9]{1,78})$/);
       if (st) {
@@ -254,16 +279,29 @@ export async function createApp(input: AppInput): Promise<Handler> {
           clientDataJSON: new TextDecoder().decode(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))),
           signature: b64urlToBytes(str(input['signature'], 'signature')),
         });
-        if (typeof input['code'] === 'string') book.mark(input['code'], 'approved');
+        const fromCode = opCode.get(hash);
+        opCode.delete(hash);
+        if (fromCode) {
+          book.mark(fromCode, 'approved');
+          if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);
+        }
         const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
         if (done.agent) out['agent'] = done.agent;
         if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
         if (done.action.kind === 'withdraw') {
-          const vault = str(input['vault'], 'vault');
-          const source = refundable(store, vault, done.baseUnits);
-          out['payout'] = source
-            ? `Stripe test refund ${await refund(fetch, stripeKey, { paymentIntent: source.paymentIntent, cents: done.baseUnits / BASE_UNITS_PER_CENT, key: done.tx })} sent to the bank account you paid from`
-            : 'No single test deposit covers this amount, so no Stripe refund was sent; the test dollars left the vault';
+          const source = refundable(store, done.vault, done.baseUnits);
+          if (!source) {
+            out['payout'] = 'The test dollars left your vault. No single test deposit to this vault covers this amount, so no Stripe refund was sent.';
+          } else {
+            try {
+              const id = await refund(fetch, stripeKey, { paymentIntent: source.paymentIntent, cents: done.baseUnits / BASE_UNITS_PER_CENT, key: done.tx });
+              markRefunded(store, source.session, done.baseUnits);
+              out['payout'] = `The test dollars left your vault, and Stripe test refund ${id} went to the bank account or card that paid deposit ${source.session.slice(0, 14)}…`;
+            } catch (e) {
+              console.error(new Date().toISOString(), 'refund failed after withdrawal', done.tx, e instanceof Error ? e.message : String(e));
+              out['payout'] = 'The test dollars left your vault (see the receipt), but the Stripe test refund did not go through. Crow will check it by hand.';
+            }
+          }
         }
         return send(200, out);
       }
