@@ -1,0 +1,16 @@
+{
+  "name": "crow-approve",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-09-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "approve.crow.direct", "custom_domain": true }],
+  "vars": {
+    "RAMP_ORIGIN": "https://approve.crow.direct",
+    "RAMP_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com"
+  },
+  "durable_objects": { "bindings": [{ "name": "RAMP", "class_name": "Ramp" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ramp"] }],
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}
