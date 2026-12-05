@@ -66,6 +66,7 @@ export const HISTORY = [
   { path: 'examples/e2e-run.test.ts', why: 'a recorded Sepolia run' },
   { path: 'examples/e2e-adjudicator.test.ts', why: 'a fixed test vector: its hashes are computed over these values' },
   { path: 'examples/send-timeout.test.ts', why: 'a fixed test vector: its commitment ID is the hash of its terms' },
+  { path: 'apps/test-ramp/src/vault-buy.mjs.txt', why: "generated from vault/client with the Holdback record it was built against; after a Holdback redeploy and the Vault's new module, rebuild it with node apps/test-ramp/scripts/build-vault-buy.ts" },
   { path: 'vault/', why: "Crow Vault's own records: its deployed module is bound to the Holdback rules contract it names, and a Holdback redeploy needs a new module from the Vault's own deploy script" },
 ];
 

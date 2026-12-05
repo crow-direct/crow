@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { fulfil, type Chain, type RampDeps } from './ramp.ts';
+import { memoryStore } from './store.ts';
+import { checkLink, checkRequest } from './request.ts';
+
+const VAULT = '0x1111111111111111111111111111111111111111';
+
+function session(over: Record<string, unknown> = {}) {
+  return { id: 'cs_test_1', livemode: false, paymentStatus: 'paid', currency: 'usd', amountTotal: 2500n, vault: VAULT, ...over };
+}
+
+describe('attack: one Checkout Session mints twice', () => {
+  it('a mint that was broadcast but whose receipt wait failed is minted again on Stripe retry', async () => {
+    const broadcast: bigint[] = [];
+    let first = true;
+    const chain: Chain = {
+      isFundableVault: async () => true,
+      mint: async (_v, n) => {
+        broadcast.push(n);
+        if (first) {
+          first = false;
+          throw new Error('HTTP request failed. URL: https://rpc.example/v2/SECRET_KEY Details: fetch failed');
+        }
+        return `0x${'ab'.repeat(32)}`;
+      },
+    };
+    const deps: RampDeps = { chain, store: memoryStore(), openCheckout: async () => ({ id: 'cs_test_1', url: '' }) };
+    await expect(fulfil(deps, session())).rejects.toThrow();
+    const failed = deps.store.get('cs_test_1');
+    expect(failed?.state).toBe('failed');
+    await fulfil(deps, session());
+    expect(broadcast.length, 'mint transactions sent for one paid session').toBe(1);
+  });
+
+  it('the stored error, served publicly at GET /checkout/<id>, carries the raw RPC error text', async () => {
+    const chain: Chain = { isFundableVault: async () => true, mint: async () => { throw new Error('HTTP request failed. URL: https://rpc.example/v2/SECRET_KEY'); } };
+    const deps: RampDeps = { chain, store: memoryStore(), openCheckout: async () => ({ id: 'x', url: '' }) };
+    await fulfil(deps, session()).catch(() => {});
+    const r = deps.store.get('cs_test_1');
+    expect(r?.state === 'failed' ? r.error : '').not.toMatch(/SECRET_KEY/);
+  });
+});
+
+describe('attack: the approval sheet does not show the seller it approves', () => {
+  const LEGIT = ['0x143688fa3886debfb55294a0d8ab12daf55ef4dc', '0x7c40a6762e59a3a14f9dd9d1a3a302cf54579647', '0x6d7cc8921fa0b40ea2bb8c0d10186141f18f3b44', '0x0cfd32d2708d46395f680ffb704d34790648d796'];
+  const ATTACKER_ADJ = '0xbadbadbadbadbadbadbadbadbadbadbadbadbad0';
+  const VANITY_PAYOUT = '0x1436' + '0'.repeat(32) + 'f4dc';
+
+  it('two sellers with different payout and adjudicators render the same sellers line', () => {
+    const a = checkLink(new URLSearchParams({ action: 'sellers', vault: VAULT, grant: '5', add: LEGIT.join(',') }));
+    const b = checkLink(new URLSearchParams({ action: 'sellers', vault: VAULT, grant: '5', add: [VANITY_PAYOUT, ATTACKER_ADJ, ATTACKER_ADJ, ATTACKER_ADJ].join(',') }));
+    expect(VANITY_PAYOUT).not.toBe(LEGIT[0]);
+    expect(b.summary).not.toEqual(a.summary);
+  });
+
+  it('the setup sheet hides the adjudicators of an approved seller', () => {
+    const agent = '0x' + '22'.repeat(20);
+    const a = checkRequest(new URLSearchParams([['total', '100'], ['agent', agent], ['seller', LEGIT.join(',')]]));
+    const b = checkRequest(new URLSearchParams([['total', '100'], ['agent', agent], ['seller', [LEGIT[0], ATTACKER_ADJ, ATTACKER_ADJ, ATTACKER_ADJ].join(',')]]));
+    expect(b.summary).not.toEqual(a.summary);
+  });
+
+  it('a seller given as a 32-byte entry is shown as 8 hex characters', () => {
+    const c = checkLink(new URLSearchParams({ action: 'sellers', vault: VAULT, grant: '5', add: '0x' + 'ab'.repeat(32) }));
+    const shown = c.summary.join(' ');
+    expect(shown).toContain('ab'.repeat(32));
+  });
+});
+
+import { createHmac } from 'node:crypto';
+import { completedSession, verifyWebhook } from './stripe.ts';
+import { envGuards } from './guards.ts';
+
+describe('probes that should hold (expected PASS)', () => {
+  const sec = 'whsec_x';
+  const ev = (top: unknown, obj: unknown) => ({ type: 'checkout.session.completed', livemode: top, data: { object: { id: 'cs_test_9', livemode: obj, payment_status: 'paid', currency: 'usd', amount_total: 100, metadata: { vault: VAULT } } } });
+  const okChain: Chain = { isFundableVault: async () => true, mint: async () => `0x${'ab'.repeat(32)}` };
+  const d = (): RampDeps => ({ chain: okChain, store: memoryStore(), openCheckout: async () => ({ id: 'x', url: '' }) });
+  it.each([[true, false], [false, true], [false, 'false'], [0, false], [undefined, undefined]])('refuses livemode top=%s object=%s', async (t, o) => {
+    await expect(fulfil(d(), completedSession(ev(t, o)))).rejects.toThrow(/live-mode/);
+  });
+  it('refuses a stale replay, a tampered body, and a v0-only header', () => {
+    const raw = JSON.stringify(ev(false, false));
+    const t = 1_000_000;
+    const sig = createHmac('sha256', sec).update(`${t}.${raw}`).digest('hex');
+    expect(() => verifyWebhook(raw, `t=${t},v1=${sig}`, sec, t + 301)).toThrow(/tolerance/);
+    expect(() => verifyWebhook(raw.replace('"amount_total":100', '"amount_total":999999'), `t=${t},v1=${sig}`, sec, t)).toThrow(/does not match/);
+    expect(() => verifyWebhook(raw, `t=${t},v0=${sig}`, sec, t)).toThrow(/malformed/);
+    expect(() => verifyWebhook(raw, `t=${t},v1=${sig.slice(0, 62)}`, sec, t)).toThrow(/does not match/);
+  });
+  it('refuses to mint into an address that is not a fundable vault', async () => {
+    const deps: RampDeps = { chain: { isFundableVault: async () => false, mint: async () => { throw new Error('minted'); } }, store: memoryStore(), openCheckout: async () => ({ id: 'x', url: '' }) };
+    await expect(fulfil(deps, completedSession(ev(false, false)))).rejects.toThrow(/no longer a fundable/);
+  });
+  it.each([{ STRIPE_SECRET_KEY: 'sk_live_x' }, { STRIPE_SECRET_KEY: ' sk_test_x' }, { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_OTHER: 'rk_live_y' }])('refuses env %o', (over) => {
+    expect(() => envGuards({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', RAMP_RPC_URL: 'x', RAMP_GAS_KEY: '0x01', ...over })).toThrow();
+  });
+});
