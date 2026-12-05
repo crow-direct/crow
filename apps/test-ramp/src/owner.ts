@@ -33,6 +33,7 @@ const VAULT_ABI = parseAbi([
   'function getGrant(uint256 id) view returns (Grant)',
   'function setCaps(uint256 id, Caps caps, bytes note)',
   'function setPaused(uint256 id, bool paused, bytes note)',
+  'function close(uint256 id, bytes note)',
   'function principal() view returns (address)',
   'function setModule(address module, address payee, bytes note)',
   'function payeeOf(address module) view returns (address)',
@@ -57,7 +58,18 @@ export type Action =
   | { kind: 'withdraw'; usd: string }
   | { kind: 'setup'; request: SetupRequest }
   | { kind: 'limits'; grant: bigint; perPurchase?: string; perDay?: string; total?: string; days?: string }
-  | { kind: 'pause'; grant: bigint; paused: boolean };
+  | { kind: 'pause'; grant: bigint; paused: boolean }
+  | { kind: 'budget'; agent: Address; rules?: Hex; from?: bigint; limits?: { perPurchase: string; perDay: string; total: string; days: string }; close: boolean; sellers: string[] }
+  | { kind: 'sellers'; grant: bigint; add: string[]; remove: string[] };
+
+type Call = { target: Address; value: bigint; data: Hex };
+
+const counterpartyOf = (entry: string): Hex => {
+  if (!entry.includes(',')) return entry as Hex;
+  const [payout, adjudicator, fallback, appeal] = entry.split(',') as [Address, Address, Address, Address];
+  return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], [payout, adjudicator, fallback, appeal]));
+};
+const sellerShort = (entry: string): string => (entry.includes(',') ? `${entry.slice(0, 6)}…${entry.slice(38, 42)}` : `entry ${entry.slice(0, 10)}…`);
 
 export interface AgentVault {
   vault: Address;
@@ -316,7 +328,8 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     },
 
     async prepare(account, vault, action) {
-      let inner: Hex;
+      let inner: Hex = '0x';
+      let extra: Call[] | undefined;
       let display: string[];
       let agent: Address | undefined;
       let baseUnits = 0n;
@@ -366,14 +379,65 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
         inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setPaused', args: [action.grant, action.paused, '0x'] });
         display = [action.paused ? `Pause spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}. It can't buy anything until you resume it.` : `Resume spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}, within its current limits.`];
+      } else if (action.kind === 'budget') {
+        const root = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [account] });
+        if (root === 0n) throw new RangeError('This passkey does not control that vault.');
+        if ((await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [action.agent] })) !== 0n) throw new RangeError('That agent key already holds a budget in this vault. A new budget needs a new key.');
+        let c;
+        let oldLine = '';
+        if (action.from !== undefined) {
+          const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.from] });
+          if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('The old budget does not exist in this vault.');
+          c = { ...g.caps };
+          oldLine = `Same limits as the budget of agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}: up to ${baseUnitsToUsd(c.perSpend)} per purchase, ${baseUnitsToUsd(c.perPeriod)} per day, ${baseUnitsToUsd(c.lifetime)} in total`;
+          if (!/^0x0{40}$/i.test(c.list) && action.sellers.length === 0) throw new RangeError("The old budget pays only approved sellers, and the list does not carry over: name them again with seller=….");
+        } else if (action.limits) {
+          c = caps({ kind: 'grant', ...action.limits });
+        } else {
+          throw new RangeError('The new budget needs limits: copy them from the old budget or give them.');
+        }
+        if (action.sellers.length > 0) {
+          if (!cfg.allowList) throw new RangeError('This server has no seller list, so it cannot limit sellers.');
+          c.list = cfg.allowList;
+        }
+        const salt = (action.rules ?? `0x${randomBytes(32).toString('hex')}`) as Hex;
+        const newId = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }], [root, action.agent, salt])));
+        agent = action.agent;
+        baseUnits = c.lifetime;
+        extra = [{ target: vault, value: 0n, data: encodeFunctionData({ abi: VAULT_ABI, functionName: 'grant', args: [root, action.agent, c, salt, '0x'] }) }];
+        for (const e of action.sellers) extra.push({ target: cfg.allowList!, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, newId, counterpartyOf(e), true, '0x'] }) });
+        if (action.close) extra.push({ target: vault, value: 0n, data: encodeFunctionData({ abi: VAULT_ABI, functionName: 'close', args: [action.from!, '0x'] }) });
+        display = [
+          `Give a new budget to agent ${action.agent.slice(0, 6)}…${action.agent.slice(-4)}`,
+          oldLine || `Up to ${baseUnitsToUsd(c.perSpend)} per purchase, ${baseUnitsToUsd(c.perPeriod)} per day, ${baseUnitsToUsd(c.lifetime)} in total, ending ${new Date(Number(c.expiresAt) * 1000).toUTCString().slice(5, 16)}`,
+          ...(action.sellers.length ? [`Only pay ${action.sellers.length === 1 ? 'one approved seller' : `${action.sellers.length} approved sellers`}: ${action.sellers.map(sellerShort).join(', ')}`] : []),
+          ...(action.rules ? [`Tie the budget to the agent's rules file (${action.rules.slice(0, 10)}…)`] : []),
+          ...(action.close ? ["Close the old budget for good: its key can't buy anything again"] : []),
+        ];
+      } else if (action.kind === 'sellers') {
+        if (!cfg.allowList) throw new RangeError('This server has no seller list, so it cannot limit sellers.');
+        const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.grant] });
+        if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
+        extra = [];
+        display = [];
+        if (g.caps.list.toLowerCase() !== cfg.allowList.toLowerCase()) {
+          if (action.add.length === 0) throw new RangeError('That budget has no approved-seller list to remove sellers from.');
+          extra.push({ target: vault, value: 0n, data: encodeFunctionData({ abi: VAULT_ABI, functionName: 'setCaps', args: [action.grant, { ...g.caps, list: cfg.allowList }, '0x'] }) });
+          display.push('From now on, the agent can pay only approved sellers');
+        }
+        for (const e of action.add) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), true, '0x'] }) });
+        for (const e of action.remove) extra.push({ target: cfg.allowList, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, action.grant, counterpartyOf(e), false, '0x'] }) });
+        if (action.add.length) display.push(`Let agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} pay ${action.add.length === 1 ? 'a new seller' : `${action.add.length} new sellers`}: ${action.add.map(sellerShort).join(', ')}`);
+        if (action.remove.length) display.push(`Stop agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} paying ${action.remove.length === 1 ? 'a seller' : `${action.remove.length} sellers`}: ${action.remove.map(sellerShort).join(', ')}`);
       } else {
         throw new RangeError('Setup goes through its own request.');
       }
       const payments = action.kind === 'withdraw' ? undefined : await paymentsCall(vault, true);
       if (payments) display.push(PAYMENTS_LINE);
-      const callData = payments
-        ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [[payments, { target: vault, value: 0n, data: inner }]] })
-        : encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [vault, 0n, inner] });
+      const calls: Call[] = [...(payments ? [payments] : []), ...(extra ?? [{ target: vault, value: 0n, data: inner }])];
+      const callData = calls.length > 1
+        ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls] })
+        : encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [calls[0]!.target, 0n, calls[0]!.data] });
       let callGasLimit = CALL_GAS_FALLBACK;
       try {
         const measured = await reader.estimateGas({ account: entryPoint06Address, to: account, data: callData });
@@ -417,7 +481,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const event = parseEventLogs({ abi: entryPoint06Abi, logs: receipt.logs, eventName: 'UserOperationEvent' }).find((l) => l.args.userOpHash === hash);
       if (receipt.status !== 'success' || !event?.args.success) throw new Error(`the vault refused the change: ${tx}`);
       remember(p.vault);
-      if (p.action.kind === 'setup' && p.agent && !agents.has(p.agent.toLowerCase())) {
+      if ((p.action.kind === 'setup' || p.action.kind === 'budget') && p.agent && !agents.has(p.agent.toLowerCase())) {
         agents.add(p.agent.toLowerCase());
         cfg.agentIndex?.save([...agents] as Address[]);
       }

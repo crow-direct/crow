@@ -465,6 +465,36 @@ describe('agent names', () => {
     expect(() => checkRequest(new URLSearchParams(`agent=0x${'5'.repeat(40)}&total=50&${extra}`))).toThrow(message);
   });
 
+  it('builds a new-budget link for a changed rules file: same limits, sellers, close the old one', () => {
+    const seller = ['0x' + '1'.repeat(40), '0x' + '2'.repeat(40), '0x' + '3'.repeat(40), '0x' + '4'.repeat(40)].join(',');
+    const entry = `0x${'cd'.repeat(32)}`;
+    const c = checkLink(new URLSearchParams(`action=budget&vault=0x${'6'.repeat(40)}&agent=0x${'7'.repeat(40)}&from=12&rules=0x${'ab'.repeat(32)}&seller=${seller}&seller=${entry}&close=1`));
+    expect(c.passkey).toBe(true);
+    expect(c.add).toEqual([seller, entry]);
+    expect(c.from).toBe('12');
+    expect(c.close).toBe(true);
+    expect(c.summary.join(' ')).toContain('Same limits as the current budget');
+    expect(c.summary.join(' ')).toContain('Close the old budget for good');
+  });
+
+  it.each([
+    ['action=budget&vault=0x' + '6'.repeat(40) + '&from=1', 'new agent key'],
+    ['action=budget&vault=0x' + '6'.repeat(40) + '&agent=0x' + '7'.repeat(40), 'needs the limits'],
+    ['action=budget&vault=0x' + '6'.repeat(40) + '&agent=0x' + '7'.repeat(40) + '&total=50&close=1', 'close=1 needs from='],
+    ['action=sellers&vault=0x' + '6'.repeat(40) + '&grant=3', 'changes nothing'],
+    ['action=sellers&vault=0x' + '6'.repeat(40) + '&grant=3&add=0x12', 'four addresses'],
+  ])('refuses a malformed owner-change link: %s', (q, message) => {
+    expect(() => checkLink(new URLSearchParams(q))).toThrow(message);
+  });
+
+  it('builds a seller-list edit link', () => {
+    const entry = `0x${'cd'.repeat(32)}`;
+    const c = checkLink(new URLSearchParams(`action=sellers&vault=0x${'6'.repeat(40)}&grant=3&add=${entry}&remove=${entry}`));
+    expect(c.add).toEqual([entry]);
+    expect(c.remove).toEqual([entry]);
+    expect(c.summary[0]).toContain('Let your agent pay a new seller');
+  });
+
   it('says plainly when the buying tool is missing', () => {
     expect(agentsTxt('https://demo.example')).toContain('The buying tool is not on this server.');
   });

@@ -169,6 +169,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
         let act: Action;
         if (c.action === 'withdraw') act = { kind: 'withdraw', usd: c.usd! };
         else if (c.action === 'limits') act = { kind: 'limits', grant: BigInt(c.grant!), ...c.limits };
+        else if (c.action === 'budget') act = { kind: 'budget', agent: c.agent!, close: c.close === true, sellers: c.add ?? [], ...(c.rules ? { rules: c.rules } : {}), ...(c.from ? { from: BigInt(c.from) } : {}), ...(c.limits ? { limits: c.limits as { perPurchase: string; perDay: string; total: string; days: string } } : {}) };
+        else if (c.action === 'sellers') act = { kind: 'sellers', grant: BigInt(c.grant!), add: c.add ?? [], remove: c.remove ?? [] };
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause' };
         const account = await owner.principalOf(c.vault);
         return send(201, { ...(await owner.prepare(account, c.vault, act)), vault: c.vault });

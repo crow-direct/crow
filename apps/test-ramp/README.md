@@ -70,7 +70,14 @@ The procurement runner (`tools/procure`, driven from Slack by `apps/slack-app`) 
 - `rules=<0x + SHA-256 of the rules file>`: used as the budget's salt, so the budget's ID matches the runner's check (`bindingOf` in `examples/procure-chain.ts`).
 - `seller=<payout>,<adjudicator>,<fallback>,<appeal>`, repeated: each becomes an entry in the vault's allow list (`vault/deployments/11155111.json`, field `allowList`), and the budget's `list` points at it, so the vault pays only those sellers.
 
-Owner changes from Slack (limits, pause, rules) through a passkey link are a separate piece of work.
+Owner changes from Slack become passkey links (crow-direct/crow#965 for the Slack side). Two links serve the runner beyond limits, pause and resume:
+
+- `/r?action=budget&vault=…&agent=<new key>&from=<grant>&rules=<sha256>&seller=…&close=1`: a new budget for a changed rules file, with the old budget's limits, its approved sellers named again, and the old budget closed, in one approval.
+- `/r?action=sellers&vault=…&grant=…&add=…&remove=…`: edit a budget's approved sellers; adding to a budget without a list turns the list on.
+
+A seller is its four addresses or its `counterpartyOf` entry (0x + 64 hex).
+
+**Rehearsal** [measured, 2026-12-05, Sepolia fork]: `scripts/fork-rehearsal.ts` added Crow's test seller to an existing budget (the list turned on), then made a new budget for a new rules hash from it with the seller and closed the old one; the runner's `bindingOf` answered `ok` for the new budget, the old one read closed, and a reused agent key was refused.
 
 **Live rehearsal** [measured, 2026-12-05, Sepolia]: `scripts/runner-setup-live.ts` played the passkey in Node and set up vault `0xe5901341…` with a rules hash and Crow's test seller as the only approved seller, in one approval (transaction `0x3ee5f612…`). The runner's own `bindingOf` answered `ok`. A purchase from the test seller through that list (commitment `0x2f047786…`, $2) released after 19 checks passed.
 

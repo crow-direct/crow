@@ -1,4 +1,4 @@
-import { createWalletClient, http } from 'viem';
+import { createPublicClient, createWalletClient, encodeAbiParameters, http, keccak256, parseAbi } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
@@ -17,6 +17,7 @@ const owner = await connectOwner({
   vaultFactory,
   token,
   module: (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { holdbackModule: `0x${string}` }).holdbackModule,
+  allowList: (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { allowList: `0x${string}` }).allowList,
   topUpWei: 50_000_000_000_000_000n,
   factoryFromBlock: BigInt((JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { checkedAtBlock: number }).checkedAtBlock - 5000),
 });
@@ -100,3 +101,29 @@ if (after.total !== 5_000_000_000n) { console.log('FAIL: limit change did not la
 const pz = await owner.prepare(principal, done.vault, { kind: 'pause', grant: done.grantId!, paused: true });
 await owner.submit(pz.hash, signWith(pz.hash));
 console.log('paused after pause', (await owner.budget(done.vault, done.grantId!)).paused);
+
+const TEST_SELLER = '0x143688fa3886debfb55294a0d8ab12daf55ef4dc,0x7c40a6762e59a3a14f9dd9d1a3a302cf54579647,0x6d7cc8921fa0b40ea2bb8c0d10186141f18f3b44,0x0cfd32d2708d46395f680ffb704d34790648d796';
+const allowList = (JSON.parse(readFileSync(new URL('vault/deployments/11155111.json', repo), 'utf8')) as { allowList: `0x${string}` }).allowList;
+const cpOf = (e: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], e.split(',') as [`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`]));
+const reads = createPublicClient({ transport: http(rpcUrl) });
+const allowed = (grant: bigint) => reads.readContract({ address: allowList, abi: parseAbi(['function allowed(address,uint256,bytes32) view returns (bool)']), functionName: 'allowed', args: [done.vault, grant, cpOf(TEST_SELLER)] });
+const sl = await owner.prepare(principal, done.vault, { kind: 'sellers', grant: done.grantId!, add: [TEST_SELLER], remove: [] });
+console.log('sellers sheet:', sl.display.join(' | '));
+await owner.submit(sl.hash, signWith(sl.hash));
+console.log('test seller approved on the old budget:', await allowed(done.grantId!));
+if (!(await allowed(done.grantId!))) { console.log('FAIL: seller not added'); process.exitCode = 1; }
+
+const newAgent = privateKeyToAccount(`0x${createHash('sha256').update(`new ${Date.now()}`).digest('hex')}`).address;
+const newRules = `0x${createHash('sha256').update('rules v2').digest('hex')}` as `0x${string}`;
+const nb = await owner.prepare(principal, done.vault, { kind: 'budget', agent: newAgent, rules: newRules, from: done.grantId!, close: true, sellers: [TEST_SELLER] });
+console.log('new budget sheet:', nb.display.join(' | '));
+await owner.submit(nb.hash, signWith(nb.hash));
+const { bindingOf, viemReads } = await import('../../../examples/procure-chain.ts');
+const bind = await bindingOf(viemReads(rpcUrl, done.vault), newAgent, newRules, Math.floor(Date.now() / 1000));
+const old = await owner.budget(done.vault, done.grantId!);
+console.log("runner's check on the new budget:", JSON.stringify(bind), '| old budget closed:', old.closed);
+if (!bind.ok && !String((bind as { reason?: string }).reason).includes('paused')) { console.log('FAIL: runner refuses the new budget'); process.exitCode = 1; }
+if (!old.closed) { console.log('FAIL: old budget still open'); process.exitCode = 1; }
+const newGrant = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }], [1n, newAgent, newRules])));
+console.log('test seller approved on the new budget:', await allowed(newGrant));
+try { await owner.prepare(principal, done.vault, { kind: 'budget', agent: newAgent, from: done.grantId!, close: false, sellers: [] }); console.log('FAIL: reused key accepted'); process.exitCode = 1; } catch (e) { console.log('reused key refused:', (e as Error).message); }

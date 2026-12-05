@@ -111,6 +111,10 @@ The person's page only shows status and asks for approval. Everything else goes 
     Pause spending:  ${origin}/r?action=pause&vault=<vault>&grant=<grant>
     Resume spending: ${origin}/r?action=resume&vault=<vault>&grant=<grant>
     Withdraw:        ${origin}/r?action=withdraw&vault=<vault>&usd=<dollars>
+    New budget:      ${origin}/r?action=budget&vault=<vault>&agent=<new key address>&from=<current grant>&rules=<sha256>&seller=<seller>&close=1
+                     (for a runner whose rules file changed: a new key, the same limits as from=, tied to the new rules; seller= is repeated for each approved seller and is required when the current budget has a seller list; close=1 closes the old budget in the same approval; without from=, give total=, perPurchase=, perDay=, days=)
+    Approved sellers: ${origin}/r?action=sellers&vault=<vault>&grant=<grant>&add=<seller>&remove=<seller>
+                     (repeat add= and remove=; a seller is <payout>,<adjudicator>,<fallback>,<appeal>, or its 0x… entry from the Holdback module's counterpartyOf; adding to a budget without a list turns the list on)
 - "What can you do?": answer with that list in plain words, e.g. "I can buy things for you within my budget, show what's left, add money, change my limits, pause or resume my spending, or send money back to your bank. Changes need your passkey; adding money and buying don't."
 - Answer balance questions from the lookup yourself; only send a link when something should change.
 

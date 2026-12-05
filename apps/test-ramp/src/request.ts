@@ -102,7 +102,22 @@ export function checkRequest(params: URLSearchParams): Checked {
   return { request, summary, warnings };
 }
 
-export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume';
+export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'budget' | 'sellers';
+
+const COUNTERPARTY = /^0x[0-9a-fA-F]{64}$/;
+
+export function sellerEntries(values: string[], what: string): string[] {
+  if (values.length > 20) throw new RangeError(`At most 20 sellers in ${what}.`);
+  return values.map((v) => {
+    const t = v.trim();
+    if (COUNTERPARTY.test(t)) return t.toLowerCase();
+    const parts = t.split(',').map((x) => x.trim());
+    if (parts.length === 4 && parts.every((x) => ADDRESS.test(x))) return parts.map((x) => x.toLowerCase()).join(',');
+    throw new RangeError("Each seller is four addresses, comma-separated (the seller's payout address, then the deal's adjudicator, fallback adjudicator and appeal adjudicator), or the seller's entry from the Holdback module: 0x followed by 64 hexadecimal characters.");
+  });
+}
+
+export const sellerLabel = (entry: string): string => (entry.includes(',') ? `${entry.slice(0, 6)}…${entry.slice(38, 42)}` : `entry ${entry.slice(0, 10)}…`);
 
 export interface CheckedLink {
   action: LinkAction;
@@ -116,6 +131,12 @@ export interface CheckedLink {
   limits?: { perPurchase?: string; perDay?: string; total?: string; days?: string };
   look?: { greet?: string; accent?: string };
   agentName?: string;
+  agent?: `0x${string}`;
+  rules?: `0x${string}`;
+  from?: string;
+  close?: boolean;
+  add?: string[];
+  remove?: string[];
 }
 
 function luminance(hex: string): number {
@@ -213,6 +234,54 @@ function checkAction(params: URLSearchParams): CheckedLink {
       ? ['Pause your agent\'s spending now', 'It can\'t buy anything until you resume it; money already in purchases is unaffected']
       : ['Resume your agent\'s spending, within its current limits'];
     return { action, passkey: true, summary, warnings: [], vault, grant };
+  }
+  if (action === 'budget') {
+    const vault = vaultOf(params);
+    const agent = params.get('agent');
+    if (!agent || !ADDRESS.test(agent)) throw new RangeError("The link needs the new agent key's address (agent=0x…).");
+    const out: CheckedLink = { action, passkey: true, summary: [], warnings: [], vault, agent: agent as `0x${string}`, add: sellerEntries(params.getAll('seller'), 'one budget') };
+    const name = agentNameOf(params.get('agentName')) || 'your agent';
+    out.summary.push(`Give a new budget to ${name}, key ${short(agent)} (check it matches what your agent told you)`);
+    const rules = params.get('rules');
+    if (rules !== null) {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(rules)) throw new RangeError("rules must be the rules file's SHA-256: 0x followed by 64 hexadecimal characters.");
+      out.rules = rules.toLowerCase() as `0x${string}`;
+    }
+    const from = params.get('from');
+    if (from !== null) {
+      if (!GRANT.test(from)) throw new RangeError('from must be the old budget number.');
+      out.from = from;
+      out.summary.push('Same limits as the current budget');
+    } else {
+      const total = whole(params.get('total'), 'total');
+      if (total === null) throw new RangeError('The link needs the limits: from=<the current budget number> to copy them, or total=… (and perPurchase, perDay, days).');
+      const perPurchase = whole(params.get('perPurchase'), 'perPurchase') ?? (total < 500n ? total : 500n);
+      const perDay = whole(params.get('perDay'), 'perDay') ?? (perPurchase * 2n < total ? perPurchase * 2n : total);
+      const days = whole(params.get('days'), 'days') ?? 30n;
+      out.limits = { perPurchase: perPurchase.toString(), perDay: perDay.toString(), total: total.toString(), days: days.toString() };
+      out.summary.push(`Up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day, ${dollars(total)} in total, for ${days} days`);
+    }
+    if (out.add!.length > 0) out.summary.push(`Only pay ${out.add!.length === 1 ? 'one approved seller' : `${out.add!.length} approved sellers`}: ${out.add!.map(sellerLabel).join(', ')}`);
+    if (out.rules) out.summary.push(`Tie the budget to ${name}'s rules file (${out.rules.slice(0, 10)}…)`);
+    if (params.get('close') === '1') {
+      if (!out.from) throw new RangeError('close=1 needs from=<the old budget number>.');
+      out.close = true;
+      out.summary.push('Close the old budget for good: its key can\'t buy anything again');
+    }
+    return out;
+  }
+  if (action === 'sellers') {
+    const vault = vaultOf(params);
+    const grant = grantOf(params);
+    const add = sellerEntries(params.getAll('add'), 'one change');
+    const remove = sellerEntries(params.getAll('remove'), 'one change');
+    if (add.length + remove.length === 0) throw new RangeError('The link changes nothing: give add=… or remove=… sellers.');
+    const summary = [
+      ...(add.length ? [`Let your agent pay ${add.length === 1 ? 'a new seller' : `${add.length} new sellers`}: ${add.map(sellerLabel).join(', ')}`] : []),
+      ...(remove.length ? [`Stop your agent paying ${remove.length === 1 ? 'a seller' : `${remove.length} sellers`}: ${remove.map(sellerLabel).join(', ')}`] : []),
+      'Your agent can pay only the sellers on its approved list',
+    ];
+    return { action, passkey: true, summary, warnings: [], vault, grant, add, remove };
   }
   throw new RangeError('Unknown action. Ask your agent for a new link.');
 }
