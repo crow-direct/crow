@@ -40,6 +40,8 @@ Any agent, even a chat window with no tools, can prepare the whole setup:
 - `/r?action=fund|withdraw|limits|pause|resume|status&vault=…` links. Adding money needs no passkey; the rest do.
 - Optional `greet=` and `accent=` personalize the frame; the summary, warnings and buttons keep Crow's wording.
 
+**Sentence codes (the TV-pairing handshake).** A code-enabled agent signs its request with its own key and posts it to `/requests`. Crow checks the signature, and that the agent holds a budget in the vault for changes after setup, and answers with a four-word sentence ("amber lion pours umbrellas") and a short link `/a/amber-lion-pours-umbrellas`. The page shows the same sentence and the signing key; the person can also type the sentence at `/a`. Requests expire (30 minutes by default, at most 24 hours), work once, and can be cancelled with "This isn't what I asked for". Unknown sentences are rate-limited per visitor. Long links may carry `expires=` too. Pending requests live only in the server's memory; the local state files are written readable by their owner only.
+
 For a chat agent on another service to reach the demo, it needs a public address. A temporary Cloudflare quick tunnel gives one while it runs:
 
 ```bash

@@ -34,6 +34,11 @@ function dollars(n){return '$'+String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')
 const TITLES={setup:'Set up your Crow Vault',status:'Your Crow Vault',fund:'Add money to your vault',withdraw:'Withdraw to your bank',limits:"Change your agent's budget",pause:'Pause your agent',resume:'Resume your agent'};
 const BUTTONS={setup:'Create passkey and approve',fund:'Continue to Stripe',withdraw:'Approve withdrawal with your passkey',limits:'Approve with your passkey',pause:'Pause now with your passkey',resume:'Resume with your passkey'};
 let C=null;
+const PATH=location.pathname;
+const CODE=(PATH.match(/^\\/a\\/([a-z-]{7,60})$/)||[])[1]||null;
+const ENTRY=PATH==='/a'||PATH==='/a/';
+const SRC=CODE?{code:CODE}:{query:location.search.slice(1)};
+function minutesLeft(t){return Math.max(0,Math.round((t*1000-Date.now())/60000))}
 
 async function status(){
   const vault=(C&&C.vault)||S.vault;const grant=(C&&C.grant)||S.grant;if(!vault)return;
@@ -46,11 +51,21 @@ async function status(){
   }catch{}
 }
 
+function entry(){
+  $('title').textContent='Enter your code';$('intro').textContent='Type the sentence your agent gave you, for example "brave otter paints lanterns". Typing it here yourself is the safest way to know you are on the real Crow page.';
+  $('summary').textContent='';const i=document.createElement('input');i.id='codein';i.placeholder='four words';i.autocomplete='off';i.spellcheck=false;i.style.cssText='width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:20px';$('summary').appendChild(i);
+  $('go').textContent='Continue';$('go').disabled=false;$('notme').style.display='none';
+  $('go').onclick=()=>{const w=i.value.toLowerCase().split(/[^a-z]+/).filter(Boolean);if(w.length!==4){line($('out'),'Enter all four words.','err');return}location.href='/a/'+w.join('-')};
+  i.addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
+}
+
 async function start(){
+  if(ENTRY){entry();return}
   const q=new URLSearchParams(location.search);
   if(q.get('session')||q.get('resume')){status();poll(q.get('session'));$('req').classList.add('off');$('title').textContent='Adding money to your vault';return}
   try{
-    C=await post('/r/check',{query:location.search.slice(1)});
+    C=await post('/r/check',SRC);
+    if(C.handshake){const h=$('handshake');h.style.display='';$('hs-sentence').textContent='“'+C.handshake.sentence+'”';$('hs-agent').textContent='Requested and signed by agent '+C.handshake.agent.slice(0,6)+'…'+C.handshake.agent.slice(-4)+' · expires in '+minutesLeft(C.handshake.expiresAt)+' min'}
     if(C.look&&C.look.greet){$('greet').textContent=C.look.greet;$('greet').style.display=''}
     if(C.look&&C.look.accent)document.documentElement.style.setProperty('--accent','#'+C.look.accent),document.documentElement.style.setProperty('--paid','#'+C.look.accent);
     $('title').textContent=C.action==='setup'?'Set up '+C.request.org+"'s Crow Vault":TITLES[C.action];
@@ -69,13 +84,13 @@ async function signAndSend(prepared,secs,out,btn){
   const a=await navigator.credentials.get({publicKey:{challenge:hexBytes(prepared.hash),allowCredentials:allow,userVerification:'preferred',timeout:60000}});
   if(!(await countdown(out,secs)))return null;
   btn.textContent='Sending to the network…';
-  return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
+  return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,code:CODE||undefined,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
 }
 
 $('go').onclick=async()=>{
   const btn=$('go'),out=$('out');out.textContent='';btn.disabled=true;const idle=BUTTONS[C.action];
   try{
-    if(C.action==='fund'){btn.textContent='Opening Stripe…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r'});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
+    if(C.action==='fund'){btn.textContent='Opening Stripe…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'){
       btn.textContent='Create your passkey…';
       const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.org,displayName:C.request.org},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
@@ -83,7 +98,7 @@ $('go').onclick=async()=>{
       if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');
       S={credentialId:b64u(cred.rawId)};save(S);
       btn.textContent='Preparing…';
-      const p=await post('/r/prepare',{publicKey:b64u(spki),query:location.search.slice(1)});
+      const p=await post('/r/prepare',{publicKey:b64u(spki),...SRC});
       const r=await signAndSend(p,3,out,btn);
       if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent=idle;return}
       S.vault=r.vault;S.grant=r.grantId;save(S);C.vault=r.vault;C.grant=r.grantId;
@@ -92,7 +107,7 @@ $('go').onclick=async()=>{
       status();return;
     }
     btn.textContent='Preparing…';
-    const p=await post('/r/prepare-action',{query:location.search.slice(1)});
+    const p=await post('/r/prepare-action',SRC);
     const r=await signAndSend(p,C.action==='withdraw'?5:3,out,btn);
     if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent=idle;return}
     btn.textContent='Done';const d=line(out,'Approved and sent. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
@@ -106,6 +121,10 @@ async function poll(session){if(!session||!/^cs_test_[A-Za-z0-9]+$/.test(session
   if(j.state==='minting')line(out,'Adding '+j.usd+' to your vault…');
   if(j.state==='failed'){line(out,j.error||'The deposit failed.','err');return}}else{out.textContent='Waiting for Stripe to confirm the payment…'}}catch{}setTimeout(poll,3000,session)}
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)}catch{}});
+$('notme').onclick=async()=>{
+  $('go').disabled=true;$('notme').style.display='none';const p=$('notmepanel');p.style.display='';
+  if(CODE){try{await post('/a/'+CODE+'/cancel',{})}catch{}$('notmestate').textContent='This request is cancelled. Nothing changed.'}else{$('notmestate').textContent='Nothing changed. Close this page.'}
+};
 start();
 `;
 
@@ -113,8 +132,12 @@ export const REQUEST_PAGE = `<!doctype html><html lang="en"><head><meta charset=
 <header><div class="brand">Crow</div><div class="pill">Test network only</div></header>
 
 <section id="req"><div id="greet" style="display:none;font-size:15px;color:var(--ink2);margin-bottom:6px"></div><h1 id="title">Your Crow Vault</h1><p id="intro">Your agent prepared this request. Check it, then approve with Face ID, Touch ID or a security key. Nothing happens without your passkey.</p>
+<div id="handshake" style="display:none;border:2px solid var(--ink);border-radius:14px;padding:16px;margin:0 0 16px"><div style="font-size:13px;color:var(--ink2)">Does this match the sentence your agent showed you?</div><div id="hs-sentence" style="font-size:26px;font-weight:600;margin:6px 0"></div><div id="hs-agent" style="font-size:13px;color:var(--ink2)"></div></div>
 <div id="summary">Reading the request…</div>
-<button class="go" id="go" disabled>Approve</button><div id="out"></div><div id="fundout"></div></section>
+<button class="go" id="go" disabled>Approve</button>
+<button id="notme" style="width:100%;margin-top:10px;border:0;background:none;color:var(--ink2);text-decoration:underline;font-size:15px">This isn't what I asked for</button>
+<div id="notmepanel" style="display:none" class="sheet"><div id="notmestate" style="font-weight:600;margin-bottom:6px"></div><div style="color:var(--ink2);font-size:15px">Don't approve anything you didn't ask for. If you did ask your agent, tell it: "That link didn't match what I wanted; send a new one." If you didn't ask for anything, close this page. Without your passkey nothing can change.</div></div>
+<div id="out"></div><div id="fundout"></div></section>
 
 <section id="status" class="off"><h2>Your vault</h2>
 <div class="stats" style="margin-top:0"><div class="stat">In your vault<b id="bal">…</b></div></div>

@@ -120,7 +120,12 @@ function grantOf(params: URLSearchParams): string {
   return g;
 }
 
-export function checkLink(params: URLSearchParams): CheckedLink {
+export function checkLink(params: URLSearchParams, nowS = Math.floor(Date.now() / 1000)): CheckedLink {
+  const exp = params.get('expires');
+  if (exp !== null) {
+    if (!/^[0-9]{1,12}$/.test(exp)) throw new RangeError('expires must be a time in unix seconds.');
+    if (Number(exp) <= nowS) throw new RangeError('This link expired. Ask your agent for a new one.');
+  }
   const out = checkAction(params);
   const look = lookOf(params);
   if (look.greet || look.accent) out.look = look;

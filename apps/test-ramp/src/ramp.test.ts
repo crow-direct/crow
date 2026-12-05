@@ -9,6 +9,8 @@ import { completedSession, verifyWebhook } from './stripe.ts';
 import { challengeOf, lowS, P256_N, publicKeyFromSpki, wrapSignature } from './webauthn.ts';
 import { checkLink, checkRequest, lookOf } from './request.ts';
 import { agentsTxt } from './agents.ts';
+import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, showCode } from './codes.ts';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 const VAULT = '0x1111111111111111111111111111111111111111';
 const OTHER = '0x2222222222222222222222222222222222222222';
@@ -318,8 +320,74 @@ describe('agent links after setup', () => {
     expect(t).toContain('GET https://demo.example/agent/<your address>');
     expect(t).toContain('action=pause');
     expect(t).toContain('What you cannot change');
-    expect(t).toContain('### [Approve on Crow → approve.crow.direct](<the link>)');
+    expect(t).toContain('### [Approve on Crow → approve.crow.direct](<the short url>)');
     expect(t).toContain('never put it in a code block');
     expect(t).toContain('One link per message');
+  });
+});
+
+describe('sentence codes for signed agent requests', () => {
+  const key = privateKeyToAccount(generatePrivateKey());
+  const query = `agent=${key.address}&total=2000&fund=2500`;
+  let now = 1_800_000_000;
+  const book = () => new RequestBook(() => now);
+  const signed = async (q: string, exp: number) => ({ query: q, agent: key.address, expiresAt: exp, signature: await key.signMessage({ message: requestMessage(q, exp) }) });
+
+  it('makes four-word sentences and reads them back however they are typed', () => {
+    const c = makeCode();
+    expect(c.split('-')).toHaveLength(4);
+    expect(normalizeCode(`  ${showCode(c).toUpperCase()} `)).toBe(c);
+    expect(normalizeCode('brave otter paints')).toBeNull();
+    expect(normalizeCode('otter brave paints lanterns')).toBeNull();
+  });
+
+  it('opens a request signed by the agent, then works once', async () => {
+    const b = book();
+    const r = await b.open(await signed(query, now + 1800));
+    expect(b.usable(showCode(r.code)).query).toBe(query);
+    b.mark(r.code, 'approved');
+    expect(() => b.usable(r.code)).toThrow(/already approved/);
+  });
+
+  it.each([
+    ['a signature from another key', async () => ({ ...(await signed(query, now + 1800)), agent: privateKeyToAccount(generatePrivateKey()).address }), /does not match/],
+    ['a changed request after signing', async () => ({ ...(await signed(query, now + 1800)), query: query.replace('2000', '9000') }), /does not match/],
+    ['an expiry in the past', async () => signed(query, now - 1), /future time/],
+    ['an expiry more than a day ahead', async () => signed(query, now + 2 * 86_400), /at most 24 hours/],
+  ])('refuses %s', async (_name, make, msg) => {
+    await expect(book().open(await make())).rejects.toThrow(msg);
+  });
+
+  it('expires and can be cancelled', async () => {
+    const b = book();
+    const r = await b.open(await signed(query, now + 60));
+    const c = await b.open(await signed(query, now + 600));
+    b.mark(c.code, 'cancelled');
+    expect(() => b.usable(c.code)).toThrow(/cancelled/);
+    now += 120;
+    expect(() => b.usable(r.code)).toThrow(/expired/);
+    now -= 120;
+  });
+
+  it('slows down anyone guessing sentences', () => {
+    const l = new LookupLimiter(3, 60_000);
+    for (let i = 0; i < 3; i++) { l.check('a', 1000); l.miss('a', 1000); }
+    expect(() => l.check('a', 2000)).toThrow(/Too many unknown codes/);
+    expect(() => l.check('b', 2000)).not.toThrow();
+    expect(() => l.check('a', 70_000)).not.toThrow();
+  });
+
+  it('refuses an expired long link', () => {
+    const q = `action=fund&vault=0x4444444444444444444444444444444444444444&usd=5`;
+    expect(() => checkLink(new URLSearchParams(`${q}&expires=100`), 200)).toThrow(/expired/);
+    expect(checkLink(new URLSearchParams(`${q}&expires=300`), 200).action).toBe('fund');
+  });
+
+  it('tells agents to sign requests and show the sentence', () => {
+    const t = agentsTxt('https://demo.example');
+    expect(t).toContain('POST');
+    expect(t).toContain("fetch('https://demo.example/requests'");
+    expect(t).toContain('Your code: **<the sentence>**');
+    expect(t).toContain("This isn't what I asked for");
   });
 });

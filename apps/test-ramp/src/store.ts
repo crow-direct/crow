@@ -13,7 +13,7 @@ export function fileStore(path: string): Store {
     entries: () => [...map.entries()],
     set(id, record) {
       map.set(id, record);
-      writeFileSync(`${path}.tmp`, JSON.stringify(Object.fromEntries(map), null, 2));
+      writeFileSync(`${path}.tmp`, JSON.stringify(Object.fromEntries(map), null, 2), { mode: 0o600 });
       renameSync(`${path}.tmp`, path);
     },
   };

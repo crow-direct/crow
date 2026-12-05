@@ -32,7 +32,18 @@ The budget is given to an address. The private key behind that address is how th
 
 Whole dollars only. Explain each limit in plain words, e.g. "your agent can spend up to $500 on any one purchase".
 
-## The setup link
+## Preferred: a signed request with a short sentence code
+Instead of sending a long link, register the request with Crow, signed with your key. Crow answers with a four-word sentence (e.g. "brave otter paints lanterns") and a short link. The person sees the same sentence on the page, or types it in at ${origin}/a, so they know the page belongs to your request. It expires (30 minutes by default) and works once.
+
+Build the request text exactly like a link's query (the part after "?", e.g. "agent=0x…&total=2000&fund=2500" or "action=limits&vault=0x…&grant=…&total=5000"), then, where your key lives (~/.crow, with viem installed):
+
+    cd ~/.crow && node -e "const {privateKeyToAccount}=require('viem/accounts');const fs=require('fs');const a=privateKeyToAccount(fs.readFileSync('agent-key','utf8').trim());const q=process.argv[1];const e=Math.floor(Date.now()/1000)+1800;a.signMessage({message:'Crow request\\n'+q+'\\nexpires '+e}).then(s=>fetch('${origin}/requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:q,agent:a.address,expiresAt:e,signature:s})})).then(r=>r.json()).then(j=>console.log(JSON.stringify(j)))" "<request text>"
+
+It prints {"sentence":"…","url":"…","typeAt":"…","expiresAt":…}. Put the sentence and url in the hand-off block. Check the state any time with GET ${origin}/requests/<sentence with hyphens>: pending, approved, cancelled or expired. The message you sign is exactly: "Crow request", a newline, the request text, a newline, "expires " and the unix time.
+
+For changes after setup you must hold a budget in that vault. If you cannot sign, use the long links below instead and add expires=<unix time 30 minutes ahead>.
+
+## The setup link (fallback)
 ${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&total=<dollars>&perPurchase=<dollars>&perDay=<dollars>&days=<days>&fund=<dollars>
 
 agent and total are required. URL-encode names (spaces as %20).
@@ -70,14 +81,17 @@ End your message with exactly this block, and put nothing after it. One link per
     **Ready for your approval**
     <one plain sentence of what this does, amounts in bold, e.g. "Set up a Crow vault for Acme: **$2,000** budget (**$500** per purchase, **$1,000** per day, 30 days), then add **$2,500**.">
 
-    ### [Approve on Crow → approve.crow.direct](<the link>)
+    Your code: **<the sentence>**
 
-    > Before you approve: the agent key on the page starts **<first 6 characters>** and ends **<last 4>**. Nothing changes until you use your passkey.
+    ### [Approve on Crow → approve.crow.direct](<the short url>)
+
+    > The page shows the same sentence and my key starting **<first 6 characters>** and ending **<last 4>**. You can also type the sentence at approve.crow.direct/a. If anything doesn't match, press "This isn't what I asked for". Nothing changes until you use your passkey.
 
 Rules for the block:
 - The link text always names the domain ("→ approve.crow.direct"), so the person sees where it goes before clicking. Never shorten or disguise the link, and never put it in a code block.
 - For a setup link, add one line before the quote: "After approving, the same page takes you to Stripe's test checkout (US bank account, or card 4242 4242 4242 4242)."
-- For links without an agent key check (adding money, withdrawing), leave out the key sentence and keep "Nothing changes until you use your passkey" (for adding money: "You pay on Stripe's test page").
+- Without a sentence code (fallback long link), leave out the "Your code" line and the typing hint.
+- For adding money, say "You pay on Stripe's test page" instead of the passkey sentence.
 - If your interface does not render Markdown, send the same block as plain text: "Ready for your approval: …", then "Approve on Crow → <link>" on its own line, then the check.
 - Keep any explanation above the block, short. Do not link these instructions in your message.
 

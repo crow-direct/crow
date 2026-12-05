@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Address, Hex } from 'viem';
 import { connectChain } from './chain.ts';
 import { agentsTxt } from './agents.ts';
+import { LookupLimiter, RequestBook, showCode } from './codes.ts';
 import { DEMO_PAGE } from './demo-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { checkLink, checkRequest } from './request.ts';
@@ -63,6 +64,26 @@ const deps: RampDeps = {
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const book = new RequestBook();
+const limiter = new LookupLimiter();
+
+function clientOf(req: IncomingMessage): string {
+  return String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? 'unknown');
+}
+
+function queryFrom(input: Record<string, unknown>, who: string): { query: string; code?: string } {
+  if (typeof input['code'] === 'string' && input['code']) {
+    limiter.check(who);
+    const found = book.get(input['code']);
+    if (!found) {
+      limiter.miss(who);
+      throw new RangeError("This sentence is not known. Check it against your agent's message, or ask your agent for a new one.");
+    }
+    const req = book.usable(input['code']);
+    return { query: req.query, code: req.code };
+  }
+  return { query: str(input['query'], 'query') };
+}
 const HASH = /^0x[0-9a-f]{64}$/;
 
 function status(record: MintRecord): Record<string, string> {
@@ -109,14 +130,40 @@ createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
     if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(res, agentsTxt(origin));
-    if (req.method === 'GET' && path === '/r') return html(res, REQUEST_PAGE);
+    if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(res, REQUEST_PAGE);
+    if (req.method === 'POST' && path === '/requests') {
+      const input = JSON.parse(await body(req)) as Record<string, unknown>;
+      const query = str(input['query'], 'query');
+      const agent = str(input['agent'], 'agent');
+      if (!ADDRESS.test(agent)) throw new RangeError('agent must be your address: 0x followed by 40 hexadecimal characters.');
+      const c = checkLink(new URLSearchParams(query));
+      if (c.action === 'setup' && c.request!.agent.toLowerCase() !== agent.toLowerCase()) throw new RangeError('A setup request must name your own address as agent=.');
+      if (c.action !== 'setup' && !(await owner.holdsBudget(c.vault!, agent as Address))) throw new RangeError('You hold no budget in that vault, so you cannot request changes to it.');
+      const opened = await book.open({ query, agent: agent as Address, expiresAt: Number(input['expiresAt']), signature: str(input['signature'], 'signature') as Hex });
+      return send(res, 201, { sentence: showCode(opened.code), url: `${origin}/a/${opened.code}`, typeAt: `${origin}/a`, expiresAt: opened.expiresAt });
+    }
+    const rq = req.method === 'GET' && path.match(/^\/requests\/([a-z-]{7,60})$/);
+    if (rq) {
+      const found = book.get(rq[1]!);
+      return found ? send(res, 200, { state: found.state, expiresAt: found.expiresAt }) : send(res, 404, { type: 'not_found' });
+    }
+    const cx = req.method === 'POST' && path.match(/^\/a\/([a-z-]{7,60})\/cancel$/);
+    if (cx) {
+      book.mark(cx[1]!, 'cancelled');
+      const found = book.get(cx[1]!);
+      return send(res, 200, { state: found ? found.state : 'unknown' });
+    }
     if (req.method === 'POST' && path === '/r/check') {
       const input = JSON.parse(await body(req)) as Record<string, unknown>;
-      return send(res, 200, checkLink(new URLSearchParams(str(input['query'], 'query'))));
+      const src = queryFrom(input, clientOf(req));
+      const checked = checkLink(new URLSearchParams(src.query));
+      if (!src.code) return send(res, 200, checked);
+      const found = book.get(src.code)!;
+      return send(res, 200, { ...checked, handshake: { sentence: showCode(found.code), agent: found.agent, expiresAt: found.expiresAt } });
     }
     if (req.method === 'POST' && path === '/r/prepare-action') {
       const input = JSON.parse(await body(req)) as Record<string, unknown>;
-      const c = checkLink(new URLSearchParams(str(input['query'], 'query')));
+      const c = checkLink(new URLSearchParams(queryFrom(input, clientOf(req)).query));
       if (!c.passkey || !c.vault || c.action === 'setup') throw new RangeError('This link needs no passkey approval.');
       let act: Action;
       if (c.action === 'withdraw') act = { kind: 'withdraw', usd: c.usd! };
@@ -148,7 +195,7 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/r/prepare') {
       const input = JSON.parse(await body(req)) as Record<string, unknown>;
       const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
-      const checked = checkRequest(new URLSearchParams(str(input['query'], 'query')));
+      const checked = checkRequest(new URLSearchParams(queryFrom(input, clientOf(req)).query));
       return send(res, 201, await owner.setup(key, checked.request));
     }
     const st = req.method === 'GET' && path.match(/^\/r\/status\/(0x[0-9a-fA-F]{40})\/([0-9]{1,78})$/);
@@ -161,8 +208,10 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/funded') return html(res, FUNDED_PAGE);
     if (req.method === 'GET' && path === '/demo') return html(res, DEMO_PAGE);
     if (req.method === 'POST' && path === '/checkout') {
-      const input = JSON.parse(await body(req)) as { vault: unknown; usd: unknown; back?: unknown };
-      return send(res, 201, await startCheckout(deps, input, origin));
+      const input = JSON.parse(await body(req)) as { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
+      const session = await startCheckout(deps, input, origin);
+      if (typeof input.code === 'string') book.mark(input.code, 'approved');
+      return send(res, 201, session);
     }
     if (req.method === 'POST' && path === '/webhook') {
       const raw = await body(req);
@@ -195,6 +244,7 @@ createServer(async (req, res) => {
         clientDataJSON: Buffer.from(b64urlToBytes(str(input['clientDataJSON'], 'clientDataJSON'))).toString('utf8'),
         signature: b64urlToBytes(str(input['signature'], 'signature')),
       });
+      if (typeof input['code'] === 'string') book.mark(input['code'], 'approved');
       const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
       if (done.agent) out['agent'] = done.agent;
       if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();

@@ -135,6 +135,7 @@ export interface OwnerChain {
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
   principalOf(vault: Address): Promise<Address>;
+  holdsBudget(vault: Address, agent: Address): Promise<boolean>;
   findForAgent(agent: Address): Promise<AgentVault[]>;
 }
 
@@ -173,7 +174,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     if (known.vaults.has(vault)) return;
     known.vaults.add(vault);
     if (!cfg.vaultIndexFile) return;
-    writeFileSync(`${cfg.vaultIndexFile}.tmp`, JSON.stringify([...known.vaults], null, 2));
+    writeFileSync(`${cfg.vaultIndexFile}.tmp`, JSON.stringify([...known.vaults], null, 2), { mode: 0o600 });
     renameSync(`${cfg.vaultIndexFile}.tmp`, cfg.vaultIndexFile);
   };
 
@@ -391,6 +392,11 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     balance: (vault) => reader.readContract({ address: cfg.token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [vault] }),
 
     principalOf: (vault) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
+
+    async holdsBudget(vault, agent) {
+      const id = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [agent] }).catch(() => 0n);
+      return id !== 0n && id !== ROOT;
+    },
 
     async findForAgent(agent) {
       const out: AgentVault[] = [];

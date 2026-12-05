@@ -1,0 +1,111 @@
+import { randomInt } from 'node:crypto';
+import { verifyMessage, type Address, type Hex } from 'viem';
+
+const WORDS: readonly (readonly string[])[] = [
+  'amber brave calm clever cosy crisp curious daring eager early fancy gentle giant golden happy honest humble jolly keen kind lively lucky merry mighty modest noble patient polite proud quick quiet rapid rosy royal rustic shiny silent silver simple sleepy smart snowy sunny swift tidy tiny upbeat velvet vivid warm wise witty young zesty bold bright cheerful dapper fresh frosty grand nimble playful steady'.split(' '),
+  'otter badger beaver bison camel cheetah crane dolphin eagle falcon ferret finch fox gecko giraffe goose heron hedgehog horse ibis jaguar koala lemur leopard lion llama lynx magpie marmot moose mouse newt owl panda parrot pelican penguin pony puffin quail rabbit raven robin salmon seal sheep sparrow squirrel stork swan tiger toad tortoise toucan trout turtle walrus weasel whale wolf wombat yak zebra bear'.split(' '),
+  'bakes builds carries catches chases collects counts crafts draws finds fixes folds gathers greets guards hides holds juggles keeps knits lifts loves mends misses opens packs paints plants pours pulls pushes reads rides sells sends sews shares sorts spins stacks steers sweeps swaps tosses trades wakes washes weighs wins wraps writes admires borrows brings cleans cooks delivers follows hunts invents measures polishes rescues tunes'.split(' '),
+  'apples anchors bells boats books boxes bricks buttons candles carrots clocks coins cookies drums feathers flags flowers gloves hats kites keys lamps lanterns leaves lemons letters maps marbles melons mittens moons needles nuts oars pebbles pencils pianos pillows plums puzzles ribbons rings rockets ropes scarves seeds shells shoes socks spoons stamps stars stones tables teacups tickets tools towels trumpets tulips umbrellas violins wagons whistles'.split(' '),
+];
+export const MAX_LIFETIME_S = 24 * 3600;
+export const DEFAULT_LIFETIME_S = 30 * 60;
+
+export type RequestState = 'pending' | 'approved' | 'cancelled' | 'expired';
+
+export interface PendingRequest {
+  code: string;
+  query: string;
+  agent: Address;
+  expiresAt: number;
+  state: RequestState;
+}
+
+export function makeCode(): string {
+  return WORDS.map((list) => list[randomInt(list.length)]).join('-');
+}
+
+export function normalizeCode(input: string): string | null {
+  const parts = input.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  if (parts.length !== WORDS.length || parts.some((w, i) => !WORDS[i]!.includes(w))) return null;
+  return parts.join('-');
+}
+
+export function showCode(code: string): string {
+  return code.split('-').join(' ');
+}
+
+export function requestMessage(query: string, expiresAt: number): string {
+  return `Crow request\n${query}\nexpires ${expiresAt}`;
+}
+
+export class LookupLimiter {
+  private readonly misses = new Map<string, number[]>();
+  private readonly limit: number;
+  private readonly windowMs: number;
+
+  constructor(limit = 20, windowMs = 10 * 60_000) {
+    this.limit = limit;
+    this.windowMs = windowMs;
+  }
+
+  check(who: string, now = Date.now()): void {
+    const recent = (this.misses.get(who) ?? []).filter((t) => now - t < this.windowMs);
+    this.misses.set(who, recent);
+    if (recent.length >= this.limit) throw new RangeError('Too many unknown codes from here. Wait a few minutes, then check the sentence your agent gave you.');
+  }
+
+  miss(who: string, now = Date.now()): void {
+    this.misses.set(who, [...(this.misses.get(who) ?? []), now]);
+  }
+}
+
+export class RequestBook {
+  private readonly byCode = new Map<string, PendingRequest>();
+  private readonly now: () => number;
+
+  constructor(now: () => number = () => Math.floor(Date.now() / 1000)) {
+    this.now = now;
+  }
+
+  async open(input: { query: string; agent: Address; expiresAt: number; signature: Hex }): Promise<PendingRequest> {
+    const t = this.now();
+    if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= t) throw new RangeError('expiresAt must be a future time in unix seconds.');
+    if (input.expiresAt > t + MAX_LIFETIME_S) throw new RangeError(`expiresAt may be at most ${MAX_LIFETIME_S / 3600} hours ahead.`);
+    const ok = await verifyMessage({ address: input.agent, message: requestMessage(input.query, input.expiresAt), signature: input.signature }).catch(() => false);
+    if (!ok) throw new RangeError('The signature does not match the agent address in the request.');
+    this.sweep();
+    let code = makeCode();
+    while (this.byCode.has(code)) code = makeCode();
+    const req: PendingRequest = { code, query: input.query, agent: input.agent, expiresAt: input.expiresAt, state: 'pending' };
+    this.byCode.set(code, req);
+    return req;
+  }
+
+  get(input: string): PendingRequest | null {
+    const code = normalizeCode(input);
+    if (!code) return null;
+    const req = this.byCode.get(code);
+    if (!req) return null;
+    if (req.state === 'pending' && req.expiresAt <= this.now()) req.state = 'expired';
+    return req;
+  }
+
+  usable(input: string): PendingRequest {
+    const req = this.get(input);
+    if (!req) throw new RangeError('This code is not known. Check it against your agent\'s message, or ask your agent for a new one.');
+    if (req.state === 'expired') throw new RangeError('This code expired. Ask your agent for a new one.');
+    if (req.state === 'cancelled') throw new RangeError('This request was cancelled. Ask your agent for a new one if you still want it.');
+    if (req.state === 'approved') throw new RangeError('This request was already approved. Codes work once.');
+    return req;
+  }
+
+  mark(input: string, state: 'approved' | 'cancelled'): void {
+    const req = this.get(input);
+    if (req && req.state === 'pending') req.state = state;
+  }
+
+  private sweep(): void {
+    const t = this.now();
+    for (const [code, req] of this.byCode) if (req.expiresAt + 86_400 < t) this.byCode.delete(code);
+  }
+}
