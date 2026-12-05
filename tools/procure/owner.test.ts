@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlink
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { planHash, planLimits, planRules, recordApproval, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+import { NO_KEY_PAUSE, NO_SELLER_ACTION, openSignedRequest, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -13,6 +13,8 @@ const SELLER = `0x${'14'.repeat(20)}`;
 const LAB = `0x${'69'.repeat(20)}`;
 const ADJ = { primary: `0x${'7c'.repeat(20)}`, fallback: `0x${'6d'.repeat(20)}`, appeal: `0x${'0c'.repeat(20)}` };
 const KEY = `0x${'11'.repeat(32)}` as const;
+const PRINCIPAL = `0x${'5c'.repeat(20)}`;
+const NOW = 1_765_000_000;
 const CAPS: Caps = { perSpend: '3000000', perPeriod: '20000000', lifetime: '20000000', maxOpen: 3, period: 86400, expiresAt: 0, mayDelegate: false, list: `0x${'e5'.repeat(20)}` };
 setGrantIdOf((_p, agent, salt) => `0x${Buffer.from(`${agent}${salt}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`);
 
@@ -23,7 +25,7 @@ const rules = (vendors: J[]) => ({
 const TEST = { id: 'crow-test', seller: SELLER, policy: 'auto', name: "Crow's test seller" };
 const LABV = { id: 'robotics-lab', seller: LAB, policy: 'auto', name: 'the robotics lab', aliases: ['robotics lab'] };
 
-function world(o: { open?: number; close?: boolean } = {}) {
+function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: boolean; approve?: J } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'owner-'));
   const dir = join(root, 'owner');
   const agentDir = join(root, 'agent-old');
@@ -33,7 +35,7 @@ function world(o: { open?: number; close?: boolean } = {}) {
   writeFileSync(join(agentDir, 'rules.json'), JSON.stringify(rules([TEST])));
   const link = join(root, 'agent');
   symlinkSync(agentDir, link);
-  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, key: { file: join(dir, 'owner-key.json') }, ...(o.close ? { closeOldGrant: true } : {}) }));
+  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, ...(o.noKey ? {} : { key: { file: join(dir, 'owner-key.json') } }), ...(o.close ? { closeOldGrant: true } : {}), ...(o.approve ? { approve: o.approve } : {}) }));
   const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
   const sent: Step[] = [];
   const chain: OwnerChain = {
@@ -41,6 +43,8 @@ function world(o: { open?: number; close?: boolean } = {}) {
     grantOf: async (a) => grants.get(a) ?? null,
     counterpartyOf: async (payout, a) => `0x${payout.slice(2, 10)}${a.primary.slice(2, 10)}`.padEnd(66, '0'),
     send: async (step) => { sent.push(step); if (step.call === 'setCaps') grants.get(OLD)!.caps = step.caps; return `0x${String(sent.length).padStart(64, '0')}`; },
+    principal: async () => PRINCIPAL,
+    isContract: async (a) => Boolean(o.passkey) && a === PRINCIPAL,
   };
   const newFolder = () => {
     const f = join(root, 'agent-new');
@@ -146,5 +150,80 @@ describe('the owner signer', () => {
     expect(p.steps.map((s) => s.call)).toEqual(['grant', 'list', 'list']);
     expect(planHash(p)).toMatch(/^0x[0-9a-f]{64}$/);
     expect(existsSync(join(w.dir, 'results'))).toBe(false);
+  });
+});
+
+describe('owner changes for a vault owned by a passkey', () => {
+  const GRANT = BigInt(`0x${'01'.padStart(64, '0')}`).toString();
+
+  it('switches on the principal: a key keeps the signing path, a smart wallet gets approval links', async () => {
+    const k = world();
+    const w = world({ passkey: true, noKey: true });
+    expect(await ownedByPasskey(k.chain)).toBe(false);
+    expect(await ownedByPasskey(w.chain)).toBe(true);
+    const args = { kind: 'limits', perPayment: '250', perDay: '250', lifetime: '1000' };
+    const viaKey = await planCommand(k.dir, k.chain, args, { nowS: NOW });
+    expect(viaKey.planHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(existsSync(join(k.dir, 'pending', `${viaKey.planHash}.json`))).toBe(true);
+    const viaPasskey = await planCommand(w.dir, w.chain, args, { nowS: NOW });
+    expect(viaPasskey.planHash).toBeUndefined();
+    expect(viaPasskey.approve.url).toMatch(/^https:\/\/approve\.crow\.direct\/r\?action=limits&/);
+    expect(existsSync(join(w.dir, 'pending'))).toBe(false);
+    expect(w.sent).toEqual([]);
+  });
+
+  it('turns a limits change into the approve.crow.direct limits link, in whole dollars, expiring in 24 hours', async () => {
+    const w = world({ passkey: true, noKey: true });
+    const ap = await planApproval(w.dir, w.chain, { kind: 'limits', perPayment: '250', perDay: '500', lifetime: '2000' }, NOW);
+    expect(ap.url).toBe(`https://approve.crow.direct/r?action=limits&vault=${VAULT}&grant=${GRANT}&perPurchase=250&perDay=500&total=2000&expires=${NOW + 86400}`);
+    expect(ap.says).toBe("Change the agent's budget to $250 per purchase, $500 per day and $2,000 in total.");
+    expect(ap.lines[1]).toMatch(/before: 3 per payment/);
+    await expect(planApproval(w.dir, w.chain, { kind: 'limits', perPayment: '2.5', perDay: '500', lifetime: '2000' }, NOW)).rejects.toThrow(/whole dollars, and per payment 2\.5/);
+    await expect(planApproval(w.dir, w.chain, { kind: 'limits', perPayment: '600', perDay: '500', lifetime: '2000' }, NOW)).rejects.toThrow(/at most per day/);
+    w.grants.get(OLD)!.caps.period = 3600;
+    await expect(planApproval(w.dir, w.chain, { kind: 'limits', perPayment: '250', perDay: '500', lifetime: '2000' }, NOW)).rejects.toThrow(/per-day limit, and this grant counts its period in 3600 s/);
+  });
+
+  it('turns pause and resume into their links, and refuses them for a vault owned by a key', async () => {
+    const w = world({ passkey: true, noKey: true, approve: { base: 'http://localhost:8787/' } });
+    const pause = await planApproval(w.dir, w.chain, { kind: 'pause' }, NOW);
+    expect(pause.url).toBe(`http://localhost:8787/r?action=pause&vault=${VAULT}&grant=${GRANT}&expires=${NOW + 86400}`);
+    expect(pause.says).toMatch(/^Pause the agent's spending until you resume it/);
+    expect((await planApproval(w.dir, w.chain, { kind: 'resume' }, NOW)).url).toMatch(/\/r\?action=resume&vault=/);
+    const k = world();
+    await expect(planCommand(k.dir, k.chain, { kind: 'pause' })).rejects.toThrow(NO_KEY_PAUSE);
+  });
+
+  it('refuses a seller change for a passkey vault, naming the missing link, without making a new agent', async () => {
+    const w = world({ passkey: true, noKey: true });
+    mkdirSync(join(w.dir, 'staged'));
+    writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
+    await expect(planCommand(w.dir, w.chain, { kind: 'rules', query: 'the robotics lab' })).rejects.toThrow(NO_SELLER_ACTION);
+    expect(existsSync(join(w.root, 'agent-new'))).toBe(false);
+    expect(w.sent).toEqual([]);
+  });
+
+  it('opens a signed request with a sentence code when owner.json asks for one, signed by the agent key', async () => {
+    const w = world({ passkey: true, noKey: true, approve: { signed: true } });
+    const posted: J[] = [];
+    const signed: string[] = [];
+    const signer = async () => async (m: string) => { signed.push(m); return { agent: OLD, signature: '0xsig' }; };
+    const post = async (url: string, body: J) => { posted.push({ url, body }); return { status: 201, json: { sentence: 'amber river quiet lamp', url: 'https://approve.crow.direct/a/amber-river-quiet-lamp', expiresAt: body.expiresAt } }; };
+    const r = await planCommand(w.dir, w.chain, { kind: 'pause' }, { signer, post, nowS: NOW });
+    const query = `action=pause&vault=${VAULT}&grant=${GRANT}`;
+    expect(signed).toEqual([requestMessage(query, NOW + 86400)]);
+    expect(posted).toEqual([{ url: 'https://approve.crow.direct/requests', body: { query, agent: OLD, expiresAt: NOW + 86400, signature: '0xsig' } }]);
+    expect(r.approve).toMatchObject({ sentence: 'amber river quiet lamp', url: 'https://approve.crow.direct/a/amber-river-quiet-lamp' });
+    const ap = await planApproval(w.dir, w.chain, { kind: 'resume' }, NOW);
+    const sign = async () => ({ agent: OLD, signature: '0xsig' });
+    await expect(openSignedRequest('https://approve.crow.direct', ap, sign, async () => ({ status: 400, json: { detail: 'You hold no budget in that vault' } }))).rejects.toThrow(/HTTP 400\): You hold no budget/);
+    await expect(openSignedRequest('https://approve.crow.direct', ap, sign, async () => ({ status: 201, json: { sentence: 'x', url: 'https://evil.example/a/x' } }))).rejects.toThrow(/did not open the request/);
+  });
+
+  it('reads an owner.json without a key, and refuses an approve base that is not an https origin', () => {
+    const w = world({ noKey: true });
+    expect(readOwnerConfig(w.dir)).toMatchObject({ key: {}, approve: { base: 'https://approve.crow.direct', signed: false } });
+    const bad = world({ approve: { base: 'http://approve.crow.direct' } });
+    expect(() => readOwnerConfig(bad.dir)).toThrow(/approve\.base is an https origin/);
   });
 });

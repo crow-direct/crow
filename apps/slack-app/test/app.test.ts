@@ -411,6 +411,37 @@ describe('owner commands', () => {
     assert.match(updates.at(-1)!, /signed and sent\. Transactions: setCaps <https:\/\/sepolia\.etherscan\.io\/tx\/0xcdcd/);
   });
 
+  it('posts an approve.crow.direct link with one plain sentence for a vault owned by a passkey, and no Slack approve button', async () => {
+    const LINK = `https://approve.crow.direct/r?action=limits&vault=0x${'be'.repeat(20)}&grant=1&perPurchase=250&perDay=250&total=1000&expires=1765086400`;
+    const own = fakeRunner((args) => (args[0] === 'plan' && args[2] === 'pause'
+      ? { lines: [{ approve: { action: 'pause', says: "Pause the agent's spending until you resume it.", url: 'https://approve.crow.direct/a/amber-river-quiet-lamp', sentence: 'amber river quiet lamp' } }] }
+      : { lines: [{ approve: { action: 'limits', says: "Change the agent's budget to $250 per purchase, $250 per day and $1,000 in total. <!here>", url: LINK } }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670020.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000' }));
+    const card = made('chat.postMessage')[0]!.body;
+    assert.match(card.text, /^<@UOWNER> Change the agent's budget to \$250 per purchase, \$250 per day and \$1,000 in total\. &lt;!here&gt; Nothing changes until an owner approves it with their passkey/);
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.url]), [['crow_owner_open', LINK]]);
+    assert.ok(!card.blocks[1].elements.some((e: J) => e.action_id === 'crow_owner_approve'));
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670021.000100', text: '<@UCROW> pause spending' }));
+    assert.deepEqual(own.calls[1]!.args, ['plan', '/owner', 'pause']);
+    const paused = made('chat.postMessage')[1]!.body;
+    assert.match(paused.text, /Pause the agent's spending until you resume it\. .* The page shows the sentence "amber river quiet lamp"; approve only if it matches\./);
+    assert.equal(paused.blocks[1].elements[0].url, 'https://approve.crow.direct/a/amber-river-quiet-lamp');
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670022.000100', text: '<@UCROW> resume spending' }));
+    assert.deepEqual(own.calls[2]!.args, ['plan', '/owner', 'resume']);
+  });
+
+  it('refuses an approval link that is not a plain web link, and relays the signer\'s refusal of a seller change', async () => {
+    const own = fakeRunner((args) => (args[2] === 'seller'
+      ? { code: 1, lines: [], stderr: 'approve.crow.direct cannot add a seller yet: it has no link that opens a new budget for a changed rules file and lists its sellers. This vault is owned by a passkey, so the change needs that link. Nothing changed.\n' }
+      : { lines: [{ approve: { says: 'Pause.', url: 'javascript:alert(1)' } }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670030.000100', text: '<@UCROW> pause spending' }));
+    assert.equal(made('chat.postMessage')[0]!.body.text, 'No change was planned: the owner signer gave no approval link.');
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670031.000100', text: '<@UCROW> add seller the robotics lab' }));
+    assert.match(made('chat.postMessage')[1]!.body.text, /^No change was planned: approve\.crow\.direct cannot add a seller yet/);
+  });
+
   it('reports a refused change plainly', async () => {
     const own = fakeRunner((args) => (args[0] === 'status' ? { lines: [{ status: 'refused', why: 'the owner did not confirm on the signing machine' }] } : { lines: [{ requested: H }] }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });

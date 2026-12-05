@@ -17,6 +17,8 @@ export interface OwnerChain {
   grantOf(agent: string): Promise<GrantState | null>;
   counterpartyOf(payout: string, a: { primary: string; fallback: string; appeal: string }): Promise<string>;
   send(step: Step, key: `0x${string}`): Promise<string>;
+  principal(): Promise<string>;
+  isContract(address: string): Promise<boolean>;
 }
 
 export type Step =
@@ -31,6 +33,19 @@ export interface OwnerConfig {
   key: { op?: string; file?: string };
   decimals: number;
   closeOldGrant: boolean;
+  approve: { base: string; signed: boolean };
+}
+
+export type ApprovalKind = 'limits' | 'pause' | 'resume';
+
+export interface Approval {
+  action: ApprovalKind;
+  says: string;
+  lines: string[];
+  query: string;
+  url: string;
+  expiresAt: number;
+  sentence?: string;
 }
 
 export interface Plan {
@@ -51,6 +66,10 @@ export interface Plan {
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+export const APPROVE_BASE = 'https://approve.crow.direct';
+export const LINK_LIFETIME_S = 24 * 3600;
+export const NO_SELLER_ACTION = 'approve.crow.direct cannot add a seller yet: it has no link that opens a new budget for a changed rules file and lists its sellers. This vault is owned by a passkey, so the change needs that link. Nothing changed.';
+export const NO_KEY_PAUSE = 'Pause and resume from chat work only for a vault set up at approve.crow.direct, owned by a passkey. This vault is owned by a key, and owner.ts has no pause step for it. Nothing changed.';
 const lc = (x: unknown) => String(x ?? '').toLowerCase();
 const HASH = /^0x[0-9a-f]{64}$/;
 export const planHash = (p: Plan) => `0x${createHash('sha256').update(jcs(p)).digest('hex')}`;
@@ -61,9 +80,11 @@ export function readOwnerConfig(dir: string): OwnerConfig {
   const c = readJson(join(dir, 'owner.json'));
   if (!/^0x[0-9a-f]{40}$/.test(lc(c.vault))) throw new Error('owner.json names no vault');
   if (typeof c.agentLink !== 'string' || !c.agentLink.startsWith('/')) throw new Error('owner.json agentLink is an absolute path');
-  if (!c.key || (typeof c.key.op !== 'string' && typeof c.key.file !== 'string')) throw new Error('owner.json key names an op:// reference or a file');
-  if (c.key.op !== undefined && !/^op:\/\/[^\s]+$/.test(c.key.op)) throw new Error('owner.json key.op is an op:// reference');
-  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true };
+  if (c.key !== undefined && (typeof c.key !== 'object' || c.key === null || (typeof c.key.op !== 'string' && typeof c.key.file !== 'string'))) throw new Error('owner.json key names an op:// reference or a file');
+  if (c.key?.op !== undefined && !/^op:\/\/[^\s]+$/.test(c.key.op)) throw new Error('owner.json key.op is an op:// reference');
+  const base = String(c.approve?.base ?? APPROVE_BASE).replace(/\/+$/, '');
+  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw new Error('owner.json approve.base is an https origin, such as https://approve.crow.direct');
+  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key ?? {}, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true, approve: { base, signed: c.approve?.signed === true } };
 }
 
 export function units(text: string, decimals: number): string {
@@ -143,6 +164,76 @@ export function describePlan(p: Plan, decimals: number): string[] {
     p.closeOld ? `  then close the old grant ${p.grant.slice(0, 10)}…, which retires agent ${p.agent}` : `  the old grant ${p.grant.slice(0, 10)}… stays open, as it is`,
   ];
 }
+
+export async function ownedByPasskey(chain: OwnerChain): Promise<boolean> {
+  return chain.isContract(await chain.principal());
+}
+
+const dollars = (n: string) => `$${n.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+
+export function wholeDollars(base: string, decimals: number, what: string): string {
+  const d = 10n ** BigInt(decimals);
+  if (BigInt(base) % d !== 0n) throw new Error(`approve.crow.direct takes whole dollars, and ${what} ${shown(base, decimals)} is not a whole number. Nothing changed.`);
+  return (BigInt(base) / d).toString();
+}
+
+export async function planApproval(dir: string, chain: OwnerChain, args: J, nowS = Math.floor(Date.now() / 1000)): Promise<Approval> {
+  const c = readOwnerConfig(dir);
+  if (args?.kind === 'rules') throw new Error(NO_SELLER_ACTION);
+  if (c.decimals !== 6) throw new Error(`approve.crow.direct counts the token with 6 decimals, and owner.json says ${c.decimals}. Nothing changed.`);
+  const a = agentOf(c.agentLink);
+  if (a.vault !== c.vault) throw new Error('the current agent belongs to another vault');
+  const g = await chain.grantOf(a.agent);
+  if (!g || g.closed) throw new Error('the current agent has no open grant');
+  const q: Array<[string, string]> = [['action', String(args?.kind)], ['vault', c.vault], ['grant', BigInt(g.id).toString()]];
+  let says: string;
+  let lines: string[];
+  if (args?.kind === 'limits') {
+    const p = await planLimits(dir, chain, { perPayment: String(args.perPayment), perDay: String(args.perDay), lifetime: String(args.lifetime) });
+    if (p.after!.period !== 86400) throw new Error(`approve.crow.direct sets a per-day limit, and this grant counts its period in ${p.after!.period} s. Nothing changed.`);
+    const per = wholeDollars(p.after!.perSpend, c.decimals, 'per payment');
+    const day = wholeDollars(p.after!.perPeriod, c.decimals, 'per day');
+    const total = wholeDollars(p.after!.lifetime, c.decimals, 'lifetime');
+    q.push(['perPurchase', per], ['perDay', day], ['total', total]);
+    says = `Change the agent's budget to ${dollars(per)} per purchase, ${dollars(day)} per day and ${dollars(total)} in total.`;
+    lines = describePlan(p, c.decimals);
+  } else if (args?.kind === 'pause' || args?.kind === 'resume') {
+    says = args.kind === 'pause' ? "Pause the agent's spending until you resume it; money already in purchases is unaffected." : "Resume the agent's spending within its current limits.";
+    lines = [`${args.kind === 'pause' ? 'Pause' : 'Resume'} grant ${g.id.slice(0, 10)}… for agent ${a.agent}`];
+  } else {
+    throw new Error('unknown change');
+  }
+  const expiresAt = nowS + LINK_LIFETIME_S;
+  if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
+  const query = new URLSearchParams(q).toString();
+  return { action: args.kind, says, lines, query, url: `${c.approve.base}/r?${query}`, expiresAt };
+}
+
+export const requestMessage = (query: string, expiresAt: number) => `Crow request\n${query}\nexpires ${expiresAt}`;
+
+export type Post = (url: string, body: unknown) => Promise<{ status: number; json: J }>;
+export type SignMessage = (message: string) => Promise<{ agent: string; signature: string }>;
+
+export async function openSignedRequest(base: string, ap: Approval, sign: SignMessage, post: Post): Promise<Approval> {
+  const s = await sign(requestMessage(ap.query, ap.expiresAt));
+  const r = await post(`${base}/requests`, { query: ap.query, agent: s.agent, expiresAt: ap.expiresAt, signature: s.signature });
+  const sentence = String(r.json?.sentence ?? '');
+  const url = String(r.json?.url ?? '');
+  if (r.status !== 201 || !/^[a-z]+( [a-z]+){2,7}$/.test(sentence) || !url.startsWith(`${base}/a/`)) throw new Error(`approve.crow.direct did not open the request (HTTP ${r.status}): ${String(r.json?.detail ?? r.json?.title ?? r.json?.error ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`);
+  return { ...ap, url, sentence };
+}
+
+export async function agentSigner(folder: string): Promise<SignMessage> {
+  const { messageSigner } = await import('../../examples/procure-owner.ts');
+  const s = messageSigner(String(readJson(join(folder, 'agent-key.json')).privateKey));
+  if (s.address !== agentOf(folder).agent) throw new Error('agent-key.json does not hold the key agent.json names');
+  return async (message) => ({ agent: s.address, signature: await s.sign(message) });
+}
+
+export const httpPost: Post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+};
 
 export function writePending(dir: string, p: Plan, args: J): string {
   const h = planHash(p);
@@ -243,6 +334,18 @@ export function replanner(dir: string, chain: OwnerChain) {
   };
 }
 
+export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { signer?: () => Promise<SignMessage>; post?: Post; nowS?: number } = {}): Promise<J> {
+  const cfg = readOwnerConfig(dir);
+  if (await ownedByPasskey(chain)) {
+    let ap = await planApproval(dir, chain, args, o.nowS);
+    if (cfg.approve.signed) ap = await openSignedRequest(cfg.approve.base, ap, await (o.signer ?? (() => agentSigner(cfg.agentLink)))(), o.post ?? httpPost);
+    return { approve: ap, lines: ap.lines };
+  }
+  if (args?.kind === 'pause' || args?.kind === 'resume') throw new Error(NO_KEY_PAUSE);
+  const plan = await replanner(dir, chain)(args);
+  return { planHash: writePending(dir, plan, args), lines: describePlan(plan, cfg.decimals), plan };
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
   if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch <owner folder> …'); return 2; }
@@ -264,16 +367,14 @@ export async function main(argv: string[]): Promise<number> {
     const a = agentOf(cfg.agentLink);
     const g = await chain.grantOf(a.agent);
     const rules = checkRules(readJson(join(cfg.agentLink, 'rules.json')));
-    console.log(JSON.stringify({ vault: cfg.vault, agent: a.agent, grant: g?.id ?? null, caps: g ? { perPayment: shown(g.caps.perSpend, cfg.decimals), perPeriod: shown(g.caps.perPeriod, cfg.decimals), periodSec: g.caps.period, lifetime: shown(g.caps.lifetime, cfg.decimals), maxOpen: g.caps.maxOpen } : null, openDeals: g?.open ?? null, sellers: rules.vendors.map((v) => ({ id: v.id, name: v.name ?? null, seller: v.seller })) }));
+    console.log(JSON.stringify({ vault: cfg.vault, owner: (await ownedByPasskey(chain)) ? 'passkey' : 'key', agent: a.agent, grant: g?.id ?? null, caps: g ? { perPayment: shown(g.caps.perSpend, cfg.decimals), perPeriod: shown(g.caps.perPeriod, cfg.decimals), periodSec: g.caps.period, lifetime: shown(g.caps.lifetime, cfg.decimals), maxOpen: g.caps.maxOpen } : null, openDeals: g?.open ?? null, sellers: rules.vendors.map((v) => ({ id: v.id, name: v.name ?? null, seller: v.seller })) }));
     return 0;
   }
   if (cmd === 'plan') {
     const [kind, ...p] = rest;
-    const args = kind === 'limits' ? { kind, perPayment: p[0], perDay: p[1], lifetime: p[2] } : kind === 'seller' ? { kind: 'rules', query: p.join(' ') } : null;
-    if (!args) throw new Error('plan limits <per payment> <per day> <lifetime> | plan seller <name or address>');
-    const plan = await replanner(dir, chain)(args);
-    const h = writePending(dir, plan, args);
-    console.log(JSON.stringify({ planHash: h, lines: describePlan(plan, cfg.decimals), plan }));
+    const args = kind === 'limits' ? { kind, perPayment: p[0], perDay: p[1], lifetime: p[2] } : kind === 'seller' ? { kind: 'rules', query: p.join(' ') } : kind === 'pause' || kind === 'resume' ? { kind } : null;
+    if (!args) throw new Error('plan limits <per payment> <per day> <lifetime> | plan seller <name or address> | plan pause | plan resume');
+    console.log(JSON.stringify(await planCommand(dir, chain, args)));
     return 0;
   }
   if (cmd === 'sign') {

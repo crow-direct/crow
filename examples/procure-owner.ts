@@ -65,5 +65,16 @@ export function ownerChain(o: { vault: string; folder: string; rpc?: string }) {
       if (r.status !== 'success') throw new Error(`${step.call} ${tx} reverted`);
       return tx;
     },
+    async principal() {
+      return String(await pub.readContract({ address: vault, abi: VAULT, functionName: 'principal' })).toLowerCase();
+    },
+    async isContract(address: string) {
+      return ((await pub.getCode({ address: address as `0x${string}` })) ?? '0x').length > 2;
+    },
   };
+}
+
+export function messageSigner(privateKey: string) {
+  const account = privateKeyToAccount(privateKey as `0x${string}`);
+  return { address: account.address.toLowerCase(), sign: (message: string) => account.signMessage({ message }) };
 }
