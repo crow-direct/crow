@@ -45,6 +45,7 @@ $('reg').onclick=async()=>{
     S={org,email,credentialId:b64u(cred.rawId),account:r.account,vault:r.vault};save(S);render();busy(btn,false,'Registered');btn.disabled=true;
   }catch(e){$('regerr').textContent=e.message;busy(btn,false,'Register and create your vault')}
 };
+function countdown(out,secs){return new Promise(res=>{const row=document.createElement('div');row.className='sheet';row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';const t=document.createElement('span');const u=document.createElement('button');u.textContent='Undo';u.style.padding='8px 14px';row.append(t,u);out.appendChild(row);let n=secs;const tick=()=>{t.textContent='Approved. Sending in '+n+'…'};tick();const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);row.remove();res(true)}else tick()},1000);u.onclick=()=>{clearInterval(iv);row.remove();res(false)}})}
 async function approve(body,btn,out,idle){
   out.textContent='';busy(btn,true,'Preparing…');
   try{
@@ -52,6 +53,8 @@ async function approve(body,btn,out,idle){
     const sheet=document.createElement('div');sheet.className='sheet';line(sheet,'Confirm with your passkey');const ul=document.createElement('ul');p.display.forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li)});sheet.appendChild(ul);out.appendChild(sheet);
     busy(btn,true,'Waiting for your passkey…');
     const a=await navigator.credentials.get({publicKey:{challenge:hexBytes(p.hash),allowCredentials:[{type:'public-key',id:fromB64u(S.credentialId)}],userVerification:'preferred',timeout:60000}});
+    const secs=body.kind==='withdraw'?5:3;
+    if(!(await countdown(out,secs))){line(out,'Cancelled. Nothing was sent.');busy(btn,false,idle);return null}
     busy(btn,true,'Sending to the network…');
     const r=await post('/demo/submit',{hash:p.hash,vault:S.vault,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
     const d=line(out,'Approved. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
