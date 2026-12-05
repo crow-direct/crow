@@ -10,6 +10,8 @@ export interface SetupRequest {
   days: string;
   fund: string;
   agent: `0x${string}`;
+  rules?: `0x${string}`;
+  sellers?: Array<[`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`]>;
 }
 
 export interface Checked {
@@ -62,6 +64,20 @@ export function checkRequest(params: URLSearchParams): Checked {
     fund: fund.toString(),
     agent: agentIn as `0x${string}`,
   };
+  const rulesIn = params.get('rules');
+  if (rulesIn !== null) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(rulesIn)) throw new RangeError("rules must be the rules file's SHA-256: 0x followed by 64 hexadecimal characters.");
+    request.rules = rulesIn.toLowerCase() as `0x${string}`;
+  }
+  const sellersIn = params.getAll('seller');
+  if (sellersIn.length > 20) throw new RangeError('At most 20 approved sellers per request.');
+  if (sellersIn.length > 0) {
+    request.sellers = sellersIn.map((s) => {
+      const parts = s.split(',').map((x) => x.trim());
+      if (parts.length !== 4 || !parts.every((x) => ADDRESS.test(x))) throw new RangeError("Each seller is four addresses, comma-separated: the seller's payout address, then the deal's adjudicator, fallback adjudicator and appeal adjudicator.");
+      return parts.map((x) => x.toLowerCase()) as [`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`];
+    });
+  }
 
   const who = request.agentName || 'your agent';
   const ends = new Date(Date.now() + Number(daysIn) * 86_400_000).toUTCString().slice(5, 16);
@@ -70,6 +86,8 @@ export function checkRequest(params: URLSearchParams): Checked {
     `Give the budget to ${who}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${who} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,
+    ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}: ${request.sellers.map((x) => `${x[0].slice(0, 6)}…${x[0].slice(-4)}`).join(', ')}`] : []),
+    ...(request.rules ? [`Tie the budget to ${who}'s rules file (${request.rules.slice(0, 10)}…)`] : []),
     `Then add ${dollars(fund)} by bank transfer or card`,
   ];
 

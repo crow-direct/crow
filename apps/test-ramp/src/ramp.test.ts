@@ -447,6 +447,24 @@ describe('agent names', () => {
     expect(t).toContain('Go on only after a yes');
   });
 
+  it('ties a runner budget to its rules file and approved sellers', () => {
+    const rules = `0x${'ab'.repeat(32)}`;
+    const seller = ['0x' + '1'.repeat(40), '0x' + '2'.repeat(40), '0x' + '3'.repeat(40), '0x' + '4'.repeat(40)].join(',');
+    const c = checkRequest(new URLSearchParams(`agent=0x${'5'.repeat(40)}&total=50&rules=${rules}&seller=${seller}&seller=${seller}`));
+    expect(c.request.rules).toBe(rules);
+    expect(c.request.sellers).toHaveLength(2);
+    expect(c.summary.join(' ')).toContain('Only pay 2 approved sellers');
+    expect(c.summary.join(' ')).toContain("rules file (0xabababab…)");
+  });
+
+  it.each([
+    ['rules=0x1234', 'SHA-256'],
+    [`seller=0x${'1'.repeat(40)},0x${'2'.repeat(40)}`, 'four addresses'],
+    [Array.from({ length: 21 }, () => `seller=${Array(4).fill('0x' + '1'.repeat(40)).join(',')}`).join('&'), 'At most 20'],
+  ])('refuses a malformed runner field: %s', (extra, message) => {
+    expect(() => checkRequest(new URLSearchParams(`agent=0x${'5'.repeat(40)}&total=50&${extra}`))).toThrow(message);
+  });
+
   it('says plainly when the buying tool is missing', () => {
     expect(agentsTxt('https://demo.example')).toContain('The buying tool is not on this server.');
   });

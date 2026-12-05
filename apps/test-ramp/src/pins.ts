@@ -6,3 +6,4 @@ export const PINNED_FACTORY = vault.factory as Address;
 export const PINNED_FACTORY_CHECKED_AT = vault.checkedAtBlock;
 export const PINNED_TOKEN = contracts.token.address as Address;
 export const PINNED_MODULE = vault.holdbackModule as Address;
+export const PINNED_ALLOW_LIST = vault.allowList as Address;

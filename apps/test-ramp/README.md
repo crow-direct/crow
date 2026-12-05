@@ -63,6 +63,17 @@ After setup the agent buys from sellers on Crow and the vault pays, within the b
 
 **Setup rehearsal** [measured, 2026-12-05, Sepolia fork]: `scripts/fork-rehearsal.ts` showed payments on after the one-tap setup, the line "Let the vault pay for Crow purchases" on the approval sheet, an older vault getting payments with its next approval, 0.006 test ETH sent to a new agent, and an unknown agent refused.
 
+## The Slack runner on a passkey vault
+
+The procurement runner (`tools/procure`, driven from Slack by `apps/slack-app`) buys through the same vault and the same `vault-buy`. It needs two things at setup, which the one-tap setup now takes (Rafa, 2026-12-05):
+
+- `rules=<0x + SHA-256 of the rules file>`: used as the budget's salt, so the budget's ID matches the runner's check (`bindingOf` in `examples/procure-chain.ts`).
+- `seller=<payout>,<adjudicator>,<fallback>,<appeal>`, repeated: each becomes an entry in the vault's allow list (`vault/deployments/11155111.json`, field `allowList`), and the budget's `list` points at it, so the vault pays only those sellers.
+
+Owner changes from Slack (limits, pause, rules) through a passkey link are a separate piece of work.
+
+**Live rehearsal** [measured, 2026-12-05, Sepolia]: `scripts/runner-setup-live.ts` played the passkey in Node and set up vault `0xe5901341…` with a rules hash and Crow's test seller as the only approved seller, in one approval (transaction `0x3ee5f612…`). The runner's own `bindingOf` answered `ok`. A purchase from the test seller through that list (commitment `0x2f047786…`, $2) released after 19 checks passed.
+
 ## Always on: the Cloudflare Worker
 
 `src/app.ts` holds every route as a web-standard `Request → Response` handler. Two adapters run it:

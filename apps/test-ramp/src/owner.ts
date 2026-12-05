@@ -38,6 +38,7 @@ const VAULT_ABI = parseAbi([
   'function payeeOf(address module) view returns (address)',
 ]);
 const MODULE_ABI = parseAbi(['function payee() view returns (address)']);
+const ALLOW_LIST_ABI = parseAbi(['function set(address vault, uint256 grant, bytes32 counterparty, bool ok, bytes note)']);
 const VAULT_CREATED = parseAbiItem('event VaultCreated(address indexed vault, address indexed principal, address indexed token, bytes32 salt)');
 const LOG_SPAN = 49_000n;
 const TOKEN_ABI = parseAbi(['function balanceOf(address) view returns (uint256)']);
@@ -103,6 +104,7 @@ export interface OwnerConfig {
   vaultFactory: Address;
   token: Address;
   module?: Address;
+  allowList?: Address;
   topUpWei: bigint;
   factoryFromBlock?: bigint;
   vaultIndex?: { initial: Address[]; save(vaults: Address[]): void };
@@ -253,18 +255,25 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       const vaultExists = (await reader.getCode({ address: vault })) !== undefined;
       const c = caps({ kind: 'grant', perPurchase: request.perPurchase, perDay: request.perDay, total: request.total, days: request.days });
       const agent = request.agent;
-      const grantSalt = `0x${randomBytes(32).toString('hex')}` as Hex;
+      const grantSalt = (request.rules ?? `0x${randomBytes(32).toString('hex')}`) as Hex;
+      if (request.sellers && !cfg.allowList) throw new RangeError('This server has no seller list, so it cannot limit sellers.');
+      if (request.sellers) c.list = cfg.allowList!;
+      const setupGrantId = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }], [ROOT, agent, grantSalt])));
       const calls: Array<{ target: Address; value: bigint; data: Hex }> = [];
       if (!vaultExists) calls.push({ target: cfg.vaultFactory, value: 0n, data: encodeFunctionData({ abi: VAULT_FACTORY_ABI, functionName: 'create', args: [account, cfg.token, salt] }) });
       const payments = await paymentsCall(vault, vaultExists);
       if (payments) calls.push(payments);
       calls.push({ target: vault, value: 0n, data: encodeFunctionData({ abi: VAULT_ABI, functionName: 'grant', args: [ROOT, agent, c, grantSalt, '0x'] }) });
+      for (const [payout, adjudicator, fallback, appeal] of request.sellers ?? []) {
+        const counterparty = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], [payout, adjudicator, fallback, appeal]));
+        calls.push({ target: cfg.allowList!, value: 0n, data: encodeFunctionData({ abi: ALLOW_LIST_ABI, functionName: 'set', args: [vault, setupGrantId, counterparty, true, '0x'] }) });
+      }
       const op: UserOp = {
         sender: account,
         nonce: await reader.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [account, 0n] }),
         initCode: deployed ? '0x' : concat([COINBASE_WALLET_FACTORY, encodeFunctionData({ abi: WALLET_FACTORY_ABI, functionName: 'createAccount', args: [owners, 0n] })]),
         callData: encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls] }),
-        callGasLimit: SETUP_CALL_GAS,
+        callGasLimit: SETUP_CALL_GAS + 80_000n * BigInt(request.sellers?.length ?? 0),
         verificationGasLimit: deployed ? VERIFICATION_GAS : SETUP_VERIFICATION_GAS,
         preVerificationGas: PRE_VERIFICATION_GAS,
         ...(await opFees()),
@@ -277,6 +286,8 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         `Give the budget to ${request.agentName || 'your agent'}, key ${agent.slice(0, 6)}…${agent.slice(-4)}`,
         `Let ${request.agentName || 'your agent'} spend up to ${baseUnitsToUsd(c.perSpend)} per purchase and ${baseUnitsToUsd(c.perPeriod)} per day`,
         `Total budget ${baseUnitsToUsd(c.lifetime)}, ending ${new Date(c.expiresAt * 1000).toUTCString().slice(5, 16)}`,
+        ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}: ${request.sellers.map((x) => `${x[0].slice(0, 6)}…${x[0].slice(-4)}`).join(', ')}`] : []),
+        ...(request.rules ? [`Tie the budget to the agent's rules file (${request.rules.slice(0, 10)}…)`] : []),
         ...(payments ? [PAYMENTS_LINE] : []),
       ];
       const entry: Omit<Pending, 'op' | 'expires'> = { vault, action: { kind: 'setup', request }, display, agent, grantId, baseUnits: c.lifetime };

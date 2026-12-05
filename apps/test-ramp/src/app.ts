@@ -6,7 +6,7 @@ import { envGuards } from './guards.ts';
 import { friendly } from './messages.ts';
 import { baseUnitsToUsd, BASE_UNITS_PER_CENT } from './money.ts';
 import { connectOwner, type Action, type AgentVault } from './owner.ts';
-import { PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
+import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
@@ -66,6 +66,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     gasKey: env['RAMP_GAS_KEY'] as Hex,
     vaultFactory: factory,
     ...(env['RAMP_MODULE'] ? { module: env['RAMP_MODULE'] as Address } : env['RAMP_FACTORY'] ? {} : { module: PINNED_MODULE }),
+    ...(env['RAMP_ALLOW_LIST'] ? { allowList: env['RAMP_ALLOW_LIST'] as Address } : env['RAMP_FACTORY'] ? {} : { allowList: PINNED_ALLOW_LIST }),
     token,
     topUpWei: BigInt(env['RAMP_ACCOUNT_TOPUP_WEI'] ?? '3000000000000000'),
     vaultIndex: input.vaultIndex,

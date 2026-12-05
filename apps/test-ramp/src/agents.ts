@@ -91,6 +91,10 @@ ${origin}/r?agent=<0x address>&org=<name>&agentName=<name>&total=<dollars>&perPu
 
 agent and total are required. URL-encode names (spaces as %20).
 
+For a procurement runner with a rules file and approved sellers (optional; plain agents leave these out):
+- rules=<0x + the rules file's SHA-256, 64 hex characters>: the budget's ID is tied to that file, so a changed file needs a new budget.
+- seller=<payout>,<adjudicator>,<fallback adjudicator>,<appeal adjudicator>: one per approved seller (repeat the parameter, at most 20), from the seller's offer. With any seller=, the vault pays only those sellers; it refuses any other.
+
 Example:
 ${origin}/r?agent=0x1111111111111111111111111111111111111111&org=Acme%20Robotics&agentName=Codex&total=2000&perPurchase=500&perDay=1000&days=90&fund=2500
 
