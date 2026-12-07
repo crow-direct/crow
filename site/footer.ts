@@ -1,6 +1,6 @@
 import { footer } from './brand/kit.mjs';
 
-export const TAGLINE = 'Verifiable settlement for AI commerce';
+export const TAGLINE = 'Verifiable Infrastructure for Autonomous Commerce';
 export const PITCH_LINE = 'Buy from any agent. Sell to any agent.';
 
 export const CODE_URL = 'https://github.com/crow-direct/crow';
@@ -23,7 +23,7 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const OG_IMAGE = { path: 'og.png', width: 1200, height: 630, alt: "Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable settlement for AI commerce. Buy from any agent. Sell to any agent." };
+export const OG_IMAGE = { path: 'og.png', width: 1200, height: 630, alt: "Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable Infrastructure for Autonomous Commerce. Buy from any agent. Sell to any agent." };
 
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;

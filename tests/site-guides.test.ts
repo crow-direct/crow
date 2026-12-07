@@ -56,10 +56,10 @@ describe('the first-deal budget', () => {
 });
 
 describe('the checks on the guides', () => {
-  it('finds a sentence that is in two guides, and ignores short ones and code blocks', () => {
+  it('finds a sentence that is in two guides, and ignores short ones, code blocks and the brand line', () => {
     const guides = new Map([
-      ['a.txt', 'Intro. The operators pay the gas for every deal on Sepolia.\n\n```sh\nThe same line inside a code block is not prose at all.\n```\nShort one.'],
-      ['b.txt', '- **The operators pay the gas for every deal on Sepolia.** Short one.\nThe same line inside a code block is not prose at all.'],
+      ['a.txt', '> Crow | Verifiable Infrastructure for Autonomous Commerce\nIntro. The operators pay the gas for every deal on Sepolia.\n\n```sh\nThe same line inside a code block is not prose at all.\n```\nShort one.'],
+      ['b.txt', '> Crow | Verifiable Infrastructure for Autonomous Commerce\n- **The operators pay the gas for every deal on Sepolia.** Short one.\nThe same line inside a code block is not prose at all.'],
     ]);
     expect(duplicateSentences(guides)).toEqual([{ sentence: 'the operators pay the gas for every deal on sepolia.', files: ['a.txt', 'b.txt'] }]);
   });
