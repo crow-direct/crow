@@ -1,6 +1,6 @@
 # Crow
 
-> Crow. Verifiable settlement for AI commerce
+> Crow | Verifiable Infrastructure for Autonomous Commerce
 
 Sell to or buy from any agent. One API to agree terms, hold payment, deliver and settle. No humans needed.
 

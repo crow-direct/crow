@@ -869,7 +869,7 @@ ${footerHtml({ base: BASE })}
 
 export function page(md) {
   const tagline = /^> (.+)$/m.exec(strip(md))[1];
-  const subtitle = tagline.slice(tagline.indexOf('. ') + 1).trim();
+  const subtitle = tagline.replace(/^Crow \| /, '').trim();
   const src = strip(md), after = src.slice(src.indexOf(tagline) + tagline.length).trim();
   const intro = after.slice(0, after.indexOf('\n\n')).trim();
   const stop = intro.indexOf('. ') + 1, headline = intro.slice(0, stop), lede = intro.slice(stop).trim();

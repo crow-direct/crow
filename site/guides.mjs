@@ -63,6 +63,7 @@ export function duplicateSentences(guides) {
   const where = new Map();
   for (const [file, text] of guides) {
     for (const line of prose(text).split('\n')) {
+      if (/^> Crow \| /.test(line)) continue;
       const body = line.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/\*\*/g, '').trim();
       for (const s of body.split(/(?<=[.!?:])\s+(?=[A-Z`"(])/)) {
         const words = s.replace(/`[^`]*`/g, ' ').split(/\s+/).filter((w) => /[a-z]/i.test(w));
