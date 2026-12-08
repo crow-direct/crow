@@ -1,5 +1,6 @@
 name: Task
 description: A piece of engineering or operations work with a clear done state. Decisions go to the decision log; security findings go to a private advisory.
+type: Task
 labels: ["needs-triage"]
 body:
   - type: textarea
