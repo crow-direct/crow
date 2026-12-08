@@ -1,0 +1,36 @@
+name: Task
+description: A piece of engineering or operations work with a clear done state. Decisions go to the decision log; security findings go to a private advisory.
+labels: ["needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong or missing today, and who it affects. State the facts first.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Acceptance criteria someone else can check, one per line.
+      placeholder: "- The adjudicator rejects ...\n- A test covers ..."
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Paths or components this may touch, and what is out of scope.
+  - type: textarea
+    id: links
+    attributes:
+      label: Links
+      description: ADRs, decision-log entries, specs, PRs, triage notes.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [judgment, vault, settlement, operator, agent-access, site, spec, infra, ops, partners]
+    validations:
+      required: true
