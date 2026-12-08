@@ -8,6 +8,8 @@ Crow is built by a small team of people and their agents. Every change, from a p
 
 For anything else, open an issue first with the **Proposal** form. A maintainer labels it `approved` or explains why not. Don't start work on an idea that isn't approved.
 
+Report a bug with the **Bug** form. A maintainer triages new issues: type, area and priority.
+
 ## How to contribute
 
 1. Fork the repository and work on a branch: `t-<id>-<slug>` for a task, `issue-<number>-<slug>` for an issue.
