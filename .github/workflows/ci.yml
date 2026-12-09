@@ -28,6 +28,7 @@ jobs:
       contracts: ${{ steps.files.outputs.contracts }}
       vault: ${{ steps.files.outputs.vault }}
       slack: ${{ steps.files.outputs.slack }}
+      sandbox: ${{ steps.files.outputs.sandbox }}
     steps:
       - id: files
         env:
@@ -46,11 +47,13 @@ jobs:
           contracts=true
           vault=true
           slack=true
+          sandbox=true
           FORMAL='^(formal/|\.github/workflows/ci\.yml$)'
           CONTRACTS='^(contracts/|fixtures/beacon/|\.gitmodules$|\.github/workflows/ci\.yml$)'
           CHAIN='^(contracts/|ci/|scripts/(sourcify-verify|deploy-rehearsal|record-copies)\.mjs$|packages/|apps/(operator|adjudicator|demo-cloud|test-agents)/|examples/|fixtures/|spec/|config/|\.github/(workflows|actions)/|\.gitmodules$|\.nvmrc$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig[^/]*\.json$|vitest\.config\.ts$)'
           VAULT='^(vault/|\.gitmodules$|\.github/workflows/ci\.yml$)'
           SLACK='^(apps/slack-app/|pnpm-lock\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          SANDBOX='^(tools/|examples/|ci/macos-sandbox\.txt$|package\.json$|pnpm-lock\.yaml$|\.nvmrc$|vitest\.config\.ts$|\.github/workflows/ci\.yml$)'
           files=
           if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
             files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || files=
@@ -71,6 +74,7 @@ jobs:
             printf '%s\n' "$files" | grep -Eq "$CHAIN" || chain=false
             printf '%s\n' "$files" | grep -Eq "$VAULT" || vault=false
             printf '%s\n' "$files" | grep -Eq "$SLACK" || slack=false
+            printf '%s\n' "$files" | grep -Eq "$SANDBOX" || sandbox=false
             echo "$EVENT: $(printf '%s\n' "$files" | wc -l) changed files"
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
@@ -79,6 +83,7 @@ jobs:
           echo "contracts=$contracts" | tee -a "$GITHUB_OUTPUT"
           echo "vault=$vault" | tee -a "$GITHUB_OUTPUT"
           echo "slack=$slack" | tee -a "$GITHUB_OUTPUT"
+          echo "sandbox=$sandbox" | tee -a "$GITHUB_OUTPUT"
 
   static:
     name: typecheck, lint, spec, snap
@@ -335,8 +340,32 @@ jobs:
       - run: pnpm --filter crow-slack-app typecheck
       - run: pnpm --filter crow-slack-app test
 
+  sandbox:
+    name: verifier sandbox attack tests, macOS (must not skip)
+    needs: changes
+    if: needs.changes.outputs.sandbox == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: sandbox attack tests (must not skip)
+        run: |
+          set -o pipefail
+          test -x /usr/bin/sandbox-exec
+          test -x /usr/bin/python3
+          pnpm vitest run $(cat ci/macos-sandbox.txt) --reporter=verbose | tee sandbox-tests.log
+          if grep -Eq "[0-9]+ skipped" sandbox-tests.log; then echo "sandbox tests skipped: sandbox-exec or python3 missing" >&2; exit 1; fi
+
   check:
-    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app]
+    needs: [changes, static, docs-tests, test, contracts, anvil, formal, vault, slack-app, sandbox]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -346,6 +375,7 @@ jobs:
           test "${{ needs.changes.result }}" = success
           if [ "${{ needs.changes.outputs.vault }}" = false ]; then echo "vault/ untouched: the Vault's forge test was skipped"; else echo "vault=${{ needs.vault.result }}"; test "${{ needs.vault.result }}" = success; fi
           if [ "${{ needs.changes.outputs.slack }}" = false ]; then echo "apps/slack-app/ untouched: the Slack app's checks were skipped"; else echo "slack-app=${{ needs.slack-app.result }}"; test "${{ needs.slack-app.result }}" = success; fi
+          if [ "${{ needs.changes.outputs.sandbox }}" = false ]; then echo "tools/ and examples/ untouched: the macOS sandbox attack tests were skipped"; else echo "sandbox=${{ needs.sandbox.result }}"; test "${{ needs.sandbox.result }}" = success; fi
           if [ "${{ needs.changes.outputs.code }}" = false ]; then echo "docs only: the heavy jobs were skipped; docs-tests=${{ needs.docs-tests.result }}"; test "${{ needs.docs-tests.result }}" = success; exit 0; fi
           echo "static=${{ needs.static.result }} test=${{ needs.test.result }} contracts=${{ needs.contracts.result }} anvil=${{ needs.anvil.result }} formal=${{ needs.formal.result }}"
           test "${{ needs.static.result }}" = success
