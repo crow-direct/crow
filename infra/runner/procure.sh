@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 AGENT="${CROW_AGENT:-/srv/crow/agent}"
+AGENTS="${CROW_AGENTS:-/srv/crow/agents}"
 HOLDBACK="${CROW_HOLDBACK:-/srv/crow/holdback}"
 ENV_FILE="${CROW_RUNNER_ENV:-/run/crow/runner/runner.env}"
 NODE="${CROW_NODE:-/usr/local/bin/node}"
@@ -10,7 +11,20 @@ JOB='^[A-Za-z0-9][A-Za-z0-9._:-]{2,80}$'
 WHO='^slack:[A-Z0-9]{1,40}:[A-Z0-9]{1,40}$'
 REQ='^r-[0-9a-f]{24}$'
 
-[ "${2:-}" = "$AGENT" ] || die "takes only the agent folder $AGENT"
+if [ "${1:-}" = resume ] && [ $# = 2 ] && [ "$2" = "$AGENTS" ]; then
+  [ -r "$ENV_FILE" ] || die "the runner's keys are not loaded: sudo systemctl restart crow-secrets"
+  umask 077
+  pids=()
+  for f in "$AGENTS/initial" "$AGENTS"/agent-*; do
+    [[ "${f##*/}" =~ ^(initial|agent-[0-9a-f]{8})$ ]] && [ -f "$f/agent.json" ] || continue
+    (cd "$f" && exec "$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/procure.ts" resume "$f") &
+    pids+=("$!")
+  done
+  rc=0
+  if [ "${#pids[@]}" -gt 0 ]; then for p in "${pids[@]}"; do wait "$p" || rc=$?; done; fi
+  exit "$rc"
+fi
+[ "${2:-}" = "$AGENT" ] || die "takes only the agent folder $AGENT, or resume $AGENTS"
 shape() { case "$1" in
   run) [ $# = 7 ] && [ "$3" = --job-id ] && [[ "$4" =~ $JOB ]] && [ "$5" = --requester ] && [[ "$6" =~ $WHO ]] && [ "$7" = - ] ;;
   approve) [ $# = 6 ] && [[ "$3" =~ $REQ ]] && [[ "$4" =~ ^(fund|skip)$ ]] && [ "$5" = --by ] && [[ "$6" =~ $WHO ]] ;;

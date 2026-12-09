@@ -48,7 +48,8 @@ The app passes the text to `procure.ts run`, and the thread then shows:
 - **Approve or decline:** user IDs in `approvers` only. A post made by any bot or app never approves, even when it carries a listed user's ID. Before each button approval the app asks the runner which offer is open, and approves only that one. The runner checks the same person again, as `slack:<team>:<user>`, against the task's `approvers` in its rules file, so both lists must name them.
 - **See details or status:** anyone in the channel. Details are shown only to the person who asks.
 - **Answer a quote request:** user IDs in `seller.owners`.
-- **Change the vault's limits or sellers, or pause and resume its spending:** user IDs in `owner.owners`. For a vault owned by a key, an owner presses "Approve and sign" and then confirms on the signing machine. For a vault owned by a passkey (set up at approve.crow.direct), the app posts a link with one sentence of what the change does, and an owner approves it on that page with Face ID or Touch ID. The app never holds a key that can change the vault. See `tools/procure/README.md`, "Changing the vault from Slack".
+- **Ask for a vault change** (show the limits, change them, add a seller, pause or resume spending): user IDs in `owner.owners`, and agents in `requesters` by bot ID. An agent may end its message with `Ref <id>.`, which the app ignores. The app's replies then mention the agent as well as the owners, so the agent sees them as mentions. An agent only asks: it never approves.
+- **Approve a vault change:** user IDs in `owner.owners` only. For a vault owned by a key, an owner presses "Approve and sign" and then confirms on the signing machine. For a vault owned by a passkey (set up at approve.crow.direct), the app posts a link with one sentence of what the change does, and an owner approves it on that page with Face ID or Touch ID. The app never holds a key that can change the vault. See `tools/procure/README.md`, "Changing the vault from Slack".
 
 Spending limits live in the runner's rules file and the vault, not in Slack. Slack tokens never reach the runner process.
 
@@ -70,6 +71,8 @@ Spending limits live in the runner's rules file and the vault, not in Slack. Sla
   "seller": { "channel": "C0SALES01", "owners": ["U0SELLER1"], "decimals": 6, "symbol": "tUSDC" }
 }
 ```
+
+For vault changes, add `"owner": {"dir": "<owner folder>", "owners": ["U…"], "command": ["node", "<path>/tools/procure/owner.ts"]}`. On the always-on server, `"server": "passkey"` in that section keeps vault changes on (`infra/runner/README.md`, "Changing the vault"); the app itself ignores it.
 
 Amounts show to the base unit, in `token`'s decimals and symbol (tUSDC with 6 decimals when it is left out). The app reads its Slack tokens from the environment: `SLACK_BOT_TOKEN` (`xoxb-…`) and `SLACK_APP_TOKEN` (`xapp-…`).
 

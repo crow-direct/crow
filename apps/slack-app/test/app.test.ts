@@ -164,6 +164,14 @@ describe("Crow's Slack app", () => {
     assert.match(done.initial_comment, new RegExp(`work: ${WORK.length} bytes, SHA-256 ff00`));
   });
 
+  it('mentions a requesting bot on the delivered file, so the bot gets the delivery as a mention', async () => {
+    const r = fakeRunner((args) => (args[0] === 'run' ? { lines: [{ kind: 'job.start', requester: 'slack:T1:UGOFER' }, released] } : args[0] === 'show' ? { stdout: WORK } : {}));
+    const a = app(r);
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764669610.000100', text: '<@UCROW> get me squares under 3 tUSDC. Ref ops-30.' }));
+    await a.idle();
+    assert.match(made('files.completeUploadExternal')[0]!.body.initial_comment, /^<@UGOFER> Delivered and paid\./);
+  });
+
   it('posts the name, size and hash instead of the file when set to hash, or when the file is too large', async () => {
     for (const c of [{ deliver: 'hash' as const }, { maxFileBytes: 4 }]) {
       s.calls.length = 0;
@@ -452,6 +460,64 @@ describe('owner commands', () => {
     await new Promise((ok) => setTimeout(ok, 60));
     assert.deepEqual(own.calls.filter((c) => c.args[0] === 'adopt').map((c) => c.args), [['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d']]);
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The new budget is live. Agent 0xa2 now buys under the new rules.');
+  });
+
+  it('lets a listed requester bot ask, and posts the same passkey link an owner gets', async () => {
+    const LINK = `https://approve.crow.direct/r?action=limits&vault=0x${'be'.repeat(20)}&grant=1&perPurchase=250&perDay=250&total=1000&expires=1765086400`;
+    const own = fakeRunner(() => ({ lines: [{ approve: { action: 'limits', says: "Change the agent's budget to $250 per purchase, $250 per day and $1,000 in total.", url: LINK } }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670040.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000. Ref ops-12.' }));
+    assert.deepEqual(own.calls.map((c) => c.args), [['plan', '/owner', 'limits', '250', '250', '1000']]);
+    const card = made('chat.postMessage')[0]!.body;
+    assert.match(card.text, /^<@UOWNER> <@UGOFER> Change the agent's budget to \$250 per purchase, \$250 per day and \$1,000 in total\. Nothing changes until an owner approves it with their passkey/);
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.url]), [['crow_owner_open', LINK]]);
+  });
+
+  it('mentions the requesting bot beside the owners in every reply, so the bot gets each one as a mention', async () => {
+    let live = 0;
+    const own = fakeRunner((args) => {
+      if (args[0] === 'show') return { lines: [{ vault: '0xbe', agent: '0xa1', owner: 'passkey', caps: { perPayment: '3', perPeriod: '20', periodSec: 86400, lifetime: '20' }, openDeals: 0, sellers: [] }] };
+      if (args[0] === 'plan' && args[2] === 'limits') return { code: 1, stderr: 'per payment must be at most per day' };
+      if (args[0] === 'plan') return { lines: [{ approve: { action: 'budget', says: 'Give a new agent key the current budget.', url: 'https://approve.crow.direct/r?action=budget&vault=0xbe', adopt: { newAgent: '0xa2', newFolder: '/agent-0a1b2c3d' } } }] };
+      if (args[0] === 'adopt') return { lines: [++live < 2 ? { status: 'waiting' } : { status: 'done', newAgent: '0xa2' }] };
+      return {};
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670050.000100', text: '<@UCROW> show limits. Ref ops-20.' }));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670051.000100', text: '<@UCROW> set limits per-payment 900 per-day 9 lifetime 9. Ref ops-21.' }));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670052.000100', text: '<@UCROW> add seller the robotics lab. Ref ops-22.' }));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670053.000100', text: '<@UCROW> set limits per-payment 900. Ref ops-23.' }));
+    await new Promise((ok) => setTimeout(ok, 60));
+    const texts = made('chat.postMessage').map((c) => c.body.text as string);
+    assert.equal(texts.length, 5);
+    for (const t of texts) assert.match(t, /<@UGOFER>/, t);
+    assert.match(texts[2]!, /^<@UOWNER> <@UGOFER> Give a new agent key the current budget\./);
+    assert.match(texts.find((t) => /new budget is live/.test(t)) ?? '', /^<@UGOFER> The new budget is live\./);
+    s.calls.length = 0;
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670054.000100', text: '<@UCROW> show limits' }));
+    assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /<@/);
+  });
+
+  it('reads the exact owner phrasings, with or without a trailing reference', async () => {
+    const rows: Array<[string, string[] | null]> = [
+      ['show limits', ['show', '/owner']],
+      ['show limits. Ref ops-14.', ['show', '/owner']],
+      ['set limits per-payment 250 per-day 250 lifetime 1000', ['plan', '/owner', 'limits', '250', '250', '1000']],
+      ['set limits per-payment 250 per-day 250 lifetime 1000. Ref ops-12.', ['plan', '/owner', 'limits', '250', '250', '1000']],
+      ['set limits per-payment 250 per-day 250 lifetime 1000 Ref ops-12', ['plan', '/owner', 'limits', '250', '250', '1000']],
+      ['add seller the robotics lab. Ref ops-13.', ['plan', '/owner', 'seller', 'the', 'robotics', 'lab']],
+      [`add seller 0x${'69'.repeat(20)} Ref ops-13.`, ['plan', '/owner', 'seller', `0x${'69'.repeat(20)}`]],
+      ['pause spending. Ref ops-15.', ['plan', '/owner', 'pause']],
+      ['show limits Ref ops-14. now', null],
+      ['set limits per-payment 250 per-day 250 lifetime 1000 Ref ops 12.', null],
+      ['add seller Ref ops-13.', null],
+    ];
+    for (const [i, [text, want]] of rows.entries()) {
+      const own = fakeRunner(() => ({ lines: [{ approve: { says: 'x', url: 'https://approve.crow.direct/r?action=pause' } }] }));
+      const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+      await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: `17646701${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
+      assert.deepEqual(own.calls.map((c) => c.args), want ? [want] : [], text);
+    }
   });
 
   it('reports a refused change plainly', async () => {

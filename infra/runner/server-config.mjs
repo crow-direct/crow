@@ -2,16 +2,26 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const AGENT_DIR = '/srv/crow/agent';
+export const AGENTS_DIR = '/srv/crow/agents';
+export const AGENT_LINK = `${AGENTS_DIR}/current`;
+export const OWNER_DIR = `${AGENTS_DIR}/owner`;
+export const APPROVE_BASE = 'https://approve.crow.direct';
 export const RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
+export const OWNER_RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
 
 export function slackConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('the Slack app config is not a JSON object');
   if (typeof raw.teamId !== 'string') throw new Error('the Slack app config has no teamId');
   const out = { ...raw, folder: AGENT_DIR, runner: [...RUNNER] };
   const notes = [];
-  if (out.owner !== undefined) {
+  if (out.owner !== undefined && raw.owner?.server === 'passkey') {
+    const owners = raw.owner.owners;
+    if (!Array.isArray(owners) || owners.length === 0 || owners.some((o) => typeof o !== 'string' || !/^[UW][A-Z0-9]{2,20}$/.test(o))) throw new Error('owner.owners holds the vault owners\' Slack user IDs (U… or W…)');
+    out.owner = { dir: OWNER_DIR, owners: [...owners], command: [...OWNER_RUNNER] };
+    notes.push('Vault changes from Slack run on the server for a vault owned by a passkey: @Crow posts the approve.crow.direct link, and an owner approves on that page. owner.ts refuses them if the chain shows the vault owned by a key.');
+  } else if (out.owner !== undefined) {
     delete out.owner;
-    notes.push('Vault changes from Slack (show limits, set limits, add seller) stay off on the server: the owner key never goes there. Until the passkey approvals (row N269), make them on the Mac with tools/procure/owner.ts.');
+    notes.push('Vault changes from Slack (show limits, set limits, add seller) stay off on the server: the vault is owned by a key, and the owner key never goes there. Make them on the Mac with tools/procure/owner.ts. For a vault owned by a passkey, set "server": "passkey" in the config\'s owner section.');
   }
   if (out.seller !== undefined) {
     delete out.seller;
@@ -34,6 +44,12 @@ export function agentFile(raw, vaultDir, deployment) {
   return out;
 }
 
+export function ownerFile(raw) {
+  if (!raw || typeof raw !== 'object' || raw.version !== 1) throw new Error('agent.json is not a version 1 agent file');
+  if (!/^0x[0-9a-fA-F]{40}$/.test(String(raw.vault ?? ''))) throw new Error('agent.json names no vault');
+  return { vault: raw.vault.toLowerCase(), agentLink: AGENT_LINK, decimals: 6, closeOldGrant: true, passkeyOnly: true, approve: { base: APPROVE_BASE, signed: false } };
+}
+
 const runDirectly = () => { try { return realpathSync(process.argv[1] ?? '') === fileURLToPath(import.meta.url); } catch { return false; } };
 
 if (runDirectly()) {
@@ -44,10 +60,12 @@ if (runDirectly()) {
       const r = slackConfig(raw);
       for (const n of r.notes) console.error(`note: ${n}`);
       process.stdout.write(`${JSON.stringify(r.config, null, 2)}\n`);
+    } else if (cmd === 'owner') {
+      process.stdout.write(`${JSON.stringify(ownerFile(raw), null, 2)}\n`);
     } else if (cmd === 'agent') {
       process.stdout.write(`${JSON.stringify(agentFile(raw, vaultDir ?? '', deployment || ''), null, 2)}\n`);
     } else {
-      throw new Error('takes slack <config.json> or agent <agent.json> <vault dir> [<deployment>]');
+      throw new Error('takes slack <config.json>, owner <agent.json>, or agent <agent.json> <vault dir> [<deployment>]');
     }
   } catch (e) {
     console.error(`server-config: ${e.message}`);

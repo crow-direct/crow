@@ -1,2 +1,3 @@
 Defaults:crow-slack env_reset, !lecture
 crow-slack ALL=(crow-runner) NOPASSWD: /usr/local/lib/crow/procure.sh
+crow-slack ALL=(crow-runner) NOPASSWD: /usr/local/lib/crow/owner.sh

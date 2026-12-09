@@ -19,6 +19,7 @@ const EXEMPT: Record<string, string> = {
   'packages/core/src/store/store.test.ts': 'gated on mkfifo and on not being root: both hold on the CI runners',
   'examples/setup-list.test.ts': 'one case gated on not being root and not Windows: both hold on the CI runners',
   'tests/listing-check.test.ts': 'one case gated on openssl being present: the CI runners carry it',
+  'tests/infra-runner.test.ts': 'one case gated on flock (util-linux) being present: the Linux CI runners carry it, macOS does not',
   'tests/outside-scan.test.ts': "two cases need Crow's private repository, which CI must not have; the public checks run in the shards",
   'packages/judgment/src/partner-c-record.test.ts': "needs the partner's deal record from Crow's private repository, which CI must not have",
   'packages/judgment/src/redteam.test.ts': 'an opt-in performance run (HOLDBACK_PERF=1), off by design',

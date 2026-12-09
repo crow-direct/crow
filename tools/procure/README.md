@@ -63,20 +63,20 @@ node tools/procure/owner.ts request <owner folder> <plan hash> slack:<team>:<use
 node tools/procure/owner.ts watch <owner folder>
 ```
 
-1. **Ask.** A listed owner types `@Crow show limits`, `@Crow set limits per-payment 250 per-day 250 lifetime 1000` or `@Crow add seller <name or address>`.
+1. **Ask.** A listed owner, or an agent listed in the chat app's `requesters` by bot ID (Gofer, for example), types `@Crow show limits`, `@Crow set limits per-payment 250 per-day 250 lifetime 1000` or `@Crow add seller <name or address>`.
    - `plan` makes the change from the chain and from rules files the owner staged in `<owner folder>/staged/`. Adding a seller adopts the one staged rules file that adds it: a new agent key, a new grant salted with the rules file's SHA-256, and its seller-list entries. The old grant stays as it is, unless `owner.json` sets `closeOldGrant` and it has no open deals.
    - Adding a purchase task works the same way, from the Mac only: `owner.ts plan <owner folder> task <task id>` adopts the one staged rules file that adds a task with that ID. Every new grant lists every seller again, because seller-list entries belong to one grant; the plan marks each one new or kept.
    - Before anything is signed, the plan says in plain words what the new rules change against the rules the agent runs now: each purchase added, changed or removed (its seller, what it buys on its own, the most it pays, the checks on each delivery), each seller added, changed or removed, and each changed setting, such as the checks every purchase must carry. The words are part of the plan, so its hash covers them.
    - `plan` refuses a staged file that changes nothing in the current rules, byte for byte or only reformatted.
-   - The chat card shows the change and its plan hash.
-2. **Approve.** An owner presses "Approve and sign". `request` records the approval. A non-owner, an app or another workspace cannot.
+   - The chat card shows the change and its plan hash. When an agent asked, the card also mentions it.
+2. **Approve.** An owner presses "Approve and sign". `request` records the approval. A non-owner, an app or another workspace cannot, and neither can the agent that asked.
 3. **Confirm and sign.** `watch` makes the plan again. It refuses if the hash differs from the one approved, or if the plan was already decided. Otherwise it shows the change in its terminal and asks for the owner's confirmation:
    - Touch ID through 1Password's `op` (`key.op` in `owner.json`);
    - on a test network, a typed `yes` with the key file as the fallback (`key.file`).
 
    Only then does it send the transactions, and the chat card shows them.
 
-`owner.json`: `{"vault": "0x…", "agentLink": "<absolute path of the link to the current agent folder>", "key": {"op": "op://…", "file": "<fallback>"}, "decimals": 6, "closeOldGrant": false}`. The runner and the chat app use `agentLink` as the agent folder, so adopting new rules moves them to the new agent key.
+`owner.json`: `{"vault": "0x…", "agentLink": "<absolute path of the link to the current agent folder>", "key": {"op": "op://…", "file": "<fallback>"}, "decimals": 6, "closeOldGrant": false, "passkeyOnly": false}`. With `"passkeyOnly": true`, every command refuses unless the chain shows the vault owned by a passkey; the always-on server sets it (`infra/runner/README.md`, "Changing the vault"). The runner and the chat app use `agentLink` as the agent folder, so adopting new rules moves them to the new agent key.
 
 ### A vault owned by a passkey
 
@@ -92,6 +92,9 @@ node tools/procure/owner.ts watch <owner folder>
 - `owner.json` may leave out `key`, and may set `"approve": {"base": "https://approve.crow.direct", "signed": false}`. With `"signed": true`, `plan` signs the request with the agent key (`agent-key.json` in the agent folder) and opens it with `POST <base>/requests`. It then prints the request's own link and its sentence code (five words today), and the chat message asks the owner to approve only if the page shows that sentence.
 - Pause and resume work only for a vault owned by a passkey. For a vault owned by a key, `plan` refuses them.
 - Adding a seller makes the new agent folder from the one staged rules file that adds it, as for a key vault. The budget link copies the old grant's limits (`from`), salts the new grant with the rules file's SHA-256, and lists every seller entry (`counterpartyOf` for each seller and adjudicator set), at most 20. `close=1` is added when `owner.json` sets `closeOldGrant` and the old grant has no open deals.
+- When the current agent folder's `gas-key.json` is a link, as on the always-on server, the new folder links to the same file instead of copying it.
+- `plan` marks the agent folder it makes with a `.planned` file. `adopt` refuses a folder without it and removes it after the move, so it never moves the runner back to an older agent.
+- `setup` builds an agent folder under a temporary name and renames it into place, so a second `setup` into the same folder fails instead of replacing the first agent key.
 - The runner keeps its current agent until the chain shows the new agent's budget, tied to its rules file. `adopt` checks that and then moves `agentLink` to the new folder. The chat app runs it every 30 s for up to 24 h after posting the link, and says in the thread when the new budget is live. After a restart of the chat app, run `adopt` by hand.
 
 ## Who decides

@@ -1,6 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -455,6 +456,36 @@ describe('the classifier gate narrows or refuses, never grants', () => {
     expect(family('deepseek', 'deepseek-v4-pro')).toBe('deepseek');
     expect(family('deepseek', 'gpt-5.2')).toBe('openai');
   });
+});
+
+describe('setup', () => {
+  it('lets only one of two setups into the same folder finish, so a second one never replaces the first agent key', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'crow-setup-race-'));
+    const vc = join(root, 'vc');
+    spawnSync('git', ['init', '-q', vc]);
+    spawnSync('git', ['-C', vc, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'pin']);
+    const commit = spawnSync('git', ['-C', vc, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    const rules = join(root, 'rules.json');
+    writeFileSync(rules, rulesWith().bytes);
+    const folder = join(root, 'agent-0a1b2c3d');
+    const one = () => new Promise<{ code: number; out: string }>((done) => {
+      const c = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, 'procure.ts'), 'setup', folder, '--vault', `0x${'be'.repeat(20)}`, '--module', `0x${'cd'.repeat(20)}`, '--rules', rules, '--vault-client', `${vc}@${commit}`]);
+      let out = '';
+      c.stdout.on('data', (d) => { out += d; });
+      c.stderr.on('data', (d) => { out += d; });
+      c.on('close', (code) => done({ code: code ?? 1, out }));
+    });
+    for (let i = 0; i < 5; i++) {
+      spawnSync('rm', ['-rf', folder]);
+      const runs = await Promise.all([one(), one()]);
+      const made = runs.filter((r) => r.code === 3);
+      expect(made, runs.map((r) => r.out).join('\n')).toHaveLength(1);
+      const agent = /AGENT=(0x[0-9a-f]{40})/.exec(made[0]!.out)?.[1];
+      expect(JSON.parse(readFileSync(join(folder, 'agent.json'), 'utf8')).agent).toBe(agent);
+      expect(runs.find((r) => r.code !== 3)!.out).toMatch(/already/);
+    }
+    expect(readdirSync(root).sort()).toEqual(['agent-0a1b2c3d', 'rules.json', 'vc']);
+  }, 60_000);
 });
 
 describe('test chains only', () => {
