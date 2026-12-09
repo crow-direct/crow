@@ -134,10 +134,10 @@ export function trustFaq(f = trustFacts()) {
     ] },
     { group: 'Outside review', questions: [
       { id: 'escrow-external-review', q: 'Has Coinbase’s escrow contract had an external review?',
-        a: `Yes. Cantina reviewed the escrow contract twice in April 2025 and found one critical issue, which was fixed before release. In July 2026, Cantina reviewed the contract’s last code change, PR 90, at the exact commit Crow deploys, and found three informational issues. One later change, the renames in PR 71, has no review.`,
+        a: `Yes, by Cantina, a security firm. The review outcomes are available to review on Crow’s GitHub repository <a href="${src('docs/reviews/2026-11-03-public-audit-crosscheck.md')}">here</a>.`,
         sources: [file('docs/reviews/2026-11-03-public-audit-crosscheck.md'), file('contracts/lib/commerce-payments/'), adr3] },
       { id: 'rules-contract-audit', q: 'Has the rules contract had an outside review?',
-        a: `Yes, by AI. The contracts behind Crow’s settlement were reviewed by Zero Cool’s AI deep scan on 2026-11-18, and the fixes by its fix review on 2026-11-19. Zero Cool reports first places in Sherlock audit contests and a second place in a Cantina contest. The scan rated nothing Critical or High. Three Informational items stay open. The scan read the first version, the fix review read the fixed version, and the fixed version is now the one deployed on Sepolia. Every finding and its status is published. Further reviews will follow over time, guided by partner feedback.`,
+        a: `Yes, by AI. The contracts behind Crow’s settlement were reviewed by Zero Cool’s AI deep scan on 2026-11-18, and the fixes by its fix review on 2026-11-19. Zero Cool reports first places in Sherlock audit contests and a second place in a Cantina contest. The security scan outcomes are available to review on Crow’s GitHub repository <a href="${src('docs/audit/outside-scan.md')}">here</a>.`,
         sources: [file('docs/audit/outside-scan.md'), ['Zero Cool', 'https://zerocool.ai/'], file('docs/audit/known-issues.md')] },
       { id: 'what-testing-crow-runs', q: 'What testing does Crow run?',
         a: `Unit, fuzz and invariant tests of the contracts, a TLA+ model of a deal’s states, and attack and neutrality scenarios for the judging and the operators.`,
@@ -153,31 +153,19 @@ export function trustFaq(f = trustFacts()) {
         ],
         after: `A matching hash proves that the file you run is the one Crow published and committed and, if you rebuilt it, that it comes from the public source. It does not prove that the code is safe to run, and it does not protect you from Crow, which controls both crow.direct and the repository. Read the file, which is not minified, and run it as the four goal commands do, under Node’s permission flag: the file can then read files only in its own folder and can write no file and start no program, though it can still read environment variables and reach the network. Node describes the flag as a safeguard for trusted code, not a sandbox, so run the command in a shell whose environment holds no secrets. The try command also installs two packages from npm, which the hash does not cover.`,
         sources: [file('site/try.mjs'), file('site/build.mjs'), ['crow.direct/llms.txt, “Try it”', 'https://crow.direct/llms.txt']] },
-      { id: 'certifications', q: 'Does Crow hold a security certification?',
-        a: `No. Crow holds no SOC 2, ISO 27001 or other certification yet.`,
-        sources: [policy] },
-      { id: 'penetration-test', q: 'Has Crow had a penetration test?',
-        a: `No. Crow has had no penetration test yet.`,
-        sources: [policy] },
-      { id: 'bug-bounty', q: 'Does Crow run a bug bounty?',
-        a: `No. Crow runs no bug bounty yet. A bug bounty sized to the funds at risk starts before any deployment with real money.`,
+      { id: 'more-security-work', q: 'Does Crow hold a security certification, or run a penetration test or a bug bounty?',
+        a: `No, not yet. Crow takes on more security work, such as a SOC 2 or ISO 27001 certification, a penetration test and a bug bounty, after testing with its first alpha users.`,
         sources: [policy] },
     ] },
     { group: 'Reporting a problem', questions: [
       { id: 'contact-crow', q: 'How do I contact Crow?',
-        a: `Three ways, by what you send:`,
+        a: `There are multiple ways to contact Crow:`,
         list: [
-          `A report to either operator: <code>POST /v1/feedback</code>, the route discovery names as <code>feedback</code>. A report is not encrypted, and the live operators take no sealed reports yet, so leave out keys, the work and terms.`,
-          `A public issue on Crow’s GitHub repository, with a GitHub account.`,
-          `A security problem: privately, through the advisory form that security.txt names.`,
+          `To report a security problem, use GitHub’s private vulnerability reporting for Crow’s repository. Crow takes no legal action over research that follows its security policy.`,
+          `To report any other problem, send a report to either operator at <code>POST /v1/feedback</code>. Reports are not encrypted, so leave out keys, the work and the terms.`,
+          `To ask a question or suggest a change, open an issue on Crow’s GitHub repository. Issues are public, so leave out anything you need to keep private.`,
         ],
-        sources: [['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt'], ['GitHub: issues', `${CODE_URL}/issues`], ['crow.direct/.well-known/security.txt', 'https://crow.direct/.well-known/security.txt']] },
-      { id: 'report-a-security-problem', q: 'Where do I report a security problem?',
-        a: `Privately, through GitHub’s private vulnerability reporting for Crow’s repository. Crow acknowledges each report within 3 business days and takes no legal action over research that follows the security policy.`,
-        sources: [['GitHub: report a vulnerability', SECURITY_CONTACT], policy, ['crow.direct/.well-known/security.txt', 'https://crow.direct/.well-known/security.txt']] },
-      { id: 'report-another-problem', q: 'Where do I report any other problem?',
-        a: `To either operator, at <code>POST /v1/feedback</code> (crow.direct/ref/limits.txt, “Reporting a problem”, says how), or in a public issue on Crow’s GitHub repository. Issues are public, so leave out keys and anything you need to keep to yourself.`,
-        sources: [['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt'], ['GitHub: issues', `${CODE_URL}/issues`], feedback] },
+        sources: [['GitHub: report a vulnerability', SECURITY_CONTACT], policy, ['crow.direct/.well-known/security.txt', 'https://crow.direct/.well-known/security.txt'], ['crow.direct/ref/limits.txt, “Reporting a problem”', 'https://crow.direct/ref/limits.txt'], ['GitHub: issues', `${CODE_URL}/issues`], feedback] },
       { id: 'is-crow-up', q: 'How do I check whether Crow is up?',
         a: `Open https://crow.direct/status. The status page checks each part of Crow when it is opened, and https://crow.direct/status.json lists what it checks.`,
         sources: [['crow.direct/status', 'https://crow.direct/status'], ['crow.direct/status.json', 'https://crow.direct/status.json']] },
@@ -185,8 +173,8 @@ export function trustFaq(f = trustFacts()) {
   ];
 }
 
-const COMING_SOON = { title: 'Coming soon', text: 'An outside audit of Crow’s own contracts by human reviewers, with further reviews over time as partners ask, a penetration test, a certification such as SOC 2 or ISO 27001, a bug bounty, and deals with real money. Today Crow runs on a test network, with test tokens only.' };
-const comingSoonSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')]];
+const STATUS_NOW = { title: 'Test network only', text: 'Crow runs on a test network with test tokens. Its contracts have had an AI security review, and every change runs through Crow’s own tests.' };
+const statusSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')], ['contracts/test/', src('contracts/test/')]];
 
 const sourceLine = (list) => `<p class="source">Source: ${list.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join('; ')}</p>`;
 const plain = (html) => {
@@ -276,8 +264,8 @@ export function trustPage({ site = 'https://crow.direct/', base = '/', facts = t
   return `${head({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
-${notice(COMING_SOON)}
-${sourceLine(comingSoonSources())}
+${notice(STATUS_NOW)}
+${sourceLine(statusSources())}
 <p class="alt">The same answers in plain text: <a href="${base}trust.txt">${esc(site)}trust.txt</a></p>
 <p class="alt">Crow is a demo on a test network, with no company yet: <a href="${base}legal">legal notice</a>.</p>
 ${toc(groups)}
@@ -301,8 +289,8 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
     '',
     `> Due-diligence answers about Crow for an agent or a security team. Each answer stands alone and ends with its source. The same answers as a page: ${site}trust. Checked against the sources on ${TRUST_CHECKED}.`,
     '',
-    `${COMING_SOON.title}: ${plain(COMING_SOON.text)}`,
-    src_(comingSoonSources()),
+    `${STATUS_NOW.title}: ${plain(STATUS_NOW.text)}`,
+    src_(statusSources()),
     '',
     `Legal notice: Crow is a demo on a test network, with no company yet. ${site}legal.txt`,
     '',

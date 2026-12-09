@@ -99,7 +99,7 @@ const write600 = (f: string, v: unknown) => { writeFileSync(`${f}.tmp`, `${JSON.
 function walletsOf(w: unknown): string[] {
   if (w === undefined) return [];
   if (!Array.isArray(w) || w.some((x) => !/^0x[0-9a-fA-F]{40}$/.test(String(x)))) throw new Error("owner.json wallets lists the owners' passkey wallet addresses");
-  return w.map(lc);
+  return [...new Set(w.map(lc))];
 }
 
 export function readOwnerConfig(dir: string): OwnerConfig {
@@ -177,7 +177,7 @@ const vendorWords = (v: Vendor | undefined, id: string) => `${plain(v?.name ?? i
 
 function taskWords(t: Task, r: Rules, decimals: number): string {
   const checks = t.expect.checks.map(checkName).filter(Boolean);
-  return `${plain(t.id, 40)} from ${vendorWords(r.vendors.find((x) => x.id === t.vendor), t.vendor)}: it ${policyWords(t.policy, t.autoLimit, t.most, decimals)}; it checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}; ${approversWords(t)} ${t.approvers?.length ? 'decide' : 'decides'}; ${quoteWords(t)}. Described as: [${plain(t.description)}]`;
+  return `${plain(t.id, 40)} from ${vendorWords(r.vendors.find((x) => x.id === t.vendor), t.vendor)}: it ${policyWords(t.policy, t.autoLimit, t.most, decimals)}; it checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}${t.expect.exact ? `, and refuses any offer whose checks${t.expect.deliverable !== undefined ? ', deliverable' : ''} or judged criteria differ from these` : ''}; ${approversWords(t)} ${t.approvers?.length ? 'decide' : 'decides'}; ${quoteWords(t)}. Described as: [${plain(t.description)}]`;
 }
 
 function taskBefore(old: Task, t: Task, r: Rules, decimals: number): string {
@@ -196,7 +196,9 @@ function taskBefore(old: Task, t: Task, r: Rules, decimals: number): string {
   const checks = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) => (!now.has(k) ? [`check ${label(k, was.get(k))} removed`] : !was.has(k) ? [`check ${label(k, now.get(k))} added`] : same(was.get(k), now.get(k)) ? [] : [`check ${label(k, now.get(k))} changed, was ${checkName(was.get(k))}`]));
   out.push(...checks);
   const covered = new Set(['policy', 'autoLimit', 'most', 'vendor', 'quote', 'inbox', 'approvers', 'id']);
-  const exp = !same({ ...old.expect, checks: [] }, { ...t.expect, checks: [] });
+  if (Boolean(old.expect.exact) !== Boolean(t.expect.exact)) out.push(old.expect.exact ? 'it refused any offer whose checks differ from its own; now an approver may fund one' : 'an approver could fund an offer whose checks differ from its own');
+  const rest0 = (e: Task['expect']) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'checks' && k !== 'exact'));
+  const exp = !same(rest0(old.expect), rest0(t.expect));
   const rest = [...new Set([...Object.keys(old), ...Object.keys(t)])].filter((k) => !covered.has(k) && k !== 'expect' && !same((old as J)[k], (t as J)[k])).sort();
   if (exp) rest.push('expect (deliverable, rubric or submissions)');
   if (rest.length) out.push(`also changed: ${rest.map((k) => plain(k, 60)).join(', ')}`);
@@ -533,6 +535,7 @@ export interface SetupChain {
   grantIn(vault: string, agent: string): Promise<(GrantState & { paused?: boolean }) | null>;
   allowList(): Promise<string>;
   ownerVaultOf(wallet: string): Promise<string>;
+  allowed(vault: string, grant: string, sellerEntry: string): Promise<boolean>;
 }
 
 export function setupStaged(dir: string): { name: string; bytes: Buffer; rules: Rules } {
@@ -581,7 +584,7 @@ export function setupAgentFolder(dir: string, staged: { name: string }): string 
   return folder;
 }
 
-export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number; makeFolder?: (staged: { name: string; bytes: Buffer }) => string } = {}): Promise<Approval> {
+export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number; signed?: boolean; makeFolder?: (staged: { name: string; bytes: Buffer }) => string } = {}): Promise<Approval> {
   const c = readOwnerConfig(dir);
   if (c.decimals !== 6) throw new Error(`approve.crow.direct counts the token with 6 decimals, and owner.json says ${c.decimals}. Nothing changed.`);
   for (const [k, label] of [['perPayment', 'per payment'], ['perDay', 'per day'], ['lifetime', 'lifetime'], ['fund', 'fund']] as const) {
@@ -604,7 +607,7 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
   if (rulesHash(readFileSync(join(folder, 'rules.json'))) !== salt) throw new Error("the new agent folder's rules file is not the staged one. Nothing changed.");
   const q: Array<[string, string]> = [['action', 'setup'], ['agent', n.agent], ['vaultName', SETUP_VAULT_NAME], ['perPurchase', want.perPayment], ['perDay', want.perDay], ['total', want.lifetime], ['days', want.days], ['fund', want.fund], ['rules', salt], ['owner', 'registered'], ...sellers.map((x): [string, string] => ['seller', x.entry])];
   const expiresAt = nowS + LINK_LIFETIME_S;
-  if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
+  if (!(o.signed ?? c.approve.signed)) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
   const names = [...new Set(sellers.map((x) => x.vendor))];
   const says = `Create a new vault owned by your registered passkey, with a budget for Crow's new buying key: ${dollars(want.perPayment)} per purchase, ${dollars(want.perDay)} per day and ${dollars(want.lifetime)} in total for ${want.days} days, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.map((x) => plain(x, 40)).join(', ')}) from the staged rules ${s.name}, then add ${dollars(want.fund)} in test dollars.`;
@@ -614,14 +617,13 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
     `  the budget is salted with the SHA-256 of the staged rules ${s.name}: ${salt}`,
     ...sellers.map((x) => `  approved seller ${plain(x.vendor, 40)}: ${x.entry}`),
   ];
-  writeFileSync(join(folder, PLANNED), `${JSON.stringify({ kind: 'setup', newAgent: n.agent, rules: salt, staged: s.name, expiresAt, by: want.by === 'owner' ? 'owner' : 'bot' })}\n`, { mode: 0o600, flag: 'wx' });
+  writeFileSync(join(folder, PLANNED), `${JSON.stringify({ kind: 'setup', newAgent: n.agent, rules: salt, staged: s.name, expiresAt, by: want.by === 'owner' ? 'owner' : 'bot', limits: { perPayment: want.perPayment, perDay: want.perDay, lifetime: want.lifetime, days: want.days }, sellers: sellers.map((x) => x.entry) })}\n`, { mode: 0o600, flag: 'wx' });
   return { action: 'setup', says, lines, query, url: `${c.approve.base}/r?${query}`, expiresAt, setup: { newAgent: n.agent, newFolder: folder, rulesSha256: salt } };
 }
 
 export async function setupCommand(dir: string, want: SetupWant, o: { nowS?: number; makeFolder?: (staged: { name: string; bytes: Buffer }) => string; signer?: (folder: string) => Promise<SignMessage>; post?: Post } = {}): Promise<Approval> {
   const cfg = readOwnerConfig(dir);
-  const ap = await planSetup(dir, want, o);
-  if (!cfg.approve.signed) return ap;
+  const ap = await planSetup(dir, want, { ...o, signed: true });
   return openSignedRequest(cfg.approve.base, ap, await (o.signer ?? agentSigner)(ap.setup!.newFolder), o.post ?? httpPost);
 }
 
@@ -684,18 +686,28 @@ export function setupAgentOf(dir: string, folder: string): { at: string; agent: 
 
 type Candidate = { vault: string; principal: string; grant: GrantState };
 
-async function checkCandidate(chain: SetupChain, v: string, agent: string, salt: string, list: string, nowS: number): Promise<Candidate | string | null> {
+async function checkCandidate(chain: SetupChain, v: string, agent: string, salt: string, list: string, nowS: number, rec: J): Promise<Candidate | string | null> {
   if (!(await chain.isVault(v))) return `${v} was not made by the Crow Vault factory`;
   const g = await chain.grantIn(v, agent);
   if (!g) return null;
   const principal = lc(await chain.principalOf(v));
   if (!(await chain.isContract(principal))) return `the vault ${v} is owned by a key (${principal}), not a contract wallet`;
+  if (g.parent !== '1') return `the budget in ${v} sits under grant ${g.parent}, not directly under the vault's top level`;
   const want = `0x${BigInt(grantIdOf(BigInt(g.parent), agent, salt)).toString(16).padStart(64, '0')}`;
   if (g.id !== want) return `the budget in ${v} is not tied to the agent's rules file`;
   if (g.closed) return `the budget in ${v} is closed`;
   if (g.paused) return `the budget in ${v} is paused`;
   if (g.caps.expiresAt !== 0 && g.caps.expiresAt <= nowS) return `the budget in ${v} expired`;
   if (lc(g.caps.list) !== list) return `the budget in ${v} does not use the deployment's seller list ${list}`;
+  const asked = rec.limits ?? {};
+  const k = g.caps;
+  if (k.perSpend !== units(String(asked.perPayment), 6) || k.perPeriod !== units(String(asked.perDay), 6) || k.lifetime !== units(String(asked.lifetime), 6) || k.period !== 86400 || k.mayDelegate) return `the budget in ${v} has other limits than the setup asked for`;
+  const days = Number(asked.days) * 86400;
+  const opened = Number(rec.expiresAt) - LINK_LIFETIME_S;
+  if (k.expiresAt < opened + days || k.expiresAt > Number(rec.expiresAt) + days + 3600) return `the budget in ${v} ends at another time than the ${asked.days} days the setup asked for`;
+  for (const entry of Array.isArray(rec.sellers) ? rec.sellers : []) {
+    if (!(await chain.allowed(v, g.id, String(entry)))) return `the seller list of the budget in ${v} lacks the staged seller entry ${entry}`;
+  }
   return { vault: v, principal, grant: g };
 }
 
@@ -781,7 +793,7 @@ export async function adoptVault(dir: string, folder: string, chain: SetupChain,
     try {
       const v = lc(await chain.ownerVaultOf(w));
       if (!ADDRESS.test(v)) { o.log?.(`the vault of wallet ${w} is not an address`); continue; }
-      const r = await checkCandidate(chain, v, s.agent, salt, list, nowS);
+      const r = await checkCandidate(chain, v, s.agent, salt, list, nowS, s.rec);
       if (typeof r === 'string') o.log?.(r);
       else if (r && cfg.wallets.includes(r.principal)) ok.push(r);
       else if (r) o.log?.(`the vault ${v} is owned by ${r.principal}, not by wallet ${w}`);
@@ -827,6 +839,13 @@ async function setupChainFor(dir: string): Promise<SetupChain> {
       return { id: `0x${id.toString(16).padStart(64, '0')}`, parent: String(g.parent), closed: g.closed, paused: g.paused, open: Number(g.open), caps: { perSpend: String(c.perSpend), perPeriod: String(c.perPeriod), lifetime: String(c.lifetime), maxOpen: Number(c.maxOpen), period: Number(c.period), expiresAt: Number(c.expiresAt), mayDelegate: c.mayDelegate, list: String(c.list).toLowerCase() } };
     },
     allowList: async () => String(deployment(await pub.getChainId()).allowList ?? ''),
+    allowed: async (vault, grant, entry) => {
+      const { keccak256, encodeAbiParameters } = await import('viem');
+      const four = entry.split(',') as [`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`];
+      const counterparty = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], four));
+      const list = String(deployment(await pub.getChainId()).allowList) as `0x${string}`;
+      return Boolean(await pub.readContract({ address: list, abi: parseAbi(['function allowed(address vault, uint256 grant, bytes32 counterparty) view returns (bool)']), functionName: 'allowed', args: [vault as `0x${string}`, BigInt(grant), counterparty] }));
+    },
     ownerVaultOf: async (wallet) => {
       const { keccak256 } = await import('viem');
       const token = (await pub.readContract({ address: cfg.vault as `0x${string}`, abi: parseAbi(['function token() view returns (address)']), functionName: 'token' })) as `0x${string}`;

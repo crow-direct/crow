@@ -16,6 +16,7 @@ export interface VaultBuyOptions {
   credential?: (name: string) => string | undefined;
   log?: (line: string) => void;
   node?: string;
+  fetch?: typeof fetch;
 }
 
 export function pinProblem(checkout: string, commit: string): string | null {
@@ -63,11 +64,9 @@ export function readCard(raw: J, seller: string, offer?: string): Card | string 
   return { seller: lc(raw.seller), to, key: intake.encryptionPublicKey, offers };
 }
 
-async function fetchCard(url: string): Promise<J> {
-  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`the card at ${new URL(url).host} answered ${res.status}`);
+async function readJson(res: Response, what: string): Promise<J> {
   const reader = res.body?.getReader();
-  if (!reader) throw new Error('the card has no body');
+  if (!reader) throw new Error(`${what} has no body`);
   const parts: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -76,11 +75,33 @@ async function fetchCard(url: string): Promise<J> {
     size += value.length;
     if (size > 65_536) {
       await reader.cancel().catch(() => {});
-      throw new Error('the card is over 64 KiB');
+      throw new Error(`${what} is over 64 KiB`);
     }
     parts.push(value);
   }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
+}
+
+async function fetchCard(url: string, get: typeof fetch = fetch): Promise<J> {
+  const res = await get(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`the card at ${new URL(url).host} answered ${res.status}`);
+  return readJson(res, 'the card');
+}
+
+export async function validateOrder(url: string, orderText: string, get: typeof fetch = fetch): Promise<string | null> {
+  const host = new URL(url).host;
+  let res: Response;
+  let body: J;
+  try {
+    res = await get(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderText }), signal: AbortSignal.timeout(20_000) });
+    body = await readJson(res, 'the validation answer').catch(() => null);
+  } catch (e) {
+    return `the seller's validation at ${host} could not be reached: ${tail((e as Error).message, 120)}`;
+  }
+  if (res.ok && body?.ok === true) return null;
+  const errors = Array.isArray(body?.errors) ? body.errors.slice(0, 5).map((x: J) => quotedWords(typeof x === 'string' ? x : x?.message ?? x?.error, 120)).filter(Boolean).join('; ') : '';
+  if (body?.ok === false) return `the seller's validation refused the order${errors ? `: ${errors}` : ''}`;
+  return `the seller's validation at ${host} answered ${res.status} without a verdict`;
 }
 
 export const gist = (s: string, n = 300) => {
@@ -148,12 +169,17 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     const inbox = task.inbox!;
     let card: Card | string;
     try {
-      card = readCard(await fetchCard(inbox.card), seller, inbox.offer);
+      card = readCard(await fetchCard(inbox.card, o.fetch), seller, inbox.offer);
     } catch (e) {
       return { ok: false, reason: `the seller's card could not be read: ${tail((e as Error).message, 200)}` };
     }
     if (typeof card === 'string') return { ok: false, reason: `${card}: nothing was proposed` };
     if (!x.adjudicators) return { ok: false, reason: 'the rules name no adjudicators: nothing was proposed' };
+    if (inbox.validate) {
+      const refused = await validateOrder(inbox.validate, String(scope?.orderText ?? ''), o.fetch);
+      if (refused) return { ok: false, reason: `${refused}: nothing was proposed` };
+      x.progress?.('order.validated', { host: new URL(inbox.validate).host });
+    }
     const values = x.values ?? {};
     const input = {
       to: card.to, cardKey: card.key, ...(inbox.offer ? { offer: inbox.offer } : {}), want: task.description, budget: budget.toString(),

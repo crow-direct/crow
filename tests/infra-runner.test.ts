@@ -34,6 +34,7 @@ describe('server config', () => {
     const W = `0x${'Cb'.repeat(20)}`;
     expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', wallets: [W] } }).config.owner).toEqual({ dir: OWNER_DIR, owners: ['U0A'], command: OWNER_RUNNER, wallets: [W.toLowerCase()] });
     expect(() => slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', wallets: ['me'] } })).toThrow(/owner\.wallets/);
+    expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', wallets: [W, W.toLowerCase(), W.toUpperCase().replace('0X', '0x')] } }).config.owner.wallets).toEqual([W.toLowerCase()]);
   });
 
   it('writes the server owner.json from agent.json: no key, approve.crow.direct, passkey only', () => {
