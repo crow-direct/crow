@@ -15,11 +15,16 @@ const WORK_CANARY = 'workcanary5d1k4m';
 const TERMS_CANARY = 'termscanary7q3v';
 
 class ScanStorage extends MemoryStorage {
+  readonly firstWithTerms = new Map<string, unknown>();
+
+  override async put(entries: Record<string, unknown>): Promise<void> {
+    for (const [k, v] of Object.entries(entries)) if (k.startsWith('j:') && !this.firstWithTerms.has(k) && JSON.stringify(v).includes(TERMS_CANARY)) this.firstWithTerms.set(k, structuredClone(v));
+    return super.put(entries);
+  }
+
   async scan(needle: string): Promise<string[]> {
     const hits: string[] = [];
-    for (const prefix of ['j', 'jr', 'jrr', 'jd', 'dl', 'dlo', 'b', 'e', 'ct', 'meta', 'hr']) {
-      for (const [k, v] of await this.list<unknown>({ prefix: `${prefix}:` })) if (JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)).includes(needle)) hits.push(k);
-    }
+    for (const [k, v] of await this.list<unknown>({ prefix: '' })) if (JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)).includes(needle)) hits.push(k);
     return hits;
   }
 }
@@ -124,8 +129,8 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     const storage = new ScanStorage();
     const first = await open(storage);
     const r = await deal(first.urls, { description: `the customer list ${TERMS_CANARY}` });
-    const fullOffer = Object.fromEntries(await Promise.all((await storage.scan(TERMS_CANARY)).filter((k) => k.startsWith('j:')).map(async (k) => [k, await storage.get(k)] as const)));
-    expect(Object.keys(fullOffer)).toHaveLength(1);
+    const fullOffer = Object.fromEntries(storage.firstWithTerms);
+    expect(Object.keys(fullOffer), 'the offer entry held the terms body when first stored').toHaveLength(1);
     const record = await deletionOf(first.urls, r.id);
     expect(record.items.map((i) => i.kind)).toContain('terms_body');
     for (const end = Date.now() + 5_000; Date.now() < end && (await storage.scan(TERMS_CANARY)).length > 0; ) await new Promise((res) => setTimeout(res, 50));
