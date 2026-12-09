@@ -222,7 +222,7 @@ describe('attack: the guide tells agents to pay offers whose judge the seller pi
 import { generateKeyPairSync, randomBytes as rnd, sign as nodeSign, type KeyObject } from 'node:crypto';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { LookupLimiter, passkeyName, PASSKEY_NAME_WORDS } from './codes.ts';
-import { keyForSetup, OWNERS_FULL, NO_TOKEN, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
+import { keyForSetup, OWNERS_FULL, pruneMessage, NO_TOKEN, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 
 describe('attack: owner registration', () => {
@@ -242,8 +242,8 @@ describe('attack: owner registration', () => {
     };
     return { spki, id: rnd(16).toString('base64url'), assert, privateKey };
   };
-  const make = (o: { now?: () => number; budget?: (v: string, a: string) => boolean; limiter?: LookupLimiter } = {}) => {
-    const registry = new OwnerRegistry({}, o.now);
+  const make = (o: { now?: () => number; budget?: (v: string, a: string) => boolean; limiter?: LookupLimiter; crowVaults?: string[] } = {}) => {
+    const registry = new OwnerRegistry({}, o.now, o.crowVaults);
     const logged: string[] = [];
     const crow = privateKeyToAccount(generatePrivateKey());
     const routes = registerRoutes({ registry, walletOf: async (k) => `0x${k.x.toString(16).padStart(64, '0').slice(-40)}` as `0x${string}`, holdsBudget: async (v, a) => (o.budget ?? ((vv, aa) => vv === VAULT_A && aa.toLowerCase() === crow.address.toLowerCase()))(v, a), ...(o.limiter ? { limiter: o.limiter } : {}), log: (l) => logged.push(l) });
@@ -251,10 +251,10 @@ describe('attack: owner registration', () => {
       const r = (await routes(new Request(`${ORIGIN}${path}`, { method: 'POST', body: JSON.stringify(body) }), client, ORIGIN))!;
       return { status: r.status, body: await r.json() as Record<string, string> };
     };
-    const issue = async (signer = crow, vault = VAULT_A) => {
+    const issue = async (signer = crow, vault = VAULT_A, asked: 'owner' | 'bot' = 'owner') => {
       const token = rnd(32).toString('base64url');
       const expiresAt = registry.now() + 3600;
-      const r = await call('/owner/tokens', { token, agent: signer.address, vault, expiresAt, signature: await signer.signMessage({ message: tokenMessage(token, expiresAt) }) });
+      const r = await call('/owner/tokens', { token, asked, agent: signer.address, vault, expiresAt, signature: await signer.signMessage({ message: tokenMessage(token, asked, expiresAt) }) });
       return { token, r };
     };
     const register = async (token: string, pk: ReturnType<typeof passkey>, o2: { existing?: boolean; origin?: string; key?: KeyObject } = {}) => {
@@ -291,7 +291,8 @@ describe('attack: owner registration', () => {
     await expect(t.issue(stranger)).rejects.toThrow(/holds no budget/);
     const token = rnd(32).toString('base64url');
     const expiresAt = t.registry.now() + 3600;
-    await expect(t.call('/owner/tokens', { token, agent: t.crow.address, vault: VAULT_A, expiresAt, signature: await stranger.signMessage({ message: tokenMessage(token, expiresAt) }) })).rejects.toThrow(/signature does not match/);
+    await expect(t.call('/owner/tokens', { token, agent: t.crow.address, vault: VAULT_A, expiresAt, signature: await stranger.signMessage({ message: tokenMessage(token, 'owner', expiresAt) }) })).rejects.toThrow(/signature does not match/);
+    await expect(t.call('/owner/tokens', { token, asked: 'bot', agent: t.crow.address, vault: VAULT_A, expiresAt, signature: await t.crow.signMessage({ message: tokenMessage(token, 'owner', expiresAt) }) })).rejects.toThrow(/signature does not match/);
     const { token: once } = await t.issue();
     expect((await t.register(once, pk)).status).toBe(201);
     await expect(t.register(once, passkey())).rejects.toThrow(NO_TOKEN);
@@ -362,6 +363,49 @@ describe('attack: owner registration', () => {
     expect(await t.call('/owner/claim', { code: last.body['code'] })).toEqual({ status: 503, body: { type: 'full', detail: OWNERS_FULL } });
     expect((await t.call('/owner/claim', { code: last.body['code'] })).status).toBe(503);
     expect(OWNERS_FULL).not.toMatch(CHAIN_WORDS);
+  });
+
+  it('attack.register-global-flood: 334 other vaults at their cap fill the shared table, and Crow\'s own vault still mints and stores passkeys', async () => {
+    const t = make({ budget: () => true, crowVaults: [VAULT_A] });
+    for (let i = 0; i < 334; i++) {
+      const v = `0x${i.toString(16).padStart(40, '0')}`;
+      for (let j = 0; j < 3; j++) await t.issue(t.crow, v).catch(() => {});
+    }
+    await expect(t.issue(t.crow, `0x${'99'.repeat(20)}`)).rejects.toThrow(/Too many register links are waiting/);
+    const { token, r } = await t.issue();
+    expect(r.status).toBe(201);
+    const reg = await t.register(token, passkey());
+    expect((await t.call('/owner/claim', { code: reg.body['code'] })).status).toBe(200);
+  });
+
+  it('attack.register-bot-evicts-owner: a listed bot keeps at most one open link, and its links never evict the link an owner asked for', async () => {
+    const t = make();
+    const { token: mine } = await t.issue(t.crow, VAULT_A, 'owner');
+    const bots: string[] = [];
+    for (let i = 0; i < 5; i++) bots.push((await t.issue(t.crow, VAULT_A, 'bot')).token);
+    expect(t.registry.live(mine)).not.toBeNull();
+    expect(bots.filter((x) => t.registry.live(x))).toEqual([bots[4]]);
+    expect((await t.register(mine, passkey())).status).toBe(201);
+  });
+
+  it('attack.register-prune: only an agent with a budget in the vault clears its passkeys, it keeps the listed owners, and a full vault takes owners again', async () => {
+    const t = make();
+    const keepers: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const r = await t.register((await t.issue()).token, passkey());
+      const c = await t.call('/owner/claim', { code: r.body['code'] });
+      if (i < 2) keepers.push(c.body['wallet']!);
+    }
+    const last = await t.register((await t.issue()).token, passkey());
+    expect((await t.call('/owner/claim', { code: last.body['code'] })).status).toBe(503);
+    const prune = async (signer = t.crow, keep = keepers) => {
+      const expiresAt = t.registry.now() + 300;
+      return t.call('/owner/passkeys/prune', { agent: signer.address, vault: VAULT_A, keep, expiresAt, signature: await signer.signMessage({ message: pruneMessage(VAULT_A, keep, expiresAt) }) });
+    };
+    await expect(prune(privateKeyToAccount(generatePrivateKey()))).rejects.toThrow(/holds no budget/);
+    expect((await prune()).body['removed']).toBe(18);
+    expect((await t.call('/owner/claim', { code: last.body['code'] })).status).toBe(200);
+    expect(OWNERS_FULL).toContain('owner.sh prune-passkeys /srv/crow/agents/owner');
   });
 
   it('attack.register-name-grind: the name depends on the code as well as the wallet, so a name learned earlier is refused for a new code', async () => {

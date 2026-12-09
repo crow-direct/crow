@@ -738,19 +738,31 @@ export const NO_OWNER = 'Register as the owner first: Crow takes a new vault onl
 export const REGISTER_PATH = '/r?action=register';
 export const REGISTER_LINK_LIFE_S = 3600;
 export const REGISTER_SAYS = 'To register as the owner, open the page within an hour and create a passkey, or use the one you registered before. The page shows an owner code and a passkey name. If you deploy Crow yourself, the normal case, check at the deploy that it shows the same name. If someone else deploys, give them the code one way and say the name another way, for example aloud. Registering moves no money and approves nothing.';
-const TOKEN_MESSAGE = (token: string, expiresAt: number) => `Crow owner registration\n${token}\nexpires ${expiresAt}`;
+const TOKEN_MESSAGE = (token: string, asked: 'owner' | 'bot', expiresAt: number) => `Crow owner registration\n${token}\nasked by ${asked}\nexpires ${expiresAt}`;
+const PRUNE_MESSAGE = (vault: string, keep: string[], expiresAt: number) => `Crow owner passkeys to keep\n${vault.toLowerCase()}\n${[...keep].map((w) => w.toLowerCase()).sort().join(',')}\nexpires ${expiresAt}`;
 const CODE_WORDS = /^[a-z]+([ -][a-z]+){4}$/;
 const BASE = /^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 
-export async function registerLink(dir: string, o: { nowS?: number; signer?: SignMessage; post?: Post } = {}): Promise<{ url: string; says: string; expiresAt: number }> {
+export async function registerLink(dir: string, o: { nowS?: number; signer?: SignMessage; post?: Post; asked?: 'owner' | 'bot' } = {}): Promise<{ url: string; says: string; expiresAt: number }> {
   const cfg = readOwnerConfig(dir);
   const a = agentOf(cfg.agentLink);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + REGISTER_LINK_LIFE_S;
-  const s = await (o.signer ?? (await agentSigner(cfg.agentLink)))(TOKEN_MESSAGE(token, expiresAt));
-  const r = await (o.post ?? httpPost)(`${cfg.approve.base}/owner/tokens`, { token, agent: s.agent, vault: a.vault, expiresAt, signature: s.signature });
+  const asked = o.asked ?? 'owner';
+  const s = await (o.signer ?? (await agentSigner(cfg.agentLink)))(TOKEN_MESSAGE(token, asked, expiresAt));
+  const r = await (o.post ?? httpPost)(`${cfg.approve.base}/owner/tokens`, { token, asked, agent: s.agent, vault: a.vault, expiresAt, signature: s.signature });
   if (r.status !== 201) throw new Error(`approve.crow.direct did not take the register link (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/0x[0-9a-fA-F]+/g, '[hidden]').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`);
   return { url: `${cfg.approve.base}${REGISTER_PATH}&t=${token}`, says: REGISTER_SAYS, expiresAt };
+}
+
+export async function prunePasskeys(dir: string, o: { nowS?: number; signer?: SignMessage; post?: Post } = {}): Promise<{ removed: number; kept: number }> {
+  const cfg = readOwnerConfig(dir);
+  const a = agentOf(cfg.agentLink);
+  const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + 300;
+  const s = await (o.signer ?? (await agentSigner(cfg.agentLink)))(PRUNE_MESSAGE(a.vault, cfg.wallets, expiresAt));
+  const r = await (o.post ?? httpPost)(`${cfg.approve.base}/owner/passkeys/prune`, { agent: s.agent, vault: a.vault, keep: cfg.wallets, expiresAt, signature: s.signature });
+  if (r.status !== 200 || !Number.isInteger(r.json?.removed)) throw new Error(`approve.crow.direct did not clear the passkeys (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/0x[0-9a-fA-F]+/g, '[hidden]').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`);
+  return { removed: r.json.removed, kept: cfg.wallets.length };
 }
 
 export type Ask = (question: string) => Promise<string>;
@@ -765,7 +777,7 @@ export async function registerOwner(config: string, code: string, o: { issuer: s
   if (raw?.owner?.server !== 'passkey' || !Array.isArray(raw.owner.owners) || raw.owner.owners.length === 0) throw new Error('the Slack config has no owner section for a vault owned by a passkey: add "owner" with the owners\' Slack IDs and "server": "passkey" first. Nothing was written.');
   const r = await (o.post ?? httpPost)(`${base}/owner/claim`, { code: words.split(' ').join('-') });
   if (r.status === 404) throw new Error('this owner code is not known, has expired or was already used. Register again on the page, then deploy with the new code. Nothing was written.');
-  if (r.status === 503 && r.json?.type === 'full') throw new Error('Crow cannot take new owners right now, so nothing was written. The code still works for 30 minutes: deploy again later, or ask a session to make room.');
+  if (r.status === 503 && r.json?.type === 'full') throw new Error('Crow cannot take new owners right now, so nothing was written. The code still works for 30 minutes. To make room, clear the passkeys that are no longer owners: ssh crow@$CROW_RUNNER sudo -u crow-runner /usr/local/lib/crow/owner.sh prune-passkeys /srv/crow/agents/owner, then deploy again.');
   if (r.status !== 200) throw new Error(`the register page did not answer (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)} Nothing was written.`);
   const wallet = lc(r.json?.wallet);
   if (!ADDRESS.test(wallet)) throw new Error('the register page answered without a passkey. Nothing was written.');
@@ -911,11 +923,16 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
 
 export async function main(argv: string[], o: { chain?: (dir: string) => Promise<OwnerChain> } = {}): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
-  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|fund <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>'); return 2; }
+  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|prune-passkeys|fund <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>'); return 2; }
   const dir = resolve(dirRaw);
   if (cmd === 'register') {
-    if (rest.length) throw new Error('register <owner folder>');
-    console.log(JSON.stringify({ register: await registerLink(dir) }));
+    if (rest.length !== 1 || (rest[0] !== 'owner' && rest[0] !== 'bot')) throw new Error('register <owner folder> owner|bot');
+    console.log(JSON.stringify({ register: await registerLink(dir, { asked: rest[0] }) }));
+    return 0;
+  }
+  if (cmd === 'prune-passkeys') {
+    if (rest.length) throw new Error('prune-passkeys <owner folder>');
+    console.log(JSON.stringify(await prunePasskeys(dir)));
     return 0;
   }
   if (cmd === 'register-owner') {
@@ -1011,7 +1028,7 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   }
-  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|fund <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>');
+  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|prune-passkeys|fund <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>');
   return 2;
 }
 

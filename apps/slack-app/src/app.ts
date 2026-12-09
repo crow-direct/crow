@@ -385,7 +385,7 @@ export class CrowSlackApp {
   }
 
   private async onRegisterOwner(e: J, thread: string, asker: string): Promise<void> {
-    const r = await this.ownerRunner!(['register', this.c.owner!.dir]);
+    const r = await this.ownerRunner!(['register', this.c.owner!.dir, automated(e) ? 'bot' : 'owner']);
     const url = String(r.lines[0]?.register?.url ?? '');
     const says = String(r.lines[0]?.register?.says ?? '');
     if (r.code !== 0 || !REGISTER_URL.test(url) || !says || /0x[0-9a-fA-F]{4}/.test(says)) {
@@ -393,13 +393,17 @@ export class CrowSlackApp {
       return;
     }
     const body = `${esc(says)} This link is only for you: it works once, so don't share it.`;
-    for (const owner of this.c.owner!.owners) {
-      await this.api.ephemeral({ channel: e.channel, user: owner, thread_ts: thread, text: `${body} <${url}|Open the register page>`, blocks: [
-        { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
-        { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url }] },
-      ] });
-    }
-    await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, "I've sent the registration link to the owners privately.") });
+    const owners = this.c.owner!.owners;
+    const sent = await Promise.allSettled(owners.map((owner) => this.api.ephemeral({ channel: e.channel, user: owner, thread_ts: thread, text: `${body} <${url}|Open the register page>`, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url }] },
+    ] })));
+    const missed = owners.filter((_, i) => sent[i]!.status === 'rejected');
+    for (const [i, o] of owners.entries()) if (sent[i]!.status === 'rejected') this.log(`register link not delivered to owner ${o}: ${String((sent[i] as PromiseRejectedResult).reason?.message ?? sent[i]).slice(0, 200)}`);
+    const said = missed.length === 0 ? "I've sent the registration link to the owners privately."
+      : missed.length === owners.length ? "I couldn't send the registration link to any owner privately. Check that the owners are in this channel, then ask again."
+      : `I've sent the registration link privately to the owners I could reach. I couldn't reach ${missed.map((o) => `<@${o}>`).join(' ')}: check that they are in this channel.`;
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, said) });
   }
 
   private async onCancelSetup(e: J, who: string, thread: string, text: string): Promise<void> {
