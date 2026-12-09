@@ -38,7 +38,7 @@ export const unslack = (s: string) => s
   .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string; asker?: string; who?: string; text?: string };
-type Consent = { asker: string; who: string; requester: string; task: string; seller: string; most: string; text: string; expires: number };
+type Consent = { asker: string; who: string; requester: string; jobId: string; task: string; seller: string; most: string; text: string; expires: number };
 export const CONSENT_MS = 3_600_000;
 const TASK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/;
 const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end']);
@@ -156,7 +156,7 @@ export class CrowSlackApp {
       if (!automated(e)) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Reply with exactly "@Crow approve" or "@Crow decline", or use the buttons on the offer. Nothing was approved.' });
       return;
     }
-    if (e.thread_ts && /^yes\b/i.test(text)) return this.onYes(e, who, teamId, text);
+    if (e.thread_ts && /^yes\b/i.test(text) && (this.consents.has(`${e.channel}:${e.thread_ts}`) || /^yes[.!]?$/i.test(text))) return this.onYes(e, who, teamId, text);
     if (!this.listed(e, who)) {
       if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.ts, text: 'Only listed requesters can start a purchase. Nothing was asked or paid.' });
       return;
@@ -177,6 +177,7 @@ export class CrowSlackApp {
     const thread = String(e.thread_ts ?? e.ts);
     const jobId = jobIdFor(e.channel, String(e.ts));
     const key = `${e.channel}:${thread}`;
+    this.consents.delete(key);
     this.threads.set(key, [...(this.threads.get(key) ?? []).filter((j) => j !== jobId), jobId]);
     const job: JobRef = { channel: String(e.channel), thread, requester: who, jobId, asker: this.asker(e, who), who, text };
     this.jobs.delete(jobId);
@@ -189,18 +190,22 @@ export class CrowSlackApp {
     const key = `${e.channel}:${e.thread_ts}`;
     const c = this.consents.get(key);
     const human = !automated(e) && !who.startsWith('bot:');
+    if (!this.listed(e, who)) {
+      if (human) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Only listed requesters can start a purchase. Nothing was asked or paid.' });
+      return;
+    }
     if (c && c.expires < this.now()) this.consents.delete(key);
     if (!c || c.expires < this.now()) {
       if (human) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Nothing in this thread is waiting for a yes. Nothing was bought.' });
       return;
     }
     const asker = this.asker(e, who);
-    if (!asker || asker !== c.asker || who !== c.who || !this.listed(e, who)) {
+    if (!asker || asker !== c.asker || who !== c.who) {
       if (human) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Only the requester who asked can answer this question. Nothing was bought.' });
       return;
     }
     if (!/^yes[.!]?$/i.test(text)) {
-      await this.api.post({ channel: e.channel, thread_ts: e.thread_ts, text: line(mention(c.requester), `Not a yes, so nothing was bought. To buy ${esc(c.task)} from ${esc(c.seller)}, at most ${this.amount(c.most)}, reply with exactly "@Crow yes".`) });
+      await this.api.post({ channel: e.channel, thread_ts: e.thread_ts, ...this.text(line(mention(c.requester), `Not a yes, so nothing was bought. To buy ${esc(c.task)} from ${esc(c.seller)}, at most ${this.amount(c.most)}, reply with exactly "@Crow yes".`), [['job', c.jobId], ['state', 'needs_consent']]) });
       return;
     }
     this.consents.delete(key);
@@ -218,7 +223,7 @@ export class CrowSlackApp {
     const expires = this.now() + CONSENT_MS;
     const key = `${job.channel}:${job.thread}`;
     this.consents.delete(key);
-    this.consents.set(key, { asker: job.asker, who: job.who, requester: job.requester, task, seller, most, text: job.text, expires });
+    this.consents.set(key, { asker: job.asker, who: job.who, requester: job.requester, jobId: job.jobId, task, seller, most, text: job.text, expires });
     if (this.consents.size > 500) this.consents.delete(this.consents.keys().next().value!);
     await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `I buy ${esc(task)} only from ${esc(seller)}, at most ${this.amount(most)}. Reply "@Crow yes" in this thread to buy from them. Nothing is bought until then.`), [['job', job.jobId], ['state', 'needs_consent'], ['buying', task], ['seller', seller], ['at most', this.amount(most)], ['open until', new Date(expires).toISOString().slice(0, 19) + 'Z']]) });
   }

@@ -31,10 +31,11 @@ The app passes the text to `procure.ts run`, and the thread then shows:
 **Naming a seller.** A request may name no seller; Crow's rules choose it. The rules decide the seller every time, whatever the request says.
 
 - **No seller named:** Crow buys from the task's approved seller.
-- **The task's approved seller named** (by its id, name or alias, as `from …`, `via …`, `through …` or a `seller:` line): Crow buys as usual.
+- **The task's approved seller named** (by its id, name or alias, as `from …`, `via …`, `through …` or a `seller:` line, with or without more words after it): Crow buys as usual.
 - **Another seller named:** Crow buys nothing yet and replies in the thread: "I buy squares only from Crow's test seller, at most 3.00 tUSDC. Reply "@Crow yes" in this thread to buy from them." The reply's code block shows `state: needs_consent`.
   - An exact `@Crow yes` from the same requester, in the same thread, within 1 hour, starts that one purchase under the rules, from the approved seller. Approvals above the automatic limit still apply.
-  - Anything else is not consent, including "yes, but from Acme Data". Crow says so in the thread and buys nothing.
+  - Anything else is not consent, including "yes, but from Acme Data". Crow says so in the thread, with the same code block, and buys nothing.
+  - A new request in the thread cancels the open question.
   - An agent that asks for someone, such as Gofer, relays the question to its person and their yes back, as its own reply in the thread.
 
 **How an agent asks.** Mention Crow with plain words or `buy` lines, as above, in a channel where Crow lists the agent's bot ID. Name what to buy, the quantity, a budget in tUSDC and the purpose. Crow answers each step in the thread and mentions the requester; each answer ends with a code block whose `job` and `state` rows give the job and where it stands: `needs_consent`, `needs_approval`, `released`, `refused`, `declined`, `not_bought` and the others above.

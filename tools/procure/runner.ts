@@ -6,7 +6,7 @@ import type { Provider, ToolSpec } from '../duet/providers.ts';
 import { Recorder, Secrets } from '../duet/record.ts';
 import type { Toolbox, ToolResult } from '../duet/tools.ts';
 import type { Binding } from '../../examples/procure-chain.ts';
-import { classify, safeText, withoutSellers } from './gate.ts';
+import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { COLORS, lineChart, seriesFrom } from './chart.ts';
 import { verifyWork, type Verified } from './verifywork.ts';
@@ -132,10 +132,11 @@ export const BUYER_SYSTEM = [
   'Be brief: each turn costs the organisation money. Ask for one quote, buy it if the runner says it is within the rules, then finish. If no approved task fits the job, finish without buying and say why.',
 ].join('\n\n');
 
-export function buyerBrief(rules: Rules, job: string, limits: { budget?: bigint; deliverBy?: number }): string {
+export function buyerBrief(rules: Rules, job: string, limits: { budget?: bigint; deliverBy?: number }, agreed?: string): string {
   const tasks = rules.tasks.map((t) => ({ task: t.id, vendor: t.vendor, description: t.description, scope: t.scope }));
   return [
     `<job>\n${safeText(job)}\n</job>`,
+    ...(agreed ? [`<seller>\n${json({ task: agreed, note: 'the requester agreed to buy this task from its approved vendor instead of the seller the job names' })}\n</seller>`] : []),
     `<tasks>\n${JSON.stringify(tasks)}\n</tasks>`,
     `<limits>\n${json({ quotesPerJob: rules.maxQuotesPerJob, ...(limits.budget !== undefined ? { budgetBaseUnits: limits.budget } : {}), ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) })}\n</limits>`,
   ].join('\n');
@@ -416,7 +417,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const byTimes = [parsed.deliverBy, gate.deliverBy].filter((x): x is number => x !== undefined);
   const fromJob = { ...parsed, ...(byTimes.length ? { deliverBy: Math.min(...byTimes) } : {}) };
   const narrowing = [parsed.budget, gate.budget];
-  let words = o.job;
+  let agreed: string | undefined;
   const named = gate.seller;
   const namedTask = named && gate.task !== null ? o.rules.tasks.find((t) => t.id === gate.task) : undefined;
   if (named && namedTask) {
@@ -426,7 +427,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
     } else {
       consented(j, namedTask, named.named, o.requester);
       gate = { ...gate, label: named.label, reason: named.reason };
-      words = withoutSellers(o.job);
+      agreed = namedTask.id;
     }
   }
   const briefLimits = { budget: narrowing.reduce<bigint>((a, b) => (b !== undefined && b < a ? b : a), BigInt(o.rules.mostPerJob)), ...(fromJob.deliverBy !== undefined ? { deliverBy: fromJob.deliverBy } : {}) };
@@ -523,7 +524,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   };
   const toolbox = { specs: TOOLS, call: async (name: string, input: J) => (calls[name] ? calls[name](input) : result(`There is no tool named ${text(name, 40)}.`, true)) } as unknown as Toolbox;
   const rec = new Recorder(join(j.dir, 'model.jsonl'), secrets);
-  const ended: AgentEnd = await runAgent({ role: 'buyer', provider: buyer, brief: buyerBrief(o.rules, words, briefLimits), tools: toolbox, caps: { turns: 8, tokens: o.rules.maxModelTokensPerJob }, rec, signal: o.signal ?? new AbortController().signal, system: BUYER_SYSTEM });
+  const ended: AgentEnd = await runAgent({ role: 'buyer', provider: buyer, brief: buyerBrief(o.rules, o.job, briefLimits, agreed), tools: toolbox, caps: { turns: 8, tokens: o.rules.maxModelTokensPerJob }, rec, signal: o.signal ?? new AbortController().signal, system: BUYER_SYSTEM });
   const model = { vendor: buyer.vendor, id: buyer.model, turns: ended.turns, tokens: ended.tokens, microUsd: microUsd(o.prices, buyer.model, ended.tokens), gateTokens: gate.tokens, gateMicroUsd: gateCost, status: ended.status };
   j.say('model.end', { ...model, reason: text(ended.outcome, 300) });
   if (vaultRefused) return j.end('vault_refused', vaultRefused, { model });

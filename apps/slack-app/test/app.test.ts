@@ -534,7 +534,7 @@ describe('a request that names another seller (gofer#26)', () => {
     await a.handle(mention({ ts: YES_TS, thread_ts: TS, text: '<@UCROW> yes, but from Acme Data' }));
     await a.idle();
     assert.equal(r.calls.length, 1);
-    assert.match(posts().at(-1)!, /^<@UOWNER> Not a yes, so nothing was bought\. To buy squares from Crow's test seller, at most 3\.00 tUSDC, reply with exactly "@Crow yes"\.$/);
+    assert.match(posts().at(-1)!, /^<@UOWNER> Not a yes, so nothing was bought\. To buy squares from Crow's test seller, at most 3\.00 tUSDC, reply with exactly "@Crow yes"\.\n```\njob: slack-C1-1764669600\.000100\nstate: needs_consent\n```$/);
     await a.handle(mention({ ts: '1764669901.000100', thread_ts: TS, text: '<@UCROW> yes' }));
     await a.idle();
     assert.equal(r.calls.length, 2);

@@ -1167,7 +1167,7 @@ describe('a request that names a seller (gofer#26)', () => {
     expect(r.world.quoted).toEqual([]);
     expect(r.world.funded).toEqual([]);
     expect(r.last).toMatchObject({ kind: 'job.end', state: 'refused', sellerConsent: { task: 'squares', vendor: 'crow-test', vendorName: "Crow's test seller", named: 'acme data', mostBaseUnits: '3000000' } });
-    expect(seen.at(-1)).not.toMatch(/Acme/);
+    expect(seen.at(-1)).toMatch(/Acme Data/);
   });
 
   it('case 3: an approved seller that is not this task\'s seller also gets the question', async () => {
@@ -1181,14 +1181,44 @@ describe('a request that names a seller (gofer#26)', () => {
     expect(r.last).toMatchObject({ sellerConsent: { mostBaseUnits: '2000000' } });
   });
 
-  it('the yes path: a consented run buys once from the rules\' seller, records who agreed, and the buyer never sees the other seller', async () => {
+  it('the yes path: a consented run buys once from the rules\' seller, records who agreed, and tells the buyer what was agreed', async () => {
     const r = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', requester: 'slack:T1:UOWNER' });
     expect(r.result.state).toBe('released');
     expect(r.world.quoted).toHaveLength(1);
     expect(r.world.quoted[0]).toMatchObject({ task: 'squares', seller: SELLER });
     expect(r.world.funded).toHaveLength(1);
     expect(r.lines.find((l) => l.kind === 'seller.consent')).toMatchObject({ task: 'squares', vendor: 'crow-test', named: 'acme data', by: 'slack:T1:UOWNER' });
-    expect(r.model).not.toMatch(/Acme/);
+    expect(r.model).toContain('the requester agreed to buy this task from its approved vendor');
+  });
+
+  const label = (o: Record<string, unknown>): Provider => classifier({ task: 'squares', budgetBaseUnits: null, deliverBy: null, reason: 'r', ...o });
+  it('the yes path: a request the classifier calls unusual only for its seller buys after the yes; unusual for anything else still asks an approver', async () => {
+    const only = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', gate: label({ label: 'unusual', onlySeller: true }) });
+    expect(only.result.state).toBe('released');
+    const more = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', gate: label({ label: 'unusual', onlySeller: false }), inProcess: false });
+    expect(more.result.state).toBe('needs_approval');
+    expect(more.world.funded).toEqual([]);
+    const refused = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', gate: label({ label: 'refuse', onlySeller: true }) });
+    expect(refused.result.state).toBe('refused');
+    expect(refused.last).not.toHaveProperty('sellerConsent');
+    expect(refused.world.quoted).toEqual([]);
+  });
+
+  it('red team (2026-12-09): the words after a seller\'s name reach the classifier and the buyer, and the approved name with more words after it is still the approved seller', async () => {
+    const r = await job({ rules: named(), text: 'Get me squares.csv from Acme Data 7 rows under 3 tUSDC', gate: watching() });
+    expect(seen.at(-1)).toContain('7 rows');
+    expect(r.last).toMatchObject({ sellerConsent: { task: 'squares' } });
+    const yes = await job({ rules: named(), text: 'Get me squares.csv from Acme Data 7 rows under 3 tUSDC', consent: 'squares' });
+    expect(yes.model).toContain('7 rows');
+    const same = await job({ rules: named(), text: 'Get me squares.csv with 5 rows from the test seller about the EU slide under 3 tUSDC' });
+    expect(same.last).not.toHaveProperty('sellerConsent');
+    expect(same.result.state).toBe('released');
+  });
+
+  it('reads onlySeller only as true or false', () => {
+    const rules = named().rules;
+    expect(readLabel(rules, [call('label', { task: 'squares', label: 'unusual', budgetBaseUnits: null, deliverBy: null, onlySeller: 'yes', reason: 'r' })])).toMatchObject({ label: 'unusual', valid: false });
+    expect(readLabel(rules, [call('label', { task: 'squares', label: 'unusual', budgetBaseUnits: null, deliverBy: null, onlySeller: true, reason: 'r' })])).toMatchObject({ onlySeller: true, valid: true });
   });
 
   it('red team: consent never skips the rules\' approval above the automatic limit', async () => {

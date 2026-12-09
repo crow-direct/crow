@@ -347,13 +347,39 @@ describe('red team: the seller question (gofer#26)', () => {
     assert.equal(consents(r).length, 0);
   });
 
-  it('attack.consent-no-question: a yes in a thread with no question starts nothing, not even a new purchase', async () => {
+  it('attack.consent-no-question: a bare yes in a thread with no question starts nothing; a longer message is an ordinary request with no consent', async () => {
     const r = runner();
     const a = new CrowSlackApp(api, r, config(), { now: () => NOW });
     await a.handle(yes());
-    await a.handle(yes({ text: '<@UCROW> yes, buy squares from Acme Data' }));
     await a.idle();
     assert.equal(r.calls.length, 0);
+    await a.handle(yes({ text: '<@UCROW> yes please get me squares.csv with 5 rows' }));
+    await a.idle();
+    assert.equal(r.calls.length, 1);
+    assert.equal(consents(r).length, 0);
+  });
+
+  it('attack.consent-stale (red team 2026-12-09): a later request in the thread cancels the open question, so a yes cannot buy the older request', async () => {
+    const r = fakeRunner((args, stdin) => (args.includes('--seller-consent') ? { lines: [released] } : /logo/.test(stdin) ? { lines: [released] } : { code: 4, lines: [consent()] }));
+    const a = await asked(r);
+    await a.handle(mention({ ts: '1764669850.000100', thread_ts: TS, text: '<@UCROW> get me a logo under 2 tUSDC' }));
+    await a.handle(yes());
+    await a.idle();
+    assert.equal(consents(r).length, 0);
+  });
+
+  it('attack.consent-probe (red team 2026-12-09): an unlisted member\'s yes gets the same answer whether or not a question is open', async () => {
+    const a = await asked(runner());
+    await a.handle(yes({ user: 'USTRANGER' }));
+    await a.idle();
+    const open = s.calls.filter((c) => c.method === 'chat.postEphemeral').map((c) => c.body.text);
+    s.calls.length = 0;
+    const b = new CrowSlackApp(api, runner(), config(), { now: () => NOW });
+    await b.handle(yes({ user: 'USTRANGER' }));
+    await b.idle();
+    const none = s.calls.filter((c) => c.method === 'chat.postEphemeral').map((c) => c.body.text);
+    assert.deepEqual(open, ['Only listed requesters can start a purchase. Nothing was asked or paid.']);
+    assert.deepEqual(none, open);
   });
 
   it('attack.consent-forged-task: a runner line whose task is not a plain id stores no question, so a yes runs nothing', async () => {
