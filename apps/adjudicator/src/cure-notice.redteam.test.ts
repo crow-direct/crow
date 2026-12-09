@@ -95,6 +95,7 @@ describe('red team: an appeal adjudicator whose own envelope fails does not over
     s.at('2026-11-01T10:00:30Z');
     expect((await a.adj.runOnce()).decided).toEqual([{ commitmentId: id, role: 'primary', outcome: 'accept' }]);
     s.at('2026-11-01T10:01:00Z');
+    // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
     s.fileAppeal(id, 'wrong-outcome');
     s.at('2026-11-01T10:01:05Z');
     await c.adj.runOnce();
