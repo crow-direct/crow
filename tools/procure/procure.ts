@@ -1,5 +1,5 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { liveProvider, type Provider } from '../duet/providers.ts';
@@ -108,14 +108,22 @@ function setup(argv: string[]): number {
   });
   const pin = pinProblem(agent.vaultClient.dir, agent.vaultClient.commit);
   if (pin) throw new Error(pin);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  chmodSync(folder, 0o700);
-  write600(join(folder, 'agent-key.json'), { privateKey: keys.agent.privateKey, encryptionSecretKey: keys.agent.encryptionSecretKey });
-  write600(join(folder, 'deal-key.json'), { encryptionSecretKey: keys.deal.encryptionSecretKey });
-  write600(join(folder, 'gas-key.json'), { privateKey: keys.gas.privateKey });
-  write600(join(folder, 'agent.json'), agent);
-  copyFileSync(rulesFile, join(folder, 'rules.json'));
-  chmodSync(join(folder, 'rules.json'), 0o600);
+  mkdirSync(dirname(folder), { recursive: true });
+  const build = mkdtempSync(join(dirname(folder), `.${basename(folder)}.setup-`));
+  try {
+    chmodSync(build, 0o700);
+    write600(join(build, 'agent-key.json'), { privateKey: keys.agent.privateKey, encryptionSecretKey: keys.agent.encryptionSecretKey });
+    write600(join(build, 'deal-key.json'), { encryptionSecretKey: keys.deal.encryptionSecretKey });
+    write600(join(build, 'gas-key.json'), { privateKey: keys.gas.privateKey });
+    write600(join(build, 'agent.json'), agent);
+    copyFileSync(rulesFile, join(build, 'rules.json'));
+    chmodSync(join(build, 'rules.json'), 0o600);
+    renameSync(build, folder);
+  } catch (e) {
+    rmSync(build, { recursive: true, force: true });
+    if (existsSync(join(folder, 'agent-key.json'))) throw new Error(`${folder} already holds an agent key: setup never replaces one`);
+    throw e;
+  }
   for (const l of setupLines(agent, rules, rulesBytes, keys.gas.address)) console.log(l);
   console.log('The owner keeps a copy of deal-key.json: it opens the delivered work if the owner steps in on a deal.');
   return 3;

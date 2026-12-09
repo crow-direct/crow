@@ -5,6 +5,8 @@ OWNER="$AGENTS/owner"
 HOLDBACK="${CROW_HOLDBACK:-/srv/crow/holdback}"
 ENV_FILE="${CROW_RUNNER_ENV:-/run/crow/runner/runner.env}"
 NODE="${CROW_NODE:-/usr/local/bin/node}"
+FLOCK="${CROW_FLOCK:-/usr/bin/flock}"
+LOCK="$AGENTS/.owner.lock"
 die() { printf 'owner.sh: %s\n' "$*" >&2; exit 2; }
 
 AMOUNT='^[0-9]{1,24}(\.[0-9]{1,6})?$'
@@ -35,4 +37,4 @@ fi
 [ -r "$ENV_FILE" ] || die "the runner's keys are not loaded: sudo systemctl restart crow-secrets"
 cd "$OWNER"
 umask 077
-exec "$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/owner.ts" "$@"
+exec "$FLOCK" -w 300 "$LOCK" "$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/owner.ts" "$@"

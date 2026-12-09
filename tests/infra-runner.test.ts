@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -164,7 +164,25 @@ describe('owner.sh', () => {
   const node = join(agents, 'node');
   writeFileSync(node, '#!/bin/sh\necho "$@"\n');
   chmodSync(node, 0o755);
-  const run = (args: string[]) => spawnSync('bash', [join(R, 'owner.sh'), ...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENTS: agents, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_HOLDBACK: '/srv/crow/holdback' } });
+  const flock = join(agents, 'flock');
+  writeFileSync(flock, '#!/bin/sh\nshift 3\nexec "$@"\n');
+  chmodSync(flock, 0o755);
+  const run = (args: string[]) => spawnSync('bash', [join(R, 'owner.sh'), ...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENTS: agents, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_FLOCK: flock, CROW_HOLDBACK: '/srv/crow/holdback' } });
+  const realFlock = ['/usr/bin/flock', '/bin/flock'].find((f) => existsSync(f));
+
+  it.skipIf(!realFlock)('runs two plans one after the other, never at once, so two asks cannot set up one agent folder twice', async () => {
+    const slow = join(agents, 'slow-node');
+    const log = join(agents, 'order.log');
+    writeFileSync(slow, `#!/bin/sh\necho "start $$" >> ${log}\nsleep 1\necho "end $$" >> ${log}\n`);
+    chmodSync(slow, 0o755);
+    const plan = () => new Promise<number>((done) => {
+      const c = spawn('bash', [join(R, 'owner.sh'), 'plan', owner, 'seller', 'the', 'robotics', 'lab'], { env: { PATH: process.env['PATH'], CROW_AGENTS: agents, CROW_RUNNER_ENV: env, CROW_NODE: slow, CROW_FLOCK: realFlock!, CROW_HOLDBACK: '/srv/crow/holdback' } });
+      c.on('close', (code) => done(code ?? 1));
+    });
+    expect(await Promise.all([plan(), plan()])).toEqual([0, 0]);
+    const kinds = readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' ')[0]);
+    expect(kinds).toEqual(['start', 'end', 'start', 'end']);
+  });
 
   it('starts owner.ts for show, plan and adopt in the shapes the Slack app sends', () => {
     const shapes = [
