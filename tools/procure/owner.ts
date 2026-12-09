@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -37,7 +37,7 @@ export interface OwnerConfig {
   passkeyOnly: boolean;
 }
 
-export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget';
+export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget' | 'setup';
 
 export interface Approval {
   action: ApprovalKind;
@@ -48,6 +48,7 @@ export interface Approval {
   expiresAt: number;
   sentence?: string;
   adopt?: { newAgent: string; newFolder: string };
+  setup?: { newAgent: string; newFolder: string; rulesSha256: string };
 }
 
 export interface Plan {
@@ -508,6 +509,190 @@ export function newAgentFolder(dir: string, bytes: Buffer, name: string): string
   return folder;
 }
 
+export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const WHOLE_DOLLARS = /^[1-9][0-9]{0,9}$/;
+const SETUP_DAYS = /^[1-9][0-9]{0,4}$/;
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+const SETUP_FOLDER = /^agent-[0-9a-f]{8}$/;
+export const SETUP_VAULT_NAME = 'Procurement';
+
+export interface SetupWant { perPayment: string; perDay: string; lifetime: string; fund: string; days: string }
+
+export interface SetupChain {
+  chainId(): Promise<number>;
+  isVault(vault: string): Promise<boolean>;
+  principalOf(vault: string): Promise<string>;
+  isContract(address: string): Promise<boolean>;
+  grantIn(vault: string, agent: string): Promise<GrantState | null>;
+}
+
+export type VaultLookup = (agent: string) => Promise<string[]>;
+
+export function setupStaged(dir: string): { name: string; bytes: Buffer; rules: Rules } {
+  const folder = join(dir, 'staged');
+  const found: Array<{ name: string; bytes: Buffer; rules: Rules }> = [];
+  for (const name of existsSync(folder) ? readdirSync(folder).filter((n) => /^[A-Za-z0-9._-]{1,80}\.json$/.test(n)).sort() : []) {
+    const bytes = readFileSync(join(folder, name));
+    try { found.push({ name, bytes, rules: checkRules(JSON.parse(bytes.toString('utf8'))) }); } catch { continue; }
+  }
+  if (found.length === 0) throw new Error('the staged rules folder holds no rules file, and the new vault takes its sellers from one: deploy with --staged and one rules file. Nothing changed.');
+  if (found.length > 1) throw new Error(`the staged rules folder holds ${found.length} rules files (${found.map((f) => f.name).join(', ')}), and the new vault takes its sellers from one: keep one. Nothing changed.`);
+  return found[0]!;
+}
+
+export function setupSellers(r: Rules): Array<{ vendor: string; entry: string }> {
+  const out = new Map<string, string>();
+  for (const v of r.vendors.filter((x) => x.policy !== 'refuse')) for (const a of r.acceptAdjudicators) {
+    const four = [v.payout ?? v.seller, a.primary, a.fallback, a.appeal].map(lc);
+    if (!four.every((x) => ADDRESS.test(x))) throw new Error(`the seller ${plain(v.id, 40)} or its adjudicators are not four addresses. Nothing changed.`);
+    if (!out.has(four.join(','))) out.set(four.join(','), v.id);
+  }
+  return [...out].map(([entry, vendor]) => ({ vendor, entry }));
+}
+
+export function shareGasKey(from: string, folder: string): void {
+  const gas = join(from, 'gas-key.json');
+  const into = join(folder, 'gas-key.json');
+  if (lstatSync(gas).isSymbolicLink()) {
+    if (lstatSync(into, { throwIfNoEntry: false })) unlinkSync(into);
+    symlinkSync(resolve(dirname(gas), readlinkSync(gas)), into);
+  } else {
+    copyFileSync(gas, into);
+  }
+}
+
+export function setupAgentFolder(dir: string, staged: { name: string }): string {
+  const cfg = readOwnerConfig(dir);
+  const cur = readJson(join(cfg.agentLink, 'agent.json'));
+  const folder = join(dirname(resolve(dir)), `agent-${randomBytes(4).toString('hex')}`);
+  if (existsSync(folder)) throw new Error(`${basename(folder)} already exists. Nothing changed.`);
+  const r = spawnSync(process.execPath, ['--no-warnings', join(HERE, 'procure.ts'), 'setup', folder, '--vault', ZERO_ADDRESS, '--module', lc(cur.module), '--rules', join(dir, 'staged', staged.name), '--vault-client', `${cur.vaultClient?.dir}@${cur.vaultClient?.commit}`], { encoding: 'utf8' });
+  if (!existsSync(join(folder, 'agent.json'))) throw new Error(`setup failed (exit ${r.status}): ${String(r.stderr).trim().split('\n').at(-1) ?? ''}`);
+  const made = readJson(join(folder, 'agent.json'));
+  write600(join(folder, 'agent.json'), { ...cur, agent: lc(made.agent), vault: ZERO_ADDRESS });
+  shareGasKey(cfg.agentLink, folder);
+  return folder;
+}
+
+export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number; makeFolder?: (staged: { name: string; bytes: Buffer }) => string } = {}): Promise<Approval> {
+  const c = readOwnerConfig(dir);
+  if (c.decimals !== 6) throw new Error(`approve.crow.direct counts the token with 6 decimals, and owner.json says ${c.decimals}. Nothing changed.`);
+  for (const [k, label] of [['perPayment', 'per payment'], ['perDay', 'per day'], ['lifetime', 'lifetime'], ['fund', 'fund']] as const) {
+    if (!WHOLE_DOLLARS.test(String(want[k]))) throw new Error(`${label} takes whole dollars from 1, such as 250. Nothing changed.`);
+  }
+  if (!SETUP_DAYS.test(String(want.days))) throw new Error('days takes a whole number from 1 to 99999. Nothing changed.');
+  if (BigInt(want.perPayment) > BigInt(want.perDay) || BigInt(want.perDay) > BigInt(want.lifetime)) throw new Error('per payment must be at most per day, and per day at most the lifetime. Nothing changed.');
+  const s = setupStaged(dir);
+  const sellers = setupSellers(s.rules);
+  if (sellers.length === 0) throw new Error(`the staged rules file ${s.name} names no seller the vault could pay. Nothing changed.`);
+  if (sellers.length > MAX_LINK_SELLERS) throw new Error(`approve.crow.direct takes at most ${MAX_LINK_SELLERS} approved sellers in one setup, and the staged rules file ${s.name} names ${sellers.length} (one per seller and adjudicator set). Nothing changed.`);
+  const salt = rulesHash(s.bytes);
+  const folder = (o.makeFolder ?? ((st) => setupAgentFolder(dir, st)))(s);
+  const n = agentOf(folder);
+  if (!ADDRESS.test(n.agent) || n.vault !== ZERO_ADDRESS) throw new Error('the new agent folder is not a fresh one with no vault. Nothing changed.');
+  if (rulesHash(readFileSync(join(folder, 'rules.json'))) !== salt) throw new Error("the new agent folder's rules file is not the staged one. Nothing changed.");
+  const q: Array<[string, string]> = [['action', 'setup'], ['agent', n.agent], ['vaultName', SETUP_VAULT_NAME], ['perPurchase', want.perPayment], ['perDay', want.perDay], ['total', want.lifetime], ['days', want.days], ['fund', want.fund], ['rules', salt], ...sellers.map((x): [string, string] => ['seller', x.entry])];
+  const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + LINK_LIFETIME_S;
+  if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
+  const query = new URLSearchParams(q).toString();
+  const names = [...new Set(sellers.map((x) => x.vendor))];
+  const says = `Create a new vault owned by your passkey, with a budget for Crow's new agent key ${n.agent.slice(0, 6)}…${n.agent.slice(-4)}: ${dollars(want.perPayment)} per purchase, ${dollars(want.perDay)} per day and ${dollars(want.lifetime)} in total for ${want.days} days, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.map((x) => plain(x, 40)).join(', ')}) from the staged rules ${s.name}, then add ${dollars(want.fund)}.`;
+  const lines = [
+    `Set up a vault owned by a passkey for agent ${n.agent}:`,
+    `  ${want.perPayment} per payment, ${want.perDay} per day, ${want.lifetime} lifetime, for ${want.days} days; fund ${want.fund}`,
+    `  the budget is salted with the SHA-256 of the staged rules ${s.name}: ${salt}`,
+    ...sellers.map((x) => `  approved seller ${plain(x.vendor, 40)}: ${x.entry}`),
+  ];
+  writeFileSync(join(folder, PLANNED), `${JSON.stringify({ kind: 'setup', newAgent: n.agent, rules: salt, staged: s.name, expiresAt })}\n`, { mode: 0o600, flag: 'wx' });
+  return { action: 'setup', says, lines, query, url: `${c.approve.base}/r?${query}`, expiresAt, setup: { newAgent: n.agent, newFolder: folder, rulesSha256: salt } };
+}
+
+export async function setupCommand(dir: string, want: SetupWant, o: { nowS?: number; makeFolder?: (staged: { name: string; bytes: Buffer }) => string; signer?: (folder: string) => Promise<SignMessage>; post?: Post } = {}): Promise<Approval> {
+  const cfg = readOwnerConfig(dir);
+  const ap = await planSetup(dir, want, o);
+  if (!cfg.approve.signed) return ap;
+  return openSignedRequest(cfg.approve.base, ap, await (o.signer ?? agentSigner)(ap.setup!.newFolder), o.post ?? httpPost);
+}
+
+function switchAgent(dir: string, cfg: OwnerConfig, at: string, vault: string): void {
+  write600(join(at, 'agent.json'), { ...readJson(join(at, 'agent.json')), vault });
+  const tmp = `${cfg.agentLink}.next`;
+  if (existsSync(tmp)) unlinkSync(tmp);
+  symlinkSync(at, tmp);
+  renameSync(tmp, cfg.agentLink);
+  unlinkSync(join(at, PLANNED));
+}
+
+export async function adoptVault(dir: string, folder: string, chain: SetupChain, lookup: VaultLookup): Promise<J> {
+  const cfg = readOwnerConfig(dir);
+  const at = resolve(folder);
+  if (dirname(at) !== dirname(resolve(dir)) || !SETUP_FOLDER.test(basename(at))) throw new Error('the agent folder is not one owner.ts made next to the owner folder');
+  const mark = join(at, PLANNED);
+  const n = existsSync(join(at, 'agent.json')) ? agentOf(at) : null;
+  if (n && n.vault !== ZERO_ADDRESS && realpathSync(at) === realpathSync(cfg.agentLink) && !existsSync(mark)) return { status: 'done', vault: n.vault, newAgent: n.agent };
+  const rec = n && existsSync(mark) ? readJson(mark) : null;
+  if (!n || rec?.kind !== 'setup') return { status: 'refused', why: 'owner.ts setup did not make this agent folder for a vault waiting for approval, or the runner used it before' };
+  if (n.agent !== lc(rec.newAgent)) return { status: 'refused', why: 'the agent folder holds another agent than the one the setup named' };
+  const salt = rulesHash(readFileSync(join(at, 'rules.json')));
+  if (salt !== rec.rules) return { status: 'refused', why: "the agent folder's rules file changed since the setup" };
+  if (n.vault !== ZERO_ADDRESS) {
+    switchAgent(dir, cfg, at, n.vault);
+    return { status: 'done', vault: n.vault, newAgent: n.agent };
+  }
+  const id = await chain.chainId();
+  if (id !== 11155111 && id !== 31337) throw new Error(`the RPC answers chain ${id}: only Sepolia or a local chain`);
+  const candidates = [...new Set((await lookup(n.agent)).map(lc).filter((v) => ADDRESS.test(v)))].slice(0, 50);
+  const ok: Array<{ vault: string; principal: string; grant: GrantState }> = [];
+  const why: string[] = [];
+  for (const v of candidates) {
+    const g = await chain.grantIn(v, n.agent);
+    if (!g) continue;
+    if (!(await chain.isVault(v))) { why.push(`the vault ${v} was not made by the Crow Vault factory`); continue; }
+    const principal = lc(await chain.principalOf(v));
+    if (!(await chain.isContract(principal))) { why.push(`the vault ${v} is owned by a key (${principal}), not a passkey wallet`); continue; }
+    const want = `0x${BigInt(grantIdOf(BigInt(g.parent), n.agent, salt)).toString(16).padStart(64, '0')}`;
+    if (g.id !== want) { why.push(`the budget in ${v} is not tied to the agent's rules file`); continue; }
+    if (g.closed) { why.push(`the budget in ${v} is closed`); continue; }
+    if (/^0x0{40}$/.test(lc(g.caps.list))) { why.push(`the budget in ${v} has no seller list, so it could pay any address`); continue; }
+    ok.push({ vault: v, principal, grant: g });
+  }
+  if (ok.length > 1) return { status: 'refused', why: `${ok.length} vaults owned by a passkey hold a budget for this agent (${ok.map((x) => x.vault).join(', ')}): an owner picks one by hand` };
+  if (ok.length === 0) return why.length ? { status: 'refused', why: why[0] } : { status: 'waiting' };
+  const found = ok[0]!;
+  switchAgent(dir, cfg, at, found.vault);
+  const c = found.grant.caps;
+  return { status: 'done', vault: found.vault, newAgent: n.agent, principal: found.principal, grant: found.grant.id, caps: { perPayment: shown(c.perSpend, cfg.decimals), perPeriod: shown(c.perPeriod, cfg.decimals), periodSec: c.period, lifetime: shown(c.lifetime, cfg.decimals), expiresAt: c.expiresAt } };
+}
+
+async function setupChainFor(dir: string): Promise<SetupChain> {
+  const m = await import('../../examples/procure-owner.ts');
+  setGrantIdOf(m.grantIdHex);
+  const { createPublicClient, http, parseAbi } = await import('viem');
+  const cfg = readOwnerConfig(dir);
+  const a = readJson(join(cfg.agentLink, 'agent.json'));
+  const pub = createPublicClient({ transport: http(process.env['CREST_RPC'] || a.rpc, { retryCount: 5, retryDelay: 1500 }) });
+  const on = (vault: string) => m.ownerChain({ vault, folder: cfg.agentLink });
+  return {
+    chainId: () => on(cfg.vault).chainId(),
+    isVault: async (vault) => {
+      const dep = join(HERE, '..', '..', 'vault', 'deployments', `${await pub.getChainId()}.json`);
+      if (!existsSync(dep)) throw new Error(`no Crow Vault deployment file ${basename(dep)}, so the factory is unknown`);
+      const factory = String(readJson(dep).factory) as `0x${string}`;
+      return Boolean(await pub.readContract({ address: factory, abi: parseAbi(['function isVault(address) view returns (bool)']), functionName: 'isVault', args: [vault as `0x${string}`] }));
+    },
+    principalOf: (vault) => on(vault).principal(),
+    isContract: (x) => on(cfg.vault).isContract(x),
+    grantIn: (vault, agent) => on(vault).grantOf(agent),
+  };
+}
+
+export const approveLookup = (base: string): VaultLookup => async (agent) => {
+  const r = await fetch(`${base}/agent/${agent}`, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (!r?.ok) return [];
+  const j = (await r.json().catch(() => ({}))) as J;
+  return Array.isArray(j?.vaults) ? j.vaults.map((x: J) => String(x?.vault ?? '')).filter((x: string) => /^0x[0-9a-fA-F]{40}$/.test(x)) : [];
+};
+
 async function chainFor(dir: string): Promise<OwnerChain> {
   const m = await import('../../examples/procure-owner.ts');
   setGrantIdOf(m.grantIdHex);
@@ -542,7 +727,7 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
 
 export async function main(argv: string[], o: { chain?: (dir: string) => Promise<OwnerChain> } = {}): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
-  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt <owner folder> …'); return 2; }
+  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault <owner folder> …'); return 2; }
   const dir = resolve(dirRaw);
   if (cmd === 'request') {
     const [h, by] = rest;
@@ -554,6 +739,18 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
     const f = join(dir, 'results', `${rest[0]}.json`);
     console.log(JSON.stringify(HASH.test(String(rest[0])) && existsSync(f) ? readJson(f) : { status: 'waiting' }));
     return 0;
+  }
+  if (cmd === 'setup') {
+    const [perPayment, perDay, lifetime, fund, days, ...extra] = rest;
+    if (extra.length || days === undefined) throw new Error('setup <owner folder> <per payment> <per day> <lifetime> <fund> <days>: whole dollars and whole days');
+    const ap = await setupCommand(dir, { perPayment: perPayment!, perDay: perDay!, lifetime: lifetime!, fund: fund!, days });
+    console.log(JSON.stringify({ approve: ap, lines: ap.lines }));
+    return 0;
+  }
+  if (cmd === 'adopt-vault') {
+    const r = await adoptVault(dir, String(rest[0]), await setupChainFor(dir), approveLookup(readOwnerConfig(dir).approve.base));
+    console.log(JSON.stringify(r));
+    return r.status === 'refused' ? 4 : 0;
   }
   const chain = await (o.chain ?? chainFor)(dir);
   const cfg = readOwnerConfig(dir);
@@ -594,7 +791,7 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   }
-  console.error('owner.ts show|plan|request|status|sign|watch|adopt <owner folder> …');
+  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault <owner folder> …');
   return 2;
 }
 
