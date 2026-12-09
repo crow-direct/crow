@@ -746,6 +746,12 @@ describe('the config', () => {
     assert.equal(readConfig({ ...ok, seller: { ...seller, name: 'the robot lab' } }).seller?.name, 'the robot lab');
     assert.throws(() => readConfig({ ...ok, seller: { ...seller, name: 'x'.repeat(61) } }), /seller.name/);
   });
+  it('reads whether the seller tool\'s credential may be missing', () => {
+    const seller = { channel: 'CSALES1', owners: ['USELLER'], api: { base: 'https://seller.example', credentialEnv: 'CROW_SELLER_TOOL_CREDENTIAL' } };
+    assert.deepEqual(readConfig({ ...ok, seller: { ...seller, api: { ...seller.api, optional: true } } }).seller?.api, { ...seller.api, optional: true });
+    assert.deepEqual(readConfig({ ...ok, seller }).seller?.api, seller.api);
+    assert.throws(() => readConfig({ ...ok, seller: { ...seller, api: { ...seller.api, optional: 'yes' } } }), /seller\.api\.optional/);
+  });
   it('refuses a bot as an approver', () => { assert.throws(() => readConfig({ ...ok, approvers: ['B1AB'] }), /an app can never approve/); });
   it('refuses a bot as an owner', () => { assert.throws(() => readConfig({ ...ok, owner: { dir: '/o', owners: ['B1AB'], command: ['node', 'owner.ts'] } }), /an app can never be an owner/); });
   it('refuses a missing workspace, a channel name or a runner given as a string', () => {

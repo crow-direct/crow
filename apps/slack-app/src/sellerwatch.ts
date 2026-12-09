@@ -38,12 +38,13 @@ export class SellerWatch {
   private readonly claimed: (id: string) => boolean;
   private readonly token: { symbol: string; decimals: number };
   private readonly maxPages: number;
+  private readonly vaults: Map<string, string | undefined>;
   private readonly known = new Map<string, string>();
   private readonly waiting = new Set<string>();
   private readonly posted = new Map<string, Set<string>>();
   private started = false;
 
-  constructor(alerts: Pick<Alerts, 'post'>, sellers: WatchedSeller[], o: { operator?: string; fetch?: typeof fetch; claimed?: (id: string) => boolean; token?: { symbol: string; decimals: number }; maxPages?: number } = {}) {
+  constructor(alerts: Pick<Alerts, 'post'>, sellers: WatchedSeller[], o: { operator?: string; fetch?: typeof fetch; claimed?: (id: string) => boolean; token?: { symbol: string; decimals: number }; maxPages?: number; vaults?: WatchedSeller[] } = {}) {
     this.alerts = alerts;
     this.sellers = sellers.filter((s) => ADDRESS.test(s.address)).map((s) => ({ ...s, address: s.address.toLowerCase() }));
     this.operator = (o.operator ?? 'https://api.crow.direct').replace(/\/+$/, '');
@@ -51,6 +52,7 @@ export class SellerWatch {
     this.claimed = o.claimed ?? (() => false);
     this.token = o.token ?? { symbol: 'tUSDC', decimals: 6 };
     this.maxPages = o.maxPages ?? 10;
+    this.vaults = new Map((o.vaults ?? []).filter((v) => ADDRESS.test(v.address)).map((v) => [v.address.toLowerCase(), v.name]));
   }
 
   private async get(path: string): Promise<J> {
@@ -82,7 +84,9 @@ export class SellerWatch {
     const buyer = ADDRESS.test(String(t?.buyer)) ? String(t.buyer).toLowerCase() : undefined;
     const price = this.amount(t?.price?.amount);
     const who = alertText(seller.name ?? seller.address);
-    await this.alerts.post(`External buy: ${buyer ? `agent ${buyer}` : 'a buyer'} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}${CHANGES[state] ? '' : `, now ${STATES[state] ?? alertText(state).slice(0, 40)}`}.`);
+    const vault = buyer && this.vaults.has(buyer) ? { name: this.vaults.get(buyer) } : undefined;
+    const opener = vault ? `Crow vault buy: ${vault.name ? `${alertText(vault.name)} (vault ${buyer})` : `vault ${buyer}`}` : `External buy: ${buyer ? `agent ${buyer}` : 'a buyer'}`;
+    await this.alerts.post(`${opener} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}${CHANGES[state] ? '' : `, now ${STATES[state] ?? alertText(state).slice(0, 40)}`}.`);
   }
 
   private async path(id: string, state: string): Promise<string[]> {

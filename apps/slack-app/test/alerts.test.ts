@@ -328,6 +328,24 @@ describe('the alerts channel', () => {
       assert.ok(s.calls.filter((c) => c.method === 'chat.postMessage').every((c) => c.body.channel === 'CALERTS'));
     });
 
+    it('names a deal whose buyer is one of Crow\'s own vaults as a Crow vault buy, not an external one', async () => {
+      const VAULT = `0x${'BE'.repeat(20)}`;
+      for (const [vaults, line] of [
+        [[{ address: VAULT, name: 'the <!here> vault' }], `Crow vault buy: the &lt;!here&gt; vault (vault 0x${'be'.repeat(20)}) opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`],
+        [[{ address: VAULT }], `Crow vault buy: vault 0x${'be'.repeat(20)} opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`],
+        [[{ address: `0x${'cd'.repeat(20)}`, name: 'another vault' }, { address: 'not an address' }], `External buy: agent 0x${'be'.repeat(20)} opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`],
+      ] as const) {
+        s.calls.length = 0;
+        const { w, f } = world();
+        const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f, vaults: [...vaults] });
+        await watch.tick();
+        w.deals = [{ commitmentId: B, escrowState: 'Offered' }];
+        await watch.tick();
+        await watch.tick();
+        assert.deepEqual(alertsPosted(), [line]);
+      }
+    });
+
     it('leaves deals the seller half already follows to it, and says nothing while the operator is down', async () => {
       const { w, f } = world();
       const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'the <!channel> seller' }], { fetch: f, claimed: (id) => id === A });
@@ -426,6 +444,8 @@ describe('the alerts channel', () => {
     assert.equal(readConfig(ok).alerts, undefined);
     assert.deepEqual(readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', sellers: [{ address: `0x${'5e'.repeat(20)}`, name: 'Crow test seller' }] } }).alerts, { channel: 'C0ALERTS1', sellers: [{ address: `0x${'5e'.repeat(20)}`, name: 'Crow test seller' }] });
     assert.throws(() => readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', sellers: [{ address: 'crow.eth' }] } }), /alerts\.sellers/);
+    assert.deepEqual(readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', vaults: [{ address: `0x${'be'.repeat(20)}`, name: 'the procurement vault' }, { address: `0x${'cd'.repeat(20)}` }] } }).alerts, { channel: 'C0ALERTS1', vaults: [{ address: `0x${'be'.repeat(20)}`, name: 'the procurement vault' }, { address: `0x${'cd'.repeat(20)}` }] });
+    for (const vaults of [[{ address: 'crow.eth' }], [{ address: `0x${'be'.repeat(20)}`, name: 'x'.repeat(61) }], Array(21).fill({ address: `0x${'be'.repeat(20)}` }), 'all']) assert.throws(() => readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', vaults } }), /alerts\.vaults/);
     assert.throws(() => readConfig({ ...ok, alerts: { channel: 'C0ALERTS1', operator: 'http://evil.example' } }), /alerts\.operator/);
   });
 });
