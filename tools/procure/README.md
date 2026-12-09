@@ -62,6 +62,9 @@ node tools/procure/owner.ts watch <owner folder>
 
 1. **Ask.** A listed owner types `@Crow show limits`, `@Crow set limits per-payment 250 per-day 250 lifetime 1000` or `@Crow add seller <name or address>`.
    - `plan` makes the change from the chain and from rules files the owner staged in `<owner folder>/staged/`. Adding a seller adopts the one staged rules file that adds it: a new agent key, a new grant salted with the rules file's SHA-256, and its seller-list entries. The old grant stays as it is, unless `owner.json` sets `closeOldGrant` and it has no open deals.
+   - Adding a purchase task works the same way, from the Mac only: `owner.ts plan <owner folder> task <task id>` adopts the one staged rules file that adds a task with that ID. Every new grant lists every seller again, because seller-list entries belong to one grant; the plan marks each one new or kept.
+   - Before anything is signed, the plan says in plain words what the new rules change against the rules the agent runs now: each purchase added, changed or removed (its seller, what it buys on its own, the most it pays, the checks on each delivery), each seller added, changed or removed, and each changed setting, such as the checks every purchase must carry. The words are part of the plan, so its hash covers them.
+   - `plan` refuses a staged file that changes nothing in the current rules, byte for byte or only reformatted.
    - The chat card shows the change and its plan hash.
 2. **Approve.** An owner presses "Approve and sign". `request` records the approval. A non-owner, an app or another workspace cannot.
 3. **Confirm and sign.** `watch` makes the plan again. It refuses if the hash differs from the one approved, or if the plan was already decided. Otherwise it shows the change in its terminal and asks for the owner's confirmation:

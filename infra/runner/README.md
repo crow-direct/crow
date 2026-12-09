@@ -236,7 +236,7 @@ It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit
 The owner key never goes to the server, so the owner signer runs on the Mac:
 
 - **Limits:** `owner.ts plan`, `request` and `watch` on the Mac, as in `tools/procure/README.md`. The agent key stays the same, so the server needs nothing.
-- **A new seller:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent`.
+- **A new seller or purchase task:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent`. `deploy.sh --agent` refuses a rules file whose SHA-256 is not the salt in the agent's grant on chain (`procure.ts covered <folder>`), so a rules change nobody approved is never sent.
 
 Row N269 replaces this with a signing page and a passkey.
 

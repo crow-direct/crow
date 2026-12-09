@@ -71,6 +71,7 @@ async function setup() {
   const seller = lc(process.env['CROW_SELLER'] ?? '');
   const operators = env('HOLDBACK_OPERATORS').split(',').map((s) => s.trim()).filter(Boolean);
   const me = lc(v.accounts.privateKeyToAccount(keyFile.privateKey).address);
+  if (me !== lc(env('CREST_AGENT'))) throw new Error('CREST_KEY_FILE does not hold the key of CREST_AGENT, the agent whose grant the runner checked against its rules: nothing is sent');
   const vb = new VaultBuyer({ v, operators, vault, module, chainId, agentKey: keyFile.privateKey, dealSecret, store: env('CREST_STORE'), expect: JSON.parse(process.env['CROW_EXPECT'] || '{}'), ...(seller ? { seller } : {}), moduleAbi: hb.crestAbi('HoldbackModule'), log: (l: string) => console.error(l) });
   return { hb, v, vb, core, crypto, pub, keyFile, vault, module, seller, operators, me, dealSecret };
 }
