@@ -21,7 +21,7 @@ vi.mock('./owner.ts', () => ({
     const grantsOf = (vault: string) => [...world.grants.values()].filter((g) => g.vault.toLowerCase() === vault.toLowerCase());
     return {
       principalOf: async () => PRINCIPAL,
-      soleOwner: async () => world.shared.size === 0,
+      claimable: async () => world.shared.size === 0,
       holdsBudget: async (vault: string, agent: string) => grantsOf(vault).some((g) => g.agent.toLowerCase() === agent.toLowerCase()),
       prepare: async (_account: Address, vault: Address, action: Action) => {
         const hash = `0x${randomBytes(32).toString('hex')}`;
@@ -61,13 +61,13 @@ async function boot(meta: Array<[string, { name?: string; by?: string }]>) {
     const res = await app(new Request(`https://approve.crow.direct${path}`, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), '198.51.100.9');
     return { status: res.status, json: (await res.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   };
-  const open = async (who: Who, query: string) => {
-    const expiresAt = Math.floor(Date.now() / 1000) + 1800;
+  const open = async (who: Who, query: string, life = 1800) => {
+    const expiresAt = Math.floor(Date.now() / 1000) + life;
     const signature = await privateKeyToAccount(who.key).signMessage({ message: requestMessage(query, expiresAt) });
     return call('POST', '/requests', { query, agent: who.address, expiresAt, signature });
   };
-  const signed = async (who: Who, query: string) => {
-    const r = await open(who, query);
+  const signed = async (who: Who, query: string, life?: number) => {
+    const r = await open(who, query, life);
     expect(r.status, JSON.stringify(r.json)).toBe(201);
     return String(r.json['url']).split('/a/')[1]!;
   };
@@ -75,9 +75,10 @@ async function boot(meta: Array<[string, { name?: string; by?: string }]>) {
     const r = await open(who, query);
     expect(r.status, JSON.stringify(r.json)).toBe(400);
   };
-  const approve = async (input: { code: string } | { query: string }) => {
+  const approve = async (input: { code: string } | { query: string }, between?: () => void) => {
     const prepared = await call('POST', '/r/prepare-action', input);
     expect(prepared.status, JSON.stringify(prepared.json)).toBe(201);
+    between?.();
     const b64 = (s: string) => Buffer.from(s).toString('base64url');
     const done = await call('POST', '/demo/submit', { hash: prepared.json['hash'], authenticatorData: b64('a'), clientDataJSON: b64('{}'), signature: b64('s') });
     expect(done.status, JSON.stringify(done.json)).toBe(200);
@@ -135,6 +136,15 @@ describe('crow#988: a returning agent claims the vault its person set up before 
       run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=claim&vault=${OLD}&grant=7`) }) }),
     },
     {
+      name: 'refused: the signed claim expired between the approval page and the passkey',
+      claims: false,
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => {
+        const code = await app.signed(a, `action=claim&vault=${OLD}&grant=7`, 60);
+        const now = Date.now();
+        try { await app.approve({ code }, () => vi.setSystemTime(now + 120_000)); } finally { vi.useRealTimers(); }
+      } }),
+    },
+    {
       name: 'refused: a pause is not a claim',
       claims: false,
       run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=pause&vault=${OLD}&grant=7`) }) }),
@@ -162,27 +172,40 @@ describe('crow#988: a returning agent claims the vault its person set up before 
   }
 });
 
-describe('crow#988: a claim needs a principal wallet that answers to one passkey only', async () => {
-  const { soleOwnerOf } = await vi.importActual<typeof import('./owner.ts')>('./owner.ts');
+describe('crow#988: a claim needs a vault the ramp set up for a wallet that answers to one passkey only', async () => {
+  const { claimableVault } = await vi.importActual<typeof import('./owner.ts')>('./owner.ts');
   const KEY = `0x${'5a'.repeat(64)}` as Hex;
   const WALLET = '0x00000000000000000000000000000000000000d4' as Address;
+  const VAULT = '0x00000000000000000000000000000000000000a7' as Address;
+  const IMPL = '0x000100abaad02f1cfC8Bbe32bD5a564817339E72' as Address;
+  const ZERO = '0x0000000000000000000000000000000000000000' as Address;
   const factory = async (owners: Hex[]) => (owners.length === 1 && owners[0] === KEY ? WALLET : ('0x00000000000000000000000000000000000000e5' as Address));
-  const rows: Array<{ name: string; sole: boolean; account?: Address; next?: bigint; owner?: Hex; fails?: boolean }> = [
-    { name: 'the wallet the factory derives from its one passkey, with no owner added', sole: true },
-    { name: 'refused: a second owner was added, such as a stranger\'s key next to the person\'s passkey', sole: false, next: 2n },
-    { name: 'refused: an account that reports the person\'s passkey but is not the factory\'s wallet for it', sole: false, account: '0x00000000000000000000000000000000000000f6' },
-    { name: 'refused: the only owner was removed', sole: false, owner: '0x' },
-    { name: 'refused: the owner is an address, not a passkey', sole: false, owner: `0x${'00'.repeat(12)}${'ab'.repeat(20)}` },
-    { name: 'refused: the chain read fails', sole: false, fails: true },
+  const rows: Array<{ name: string; ok: boolean; principal?: Address; rampVault?: Address; pending?: Address; slot?: Hex | undefined; next?: bigint; owner?: Hex; fails?: boolean }> = [
+    { name: 'a vault the ramp set up for the wallet the factory derives from its one passkey, with no owner added', ok: true },
+    { name: 'refused: a child vault, or any vault the ramp did not set up for its principal, such as one handed over from a stranger', ok: false, rampVault: '0x00000000000000000000000000000000000000b8' },
+    { name: 'refused: a handover of the vault to another principal is pending', ok: false, pending: '0x00000000000000000000000000000000000000c9' },
+    { name: 'refused: the wallet was upgraded away from the factory\'s implementation', ok: false, slot: `0x${'00'.repeat(12)}${'66'.repeat(20)}` },
+    { name: 'refused: the wallet has no code yet (no implementation slot)', ok: false, slot: undefined },
+    { name: 'refused: a second owner was added, such as a stranger\'s key next to the person\'s passkey', ok: false, next: 2n },
+    { name: 'refused: an account that reports the person\'s passkey but is not the factory\'s wallet for it', ok: false, principal: '0x00000000000000000000000000000000000000f6' },
+    { name: 'refused: the only owner was removed', ok: false, owner: '0x' },
+    { name: 'refused: the owner is an address, not a passkey', ok: false, owner: `0x${'00'.repeat(12)}${'ab'.repeat(20)}` },
+    { name: 'refused: the chain read fails', ok: false, fails: true },
   ];
   for (const row of rows) {
     it(row.name, async () => {
-      const sole = await soleOwnerOf(row.account ?? WALLET, {
+      const principal = row.principal ?? WALLET;
+      const ok = await claimableVault(VAULT, {
+        principalOf: async () => principal,
+        pendingPrincipalOf: async () => row.pending ?? ZERO,
+        rampVaultFor: async (p) => (p === principal ? row.rampVault ?? VAULT : ZERO),
+        implementationOf: async () => ('slot' in row ? row.slot : `0x${'00'.repeat(12)}${IMPL.slice(2).toLowerCase()}`),
+        walletImplementation: async () => IMPL,
         nextOwnerIndex: async () => { if (row.fails) throw new Error('rpc down'); return row.next ?? 1n; },
         ownerAtIndex: async () => row.owner ?? KEY,
         walletOf: factory,
       });
-      expect(sole).toBe(row.sole);
+      expect(ok).toBe(row.ok);
     });
   }
 });

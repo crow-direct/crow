@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { concat, createPublicClient, parseAbiItem, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, type Address, type Hex } from 'viem';
+import { concat, createPublicClient, parseAbiItem, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEventLogs, stringToHex, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction';
 import { chainGuard } from './guards.ts';
@@ -13,7 +13,9 @@ export const PAYOUT_SINK: Address = '0x000000000000000000000000000000000000dEaD'
 const WALLET_FACTORY_ABI = parseAbi([
   'function createAccount(bytes[] owners, uint256 nonce) payable returns (address)',
   'function getAddress(bytes[] owners, uint256 nonce) view returns (address)',
+  'function implementation() view returns (address)',
 ]);
+const ERC1967_IMPLEMENTATION_SLOT: Hex = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
 const WALLET_ABI = parseAbi([
   'struct Call { address target; uint256 value; bytes data; }',
   'function execute(address target, uint256 value, bytes data) payable',
@@ -37,6 +39,7 @@ const VAULT_ABI = parseAbi([
   'function setPaused(uint256 id, bool paused, bytes note)',
   'function close(uint256 id, bytes note)',
   'function principal() view returns (address)',
+  'function pendingPrincipal() view returns (address)',
   'function setModule(address module, address payee, bytes note)',
   'function payeeOf(address module) view returns (address)',
 ]);
@@ -160,7 +163,7 @@ export interface OwnerChain {
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
   principalOf(vault: Address): Promise<Address>;
-  soleOwner(account: Address): Promise<boolean>;
+  claimable(vault: Address): Promise<boolean>;
   holdsBudget(vault: Address, agent: Address): Promise<boolean>;
   findForAgent(agent: Address): Promise<AgentVault[]>;
   gasForAgent(agent: Address): Promise<{ sent: bigint; balance: bigint }>;
@@ -173,6 +176,27 @@ export interface WalletReads {
   nextOwnerIndex(account: Address): Promise<bigint>;
   ownerAtIndex(account: Address, index: bigint): Promise<Hex>;
   walletOf(owners: Hex[]): Promise<Address>;
+}
+
+export interface VaultReads extends WalletReads {
+  principalOf(vault: Address): Promise<Address>;
+  pendingPrincipalOf(vault: Address): Promise<Address>;
+  rampVaultFor(principal: Address): Promise<Address>;
+  implementationOf(account: Address): Promise<Hex | undefined>;
+  walletImplementation(): Promise<Address>;
+}
+
+export async function claimableVault(vault: Address, read: VaultReads): Promise<boolean> {
+  try {
+    const principal = await read.principalOf(vault);
+    if ((await read.rampVaultFor(principal)).toLowerCase() !== vault.toLowerCase()) return false;
+    if (!/^0x0{40}$/i.test(await read.pendingPrincipalOf(vault))) return false;
+    const slot = await read.implementationOf(principal);
+    if (!slot || !/^0x[0-9a-fA-F]{1,64}$/.test(slot) || BigInt(slot) !== BigInt(await read.walletImplementation())) return false;
+    return await soleOwnerOf(principal, read);
+  } catch {
+    return false;
+  }
 }
 
 export async function soleOwnerOf(account: Address, read: WalletReads): Promise<boolean> {
@@ -424,7 +448,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.grant] });
         if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
         agent = g.controller;
-        inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setPaused', args: [action.grant, action.paused, '0x'] });
+        inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setPaused', args: [action.grant, action.paused, action.claim ? stringToHex('Crow claim') : '0x'] });
         display = action.claim
           ? [`This vault is yours: agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} may buy from it, within its current limits.`]
           : [action.paused ? `Pause spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}. It can't buy anything until you resume it.` : `Resume spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}, within its current limits.`];
@@ -545,7 +569,12 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
 
     principalOf: (vault) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
 
-    soleOwner: (account) => soleOwnerOf(account, {
+    claimable: (vault) => claimableVault(vault, {
+      principalOf: (v) => reader.readContract({ address: v, abi: VAULT_ABI, functionName: 'principal' }),
+      pendingPrincipalOf: (v) => reader.readContract({ address: v, abi: VAULT_ABI, functionName: 'pendingPrincipal' }),
+      rampVaultFor: (p) => reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'addressOf', args: [p, cfg.token, keccak256(p)] }),
+      implementationOf: (a) => reader.getStorageAt({ address: a, slot: ERC1967_IMPLEMENTATION_SLOT }),
+      walletImplementation: () => reader.readContract({ address: COINBASE_WALLET_FACTORY, abi: WALLET_FACTORY_ABI, functionName: 'implementation' }),
       nextOwnerIndex: (a) => reader.readContract({ address: a, abi: WALLET_ABI, functionName: 'nextOwnerIndex' }),
       ownerAtIndex: (a, i) => reader.readContract({ address: a, abi: WALLET_ABI, functionName: 'ownerAtIndex', args: [i] }),
       walletOf: (owners) => reader.readContract({ address: COINBASE_WALLET_FACTORY, abi: WALLET_FACTORY_ABI, functionName: 'getAddress', args: [owners, 0n] }),

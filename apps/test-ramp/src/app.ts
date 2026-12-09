@@ -388,11 +388,11 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (done.action.kind === 'pause' && done.action.claim === true && !done.action.paused && fromCode && done.agent) {
           const signed = book.get(fromCode);
           const asked = new URLSearchParams(signed?.query ?? '');
-          const by = asked.get('action') === 'claim' && asked.get('vault')?.toLowerCase() === done.vault.toLowerCase() ? signed?.agent?.toLowerCase() : undefined;
+          const by = signed?.state === 'pending' && asked.get('action') === 'claim' && asked.get('vault')?.toLowerCase() === done.vault.toLowerCase() ? signed.agent.toLowerCase() : undefined;
           const key = done.vault.toLowerCase();
-          const sole = by === done.agent.toLowerCase() && !vaultMeta.get(key)?.by && (await owner.principalOf(done.vault).then((p) => owner.soleOwner(p)).catch(() => false));
+          const ok = by === done.agent.toLowerCase() && !vaultMeta.get(key)?.by && (await owner.claimable(done.vault).catch(() => false));
           const was = vaultMeta.get(key);
-          if (by && sole && !was?.by) {
+          if (by && ok && !was?.by) {
             const meta: VaultMeta = { ...was, by };
             vaultMeta.set(key, meta);
             metaStore?.save(key, meta);
