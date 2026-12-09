@@ -1,6 +1,6 @@
 import type { AdjudicatorPolicy, CodedRecordVerdict, Hex32, JudgeVerdict, VerdictFormat } from '@holdback/core';
 import { err, ok, type Result } from '@holdback/core';
-import { aggregate, aggregateByScore, AGGREGATION_VERSION, preDecision, signedOutcome } from './aggregate.js';
+import { aggregate, aggregateByScore, aggregateSilentFails, AGGREGATION_VERSION, preDecision, signedOutcome } from './aggregate.js';
 import * as agg3 from './kept/agg-3.js';
 import * as agg4 from './kept/agg-4.js';
 import * as screen0 from './kept/screen-0.js';
@@ -65,6 +65,8 @@ export const AGGREGATION_VERSION_CODED = 'agg-6';
 const AGG_6: CodedAggregation = { format: 'coded-1', parseCoded: parseCodedVerdict, scored: scoredView, preDecision, aggregate, signedOutcome };
 export const AGGREGATION_VERSION_SCORED = 'agg-7';
 const AGG_7: CodedAggregation = { ...AGG_6, aggregate: aggregateByScore };
+export const AGGREGATION_VERSION_SILENT_FAILS = 'agg-8';
+const AGG_8: CodedAggregation = { ...AGG_6, aggregate: aggregateSilentFails };
 
 export const KEPT: KeptTable = {
   screens: new Map([
@@ -79,6 +81,7 @@ export const KEPT: KeptTable = {
     [AGGREGATION_VERSION, AGG_5],
     [AGGREGATION_VERSION_CODED, AGG_6],
     [AGGREGATION_VERSION_SCORED, AGG_7],
+    [AGGREGATION_VERSION_SILENT_FAILS, AGG_8],
   ]),
 };
 
