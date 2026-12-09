@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Commitment, Hex32 } from '@holdback/core';
 import { fakeProvider, loadRegistry, type JudgeRequest, type JudgmentCheck, type RegistryDoc } from '@holdback/judgment';
 import { keccak256 } from 'viem';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demoCsv, DOMAIN, makeCommitment, party, TestSettlement, tusd } from './_sim.js';
 import { defaultPolicy, policyHashOf } from './policy.js';
 import { Adjudicator, DEFAULT_STORE_READ_TIMEOUT_MS, PASS_WAIT_LIMITS, STORE_READ_RETIRE_LIMITS, type RunReport } from './service.js';
@@ -28,7 +28,7 @@ const CHECKS_ONLY = { deterministicChecks: EXAMPLE.acceptance.deterministicCheck
 const LIMIT_MS = 40;
 const never = <T>() => new Promise<T>(() => {});
 const SHORT_MS = 10;
-const retired = () => new Promise((r) => setTimeout(r, SHORT_MS * (STORE_READ_RETIRE_LIMITS + 2)));
+const retired = () => vi.advanceTimersByTimeAsync(SHORT_MS * (STORE_READ_RETIRE_LIMITS + 2));
 
 function bench(p: typeof A, name: string, s: TestSettlement, storeReadTimeoutMs: number | undefined = LIMIT_MS) {
   const calls: JudgeRequest[] = [];
@@ -55,20 +55,9 @@ function bench(p: typeof A, name: string, s: TestSettlement, storeReadTimeoutMs:
 
 const recipients = () => [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey }));
 
-async function pass(adj: Adjudicator, ms = 2_000): Promise<RunReport> {
-  if (vi.isFakeTimers()) return driven(adj.runOnce(), ms);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stalled = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the pass did not return within ${ms} ms: a store read stalled it`)), ms)));
-  try {
-    return await Promise.race([adj.runOnce(), stalled]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const pass = (adj: Adjudicator, ms = 2_000): Promise<RunReport> => driven(adj.runOnce(), ms);
 
-function onFakeTime() {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.parse('2026-11-01T10:00:00Z') });
-}
+beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.parse('2026-11-01T10:00:00Z') }));
 afterEach(() => void vi.useRealTimers());
 
 async function driven<T>(run: Promise<T>, ms: number): Promise<T> {
@@ -76,10 +65,7 @@ async function driven<T>(run: Promise<T>, ms: number): Promise<T> {
   const result = run.finally(() => (settled = true));
   const started = Date.now();
   while (!settled) {
-    for (let turns = 0; !settled && vi.getTimerCount() === 0; turns++) {
-      if (turns === 10_000) throw new Error('the pass waits on a read no time limit ends: a store read stalled it');
-      await new Promise<void>((r) => setImmediate(r));
-    }
+    while (!settled && vi.getTimerCount() === 0) await new Promise<void>((r) => setImmediate(r));
     if (settled) break;
     await vi.advanceTimersToNextTimerAsync();
     if (!settled && Date.now() - started > ms) throw new Error(`the pass did not return within ${ms} ms: a store read stalled it`);
@@ -158,7 +144,7 @@ describe('a store read that never returns (T-372)', () => {
     const first = await pass(a.adj);
     expect(first.refused.map((r) => r.commitmentId)).toEqual([cs[0]!.id]);
     release!();
-    await new Promise((r) => setTimeout(r, 5));
+    await vi.advanceTimersByTimeAsync(5);
     s.at('2026-11-01T10:01:00Z');
     const second = await pass(a.adj);
     expect(second.decided).toEqual([{ commitmentId: cs[0]!.id, role: 'primary', outcome: 'accept' }]);
@@ -166,7 +152,6 @@ describe('a store read that never returns (T-372)', () => {
   });
 
   it('many stuck deals: a later pass waits for none of their reads again, asks the store once each, and judges the healthy deal first', async () => {
-    onFakeTime();
     const limit = 200;
     const { s, a, cs, uris } = await deals(6, CHECKS_ONLY, limit);
     const stuck = new Set(uris.slice(0, 5));
@@ -240,7 +225,6 @@ describe('a store read that never returns (T-372)', () => {
   });
 
   it('a registration read that never answers is asked once for every deal in the pass, and waited out once (red team M1)', async () => {
-    onFakeTime();
     const { s, a, cs } = await deals(5);
     let calls = 0;
     s.registration = () => (calls++, never());
@@ -253,7 +237,6 @@ describe('a store read that never returns (T-372)', () => {
   });
 
   it('a pass waits out at most PASS_WAIT_LIMITS limits on stuck reads; the rest wait a tenth, and a healthy deal behind them is judged (red team M1)', async () => {
-    onFakeTime();
     const limit = 500;
     const { s, a, cs, uris } = await deals(6, CHECKS_ONLY, limit);
     hang(s, new Set(uris.slice(0, 5)));
@@ -266,7 +249,6 @@ describe('a store read that never returns (T-372)', () => {
   });
 
   it('offers come after the turns with a deadline: stuck offers do not delay a delivered deal (red team M1)', async () => {
-    onFakeTime();
     const { s, a, cs } = await deals(1);
     const ref = s.store(new TextEncoder().encode('customer_id,email\n100000,customer0@example.com'));
     const uris = SELLERS.slice(1).map((_, i) => `mem://offer-${i}/${ref.sha256}`);
