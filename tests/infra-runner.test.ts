@@ -211,8 +211,9 @@ describe('owner.sh', () => {
       ['plan', owner, 'pause'],
       ['plan', owner, 'resume'],
       ['adopt', owner, join(agents, 'agent-0a1b2c3d')],
-      ['setup', owner, '250', '500', '2000', '2000', '30'],
-      ['setup', owner, '1', '1', '1', '1', '99999'],
+      ['setup', owner, '250', '500', '2000', '2000', '30', 'owner'],
+      ['setup', owner, '1', '1', '1', '1', '99999', 'bot'],
+      ['cancel-setup', owner],
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), `0x${'d1'.repeat(20)}`],
     ];
     for (const a of shapes) {
@@ -222,9 +223,9 @@ describe('owner.sh', () => {
     }
   });
 
-  it('looks up the vaults outside the lock, and passes on only lowercase addresses, at most 50, to adopt-vault under the lock', () => {
+  it('looks up the vaults outside the lock, and passes on only lowercase addresses, the newest 50, to adopt-vault under the lock', () => {
     const lookupNode = join(agents, 'lookup-node');
-    writeFileSync(lookupNode, `#!/bin/sh\ncase "$*" in *vault-lookup*) printf '0x${'d1'.repeat(20)}\\n$(id)\\n0x${'D2'.repeat(20)}\\n--rpc\\n0x${'d3'.repeat(20)}\\n'; for i in $(seq 60); do echo 0x${'e1'.repeat(20)}; done ;; *) echo "$@" ;; esac\n`);
+    writeFileSync(lookupNode, `#!/bin/sh\ncase "$*" in *vault-lookup*) for i in $(seq 60); do echo 0x${'e1'.repeat(20)}; done; printf '0x${'d1'.repeat(20)}\\n$(id)\\n0x${'D2'.repeat(20)}\\n--rpc\\n0x${'d3'.repeat(20)}\\n' ;; *) echo "$@" ;; esac\n`);
     chmodSync(lookupNode, 0o755);
     const lockLog = join(agents, 'lock.log');
     const loggingFlock = join(agents, 'logging-flock');
@@ -234,7 +235,8 @@ describe('owner.sh', () => {
     const r = spawnSync('bash', [join(R, 'owner.sh'), 'adopt-vault', owner, folder], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENTS: agents, CROW_RUNNER_ENV: env, CROW_NODE: lookupNode, CROW_FLOCK: loggingFlock, CROW_HOLDBACK: '/srv/crow/holdback' } });
     expect(r.status, r.stderr).toBe(0);
     const seen = r.stdout.trim().split(' --seen ')[1]!.split(' ');
-    expect(r.stdout).toContain(`/srv/crow/holdback/tools/procure/owner.ts adopt-vault ${owner} ${folder} --seen 0x${'d1'.repeat(20)} 0x${'d3'.repeat(20)} 0x${'e1'.repeat(20)}`);
+    expect(r.stdout).toContain(`/srv/crow/holdback/tools/procure/owner.ts adopt-vault ${owner} ${folder} --seen 0x${'e1'.repeat(20)}`);
+    expect(r.stdout.trim().endsWith(`0x${'e1'.repeat(20)} 0x${'d1'.repeat(20)} 0x${'d3'.repeat(20)}`)).toBe(true);
     expect(seen).toHaveLength(50);
     const locked = readFileSync(lockLog, 'utf8');
     expect(locked).not.toContain('vault-lookup');
@@ -266,6 +268,9 @@ describe('owner.sh', () => {
       ['adopt', owner, join(agents, 'agent-0a1b2c3d'), 'x'],
       ['setup', owner, '250', '500', '2000', '2000'],
       ['setup', owner, '250', '500', '2000', '2000', '30', 'x'],
+      ['setup', owner, '250', '500', '2000', '2000', '30'],
+      ['setup', owner, '250', '500', '2000', '2000', '30', 'owner', 'x'],
+      ['cancel-setup', owner, 'x'],
       ['setup', owner, '2.5', '500', '2000', '2000', '30'],
       ['setup', owner, '0', '500', '2000', '2000', '30'],
       ['setup', owner, '250', '500', '2000', '2000', '100000'],

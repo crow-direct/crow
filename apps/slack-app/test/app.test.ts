@@ -510,7 +510,7 @@ describe('owner commands', () => {
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670060.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000. Ref ops-40.' }));
     await new Promise((ok) => setTimeout(ok, 60));
-    assert.deepEqual(own.calls.map((c) => c.args), [['setup', '/owner', '250', '500', '2000', '2000', '30'], ['adopt-vault', '/owner', '/agents/agent-0a1b2c3d'], ['adopt-vault', '/owner', '/agents/agent-0a1b2c3d']]);
+    assert.deepEqual(own.calls.map((c) => c.args), [['setup', '/owner', '250', '500', '2000', '2000', '30', 'bot'], ['adopt-vault', '/owner', '/agents/agent-0a1b2c3d'], ['adopt-vault', '/owner', '/agents/agent-0a1b2c3d']]);
     const posts = made('chat.postMessage').map((c) => c.body);
     assert.match(posts[0].text, /^<@UOWNER> <@UGOFER> Create a new vault owned by your passkey, .*\$250 per purchase, \$500 per day and \$2,000 in total for 30 days, paying only one approved seller \(crow-test\).* then add \$2,000\. Nothing changes until an owner approves it with their passkey/);
     assert.deepEqual(posts[0].blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Approve with passkey', SETUP_LINK]]);
@@ -546,6 +546,32 @@ describe('owner commands', () => {
     assert.ok(own.calls.length <= before + 1);
     assert.ok(!made('chat.postMessage').some((c) => /kept its current vault/.test(c.body.text)));
   });
+  it("marks an owner's setup as the owner's, shows each button's addresses as the first and last 6 hex digits, and lets only an owner cancel a waiting setup", async () => {
+    const V1 = `0x${'d1'.repeat(17)}abcdef`, P = `0x${'cb'.repeat(17)}123456`;
+    const own = fakeRunner((args) => {
+      if (args[0] === 'setup') return { lines: [setupPlan] };
+      if (args[0] === 'cancel-setup') return { lines: [{ cancelled: ['/agents/agent-0a1b2c3d'] }] };
+      if (args[0] === 'adopt-vault') return { lines: [{ status: 'choose', candidates: [{ vault: V1, principal: P }] }] };
+      return {};
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670095.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
+    assert.deepEqual(own.calls[0]!.args.at(-1), 'owner');
+    await new Promise((ok) => setTimeout(ok, 30));
+    const card = made('chat.postMessage').map((c) => c.body).find((b) => /pass every check/.test(b.text));
+    assert.equal(card.blocks[1].elements[0].text.text, 'Use vault 0xd1d1d1…abcdef (owner 0xcbcbcb…123456)');
+    assert.equal(card.blocks[2].elements[0].text, `vault ${V1}, owner ${P}`);
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670096.000100', text: '<@UCROW> cancel vault setup. Ref ops-50.' }));
+    await a.handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764670097.000100', text: '<@UCROW> cancel vault setup' }));
+    await a.handle(mention({ user: 'UAPPROVER', ts: '1764670098.000100', text: '<@UCROW> cancel vault setup' }));
+    assert.equal(own.calls.filter((c) => c.args[0] === 'cancel-setup').length, 0);
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670099.000100', text: '<@UCROW> cancel vault setup' }));
+    assert.deepEqual(own.calls.filter((c) => c.args[0] === 'cancel-setup').map((c) => c.args), [['cancel-setup', '/owner']]);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /^Cancelled the waiting vault setup, by <@UOWNER>\./);
+    const polls = own.calls.filter((c) => c.args[0] === 'adopt-vault').length;
+    await new Promise((ok) => setTimeout(ok, 30));
+    assert.equal(own.calls.filter((c) => c.args[0] === 'adopt-vault').length, polls);
+  });
   it('stops following when the setup link expires, and says nothing was adopted', async () => {
     let t = NOW;
     const own = fakeRunner((args) => (args[0] === 'setup' ? { lines: [{ approve: { ...setupPlan.approve, expiresAt: Math.floor(NOW / 1000) + 60 } }] } : (t += 30_000, { lines: [{ status: 'waiting' }] })));
@@ -557,9 +583,9 @@ describe('owner commands', () => {
   });
   it('reads the set up vault form: whole dollars, optional fund and days, and nothing else', async () => {
     const rows: Array<[string, string[] | null]> = [
-      ['set up vault per-payment 250 per-day 500 lifetime 2000', ['setup', '/owner', '250', '500', '2000', '2000', '30']],
-      ['set up vault per-payment 250 per-day 500 lifetime 2000 fund 900 days 90.', ['setup', '/owner', '250', '500', '2000', '900', '90']],
-      ['set up vault per-payment 250 per-day 500 lifetime 2000 days 7 Ref ops-41.', ['setup', '/owner', '250', '500', '2000', '2000', '7']],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000', ['setup', '/owner', '250', '500', '2000', '2000', '30', 'bot']],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 fund 900 days 90.', ['setup', '/owner', '250', '500', '2000', '900', '90', 'bot']],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 days 7 Ref ops-41.', ['setup', '/owner', '250', '500', '2000', '2000', '7', 'bot']],
       ['set up vault per-payment 2.5 per-day 500 lifetime 2000', null],
       ['set up vault per-payment 0 per-day 500 lifetime 2000', null],
       ['set up vault per-payment $250 per-day 500 lifetime 2000', null],

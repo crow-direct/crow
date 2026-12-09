@@ -89,13 +89,14 @@ export const workName = (task: string, bytes: Buffer) => {
   const ext = head.startsWith('{') || head.startsWith('[') ? 'json' : /^[^\n]*,[^\n]*\n/.test(head) ? 'csv' : bytes.subarray(0, 512).every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ? 'txt' : 'bin';
   return `${base}.${ext}`;
 };
-const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending|set up vault)\b/i;
+const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending|set up vault|cancel vault setup)\b/i;
 const SETUP_VAULT = /^set up vault per-payment ([1-9][0-9]{0,9}) per-day ([1-9][0-9]{0,9}) lifetime ([1-9][0-9]{0,9})(?: fund ([1-9][0-9]{0,9}))?(?: days ([1-9][0-9]{0,4}))?[.!]?$/i;
 const VAULT = /^0x[0-9a-f]{40}$/;
+const short6 = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
 const SETUP_FOLDER = /^\/[A-Za-z0-9._/-]{1,200}\/agent-[0-9a-f]{8}$/;
 const TRAILING_REF = /\s+Ref [A-Za-z0-9][A-Za-z0-9._:-]{0,63}\.?$/;
 const APPROVAL_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/(r\?|a\/)[A-Za-z0-9._~%&=?/-]{1,1500}$/;
-const OWNER_HELP = 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending", "@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30" (whole dollars; fund and days are optional). Nothing changed.';
+const OWNER_HELP = 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending", "@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30" (whole dollars; fund and days are optional), "@Crow cancel vault setup" (owners only). Nothing changed.';
 const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
 
 export class CrowSlackApp {
@@ -297,6 +298,7 @@ export class CrowSlackApp {
       return;
     }
     if (/^set up vault\b/i.test(text)) return this.onSetupVault(e, who, thread, text, asker);
+    if (/^cancel vault setup\b/i.test(text)) return this.onCancelSetup(e, who, thread, text);
     const limits = /^set limits per-payment (\S+) per-day (\S+) lifetime (\S+?)[.!]?$/i.exec(text);
     const seller = /^add seller (.{1,80}?)[.!]?$/i.exec(text);
     const pause = /^(pause|resume) spending[.!]?$/i.exec(text)?.[1]?.toLowerCase();
@@ -361,7 +363,7 @@ export class CrowSlackApp {
       else await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: help });
       return;
     }
-    const r = await this.ownerRunner!(['setup', this.c.owner!.dir, m[1]!, m[2]!, m[3]!, m[4] ?? m[3]!, m[5] ?? '30']);
+    const r = await this.ownerRunner!(['setup', this.c.owner!.dir, m[1]!, m[2]!, m[3]!, m[4] ?? m[3]!, m[5] ?? '30', automated(e) ? 'bot' : 'owner']);
     const ap = r.lines[0]?.approve;
     const folder = String(ap?.setup?.newFolder ?? '');
     if (r.code !== 0 || !ap || ap.action !== 'setup' || !SETUP_FOLDER.test(folder)) {
@@ -371,6 +373,20 @@ export class CrowSlackApp {
     await this.postApproval(e.channel, thread, { ...ap, adopt: undefined }, asker);
     const until = Number(ap.expiresAt) > 0 ? Number(ap.expiresAt) * 1000 : this.now() + 86_400_000;
     void this.followVaultSetup(e.channel, thread, folder, asker, until).catch((x) => this.log(`vault setup follow failed: ${(x as Error).message}`));
+  }
+
+  private async onCancelSetup(e: J, who: string, thread: string, text: string): Promise<void> {
+    if (!this.ownerOk(e, who, String(this.c.teamId)) || !/^cancel vault setup[.!]?$/i.test(text)) {
+      const msg = 'Only a listed owner can cancel a vault setup, with exactly "@Crow cancel vault setup". Nothing changed.';
+      if (automated(e)) await this.api.post({ channel: e.channel, thread_ts: thread, text: msg });
+      else await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: msg });
+      return;
+    }
+    const r = await this.ownerRunner!(['cancel-setup', this.c.owner!.dir]);
+    const gone = Array.isArray(r.lines[0]?.cancelled) ? (r.lines[0].cancelled as unknown[]).map(String).filter((f) => SETUP_FOLDER.test(f)) : null;
+    if (r.code !== 0 || !gone) { await this.api.post({ channel: e.channel, thread_ts: thread, text: `No setup was cancelled: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` }); return; }
+    for (const f of gone) this.vaultsAdopted.add(f);
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: gone.length ? `Cancelled the waiting vault setup, by <@${who}>. Its new agent key is deleted, and its approval link no longer leads to a vault the runner uses.` : 'No vault setup was waiting. Nothing changed.' });
   }
 
   private vaultLive(s: J, asker: string): string {
@@ -396,7 +412,7 @@ export class CrowSlackApp {
         const body = `${owners} The chain shows ${fresh.length === 1 ? 'a vault' : `${fresh.length} vaults`} with a budget for the new agent key that pass every check. Nothing changes until an owner picks one. Pick only the vault and contract wallet your approval page showed after Face ID.`;
         await this.api.post({ channel, thread_ts: thread, text: body, blocks: [
           { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
-          { type: 'actions', elements: fresh.map((c: J) => ({ type: 'button', action_id: 'crow_vault_use', text: { type: 'plain_text', text: `Use vault ${String(c.vault).slice(0, 10)}… (owner ${String(c.principal).slice(0, 10)}…)` }, value: `${folder} ${c.vault}` })) },
+          { type: 'actions', elements: fresh.map((c: J) => ({ type: 'button', action_id: 'crow_vault_use', text: { type: 'plain_text', text: `Use vault ${short6(String(c.vault))} (owner ${short6(String(c.principal))})` }, value: `${folder} ${c.vault}` })) },
           { type: 'context', elements: fresh.map((c: J) => ({ type: 'mrkdwn', text: `vault ${c.vault}, owner ${c.principal}`, verbatim: true })) },
         ] });
       }

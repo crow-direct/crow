@@ -101,7 +101,8 @@ node tools/procure/owner.ts watch <owner folder>
 `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30` sets up a new vault for the runner, owned by the passkey of the owner who approves it. `fund` (default: the lifetime) and `days` (default 30) are optional; every amount is whole dollars. The command names no seller: the vault takes its sellers from the one rules file in `<owner folder>/staged/`. Owners and agents in `requesters` can ask; only an owner's passkey approves.
 
 ```bash
-node tools/procure/owner.ts setup <owner folder> <per payment> <per day> <lifetime> <fund> <days>
+node tools/procure/owner.ts setup <owner folder> <per payment> <per day> <lifetime> <fund> <days> owner|bot
+node tools/procure/owner.ts cancel-setup <owner folder>
 node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder> <vault>
 ```
 
@@ -109,11 +110,12 @@ node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder> <vault
 - It prints the approve.crow.direct setup link: `<base>/r?action=setup&agent=<new agent>&vaultName=Procurement&perPurchase=…&perDay=…&total=…&days=…&fund=…&rules=<SHA-256>&seller=<payout>,<adjudicator>,<fallback>,<appeal>…&expires=…`, with one seller entry per seller and adjudicator set in the staged rules file, at most 20. With `"signed": true` it opens the request with the new agent key instead and prints its sentence code.
 - approve.crow.direct uses `rules` as the new budget's salt (`apps/test-ramp/src/owner.ts`, `setup`), so the runner's rules check (`bindingOf`) passes for the new folder.
 - `setup` refuses amounts that are not whole dollars from 1, more than 99999 days, per payment above per day or per day above the lifetime, a staged folder with no rules file or more than one, and a rules file with no seller the vault could pay.
-- `setup` refuses while another setup waits for approval (its link has not expired). It removes a setup folder 24 h after its link expired unadopted.
+- `setup` refuses while another setup waits for approval (its link has not expired), except that an owner's setup replaces a waiting setup a bot started. `@Crow cancel vault setup` (owners only, `cancel-setup`) deletes a waiting setup. `setup` removes a setup folder 24 h after its link expired unadopted.
 - `adopt-vault` checks each candidate vault on the chain, one at a time, and passes over any it cannot read. A vault passes only when the Crow Vault factory made it (`isVault`), a contract wallet owns it, and it holds a budget for the new agent that is salted with its rules file's SHA-256, not closed, not paused, not expired, and on the deployment's own seller list (`allowList` in `vault/deployments/<chain id>.json`).
 - On the server, `owner.sh adopt-vault <folder>` asks approve.crow.direct which vaults hold a budget for the new agent before it takes the lock, and passes their addresses on.
-  - When `owner.json` lists the owners' passkey wallets (`wallets`, from `owner.wallets` in the deploy's Slack config), `adopt-vault` adopts a passing vault on its own only if one of those wallets owns it, and only if exactly one does.
-  - Otherwise it answers `choose` with every passing vault and its owner, and the chat app posts one "Use vault 0x… (owner 0x…)" button per vault. Only a listed owner can press it, never a bot. The button runs `adopt-vault <folder> <vault>`, which checks that one vault again and adopts it.
+  - When `owner.json` lists the owners' passkey wallets (`wallets`, from `owner.wallets` in the deploy's Slack config), `adopt-vault` does not ask approve.crow.direct. It computes each wallet's vault the way approve.crow.direct creates it, `factory.addressOf(wallet, token, keccak256(wallet))` (`apps/test-ramp/src/owner.ts`, `setup`), and adopts a passing one on its own if exactly one does. A pick of a vault whose owner is not one of those wallets is refused.
+  - Without `wallets`, it takes the newest 50 addresses approve.crow.direct lists.
+  - Otherwise it answers `choose` with every passing vault and its owner, and the chat app posts one "Use vault 0x123456…abcdef (owner 0x…)" button per vault, with the full addresses under the buttons. Only a listed owner can press it, never a bot. The button runs `adopt-vault <folder> <vault>`, which checks that one vault again and adopts it.
   - A vault that fails a check never ends the wait: `adopt-vault` answers `waiting`, and the chat app stops only when the setup link expires.
 - Like `adopt`, `adopt-vault` takes only a folder with a `.planned` mark, here one `setup` wrote, and removes the mark after the move, so a folder is adopted once and `adopt` and `adopt-vault` never take each other's folders.
 - `adopt-vault` does not change `owner.json`. Until the next deploy rewrites it from the new agent folder, limit, seller and pause commands refuse with "the current agent belongs to another vault".

@@ -148,7 +148,7 @@ out="$(timeout 120 sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow
 echo "$out" | grep -q '^owner.sh: \|not permitted\|password is required' && fail "the owner wrapper refused show: $out"
 O=/srv/crow/agents/owner
 H="0x$(printf 'ab%.0s' $(seq 32))"
-refuse=("request $O $H slack:T0TEST:U0TEST" "sign $O $H" "watch $O" "status $O $H" "show /tmp" "plan $O seller \$(id)" "adopt $O /tmp/agent-00000000" "adopt $O /srv/crow/agents/initial" "setup $O 2.5 500 2000 2000 30" "setup $O 250 500 2000 2000" "adopt-vault $O /tmp/agent-00000000" "adopt-vault $O /srv/crow/agents/initial" "adopt-vault $O /srv/crow/agents/agent-00000000 0xNOTANADDRESS" "adopt-vault $O /srv/crow/agents/agent-00000000 --seen 0x0000000000000000000000000000000000000001" "vault-lookup $O /srv/crow/agents/agent-00000000")
+refuse=("request $O $H slack:T0TEST:U0TEST" "sign $O $H" "watch $O" "status $O $H" "show /tmp" "plan $O seller \$(id)" "adopt $O /tmp/agent-00000000" "adopt $O /srv/crow/agents/initial" "setup $O 2.5 500 2000 2000 30" "setup $O 250 500 2000 2000 30" "cancel-setup $O x" "adopt-vault $O /tmp/agent-00000000" "adopt-vault $O /srv/crow/agents/initial" "adopt-vault $O /srv/crow/agents/agent-00000000 0xNOTANADDRESS" "adopt-vault $O /srv/crow/agents/agent-00000000 --seen 0x0000000000000000000000000000000000000001" "vault-lookup $O /srv/crow/agents/agent-00000000")
 for line in "${refuse[@]}"; do
   read -r -a args <<< "$line"
   rc=0; owner_as_slack "${args[@]}" >/dev/null 2>&1 || rc=$?

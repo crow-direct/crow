@@ -28,7 +28,8 @@ shape() { case "$1" in
   esac ;;
   adopt) [ $# = 3 ] && [[ "$3" =~ $NEW ]] ;;
   adopt-vault) { [ $# = 3 ] || { [ $# = 4 ] && [[ "$4" =~ $VAULT ]]; }; } && [[ "$3" =~ $NEW ]] ;;
-  setup) [ $# = 7 ] && [[ "$3" =~ $DOLLARS ]] && [[ "$4" =~ $DOLLARS ]] && [[ "$5" =~ $DOLLARS ]] && [[ "$6" =~ $DOLLARS ]] && [[ "$7" =~ $DAYS ]] ;;
+  setup) [ $# = 8 ] && [[ "$3" =~ $DOLLARS ]] && [[ "$4" =~ $DOLLARS ]] && [[ "$5" =~ $DOLLARS ]] && [[ "$6" =~ $DOLLARS ]] && [[ "$7" =~ $DAYS ]] && { [ "$8" = owner ] || [ "$8" = bot ]; } ;;
+  cancel-setup) [ $# = 2 ] ;;
   *) return 1 ;;
 esac; }
 if ! shape "$@"; then
@@ -37,8 +38,9 @@ if ! shape "$@"; then
     plan) die "plan takes: limits <per payment> <per day> <lifetime> | seller <up to 12 words of letters, digits and . _ ' -> | pause | resume" ;;
     adopt) die "adopt takes: $AGENTS/agent-<8 hex digits>" ;;
     adopt-vault) die "adopt-vault takes: $AGENTS/agent-<8 hex digits> [<vault address, lowercase>]" ;;
-    setup) die "setup takes: <per payment> <per day> <lifetime> <fund> in whole dollars, then <days>" ;;
-    *) die "takes show, plan, adopt, setup or adopt-vault: the owners approve on approve.crow.direct, never here" ;;
+    setup) die "setup takes: <per payment> <per day> <lifetime> <fund> in whole dollars, then <days>, then owner or bot" ;;
+    cancel-setup) die "cancel-setup takes only the owner folder" ;;
+    *) die "takes show, plan, adopt, setup, cancel-setup or adopt-vault: the owners approve on approve.crow.direct, never here" ;;
   esac
 fi
 [ -r "$ENV_FILE" ] || die "the runner's keys are not loaded: sudo systemctl restart crow-secrets"
@@ -46,7 +48,7 @@ cd "$OWNER"
 umask 077
 if [ "$1" = adopt-vault ] && [ $# = 3 ]; then
   seen=()
-  while IFS= read -r v; do [[ "$v" =~ $VAULT ]] && [ ${#seen[@]} -lt 50 ] && seen+=("$v"); done < <("$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/owner.ts" vault-lookup "$2" "$3" 2>/dev/null || true)
+  while IFS= read -r v; do [[ "$v" =~ $VAULT ]] && seen+=("$v"); [ ${#seen[@]} -le 50 ] || seen=("${seen[@]:1}"); done < <("$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/owner.ts" vault-lookup "$2" "$3" 2>/dev/null || true)
   exec "$FLOCK" -w 300 "$LOCK" "$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/owner.ts" adopt-vault "$2" "$3" --seen ${seen[@]+"${seen[@]}"}
 fi
 exec "$FLOCK" -w 300 "$LOCK" "$NODE" --no-warnings --env-file="$ENV_FILE" "$HOLDBACK/tools/procure/owner.ts" "$@"

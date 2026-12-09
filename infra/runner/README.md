@@ -285,7 +285,7 @@ This replaces step 1 above when the vault is set up from Slack. @Crow makes a ne
 
 1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/crow-procure/staged/`. The vault pays only the sellers that file lists, and its budget is salted with the file's SHA-256, so the runner's rules check passes.
 2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, Gofer's bot ID in `requesters`). The setup works while the current vault is still owned by a key; the other vault commands refuse until the runner uses a passkey vault.
-   - Optional: list your passkey wallet's address in the `owner` section as `"wallets": ["0x…"]`. approve.crow.direct shows it after Face ID, and it stays the same for your passkey. With it, @Crow adopts only a vault your wallet owns, without asking. Without it, @Crow asks you to pick the vault with a button.
+   - Optional: list your passkey wallet's address in the `owner` section as `"wallets": ["0x…"]`. approve.crow.direct shows it after Face ID, and it stays the same for your passkey. With it, @Crow looks only at the vault your wallet would own and adopts it without asking, and refuses any other. Without it, @Crow asks you to pick the vault with a button.
 3. **Deploy with the staged rules:**
 
 ```bash
@@ -294,7 +294,7 @@ infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
 
 4. **Ask in `#procurement`,** or let Gofer ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence of what the vault creates (the limits, the sellers, the funding) and an "Approve with passkey" button.
 5. **Approve on the page:** press the button, check that the page shows the same limits and sellers, approve with Face ID or Touch ID, then add the money by card or bank transfer (Stripe test mode).
-6. **Wait for the thread, then compare addresses:** within about 30 s of the approval, @Crow either says "The new vault is live", or posts a "Use vault 0x… (owner 0x…)" button for each vault that passes its checks (the vault comes from the Crow Vault factory, a contract wallet owns it, and its budget belongs to the new agent key, is salted with the staged rules file, is active, and uses Crow's seller list). Compare the vault address and the owner wallet with the ones your approval page showed after Face ID. Press the button only for that vault. If the thread names a vault or wallet you do not recognise, press nothing and tell a session: someone else approved the same link.
+6. **Wait for the thread, then compare addresses:** within about 30 s of the approval, @Crow either says "The new vault is live", or posts a "Use vault 0x… (owner 0x…)" button for each vault that passes its checks (the vault comes from the Crow Vault factory, a contract wallet owns it, and its budget belongs to the new agent key, is salted with the staged rules file, is active, and uses Crow's seller list). Compare the full vault address and owner wallet, shown under the buttons, with the ones your approval page showed after Face ID. Press the button only for that vault. If the thread names a vault or wallet you do not recognise, press nothing and tell a session: someone else approved the same link.
 7. **Deploy once more, without `--agent`,** so the server's `owner.json` names the new vault. Until then, `show limits`, `set limits`, `add seller` and `pause spending` refuse.
 
 ```bash
@@ -303,7 +303,7 @@ infra/runner/deploy.sh --host $CROW_RUNNER
 
 8. **Back up the new keys,** as after a new seller ("Rafa's step after each new seller" above).
 
-If the thread says "The setup link expired, and no vault was adopted", nothing moved; ask again for a new link. Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault /srv/crow/agents/owner /srv/crow/agents/agent-<id>` as `crow-runner`.
+If the thread says "The setup link expired, and no vault was adopted", nothing moved; ask again for a new link. Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires, except that yours replaces one Gofer started. To drop a waiting setup, type `@Crow cancel vault setup`. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault /srv/crow/agents/owner /srv/crow/agents/agent-<id>` as `crow-runner`.
 
 ### A vault owned by a key
 

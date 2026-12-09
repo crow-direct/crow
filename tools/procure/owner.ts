@@ -523,7 +523,7 @@ const ADDRESS = /^0x[0-9a-f]{40}$/;
 const SETUP_FOLDER = /^agent-[0-9a-f]{8}$/;
 export const SETUP_VAULT_NAME = 'Procurement';
 
-export interface SetupWant { perPayment: string; perDay: string; lifetime: string; fund: string; days: string }
+export interface SetupWant { perPayment: string; perDay: string; lifetime: string; fund: string; days: string; by?: 'owner' | 'bot' }
 
 export interface SetupChain {
   chainId(): Promise<number>;
@@ -532,6 +532,7 @@ export interface SetupChain {
   isContract(address: string): Promise<boolean>;
   grantIn(vault: string, agent: string): Promise<(GrantState & { paused?: boolean }) | null>;
   allowList(): Promise<string>;
+  ownerVaultOf(wallet: string): Promise<string>;
 }
 
 export type VaultLookup = (agent: string) => Promise<string[]>;
@@ -591,8 +592,8 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
   if (!SETUP_DAYS.test(String(want.days))) throw new Error('days takes a whole number from 1 to 99999. Nothing changed.');
   if (BigInt(want.perPayment) > BigInt(want.perDay) || BigInt(want.perDay) > BigInt(want.lifetime)) throw new Error('per payment must be at most per day, and per day at most the lifetime. Nothing changed.');
   const nowS = o.nowS ?? Math.floor(Date.now() / 1000);
-  const open = openSetup(dir, nowS);
-  if (open) throw new Error(`a vault setup is already waiting for approval (${basename(open)}): approve or let its link expire first. Nothing changed.`);
+  const open = openSetup(dir, nowS, want.by === 'owner');
+  if (open) throw new Error(`a vault setup is already waiting for approval (${basename(open)}): approve it, let its link expire, or have an owner cancel it with "cancel vault setup". Nothing changed.`);
   const s = setupStaged(dir);
   const sellers = setupSellers(s.rules);
   if (sellers.length === 0) throw new Error(`the staged rules file ${s.name} names no seller the vault could pay. Nothing changed.`);
@@ -614,7 +615,7 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
     `  the budget is salted with the SHA-256 of the staged rules ${s.name}: ${salt}`,
     ...sellers.map((x) => `  approved seller ${plain(x.vendor, 40)}: ${x.entry}`),
   ];
-  writeFileSync(join(folder, PLANNED), `${JSON.stringify({ kind: 'setup', newAgent: n.agent, rules: salt, staged: s.name, expiresAt })}\n`, { mode: 0o600, flag: 'wx' });
+  writeFileSync(join(folder, PLANNED), `${JSON.stringify({ kind: 'setup', newAgent: n.agent, rules: salt, staged: s.name, expiresAt, by: want.by === 'owner' ? 'owner' : 'bot' })}\n`, { mode: 0o600, flag: 'wx' });
   return { action: 'setup', says, lines, query, url: `${c.approve.base}/r?${query}`, expiresAt, setup: { newAgent: n.agent, newFolder: folder, rulesSha256: salt } };
 }
 
@@ -645,14 +646,30 @@ export function setupFolders(dir: string): Array<{ folder: string; rec: J }> {
   });
 }
 
-export function openSetup(dir: string, nowS: number): string | null {
+export function openSetup(dir: string, nowS: number, replaceBot = false): string | null {
   const cfg = readOwnerConfig(dir);
   let open: string | null = null;
   for (const { folder, rec } of setupFolders(dir)) {
-    if (Number(rec.expiresAt) > nowS) { open = folder; continue; }
-    if (Number(rec.expiresAt) + SETUP_GRACE_S < nowS && realpathSync(folder) !== realpathSync(cfg.agentLink)) rmSync(folder, { recursive: true, force: true });
+    const current = realpathSync(folder) === realpathSync(cfg.agentLink);
+    if (Number(rec.expiresAt) > nowS) {
+      if (replaceBot && rec.by === 'bot' && !current) rmSync(folder, { recursive: true, force: true });
+      else open = folder;
+      continue;
+    }
+    if (Number(rec.expiresAt) + SETUP_GRACE_S < nowS && !current) rmSync(folder, { recursive: true, force: true });
   }
   return open;
+}
+
+export function cancelSetups(dir: string): string[] {
+  const cfg = readOwnerConfig(dir);
+  const gone: string[] = [];
+  for (const { folder } of setupFolders(dir)) {
+    if (realpathSync(folder) === realpathSync(cfg.agentLink)) continue;
+    rmSync(folder, { recursive: true, force: true });
+    gone.push(folder);
+  }
+  return gone;
 }
 
 export function setupAgentOf(dir: string, folder: string): { at: string; agent: string; rec: J } | { refused: string } {
@@ -699,7 +716,13 @@ export async function adoptVault(dir: string, folder: string, chain: SetupChain,
   const list = lc(await chain.allowList());
   if (!ADDRESS.test(list) || list === ZERO_ADDRESS) throw new Error("the deployment names no seller list, so a budget's list cannot be checked");
   if (o.pick !== undefined && !ADDRESS.test(lc(o.pick))) throw new Error('the vault is an address');
-  const candidates = o.pick !== undefined ? [lc(o.pick)] : [...new Set((await lookup(s.agent)).map(lc).filter((v) => ADDRESS.test(v)))].slice(0, 50);
+  const owned: string[] = [];
+  if (o.pick === undefined && cfg.wallets.length) {
+    for (const w of cfg.wallets) {
+      try { owned.push(lc(await chain.ownerVaultOf(w))); } catch (e) { o.log?.(`the vault of wallet ${w} could not be computed: ${String((e as Error).message).replace(/[^\x20-\x7e]/g, '?').slice(0, 120)}`); }
+    }
+  }
+  const candidates = o.pick !== undefined ? [lc(o.pick)] : cfg.wallets.length ? [...new Set(owned.filter((v) => ADDRESS.test(v)))] : [...new Set((await lookup(s.agent)).map(lc).filter((v) => ADDRESS.test(v)))].slice(-50);
   const ok: Candidate[] = [];
   const why: string[] = [];
   for (const v of candidates) {
@@ -717,7 +740,11 @@ export async function adoptVault(dir: string, folder: string, chain: SetupChain,
     const k = c.grant.caps;
     return { status: 'done', vault: c.vault, newAgent: s.agent, principal: c.principal, ownersWallet: cfg.wallets.includes(c.principal), grant: c.grant.id, caps: { perPayment: shown(k.perSpend, cfg.decimals), perPeriod: shown(k.perPeriod, cfg.decimals), periodSec: k.period, lifetime: shown(k.lifetime, cfg.decimals), expiresAt: k.expiresAt } };
   };
-  if (o.pick !== undefined) return ok[0] ? adopt(ok[0]) : { status: 'refused', why: why[0] ?? `the vault ${o.pick} holds no budget for this agent` };
+  if (o.pick !== undefined) {
+    if (!ok[0]) return { status: 'refused', why: why[0] ?? `the vault ${o.pick} holds no budget for this agent` };
+    if (cfg.wallets.length && !cfg.wallets.includes(ok[0].principal)) return { status: 'refused', why: `the vault ${ok[0].vault} is owned by contract wallet ${ok[0].principal}, which is not one of the owners' wallets in owner.json` };
+    return adopt(ok[0]);
+  }
   const pinned = ok.filter((c) => cfg.wallets.includes(c.principal));
   if (pinned.length === 1) return adopt(pinned[0]!);
   const offer = cfg.wallets.length ? pinned : ok;
@@ -755,6 +782,12 @@ async function setupChainFor(dir: string): Promise<SetupChain> {
       return { id: `0x${id.toString(16).padStart(64, '0')}`, parent: String(g.parent), closed: g.closed, paused: g.paused, open: Number(g.open), caps: { perSpend: String(c.perSpend), perPeriod: String(c.perPeriod), lifetime: String(c.lifetime), maxOpen: Number(c.maxOpen), period: Number(c.period), expiresAt: Number(c.expiresAt), mayDelegate: c.mayDelegate, list: String(c.list).toLowerCase() } };
     },
     allowList: async () => String(deployment(await pub.getChainId()).allowList ?? ''),
+    ownerVaultOf: async (wallet) => {
+      const { keccak256 } = await import('viem');
+      const token = (await pub.readContract({ address: cfg.vault as `0x${string}`, abi: parseAbi(['function token() view returns (address)']), functionName: 'token' })) as `0x${string}`;
+      const factory = String(deployment(await pub.getChainId()).factory) as `0x${string}`;
+      return String(await pub.readContract({ address: factory, abi: parseAbi(['function addressOf(address principal, address token, bytes32 salt) view returns (address)']), functionName: 'addressOf', args: [wallet as `0x${string}`, token, keccak256(wallet as `0x${string}`)] }));
+    },
   };
 }
 
@@ -813,15 +846,19 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
     return 0;
   }
   if (cmd === 'setup') {
-    const [perPayment, perDay, lifetime, fund, days, ...extra] = rest;
-    if (extra.length || days === undefined) throw new Error('setup <owner folder> <per payment> <per day> <lifetime> <fund> <days>: whole dollars and whole days');
-    const ap = await setupCommand(dir, { perPayment: perPayment!, perDay: perDay!, lifetime: lifetime!, fund: fund!, days });
+    const [perPayment, perDay, lifetime, fund, days, by, ...extra] = rest;
+    if (extra.length || days === undefined || (by !== 'owner' && by !== 'bot')) throw new Error('setup <owner folder> <per payment> <per day> <lifetime> <fund> <days> owner|bot: whole dollars and whole days, then who asked');
+    const ap = await setupCommand(dir, { perPayment: perPayment!, perDay: perDay!, lifetime: lifetime!, fund: fund!, days, by });
     console.log(JSON.stringify({ approve: ap, lines: ap.lines }));
+    return 0;
+  }
+  if (cmd === 'cancel-setup') {
+    console.log(JSON.stringify({ cancelled: cancelSetups(dir) }));
     return 0;
   }
   if (cmd === 'vault-lookup') {
     const a = setupAgentOf(dir, String(rest[0]));
-    if ('refused' in a) return 0;
+    if ('refused' in a || readOwnerConfig(dir).wallets.length) return 0;
     for (const v of await approveLookup(readOwnerConfig(dir).approve.base)(a.agent)) console.log(v.toLowerCase());
     return 0;
   }
