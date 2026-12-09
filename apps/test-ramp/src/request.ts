@@ -50,22 +50,19 @@ export const knownSellers = new Map<string, { seller: string; adjudicators: stri
 const fourOf = (entry: string): string => entry.split(',').map((x) => x.trim().toLowerCase()).join(',');
 
 export const sellerLabel = (entry: string): string => {
-  if (!entry.includes(',')) return `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`;
-  const [p, a, f, x] = entry.split(',') as [string, string, string, string];
-  const known = knownSellers.get(fourOf(entry));
-  if (known) return `${known.seller}, paid at ${p.slice(0, 6)}…${p.slice(-4)}, judged by ${known.adjudicators}`;
-  return `a seller your agent named, not checked by Crow: paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`;
+  if (!entry.includes(',')) return 'a payee given only by a code: ask your agent who it is before you approve';
+  const four = fourOf(entry);
+  const known = knownSellers.get(four);
+  if (known) return `${known.seller}, with ${known.adjudicators}`;
+  const usual = [...knownSellers].find(([k]) => k.split(',').slice(1).join(',') === four.split(',').slice(1).join(','))?.[1];
+  return `a payee Crow has not checked, with ${usual ? usual.adjudicators : 'judges Crow does not know'}`;
 };
 
 export const sellerLines = (entry: string): string[] => {
-  const full = `In full: ${sellerLabel(entry)}`;
-  if (!entry.includes(',')) return ['• a seller given only by a code, not checked by Crow: ask your agent who it is before you approve', full];
+  if (!entry.includes(',')) return [`• ${sellerLabel(entry)}`, `In full: the payee's code is ${entry.trim().toLowerCase()}`];
   const [p, a, f, x] = fourOf(entry).split(',') as [string, string, string, string];
-  const paid = `paid at ${p.slice(0, 6)}…${p.slice(-4)}`;
-  const known = knownSellers.get(fourOf(entry));
-  if (known) return [`• ${known.seller}, ${paid}, judged by ${known.adjudicators}`, `In full: ${known.seller} is paid at ${p}`];
-  const usual = [...knownSellers].find(([k]) => k.split(',').slice(1).join(',') === [a, f, x].join(','))?.[1];
-  return [`• a seller your agent named (not checked by Crow), ${paid}, judged by ${usual ? usual.adjudicators : 'adjudicators Crow does not know'}`, full];
+  const who = knownSellers.get(fourOf(entry))?.seller ?? 'this payee';
+  return [`• ${sellerLabel(entry)}`, `In full: ${who} is paid at ${p}; disputes decided by ${a}, backup ${f}, appeals heard by ${x}`];
 };
 
 export function vaultNameOf(v: string | null): string {

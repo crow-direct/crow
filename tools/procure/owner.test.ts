@@ -245,10 +245,10 @@ describe('the owner signer', () => {
     writeFileSync(join(w.dir, 'staged', 'next.json'), JSON.stringify({ ...quiet, tasks: [...quiet.tasks, PROTOCOLS], vendors: [TEST, LABV] }));
     const q = await planTask(w);
     expect(q.allows!.find((l) => l.startsWith('Changed purchase squares'))).toMatch(/Before: the quote was \{'url':'https:\/\/crow\.direct\/q'\}, now \{'defaults':'https:\/\/crow\.direct\/d','url':'https:\/\/crow\.direct\/other'\}; check rows \(not required\) \(copy 2\) added\.$/);
-    expect((await planApproval(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, NOW, w.newFolder)).says).toMatch(/\(Crow's test seller, the robotics lab \(new, paid at 0x6969…6969\)\)/);
+    expect((await planApproval(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, NOW, w.newFolder)).says).toMatch(/\(Crow's test seller, the robotics lab \(new\)\)/);
     stage(w.dir, 'next.json', next);
-    expect(ap.says).toMatch(/\(Crow's test seller \(paid at 0x6666…6666, new adjudicator 0x[0-9a-f]{4}…[0-9a-f]{4}\)\)/);
-    expect(ap.says).toMatch(/It also changes: the purchase squares; the seller crow-test; the checks every purchase must carry; the accepted adjudicators\.$/);
+    expect(ap.says).toMatch(/\(Crow's test seller \(paid at a new address, a new judge who decides disputes, a new backup judge who decides disputes, a new judge who hears appeals\)\)/);
+    expect(ap.says).toMatch(/It also changes: the purchase squares; the seller crow-test; the checks every purchase must carry; the judges who decide disputes\.$/);
   });
 
   it('refuses a staged rules file that changes nothing, byte for byte or only reformatted', async () => {
@@ -355,7 +355,8 @@ describe('owner changes for a vault owned by a passkey', () => {
     expect(u.searchParams.getAll('seller')).toEqual([SELLER, LAB].map((s) => [s, ADJ.primary, ADJ.fallback, ADJ.appeal].join(',')));
     expect(u.searchParams.get('close')).toBe('1');
     expect(u.searchParams.get('expires')).toBe(String(NOW + 86400));
-    expect(r.approve.says).toBe("Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (Crow's test seller, the robotics lab (new, paid at 0x6969…6969)), and close the old budget.");
+    expect(r.approve.says).toBe("Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (Crow's test seller, the robotics lab (new)), and close the old budget.");
+    expect(r.approve.details).toEqual([`the robotics lab: paid at ${LAB}; disputes decided by ${ADJ.primary}, backup ${ADJ.fallback}, appeals heard by ${ADJ.appeal}`]);
     expect(r.approve.adopt).toEqual({ newAgent: NEW, newFolder: join(w.root, 'agent-new') });
     expect(existsSync(join(w.dir, 'pending'))).toBe(false);
     expect(w.sent).toEqual([]);
@@ -377,15 +378,22 @@ describe('owner changes for a vault owned by a passkey', () => {
     expect(w.sent).toEqual([]);
   });
 
-  it('names each payee the vault has not paid before with a short payout address, and a new adjudicator set by its primary (crow#1019)', async () => {
+  it.each([
+    ['a known seller paid at a new address', [{ ...TEST, payout: `0x${'66'.repeat(20)}` }, LABV], ADJ, "(Crow's test seller (paid at a new address), the robotics lab (new))"],
+    ['a known seller pointed at another seller\'s address', [{ ...TEST, payout: LAB }, LABV], ADJ, "(Crow's test seller (paid at a new address), the robotics lab (new))"],
+    ['only the backup judge changed', [TEST, LABV], { ...ADJ, fallback: `0x${'bc'.repeat(20)}` }, "(Crow's test seller (a new backup judge who decides disputes), the robotics lab (new, a new backup judge who decides disputes))"],
+    ['only the appeal judge changed', [TEST, LABV], { ...ADJ, appeal: `0x${'bd'.repeat(20)}` }, "(Crow's test seller (a new judge who hears appeals), the robotics lab (new, a new judge who hears appeals))"],
+  ])('names what changed for each payee, with no address in the sentence and every address in the details (crow#1019): %s', async (_, vendors, adj, words) => {
     const w = world({ passkey: true, noKey: true });
-    const evil = { primary: `0x${'bb'.repeat(20)}`, fallback: `0x${'bc'.repeat(20)}`, appeal: `0x${'bd'.repeat(20)}` };
-    const next: J = rules([{ ...TEST, payout: `0x${'66'.repeat(20)}` }, LABV]);
-    next.acceptAdjudicators = [evil];
+    const next: J = rules(vendors);
+    next.acceptAdjudicators = [adj];
     stage(w.dir, 'moved.json', next);
     const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'robotics lab' }, { nowS: NOW, newFolder: w.newFolder });
-    expect(r.approve.says).toContain("paying only 2 approved sellers (Crow's test seller (paid at 0x6666…6666, new adjudicator 0xbbbb…bbbb), the robotics lab (new, paid at 0x6969…6969, new adjudicator 0xbbbb…bbbb))");
-    expect(new URL(r.approve.url).searchParams.getAll('seller')).toEqual([`0x${'66'.repeat(20)}`, LAB].map((s) => [s, evil.primary, evil.fallback, evil.appeal].join(',')));
+    expect(r.approve.says).toContain(`paying only 2 approved sellers ${words}`);
+    expect(r.approve.says).not.toMatch(/0x|adjudicator/);
+    const pays = (vendors[0] as J).payout ?? SELLER;
+    expect(r.approve.details).toContain(`Crow's test seller: paid at ${pays}; disputes decided by ${adj.primary}, backup ${adj.fallback}, appeals heard by ${adj.appeal}`);
+    expect(new URL(r.approve.url).searchParams.getAll('seller')).toEqual([...new Set([pays, LAB])].map((s: string) => [s, adj.primary, adj.fallback, adj.appeal].join(',')));
   });
 
   it('refuses a budget link with more than 20 seller entries', async () => {

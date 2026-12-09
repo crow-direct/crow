@@ -450,7 +450,7 @@ describe('owner commands', () => {
   it('posts the budget link for a new seller, then says when the runner moved to the new agent', async () => {
     let live = 0;
     const own = fakeRunner((args) => {
-      if (args[0] === 'plan') return { lines: [{ approve: { action: 'budget', says: 'Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab).', url: 'https://approve.crow.direct/r?action=budget&vault=0xbe&agent=0xa2&from=1&rules=0x00&seller=0x01&seller=0x02&expires=1', adopt: { newAgent: '0xa2', newFolder: '/agent-0a1b2c3d' } } }] };
+      if (args[0] === 'plan') return { lines: [{ approve: { action: 'budget', says: 'Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, the robotics lab (new)).', details: [`the robotics lab: paid at 0x${'69'.repeat(20)}; disputes decided by 0x${'7c'.repeat(20)}, backup 0x${'6d'.repeat(20)}, appeals heard by 0x${'0c'.repeat(20)}`, 'bad <!channel> ‮ line'], url: 'https://approve.crow.direct/r?action=budget&vault=0xbe&agent=0xa2&from=1&rules=0x00&seller=0x01&seller=0x02&expires=1', adopt: { newAgent: '0xa2', newFolder: '/agent-0a1b2c3d' } } }] };
       if (args[0] === 'adopt') return { lines: [++live < 3 ? { status: 'waiting' } : { status: 'done', newAgent: '0xa2' }] };
       return {};
     });
@@ -458,6 +458,8 @@ describe('owner commands', () => {
     await a.handle(mention({ user: 'UOWNER', ts: '1764670031.000100', text: '<@UCROW> add seller the robotics lab' }));
     assert.deepEqual(own.calls[0]!.args, ['plan', '/owner', 'seller', 'the', 'robotics', 'lab']);
     assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOWNER> Give a new agent key the current budget under the staged rules with-lab\.json/);
+    assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /0x6969/);
+    assert.equal(made('chat.postMessage')[0]!.body.blocks[2].elements[0].text, `Details, every address in full:\nthe robotics lab: paid at 0x${'69'.repeat(20)}; disputes decided by 0x${'7c'.repeat(20)}, backup 0x${'6d'.repeat(20)}, appeals heard by 0x${'0c'.repeat(20)}`);
     await until(() => made('chat.postMessage').some((c) => /new budget is live/.test(String(c.body.text))));
     assert.deepEqual(own.calls.filter((c) => c.args[0] === 'adopt').map((c) => c.args), [['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d']]);
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The new budget is live. Agent 0xa2 now buys under the new rules.');
