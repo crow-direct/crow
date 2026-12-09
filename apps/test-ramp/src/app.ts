@@ -10,9 +10,10 @@ import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKE
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
+import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
 import { checkLink, checkRequest, knownSellers } from './request.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
-import { b64urlToBytes, publicKeyFromSpki } from './webauthn.ts';
+import { b64urlToBytes } from './webauthn.ts';
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -27,6 +28,7 @@ export interface AppInput {
   opCodes?: { initial: Array<[string, OpCode]>; save(hash: string, code: OpCode | null): void };
   vaultMeta?: { initial: Array<[string, VaultMeta]>; save(vault: string, meta: VaultMeta): void };
   vaultBuy?: string;
+  owners?: RegisterStore;
 }
 
 export type Handler = (req: Request, client: string) => Promise<Response>;
@@ -143,6 +145,11 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const store = input.store;
   const book = new RequestBook(undefined, input.requests);
   const limiter = new LookupLimiter();
+  const crowVaults = (env['RAMP_CROW_VAULTS'] ?? '').split(',').map((v) => v.trim()).filter(Boolean);
+  if (crowVaults.some((v) => !ADDRESS.test(v))) throw new Error('refusing to start: RAMP_CROW_VAULTS lists Crow\'s own vaults, comma-separated addresses');
+  if (crowVaults.length === 0) console.warn(new Date().toISOString(), 'RAMP_CROW_VAULTS is empty: Crow\'s own vaults share the register-link and passkey caps with every other vault');
+  const registry = new OwnerRegistry(input.owners, undefined, crowVaults);
+  const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), holdsBudget: (vault, agent) => owner.holdsBudget(vault, agent) });
   const opCode = new Map<string, OpCode>(input.opCodes?.initial ?? []);
   const setCode = (hash: string, code: string | null): void => {
     const now = Date.now();
@@ -156,7 +163,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
   };
   const costly = new RateLimit(30, 10 * 60_000);
-  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout']);
+  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout', '/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim', '/owner/passkeys/prune']);
   const deps: RampDeps = {
     chain,
     store,
@@ -206,6 +213,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
       const url = new URL(req.url);
       const path = url.pathname;
       if (req.method === 'POST' && (COSTLY.has(path) || /^\/agent\/0x[0-9a-fA-F]{40}\/gas$/.test(path))) costly.take(visitorOf(client));
+      const routed = await ownerRoutes(req, client, origin);
+      if (routed) return routed;
       if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin, vaultBuySha));
       if (req.method === 'GET' && path === '/r' && url.search === '') return Response.redirect(`${origin}/`, 302);
       if (req.method === 'GET' && (path === '/r' || path === '/a' || path === '/a/' || /^\/a\/[a-z-]{7,60}$/.test(path))) return html(REQUEST_PAGE);
@@ -303,10 +312,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
       }
       if (req.method === 'POST' && path === '/r/prepare') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
-        const key = publicKeyFromSpki(b64urlToBytes(str(input['publicKey'], 'publicKey')));
         const src = queryFrom(input, client);
         await freshSellers();
         const checked = checkRequest(new URLSearchParams(src.query));
+        const key = keyForSetup(registry, input, checked.request.registered === true);
         const prepared = await owner.setup(key, checked.request);
         if (src.code) setCode(prepared.hash, src.code);
         keepCodes();

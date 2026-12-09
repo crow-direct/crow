@@ -14,6 +14,7 @@ export interface SetupRequest {
   agent: `0x${string}`;
   rules?: `0x${string}`;
   sellers?: Array<[`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`]>;
+  registered?: true;
 }
 
 export interface Checked {
@@ -101,6 +102,11 @@ export function checkRequest(params: URLSearchParams): Checked {
     fund: fund.toString(),
     agent: agentIn as `0x${string}`,
   };
+  const ownerIn = params.get('owner');
+  if (ownerIn !== null) {
+    if (ownerIn !== 'registered') throw new RangeError('owner= takes only "registered": the setup then uses the passkey registered as the owner.');
+    request.registered = true;
+  }
   const rulesIn = params.get('rules');
   if (rulesIn !== null) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(rulesIn)) throw new RangeError("rules must be the rules file's SHA-256: 0x followed by 64 hexadecimal characters.");
@@ -119,7 +125,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   const who = request.agentName || 'your agent';
   const ends = new Date(Date.now() + Number(daysIn) * 86_400_000).toUTCString().slice(5, 16);
   const summary = [
-    `Create a Crow Vault${request.org ? ` for ${request.org}` : ''} named "${request.vaultName}": the account that holds the money, controlled only by you. Your passkey is saved under this name`,
+    `Create a Crow Vault${request.org ? ` for ${request.org}` : ''} named "${request.vaultName}": the account that holds the money, controlled only by you. ${request.registered ? 'You approve with the passkey you registered as the owner' : 'Your passkey is saved under this name'}`,
     `Give the budget to ${who}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${who} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,

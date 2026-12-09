@@ -56,7 +56,7 @@ export class SlackApi {
     return typeof j.permalink === 'string' ? j.permalink : undefined;
   }
 
-  async ephemeral(m: { channel: string; user: string; text: string; thread_ts?: string }): Promise<void> {
+  async ephemeral(m: { channel: string; user: string; text: string; thread_ts?: string; blocks?: unknown[] }): Promise<void> {
     await this.send('chat.postEphemeral', m);
   }
 

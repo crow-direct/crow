@@ -2,6 +2,7 @@ import type { Address, Hex } from 'viem';
 import { createApp, type Env as AppEnv, type Handler, type OpCode, type VaultMeta } from './app.ts';
 import type { PendingRequest } from './codes.ts';
 import type { Pending } from './owner.ts';
+import type { IssuedToken, Registration, StoredPasskey } from './register.ts';
 import type { MintRecord, Store } from './ramp.ts';
 import VAULT_BUY from './vault-buy.mjs.txt';
 
@@ -62,6 +63,10 @@ export class Ramp {
       const requests = [...(await storage.list<PendingRequest>({ prefix: 'req:' })).values()];
       const ops = [...(await storage.list<Pending>({ prefix: 'op:' }))].map(([k, v]): [Hex, Pending] => [k.slice(3) as Hex, v]);
       const codes = [...(await storage.list<OpCode>({ prefix: 'opcode:' }))].map(([k, v]): [string, OpCode] => [k.slice(7), v]);
+      const regs = [...(await storage.list<Registration>({ prefix: 'owner-reg:' })).values()];
+      const tokens = [...(await storage.list<IssuedToken>({ prefix: 'owner-token:' }))].map(([k, v]): [string, IssuedToken] => [k.slice(12), v]);
+      const passkeys = [...(await storage.list<StoredPasskey>({ prefix: 'passkey:' }))].map(([k, v]): [string, StoredPasskey] => [k.slice(8), v]);
+      const nonces = [...(await storage.list<number>({ prefix: 'prune-nonce:' }))].map(([k, v]): [string, number] => [k.slice(12), v]);
       const metas = [...(await storage.list<VaultMeta>({ prefix: 'vault:' }))].map(([k, v]): [string, VaultMeta] => [k.slice(6), v]);
       return createApp({
         env: strings(this.env),
@@ -74,6 +79,7 @@ export class Ramp {
         vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },
         opCodes: { initial: codes, save: (hash, code) => void (code === null ? storage.delete(`opcode:${hash}`) : storage.put(`opcode:${hash}`, code)) },
         vaultBuy: VAULT_BUY,
+        owners: { tokens, registrations: regs, passkeys, nonces, save: (key, value) => void (value ? storage.put(key, value) : storage.delete(key)) },
       });
     });
     this.app.catch(() => {

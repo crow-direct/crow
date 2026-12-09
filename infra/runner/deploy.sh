@@ -7,7 +7,7 @@ REPO=https://github.com/crow-direct/crow
 die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
 pack() { if tar --no-xattrs --no-mac-metadata -cf /dev/null -T /dev/null 2>/dev/null; then COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata "$@"; else tar "$@"; fi; }
 
-host=""; ref=main; agent=""; staged=""; yes=0; grant_check=""
+host=""; ref=main; agent=""; staged=""; yes=0; grant_check=""; register=""
 vault="$HOME/crow-procure/vault-client"
 config="$HOME/crow-slack/config.json"
 user=crow
@@ -20,11 +20,19 @@ while [ $# -gt 0 ]; do
     --vault-client) vault="${2:-}"; shift 2 ;;
     --config) config="${2:-}"; shift 2 ;;
     --user) user="${2:-}"; shift 2 ;;
+    --register-owner) register="${2:-}"; shift 2 ;;
     --yes) yes=1; shift ;;
     *) die "unknown option $1" ;;
   esac
 done
-[ -n "$host" ] || die "usage: infra/runner/deploy.sh --host <server address> [--ref main] [--agent <agent folder>] [--staged <staged rules folder>]"
+[ -n "$host" ] || die "usage: infra/runner/deploy.sh --host <server address> [--ref main] [--agent <agent folder>] [--staged <staged rules folder>] [--register-owner <owner code>]"
+[ -f "$config" ] || die "no Slack app config at $config"
+
+if [ -n "$register" ]; then
+  [ -t 0 ] || die "standard input is not a terminal: registering an owner needs a typed yes, and --yes does not give it. Nothing was written or sent"
+  issuer="$(ssh -o BatchMode=yes "$user@$host" 'sudo cat /srv/crow/agents/current/agent.json' | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => { const a = String(JSON.parse(s).agent ?? ""); if (!/^0x[0-9a-fA-F]{40}$/.test(a)) process.exit(3); process.stdout.write(a); });')" || die "the server's current agent could not be read, so the owner code's issuer cannot be checked. Nothing was written or sent"
+  node --no-warnings "$ROOT/tools/procure/owner.ts" register-owner "$config" "$register" --issuer "$issuer" || die "the owner was not registered. Nothing was sent"
+fi
 
 if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"; else
   sha="$(git ls-remote "$REPO" "refs/heads/$ref" | cut -f1)"
@@ -40,13 +48,13 @@ clean() { [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ] || die
 clean "$vault"
 vault_sha="$(git -C "$vault" rev-parse HEAD)"
 [ -d "$vault/out" ] || die "$vault has no out/ folder: run forge build there first"
-[ -f "$config" ] || die "no Slack app config at $config"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git -C "$ROOT" show "$sha:infra/runner/server-config.mjs" > "$work/server-config.mjs" || die "holdback $sha has no infra/runner/server-config.mjs"
 node "$work/server-config.mjs" slack "$config" > "$work/slack-config.json"
 node -e 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!c.teamId || !Array.isArray(c.runner)) process.exit(3);' "$work/slack-config.json" 2>/dev/null || die "the Slack config for the server came out empty or broken: nothing was sent"
+owners="$(node -e 'const w = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).owner?.wallets ?? []; process.stdout.write(w.length === 0 ? "none registered" : `${w.length} registered`);' "$work/slack-config.json")"
 
 if [ -n "$agent" ]; then
   [ -f "$agent/agent.json" ] && [ -f "$agent/rules.json" ] || die "$agent is not an agent folder (agent.json, rules.json)"
@@ -82,6 +90,7 @@ deploy: Crow's always-on runner
   Slack app:        apps/slack-app at $sha
   Vault client:     $vault_sha ($vault, with its out/ ABIs)
   Slack app config: $config, with the server's runner and folder
+  Owner passkeys:   $owners
   Agent folder:     ${agent:-not moved; the server keeps its own}${agent:+ (agent.json and rules.json only; the key files come from 1Password)}
   Rules on chain:   ${agent:+$grant_check}${agent:-not checked; no agent folder is sent}
   Staged rules:     ${staged:-not sent; the server keeps its own}${staged:+ (every *.json; they replace the staged rules on the server)}

@@ -27,7 +27,8 @@ shape() { case "$1" in
   esac ;;
   adopt|adopt-vault) [ $# = 3 ] && [[ "$3" =~ $NEW ]] ;;
   setup) [ $# = 8 ] && [[ "$3" =~ $DOLLARS ]] && [[ "$4" =~ $DOLLARS ]] && [[ "$5" =~ $DOLLARS ]] && [[ "$6" =~ $DOLLARS ]] && [[ "$7" =~ $DAYS ]] && { [ "$8" = owner ] || [ "$8" = bot ]; } ;;
-  cancel-setup) [ $# = 2 ] ;;
+  cancel-setup|prune-passkeys) [ $# = 2 ] ;;
+  register) [ $# = 3 ] && { [ "$3" = owner ] || [ "$3" = bot ]; } ;;
   *) return 1 ;;
 esac; }
 if ! shape "$@"; then
@@ -36,8 +37,9 @@ if ! shape "$@"; then
     plan) die "plan takes: limits <per payment> <per day> <lifetime> | seller <up to 12 words of letters, digits and . _ ' -> | pause | resume" ;;
     adopt|adopt-vault) die "$1 takes: $AGENTS/agent-<8 hex digits>" ;;
     setup) die "setup takes: <per payment> <per day> <lifetime> <fund> in whole dollars, then <days>, then owner or bot" ;;
-    cancel-setup) die "cancel-setup takes only the owner folder" ;;
-    *) die "takes show, plan, adopt, setup, cancel-setup or adopt-vault: the owners approve on approve.crow.direct, never here" ;;
+    cancel-setup|prune-passkeys) die "$1 takes only the owner folder" ;;
+    register) die "register takes: owner or bot" ;;
+    *) die "takes show, plan, adopt, setup, cancel-setup, adopt-vault, register or prune-passkeys: the owners approve on approve.crow.direct, never here" ;;
   esac
 fi
 [ -r "$ENV_FILE" ] || die "the runner's keys are not loaded: sudo systemctl restart crow-secrets"

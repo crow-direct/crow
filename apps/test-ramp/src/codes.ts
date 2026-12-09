@@ -1,4 +1,4 @@
-import { verifyMessage, type Address, type Hex } from 'viem';
+import { keccak256, verifyMessage, type Address, type Hex } from 'viem';
 
 const WORDS: readonly (readonly string[])[] = [
   'amber brave calm clever cosy crisp curious daring eager early fancy gentle giant golden happy honest humble jolly keen kind lively lucky merry mighty modest noble patient polite proud quick quiet rapid rosy royal rustic shiny silent silver simple sleepy smart snowy sunny swift tidy tiny upbeat velvet vivid warm wise witty young zesty bold bright cheerful dapper fresh frosty grand nimble playful steady'.split(' '),
@@ -10,6 +10,16 @@ const WORDS: readonly (readonly string[])[] = [
 export function vaultNameFor(agent: string): string {
   const hex = agent.toLowerCase().replace(/^0x/, '');
   return [0, 1, 3, 4].map((list, i) => { const words = WORDS[list]!; return words[parseInt(hex.slice(i * 8, i * 8 + 8), 16) % words.length]; }).join(' ');
+}
+
+export const PASSKEY_NAME_WORDS = 6;
+
+export function passkeyName(wallet: string, code: string): string {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) throw new RangeError('not a wallet address');
+  const norm = normalizeCode(code);
+  if (!norm) throw new RangeError('not an owner code');
+  const h = keccak256(new TextEncoder().encode(`crow owner passkey name\n${wallet.toLowerCase()}\n${norm}`)).slice(2);
+  return Array.from({ length: PASSKEY_NAME_WORDS }, (_, i) => { const words = WORDS[i % WORDS.length]!; return words[parseInt(h.slice(i * 8, i * 8 + 8), 16) % words.length]; }).join(' ');
 }
 
 export const MAX_LIFETIME_S = 24 * 3600;

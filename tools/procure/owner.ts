@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -605,12 +605,12 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
   const n = agentOf(folder);
   if (!ADDRESS.test(n.agent) || n.vault !== ZERO_ADDRESS) throw new Error('the new agent folder is not a fresh one with no vault. Nothing changed.');
   if (rulesHash(readFileSync(join(folder, 'rules.json'))) !== salt) throw new Error("the new agent folder's rules file is not the staged one. Nothing changed.");
-  const q: Array<[string, string]> = [['action', 'setup'], ['agent', n.agent], ['vaultName', SETUP_VAULT_NAME], ['perPurchase', want.perPayment], ['perDay', want.perDay], ['total', want.lifetime], ['days', want.days], ['fund', want.fund], ['rules', salt], ...sellers.map((x): [string, string] => ['seller', x.entry])];
+  const q: Array<[string, string]> = [['action', 'setup'], ['agent', n.agent], ['vaultName', SETUP_VAULT_NAME], ['perPurchase', want.perPayment], ['perDay', want.perDay], ['total', want.lifetime], ['days', want.days], ['fund', want.fund], ['rules', salt], ['owner', 'registered'], ...sellers.map((x): [string, string] => ['seller', x.entry])];
   const expiresAt = nowS + LINK_LIFETIME_S;
   if (!(o.signed ?? c.approve.signed)) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
   const names = [...new Set(sellers.map((x) => x.vendor))];
-  const says = `Create a new vault owned by your passkey, with a budget for Crow's new buying key: ${dollars(want.perPayment)} per purchase, ${dollars(want.perDay)} per day and ${dollars(want.lifetime)} in total for ${want.days} days, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.map((x) => plain(x, 40)).join(', ')}) from the staged rules ${s.name}, then add ${dollars(want.fund)} in test dollars.`;
+  const says = `Create a new vault owned by your registered passkey, with a budget for Crow's new buying key: ${dollars(want.perPayment)} per purchase, ${dollars(want.perDay)} per day and ${dollars(want.lifetime)} in total for ${want.days} days, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.map((x) => plain(x, 40)).join(', ')}) from the staged rules ${s.name}, then add ${dollars(want.fund)} in test dollars.`;
   const lines = [
     `Set up a vault owned by a passkey for agent ${n.agent}:`,
     `  ${want.perPayment} per payment, ${want.perDay} per day, ${want.lifetime} lifetime, for ${want.days} days; fund ${want.fund}`,
@@ -711,7 +711,79 @@ async function checkCandidate(chain: SetupChain, v: string, agent: string, salt:
   return { vault: v, principal, grant: g };
 }
 
-export const NO_OWNER = 'Register as the owner first: Crow takes a new vault only from an owner registered with their passkey, and no owner is registered yet. Nothing changed.';
+export const NO_OWNER = 'Register as the owner first: Crow takes a new vault only from an owner registered with their passkey, and no owner is registered yet. Ask "@Crow register owner", open the page, then deploy with the owner code it shows. Nothing changed.';
+
+export const REGISTER_PATH = '/r?action=register';
+export const REGISTER_LINK_LIFE_S = 3600;
+export const REGISTER_SAYS = 'To register as the owner, open the page within an hour and create a passkey, or use the one you registered before. The page shows an owner code and a passkey name. If you deploy Crow yourself, the normal case, check at the deploy that it shows the same name. If someone else deploys, give them the code one way and say the name another way, for example aloud. Registering moves no money and approves nothing.';
+const TOKEN_MESSAGE = (token: string, asked: 'owner' | 'bot', expiresAt: number) => `Crow owner registration\n${token}\nasked by ${asked}\nexpires ${expiresAt}`;
+const PRUNE_MESSAGE = (vault: string, keep: string[], nonce: string, expiresAt: number) => `Crow owner passkeys to keep\n${vault.toLowerCase()}\n${[...keep].map((w) => w.toLowerCase()).sort().join(',')}\nnonce ${nonce}\nexpires ${expiresAt}`;
+const CODE_WORDS = /^[a-z]+([ -][a-z]+){4}$/;
+const BASE = /^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+
+export async function registerLink(dir: string, o: { nowS?: number; signer?: SignMessage; post?: Post; asked?: 'owner' | 'bot' } = {}): Promise<{ url: string; says: string; expiresAt: number }> {
+  const cfg = readOwnerConfig(dir);
+  const a = agentOf(cfg.agentLink);
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + REGISTER_LINK_LIFE_S;
+  const asked = o.asked ?? 'owner';
+  const s = await (o.signer ?? (await agentSigner(cfg.agentLink)))(TOKEN_MESSAGE(token, asked, expiresAt));
+  const r = await (o.post ?? httpPost)(`${cfg.approve.base}/owner/tokens`, { token, asked, agent: s.agent, vault: a.vault, expiresAt, signature: s.signature });
+  if (r.status !== 201) throw new Error(`approve.crow.direct did not take the register link (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/0x[0-9a-fA-F]+/g, '[hidden]').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`);
+  return { url: `${cfg.approve.base}${REGISTER_PATH}&t=${token}`, says: REGISTER_SAYS, expiresAt };
+}
+
+export async function prunePasskeys(dir: string, o: { nowS?: number; signer?: SignMessage; post?: Post } = {}): Promise<{ removed: number; kept: number }> {
+  const cfg = readOwnerConfig(dir);
+  const a = agentOf(cfg.agentLink);
+  const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + 300;
+  const nonce = randomBytes(32).toString('base64url');
+  const s = await (o.signer ?? (await agentSigner(cfg.agentLink)))(PRUNE_MESSAGE(a.vault, cfg.wallets, nonce, expiresAt));
+  const r = await (o.post ?? httpPost)(`${cfg.approve.base}/owner/passkeys/prune`, { agent: s.agent, vault: a.vault, keep: cfg.wallets, nonce, expiresAt, signature: s.signature });
+  if (r.status !== 200 || !Number.isInteger(r.json?.removed)) throw new Error(`approve.crow.direct did not clear the passkeys (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/0x[0-9a-fA-F]+/g, '[hidden]').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`);
+  return { removed: r.json.removed, kept: cfg.wallets.length };
+}
+
+export type Ask = (question: string) => Promise<string>;
+
+export async function registerOwner(config: string, code: string, o: { issuer: string; base?: string; post?: Post; ask: Ask; say: (line: string) => void; log: (line: string) => void }): Promise<{ added: boolean; passkeyName: string }> {
+  const words = code.trim().toLowerCase().split(/[\s-]+/).filter(Boolean).join(' ');
+  if (!CODE_WORDS.test(words)) throw new Error('the owner code is the five words the register page showed, such as brave-otter-paints-golden-lanterns. Nothing was written.');
+  if (!ADDRESS.test(lc(o.issuer))) throw new Error("the server's current agent could not be read, so the code's issuer cannot be checked. Nothing was written.");
+  const base = (o.base ?? APPROVE_BASE).replace(/\/+$/, '');
+  if (!BASE.test(base)) throw new Error('the register page address is not an https origin, such as https://approve.crow.direct. Nothing was written.');
+  const raw = readJson(config);
+  if (raw?.owner?.server !== 'passkey' || !Array.isArray(raw.owner.owners) || raw.owner.owners.length === 0) throw new Error('the Slack config has no owner section for a vault owned by a passkey: add "owner" with the owners\' Slack IDs and "server": "passkey" first. Nothing was written.');
+  const r = await (o.post ?? httpPost)(`${base}/owner/claim`, { code: words.split(' ').join('-') });
+  if (r.status === 404) throw new Error('this owner code is not known, has expired or was already used. Register again on the page, then deploy with the new code. Nothing was written.');
+  if (r.status === 503 && r.json?.type === 'full') throw new Error('Crow cannot take new owners right now, so nothing was written. The code still works for 30 minutes. To make room, clear the passkeys that are no longer owners: ssh crow@$CROW_RUNNER sudo -u crow-runner /usr/local/lib/crow/owner.sh prune-passkeys /srv/crow/agents/owner, then deploy again.');
+  if (r.status !== 200) throw new Error(`the register page did not answer (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)} Nothing was written.`);
+  const wallet = lc(r.json?.wallet);
+  if (!ADDRESS.test(wallet)) throw new Error('the register page answered without a passkey. Nothing was written.');
+  if (lc(r.json?.issuer) !== lc(o.issuer)) throw new Error("this owner code came from a register link Crow's agent on the server did not make. Ask @Crow for a new register link. Nothing was written.");
+  const { passkeyName } = await import('../../apps/test-ramp/src/codes.ts');
+  const name = passkeyName(wallet, words);
+  if (r.json?.passkeyName !== name) throw new Error('the register page and this machine name the passkey differently, so the answer cannot be trusted. Nothing was written.');
+  o.say('Owner registration');
+  o.say(`  Owner code:    ${words}`);
+  o.say(`  Passkey name:  ${name}`);
+  o.say('The register page showed a passkey name with the code. If you registered yourself, the normal case, compare it with your page. If the owner is someone else, the name must reach you another way than the code, for example aloud. If it is not the name above, answer no.');
+  const answer = await o.ask("Type yes to make this passkey an owner of Crow's vaults: ");
+  if (answer.trim() !== 'yes') throw new Error('stopped: the answer was not yes. Nothing was written.');
+  const wallets: string[] = Array.isArray(raw.owner.wallets) ? raw.owner.wallets.map(lc) : [];
+  const had = wallets.includes(wallet);
+  o.log(`${new Date().toISOString()} owner passkey "${name}" is wallet ${wallet}${had ? ', already listed' : ', added to owner.wallets'} in ${config}`);
+  if (had) {
+    o.say(`The passkey "${name}" was already an owner. Nothing changed.`);
+    return { added: false, passkeyName: name };
+  }
+  const tmp = `${config}.tmp`;
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, `${JSON.stringify({ ...raw, owner: { ...raw.owner, wallets: [...wallets, wallet] } }, null, 2)}\n`, { mode: statSync(config).mode & 0o777 });
+  renameSync(tmp, config);
+  o.say(`Registered: the passkey "${name}" is an owner in the Slack config, and reaches the server with this deploy.`);
+  return { added: true, passkeyName: name };
+}
 
 export async function adoptVault(dir: string, folder: string, chain: SetupChain, o: { nowS?: number; log?: (line: string) => void } = {}): Promise<J> {
   const cfg = readOwnerConfig(dir);
@@ -830,8 +902,37 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
 
 export async function main(argv: string[], o: { chain?: (dir: string) => Promise<OwnerChain> } = {}): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
-  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault <owner folder> …'); return 2; }
+  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|prune-passkeys <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>'); return 2; }
   const dir = resolve(dirRaw);
+  if (cmd === 'register') {
+    if (rest.length !== 1 || (rest[0] !== 'owner' && rest[0] !== 'bot')) throw new Error('register <owner folder> owner|bot');
+    console.log(JSON.stringify({ register: await registerLink(dir, { asked: rest[0] }) }));
+    return 0;
+  }
+  if (cmd === 'prune-passkeys') {
+    if (rest.length) throw new Error('prune-passkeys <owner folder>');
+    console.log(JSON.stringify(await prunePasskeys(dir)));
+    return 0;
+  }
+  if (cmd === 'register-owner') {
+    if (!process.stdin.isTTY) throw new Error('standard input is not a terminal: registering an owner needs a typed yes. Nothing was written.');
+    const at = rest.indexOf('--issuer');
+    const issuer = at >= 0 ? String(rest[at + 1] ?? '') : '';
+    const code = rest.filter((_, i) => at < 0 || (i !== at && i !== at + 1)).join(' ');
+    const rl = createInterface({ input: process.stdin, output: process.stderr });
+    try {
+      await registerOwner(dir, code, {
+        issuer,
+        ...(process.env['CROW_APPROVE_BASE'] ? { base: process.env['CROW_APPROVE_BASE'] } : {}),
+        ask: (q) => new Promise((ok) => rl.question(q, ok)),
+        say: (l) => process.stderr.write(`${l}\n`),
+        log: (l) => appendFileSync(join(dirname(dir), 'owner-registrations.log'), `${l}\n`, { mode: 0o600 }),
+      });
+    } finally {
+      rl.close();
+    }
+    return 0;
+  }
   if (cmd === 'request') {
     const [h, by] = rest;
     recordApproval(dir, String(h), String(by), new Date().toISOString());
@@ -899,7 +1000,7 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   }
-  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault <owner folder> …');
+  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|prune-passkeys <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>');
   return 2;
 }
 

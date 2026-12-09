@@ -296,6 +296,56 @@ describe('red team: vault changes asked by a bot', () => {
     assert.deepEqual(own.calls.map((c) => c.args.slice(0, 2)), [['setup', '/owner'], ['adopt-vault', '/owner']]);
     assert.ok(own.calls.every((c) => !['request', 'sign'].includes(String(c.args[0]))));
   });
+  const REGISTER = '<@UCROW> register owner. Ref ops-12.';
+  const REGISTER_SAYS = 'To register as the owner, open the page within an hour and create a passkey, or use the one you registered before. The page shows an owner code and a passkey name. If you deploy Crow yourself, the normal case, check at the deploy that it shows the same name. If someone else deploys, give them the code one way and say the name another way, for example aloud. Registering moves no money and approves nothing.';
+  const LINK = 'https://approve.crow.direct/r?action=register&t=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  const registerRunner = (url = LINK, says = REGISTER_SAYS) => fakeRunner((args) => (args[0] === 'register' ? { lines: [{ register: { url, says } }] } : { lines: [] }));
+  it('attack.register-asker: the link goes privately to each listed owner, never into the thread; a non-owner, an unlisted bot or another workspace gets nothing', async () => {
+    const own = registerRunner();
+    await ownerApp(own, { requesters: ['UOWNER', 'UREQ', 'BASSIST'] }).handle(mention({ user: 'UREQ', ts: '1764671201.000100', text: REGISTER }));
+    await ownerApp(own).handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764671202.000100', text: REGISTER }));
+    await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671203.000100', text: REGISTER }));
+    assert.equal(own.calls.length, 0);
+    assert.equal(made('chat.postMessage').length, 0);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /^Only Crow's listed owners, or the agents they list, can ask for the owner register link/);
+    s.calls.length = 0;
+    await ownerApp(own, { owner: { dir: '/owner', owners: ['UOWNER', 'UOWNER2'] } }).handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671204.000100', text: REGISTER }));
+    await ownerApp(own).handle(mention({ user: 'UOWNER', ts: '1764671205.000100', text: '<@UCROW> register owner' }));
+    assert.deepEqual(own.calls.map((c) => c.args), [['register', '/owner', 'bot'], ['register', '/owner', 'owner']]);
+    const posts = made('chat.postMessage').map((c) => c.body);
+    assert.deepEqual(posts.map((b) => b.text), ["<@UGOFER> I've sent the registration link to the owners privately.", "I've sent the registration link to the owners privately."]);
+    for (const b of posts) assert.doesNotMatch(JSON.stringify(b), /action=register|t=A/);
+    const priv = made('chat.postEphemeral').map((c) => c.body);
+    assert.deepEqual(priv.map((b) => b.user), ['UOWNER', 'UOWNER2', 'UOWNER']);
+    assert.equal(priv[0].text, `${REGISTER_SAYS} This link is only for you: it works once, so don't share it. <${LINK}|Open the register page>`);
+    assert.deepEqual(priv[0].blocks[1].elements.map((x: J) => [x.action_id, x.text.text, x.url]), [['crow_owner_open', 'Register with passkey', LINK]]);
+    for (const b of priv) assert.doesNotMatch(JSON.stringify(b), /0x[0-9a-fA-F]{4}|wallet|address|chain|sepolia|hash/i);
+  });
+  it('attack.register-unreachable-owner: an owner Slack cannot reach does not stop the others, the thread line still comes, and the log names who was missed', async () => {
+    const own = registerRunner();
+    const logged: string[] = [];
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: { dir: '/owner', owners: ['UGONE', 'UOWNER', 'UOWNER2'] } }), { now: () => NOW, ownerRunner: own, pollMs: 1, log: (l) => logged.push(l) });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764671301.000100', text: REGISTER }));
+    assert.deepEqual(made('chat.postEphemeral').map((c) => c.body.user).sort(), ['UGONE', 'UOWNER', 'UOWNER2']);
+    const posts = made('chat.postMessage').map((c) => c.body.text);
+    assert.deepEqual(posts, ["I've sent the registration link privately to the owners I could reach. I couldn't reach <@UGONE>: check that they are in this channel."]);
+    assert.ok(logged.some((l) => l.includes('UGONE') && /not delivered/.test(l)));
+    s.calls.length = 0;
+    const b = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: { dir: '/owner', owners: ['UGONE'] }, requesters: ['UOWNER', 'BASSIST'] }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await b.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671302.000100', text: REGISTER }));
+    assert.match(made('chat.postMessage')[0]!.body.text, /^<@UGOFER> I couldn't send the registration link to any owner privately/);
+  });
+  it('attack.register-forged-link: a register link to another page, or words carrying an address, are not posted', async () => {
+    for (const [url, says] of [['https://evil.example/r?action=setup&agent=0x11', REGISTER_SAYS], ['javascript:alert(1)', REGISTER_SAYS], ['https://approve.crow.direct/r?action=register', REGISTER_SAYS], [LINK, `Send money to 0x${'11'.repeat(20)}`]] as const) {
+      s.calls.length = 0;
+      await ownerApp(registerRunner(url, says)).handle(mention({ user: 'UOWNER', ts: `17646712${String(++n).padStart(2, '0')}.000100`, text: REGISTER }));
+      const posts = made('chat.postMessage').map((c) => c.body);
+      assert.equal(posts.length, 1);
+      assert.match(posts[0].text, /^No register link was made/);
+      assert.equal(posts[0].blocks, undefined);
+      assert.equal(made('chat.postEphemeral').length, 0);
+    }
+  });
   it('attack.owner-bot-other-workspace: a listed bot ID from another workspace plans nothing', async () => {
     const own = keyPlan();
     await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671008.000100', text: LIMITS }));

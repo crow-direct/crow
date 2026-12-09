@@ -89,13 +89,14 @@ export const workName = (task: string, bytes: Buffer) => {
   const ext = head.startsWith('{') || head.startsWith('[') ? 'json' : /^[^\n]*,[^\n]*\n/.test(head) ? 'csv' : bytes.subarray(0, 512).every((b) => b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ? 'txt' : 'bin';
   return `${base}.${ext}`;
 };
-const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending|set up vault|cancel vault setup)\b/i;
+const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending|set up vault|cancel vault setup|register owner)\b/i;
+const REGISTER_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/r\?action=register&t=[A-Za-z0-9_-]{43}$/;
 const SETUP_VAULT = /^set up vault per-payment ([1-9][0-9]{0,9}) per-day ([1-9][0-9]{0,9}) lifetime ([1-9][0-9]{0,9})(?: fund ([1-9][0-9]{0,9}))?(?: days ([1-9][0-9]{0,4}))?[.!]?$/i;
 const noAddress = (t: string) => t.replace(/0x[0-9a-fA-F]{4,}…?[0-9a-fA-F]*/g, '[hidden]');
 const SETUP_FOLDER = /^\/[A-Za-z0-9._/-]{1,200}\/agent-[0-9a-f]{8}$/;
 const TRAILING_REF = /\s+Ref [A-Za-z0-9][A-Za-z0-9._:-]{0,63}\.?$/;
 const APPROVAL_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/(r\?|a\/)[A-Za-z0-9._~%&=?/-]{1,1500}$/;
-const OWNER_HELP = 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending", "@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30" (whole dollars; fund and days are optional), "@Crow cancel vault setup" (owners only). Nothing changed.';
+const OWNER_HELP = 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending", "@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30" (whole dollars; fund and days are optional), "@Crow cancel vault setup" (owners only), "@Crow register owner". Nothing changed.';
 const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
 
 export class CrowSlackApp {
@@ -281,7 +282,7 @@ export class CrowSlackApp {
   private async onOwnerCommand(e: J, who: string, teamId: string, text: string): Promise<void> {
     const thread = String(e.thread_ts ?? e.ts);
     if (!this.askerOk(e, who, teamId)) {
-      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Only the vault\'s listed owners can see or change its limits and sellers. Nothing changed.' });
+      if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: /^register owner\b/i.test(text) ? 'Only Crow\'s listed owners, or the agents they list, can ask for the owner register link. Nothing changed.' : 'Only the vault\'s listed owners can see or change its limits and sellers. Nothing changed.' });
       return;
     }
     const dir = this.c.owner!.dir;
@@ -297,6 +298,7 @@ export class CrowSlackApp {
     }
     if (/^set up vault\b/i.test(text)) return this.onSetupVault(e, who, thread, text, asker);
     if (/^cancel vault setup\b/i.test(text)) return this.onCancelSetup(e, who, thread, text);
+    if (/^register owner[.!]?$/i.test(text)) return this.onRegisterOwner(e, thread, asker);
     const limits = /^set limits per-payment (\S+) per-day (\S+) lifetime (\S+?)[.!]?$/i.exec(text);
     const seller = /^add seller (.{1,80}?)[.!]?$/i.exec(text);
     const pause = /^(pause|resume) spending[.!]?$/i.exec(text)?.[1]?.toLowerCase();
@@ -371,6 +373,28 @@ export class CrowSlackApp {
     await this.postApproval(e.channel, thread, { ...ap, adopt: undefined }, asker);
     const until = Number(ap.expiresAt) > 0 ? Number(ap.expiresAt) * 1000 : this.now() + 86_400_000;
     void this.followVaultSetup(e.channel, thread, folder, asker, until).catch((x) => this.log(`vault setup follow failed: ${(x as Error).message}`));
+  }
+
+  private async onRegisterOwner(e: J, thread: string, asker: string): Promise<void> {
+    const r = await this.ownerRunner!(['register', this.c.owner!.dir, automated(e) ? 'bot' : 'owner']);
+    const url = String(r.lines[0]?.register?.url ?? '');
+    const says = String(r.lines[0]?.register?.says ?? '');
+    if (r.code !== 0 || !REGISTER_URL.test(url) || !says || /0x[0-9a-fA-F]{4}/.test(says)) {
+      await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, `No register link was made: ${esc(noAddress(r.stderr.trim().split('\n').at(-1) ?? 'no answer'))}`) });
+      return;
+    }
+    const body = `${esc(says)} This link is only for you: it works once, so don't share it.`;
+    const owners = this.c.owner!.owners;
+    const sent = await Promise.allSettled(owners.map((owner) => this.api.ephemeral({ channel: e.channel, user: owner, thread_ts: thread, text: `${body} <${url}|Open the register page>`, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url }] },
+    ] })));
+    const missed = owners.filter((_, i) => sent[i]!.status === 'rejected');
+    for (const [i, o] of owners.entries()) if (sent[i]!.status === 'rejected') this.log(`register link not delivered to owner ${o}: ${String((sent[i] as PromiseRejectedResult).reason?.message ?? sent[i]).slice(0, 200)}`);
+    const said = missed.length === 0 ? "I've sent the registration link to the owners privately."
+      : missed.length === owners.length ? "I couldn't send the registration link to any owner privately. Check that the owners are in this channel, then ask again."
+      : `I've sent the registration link privately to the owners I could reach. I couldn't reach ${missed.map((o) => `<@${o}>`).join(' ')}: check that they are in this channel.`;
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, said) });
   }
 
   private async onCancelSetup(e: J, who: string, thread: string, text: string): Promise<void> {

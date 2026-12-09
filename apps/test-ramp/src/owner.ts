@@ -151,6 +151,7 @@ export interface Budget {
 
 export interface OwnerChain {
   register(publicKey: { x: bigint; y: bigint }): Promise<{ account: Address; vault: Address }>;
+  walletOf(publicKey: { x: bigint; y: bigint }): Promise<Address>;
   prepare(account: Address, vault: Address, action: Action): Promise<Prepared>;
   setup(publicKey: { x: bigint; y: bigint }, request: SetupRequest): Promise<Prepared>;
   submit(hash: Hex, assertion: Assertion): Promise<Submitted>;
@@ -330,6 +331,10 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     async budget(vault, grantId) {
       const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [grantId] });
       return { total: g.caps.lifetime, spent: g.spent, paused: g.paused, closed: g.closed };
+    },
+
+    async walletOf(publicKey) {
+      return reader.readContract({ address: COINBASE_WALLET_FACTORY, abi: WALLET_FACTORY_ABI, functionName: 'getAddress', args: [[ownerBytes(publicKey)], 0n] });
     },
 
     async register(publicKey) {
@@ -518,6 +523,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     principalOf: (vault) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
 
     async holdsBudget(vault, agent) {
+      if (!(await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'isVault', args: [vault] }).catch(() => false))) return false;
       const id = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [agent] }).catch(() => 0n);
       return id !== 0n && id !== ROOT;
     },

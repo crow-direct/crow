@@ -1,6 +1,8 @@
 import { encodeAbiParameters, type Hex } from 'viem';
 
 export const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
 const SPKI_P256_PREFIX = '3059301306072a8648ce3d020106082a8648ce3d03010703420004';
 
 export function b64urlToBytes(s: string): Uint8Array {
@@ -13,7 +15,32 @@ const hex = (b: Uint8Array): string => Buffer.from(b).toString('hex');
 export function publicKeyFromSpki(spki: Uint8Array): { x: bigint; y: bigint } {
   const h = hex(spki);
   if (h.length !== SPKI_P256_PREFIX.length + 128 || !h.startsWith(SPKI_P256_PREFIX)) throw new RangeError('passkey is not a P-256 key (ES256)');
-  return { x: BigInt(`0x${h.slice(SPKI_P256_PREFIX.length, SPKI_P256_PREFIX.length + 64)}`), y: BigInt(`0x${h.slice(-64)}`) };
+  const key = { x: BigInt(`0x${h.slice(SPKI_P256_PREFIX.length, SPKI_P256_PREFIX.length + 64)}`), y: BigInt(`0x${h.slice(-64)}`) };
+  if (!onP256(key)) throw new RangeError('passkey is not a point on the P-256 curve');
+  return key;
+}
+
+export function onP256({ x, y }: { x: bigint; y: bigint }): boolean {
+  if (x <= 0n || y <= 0n || x >= P256_P || y >= P256_P) return false;
+  const m = (v: bigint) => ((v % P256_P) + P256_P) % P256_P;
+  return m(y * y - (x * x * x - 3n * x + P256_B)) === 0n;
+}
+
+const be32 = (v: bigint): Uint8Array => Uint8Array.from(Buffer.from(v.toString(16).padStart(64, '0'), 'hex'));
+
+export async function verifyAssertion(key: { x: bigint; y: bigint }, a: Assertion, challenge: string, origin: string): Promise<boolean> {
+  if (!onP256(key)) return false;
+  let client: { type?: unknown; challenge?: unknown; origin?: unknown };
+  try { client = JSON.parse(a.clientDataJSON); } catch { return false; }
+  if (client.type !== 'webauthn.get' || client.challenge !== challenge || client.origin !== origin) return false;
+  if (a.authenticatorData.length < 37 || (a.authenticatorData[32]! & 0x01) === 0) return false;
+  let rs: { r: bigint; s: bigint };
+  try { rs = parseDer(a.signature); } catch { return false; }
+  const subtle = globalThis.crypto.subtle;
+  const pub = await subtle.importKey('raw', Uint8Array.from([4, ...be32(key.x), ...be32(key.y)]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const clientHash = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(a.clientDataJSON)));
+  const signed = Uint8Array.from([...a.authenticatorData, ...clientHash]);
+  return subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, Uint8Array.from([...be32(rs.r), ...be32(rs.s)]), signed);
 }
 
 export function ownerBytes(key: { x: bigint; y: bigint }): Hex {
