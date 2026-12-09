@@ -13,7 +13,7 @@ import { buildScope, checkRules, jobLimits, lateBy, lateText, offerRefusals, rul
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
-import { gist, quoteLog, readCard } from './vaultbuy.ts';
+import { gist, keyFileProblem, quoteLog, readCard } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
@@ -310,6 +310,12 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     expect(keyProblem(folder, agent)).toBeNull();
     writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: other.privateKey }));
     expect(keyProblem(folder, agent)).toMatch(/does not hold the key of the agent agent\.json names/);
+    const env = { CREST_KEY_FILE: join(folder, 'agent-key.json'), CREST_AGENT: mine.address };
+    expect(keyFileProblem(env)).toMatch(/nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: mine.privateKey }));
+    expect(keyFileProblem(env)).toBeNull();
+    expect(keyFileProblem({ ...env, CREST_AGENT: other.address })).toMatch(/does not hold the key of CREST_AGENT/);
+    expect(keyFileProblem({ CREST_KEY_FILE: env.CREST_KEY_FILE })).toMatch(/nothing is sent/);
     writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: [mine.privateKey] }));
     expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
     writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({}));

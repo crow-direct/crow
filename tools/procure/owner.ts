@@ -173,11 +173,16 @@ function taskBefore(old: Task, t: Task, r: Rules, decimals: number): string {
   const out: string[] = [];
   if (old.policy !== t.policy || old.autoLimit !== t.autoLimit || old.most !== t.most) out.push(`it ${policyWords(old.policy, old.autoLimit, old.most, decimals)}`);
   if (old.vendor !== t.vendor) out.push(`it bought from ${vendorWords(r.vendors.find((x) => x.id === old.vendor), old.vendor)}`);
-  if (quoteWords(old) !== quoteWords(t)) out.push(quoteWords(old));
+  if (!same(old.quote, t.quote)) out.push(`the quote was ${old.quote ? plain(jcs(old.quote), 240) : 'none'}, now ${t.quote ? plain(jcs(t.quote), 240) : 'none'}`);
+  if (!same(old.inbox, t.inbox)) out.push(`the inbox was ${old.inbox ? plain(jcs(old.inbox), 240) : 'none'}, now ${t.inbox ? plain(jcs(t.inbox), 240) : 'none'}`);
   if (!same(old.approvers, t.approvers)) out.push(`${approversWords(old)} decided`);
-  const byId = (cs: J[]) => new Map(cs.map((c, i) => [String(c?.id ?? c?.type ?? i), c]));
+  const byId = (cs: J[]) => {
+    const seen = new Map<string, number>();
+    return new Map(cs.map((c, i) => { const id = String(c?.id ?? c?.type ?? i); const n = (seen.get(id) ?? 0) + 1; seen.set(id, n); return [n === 1 ? id : `${id} (copy ${n})`, c]; }));
+  };
   const was = byId(old.expect.checks), now = byId(t.expect.checks);
-  const checks = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) => (!now.has(k) ? [`check ${checkName(was.get(k))} removed`] : !was.has(k) ? [`check ${checkName(now.get(k))} added`] : same(was.get(k), now.get(k)) ? [] : [`check ${checkName(now.get(k))} changed, was ${checkName(was.get(k))}`]));
+  const label = (k: string, c: J) => `${checkName(c)}${k.includes(' (copy ') ? k.slice(k.indexOf(' (copy ')) : ''}`;
+  const checks = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) => (!now.has(k) ? [`check ${label(k, was.get(k))} removed`] : !was.has(k) ? [`check ${label(k, now.get(k))} added`] : same(was.get(k), now.get(k)) ? [] : [`check ${label(k, now.get(k))} changed, was ${checkName(was.get(k))}`]));
   out.push(...checks);
   const covered = new Set(['policy', 'autoLimit', 'most', 'vendor', 'quote', 'inbox', 'approvers', 'id']);
   const exp = !same({ ...old.expect, checks: [] }, { ...t.expect, checks: [] });
@@ -353,7 +358,7 @@ function budgetApproval(c: OwnerConfig, p: Plan, nowS: number): Approval {
   const expiresAt = nowS + LINK_LIFETIME_S;
   if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
-  const names = [...new Set(p.sellers!.map((x) => x.vendor))];
+  const names = [...new Set(p.sellers!.map((x) => x.vendor))].map((v) => (p.changes?.sellersAdded.includes(v) ? `${v} (new)` : v));
   const t = p.changes;
   const tasks = t?.tasksAdded.length ? `, adding the purchase${t.tasksAdded.length > 1 ? 's' : ''} ${t.tasksAdded.join(', ')}` : '';
   const also = t ? alsoChanges(t) : [];

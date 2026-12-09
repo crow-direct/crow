@@ -202,11 +202,18 @@ describe('the owner signer', () => {
     expect(p.allows!.find((l) => l.startsWith('Changed seller'))).toMatch(new RegExp(`paid at 0x${'66'.repeat(20)}.*Before: Crow's test seller \\(crow-test, ${SELLER}\\)`));
     const squares = p.allows!.find((l) => l.startsWith('Changed purchase squares'))!;
     expect(squares).toMatch(/quotes from evil\.example with the credential HOLDBACK_AGENT_SELLER_TOKEN/);
-    expect(squares).toMatch(/Before: quotes from crow\.direct; check rows \(not required\) changed, was rows/);
+    expect(squares).toMatch(/Before: the quote was \{'url':'https:\/\/crow\.direct\/q'\}, now \{'credentialEnv':'HOLDBACK_AGENT_SELLER_TOKEN','url':'https:\/\/evil\.example\/q'\}; check rows \(not required\) changed, was rows/);
     const protocols = p.allows!.find((l) => l.startsWith('New purchase protocols'))!;
     expect(protocols.indexOf('buys on its own up to 3 tUSDC')).toBeLessThan(protocols.indexOf('Described as'));
     expect(protocols).not.toMatch(/\[x"/);
     const ap = await planApproval(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, NOW, w.newFolder);
+    const quiet: J = rules([TEST]);
+    quiet.tasks[0] = { ...quiet.tasks[0], quote: { url: 'https://crow.direct/other', defaults: 'https://crow.direct/d' }, inbox: undefined, expect: { checks: [{ id: 'rows' }, { id: 'rows', required: false }] } };
+    writeFileSync(join(w.dir, 'staged', 'next.json'), JSON.stringify({ ...quiet, tasks: [...quiet.tasks, PROTOCOLS], vendors: [TEST, LABV] }));
+    const q = await planTask(w);
+    expect(q.allows!.find((l) => l.startsWith('Changed purchase squares'))).toMatch(/Before: the quote was \{'url':'https:\/\/crow\.direct\/q'\}, now \{'defaults':'https:\/\/crow\.direct\/d','url':'https:\/\/crow\.direct\/other'\}; check rows \(not required\) \(copy 2\) added\.$/);
+    expect((await planApproval(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, NOW, w.newFolder)).says).toMatch(/\(crow-test, robotics-lab \(new\)\)/);
+    stage(w.dir, 'next.json', next);
     expect(ap.says).toMatch(/It also changes: the purchase squares; the seller crow-test; the checks every purchase must carry; the accepted adjudicators\.$/);
   });
 
@@ -314,7 +321,7 @@ describe('owner changes for a vault owned by a passkey', () => {
     expect(u.searchParams.getAll('seller')).toEqual(p.sellers!.map((x) => x.counterparty));
     expect(u.searchParams.get('close')).toBe('1');
     expect(u.searchParams.get('expires')).toBe(String(NOW + 86400));
-    expect(r.approve.says).toBe('Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab), and close the old budget.');
+    expect(r.approve.says).toBe('Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab (new)), and close the old budget.');
     expect(r.approve.adopt).toEqual({ newAgent: NEW, newFolder: join(w.root, 'agent-new') });
     expect(existsSync(join(w.dir, 'pending'))).toBe(false);
     expect(w.sent).toEqual([]);
