@@ -9,7 +9,7 @@ import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
-import { buildScope, checkRules, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
+import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
@@ -990,8 +990,9 @@ describe('the verifier and the chart', () => {
 });
 
 describe('a robot run from one message, through the inbox', () => {
-  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string; open?: 'exact' | 'fails' } = {}) {
-    const r = inboxRules();
+  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string; open?: 'exact' | 'fails'; exact?: boolean; policy?: 'ask'; otherChecks?: boolean } = {}) {
+    const r = inboxRules((t) => { if (o.exact) t.expect.exact = true; if (o.policy) t.policy = o.policy; });
+    let funds = 0;
     const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-'));
     const lines: Line[] = [];
     const quoted: J[] = [];
@@ -1001,11 +1002,11 @@ describe('a robot run from one message, through the inbox', () => {
         x?.progress?.('proposal.sent', { requestId: `0x${'aa'.repeat(32)}`, priceBaseUnits: (budget - 1000000n).toString() });
         const price = o.counterPrice ?? (budget - 1000000n).toString();
         const of = offer({ total: (BigInt(price) + 1000000n).toString() });
-        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
+        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: o.otherChecks ? 100001 : 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
         x?.progress?.('offer.received', { commitmentId: of.commitmentId, priceBaseUnits: price, totalBaseUnits: filled.fees.total.amount, counter: o.counterPrice !== undefined });
         return { ok: true, offer: filled, vaultAllows: true };
       },
-      async fund() { return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
+      async fund() { funds++; return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
       async follow() {
         const file = join(folder, 'delivered');
         writeFileSync(file, '{"episode":"run-1"}');
@@ -1023,8 +1024,29 @@ describe('a robot run from one message, through the inbox', () => {
       models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
       verify: async (_t, v) => { verified.push(v); return { ran: true, valid: o.verifyValid ?? true, summary: o.verifyValid === false ? 'NOT VALID: 2 check(s) failed' : 'VALID', chart: join(folder, 'chart.png'), legend: [{ name: 'J1', color: 'blue' }] }; },
     });
-    return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)! };
+    return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)!, funds: () => funds, r, folder, vault };
   }
+
+  it('refuses, and never asks an approver, when a task takes only its own checks and the offer changes one', async () => {
+    const loose = await run({ otherChecks: true });
+    expect(loose.result.state).toBe('needs_approval');
+    const strict = await run({ otherChecks: true, exact: true });
+    expect(strict.result.state).toBe('refused');
+    expect(strict.funds()).toBe(0);
+    expect(strict.kinds).not.toContain('approval.needed');
+    expect(strict.lines.find((l) => l.kind === 'decision')).toMatchObject({ action: 'refuse', why: ['template: the check rows differs from the task\'s (the task takes only its own checks)'] });
+    expect((await run({ exact: true })).result.state).toBe('released');
+    expect(() => inboxRules((t) => { t.expect.exact = 'yes'; })).toThrow(/exact is true or false/);
+  });
+
+  it('checks the exact match again when an approver funds a waiting offer', async () => {
+    const waiting = await run({ exact: true, policy: 'ask' });
+    expect(waiting.result.state).toBe('needs_approval');
+    const changed = inboxRules((t) => { t.expect.exact = true; t.policy = 'ask'; t.expect.checks[0].max = 5; });
+    const end = await approveJob({ folder: waiting.folder, rules: changed.rules, rulesBytes: changed.bytes, models: noModels, vault: waiting.vault, chain: chainFor(rulesHash(changed.bytes)), report: () => {}, now: () => NOW, requestId: String(waiting.result.requestId), answer: 'fund', by: 'slack:T1:U1' });
+    expect(end).toMatchObject({ state: 'refused', outcome: 'the offer no longer passes the rules: nothing was paid' });
+    expect(waiting.funds()).toBe(0);
+  });
 
   it('proposes, adopts the offer, funds within the rules, and posts the verifier result after release', async () => {
     const r = await run();
@@ -1332,5 +1354,132 @@ describe('a request that names a seller (gofer#26)', () => {
     const yes = await job({ rules: named(), text: BUY(['seller: Acme Data']), models: noModels, consent: 'squares' });
     expect(yes.result.state).toBe('released');
     expect(yes.world.quoted[0]).toMatchObject({ seller: SELLER });
+  });
+});
+
+describe('attack tests: a task that takes only its own checks never funds an offer that differs', () => {
+  const exactRules = (patch: (r: J) => void = () => {}) => rulesWith((r) => { r.tasks[0].expect.exact = true; patch(r); });
+  const task = exactRules().rules.tasks[0]!;
+  const COLS = { ...CHECKS[0] };
+  const ROWS = { id: 'rows', type: 'row_count_range', required: true, min: 5, max: 5 };
+  const changed = offer({ checks: [COLS, { ...ROWS, max: 6 }] });
+
+  it.each([
+    ['an extra check', { checks: [COLS, ROWS, { id: 'extra', type: 'row_count_range', required: false, min: 0, max: 1 }] }],
+    ['the same check twice', { checks: [COLS, ROWS, ROWS] }],
+    ['a duplicated id in place of another check', { checks: [ROWS, ROWS] }],
+    ['a required check made not required', { checks: [COLS, { ...ROWS, required: false }] }],
+    ['an extra key on a check', { checks: [COLS, { ...ROWS, note: 'lenient' }] }],
+    ['a changed value', { checks: [COLS, { ...ROWS, max: 6 }] }],
+    ['a number sent as a string', { checks: [COLS, { ...ROWS, min: '5' }] }],
+    ['Unicode tag characters smuggled into a value', { checks: [{ ...COLS, columns: ['n', 'square\u{E0041}\u{E0042}'] }, ROWS] }],
+    ['a zero-width joiner in an id', { checks: [COLS, { ...ROWS, id: 'rows\u200d' }] }],
+    ['a check that drops its id', { checks: [COLS, { type: 'row_count_range', required: true, min: 5, max: 5 }] }],
+    ['judged criteria the task has none of', { rubric: { criteria: [{ id: 'c1', description: 'looks fine', weight: 1 }], passThreshold: 0 } }],
+    ['checks that are not a list', { checks: { 0: COLS, 1: ROWS } }],
+    ['no checks', { checks: [] }],
+  ] as Array<[string, Partial<Offer>]>)('attack.exact-template: refuses %s', (_name, o) => {
+    expect(exactRefusals(task, offer(o), { rows: 5 }).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['the checks in another order', { checks: [ROWS, COLS] }],
+    ['keys in another order and numbers written 5.0 in the bytes', { checks: [COLS, JSON.parse('{"max":0.5e1,"min":5.0,"required":true,"type":"row_count_range","id":"rows"}')] }],
+  ] as Array<[string, Partial<Offer>]>)('attack.exact-template: accepts %s, which canonical JSON makes the same terms', (_name, o) => {
+    expect(exactRefusals(task, offer(o), { rows: 5 })).toEqual([]);
+  });
+
+  it('attack.exact-structured: a structured request refuses, asks no approver and funds nothing', async () => {
+    const r = await job({ rules: exactRules(), text: BUY(), models: noModels, answer: 'fund', world: (f) => fakeVault(() => changed, { folder: f }) });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.funded).toEqual([]);
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+  });
+
+  it('attack.exact-plain: the buying model asks for a quote and buys it, under an owner who asks before every funding: refused, no card, nothing funded', async () => {
+    const r = await job({ rules: exactRules(), ask: true, answer: 'fund', world: (f) => fakeVault(() => changed, { folder: f }) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.asked).toEqual([]);
+    expect(r.kinds).not.toContain('approval.needed');
+    expect(r.lines.find((l) => l.kind === 'quote')).toMatchObject({ withinRules: false });
+    expect(r.result.state).toBe('refused');
+  });
+
+  it('attack.exact-replay: the same job ID run again funds nothing', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'procure-'));
+    const world = fakeVault(() => changed, { folder });
+    const first = await job({ rules: exactRules(), folder, jobId: 'j-exact-replay', text: BUY(), models: noModels, answer: 'fund', world: () => world });
+    const again = await job({ rules: rulesWith(), folder, jobId: 'j-exact-replay', text: BUY(), models: noModels, answer: 'fund', world: () => world });
+    expect(first.result.state).toBe('refused');
+    expect(again.result).toMatchObject({ state: 'refused', replayed: true });
+    expect(world.funded).toEqual([]);
+  });
+
+  it('attack.exact-approve: rules made exact while an approval waits refuse the listed approver, and the same answer again replays the refusal', async () => {
+    const waiting = await job({ text: BUY(), models: noModels, inProcess: false, world: (f) => fakeVault(() => changed, { folder: f }) });
+    expect(waiting.result.state).toBe('needs_approval');
+    const strict = exactRules();
+    const env = { folder: waiting.folder, rules: strict.rules, rulesBytes: strict.bytes, vault: waiting.world.vault, chain: chainFor(rulesHash(strict.bytes)), report: () => {}, now: () => NOW };
+    const id = waiting.result.requestId!;
+    expect(await approveJob({ ...env, requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused' });
+    expect(await approveJob({ ...env, requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused', replayed: true });
+    const loose = rulesWith();
+    expect(await approveJob({ ...env, rules: loose.rules, rulesBytes: loose.bytes, chain: chainFor(rulesHash(loose.bytes)), requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused', replayed: true });
+    expect(waiting.world.funded).toEqual([]);
+  });
+
+  it('attack.exact-flag: exact is a boolean or absent; false and absent keep the approver path', async () => {
+    for (const bad of ['true', 1, null, 'yes', {}]) expect(() => exactRules((r) => { r.tasks[0].expect.exact = bad; })).toThrow(/exact is true or false/);
+    expect(exactRules((r) => { r.tasks[0].expect.exact = false; }).rules.tasks[0]!.expect).not.toHaveProperty('exact');
+    expect(rulesWith().rules.tasks[0]!.expect).not.toHaveProperty('exact');
+    const loose = await job({ text: BUY(), models: noModels, answer: 'fund', world: (f) => fakeVault(() => changed, { folder: f }) });
+    expect(loose.asked).toHaveLength(1);
+    expect(loose.asked[0]!.why).toContain("template: the check rows differs from the task's");
+    expect(loose.world.funded).toHaveLength(1);
+  });
+
+  it('attack.exact-duplicate-in-task: a task that lists one check twice still refuses an offer that swaps the copy for another check', () => {
+    const dup = exactRules((r) => { r.tasks[0].expect.checks = [CHECKS[0], CHECKS[1], CHECKS[1]]; }).rules.tasks[0]!;
+    const swapped = offer({ checks: [COLS, ROWS, { id: 'other', type: 'row_count_range', required: false, min: 0, max: 9 }] });
+    expect(exactRefusals(dup, swapped, { rows: 5 }).length).toBeGreaterThan(0);
+  });
+
+  it('attack.exact-rubric-shape: judged criteria sent as an object instead of a list are refused, not read as no criteria', () => {
+    expect(exactRefusals(task, offer({ rubric: { criteria: { 0: { id: 'c1', description: 'looks fine', weight: 1 } }, passThreshold: 0 } }), { rows: 5 }).length).toBeGreaterThan(0);
+  });
+
+  it('attack.exact-late: a structured request refused for a late delivery and a changed check names the check, and does not say that more time would buy it', async () => {
+    const lateAndChanged = offer({ checks: [COLS, { ...ROWS, max: 6 }], deliverInSec: 3608 });
+    const r = await job({ rules: exactRules(), text: BUY(['by: within 1 hours']), models: noModels, world: (f) => fakeVault(() => lateAndChanged, { folder: f }) });
+    expect(r.world.funded).toEqual([]);
+    expect(r.result.outcome).not.toMatch(/ask again with more time/);
+    expect(JSON.stringify(r.last)).toMatch(/the check rows differs/);
+  });
+
+  it('attack.exact-fixed-override: a requester scope value cannot replace the owner\'s fixed signing-key fingerprint in the checks', () => {
+    const FP = 'a'.repeat(64);
+    const pinned = () => exactRules((r) => {
+      r.requireChecks = [];
+      const t = r.tasks[0];
+      t.scope = { fp: { type: 'string', pattern: '^[0-9a-f]{64}$', maxLength: 64 } };
+      t.fixed = { fp: FP };
+      t.order = { template: { nonce: '{{nonce}}', key: '{{fp}}' } };
+      t.expect = { exact: true, checks: [{ id: 'sig', type: 'signature_valid', required: true, fingerprint: '{{fp}}' }] };
+    });
+    let refused = false;
+    try {
+      const t = pinned().rules.tasks[0]!;
+      const built = buildScope(t, { fp: 'b'.repeat(64) });
+      const forged = offer({ checks: [{ id: 'sig', type: 'signature_valid', required: true, fingerprint: 'b'.repeat(64) }] });
+      refused = built.problems.length > 0 || exactRefusals(t, forged, built.values).length > 0;
+    } catch (e) {
+      refused = e instanceof RulesError;
+    }
+    expect(refused).toBe(true);
+  });
+
+  it('attack.exact-template-diagnostics: templateMatches names each difference for the approver on the loose path', () => {
+    expect(templateMatches(rulesWith().rules.tasks[0]!, changed, { rows: 5 })).toEqual(["template: the check rows differs from the task's"]);
   });
 });

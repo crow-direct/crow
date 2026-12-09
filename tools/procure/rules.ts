@@ -30,7 +30,7 @@ export interface Task {
   scope: Record<string, Field>;
   fixed?: Record<string, J>;
   order?: { template: J };
-  expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
+  expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number; exact?: boolean };
   maxDeliverSec?: number;
   verify?: { command: string[]; timeoutSec: number; pins?: Record<string, string> };
   chart?: { csv?: { pointer: string; encoding: 'text' | 'base64-gzip' }; x: { pointer?: string; column?: string; scale?: number }; series: Array<{ name: string; pointer?: string; column?: string; scale?: number }> };
@@ -163,8 +163,11 @@ export function checkRules(raw: J): Rules {
     only(t.scope, Object.keys(t.scope ?? {}), `${w}.scope`);
     const scope = Object.fromEntries(Object.entries(t.scope).map(([k, f]) => [k, field(f, `${w}.scope.${k}`)]));
     if (t.fixed !== undefined) only(t.fixed, Object.keys(t.fixed), `${w}.fixed`);
+    const both = Object.keys(t.fixed ?? {}).filter((k) => Object.hasOwn(scope, k));
+    if (both.length) throw new RulesError(`${w}.fixed.${both[0]} is also a scope field: a requester could replace the owner's fixed value`);
     if (t.order !== undefined) only(t.order, ['template'], `${w}.order`);
-    only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions'], `${w}.expect`);
+    only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions', 'exact'], `${w}.expect`);
+    if (t.expect.exact !== undefined && typeof t.expect.exact !== 'boolean') throw new RulesError(`${w}.expect.exact is true or false`);
     if (!Array.isArray(t.expect.checks) || t.expect.checks.length === 0) throw new RulesError(`${w}.expect.checks lists the checks every offer must carry`);
     if (t.chart !== undefined) {
       const POINTER = /^(\/[^/]*){1,12}$/;
@@ -192,7 +195,7 @@ export function checkRules(raw: J): Rules {
       ...(t.quote !== undefined ? { quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}), ...(t.quote.options !== undefined ? { options: t.quote.options } : {}), ...(t.quote.waitSec !== undefined ? { waitSec: t.quote.waitSec } : {}) } } : {}),
       ...(t.inbox !== undefined ? { inbox: { card: https(t.inbox.card, `${w}.inbox.card`), ...(t.inbox.offer !== undefined ? { offer: t.inbox.offer } : {}), waitSec: t.inbox.waitSec, ...(t.inbox.price !== undefined ? { price: t.inbox.price } : {}), ...(t.inbox.validate !== undefined ? { validate: https(t.inbox.validate, `${w}.inbox.validate`) } : {}) } } : {}),
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
-      expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
+      expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}), ...(t.expect.exact === true ? { exact: true } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
       ...(t.chart !== undefined ? { chart: { ...(t.chart.csv ? { csv: { pointer: t.chart.csv.pointer, encoding: t.chart.csv.encoding } } : {}), x: { ...(t.chart.x.pointer ? { pointer: t.chart.x.pointer } : {}), ...(t.chart.x.column ? { column: t.chart.x.column } : {}), ...(t.chart.x.scale !== undefined ? { scale: t.chart.x.scale } : {}) }, series: t.chart.series.map((x: J) => ({ name: x.name, ...(x.pointer ? { pointer: x.pointer } : {}), ...(x.column ? { column: x.column } : {}), ...(x.scale !== undefined ? { scale: x.scale } : {}) })) } } : {}),
       ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec, ...(t.verify.pins !== undefined ? { pins: { ...t.verify.pins } } : {}) } } : {}),
@@ -335,17 +338,21 @@ export function offerLapse(offer: Offer): number | undefined {
   return at.length ? Math.min(...at) : undefined;
 }
 
+const EXACT = ' (the task takes only its own checks)';
+export const exactRefusals = (task: Task, offer: Offer, values: Record<string, J>): string[] => (task.expect.exact ? templateMatches(task, offer, values).map((x) => `${x}${EXACT}`) : []);
+
 export function templateMatches(task: Task, offer: Offer, values: Record<string, J>): string[] {
   const out: string[] = [];
   const want = fill(task.expect, values);
   const theirs: J[] = Array.isArray(offer.checks) ? offer.checks : [];
-  for (const c of want.checks as J[]) {
-    const found = theirs.filter((x) => x?.id === c.id);
-    if (found.length !== 1 || !same(found[0], c)) out.push(`template: the check ${c.id} differs from the task's`);
+  const group = (cs: J[], id: unknown) => cs.filter((x) => x?.id === id).map((x) => jcs(x ?? null)).sort();
+  for (const id of [...new Set((want.checks as J[]).map((c) => c.id))]) {
+    if (jcs(group(want.checks, id)) !== jcs(group(theirs, id))) out.push(`template: the check ${id} differs from the task's`);
   }
   if (theirs.length !== want.checks.length) out.push(`template: the offer has ${theirs.length} checks, the task ${want.checks.length}`);
   if (want.deliverable !== undefined && !same(offer.deliverable, want.deliverable)) out.push("template: the deliverable differs from the task's");
-  const judged = Array.isArray(offer.rubric?.criteria) && offer.rubric.criteria.length > 0;
+  const criteria = offer.rubric?.criteria;
+  const judged = criteria !== undefined && criteria !== null && !(Array.isArray(criteria) && criteria.length === 0);
   if (want.rubric !== undefined ? !same(offer.rubric, want.rubric) : judged) out.push("template: the judged criteria differ from the task's");
   return out;
 }
@@ -360,6 +367,7 @@ export interface Decision {
 export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: string[]; template: string[]; label: Label; labelTask: string | null; ask: boolean }): Decision {
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
   if (o.refusals.length) return { action: 'refuse', why: o.refusals };
+  if (task.expect.exact && o.template.length) return { action: 'refuse', why: o.template.map((x) => `${x}${EXACT}`) };
   if (vendor.policy === 'refuse') return { action: 'refuse', why: [`vendor: the rules refuse every purchase from ${vendor.id}`] };
   if (task.policy === 'refuse') return { action: 'refuse', why: [`task: the rules refuse the task ${task.id}`] };
   if (o.label === 'refuse') return { action: 'refuse', why: ['classifier: the classifier refused the job'] };
