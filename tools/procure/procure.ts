@@ -182,8 +182,16 @@ export async function covered(folder: string, env = process.env): Promise<{ cove
   return rulesCovered(viemReads(env['CREST_RPC'] || agent.rpc, agent.vault), agent.agent, rulesBytes);
 }
 
+export function keyProblem(folder: string, agent: AgentFile): string | null {
+  const key = String(readJson(join(folder, 'agent-key.json')).privateKey ?? '');
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key) || addressOfKey(key) !== agent.agent) return `agent-key.json does not hold the key of the agent agent.json names (${agent.agent}), so the vault would charge a grant that is not the one tied to these rules. Nothing is sent: put this folder's own agent-key.json in place`;
+  return null;
+}
+
 function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?: string): Env & { agent: AgentFile } {
   const { agent, rules, rulesBytes } = loadFolder(folder);
+  const wrongKey = keyProblem(folder, agent);
+  if (wrongKey) throw new Error(wrongKey);
   const secrets = secretsOf(folder, env);
   const report: Reporter = jobId ? reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); also?.(l); }) : (l) => { console.log(JSON.stringify(l)); also?.(l); };
   const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env), credential: (n) => env[n], log: (l) => console.error(secrets.scrub(l)) });
