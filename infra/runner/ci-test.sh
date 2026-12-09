@@ -43,10 +43,18 @@ echo '{"abi":[]}' > "$work/vault/out/Probe.sol/Probe.json"
 tar -C "$work/vault" -czf "$IN/vault-out.tgz" out
 echo "$VAULT_COMMIT" > "$IN/vault-commit"
 
+install -d -m 0700 /srv/crow/agent/jobs
+echo '{"old":true}' > /srv/crow/agent/jobs/old.json
 bash -s -- --holdback "$sha" < "$HERE/install.sh" | tee "$work/install1.log"
 grep -q 'installed, not started' "$work/install1.log" || fail "install started without a token"
 grep -q '/etc/crow/op-token' "$work/install1.log" || fail "install did not name the missing token"
 ok "install without a token stops and names the token"
+[ -L /srv/crow/agent ] && [ "$(readlink -f /srv/crow/agent)" = /srv/crow/agents/initial ] || fail "/srv/crow/agent does not link to /srv/crow/agents/initial"
+[ -f /srv/crow/agents/initial/jobs/old.json ] || fail "the old agent folder's jobs did not move to /srv/crow/agents/initial"
+[ "$(stat -c '%U %a' /srv/crow/agents)" = "crow-runner 700" ] || fail "/srv/crow/agents is not crow-runner 0700"
+[ "$(stat -c '%U %a' /srv/crow/agents/owner/owner.json)" = "crow-runner 600" ] || fail "owner.json is not crow-runner 0600"
+node -e 'const o = JSON.parse(require("fs").readFileSync("/srv/crow/agents/owner/owner.json", "utf8")); if (o.key !== undefined || o.approve?.base !== "https://approve.crow.direct" || o.passkeyOnly !== true || o.agentLink !== "/srv/crow/agents/current" || o.vault !== "0x0000000000000000000000000000000000000002") process.exit(3);' || fail "owner.json holds a key, or misses approve.base, passkeyOnly, the agent link or the vault"
+ok "the agent folder moved into /srv/crow/agents, and owner.json holds no key and allows only a passkey vault"
 for u in crow-runner crow-slack; do
   [ "$(getent passwd "$u" | cut -d: -f7)" = /usr/sbin/nologin ] || fail "$u has a login shell"
   ! sudo -l -U "$u" 2>/dev/null | grep -q '(ALL' || fail "$u has sudo to all"
@@ -131,6 +139,22 @@ sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/procure.sh setup /
 sudo -u crow-slack sudo -n -u crow-runner /bin/cat /run/crow/runner/runner.env >/dev/null 2>&1 && fail "the Slack app's user can run any command as crow-runner"
 sudo -u crow-slack sudo -n -u crow-runner CROW_AGENT=/tmp /usr/local/lib/crow/procure.sh show /tmp x status >/dev/null 2>&1 && fail "the Slack app's user can set the wrapper's variables"
 ok "the bridge takes only job commands on the agent folder"
+owner_as_slack() { sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/owner.sh "$@"; }
+out="$(timeout 120 sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow/owner.sh show /srv/crow/agents/owner 2>&1 || true)"
+echo "$out" | grep -q '^owner.sh: \|not permitted\|password is required' && fail "the owner wrapper refused show: $out"
+O=/srv/crow/agents/owner
+H="0x$(printf 'ab%.0s' $(seq 32))"
+refuse=("request $O $H slack:T0TEST:U0TEST" "sign $O $H" "watch $O" "status $O $H" "show /tmp" "plan $O seller \$(id)" "adopt $O /tmp/agent-00000000" "adopt $O /srv/crow/agents/initial")
+for line in "${refuse[@]}"; do
+  read -r -a args <<< "$line"
+  rc=0; owner_as_slack "${args[@]}" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || fail "the owner wrapper did not refuse: $line (exit $rc)"
+done
+sudo -u crow-slack sudo -n -u crow-runner CROW_AGENTS=/tmp /usr/local/lib/crow/owner.sh show /tmp/owner >/dev/null 2>&1 && fail "the Slack app's user can set the owner wrapper's variables"
+sudo -u crow-slack sudo -n -u crow-runner /usr/local/bin/node /srv/crow/holdback/tools/procure/owner.ts show /srv/crow/agents/owner >/dev/null 2>&1 && fail "the Slack app's user can run owner.ts without the wrapper"
+sudo -u crow-slack ls /srv/crow/agents >/dev/null 2>&1 && fail "crow-slack can list /srv/crow/agents"
+sudo -u crow-slack cat /srv/crow/agents/owner/owner.json >/dev/null 2>&1 && fail "crow-slack can read owner.json"
+ok "the owner wrapper takes only show, plan and adopt on the owner folder, and the Slack app's user reads nothing in it"
 slack_log() { journalctl --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value crow-slack)"; }
 for d in /tmp/p /dev/shm/p; do
   slack_log | grep -q "probe traversal $d: exit 2 nothing read" || { slack_log | grep probe; fail "the bridge did not refuse a job path through $d from inside the Slack service"; }
@@ -157,6 +181,24 @@ ok "heartbeat alerts after the set minutes and says when it is back"
 journalctl --no-pager -o cat | grep -q 'CITESTVALUE\|CITESTTOKEN' && fail "a secret reached the journal"
 systemd-run --quiet --wait --pipe --collect -p CapabilityBoundingSet= -p 'InaccessiblePaths=-/etc/crow/op-token -/run/crow' cat /etc/crow/op-token >/dev/null 2>&1 && fail "the heartbeat's sandbox can read the 1Password token"
 ok "no secret in the journal"
+A=/srv/crow/agents
+install -d -m 0700 -o crow-runner -g crow-runner "$A/agent-0000aaaa"
+cp "$A/initial/agent.json" "$A/initial/rules.json" "$A/agent-0000aaaa/"
+printf '{"privateKey":"0xCITESTADOPTED"}' > "$A/agent-0000aaaa/agent-key.json"
+chown crow-runner:crow-runner "$A/agent-0000aaaa"/*; chmod 0600 "$A/agent-0000aaaa"/*
+sudo -u crow-runner ln -sfn "$A/agent-0000aaaa" "$A/current.next"
+sudo -u crow-runner mv -T "$A/current.next" "$A/current"
+sudo -u crow-slack cat "$A/agent-0000aaaa/agent-key.json" >/dev/null 2>&1 && fail "crow-slack can read an adopted agent key"
+sudo -u crow-runner cat /srv/crow/agent/agent-key.json | grep -q CITESTADOPTED || fail "the runner does not reach the adopted agent key through /srv/crow/agent"
+bash -s -- --holdback "$sha" < "$HERE/install.sh" > "$work/install3.log" 2>&1 || { cat "$work/install3.log"; fail "install failed after an adoption"; }
+[ "$(readlink "$A/current")" = "$A/agent-0000aaaa" ] || fail "install moved the agent link back from the adopted folder"
+if [ -L "$A/agent-0000aaaa/agent-key.json" ] || ! grep -q CITESTADOPTED "$A/agent-0000aaaa/agent-key.json"; then fail "install replaced the adopted agent key"; fi
+[ "$(readlink "$A/initial/agent-key.json")" = /run/crow/runner/keys/agent-key.json ] || fail "the first agent folder lost its link to the key from 1Password"
+tar -C "$work/agent" -cf "$IN/agent.tar" .
+rc=0; bash -s -- --holdback "$sha" < "$HERE/install.sh" > "$work/install4.log" 2>&1 || rc=$?
+if [ "$rc" = 0 ] || ! grep -q 'deploy without --agent' "$work/install4.log"; then cat "$work/install4.log"; fail "install took an agent upload over an adopted agent"; fi
+grep -q CITESTADOPTED "$A/agent-0000aaaa/agent-key.json" || fail "a refused agent upload changed the adopted agent key"
+ok "an adopted agent key stays on disk through a deploy, and an agent upload over it is refused"
 systemctl stop crow-secrets
 [ ! -e /run/crow ] || fail "/run/crow is still there after stopping crow-secrets"
 [ "$(systemctl is-active crow-slack || true)" != active ] || fail "the Slack app runs without its secrets"

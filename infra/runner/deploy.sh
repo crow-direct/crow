@@ -7,7 +7,7 @@ REPO=https://github.com/crow-direct/crow
 die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
 pack() { if tar --no-xattrs --no-mac-metadata -cf /dev/null -T /dev/null 2>/dev/null; then COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata "$@"; else tar "$@"; fi; }
 
-host=""; ref=main; agent=""; yes=0
+host=""; ref=main; agent=""; staged=""; yes=0
 vault="$HOME/crow-procure/vault-client"
 config="$HOME/crow-slack/config.json"
 user=crow
@@ -16,6 +16,7 @@ while [ $# -gt 0 ]; do
     --host) host="${2:-}"; shift 2 ;;
     --ref) ref="${2:-}"; shift 2 ;;
     --agent) agent="${2:-}"; shift 2 ;;
+    --staged) staged="${2:-}"; shift 2 ;;
     --vault-client) vault="${2:-}"; shift 2 ;;
     --config) config="${2:-}"; shift 2 ;;
     --user) user="${2:-}"; shift 2 ;;
@@ -23,7 +24,7 @@ while [ $# -gt 0 ]; do
     *) die "unknown option $1" ;;
   esac
 done
-[ -n "$host" ] || die "usage: infra/runner/deploy.sh --host <server address> [--ref main] [--agent <agent folder>]"
+[ -n "$host" ] || die "usage: infra/runner/deploy.sh --host <server address> [--ref main] [--agent <agent folder>] [--staged <staged rules folder>]"
 
 if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"; else
   sha="$(git ls-remote "$REPO" "refs/heads/$ref" | cut -f1)"
@@ -58,6 +59,18 @@ if [ -n "$agent" ]; then
   pack -C "$work/agent" -cf "$work/agent.tar" .
 fi
 
+if [ -n "$staged" ]; then
+  [ -d "$staged" ] || die "$staged is not a folder"
+  mkdir "$work/staged"
+  for f in "$staged"/*.json; do
+    [ -e "$f" ] || continue
+    [[ "$(basename "$f")" =~ ^[A-Za-z0-9._-]{1,80}\.json$ ]] || die "$(basename "$f") is not a staged rules file name: letters, digits and . _ - only"
+    node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$f" 2>/dev/null || die "$f is not JSON"
+    cp "$f" "$work/staged/"
+  done
+  pack -C "$work/staged" -cf "$work/staged.tar" .
+fi
+
 cat <<EOF
 deploy: Crow's always-on runner
   Server:           $user@$host
@@ -67,6 +80,7 @@ deploy: Crow's always-on runner
   Vault client:     $vault_sha ($vault, with its out/ ABIs)
   Slack app config: $config, with the server's runner and folder
   Agent folder:     ${agent:-not moved; the server keeps its own}${agent:+ (agent.json and rules.json only; the key files come from 1Password)}
+  Staged rules:     ${staged:-not sent; the server keeps its own}${staged:+ (every *.json; they replace the staged rules on the server)}
 EOF
 if [ "$yes" = 0 ]; then
   [ -t 0 ] || die "standard input is not a terminal: read the lines above, then pass --yes"
@@ -83,4 +97,5 @@ pack -C "$vault" -czf - out | up vault-out.tgz
 printf '%s\n' "$vault_sha" | up vault-commit
 up slack-config.json < "$work/slack-config.json"
 [ -z "$agent" ] || up agent.tar < "$work/agent.tar"
+[ -z "$staged" ] || up staged.tar < "$work/staged.tar"
 printf '%s\n' "$installer" | ssh_ "sudo bash -s -- --holdback $sha"

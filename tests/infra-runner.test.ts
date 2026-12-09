@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BASE_URL_ENV, KEY_ENV } from '../tools/duet/providers.ts';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
-import { agentFile, AGENT_DIR, RUNNER, slackConfig } from '../infra/runner/server-config.mjs';
+import { agentFile, AGENT_DIR, AGENT_LINK, OWNER_DIR, OWNER_RUNNER, ownerFile, RUNNER, slackConfig } from '../infra/runner/server-config.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const R = join(ROOT, 'infra/runner');
@@ -23,6 +23,21 @@ describe('server config', () => {
     expect(RUNNER).toEqual(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
     expect(slackConfig({ teamId: 'T0ABC' }).notes).toEqual([]);
     expect(() => slackConfig([])).toThrow(/not a JSON object/);
+  });
+
+  it('keeps vault changes on for a vault owned by a passkey, through the owner wrapper on the server owner folder', () => {
+    const r = slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey' } });
+    expect(r.config.owner).toEqual({ dir: OWNER_DIR, owners: ['U0A'], command: OWNER_RUNNER });
+    expect(OWNER_RUNNER).toEqual(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
+    expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'key' } }).config.owner).toBeUndefined();
+    expect(() => slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', owners: ['B0BOT'] } })).toThrow(/owner\.owners/);
+  });
+
+  it('writes the server owner.json from agent.json: no key, approve.crow.direct, passkey only', () => {
+    const o = ownerFile({ version: 1, vault: `0x${'BE'.repeat(20)}` });
+    expect(o).toEqual({ vault: `0x${'be'.repeat(20)}`, agentLink: AGENT_LINK, decimals: 6, closeOldGrant: true, passkeyOnly: true, approve: { base: 'https://approve.crow.direct', signed: false } });
+    expect(o).not.toHaveProperty('key');
+    expect(() => ownerFile({ version: 1 })).toThrow(/names no vault/);
   });
 
   it('prints the server config when run from a copy reached through a symbolic link, as deploy.sh runs it', () => {
@@ -140,6 +155,70 @@ describe('procure.sh', () => {
   });
 });
 
+describe('owner.sh', () => {
+  const agents = mkdtempSync(join(tmpdir(), 'crow-agents-'));
+  const owner = join(agents, 'owner');
+  mkdirSync(owner);
+  const env = join(agents, 'runner.env');
+  writeFileSync(env, '');
+  const node = join(agents, 'node');
+  writeFileSync(node, '#!/bin/sh\necho "$@"\n');
+  chmodSync(node, 0o755);
+  const run = (args: string[]) => spawnSync('bash', [join(R, 'owner.sh'), ...args], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENTS: agents, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_HOLDBACK: '/srv/crow/holdback' } });
+
+  it('starts owner.ts for show, plan and adopt in the shapes the Slack app sends', () => {
+    const shapes = [
+      ['show', owner],
+      ['plan', owner, 'limits', '250', '250', '1000'],
+      ['plan', owner, 'limits', '0.5', '2.25', '1000.000001'],
+      ['plan', owner, 'seller', 'the', 'robotics', 'lab'],
+      ['plan', owner, 'seller', `0x${'69'.repeat(20)}`],
+      ['plan', owner, 'seller', "Crow's", 'test', 'seller'],
+      ['plan', owner, 'pause'],
+      ['plan', owner, 'resume'],
+      ['adopt', owner, join(agents, 'agent-0a1b2c3d')],
+    ];
+    for (const a of shapes) {
+      const r = run(a);
+      expect(r.status, `${a.join(' ')}: ${r.stderr}`).toBe(0);
+      expect(r.stdout.trim()).toBe(`--no-warnings --env-file=${env} /srv/crow/holdback/tools/procure/owner.ts ${a.join(' ')}`);
+    }
+  });
+
+  it('refuses the approval commands, any other folder and any other argument', () => {
+    const h = `0x${'ab'.repeat(32)}`;
+    const refused = [
+      ['request', owner, h, 'slack:T0ABC:U0ABC'],
+      ['sign', owner, h],
+      ['watch', owner],
+      ['status', owner, h],
+      ['show', '/somewhere/else'],
+      ['show', `${owner}/`],
+      ['show', owner, 'extra'],
+      ['plan', owner, 'limits', '250', '250'],
+      ['plan', owner, 'limits', '1e3', '250', '1000'],
+      ['plan', owner, 'limits', '-1', '250', '1000'],
+      ['plan', owner, 'limits', '250', '250', '1000.0000001'],
+      ['plan', owner, 'seller'],
+      ['plan', owner, 'seller', '--rpc', 'https://evil.example'],
+      ['plan', owner, 'seller', '$(id)'],
+      ['plan', owner, 'seller', ...Array(13).fill('lab')],
+      ['plan', owner, 'pause', 'now'],
+      ['plan', owner, 'close'],
+      ['adopt', owner, '/tmp/agent-0a1b2c3d'],
+      ['adopt', owner, join(agents, 'agent-0a1b2c3d', '..', 'owner')],
+      ['adopt', owner, join(agents, 'agent-0A1B2C3D')],
+      ['adopt', owner, join(agents, 'agent-0a1b2c3d'), 'x'],
+    ];
+    for (const a of refused) {
+      const r = run(a);
+      expect(r.status, a.join(' ')).toBe(2);
+      expect(r.stdout, a.join(' ')).toBe('');
+    }
+    expect(run(['request', owner, h, 'slack:T0ABC:U0ABC']).stderr).toMatch(/approve on approve\.crow\.direct, never here/);
+  });
+});
+
 describe('the files that go to the server', () => {
   it('reads the runner model keys under the names the runner uses', () => {
     const names = read('runner.refs').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('=')[0]);
@@ -148,19 +227,23 @@ describe('the files that go to the server', () => {
 
   it('names only the vault crow-runner, field credential, and one item per name', () => {
     const refs = ['slack.refs', 'runner.refs', 'runner.optional.refs'].flatMap((f) => read(f).split('\n')).filter((l) => l.includes('op://'));
-    for (const l of refs) expect(l).toMatch(/^[A-Z_]+=op:\/\/crow-runner\/runner-[a-z-]+\/credential$/);
+    for (const l of refs) expect(l).toMatch(/^[A-Z0-9_]+=op:\/\/crow-runner\/runner-[a-z0-9-]+\/credential$/);
     const items = refs.map((l) => l.split('/')[3]);
     expect(new Set(items).size).toBe(items.length);
   });
 
-  it('lets the Slack app user start the wrapper as crow-runner and nothing else', () => {
+  it('lets the Slack app user start the two wrappers as crow-runner and nothing else', () => {
     const rules = read('sudoers.crow').split('\n').filter((l) => l && !l.startsWith('#'));
-    expect(rules).toEqual(['Defaults:crow-slack env_reset, !lecture', 'crow-slack ALL=(crow-runner) NOPASSWD: /usr/local/lib/crow/procure.sh']);
+    expect(rules).toEqual(['Defaults:crow-slack env_reset, !lecture', 'crow-slack ALL=(crow-runner) NOPASSWD: /usr/local/lib/crow/procure.sh', 'crow-slack ALL=(crow-runner) NOPASSWD: /usr/local/lib/crow/owner.sh']);
+  });
+
+  it('reads the pilot seller\'s quote credential under a name a quote task can give as credentialEnv', () => {
+    expect(read('runner.optional.refs')).toContain('HOLDBACK_AGENT_PILOT_SCAN_1_QUOTE=op://crow-runner/runner-pilot-scan-1-quote/credential\n');
   });
 
   it('starts every service from a file install.sh installs, as a user other than root', () => {
     const install = read('install.sh');
-    for (const f of ['procure.sh', 'secrets.manifest', 'heartbeat.json', 'slack.refs', 'runner.refs', 'runner.optional.refs']) expect(install).toContain(`"$R/${f}"`);
+    for (const f of ['procure.sh', 'owner.sh', 'secrets.manifest', 'heartbeat.json', 'slack.refs', 'runner.refs', 'runner.optional.refs']) expect(install).toContain(`"$R/${f}"`);
     for (const u of ['crow-slack.service', 'crow-procure-resume.service']) expect(read(`systemd/${u}`)).toMatch(/^User=crow-/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Restart=always$/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Requires=crow-secrets.service$/m);

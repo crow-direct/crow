@@ -39,25 +39,57 @@ corepack enable
 (cd "$SRV/holdback" && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm -s build </dev/null) || die "holdback did not build"
 say "holdback packages installed and built"
 
-install -d -m 0700 -o crow-runner -g crow-runner "$SRV/agent"
+A="$SRV/agents"
+install -d -m 0700 -o crow-runner -g crow-runner "$A"
+if [ -d "$SRV/agent" ] && [ ! -L "$SRV/agent" ]; then
+  [ ! -e "$A/initial" ] || die "both $SRV/agent and $A/initial exist: move one of them aside by hand, then install again"
+  systemctl stop crow-slack.service crow-procure-resume.service 2>/dev/null || true
+  mv "$SRV/agent" "$A/initial"
+  say "agent folder moved to $A/initial; $SRV/agent now links to it"
+fi
+install -d -m 0700 -o crow-runner -g crow-runner "$A/initial" "$A/owner"
+if [ ! -L "$A/current" ]; then
+  ln -s "$A/initial" "$A/current"
+  chown -h crow-runner:crow-runner "$A/current"
+fi
+ln -sfn "$A/current" "$SRV/agent"
+adopted=""
+[ "$(readlink "$A/current")" = "$A/initial" ] || adopted="$(readlink "$A/current")"
 if [ -f "$IN/agent.tar" ]; then
+  [ -z "$adopted" ] || die "the server runs the agent it adopted after an approved new seller ($adopted), with its own agent.json and rules.json: deploy without --agent"
   stage="$(mktemp -d)"
   tar -xf "$IN/agent.tar" -C "$stage" --no-same-owner
   [ -z "$(find "$stage" -mindepth 1 ! -type f ! -path "$stage")" ] || die "the agent upload holds something other than plain files"
   for f in "$stage"/*; do case "$(basename "$f")" in agent.json|rules.json|deployment.json) ;; *) die "the agent upload holds $(basename "$f"): only agent.json, rules.json and deployment.json may come" ;; esac; done
   [ -f "$stage/agent.json" ] && [ -f "$stage/rules.json" ] || die "the agent upload needs agent.json and rules.json"
-  dep=""; [ -f "$stage/deployment.json" ] && dep="$SRV/agent/deployment.json"
+  dep=""; [ -f "$stage/deployment.json" ] && dep="$A/initial/deployment.json"
   node "$R/server-config.mjs" agent "$stage/agent.json" "$SRV/vault-client" "$dep" > "$stage/agent.server.json"
-  install -m 0600 -o crow-runner -g crow-runner "$stage/agent.server.json" "$SRV/agent/agent.json"
-  install -m 0600 -o crow-runner -g crow-runner "$stage/rules.json" "$SRV/agent/rules.json"
+  install -m 0600 -o crow-runner -g crow-runner "$stage/agent.server.json" "$A/initial/agent.json"
+  install -m 0600 -o crow-runner -g crow-runner "$stage/rules.json" "$A/initial/rules.json"
   [ -z "$dep" ] || install -m 0600 -o crow-runner -g crow-runner "$stage/deployment.json" "$dep"
   rm -rf "$stage"
   say "agent folder imported"
 fi
 for f in agent-key.json deal-key.json gas-key.json; do
-  ln -sfn "/run/crow/runner/keys/$f" "$SRV/agent/$f"
-  chown -h crow-runner:crow-runner "$SRV/agent/$f"
+  ln -sfn "/run/crow/runner/keys/$f" "$A/initial/$f"
+  chown -h crow-runner:crow-runner "$A/initial/$f"
 done
+if [ -f "$A/initial/agent.json" ]; then
+  node "$R/server-config.mjs" owner "$A/initial/agent.json" > "$IN/owner.json" || die "agent.json names no vault, so the owner folder was not set up"
+  install -m 0600 -o crow-runner -g crow-runner "$IN/owner.json" "$A/owner/owner.json"
+fi
+if [ -f "$IN/staged.tar" ]; then
+  stage="$(mktemp -d)"
+  tar -xf "$IN/staged.tar" -C "$stage" --no-same-owner
+  [ -z "$(find "$stage" -mindepth 1 ! -type f ! -path "$stage")" ] || die "the staged rules upload holds something other than plain files"
+  for f in "$stage"/*; do [ -e "$f" ] || continue; [[ "$(basename "$f")" =~ ^[A-Za-z0-9._-]{1,80}\.json$ ]] || die "the staged rules upload holds $(basename "$f"): only <name>.json files may come"; done
+  rm -rf "$A/owner/staged"
+  install -d -m 0700 -o crow-runner -g crow-runner "$A/owner/staged"
+  n=0
+  for f in "$stage"/*; do [ -e "$f" ] || continue; install -m 0600 -o crow-runner -g crow-runner "$f" "$A/owner/staged/"; n=$((n + 1)); done
+  rm -rf "$stage"
+  say "staged rules: $n file(s) in $A/owner/staged"
+fi
 
 if [ -f "$SRV/agent/agent.json" ]; then
   vc="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).vaultClient.commit)' "$SRV/agent/agent.json")"
@@ -95,7 +127,7 @@ if [ -f "$IN/slack-config.json" ]; then
 fi
 
 install_host "$R/secrets.manifest" "$R/heartbeat.json" "$R/slack.refs" "$R/runner.refs" "$R/runner.optional.refs"
-install -m 0755 -o root -g root "$R/procure.sh" "$LIB/"
+install -m 0755 -o root -g root "$R/procure.sh" "$R/owner.sh" "$LIB/"
 visudo -cqf "$R/sudoers.crow" || die "sudoers.crow does not pass visudo"
 install -m 0440 -o root -g root "$R/sudoers.crow" /etc/sudoers.d/crow
 install -m 0644 -o root -g root "$R"/systemd/crow-* /etc/systemd/system/
