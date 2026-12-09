@@ -12,6 +12,7 @@ import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
+import { rulesCovered } from './procure.ts';
 import { gist, quoteLog, readCard } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
@@ -287,6 +288,17 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     expect(await bindingOf(reads(grant()), agent, salt, 0)).toMatchObject({ ok: true });
     expect(await bindingOf(reads(grant()), agent, rulesHash('changed'), 0)).toMatchObject({ ok: false, reason: expect.stringMatching(/does not match the grant/) });
     expect(await bindingOf(reads(grant(), 0n), agent, salt, 0)).toMatchObject({ ok: false, reason: expect.stringMatching(/holds no grant/) });
+  });
+
+  it('7c. the deploy check: a rules file is covered only when its SHA-256 is the salt in the agent\'s grant', async () => {
+    const agent = '0x00000000000000000000000000000000000000a1';
+    const approved = rulesWith().bytes;
+    const changed = rulesWith((x) => { x.tasks[0].autoLimit = '3000000'; }).bytes;
+    const id = grantId(1n, agent, rulesHash(approved));
+    const reads = (gid: bigint) => ({ grantOf: async () => gid, getGrant: async () => ({ parent: 1n, paused: true, closed: false, caps: { list: `0x${'0'.repeat(40)}`, expiresAt: 0 } }) });
+    expect(await rulesCovered(reads(id), agent, approved)).toEqual({ covered: true, rulesSha256: rulesHash(approved), grant: `0x${id.toString(16).padStart(64, '0')}` });
+    expect(await rulesCovered(reads(id), agent, changed)).toMatchObject({ covered: false, why: expect.stringMatching(/not the ones the owner approved/) });
+    expect(await rulesCovered(reads(0n), agent, approved)).toMatchObject({ covered: false, why: expect.stringMatching(/holds no grant/) });
   });
 
   it('8. a hold past the grant period, total or open-deal limit: the vault refuses on chain and the agent reports and stops', async () => {

@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { jcs } from '../../examples/verify.ts';
-import { checkRules, rulesHash, type Rules } from './rules.ts';
+import { checkRules, rulesHash, type Rules, type Task, type Vendor } from './rules.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -61,9 +61,23 @@ export interface Plan {
   rulesSha256?: string;
   newAgent?: string;
   newFolder?: string;
-  sellers?: Array<{ vendor: string; seller: string; counterparty: string }>;
+  sellers?: Array<{ vendor: string; seller: string; counterparty: string; added?: boolean }>;
+  changes?: RulesChange;
+  allows?: string[];
   closeOld?: boolean;
   steps: Step[];
+}
+
+export type Adds = 'seller' | 'task';
+
+export interface RulesChange {
+  sellersAdded: string[];
+  sellersRemoved: string[];
+  sellersChanged: string[];
+  tasksAdded: string[];
+  tasksRemoved: string[];
+  tasksChanged: string[];
+  settings: string[];
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -116,27 +130,92 @@ export async function planLimits(dir: string, chain: OwnerChain, want: { perPaym
   return { kind: 'limits', chainId: await chain.chainId(), vault: c.vault, agent: a.agent, grant: g.id, before: g.caps, after, steps: [{ call: 'setCaps', grant: g.id, caps: after }] };
 }
 
-export function stagedFor(dir: string, current: Rules, query: string): { name: string; bytes: Buffer; rules: Rules; added: Rules['vendors'] } {
+const SETTINGS = ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', 'maxModelTokensPerJob', 'minOfferWindowSec', 'requireChecks', 'acceptAdjudicators'] as const;
+const same = (a: unknown, b: unknown) => jcs(a ?? null) === jcs(b ?? null);
+const plain = (x: unknown, n = 120) => String(x ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, n);
+const TOKEN = 'tUSDC';
+
+export function rulesChange(current: Rules, next: Rules): RulesChange {
+  const sellerOf = (r: Rules, v: Vendor) => r.vendors.find((x) => x.seller === v.seller);
+  const taskOf = (r: Rules, t: Task) => r.tasks.find((x) => x.id === t.id);
+  return {
+    sellersAdded: next.vendors.filter((v) => !sellerOf(current, v)).map((v) => v.id),
+    sellersRemoved: current.vendors.filter((v) => !sellerOf(next, v)).map((v) => v.id),
+    sellersChanged: next.vendors.filter((v) => sellerOf(current, v) && !same(sellerOf(current, v), v)).map((v) => v.id),
+    tasksAdded: next.tasks.filter((t) => !taskOf(current, t)).map((t) => t.id),
+    tasksRemoved: current.tasks.filter((t) => !taskOf(next, t)).map((t) => t.id),
+    tasksChanged: next.tasks.filter((t) => taskOf(current, t) && !same(taskOf(current, t), t)).map((t) => t.id),
+    settings: SETTINGS.filter((k) => !same(current[k], next[k])),
+  };
+}
+
+export const changesNothing = (c: RulesChange) => Object.values(c).every((x) => x.length === 0);
+
+function policyWords(policy: string, autoLimit: string, most: string, decimals: number): string {
+  if (policy === 'refuse') return 'refuses every purchase';
+  if (policy === 'ask') return `asks an approver before every purchase, and never pays more than ${shown(most, decimals)} ${TOKEN}`;
+  return `buys on its own up to ${shown(autoLimit, decimals)} ${TOKEN}, asks an approver above that, and never pays more than ${shown(most, decimals)} ${TOKEN}`;
+}
+
+function taskWords(t: Task, r: Rules, decimals: number): string {
+  const v = r.vendors.find((x) => x.id === t.vendor);
+  const checks = t.expect.checks.map((c) => plain(c?.id ?? c?.type, 40)).filter(Boolean);
+  return `${plain(t.id, 40)}: "${plain(t.description)}" from ${plain(v?.name ?? t.vendor, 60)} (${plain(t.vendor, 40)}). It ${policyWords(t.policy, t.autoLimit, t.most, decimals)}. It checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}${t.approvers?.length ? `; approvers: ${t.approvers.map((a) => plain(a, 60)).join(', ')}` : ''}.`;
+}
+
+function settingWords(k: (typeof SETTINGS)[number], before: Rules, after: Rules, decimals: number): string {
+  const ids = (r: Rules) => r.requireChecks.map((c) => plain(c.id ?? c.type, 40)).join(', ') || 'none';
+  if (k === 'requireChecks') return `Checks every purchase must carry: before ${ids(before)}; after ${ids(after)}.`;
+  if (k === 'mostPerJob') return `Most for one purchase: before ${shown(before.mostPerJob, decimals)} ${TOKEN}; after ${shown(after.mostPerJob, decimals)} ${TOKEN}.`;
+  if (k === 'maxDeliverSec' || k === 'minOfferWindowSec') return `${k === 'maxDeliverSec' ? 'Longest delivery time' : 'Shortest offer window'}: before ${before[k] ?? 'none'} s; after ${after[k] ?? 'none'} s.`;
+  if (k === 'acceptAdjudicators') return `Accepted adjudicator sets: before ${before.acceptAdjudicators.length}; after ${after.acceptAdjudicators.length}, which changes which seller entries are listed.`;
+  return `${k}: before ${plain(jcs(before[k] ?? null), 60)}; after ${plain(jcs(after[k] ?? null), 60)}.`;
+}
+
+export function allowsWords(current: Rules, next: Rules, c: RulesChange, decimals: number): string[] {
+  const out: string[] = [];
+  for (const id of c.tasksAdded) out.push(`New purchase ${taskWords(next.tasks.find((t) => t.id === id)!, next, decimals)}`);
+  for (const id of c.tasksChanged) out.push(`Changed purchase ${taskWords(next.tasks.find((t) => t.id === id)!, next, decimals)}`);
+  for (const id of c.tasksRemoved) out.push(`Removed purchase ${plain(id, 40)}: the new agent key can no longer buy it.`);
+  for (const id of [...c.sellersAdded, ...c.sellersChanged]) {
+    const v = next.vendors.find((x) => x.id === id)!;
+    out.push(`${c.sellersAdded.includes(id) ? 'New' : 'Changed'} seller ${plain(v.name ?? v.id, 60)} (${plain(v.id, 40)}, ${v.seller}${v.payout ? `, paid at ${v.payout}` : ''}): ${v.policy === 'refuse' ? 'every purchase refused' : v.policy === 'ask' ? 'an approver decides each purchase' : 'purchases within each task\'s limits'}.`);
+  }
+  for (const id of c.sellersRemoved) out.push(`Removed seller ${plain(id, 40)}: the new budget cannot pay it.`);
+  for (const k of c.settings) out.push(settingWords(k as (typeof SETTINGS)[number], current, next, decimals));
+  return out;
+}
+
+export function stagedFor(dir: string, current: Rules, query: string, adds: Adds = 'seller'): { name: string; bytes: Buffer; rules: Rules; added: Rules['vendors'] } {
   const q = lc(query).trim().replace(/^the\s+/, '');
   const folder = join(dir, 'staged');
   const found: Array<{ name: string; bytes: Buffer; rules: Rules; added: Rules['vendors'] }> = [];
+  const unchanged: string[] = [];
   for (const name of existsSync(folder) ? readdirSync(folder).filter((n) => /^[A-Za-z0-9._-]{1,80}\.json$/.test(n)).sort() : []) {
     const bytes = readFileSync(join(folder, name));
     let rules: Rules;
     try { rules = checkRules(JSON.parse(bytes.toString('utf8'))); } catch { continue; }
+    if (changesNothing(rulesChange(current, rules))) { unchanged.push(name); continue; }
     const added = rules.vendors.filter((v) => !current.vendors.some((x) => x.seller === v.seller));
-    if (added.some((v) => [v.id, v.seller, v.name ?? '', ...(v.aliases ?? [])].map((x) => lc(x).replace(/^the\s+/, '')).includes(q))) found.push({ name, bytes, rules, added });
+    const match = adds === 'task'
+      ? rules.tasks.some((t) => !current.tasks.some((x) => x.id === t.id) && lc(t.id) === q)
+      : added.some((v) => [v.id, v.seller, v.name ?? '', ...(v.aliases ?? [])].map((x) => lc(x).replace(/^the\s+/, '')).includes(q));
+    if (match) found.push({ name, bytes, rules, added });
   }
-  if (found.length === 0) throw new Error(`no staged rules file adds a seller named ${query.replace(/[^\x20-\x7e]/g, '?').slice(0, 60)}`);
-  if (found.length > 1) throw new Error(`${found.length} staged rules files add that seller: keep one`);
+  const shownQuery = query.replace(/[^\x20-\x7e]/g, '?').slice(0, 60);
+  if (found.length === 0) throw new Error(`no staged rules file adds a ${adds} named ${shownQuery}${unchanged.length ? `; ${unchanged.join(', ')} changes nothing in the current rules` : ''}`);
+  if (found.length > 1) throw new Error(`${found.length} staged rules files add that ${adds}: keep one`);
   return found[0]!;
 }
 
-export async function planRules(dir: string, chain: OwnerChain, query: string, newFolder: (bytes: Buffer, name: string) => string): Promise<Plan> {
+export async function planRules(dir: string, chain: OwnerChain, query: string, newFolder: (bytes: Buffer, name: string) => string, adds: Adds = 'seller'): Promise<Plan> {
   const c = readOwnerConfig(dir);
   const a = agentOf(c.agentLink);
-  const current = checkRules(readJson(join(c.agentLink, 'rules.json')));
-  const s = stagedFor(dir, current, query);
+  const currentBytes = readFileSync(join(c.agentLink, 'rules.json'));
+  const current = checkRules(JSON.parse(currentBytes.toString('utf8')));
+  const s = stagedFor(dir, current, query, adds);
+  const changes = rulesChange(current, s.rules);
+  if (changesNothing(changes) || rulesHash(s.bytes) === rulesHash(currentBytes)) throw new Error(`the staged rules file ${s.name} changes nothing in the current rules. Nothing changed.`);
   const g = await chain.grantOf(a.agent);
   if (!g || g.closed) throw new Error('the current agent has no open grant');
   const folder = newFolder(s.bytes, s.name);
@@ -146,10 +225,10 @@ export async function planRules(dir: string, chain: OwnerChain, query: string, n
   const salt = rulesHash(s.bytes);
   const grantId = `0x${BigInt(grantIdOf(1n, n.agent, salt)).toString(16).padStart(64, '0')}`;
   const sellers: NonNullable<Plan['sellers']> = [];
-  for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) sellers.push({ vendor: v.id, seller: v.seller, counterparty: lc(await chain.counterpartyOf(v.payout ?? v.seller, adj)) });
+  for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) sellers.push({ vendor: v.id, seller: v.seller, counterparty: lc(await chain.counterpartyOf(v.payout ?? v.seller, adj)), ...(changes.sellersAdded.includes(v.id) ? { added: true } : {}) });
   const closeOld = c.closeOldGrant && g.open === 0;
   const steps: Step[] = [{ call: 'grant', agent: n.agent, caps: g.caps, salt }, ...sellers.map((x) => ({ call: 'list' as const, grant: grantId, counterparty: x.counterparty })), ...(closeOld ? [{ call: 'close' as const, grant: g.id }] : [])];
-  return { kind: 'rules', chainId: await chain.chainId(), vault: c.vault, agent: a.agent, grant: g.id, staged: s.name, rulesSha256: salt, newAgent: n.agent, newFolder: folder, sellers, closeOld, steps };
+  return { kind: 'rules', chainId: await chain.chainId(), vault: c.vault, agent: a.agent, grant: g.id, staged: s.name, rulesSha256: salt, newAgent: n.agent, newFolder: folder, sellers, changes, allows: allowsWords(current, s.rules, changes, c.decimals), closeOld, steps };
 }
 
 let grantIdOf: (parent: bigint, agent: string, salt: string) => string = () => { throw new Error('no grant id function'); };
@@ -161,7 +240,9 @@ export function describePlan(p: Plan, decimals: number): string[] {
   return [
     `Adopt the staged rules ${p.staged} (SHA-256 ${p.rulesSha256}) with a new agent key ${p.newAgent}:`,
     `  a new grant with the current limits, salted with that SHA-256;`,
-    ...p.sellers!.map((x) => `  approved seller ${x.vendor}: ${x.seller}`),
+    ...(p.allows?.length ? ['What the new rules change, against the rules the agent runs now:', ...p.allows.map((l) => `  ${l}`)] : []),
+    'Seller entries the new grant lists, one per seller and adjudicator set (entries belong to one grant, so kept sellers are listed again):',
+    ...p.sellers!.map((x) => `  ${x.added ? 'new' : 'kept'} seller ${x.vendor}: ${x.seller}`),
     p.closeOld ? `  then close the old grant ${p.grant.slice(0, 10)}…, which retires agent ${p.agent}` : `  the old grant ${p.grant.slice(0, 10)}… stays open, as it is`,
   ];
 }
@@ -180,7 +261,7 @@ export function wholeDollars(base: string, decimals: number, what: string): stri
 
 export async function planApproval(dir: string, chain: OwnerChain, args: J, nowS = Math.floor(Date.now() / 1000), newFolder: (bytes: Buffer, name: string) => string = (b, n) => newAgentFolder(dir, b, n)): Promise<Approval> {
   const c = readOwnerConfig(dir);
-  if (args?.kind === 'rules') return budgetApproval(c, await planRules(dir, chain, String(args.query), newFolder), nowS);
+  if (args?.kind === 'rules') return budgetApproval(c, await planRules(dir, chain, String(args.query), newFolder, addsOf(args)), nowS);
   if (c.decimals !== 6) throw new Error(`approve.crow.direct counts the token with 6 decimals, and owner.json says ${c.decimals}. Nothing changed.`);
   const a = agentOf(c.agentLink);
   if (a.vault !== c.vault) throw new Error('the current agent belongs to another vault');
@@ -219,7 +300,9 @@ function budgetApproval(c: OwnerConfig, p: Plan, nowS: number): Approval {
   if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
   const names = [...new Set(p.sellers!.map((x) => x.vendor))];
-  const says = `Give a new agent key the current budget under the staged rules ${p.staged}, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.join(', ')})${p.closeOld ? ', and close the old budget' : ''}.`;
+  const t = p.changes;
+  const tasks = [t?.tasksAdded.length ? `adding the purchase${t.tasksAdded.length > 1 ? 's' : ''} ${t.tasksAdded.join(', ')}` : '', t?.tasksRemoved.length ? `removing the purchase${t.tasksRemoved.length > 1 ? 's' : ''} ${t.tasksRemoved.join(', ')}` : ''].filter(Boolean).map((x) => `, ${x}`).join('');
+  const says = `Give a new agent key the current budget under the staged rules ${p.staged}${tasks}, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.join(', ')})${p.closeOld ? ', and close the old budget' : ''}.`;
   return { action: 'budget', says, lines: describePlan(p, c.decimals), query, url: `${c.approve.base}/r?${query}`, expiresAt, adopt: { newAgent: p.newAgent!, newFolder: p.newFolder! } };
 }
 
@@ -358,10 +441,12 @@ async function chainFor(dir: string): Promise<OwnerChain> {
   return m.ownerChain({ vault: cfg.vault, folder: cfg.agentLink });
 }
 
+const addsOf = (args: J): Adds => (args?.adds === 'task' ? 'task' : 'seller');
+
 export function replanner(dir: string, chain: OwnerChain) {
   return async (args: J): Promise<Plan> => {
     if (args?.kind === 'limits') return planLimits(dir, chain, { perPayment: String(args.perPayment), perDay: String(args.perDay), lifetime: String(args.lifetime) });
-    if (args?.kind === 'rules') return planRules(dir, chain, String(args.query), (b, n) => newAgentFolder(dir, b, n));
+    if (args?.kind === 'rules') return planRules(dir, chain, String(args.query), (b, n) => newAgentFolder(dir, b, n), addsOf(args));
     throw new Error('unknown change');
   };
 }
@@ -404,8 +489,8 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'plan') {
     const [kind, ...p] = rest;
-    const args = kind === 'limits' ? { kind, perPayment: p[0], perDay: p[1], lifetime: p[2] } : kind === 'seller' ? { kind: 'rules', query: p.join(' ') } : kind === 'pause' || kind === 'resume' ? { kind } : null;
-    if (!args) throw new Error('plan limits <per payment> <per day> <lifetime> | plan seller <name or address> | plan pause | plan resume');
+    const args = kind === 'limits' ? { kind, perPayment: p[0], perDay: p[1], lifetime: p[2] } : kind === 'seller' ? { kind: 'rules', query: p.join(' ') } : kind === 'task' ? { kind: 'rules', query: p.join(' '), adds: 'task' } : kind === 'pause' || kind === 'resume' ? { kind } : null;
+    if (!args) throw new Error('plan limits <per payment> <per day> <lifetime> | plan seller <name or address> | plan task <task id> | plan pause | plan resume');
     console.log(JSON.stringify(await planCommand(dir, chain, args)));
     return 0;
   }

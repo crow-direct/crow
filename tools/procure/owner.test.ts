@@ -2,7 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlink
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { adoptIfLive, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+import { grantIdHex } from '../../examples/procure-owner.ts';
+import { bindingOf, grantId } from '../../examples/procure-chain.ts';
+import { rulesHash } from './rules.ts';
+import { adoptIfLive, describePlan, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -16,12 +19,16 @@ const KEY = `0x${'11'.repeat(32)}` as const;
 const PRINCIPAL = `0x${'5c'.repeat(20)}`;
 const NOW = 1_765_000_000;
 const CAPS: Caps = { perSpend: '3000000', perPeriod: '20000000', lifetime: '20000000', maxOpen: 3, period: 86400, expiresAt: 0, mayDelegate: false, list: `0x${'e5'.repeat(20)}` };
-setGrantIdOf((_p, agent, salt) => `0x${Buffer.from(`${agent}${salt}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`);
+const fakeGrantId = (_p: bigint, agent: string, salt: string) => `0x${Buffer.from(`${agent}${salt}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`;
+setGrantIdOf(fakeGrantId);
 
 const rules = (vendors: J[]) => ({
-  version: 1, mostPerJob: '250000000', maxDeliverSec: 86400, maxQuotesPerJob: 2, maxModelTokensPerJob: 60000, requireChecks: [], acceptAdjudicators: [ADJ], vendors,
+  version: 1, mostPerJob: '250000000', maxDeliverSec: 86400, maxQuotesPerJob: 2, maxModelTokensPerJob: 60000, requireChecks: [{ id: 'rows' }], acceptAdjudicators: [ADJ], vendors,
   tasks: [{ id: 'squares', vendor: 'crow-test', description: 'squares', policy: 'auto', autoLimit: '2000000', most: '3000000', quote: { url: 'https://crow.direct/q' }, scope: {}, expect: { checks: [{ id: 'rows' }] } }],
 });
+const PROTOCOLS = { id: 'protocols', vendor: 'crow-test', description: "Crow's agent payment protocols dataset", policy: 'auto', autoLimit: '2000000', most: '3000000', quote: { url: 'https://crow.direct/agents/test-seller/protocols/quote' }, scope: {}, expect: { checks: [{ id: 'shape', type: 'json_schema', required: true, schema: { type: 'object' } }, { id: 'hidden' }] } };
+const withProtocols = (vendors: J[]) => { const r = rules(vendors); return { ...r, requireChecks: [], tasks: [...r.tasks, PROTOCOLS] }; };
+const stage = (dir: string, name: string, body: unknown) => { mkdirSync(join(dir, 'staged'), { recursive: true }); writeFileSync(join(dir, 'staged', name), typeof body === 'string' ? body : JSON.stringify(body)); };
 const TEST = { id: 'crow-test', seller: SELLER, policy: 'auto', name: "Crow's test seller" };
 const LABV = { id: 'robotics-lab', seller: LAB, policy: 'auto', name: 'the robotics lab', aliases: ['robotics lab'] };
 
@@ -55,6 +62,7 @@ function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: b
   return { root, dir, link, chain, grants, sent, newFolder };
 }
 
+const planTask = (w: ReturnType<typeof world>) => planRules(w.dir, w.chain, 'protocols', w.newFolder, 'task');
 const yes = async () => KEY;
 const no = async () => null;
 
@@ -135,6 +143,75 @@ describe('the owner signer', () => {
     recordApproval(w.dir, h, 'slack:T1:U1', 'now');
     expect(await signRequest(w.dir, h, w.chain, yes, replan)).toMatchObject({ status: 'done', newAgent: NEW });
     expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-new'));
+  });
+
+  it('adds a purchase task for a seller already listed: a new key and grant, every seller entry listed again, and the change in plain words', async () => {
+    const w = world();
+    stage(w.dir, 'with-protocols.json', withProtocols([TEST]));
+    const p = await planTask(w);
+    expect(p).toMatchObject({ kind: 'rules', staged: 'with-protocols.json', newAgent: NEW, closeOld: false, changes: { tasksAdded: ['protocols'], tasksRemoved: [], tasksChanged: [], sellersAdded: [], sellersRemoved: [], sellersChanged: [], settings: ['requireChecks'] } });
+    expect(p.sellers).toEqual([{ vendor: 'crow-test', seller: SELLER, counterparty: expect.stringMatching(/^0x/) }]);
+    expect(p.steps.map((s) => s.call)).toEqual(['grant', 'list']);
+    expect(p.allows).toEqual([
+      `New purchase protocols: "Crow's agent payment protocols dataset" from Crow's test seller (crow-test). It buys on its own up to 2 tUSDC, asks an approver above that, and never pays more than 3 tUSDC. It checks each delivery for shape, hidden.`,
+      'Checks every purchase must carry: before rows; after none.',
+    ]);
+    const lines = describePlan(p, 6);
+    expect(lines).toContain(`  ${p.allows![0]}`);
+    expect(lines).toContain(`  kept seller crow-test: ${SELLER}`);
+    await expect(planRules(w.dir, w.chain, 'squares', w.newFolder, 'task')).rejects.toThrow(/no staged rules file adds a task named squares/);
+    await expect(planRules(w.dir, w.chain, 'protocols', w.newFolder)).rejects.toThrow(/no staged rules file adds a seller named protocols/);
+    const args = { kind: 'rules', query: 'protocols', adds: 'task' };
+    const replan = async (a: J) => planRules(w.dir, w.chain, a.query, w.newFolder, a.adds);
+    const h = writePending(w.dir, p, args);
+    recordApproval(w.dir, h, 'slack:T1:U1', 'now');
+    expect(await signRequest(w.dir, h, w.chain, yes, replan)).toMatchObject({ status: 'done', newAgent: NEW });
+    expect(w.sent.map((s) => s.call)).toEqual(['grant', 'list']);
+    expect(w.sent[0]).toMatchObject({ call: 'grant', agent: NEW, caps: CAPS, salt: p.rulesSha256 });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-new'));
+  });
+
+  it('names removed sellers and removed or changed tasks, so a staged file built on other rules cannot drop one unseen', async () => {
+    const w = world();
+    writeFileSync(join(readlinkSync(w.link), 'rules.json'), JSON.stringify(rules([TEST, LABV])));
+    const next = withProtocols([TEST]);
+    next.tasks[0] = { ...next.tasks[0]!, autoLimit: '3000000' };
+    stage(w.dir, 'with-protocols.json', next);
+    const p = await planTask(w);
+    expect(p.changes).toMatchObject({ tasksAdded: ['protocols'], tasksChanged: ['squares'], sellersRemoved: ['robotics-lab'] });
+    expect(p.allows).toContain('Removed seller robotics-lab: the new budget cannot pay it.');
+    expect(p.allows!.some((l) => l.startsWith('Changed purchase squares: "squares" from Crow\'s test seller (crow-test). It buys on its own up to 3 tUSDC'))).toBe(true);
+  });
+
+  it('refuses a staged rules file that changes nothing, byte for byte or only reformatted', async () => {
+    const w = world();
+    const current = readFileSync(join(w.link, 'rules.json'), 'utf8');
+    stage(w.dir, 'same.json', current);
+    stage(w.dir, 'reformatted.json', JSON.stringify(JSON.parse(current), null, 2));
+    await expect(planTask(w)).rejects.toThrow(/no staged rules file adds a task named protocols; reformatted\.json, same\.json changes nothing in the current rules/);
+    await expect(planRules(w.dir, w.chain, 'squares', w.newFolder, 'task')).rejects.toThrow(/changes nothing/);
+    expect(w.sent).toEqual([]);
+    expect(existsSync(join(w.root, 'agent-new'))).toBe(false);
+  });
+
+  it('makes the grant the runner accepts for the new agent folder: its rules match the new grant, and the old rules do not', async () => {
+    const w = world();
+    const staged = JSON.stringify(withProtocols([TEST]), null, 1);
+    stage(w.dir, 'with-protocols.json', staged);
+    setGrantIdOf(grantIdHex);
+    try {
+      const p = await planRules(w.dir, w.chain, 'protocols', () => { const f = w.newFolder(); writeFileSync(join(f, 'rules.json'), readFileSync(join(w.dir, 'staged', 'with-protocols.json'))); return f; }, 'task');
+      const grant = p.steps[0] as Extract<Step, { call: 'grant' }>;
+      const id = grantId(1n, grant.agent, grant.salt as `0x${string}`);
+      expect((p.steps[1] as Extract<Step, { call: 'list' }>).grant).toBe(`0x${id.toString(16).padStart(64, '0')}`);
+      const reads = { grantOf: async (a: string) => (a === NEW ? id : 0n), getGrant: async () => ({ parent: 1n, paused: false, closed: false, caps: { list: CAPS.list, expiresAt: 0 } }) };
+      const onDisk = readFileSync(join(p.newFolder!, 'rules.json'));
+      expect(await bindingOf(reads, NEW, rulesHash(onDisk), NOW)).toMatchObject({ ok: true, agent: NEW });
+      expect(await bindingOf(reads, NEW, rulesHash(readFileSync(join(w.link, 'rules.json'))), NOW)).toMatchObject({ ok: false, reason: expect.stringMatching(/does not match the grant/) });
+      expect(await bindingOf(reads, NEW, rulesHash(JSON.stringify(JSON.parse(staged))), NOW)).toMatchObject({ ok: false });
+    } finally {
+      setGrantIdOf(fakeGrantId);
+    }
   });
 
   it('leaves the old grant as it is by default, and open while it still has open deals', async () => {
@@ -218,6 +295,18 @@ describe('owner changes for a vault owned by a passkey', () => {
     mkdirSync(join(open.dir, 'staged'));
     writeFileSync(join(open.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
     expect(new URL((await planApproval(open.dir, open.chain, { kind: 'rules', query: 'robotics lab' }, NOW, open.newFolder)).url).searchParams.has('close')).toBe(false);
+  });
+
+  it('turns a task change into the same budget link, and says which purchase it adds', async () => {
+    const w = world({ passkey: true, noKey: true });
+    stage(w.dir, 'with-protocols.json', withProtocols([TEST]));
+    const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, { nowS: NOW, newFolder: w.newFolder });
+    const u = new URL(r.approve.url);
+    expect(u.searchParams.get('action')).toBe('budget');
+    expect(u.searchParams.getAll('seller')).toHaveLength(1);
+    expect(r.approve.says).toBe('Give a new agent key the current budget under the staged rules with-protocols.json, adding the purchase protocols, paying only one approved seller (crow-test).');
+    expect(r.lines.some((l: string) => l.includes('New purchase protocols'))).toBe(true);
+    expect(w.sent).toEqual([]);
   });
 
   it('refuses a budget link with more than 20 seller entries', async () => {
