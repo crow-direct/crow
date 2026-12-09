@@ -12,6 +12,8 @@ const CHALLENGE_LIFE_S = 5 * 60;
 const MAX_OPEN = 2_000;
 const MAX_TOKENS = 1_000;
 const MAX_TOKENS_PER_VAULT = 3;
+export const MAX_USED_TOKENS = 1_000;
+export const MAX_USED_TOKENS_PER_VAULT = 3;
 const MAX_BOT_TOKENS_PER_VAULT = 1;
 const MAX_CHALLENGES_PER_TOKEN = 3;
 const MAX_PASSKEYS_PER_VAULT = 20;
@@ -148,6 +150,7 @@ export class OwnerRegistry {
     const used: IssuedToken = { ...issued, usedAt: this.now(), ...(name ? { passkey: name } : {}) };
     this.tokens.set(token, used);
     this.save(`owner-token:${token}`, used);
+    this.capUsed(used.vault);
     this.open_.set(code, r);
     this.save(`owner-reg:${code}`, r);
     return r;
@@ -197,6 +200,14 @@ export class OwnerRegistry {
     let n = 0;
     for (const [id, p] of this.keys) if (p.vault === v && !wanted.has(p.wallet)) { this.drop('passkey:', this.keys, id); n++; }
     return n;
+  }
+
+  private capUsed(vault: Address): void {
+    const used = [...this.tokens.entries()].filter(([, x]) => x.usedAt).sort((a, b) => a[1].usedAt! - b[1].usedAt!);
+    const mine = used.filter(([, x]) => x.vault === vault);
+    for (const [t] of mine.slice(0, Math.max(0, mine.length - MAX_USED_TOKENS_PER_VAULT))) this.drop('owner-token:', this.tokens, t);
+    const others = used.filter(([t, x]) => this.tokens.has(t) && !this.exempt.has(x.vault));
+    for (const [t] of others.slice(0, Math.max(0, others.length - MAX_USED_TOKENS))) this.drop('owner-token:', this.tokens, t);
   }
 
   private drop<V>(prefix: string, map: Map<string, V>, key: string): void {

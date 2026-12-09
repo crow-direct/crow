@@ -20,8 +20,8 @@ export interface Config {
 
 export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload' | 'respond'>;
 type LinkKind = 'register' | 'approve' | 'fund';
-type Link = { id: string; kind: LinkKind; url: string; until: number; body: string; channel?: string; ts?: string; respond?: string; following?: boolean };
-export type LinkState = { state: 'open' | 'used' | 'cancelled' | 'expired'; at?: number; passkey?: string };
+type Link = { id: string; kind: LinkKind; url: string; until: number; body: string; channel?: string; ts?: string; responds?: Set<string>; following?: boolean };
+export type LinkState = { state: 'open' | 'used' | 'cancelled' | 'expired' | 'closed'; at?: number; passkey?: string };
 const LINK_CODE = /^\/a\/([a-z]+(?:-[a-z]+){4})$/;
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const LINK_GRACE_MS = 60_000;
@@ -528,7 +528,8 @@ export class CrowSlackApp {
     const user = String(p.user?.id ?? '');
     const respond = String(p.response_url ?? '');
     if (!link || link.kind !== 'register' || !this.ownerOk({}, user, String(p.user?.team_id ?? p.team?.id ?? '')) || !RESPONSE_URL.test(respond)) return;
-    link.respond = respond;
+    link.responds ??= new Set();
+    if (link.responds.size < 50) link.responds.add(respond);
     if (link.following) return;
     link.following = true;
     void this.followLink(link).catch((e) => this.log(`passkey link follow failed: ${(e as Error).message}`));
@@ -552,6 +553,7 @@ export class CrowSlackApp {
 
   private linkLine(kind: LinkKind, s: LinkState): string {
     if (s.state === 'expired') return 'This link has expired; ask again.';
+    if (s.state === 'closed') return 'This link is closed.';
     if (s.state === 'cancelled') return `Cancelled on the page at ${hhmm(this.now())} UTC. Nothing changed.`;
     const name = s.passkey ? Array.from(esc(noAddress(s.passkey)).replace(/"/g, "'")).slice(0, 64).join('').trim() : '';
     return `${kind === 'register' ? 'Registered' : 'Approved'} with ${name ? `passkey "${name}"` : 'a passkey'} at ${hhmm(s.at ?? this.now())} UTC.`;
@@ -561,14 +563,15 @@ export class CrowSlackApp {
     for (let i = 0; i < maxPolls; i++) {
       await new Promise((ok) => setTimeout(ok, this.pollMs * 6));
       const s = await this.readLink(link.url).catch(() => null);
-      const end = s && s.state !== 'open' ? s : this.now() > link.until + LINK_GRACE_MS ? { state: 'expired' as const } : null;
+      const end: LinkState | null = s && s.state !== 'open' ? s : this.now() > link.until + LINK_GRACE_MS ? { state: s ? 'expired' : 'closed' } : null;
       if (!end) continue;
       const said = this.linkLine(link.kind, end);
       const text = `${link.body}\n${said}`;
       const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: link.body, verbatim: true } }, { type: 'section', text: { type: 'mrkdwn', text: said, verbatim: true } }];
       this.links.delete(link.id);
-      if (link.respond) await this.api.respond(link.respond, { replace_original: true, text, blocks });
-      else if (link.channel && link.ts) await this.api.update({ channel: link.channel, ts: link.ts, text, blocks });
+      if (link.responds?.size) {
+        for (const url of link.responds) await this.api.respond(url, { replace_original: true, text, blocks }).catch((e) => this.log(`passkey link: could not replace a private message: ${(e as Error).message}`));
+      } else if (link.channel && link.ts) await this.api.update({ channel: link.channel, ts: link.ts, text, blocks });
       return;
     }
   }

@@ -903,7 +903,8 @@ describe('a passkey button after it is used', () => {
     const rows: Array<[string, string, number, J[], string]> = [
       ['the page says it expired', CODE_LINK, NOW_S + 3600, [{ state: 'expired' }], 'This link has expired; ask again.'],
       ['the expiry passed while the page still waits', CODE_LINK, NOW_S - 120, [{ state: 'pending' }], 'This link has expired; ask again.'],
-      ['an unsigned link the page cannot report on passes its expiry', 'https://approve.crow.direct/r?action=pause&vault=0xbe&grant=1', NOW_S - 120, [], 'This link has expired; ask again.'],
+      ['an unsigned link the page cannot report on passes its expiry, so the outcome is unknown', 'https://approve.crow.direct/r?action=pause&vault=0xbe&grant=1', NOW_S - 120, [], 'This link is closed.'],
+      ['the page cannot be reached when the expiry passes', CODE_LINK, NOW_S - 120, [], 'This link is closed.'],
       ['the owner cancelled on the page', CODE_LINK, NOW_S + 3600, [{ state: 'cancelled' }], 'Cancelled on the page at 09:00 UTC. Nothing changed.'],
       ['a passkey with no stored name approved it', CODE_LINK, NOW_S + 3600, [{ state: 'approved', approvedAt: NOW_S - 60 }], 'Approved with a passkey at 08:59 UTC.'],
       ['a name that carries an address and quotes', CODE_LINK, NOW_S + 3600, [{ state: 'approved', approvedAt: NOW_S, passkey: `"Mine" 0x${'ab'.repeat(20)} <!here>` }], "Approved with passkey \"'Mine' [hidden] &lt;!here&gt;\" at 09:00 UTC."],
@@ -918,6 +919,23 @@ describe('a passkey button after it is used', () => {
       const done = made('chat.update')[0]!.body;
       assert.ok(!live(done), name);
       assert.equal(said(done), want, name);
+    }
+  });
+
+  it('replaces the private register message of every owner who clicked, not only the last', async () => {
+    const own = fakeRunner(() => ({ lines: [{ register: { url: REGISTER_LINK, says: 'To register as the owner, open the page within an hour and create a passkey.', expiresAt: NOW_S + 3600 } }] }));
+    const page = approvePage({ '/owner/link': [{ state: 'open' }, { state: 'open' }, { state: 'used', usedAt: NOW_S, passkey: NAME }] });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: { dir: '/owner', owners: ['UOWNER', 'UOTHER'] } }), { now: () => NOW, ownerRunner: own, pollMs: 1, fetch: page.f });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764672400.000100', text: '<@UCROW> register owner' }));
+    const value = made('chat.postEphemeral')[0]!.body.blocks[1].elements[0].value;
+    const HOOK2 = 'https://hooks.slack.com/actions/T1/1764672401/qrstuvwxyzabcdef';
+    await a.handle(opened({ value, user: 'UOWNER' }));
+    await a.handle(opened({ value, user: 'UOTHER', respond: HOOK2 }));
+    await until(() => responded.length === 2);
+    assert.deepEqual(responded.map((r) => r.url).sort(), [HOOK, HOOK2].sort());
+    for (const r of responded) {
+      assert.ok(!live(r.body));
+      assert.equal(said(r.body), `Registered with passkey "${NAME}" at 09:00 UTC.`);
     }
   });
 
