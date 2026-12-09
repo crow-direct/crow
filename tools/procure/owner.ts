@@ -844,7 +844,7 @@ export async function adoptVault(dir: string, folder: string, chain: SetupChain,
 async function setupChainFor(dir: string): Promise<SetupChain> {
   const m = await import('../../examples/procure-owner.ts');
   setGrantIdOf(m.grantIdHex);
-  const { createPublicClient, http, parseAbi } = await import('viem');
+  const { createPublicClient, http, parseAbi, keccak256, encodeAbiParameters } = m;
   const { VAULT_ABI } = await import('../../examples/procure-chain.ts');
   const deployment = (chainId: number): J => {
     const dep = join(HERE, '..', '..', 'vault', 'deployments', `${chainId}.json`);
@@ -872,14 +872,12 @@ async function setupChainFor(dir: string): Promise<SetupChain> {
     },
     allowList: async () => String(deployment(await pub.getChainId()).allowList ?? ''),
     allowed: async (vault, grant, entry) => {
-      const { keccak256, encodeAbiParameters } = await import('viem');
       const four = entry.split(',') as [`0x${string}`, `0x${string}`, `0x${string}`, `0x${string}`];
       const counterparty = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }], four));
       const list = String(deployment(await pub.getChainId()).allowList) as `0x${string}`;
       return Boolean(await pub.readContract({ address: list, abi: parseAbi(['function allowed(address vault, uint256 grant, bytes32 counterparty) view returns (bool)']), functionName: 'allowed', args: [vault as `0x${string}`, BigInt(grant), counterparty] }));
     },
     ownerVaultOf: async (wallet) => {
-      const { keccak256 } = await import('viem');
       const token = (await pub.readContract({ address: cfg.vault as `0x${string}`, abi: parseAbi(['function token() view returns (address)']), functionName: 'token' })) as `0x${string}`;
       const factory = String(deployment(await pub.getChainId()).factory) as `0x${string}`;
       return String(await pub.readContract({ address: factory, abi: parseAbi(['function addressOf(address principal, address token, bytes32 salt) view returns (address)']), functionName: 'addressOf', args: [wallet as `0x${string}`, token, keccak256(wallet as `0x${string}`)] }));
