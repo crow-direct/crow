@@ -9,6 +9,8 @@ export interface StandIn {
   calls: Array<{ method: string; body: J; auth: string }>;
   uploads: Buffer[];
   acks: string[];
+  answered: string[];
+  cut: string[];
   sockets: number;
   push(envelope: J): void;
   disconnect(): void;
@@ -41,10 +43,12 @@ function readFrames(buf: Buffer): { texts: string[]; rest: Buffer } {
   return { texts, rest: buf.subarray(at) };
 }
 
-export async function startStandIn(o: { botUserId?: string; teamId?: string } = {}): Promise<StandIn> {
+export async function startStandIn(o: { botUserId?: string; teamId?: string; delayMs?: Record<string, number> } = {}): Promise<StandIn> {
   const calls: StandIn['calls'] = [];
   const uploads: Buffer[] = [];
   const acks: string[] = [];
+  const answered: string[] = [];
+  const cut: string[] = [];
   const live = new Set<Socket>();
   let ts = 1764669600;
   let sockets = 0;
@@ -58,6 +62,12 @@ export async function startStandIn(o: { botUserId?: string; teamId?: string } = 
     const type = String(req.headers['content-type'] ?? '');
     const parsed = type.startsWith('application/json') ? JSON.parse(raw.toString() || '{}') : Object.fromEntries(new URLSearchParams(raw.toString()));
     calls.push({ method, body: parsed, auth: String(req.headers.authorization ?? '') });
+    const delay = o.delayMs?.[method];
+    if (delay) {
+      await new Promise((ok) => setTimeout(ok, delay));
+      if (req.socket.destroyed) { cut.push(method); return; }
+      answered.push(method);
+    }
     if (method === 'auth.test') return send({ ok: true, user_id: o.botUserId ?? 'UCROW', team_id: o.teamId ?? 'T1', bot_id: 'BCROW' });
     if (method === 'apps.connections.open') return send({ ok: true, url: `ws://127.0.0.1:${(server.address() as J).port}/socket` });
     if (method === 'chat.postEphemeral' && parsed.user === 'UGONE') return send({ ok: false, error: 'user_not_in_channel' });
@@ -86,7 +96,7 @@ export async function startStandIn(o: { botUserId?: string; teamId?: string } = 
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   return {
     base: `http://127.0.0.1:${(server.address() as J).port}/api`,
-    calls, uploads, acks,
+    calls, uploads, acks, answered, cut,
     get sockets() { return sockets; },
     push: (env) => { for (const s of live) s.write(frame(JSON.stringify(env))); },
     disconnect: () => { for (const s of live) s.write(frame(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }))); },

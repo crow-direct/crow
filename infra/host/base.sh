@@ -101,12 +101,18 @@ host_start() {
 }
 
 host_ready() {
-  local unit="$1" pattern="$2" secs="$3" i id
-  for ((i = 0; i < secs; i++)); do
-    if [ "$(systemctl is-active "$unit" || true)" = active ]; then
-      [ -n "$pattern" ] || return 0
-      id="$(systemctl show -p InvocationID --value "$unit")"
-      [ -z "$id" ] || ! journalctl -q --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$id" 2>/dev/null | grep -Eq "$pattern" || return 0
+  local unit="$1" pattern="$2" secs="$3" settle="${4:-180}" i ready=0 id log
+  for ((i = 0; i < secs + settle && ready < secs; i++)); do
+    if [ -z "$(systemctl show -p Job --value "$unit")" ]; then
+      ready=$((ready + 1))
+      if [ "$(systemctl is-active "$unit" || true)" = active ]; then
+        [ -n "$pattern" ] || return 0
+        id="$(systemctl show -p InvocationID --value "$unit")"
+        if [ -n "$id" ]; then
+          log="$(journalctl -q --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$id" 2>/dev/null || true)"
+          if grep -Eq "$pattern" <<< "$log"; then return 0; fi
+        fi
+      fi
     fi
     sleep 1
   done
