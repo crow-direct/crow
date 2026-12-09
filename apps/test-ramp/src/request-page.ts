@@ -64,8 +64,25 @@ function entry(){
   i.addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
 }
 
+const REGISTER=new URLSearchParams(location.search).get('action')==='register';
+const NEW_PASSKEY=(name,display)=>navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:name,displayName:display},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
+const OLD_PASSKEY=()=>navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),userVerification:'preferred',timeout:60000}});
+function register(){
+  label('Register as the owner');['safe','notme','more','foot'].forEach(id=>$(id).style.display='none');
+  $('title').textContent='Register as the owner';$('summary').textContent='';
+  list($('summary'),['Crow takes a new vault only from an owner who registered a passkey.','Registering moves no money and approves nothing.','Create a passkey, or use the one you registered before.']);
+  const go=$('go'),again=document.createElement('button');go.textContent='Create a passkey';go.disabled=false;again.textContent='Use a passkey I already have';again.style.cssText='width:100%;margin-top:8px';go.after(again);
+  const finish=r=>{go.style.display='none';again.remove();label('Registered');$('title').textContent='Your owner code';$('summary').textContent='';
+    const c=line($('summary'),'“'+r.code+'”');c.style.cssText='font-size:22px;font-weight:600;margin:4px 0 12px';
+    list($('summary'),['Give this code to whoever deploys Crow within '+minutesLeft(r.expiresAt)+' minutes. It works once.','At the deploy it is typed with hyphens: '+r.code.split(' ').join('-'),'The deploy then shows your passkey’s name: “'+r.passkeyName+'”. Say yes only if it matches.'])};
+  const run=async f=>{$('out').textContent='';go.disabled=true;again.disabled=true;try{finish(await f())}catch(e){line($('out'),e.message||'That did not work. Nothing changed.','err');go.disabled=false;again.disabled=false}};
+  go.onclick=()=>run(async()=>{go.textContent='Creating your passkey…';const cred=await NEW_PASSKEY('Crow owner','Crow owner');const spki=cred.response.getPublicKey&&cred.response.getPublicKey();go.textContent='Create a passkey';if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');S={credentialId:b64u(cred.rawId)};save(S);return post('/owner/register',{publicKey:b64u(spki),credentialId:S.credentialId})});
+  again.onclick=()=>run(async()=>{const a=await OLD_PASSKEY();S={credentialId:b64u(a.rawId)};save(S);return post('/owner/register',{credentialId:S.credentialId})});
+}
+
 async function start(){
   if(ENTRY){entry();return}
+  if(REGISTER){register();return}
   const q=new URLSearchParams(location.search);
   if(q.get('session')||q.get('resume')){$('req').classList.add('off');if(q.get('session')){ARRIVING=true;arriving(0)}status();poll(q.get('session'));return}
   try{
@@ -78,12 +95,12 @@ async function start(){
     if(C.action==='status'||C.action==='fund')$('safe').style.display='none';
     const FULL=/0x[0-9a-fA-F]{40}/;let shown=C.summary.filter(t=>!FULL.test(t));let hidden=C.summary.length-shown.length;
     if(C.action==='setup'){const r=C.request,who=r.agentName||'Your agent',ends=new Date(Date.now()+Number(r.days)*864e5).toUTCString().slice(5,16);const sellers=C.summary.filter(t=>t.startsWith('• ')).map(t=>t.slice(2)).map(t=>t.includes(' (checked against ')?t.split(' (checked against ')[0]+' (checked)':/^a seller your agent named/.test(t)?'a seller your agent named (not checked by Crow)':t.split(',')[0]);
-      shown=[who+' may spend '+dollars(r.total)+' in total: up to '+dollars(r.perPurchase)+' per purchase and '+dollars(r.perDay)+' per day, until '+ends,...(sellers.length?['Only to: '+sellers.join('; ')]:[]),'You add '+dollars(r.fund)+' by bank or card next','Vault name: “'+r.vaultName+'”'];hidden=0}
+      shown=[...(r.registered?['Approve with the passkey you registered as the owner']:[]),who+' may spend '+dollars(r.total)+' in total: up to '+dollars(r.perPurchase)+' per purchase and '+dollars(r.perDay)+' per day, until '+ends,...(sellers.length?['Only to: '+sellers.join('; ')]:[]),'You add '+dollars(r.fund)+' by bank or card next','Vault name: “'+r.vaultName+'”'];hidden=0}
     $('summary').textContent='';list($('summary'),shown);line($('summary'),hidden?(hidden===1?'One line names full addresses':hidden+' lines name full addresses')+': open Details below to check them.':'Every address and limit: Details, below.','note');
     $('detailsbody').textContent='';line($('detailsbody'),'Everything this approves, in full:');list($('detailsbody'),C.summary);
     if(C.warnings.length){const w=document.createElement('div');w.className='warn';line(w,'Check before you approve:');list(w,C.warnings);$('summary').appendChild(w)}
     if(C.action==='status'){$('go').style.display='none';$('intro').textContent='What your vault holds and what your agent may spend.'}
-    else{$('go').textContent=BUTTONS[C.action];$('go').disabled=false}
+    else{$('go').textContent=C.action==='setup'&&C.request.registered?'Continue with your registered passkey':BUTTONS[C.action];$('go').disabled=false}
     if(C.action!=='setup')status();
   }catch(e){$('summary').textContent='';label(/expired/i.test(e.message)?'Expired':/cancelled/i.test(e.message)?'Cancelled':'Link problem');$('title').textContent=/expired/i.test(e.message)?'This request expired':/cancelled/i.test(e.message)?'This request was cancelled':'This link does not work';line($('summary'),e.message+' Nothing has changed.','err');$('go').style.display='none';$('notme').style.display='none';$('safe').style.display='none'}
 }
@@ -108,13 +125,20 @@ $('go').onclick=async()=>{
   try{
     if(C.action==='fund'){btn.textContent='Opening the payment page…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'&&!SETUP){
+      if(C.request.registered){
+        btn.textContent='Waiting for your Face ID or Touch ID…';
+        const a=await OLD_PASSKEY();S={credentialId:b64u(a.rawId)};save(S);
+        btn.textContent='Getting this ready…';
+        SETUP=await post('/r/prepare',{credentialId:S.credentialId,...SRC});
+      }else{
       btn.textContent='Creating your passkey…';
-      const cred=await navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:C.request.vaultName||'Crow Vault',displayName:(C.request.org?C.request.org+' \u00b7 ':'')+(C.request.vaultName||'Crow Vault')},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
+      const cred=await NEW_PASSKEY(C.request.vaultName||'Crow Vault',(C.request.org?C.request.org+' \u00b7 ':'')+(C.request.vaultName||'Crow Vault'));
       const spki=cred.response.getPublicKey&&cred.response.getPublicKey();
       if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');
       S={credentialId:b64u(cred.rawId)};save(S);
       btn.textContent='Getting this ready…';
       SETUP=await post('/r/prepare',{publicKey:b64u(spki),...SRC});
+      }
       label('Check once more');$('title').textContent='Your passkey is ready';
       $('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),SETUP.display);line(out,'Since this is your first setup, check the summary above once more. Every line in full: Details, below.','note');
       btn.textContent='Looks right, approve with Face ID or Touch ID';btn.disabled=false;
@@ -198,5 +222,5 @@ export const REQUEST_PAGE = `<!doctype html><html lang="en"><head><meta charset=
 <button data-copy="What else can you do with my Crow Vault?">“What else can you do with my Crow Vault?”</button>
 </div></section>
 
-<p style="font-size:13px;color:var(--ink3)">Test money only: Stripe test mode and Crow's test dollars on Sepolia, worth nothing.</p>
+<p id="foot" style="font-size:13px;color:var(--ink3)">Test money only: Stripe test mode and Crow's test dollars on Sepolia, worth nothing.</p>
 </main><script>${SCRIPT}</script></body></html>`;

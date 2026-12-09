@@ -218,3 +218,106 @@ describe('attack: the guide tells agents to pay offers whose judge the seller pi
     expect(buy).toContain('Go on only after a yes');
   });
 });
+
+import { generateKeyPairSync } from 'node:crypto';
+import { LookupLimiter, walletWords } from './codes.ts';
+import { keyForSetup, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, NOT_REGISTERED_FOR_SETUP, UNKNOWN_CODE, type Registration } from './register.ts';
+import { REQUEST_PAGE } from './request-page.ts';
+
+describe('attack: owner registration', () => {
+  const spki = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const WALLET = `0x${'Ab'.repeat(20)}`;
+  const ADDRESS = /0x[0-9a-fA-F]{40}/;
+  const CHAIN_WORDS = /0x|wallet|address|chain|sepolia|block|transaction|\bgas\b|hash|ethereum/i;
+  const make = (o: { now?: () => number; limiter?: LookupLimiter; spent?: string[] } = {}) => {
+    const saved = new Map<string, Registration | null>();
+    const registry = new OwnerRegistry({ registrations: { initial: [], save: (c, r) => void saved.set(c, r) } }, o.now);
+    const logged: string[] = [];
+    const routes = registerRoutes({ registry, walletOf: async () => WALLET as `0x${string}`, ...(o.limiter ? { limiter: o.limiter } : {}), log: (l) => logged.push(l) });
+    const call = async (path: string, body: unknown, client = '203.0.113.7') => {
+      const r = await routes(new Request(`https://approve.test${path}`, { method: 'POST', body: JSON.stringify(body) }), client);
+      return { status: r!.status, body: await r!.json() as Record<string, string> };
+    };
+    return { registry, call, saved, logged };
+  };
+
+  it('registers a new passkey with a five-word code and its passkey name, no address, and spends nothing', async () => {
+    const t = make();
+    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'c'.repeat(22) });
+    expect(r.status).toBe(201);
+    expect(r.body['code']!.split(' ')).toHaveLength(5);
+    expect(r.body['passkeyName']).toBe(walletWords(WALLET));
+    expect(JSON.stringify(r.body)).not.toMatch(ADDRESS);
+    expect(t.logged.join(' ')).toContain(WALLET.toLowerCase());
+  });
+
+  it('confirms a passkey registered before, and refuses one Crow never saw', async () => {
+    const t = make();
+    await t.call('/owner/register', { publicKey: spki(), credentialId: 'd'.repeat(22) });
+    const again = await t.call('/owner/register', { credentialId: 'd'.repeat(22) });
+    expect(again.status).toBe(201);
+    expect(again.body['passkeyName']).toBe(walletWords(WALLET));
+    expect((await t.call('/owner/register', { credentialId: 'e'.repeat(22) })).status).toBe(404);
+    await expect(t.call('/owner/register', { publicKey: spki(), credentialId: 'd'.repeat(22) })).rejects.toThrow(/already registered with another key/);
+  });
+
+  it('attack.register-unknown-code: an unknown, mistyped or empty code reads nothing', async () => {
+    const t = make();
+    for (const code of ['brave otter paints golden lanterns', 'not five words', '', 42, null]) {
+      const r = await t.call('/owner/claim', { code });
+      expect(r).toEqual({ status: 404, body: { type: 'not_found', detail: UNKNOWN_CODE } });
+    }
+  });
+
+  it('attack.register-expired-code: a code read after its 30 minutes reads nothing, and is gone', async () => {
+    let now = 1_000_000;
+    const t = make({ now: () => now });
+    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'f'.repeat(22) });
+    now += REGISTRATION_LIFE_S;
+    expect((await t.call('/owner/claim', { code: r.body['code'] })).status).toBe(404);
+    now -= REGISTRATION_LIFE_S;
+    expect((await t.call('/owner/claim', { code: r.body['code'] })).status).toBe(404);
+  });
+
+  it("attack.register-someone-elses-code: a code works once, so a stranger who reads it after the deploy gets nothing, and the owner learns at the deploy if a stranger read it first", async () => {
+    const t = make();
+    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'g'.repeat(22) });
+    const first = await t.call('/owner/claim', { code: r.body['code']!.split(' ').join('-') });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ wallet: WALLET.toLowerCase(), passkeyName: walletWords(WALLET) });
+    expect((await t.call('/owner/claim', { code: r.body['code'] }, '198.51.100.9')).status).toBe(404);
+    expect([...t.saved.values()].at(-1)).toBeNull();
+  });
+
+  it('attack.register-guessing: a visitor guessing codes is stopped after 20 misses, and every visitor after 500 misses in all', async () => {
+    const limiter = new LookupLimiter();
+    const t = make({ limiter });
+    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'h'.repeat(22) });
+    for (let i = 0; i < 20; i++) await t.call('/owner/claim', { code: 'brave otter paints golden lanterns' });
+    await expect(t.call('/owner/claim', { code: r.body['code'] })).rejects.toThrow(/Too many unknown codes from here/);
+    for (let i = 0; i < 25; i++) for (let j = 0; j < 20; j++) await t.call('/owner/claim', { code: 'brave otter paints golden lanterns' }, `10.0.${i}.${j}`).catch(() => {});
+    await expect(t.call('/owner/claim', { code: r.body['code'] }, '192.0.2.200')).rejects.toThrow(/Too many unknown codes are being tried/);
+  });
+
+  it('attack.setup-other-passkey: a setup for the registered owner takes only a registered passkey, never a new one', () => {
+    const registry = new OwnerRegistry();
+    const k = spki();
+    expect(() => keyForSetup(registry, { publicKey: k }, true)).toThrow(SETUP_NEEDS_REGISTERED);
+    expect(() => keyForSetup(registry, { credentialId: 'i'.repeat(22) }, true)).toThrow(NOT_REGISTERED_FOR_SETUP);
+    registry.remember('i'.repeat(22), { x: 5n, y: 7n }, WALLET as `0x${string}`);
+    expect(keyForSetup(registry, { credentialId: 'i'.repeat(22) }, true)).toEqual({ x: 5n, y: 7n });
+    expect(keyForSetup(registry, { publicKey: k }, false).x).toBeTypeOf('bigint');
+    expect(checkRequest(new URLSearchParams([['total', '100'], ['agent', `0x${'22'.repeat(20)}`], ['owner', 'registered']])).request.registered).toBe(true);
+    expect(() => checkRequest(new URLSearchParams([['total', '100'], ['agent', `0x${'22'.repeat(20)}`], ['owner', 'me']]))).toThrow(/owner= takes only/);
+  });
+
+  it('the register page and its code show no address, hash or chain word', () => {
+    const view = REQUEST_PAGE.slice(REQUEST_PAGE.indexOf('function register(){'), REQUEST_PAGE.indexOf('\nasync function start(){'));
+    expect(view.length).toBeGreaterThan(500);
+    const shown = [...view.matchAll(/'([^'\n]{12,})'/g)].map((m) => m[1]!).filter((t) => / /.test(t));
+    expect(shown.length).toBeGreaterThan(5);
+    for (const t of shown) expect(t, t).not.toMatch(CHAIN_WORDS);
+    expect(UNKNOWN_CODE).not.toMatch(CHAIN_WORDS);
+    expect(walletWords(WALLET)).toMatch(/^[a-z]+( [a-z]+){3}$/);
+  });
+});

@@ -81,6 +81,18 @@ A seller is its four addresses or its `counterpartyOf` entry (0x + 64 hex).
 
 **Live rehearsal** [measured, 2026-12-05, Sepolia]: `scripts/runner-setup-live.ts` played the passkey in Node and set up vault `0xe5901341…` with a rules hash and Crow's test seller as the only approved seller, in one approval (transaction `0x3ee5f612…`). The runner's own `bindingOf` answered `ok`. A purchase from the test seller through that list (commitment `0x2f047786…`, $2) released after 19 checks passed.
 
+## Owner registration for the Slack runner
+
+@Crow takes a new vault only from an owner who registered a passkey here (Rafa, 2026-12-09: a passkey, and nothing about the chain shown to the person). The deploy on the Mac pins the registered passkey into @Crow's `owner.json`; Slack never does (`infra/runner/README.md`, "Setting up a new vault from Slack").
+
+- **`/r?action=register`** shows "Register as the owner". "Create a passkey" makes a new passkey; "Use a passkey I already have" picks one this server registered before. Then the page shows the owner code (five words) and the passkey's name (four words, `walletWords` in `src/codes.ts`, from the passkey's wallet). Its text names no address, hash or network.
+- **`POST /owner/register`** takes `{publicKey, credentialId}` for a new passkey, or `{credentialId}` for one registered before, and answers `{code, passkeyName, expiresAt}`. It computes the passkey's wallet with the wallet factory's `getAddress([passkey], 0)`, a read: no vault is made and no gas is spent. The wallet comes into being with the first setup, as before. It keeps the registration under the code for 30 minutes, and the passkey's public key under its credential ID, so a later setup can use the same passkey.
+- **`POST /owner/claim`** takes `{code}` and answers `{wallet, passkeyName}` once; the record is then gone. An unknown, expired or used code gets the same 404. It goes through the unknown-code limiter (20 misses per visitor and 500 in all per 10 minutes) and the 30-per-10-minutes limit for costly calls. With a five-word code (about 2^30 codes) and 30 minutes of life, a guesser at the global limit has about one chance in 700,000 at each live code (inferred from the limits).
+- **`owner=registered`** on a setup link makes the page ask for an existing passkey (`credentials.get`) and send its credential ID; `/r/prepare` then uses the registered public key and refuses a passkey it has not registered, or a new one. Without it, setup works as before.
+- On the Worker, registrations live under `owner-reg:<code>` and passkeys under `passkey:<credential ID>` in the Durable Object. The Node server keeps them in memory.
+
+The red-team cases are in `src/attack.unit.test.ts`, "attack: owner registration".
+
 ## Red-team fixes (2026-12-05)
 
 The coordinator's red team of crow-direct/crow#963 found one high and four medium findings; `src/attack.unit.test.ts` and `src/attack.fork.test.ts` (a Sepolia fork on port 8547; skipped without one) are its attack tests, and all pass:
