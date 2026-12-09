@@ -13,7 +13,7 @@ import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, off
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
-import { gist, keyFileProblem, quoteLog, readCard } from './vaultbuy.ts';
+import { gist, keyFileProblem, quoteLog, readCard, validateOrder, vaultBuyClient } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
@@ -893,6 +893,49 @@ describe('an inbox seller', () => {
     expect(() => inboxRules((t) => { t.inbox.price = '6000000'; })).toThrow(/above its most/);
     expect(() => inboxRules((t) => { t.inbox.card = 'http://lab.example/agent.json'; })).toThrow(/not https/);
     expect(inboxRules().rules.tasks.find((t) => t.id === 'arm-run')?.inbox).toEqual({ card: 'http://127.0.0.1:8787/agent.json', offer: 'robot-arm-run', waitSec: 60 });
+  });
+});
+
+describe('validating the order with the seller before proposing', () => {
+  const answer = (status: number, body: unknown) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const VALIDATE = 'https://lab.example/api/validate';
+
+  it('passes only an answer that says ok true, and posts the exact order text with no redirect', async () => {
+    const seen: J[] = [];
+    const get = (async (url: string, init: RequestInit) => { seen.push({ url, init }); return new Response('{"ok":true,"errors":[]}', { status: 200 }); }) as unknown as typeof fetch;
+    expect(await validateOrder(VALIDATE, '{"a":1}', get)).toBeNull();
+    expect(seen[0]).toMatchObject({ url: VALIDATE, init: { method: 'POST', redirect: 'error', body: JSON.stringify({ orderText: '{"a":1}' }) } });
+  });
+
+  it('refuses with the seller\'s errors, cleaned and capped, and refuses an answer with no verdict', async () => {
+    const said = await validateOrder(VALIDATE, '{}', answer(200, { ok: false, errors: ['lab not connected‮', { message: 'waypoint 2 outside the envelope' }, 7, 'x'.repeat(500)] }) as unknown as typeof fetch);
+    expect(said).toMatch(/^the seller's validation refused the order: lab not connected; waypoint 2 outside the envelope; x{120}$/);
+    expect(await validateOrder(VALIDATE, '{}', answer(500, 'oops') as unknown as typeof fetch)).toBe("the seller's validation at lab.example answered 500 without a verdict");
+    expect(await validateOrder(VALIDATE, '{}', answer(200, { ok: 'true' }) as unknown as typeof fetch)).toMatch(/without a verdict/);
+    expect(await validateOrder(VALIDATE, '{}', answer(200, `{"ok":true,"pad":"${'p'.repeat(70_000)}"}`) as unknown as typeof fetch)).toMatch(/without a verdict/);
+    expect(await validateOrder(VALIDATE, '{}', (async () => { throw new Error('fetch failed'); }) as unknown as typeof fetch)).toMatch(/could not be reached: fetch failed/);
+  });
+
+  it('proposes nothing when the seller refuses the order, and needs an order and https in the rules', async () => {
+    const r = inboxRules((t) => { t.inbox.card = 'https://lab.example/agent.json'; t.inbox.validate = VALIDATE; });
+    const task = r.rules.tasks.find((t) => t.id === 'arm-run')!;
+    expect(task.inbox?.validate).toBe(VALIDATE);
+    const get = (async (url: string) => url.endsWith('agent.json') ? new Response(JSON.stringify({ seller: LAB, intake: { encryptionPublicKey: 'A'.repeat(43) }, offers: [{ id: 'robot-arm-run' }] })) : new Response('{"ok":false,"errors":["the lab is not connected"]}')) as unknown as typeof fetch;
+    const client = vaultBuyClient({ checkout: join(tmpdir(), 'no-such-vault-checkout'), commit: '0'.repeat(40), env: {}, fetch: get });
+    const progress: string[] = [];
+    const built = buildScope(task, {});
+    const q = await client.quote(task, LAB, built.scope, 5000000n, { values: built.values, adjudicators: ADJ, progress: (k) => progress.push(k) });
+    expect(q).toEqual({ ok: false, reason: "the seller's validation refused the order: the lab is not connected: nothing was proposed" });
+    expect(progress).toEqual([]);
+    expect(() => inboxRules((t) => { t.inbox.validate = VALIDATE; delete t.order; })).toThrow(/needs an order/);
+    expect(() => inboxRules((t) => { t.inbox.validate = 'http://lab.example/api/validate'; })).toThrow(/validate is not https/);
+  });
+
+  it('dates the order a minute back, so a seller whose clock runs behind never sees it in the future', () => {
+    const task = inboxRules().rules.tasks.find((t) => t.id === 'arm-run')!;
+    const at = Date.parse(buildScope({ ...task, order: { template: { at: '{{issuedAt}}' } } }, {}).values.issuedAt);
+    expect(Date.now() - at).toBeGreaterThanOrEqual(59_000);
+    expect(Date.now() - at).toBeLessThan(120_000);
   });
 });
 

@@ -25,6 +25,14 @@ describe('the wake at the hold\'s end (ADR-0051)', () => {
     expect(workAt(s, ours(primary), Date.parse(until) + 1, 0, heldPrimary)).toEqual([Date.parse(until) + 1]);
   });
 
+  it('wakes the primary at deliverBy while its cure notice stands, so the reject lands in its turn (ADR-0066), and at once after deliverBy', () => {
+    const s = state({ kind: 'Delivered' });
+    const deliverBy = Date.parse(terms.timing.deliverBy);
+    expect(workAt(s, ours(primary), deliverBy - 60_000, 0, undefined, true)).toEqual([deliverBy]);
+    expect(workAt(s, ours(primary), deliverBy, 0, undefined, true)).toEqual([deliverBy]);
+    expect(workAt(s, ours(primary), deliverBy - 60_000, 0, undefined, false)).toEqual([deliverBy - 60_000]);
+  });
+
   it('wakes the appeal adjudicator at its hold\'s end after an escalation; a hold for another state changes nothing', () => {
     const at = new Date(now).toISOString();
     const s = state({ kind: 'Escalated', escalation: { by: 'primary', at, appealDecideBy: new Date(now + 86_400_000).toISOString() } });

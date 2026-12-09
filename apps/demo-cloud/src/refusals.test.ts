@@ -79,7 +79,7 @@ describe("the demo world's state read and refusals (T-372)", () => {
     expect(await notices(buyer, offer.id)).not.toMatch(/cannot judge/i);
   });
 
-  it('says the primary cannot open its envelope when the seller signed a delivery whose envelope for it does not open', async () => {
+  it('returns the delivery for cure, a notice and not a verdict, when the seller signed a delivery whose envelope for the primary does not open', async () => {
     const { world, urls, logged } = await serve(new MemoryStorage());
     const [seller, buyer] = [agent(urls), agent(urls)];
     for (const a of [seller, buyer]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -98,10 +98,11 @@ describe("the demo world's state read and refusals (T-372)", () => {
     await world.work();
     await world.work();
     const said = await notices(buyer, offer.id);
-    expect(said).toMatch(/The primary adjudicator cannot judge this deal yet: this adjudicator cannot open its envelope in the seller's delivery \(key_unwrap_failed\); not judged, nothing signed, retrying on each pass\. If nothing changes, this turn passes to the fallback or the default outcome by the terms\. It tries again on each pass\./);
+    expect(said).toBe(`The primary adjudicator returned the delivery for cure, a notice and not a verdict: the delivery has a defect (envelope: key_unwrap_failed), which this adjudicator treats as a mistake, not a verdict. A posted delivery cannot be replaced until settlement applies cure (ADR-0062), so the seller cannot fix this one yet. It signs no decision before deliverBy ${offer.terms.timing.deliverBy} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4).`);
+    expect((await buyer.call('GET', `/v1/commitments/${offer.id}/judgment`)).aggregate.decision).toBe('cure');
     expect(await notices(seller, offer.id)).toBe(said);
     expect((await buyer.call('GET', `/v1/commitments/${offer.id}`)).escrowState).toBe('Delivered');
-    expect(logged.filter((l) => l.includes(offer.id) && l.includes('cannot open its envelope'))).toHaveLength(1);
+    expect(logged.filter((l) => l.includes(offer.id) && l.includes('returned') && l.includes('for cure'))).toHaveLength(1);
   });
 
   it('clears a decline the primary reverses: a reference uploaded after the offer, then the offer is accepted and reads accepted, not declined', async () => {
