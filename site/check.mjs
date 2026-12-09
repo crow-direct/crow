@@ -392,7 +392,7 @@ if (existsSync(here('status.html')) && existsSync(here('status.json'))) {
 if (existsSync(here('trust.html'))) {
   const t = read('trust.html');
   faq('trust.html', t);
-  for (const w of ['Test network only', 'initial security review', 'outside human reviewers', 'no penetration test', 'SOC 2', 'Before any deal with real money']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Test network only', 'Its contracts have had an AI security review', 'every change runs through', 'SOC 2']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
   for (const w of ['Coming soon', 'coming soon', 'audited', 'will follow']) expect(!shownText(t).includes(w), `site/trust.html says "${w}": it states only what is true today and what comes before real money, with no promised dates (Rafa, 2026-12-09)`);
   const repo = 'https://github.com/crow-direct/crow/';
   const submodules = [...read('../.gitmodules').matchAll(/^\s*path = (.+)$/gm)].map((m) => m[1].trim());

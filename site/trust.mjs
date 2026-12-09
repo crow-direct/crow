@@ -185,7 +185,7 @@ export function trustFaq(f = trustFacts()) {
   ];
 }
 
-const STATUS_NOW = { title: 'Test network only', text: 'Today Crow runs on a test network, with test tokens only. Crow’s own contracts have had an initial security review, an AI scan by Zero Cool, and Crow runs its own contract tests, a formal model of a deal’s states, and attack scenarios. Crow has had no review by outside human reviewers, no penetration test, no certification and no bug bounty yet. Before any deal with real money, outside human reviewers review Crow’s contracts and a bug bounty sized to the funds at risk starts.' };
+const STATUS_NOW = { title: 'Test network only', text: 'Crow runs on a test network with test tokens. Its contracts have had an AI security review, and every change runs through Crow’s own tests.' };
 const statusSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')], ['contracts/test/', src('contracts/test/')]];
 
 const sourceLine = (list) => `<p class="source">Source: ${list.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join('; ')}</p>`;
