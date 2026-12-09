@@ -515,6 +515,7 @@ describe("the book drops the terms' bodies at the final state (ADR-0058 section 
     expect(terms).not.toHaveProperty('deliverable');
     expect(terms).not.toHaveProperty('acceptance');
     expect(JSON.stringify(w.chain.escrowState(w.deal.id))).not.toContain(w.deal.terms.deliverable.description);
+    expect(JSON.stringify(w.chain.journal()), 'the journal keeps the offer body until crow#1049').toContain(w.deal.terms.deliverable.description);
     expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
     expect((await w.chain.state(w.deal.id))?.escrowState).toBe('Released');
     const replayed = await SimChain.replay(w.genesis, w.chain.journal());

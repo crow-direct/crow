@@ -211,7 +211,7 @@ export const account = {
   senior: (a: string) => `bond:${lc(a)}:senior`,
 };
 
-const PARTY_KINDS =new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'appeal', 'mutual_settle']);
+const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'appeal', 'mutual_settle']);
 
 const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle'>, EscrowEvent['type']> = {
   expire_offer: 'expire',

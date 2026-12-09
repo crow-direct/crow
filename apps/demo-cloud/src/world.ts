@@ -950,7 +950,7 @@ export class PublicWorld {
       },
       settlement: live
         ? { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) }
-        : { pruneSettled: (id: Hex32) => (chain as SimChain).pruneSettled(id), rewriteEvents: async () => undefined },
+        : { pruneSettled: async (id: Hex32) => ({ removed: [], events: (await (chain as SimChain).pruneSettled(id)).events }), rewriteEvents: async () => undefined },
       references: {
         uses: () => fileUses(chain, (id) => !deletions.log?.has(id)),
         read: async (h) => (await storage.get<Uint8Array>(`ct:${h}`)) ?? null,
