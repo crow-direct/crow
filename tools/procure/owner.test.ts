@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { grantIdHex } from '../../examples/procure-owner.ts';
 import { bindingOf, grantId } from '../../examples/procure-chain.ts';
 import { rulesHash } from './rules.ts';
-import { adoptIfLive, describePlan, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+import { adoptIfLive, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -359,6 +359,7 @@ describe('owner changes for a vault owned by a passkey', () => {
     const bytes = JSON.stringify(rules([TEST, LABV]));
     writeFileSync(join(folder, 'agent.json'), JSON.stringify({ agent: NEW, vault: VAULT, module: `0x${'bf'.repeat(20)}`, vaultClient: { dir: '/x', commit: 'c' } }));
     writeFileSync(join(folder, 'rules.json'), bytes);
+    writeFileSync(join(folder, PLANNED), '{}');
     expect(await adoptIfLive(w.dir, w.chain, folder)).toEqual({ status: 'waiting' });
     expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
     w.grants.set(NEW, { id: `0x${'99'.repeat(32)}`, parent: '7', caps: { ...CAPS }, open: 0, closed: false });
@@ -370,9 +371,42 @@ describe('owner changes for a vault owned by a passkey', () => {
     w.grants.set(NEW, { id, parent: '7', caps: { ...CAPS }, open: 0, closed: false });
     expect(await adoptIfLive(w.dir, w.chain, folder)).toEqual({ status: 'done', newAgent: NEW, grant: id });
     expect(readlinkSync(w.link)).toBe(folder);
+    expect(existsSync(join(folder, PLANNED))).toBe(false);
     expect(seen.at(-1)).toBe(7n);
     expect(await adoptIfLive(w.dir, w.chain, folder)).toEqual({ status: 'done', newAgent: NEW });
     await expect(adoptIfLive(w.dir, w.chain, join(w.root, 'elsewhere'))).rejects.toThrow(/not one owner\.ts made/);
+  });
+
+  it('refuses to move the runner back to an older agent whose budget is still open, or to any folder plan did not make', async () => {
+    const w = world({ passkey: true, noKey: true });
+    const { rulesHash } = await import('./rules.ts');
+    const gid = (agent: string, bytes: string) => `0x${Buffer.from(`${agent}${rulesHash(Buffer.from(bytes))}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`;
+    const make = (name: string, agent: string, planned: boolean) => {
+      const f = join(w.root, name);
+      mkdirSync(f);
+      const bytes = JSON.stringify({ ...rules([TEST]), note: name });
+      writeFileSync(join(f, 'agent.json'), JSON.stringify({ agent, vault: VAULT }));
+      writeFileSync(join(f, 'rules.json'), bytes);
+      if (planned) writeFileSync(join(f, PLANNED), '{}');
+      w.grants.set(agent, { id: gid(agent, bytes), parent: '1', caps: { ...CAPS }, open: 1, closed: false });
+      return f;
+    };
+    const older = make('agent-aaaaaaaa', `0x${'aa'.repeat(20)}`, true);
+    const newer = make('agent-bbbbbbbb', `0x${'bb'.repeat(20)}`, true);
+    const stray = make('agent-cccccccc', `0x${'cc'.repeat(20)}`, false);
+    expect(await adoptIfLive(w.dir, w.chain, older)).toMatchObject({ status: 'done' });
+    expect(await adoptIfLive(w.dir, w.chain, newer)).toMatchObject({ status: 'done' });
+    expect(await adoptIfLive(w.dir, w.chain, older)).toMatchObject({ status: 'refused', why: expect.stringMatching(/did not make this agent folder/) });
+    expect(await adoptIfLive(w.dir, w.chain, stray)).toMatchObject({ status: 'refused' });
+    expect(readlinkSync(w.link)).toBe(newer);
+  });
+
+  it('marks the folder a seller plan makes, so only that folder can be adopted', async () => {
+    const w = world({ passkey: true, noKey: true });
+    mkdirSync(join(w.dir, 'staged'));
+    writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
+    const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'the robotics lab' }, { nowS: NOW, newFolder: w.newFolder });
+    expect(JSON.parse(readFileSync(join(r.approve.adopt.newFolder, PLANNED), 'utf8'))).toMatchObject({ newAgent: NEW });
   });
 
   it('opens a signed request with a sentence code when owner.json asks for one, signed by the agent key', async () => {
@@ -400,6 +434,31 @@ describe('owner changes for a vault owned by a passkey', () => {
     expect(existsSync(join(k.dir, 'pending'))).toBe(false);
     const w = world({ passkey: true, noKey: true, passkeyOnly: true });
     expect((await planCommand(w.dir, w.chain, args, { nowS: NOW })).approve.url).toMatch(/^https:\/\/approve\.crow\.direct\/r\?action=limits&/);
+  });
+
+  it('refuses show, plan and adopt from the command line when owner.json says passkey only and the chain shows a key, or cannot be read', async () => {
+    const k = world({ noKey: true, passkeyOnly: true });
+    const folder = join(k.root, 'agent-0a1b2c3d');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'agent.json'), JSON.stringify({ agent: NEW, vault: VAULT }));
+    writeFileSync(join(folder, 'rules.json'), '{}');
+    writeFileSync(join(folder, PLANNED), '{}');
+    const keyChain = async () => k.chain;
+    const deadChain = async () => ({ ...k.chain, principal: async () => { throw new Error('the RPC did not answer'); } });
+    const out: string[] = [];
+    const log = console.log;
+    console.log = (l: string) => { out.push(l); };
+    try {
+      for (const argv of [['show', k.dir], ['plan', k.dir, 'limits', '250', '250', '1000'], ['adopt', k.dir, folder]]) {
+        await expect(main(argv, { chain: keyChain })).rejects.toThrow(PASSKEY_ONLY);
+        await expect(main(argv, { chain: deadChain })).rejects.toThrow(/the RPC did not answer/);
+      }
+    } finally {
+      console.log = log;
+    }
+    expect(out).toEqual([]);
+    expect(readlinkSync(k.link)).toBe(join(k.root, 'agent-old'));
+    expect(existsSync(join(k.dir, 'pending'))).toBe(false);
   });
 
   it('links the new agent folder to the same gas key when the current one is a link, and copies it when it is a file', () => {

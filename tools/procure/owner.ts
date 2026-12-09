@@ -85,6 +85,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const APPROVE_BASE = 'https://approve.crow.direct';
 export const LINK_LIFETIME_S = 24 * 3600;
 export const MAX_LINK_SELLERS = 20;
+export const PLANNED = '.planned';
 export const PASSKEY_ONLY = 'owner.json allows only a vault owned by a passkey, and the chain shows this vault owned by a key. Make key-owned changes on the signing machine. Nothing changed.';
 export const NO_KEY_PAUSE = 'Pause and resume from chat work only for a vault set up at approve.crow.direct, owned by a passkey. This vault is owned by a key, and owner.ts has no pause step for it. Nothing changed.';
 const lc = (x: unknown) => String(x ?? '').toLowerCase();
@@ -375,6 +376,7 @@ export async function adoptIfLive(dir: string, chain: OwnerChain, folder: string
   const n = agentOf(at);
   if (n.vault !== cfg.vault) throw new Error('the new agent folder names another vault');
   if (realpathSync(at) === realpathSync(cfg.agentLink)) return { status: 'done', newAgent: n.agent };
+  if (!existsSync(join(at, PLANNED))) return { status: 'refused', why: 'owner.ts plan did not make this agent folder for a change waiting for approval, or the runner used it before' };
   const g = await chain.grantOf(n.agent);
   if (!g || g.closed) return { status: 'waiting' };
   const want = `0x${BigInt(grantIdOf(BigInt(g.parent), n.agent, rulesHash(readFileSync(join(at, 'rules.json'))))).toString(16).padStart(64, '0')}`;
@@ -383,6 +385,7 @@ export async function adoptIfLive(dir: string, chain: OwnerChain, folder: string
   if (existsSync(tmp)) unlinkSync(tmp);
   symlinkSync(at, tmp);
   renameSync(tmp, cfg.agentLink);
+  unlinkSync(join(at, PLANNED));
   return { status: 'done', newAgent: n.agent, grant: g.id };
 }
 
@@ -528,6 +531,7 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
   if (cfg.passkeyOnly && !passkey) throw new Error(PASSKEY_ONLY);
   if (passkey) {
     let ap = await planApproval(dir, chain, args, o.nowS, o.newFolder);
+    if (ap.adopt?.newFolder) writeFileSync(join(ap.adopt.newFolder, PLANNED), `${JSON.stringify({ newAgent: ap.adopt.newAgent, expiresAt: ap.expiresAt })}\n`, { mode: 0o600 });
     if (cfg.approve.signed) ap = await openSignedRequest(cfg.approve.base, ap, await (o.signer ?? (() => agentSigner(cfg.agentLink)))(), o.post ?? httpPost);
     return { approve: ap, lines: ap.lines };
   }
@@ -536,7 +540,7 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
   return { planHash: writePending(dir, plan, args), lines: describePlan(plan, cfg.decimals), plan };
 }
 
-export async function main(argv: string[]): Promise<number> {
+export async function main(argv: string[], o: { chain?: (dir: string) => Promise<OwnerChain> } = {}): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
   if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt <owner folder> …'); return 2; }
   const dir = resolve(dirRaw);
@@ -551,7 +555,7 @@ export async function main(argv: string[]): Promise<number> {
     console.log(JSON.stringify(HASH.test(String(rest[0])) && existsSync(f) ? readJson(f) : { status: 'waiting' }));
     return 0;
   }
-  const chain = await chainFor(dir);
+  const chain = await (o.chain ?? chainFor)(dir);
   const cfg = readOwnerConfig(dir);
   if (cfg.passkeyOnly && !(await ownedByPasskey(chain))) throw new Error(PASSKEY_ONLY);
   if (cmd === 'show') {
