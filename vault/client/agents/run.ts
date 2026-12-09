@@ -15,7 +15,7 @@ import type { AddressInfo } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { holdbackRoot, viem, type J } from '../holdback.ts';
-import { MAX128, OPEN, Principal, VAULT_ABI, type Caps } from './principal.ts';
+import { Principal, VAULT_ABI, type Caps } from './principal.ts';
 import { BUYER, SCENARIOS, type Check, type Ctx, type Scenario } from './scenarios.ts';
 import { GAS_HELPER, startWorld, type LocalWorld } from './world.ts';
 import { startSepolia } from './world-sepolia.ts';
@@ -271,7 +271,7 @@ try {
         timeoutMs: { short: 180_000, long: 600_000 }, ...(SEPOLIA_WORLD ? {} : { alias: { from: CROW_SITE, to: webUrl } }),
         installed: {
           repository: ['check-delivery', 'deal-record'],
-          env: (({ CREST_GAS_KEY: _g, ...plain }) => plain)(envFor(who, vault)),
+          env: Object.fromEntries(Object.entries(envFor(who, vault)).filter(([k]) => k !== 'CREST_GAS_KEY')),
           secretEnv: { CREST_GAS_KEY: gasKey },
           commands: {
             'vault-buy': {

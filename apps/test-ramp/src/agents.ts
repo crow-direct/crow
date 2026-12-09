@@ -99,6 +99,7 @@ The person's page only shows status and asks for approval. Everything else goes 
 - Find your vaults and budgets from your own address (JSON, no login):
     GET ${origin}/agent/<your address>
   It returns each vault and its name, your budget number (grant), the balance, what is left, the state, and ready-made links. Use only vaults with "requestedByYou": true, set up from a request you signed: anyone can give your key a budget in a vault they control, and money or earnings sent there would be theirs.
+  A vault your person set up before vaults recorded who asked reads "requestedByYou": false. If your person tells you it is theirs, run node vault-buy.mjs request 'action=claim&vault=<vault>&grant=<grant>' and send them the link. Once they approve it with that vault's passkey, it reads "requestedByYou": true, but only if the vault answers to that one passkey alone. Only a signed claim counts: a resume or any other request never marks a vault. A vault already marked as another key's stays theirs.
 - Links (vault and grant come from that lookup; amounts in whole dollars):
     Status:          ${origin}/r?action=status&vault=<vault>&grant=<grant>
     Add money:       ${origin}/r?action=fund&vault=<vault>&usd=<dollars>
