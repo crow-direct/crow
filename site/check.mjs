@@ -392,7 +392,8 @@ if (existsSync(here('status.html')) && existsSync(here('status.json'))) {
 if (existsSync(here('trust.html'))) {
   const t = read('trust.html');
   faq('trust.html', t);
-  for (const w of ['Coming soon', 'outside audit', 'SOC 2', 'test network']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Test network only', 'initial security review', 'outside human reviewers', 'no penetration test', 'SOC 2', 'Before any deal with real money']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Coming soon', 'coming soon', 'audited', 'will follow']) expect(!shownText(t).includes(w), `site/trust.html says "${w}": it states only what is true today and what comes before real money, with no promised dates (Rafa, 2026-12-09)`);
   const repo = 'https://github.com/crow-direct/crow/';
   const submodules = [...read('../.gitmodules').matchAll(/^\s*path = (.+)$/gm)].map((m) => m[1].trim());
   for (const m of t.matchAll(/href="https:\/\/github\.com\/crow-direct\/crow\/(blob|tree)\/main\/([^"#]+)/g)) expect(existsSync(here(`../${m[2]}`)) || submodules.includes(m[2]), `site/trust.html links ${repo}${m[1]}/main/${m[2]}, which is not in this checkout`);
