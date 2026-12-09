@@ -12,6 +12,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
 const NOTICES_MS = 5 * 60_000;
+const DRAIN_MS = 5000;
 
 export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; alerts?: { channel: string; sellers?: WatchedSeller[]; operator?: string }; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string } } } {
   const bad = (why: string): never => { throw new Error(`config: ${why}`); };
@@ -95,8 +96,16 @@ export async function main(o: { base?: string } = {}): Promise<void> {
     feedbackTick();
   }
   log(`Crow's Slack app started for workspace ${cfg.teamId}, ${cfg.channels.length} channel(s)`);
-  await runSocket(api, async (env) => { if (!(await seller?.handle(env))) await app.handle(env); }, { signal: stop.signal, log });
-  log('stopped on a signal');
+  const handling = new Set<Promise<void>>();
+  await runSocket(api, (env) => {
+    const p = (async () => { if (!(await seller?.handle(env))) await app.handle(env); })();
+    handling.add(p);
+    p.then(() => handling.delete(p), () => handling.delete(p));
+    return p;
+  }, { signal: stop.signal, log });
+  const drained = Promise.allSettled([...handling]).then(() => app.idle()).then(() => true, () => true);
+  const done = await Promise.race([drained, new Promise<false>((ok) => setTimeout(() => ok(false), DRAIN_MS).unref())]);
+  log(done ? 'stopped on a signal' : `stopped on a signal; work still running after ${DRAIN_MS / 1000} s was cut off`);
   process.exit(0);
 }
 

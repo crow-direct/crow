@@ -38,8 +38,12 @@ describe('Socket Mode', () => {
     await s.close();
   });
 
-  it('exits within seconds of SIGTERM, though its timers wait minutes', async () => {
-    const s = await startStandIn({ teamId: 'T0TEST' });
+  const outsider = { type: 'events_api', envelope_id: 'env-out', payload: { team_id: 'T0TEST', event_id: 'EvOut', event: { type: 'app_mention', channel: 'C0TEST', ts: '1764669600.000100', text: '<@UCROW> buy', user: 'U0OTHER' } } };
+  for (const [name, delayMs, envelope] of [
+    ['exits within seconds of SIGTERM, though its timers wait minutes', {}, undefined],
+    ['finishes a post already under way at SIGTERM, then exits', { 'chat.postEphemeral': 1000 }, outsider],
+  ] as const) it(name, async () => {
+    const s = await startStandIn({ teamId: 'T0TEST', delayMs });
     const dir = mkdtempSync(join(tmpdir(), 'crow-slack-main-'));
     const config = join(dir, 'config.json');
     const ran = join(dir, 'notices-ran');
@@ -54,12 +58,18 @@ describe('Socket Mode', () => {
       assert.match(err, /Z socket: connected$/m);
       await until(() => existsSync(ran), 10_000);
       await new Promise((r) => setTimeout(r, 300));
+      if (envelope) {
+        s.push(envelope);
+        await until(() => s.calls.some((c) => c.method === 'chat.postEphemeral'));
+      }
       const sent = Date.now();
       child.kill('SIGTERM');
       const code = await Promise.race([exited, new Promise<string>((ok) => setTimeout(() => ok('still running after 5 s'), 5000).unref())]);
       assert.equal(code, 0, err);
       assert.ok(Date.now() - sent < 5000, `exit took ${Date.now() - sent} ms`);
       assert.match(err, /Z stopped on a signal$/m);
+      assert.deepEqual(s.cut, []);
+      assert.deepEqual(s.answered, Object.keys(delayMs));
     } finally {
       child.kill('SIGKILL');
       await s.close();
