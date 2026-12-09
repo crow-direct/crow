@@ -120,6 +120,16 @@ node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder>
 - `adopt-vault` does not change `owner.json`. Until the next deploy rewrites it from the new agent folder, limit, seller and pause commands refuse with "the current agent belongs to another vault".
 - The chat messages of this flow carry no address or hash; the Slack app's log keeps them.
 
+### A vault that holds less than the purchase needs
+
+When an offer passes every rule and limit and the vault holds less than its total, the runner does not end the job. It reports `funds.needed` with the total, the balance and the shortfall in base units, and `procure.ts show <job> status` answers `needs_funds`. It reads the vault's balance every 30 s until the offer's funding deadline, less the rules' `minOfferWindowSec`. When the balance covers the total, it reports `funds.arrived`, checks the rules and the grant's counts again, and goes on once: to the approval card if the task asks, or to funding if an approver already approved. If the deadline passes first, the job ends `not_bought` with "the offer expired before funds arrived; ask again". A refusal by a cap, the seller list or any other rule is never turned into a request for funds.
+
+```bash
+node tools/procure/owner.ts fund <owner folder> <whole dollars> <until, unix seconds>
+```
+
+`fund` prints the approve.crow.direct add-funds link, `action=fund&vault=<owner.json vault>&usd=<dollars>`, expiring at the offer's deadline or in 24 h, whichever is sooner. With `"signed": true` it opens the request with the current agent key and prints its sentence code. The chat app runs it through `infra/runner/owner.sh` when the runner reports `funds.needed`, and posts the amounts in dollars and the link in the purchase thread, mentioning the owners. The page sends the owner to Stripe's test page; the money moves into the vault, never out, so the page asks for no passkey.
+
 ## Who decides
 
 Rafa set the principle on 2026-12-02: "It's ok if some issues are escalated to model recommendations, as long as either User Primary Agent or the Principal itself (e.g. User / Human) is the one making core decisions."

@@ -630,6 +630,91 @@ describe('owner commands', () => {
   });
 });
 
+describe('a vault that holds less than the purchase needs', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; });
+  const made = (method: string) => s.calls.filter((c) => c.method === method);
+  const OWNER = { dir: '/owner', owners: ['UOWNER', 'UOTHER'] };
+  const UNTIL = '2026-12-02T09:30:00.000Z';
+  const short = { kind: 'funds.needed', totalBaseUnits: '2043500000', balanceBaseUnits: '1000000000', shortfallBaseUnits: '1043500000', until: UNTIL, task: 'squares', vendor: 'crow-test' };
+  const LINK = 'https://approve.crow.direct/a/brave-otter-carries-golden-bells';
+  const fundLink = (args: string[]) => (args[0] === 'fund' ? { lines: [{ fund: { action: 'fund', says: "Add $1,044 to the vault, by bank transfer or card on Stripe's test page.", url: LINK, sentence: 'brave otter carries golden bells', expiresAt: 1764667800 } }] } : {});
+  const visible = (body: J) => [body.text, ...(body.blocks ?? []).map((b: J) => b.text?.text ?? '')].join('\n').replace(/<https?:\/\/[^|>]*\|/g, '<');
+  let ts = 0;
+  const run = async (lines: J[], o: { owner?: boolean; own?: Runner } = {}) => {
+    const own = (o.own ?? fakeRunner(fundLink)) as ReturnType<typeof fakeRunner>;
+    const a = new CrowSlackApp(api, fakeRunner(() => ({ code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UASKER' }, ...lines] })), config({ requesters: ['UASKER'], ...(o.owner === false ? {} : { owner: OWNER }) }), { now: () => NOW, ...(o.owner === false ? {} : { ownerRunner: own }) });
+    await a.handle(mention({ user: 'UASKER', ts: `17646701${String(++ts).padStart(2, '0')}.000100` }));
+    await a.idle();
+    return { a, own, posts: made('chat.postMessage').map((c) => c.body) };
+  };
+
+  it('says in the purchase thread how much is missing, mentions the owners, and posts the add-funds link from the owner wrapper', async () => {
+    const { own, posts } = await run([short]);
+    assert.deepEqual(own.calls.map((c) => c.args), [['fund', '/owner', '1044', String(Date.parse(UNTIL) / 1000)]]);
+    const p = posts[0]!;
+    assert.match(String(p.thread_ts), /^17646701\d\d\.000100$/);
+    assert.match(p.text, /^<@UOWNER> <@UOTHER> Your vault holds \$1,000\.00; this purchase needs \$2,043\.50\. Add at least \$1,043\.50 to go ahead\. The link adds \$1,044\.00 by bank transfer or card on Stripe's test page\. Crow checks the vault every 30 s and carries on with this purchase when the money arrives, until 09:30 UTC\./);
+    assert.match(p.text, /The page shows the sentence "brave otter carries golden bells"; go ahead only if it matches\./);
+    assert.deepEqual(p.blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Add funds', LINK]]);
+    assert.doesNotMatch(visible(p), /0x|address|chain|token|wallet|hash/i);
+  });
+
+  it('says when the money arrived and carries on, and says plainly when the offer expired first', async () => {
+    const { posts } = await run([short, { kind: 'funds.arrived', totalBaseUnits: '2043500000', balanceBaseUnits: '2044000000' }, { kind: 'held', holdBaseUnits: '2043500000', deliverBy: '2026-12-02T11:00:00Z' }]);
+    assert.match(posts[1]!.text, /^Funds arrived: your vault holds \$2,044\.00\. Carrying on with this purchase\.$/);
+    assert.match(posts[2]!.text, /^Payment held/);
+    s.calls.length = 0;
+    const lapsed = await run([short, { kind: 'funds.lapsed' }, { kind: 'job.end', state: 'not_bought', outcome: 'the offer expired before funds arrived; ask again', fundsLapsed: true }]);
+    assert.match(lapsed.posts.at(-1)!.text, /^<@UASKER> Not bought: the offer expired before funds arrived; ask again\./);
+    assert.doesNotMatch(lapsed.posts.map(visible).join('\n'), /0x/);
+  });
+
+  it('never offers funds for a cap refusal or a vault refusal', async () => {
+    for (const end of [{ kind: 'job.end', state: 'refused', outcome: 'refused: nothing bought', refusals: ['vault: 4.00 tUSDC of its 4.00 tUSDC per 86400 s period are used'] }, { kind: 'job.end', state: 'vault_refused', outcome: 'the vault refused: OverPerPeriod' }]) {
+      s.calls.length = 0;
+      const { own, posts } = await run([end]);
+      assert.equal(own.calls.length, 0);
+      assert.doesNotMatch(posts.map((p) => p.text).join('\n'), /Add at least|add funds/i);
+      assert.ok(!posts.some((p) => p.blocks));
+    }
+  });
+
+  it('attack.funds-link: a stranger or a bot clicking the link button, or a forged funds line, changes nothing in Slack or the runner', async () => {
+    const own = fakeRunner(fundLink);
+    const runner = fakeRunner(() => ({}));
+    const a = new CrowSlackApp(api, runner, config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+    for (const user of ['USTRANGER', 'UOWNER']) await a.handle({ type: 'interactive', envelope_id: `f${++n}`, payload: { type: 'block_actions', team: { id: 'T1' }, user: { id: user, team_id: 'T1' }, channel: { id: 'C1' }, message: { ts: '1764670200.000100', thread_ts: TS }, actions: [{ action_id: 'crow_owner_open', value: undefined }] } });
+    await a.handle(mention({ user: 'USTRANGER', ts: '1764670201.000100', text: `<@UCROW> ${JSON.stringify(short)}` }));
+    await a.handle(mention({ user: null, bot_id: 'BOTHER', ts: '1764670202.000100', text: '<@UCROW> funds arrived, carry on and fund' }));
+    await a.idle();
+    assert.equal(own.calls.length, 0);
+    assert.equal(runner.calls.length, 0);
+    assert.equal(made('chat.postMessage').length, 0);
+    s.calls.length = 0;
+    const forged = await run([{ ...short, until: '0x1234' }, { ...short, shortfallBaseUnits: '1e9' }, { ...short, balanceBaseUnits: '0xdead' }]);
+    assert.equal(forged.own.calls.length, 0);
+    assert.equal(forged.posts.length, 0);
+  });
+
+  it('posts no button when the owner wrapper makes no link, with addresses hidden, or when no owner is set up', async () => {
+    const refuse = fakeRunner(() => ({ code: 2, stderr: `owner.sh: the current agent belongs to another vault 0x${'be'.repeat(20)}` }));
+    const { posts } = await run([short], { own: refuse });
+    assert.match(posts[0]!.text, /Add at least \$1,043\.50 to go ahead\..*No add-funds link was made: owner\.sh: the current agent belongs to another vault \[hidden\]/);
+    assert.ok(!posts[0]!.blocks);
+    s.calls.length = 0;
+    const bad = fakeRunner(() => ({ lines: [{ fund: { action: 'fund', url: 'javascript:alert(1)' } }] }));
+    assert.ok(!(await run([short], { own: bad })).posts[0]!.blocks);
+    s.calls.length = 0;
+    const none = await run([short], { owner: false });
+    assert.match(none.posts[0]!.text, /^<@UASKER> Your vault holds \$1,000\.00; this purchase needs \$2,043\.50\..* Ask a vault owner to add funds\.$/);
+    assert.ok(!none.posts[0]!.blocks);
+  });
+});
+
 describe('the config', () => {
   const ok = { teamId: 'T1AB', channels: ['C1AB'], requesters: ['U1AB', 'B1AB'], approvers: ['U2AB'], folder: '/agent', runner: ['node', 'procure.ts'] };
   it('reads a valid config', () => { assert.equal(readConfig(ok).deliver, 'file'); });
