@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, MERGE_GROUP, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, runMergeGroup, tagProblems, taskIds } from '../scripts/id-check.mjs';
+import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, MERGE_GROUP, NO_TASK, RESERVE, checkPr, duplicateProblems, issueRefs, lookupIssue, rowLine, runCheck, runMergeGroup, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -74,7 +74,7 @@ describe('the ID check: the task file names its roadmap row (T-437)', () => {
 
   it('keeps the first link: a PR that names no task fails with the shared message; "no ticket" passes', () => {
     expect(check({ branch: 'misc', title: 'tidy' })).toEqual({ ok: false, ids: [], reason: NO_TASK });
-    expect(NO_TASK).toBe('names no task: put its ID in the branch (t-405-…), the title or a "Closes" line, or write "no ticket" in the body');
+    expect(NO_TASK).toBe('names no task or issue: put a task ID in the branch (t-405-…) or the title, write "Closes #<issue>" in the body, or write "no ticket" in the body');
     expect(check({ title: 'chore: bump', body: 'No ticket: a dependency bump.' }).ok).toBe(true);
     expect(check({ branch: 't-999-unfiled' }).ok).toBe(false);
   });
@@ -215,5 +215,70 @@ describe('a merge group has no pull request, and the check still reports (T-709)
     writeFileSync(event, JSON.stringify({ merge_group: { head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40), head_ref: 'refs/heads/gh-readonly-queue/main/pr-1-x' } }));
     const out = execFileSync('node', ['scripts/id-check.mjs'], { cwd: new URL('../', import.meta.url).pathname, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: event } });
     expect(out.trim()).toBe(`ID check: pass: ${MERGE_GROUP}`);
+  });
+});
+
+describe('a pull request that closes an issue instead of naming a task (#1038)', () => {
+  const files = dir({ 'T-440-row.md': head('T-440', '- **Roadmap row:** N70\n'), 'T-686-tagged.md': head('T-686', '- **Roadmap row:** N173\n') });
+  const tags = (...ids: string[]) => () => new Set(ids);
+  const issues = (map: Record<number, string>) => (n: number) => map[n] ?? 'missing';
+  const known = issues({ 1038: 'issue', 1039: 'issue', 1034: 'pull' });
+
+  it.each([
+    ['"Closes #N" for an issue passes', { branch: 'misc', body: 'Closes #1038' }, true, ['#1038']],
+    ['"Fixes #N" passes', { branch: 'misc', body: 'Fixes #1038' }, true, ['#1038']],
+    ['"Resolves: #N" passes', { branch: 'misc', body: 'Resolves: #1038' }, true, ['#1038']],
+    ['lower case and past tense pass', { branch: 'misc', body: 'closed #1039' }, true, ['#1039']],
+    ['this repository by name passes', { branch: 'misc', body: 'Closes crow-direct/crow#1038' }, true, ['#1038']],
+    ['another repository does not count', { branch: 'misc', body: 'Closes crow-direct/crow-spec#1038' }, false, []],
+    ['a bare "#N" without a keyword does not count', { branch: 'misc', body: 'See #1038' }, false, []],
+    ['an issue that does not exist fails', { branch: 'misc', body: 'Closes #99999' }, false, []],
+    ['a pull request number fails', { branch: 'misc', body: 'Closes #1034' }, false, []],
+    ['one real issue among missing ones passes', { branch: 'misc', body: 'Closes #99999\nCloses #1038' }, true, ['#1038']],
+    ['a reference inside a template comment does not count', { branch: 'misc', body: '<!-- Closes #1038 -->' }, false, []],
+    ['t-<issue> in the branch with no task file falls through to the issue', { branch: 't-1038-id-check', body: 'Closes #1038' }, true, ['#1038']],
+    ['t-<issue> in the branch with no task file and no issue line fails as no task', { branch: 't-1038-id-check' }, false, []],
+    ['t-<issue> in the branch with no task file passes on "no ticket"', { branch: 't-1038-id-check', body: 'No ticket.' }, true, []],
+    ['t-<n> in the branch with a task file still names the task', { branch: 't-440-x', body: 'Closes #1038' }, true, ['T-440']],
+    ['t-<n> in the branch with a tag still names the task', { branch: 't-699-x' }, true, ['T-699']],
+  ])('%s', (_, pr, ok, ids) => {
+    const r = runCheck(pr, files, tags('T-686', 'T-699'), known);
+    expect(r.ok, r.reason).toBe(ok);
+    expect(r.ids).toEqual(ids);
+  });
+
+  it('says why an issue line failed, then the shared message', () => {
+    const missing = runCheck({ branch: 'misc', body: 'Closes #99999' }, files, tags('T-686'), known);
+    expect(missing.reason).toBe(`#99999 is not an issue in crow-direct/crow; ${NO_TASK}`);
+    const pull = runCheck({ branch: 'misc', body: 'Closes #1034' }, files, tags('T-686'), known);
+    expect(pull.reason).toContain('#1034 is a pull request, not an issue,');
+    expect(runCheck({ branch: 't-1038-id-check' }, files, tags('T-686'), known).reason).toBe(NO_TASK);
+  });
+
+  it('a task in the title still counts below the tags without a file; only the branch needs a file or tag', () => {
+    const empty = dir({});
+    expect(runCheck({ title: 'T-677: a fix' }, empty, tags(), known)).toMatchObject({ ok: true, ids: ['T-677'] });
+    expect(runCheck({ branch: 't-677-x' }, empty, tags(), known)).toMatchObject({ ok: false, reason: NO_TASK });
+  });
+
+  it('keeps the other protections: a duplicate number or a bad roadmap row fails even with an issue line', () => {
+    const twin = dir({ 'T-450-a.md': head('T-450', '- **Roadmap row:** N70\n'), 'T-450-b.md': head('T-450', '- **Roadmap row:** N71\n') });
+    const r = runCheck({ branch: 'misc', body: 'Closes #1038' }, twin, tags(), known);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain('T-450 has 2 task files');
+    const bad = dir({ 'T-444-bad.md': head('T-444', '- **Roadmap row:** the trust page\n') });
+    expect(runCheck({ branch: 't-444-x', body: 'Closes #1038' }, bad, tags(), known)).toMatchObject({ ok: false });
+    const untagged = dir({ 'T-687-guessed.md': head('T-687', '- **Roadmap row:** N173\n') });
+    expect(runCheck({ branch: 'misc', body: 'Closes #1038' }, untagged, tags(), known).reason).toContain('no task/T-687 tag');
+  });
+
+  it('accepts a reference without a lookup outside GitHub Actions, and says so', () => {
+    expect(lookupIssue(1038, {})).toBe('unchecked');
+    expect(runCheck({ branch: 'misc', body: 'Closes #1038' }, files, tags('T-686'), (n: number) => lookupIssue(n, {})).reason).toContain('not looked up');
+    expect(runCheck({ branch: 'misc', body: 'Closes #1038' }, files, tags('T-686'), known).reason).toContain('found on GitHub');
+  });
+
+  it('reads each issue number once, in order', () => {
+    expect(issueRefs('Closes #1038, fixes #1039 and Closes #1038')).toEqual([1038, 1039]);
   });
 });

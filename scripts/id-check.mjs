@@ -8,7 +8,7 @@ const TASKS = join(root, 'docs', 'tasks');
 const T_ID = /(?<![A-Za-z0-9])T-(\d{3,4})(?![0-9])/gi;
 const FILE_ID = /^(T-\d{3,4})(?![0-9])/i;
 export const FIRST_WITH_ROW = 402;
-export const NO_TASK = 'names no task: put its ID in the branch (t-405-…), the title or a "Closes" line, or write "no ticket" in the body';
+export const NO_TASK = 'names no task or issue: put a task ID in the branch (t-405-…) or the title, write "Closes #<issue>" in the body, or write "no ticket" in the body';
 export const ROW_LINE = /^- \*\*Roadmap rows?:\*\*[ \t]*(.*)$/im;
 export const ROW_SHAPE = /^(?:T-\d{3,4}|[A-Z]{1,2}\d{1,3}[a-z]?)$/;
 const HOW = 'with the row\'s ID from the roadmap, several separated by commas, or "none" for work with no row';
@@ -81,17 +81,51 @@ export function checkPr({ title = '', branch = '', body: raw = '' } = {}, ids = 
   return { ok: false, ids: [], reason: NO_TASK };
 }
 
+const idsIn = (text) => new Set([...String(text ?? '').matchAll(T_ID)].map((m) => `T-${m[1]}`));
 export function knownIds(pr, dir = TASKS, readTags = remoteTags) {
   const files = taskIds(dir);
-  const named = [...new Set([...`${pr.branch ?? ''} ${pr.title ?? ''} ${uncommented(pr.body ?? '')}`.matchAll(T_ID)].map((m) => `T-${m[1]}`))];
-  const untagged = named.filter((id) => !files.has(id) && Number(id.slice(2)) >= FIRST_TAGGED);
+  const stated = [...idsIn(`${pr.title ?? ''} ${uncommented(pr.body ?? '')}`)];
+  const branchOnly = [...idsIn(pr.branch)].filter((id) => !stated.includes(id));
+  const untagged = [...stated.filter((id) => Number(id.slice(2)) >= FIRST_TAGGED), ...branchOnly].filter((id) => !files.has(id));
   const tags = untagged.length ? readTags() : new Set();
-  return new Set([...files, ...named.filter((id) => files.has(id) || Number(id.slice(2)) < FIRST_TAGGED || tags.has(id))]);
+  return new Set([
+    ...files,
+    ...stated.filter((id) => files.has(id) || Number(id.slice(2)) < FIRST_TAGGED || tags.has(id)),
+    ...branchOnly.filter((id) => files.has(id) || tags.has(id)),
+  ]);
 }
 
-export function runCheck(pr, dir = TASKS, readTags = remoteTags) {
+const ISSUE_REF = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/gi;
+export function issueRefs(body, repo = TAG_REPO) {
+  return [...new Set([...uncommented(body).matchAll(ISSUE_REF)].filter((m) => !m[1] || m[1].toLowerCase() === repo.toLowerCase()).map((m) => Number(m[2])))];
+}
+
+export function lookupIssue(n, env = process.env) {
+  if (env.GITHUB_ACTIONS !== 'true') return 'unchecked';
+  try {
+    return execFileSync('gh', ['api', `repos/${TAG_REPO}/issues/${n}`, '--jq', 'if .pull_request then "pull" else "issue" end'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch (e) {
+    if (/HTTP 404/.test(String(e.stderr ?? ''))) return 'missing';
+    throw e;
+  }
+}
+
+export function issueCheck(body, readIssue = lookupIssue) {
+  const refs = issueRefs(body);
+  if (!refs.length) return null;
+  const seen = refs.map((n) => [n, readIssue(n)]);
+  const good = seen.filter(([, s]) => s === 'issue' || s === 'unchecked');
+  if (good.length) {
+    const how = good.some(([, s]) => s === 'issue') ? 'found on GitHub' : 'not looked up: the check runs outside GitHub Actions';
+    return { ok: true, ids: good.map(([n]) => `#${n}`), reason: `closes issue ${good.map(([n]) => `#${n}`).join(', ')} in ${TAG_REPO} (${how})` };
+  }
+  return { ok: false, ids: [], reason: seen.map(([n, s]) => `#${n} is ${s === 'pull' ? 'a pull request, not an issue,' : 'not an issue'} in ${TAG_REPO}`).join('; ') + `; ${NO_TASK}` };
+}
+
+export function runCheck(pr, dir = TASKS, readTags = remoteTags, readIssue = lookupIssue) {
   const found = [...duplicateProblems(dir), ...tagProblems(dir, readTags)];
-  const r = checkPr(pr, knownIds(pr, dir, readTags), dir);
+  let r = checkPr(pr, knownIds(pr, dir, readTags), dir);
+  if (!r.ok && r.reason === NO_TASK) r = issueCheck(pr.body, readIssue) ?? r;
   if (!found.length) return r;
   return { ok: false, ids: r.ids, reason: [...found, ...(r.ok ? [] : [r.reason])].join('; ') };
 }
