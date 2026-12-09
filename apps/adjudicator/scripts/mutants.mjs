@@ -57,6 +57,7 @@ const MUTANTS = [
   ['cure', 'a defect at or after deliverBy is still returned for cure (silence at the deadline)', A('service.ts'), 'return Date.parse(this.#port.now()) < deliverBy && Date.parse(task.deadline)', 'return Date.parse(task.deadline)'],
   ['cure', 'a cure notice leaves no time to reject before the turn ends', A('service.ts'), ' && Date.parse(task.deadline) - deliverBy >= margin;', ';'],
   ['cure', 'a store that does not answer is taken as a missing ciphertext', A('service.ts'), '      if (!storeSaysAbsent(e)) {\n', '      if (false) {\n'],
+  ['cure', 'an appeal adjudicator takes a key it cannot open as the seller\'s defect (red team 1 and 2)', A('service.ts'), '      if (appeal) return err(appealPass(intaken.error));\n', ''],
   ['cure', 'a cure notice reveals the seed', A('service.ts'), '...seedFields, ran: false, members: [] },', '...seedFields, seed: pre.seed, ran: false, members: [] },'],
   ['keys', 'accept without the key for the buyer', A('service.ts'), "if (outcome === 'accept' && judged.contentKey && task.firstOutcome !== 'reject') unsigned.keyForBuyer =", 'if (false) unsigned.keyForBuyer ='],
   ['keys', 'an overturned reject carries the key to the refunded buyer (T-211)', A('service.ts'), " && task.firstOutcome !== 'reject') unsigned.keyForBuyer =", ') unsigned.keyForBuyer ='],

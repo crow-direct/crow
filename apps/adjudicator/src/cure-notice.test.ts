@@ -136,7 +136,7 @@ const CASES = PROFILES.flatMap(([profile, phaseOne]) => ROWS.map(([name, row]) =
 
 const recordsOf = (s: TestSettlement, id: string): Judgment[] => [...s.records.values()].filter((r) => r.commitmentId === id);
 
-describe('a broken delivery gets a cure notice before deliverBy and a reject after it (adjudication.md 8.4, ADR-0065)', () => {
+describe('a broken delivery gets a cure notice before deliverBy and a reject after it (adjudication.md 8.4, ADR-0066)', () => {
   it.each(CASES)('%s: a signed cure notice, no decision, until deliverBy; then a reject that refunds the buyer', async (_name, row, phaseOne) => {
     const d = await deal({ phaseOne, ...(row.mutate ? { mutate: row.mutate } : {}) });
     await row.after?.(d);

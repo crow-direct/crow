@@ -197,10 +197,14 @@ const UNREPLACEABLE = 'A posted delivery cannot be replaced until settlement app
 const CURE_FIX: Record<Defect, string> = {
   envelope: UNREPLACEABLE,
   ciphertext_missing: "The seller may cure it by uploading the ciphertext the delivery names to this adjudicator's store",
-  ciphertext_hash: "The seller may cure it by making this adjudicator's store serve the ciphertext whose SHA-256 the delivery signed",
+  ciphertext_hash: "Where the store serves other bytes under the signed location, the seller may cure it by making the store serve the bytes whose SHA-256 the delivery signed; a location that names other bytes cannot be replaced until settlement applies cure (ADR-0062)",
   content_key: UNREPLACEABLE,
   plaintext_hash: UNREPLACEABLE,
 };
+
+function appealPass(fault: DeliveryFault): Problem {
+  return problem('adjudicator_unavailable', `the appeal adjudicator cannot open the work with the key released to it (${fault.code}). The first decider already opened or refused this delivery, and an escalating adjudicator may have wrapped this key, so it is not taken as the seller's defect (adjudication.md 8.4). Not judged, nothing signed, retrying on each pass; if nothing changes, the appeal or escalation ends by the terms`);
+}
 
 export function storeSaysAbsent(e: unknown): boolean {
   if (!(e instanceof Error) || e.name !== 'StoreError') return false;
@@ -357,7 +361,7 @@ export class Adjudicator {
   forget(commitmentId: Hex32): number {
     const prefix = `${commitmentId.toLowerCase()}|`;
     let dropped = 0;
-    for (const map of [this.#judged, this.#drafts] as Map<string, unknown>[]) {
+    for (const map of [this.#judged, this.#drafts, this.#cured] as Map<string, unknown>[]) {
       for (const key of [...map.keys()]) if (key.toLowerCase().startsWith(prefix) && map.delete(key)) dropped++;
     }
     this.#stalled.delete(commitmentId);
@@ -971,6 +975,8 @@ export class Adjudicator {
 
     let draft: Pick<JudgmentDraft, 'intake' | 'deterministic' | 'screen' | 'panel' | 'aggregate'>;
     if (!intaken.ok) {
+      if (held.value) return err(problem('adjudicator_unavailable', `this adjudicator's panel already judged this delivery, and it no longer opens (${intaken.error.code}); nothing signed, retrying without re-judging`));
+      if (appeal) return err(appealPass(intaken.error));
       const defect = defectOf(intaken.error.code);
       if (defect && this.#mayCure(task)) return ok({ defect, fault: intaken.error });
       draft = {

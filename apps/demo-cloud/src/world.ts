@@ -485,7 +485,7 @@ export async function cannotJudgeNotice(
  * one sooner. A decided deal on a chain is final at once, whether core writes its appeal as `none` with appealBy at the
  * decision or as `expired`: either way no adjudicator acts on it again.
  */
-export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject): number[] | null {
+export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean): number[] | null {
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
   const roundReady = (role: 'fallback' | 'appeal', from: number) => Math.max(from, roundPublicAt(s, role, marginSec) ?? from);
   const { offerExpiresAt, deliverBy, judgeBy, fallbackBy } = s.terms.timing;
@@ -501,7 +501,8 @@ export function workAt(s: EscrowState, ours: (address: string) => boolean, now: 
     case 'Delivered':
     case 'FallbackJudging': {
       if (passed(fallbackBy)) return null;
-      const at = s.kind === 'Delivered' && ours(adjudicator) && !passed(judgeBy) ? [heldTill('Delivered', now)] : [];
+      const cureEnds = cured && !passed(deliverBy) ? Date.parse(deliverBy) : null;
+      const at = s.kind === 'Delivered' && ours(adjudicator) && !passed(judgeBy) ? [cureEnds ?? heldTill('Delivered', now)] : [];
       if (ours(fallbackAdjudicator)) at.push(s.kind === 'Delivered' ? Date.parse(judgeBy) : roundReady('fallback', now));
       return at;
     }
@@ -1028,7 +1029,7 @@ export class PublicWorld {
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
       const chainFinal = evm?.chainFinal(id) ?? null;
-      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id)) : null;
+      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true) : null;
       if (at === null) {
         if (!chainFinal && evm?.behindStage(id)) continue;
         this.commitments.delete(id);
