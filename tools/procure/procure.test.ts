@@ -740,6 +740,38 @@ describe('a vault that holds less than the offer\'s total', () => {
     expect(first.world.funded).toEqual([]);
   });
 
+  it('attack.funds-live-cleanup: a cleanup run beside a live wait leaves it alone, and a wait that was ended elsewhere stops without paying', async () => {
+    const rules = tight();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-live-'));
+    const w = fakeVault(() => offer({ total: BIG }), { folder });
+    let t = NOW;
+    let funds = 1n;
+    let wake!: () => void;
+    const sleep = () => new Promise<void>((ok) => { wake = () => { t += 30_000; ok(); }; });
+    const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, chain: chainFor(rulesHash(rules.bytes)), report: () => {}, balance: async () => funds };
+    const live = runJob({ ...base, now: () => t, sleep, job: BUY(), jobId: 'j-live', models: noModels });
+    await new Promise((ok) => setTimeout(ok, 20));
+    const beside = { ...base, now: () => t + 20_000 };
+    expect(await resumeJobs(beside)).toEqual([]);
+    expect(takeNotices(beside)).toEqual([]);
+    funds = BigInt(BIG);
+    wake();
+    expect(await live).toMatchObject({ state: 'released' });
+    expect(w.funded).toHaveLength(1);
+
+    const w2 = fakeVault(() => offer({ total: BIG }), { folder });
+    funds = 1n;
+    const slow = runJob({ ...base, vault: w2.vault, now: () => t, sleep, job: BUY(), jobId: 'j-slow', models: noModels });
+    await new Promise((ok) => setTimeout(ok, 20));
+    const stale = { ...base, vault: w2.vault, now: () => t + 120_000 };
+    expect((await resumeJobs(stale)).map((e) => [e.jobId, e.outcome])).toEqual([['j-slow', FUNDS_RESTARTED]]);
+    funds = BigInt(BIG);
+    wake();
+    expect(await slow).toMatchObject({ state: 'not_bought', outcome: FUNDS_RESTARTED });
+    expect(w2.funded).toEqual([]);
+    expect(showJob(folder, 'j-slow', 'status')).toMatchObject({ state: 'not_bought' });
+  });
+
   it('waits at most 24 h, the add-funds link\'s longest life, however far off the offer\'s deadline is', async () => {
     const far = () => offer({ total: BIG, deadlines: { deliverBy: new Date(NOW + 3600_000).toISOString(), offerExpiresAt: new Date(NOW + 100000_000).toISOString(), fundBy: new Date(NOW + 100000_000).toISOString(), maxSubmissions: 1 } } as never);
     const r = await job({ text: BUY(), models: noModels, rules: tight(), world: (f) => fakeVault(far, { folder: f }), extra: clock([1n]).extra });
