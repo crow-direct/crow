@@ -80,6 +80,7 @@ export interface Env {
   balance?: () => Promise<bigint>;
   sleep?: (ms: number) => Promise<void>;
   fundsPollMs?: number;
+  processAlive?: (lock: WaitLock) => boolean;
   verify?: (task: Task, o: { workFile: string; orderText?: string; dir: string }) => Promise<Verified>;
 }
 
@@ -308,6 +309,37 @@ export const FUNDS_RESTARTED = 'the runner restarted while waiting for funds; as
 
 type Funds = { ok: true } | { lapsed: true } | { refused: string[] } | { ended: true };
 const ENDED_MARK = '.funds-ended';
+const WAIT_LOCK = '.funds-wait';
+
+export interface WaitLock { pid: number; start: string | null }
+
+function processStart(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function processAlive(lock: WaitLock): boolean {
+  try {
+    process.kill(lock.pid, 0);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') return false;
+  }
+  return lock.start === null || processStart(lock.pid) === lock.start;
+}
+
+function holdsWait(j: Job): boolean {
+  let lock: WaitLock;
+  try {
+    lock = JSON.parse(readFileSync(join(j.dir, WAIT_LOCK), 'utf8'));
+  } catch {
+    return false;
+  }
+  return Number.isSafeInteger(lock?.pid) && (j.e.processAlive ?? processAlive)(lock);
+}
 
 async function readBalance(j: Job): Promise<bigint | undefined> {
   try {
@@ -327,7 +359,16 @@ async function awaitFunds(j: Job, ref: QuoteRef, limits: Limits): Promise<Funds>
   const until = Math.min(lapse - (j.e.rules.minOfferWindowSec ?? 0), j.nowSec + FUNDS_MAX_WAIT_S);
   const need = { totalBaseUnits: total.toString(), balanceBaseUnits: first.toString(), shortfallBaseUnits: (total - first).toString(), until: new Date(until * 1000).toISOString() };
   j.state.state = 'needs_funds';
-  j.state.needsFunds = { ...need, heartbeat: new Date(j.now).toISOString() };
+  j.state.needsFunds = need;
+  writeFileSync(join(j.dir, WAIT_LOCK), JSON.stringify({ pid: process.pid, start: processStart(process.pid) }), { mode: 0o600 });
+  try {
+    return await waitForFunds(j, ref, limits, total, until, need, first);
+  } finally {
+    rmSync(join(j.dir, WAIT_LOCK), { force: true });
+  }
+}
+
+async function waitForFunds(j: Job, ref: QuoteRef, limits: Limits, total: bigint, until: number, need: Record<string, string>, first: bigint): Promise<Funds> {
   j.say('funds.needed', { ...need, task: ref.task.id, vendor: ref.task.vendor, ...vendorNameOf(j, ref.task) });
   const sleep = j.e.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)));
   const poll = j.e.fundsPollMs ?? FUNDS_POLL_MS;
@@ -338,8 +379,6 @@ async function awaitFunds(j: Job, ref: QuoteRef, limits: Limits): Promise<Funds>
     if (existsSync(join(j.dir, ENDED_MARK))) return { ended: true };
     balance = await readBalance(j);
     if (existsSync(join(j.dir, ENDED_MARK))) return { ended: true };
-    j.state.needsFunds = { ...j.state.needsFunds, heartbeat: new Date(j.now).toISOString() };
-    j.save();
     if (balance !== undefined && balance >= total) break;
   }
   delete j.state.state;
@@ -699,11 +738,8 @@ function endedElsewhere(j: Job): JobEnd {
   return (ended.result as JobEnd | undefined) ?? { jobId: j.jobId, state: 'not_bought', outcome: FUNDS_RESTARTED, approvals: ended.approvals ?? 0 };
 }
 
-export const FUNDS_STALE_POLLS = 2;
-
 function endWaiting(j: Job): JobEnd | undefined {
-  const beat = Date.parse(j.state.needsFunds?.heartbeat);
-  if (Number.isFinite(beat) && j.now - beat < FUNDS_STALE_POLLS * (j.e.fundsPollMs ?? FUNDS_POLL_MS)) return undefined;
+  if (holdsWait(j)) return undefined;
   try {
     writeFileSync(join(j.dir, ENDED_MARK), '', { flag: 'wx', mode: 0o600 });
   } catch {

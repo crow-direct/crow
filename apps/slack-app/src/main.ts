@@ -11,6 +11,7 @@ import { runSocket } from './socket.ts';
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
+const NOTICES_MS = 5 * 60_000;
 
 export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; alerts?: { channel: string; sellers?: WatchedSeller[]; operator?: string }; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string } } } {
   const bad = (why: string): never => { throw new Error(`config: ${why}`); };
@@ -65,7 +66,8 @@ async function main(): Promise<void> {
   const alerts = cfg.alerts ? new Alerts(api, cfg.alerts.channel, log) : undefined;
   const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}), ...(alerts ? { alerts } : {}) });
   const stop = new AbortController();
-  void app.notices().catch((e) => log(`notices: could not read jobs a restart ended: ${(e as Error).message}`));
+  const noticesTick = () => void app.notices().catch((e) => log(`notices: could not read jobs a restart ended: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(noticesTick, NOTICES_MS); });
+  noticesTick();
   process.on('SIGTERM', () => stop.abort());
   process.on('SIGINT', () => stop.abort());
   let tool: SellerTool | undefined;

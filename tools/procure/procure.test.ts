@@ -710,7 +710,7 @@ describe('a vault that holds less than the offer\'s total', () => {
     expect(first.lines.filter((l) => l.kind === 'funds.arrived')).toHaveLength(1);
   });
 
-  it('a restart during the wait ends the job once, says why for the thread, and a late answer reads it as lapsed', async () => {
+  it('a waiter killed by a restart is ended by a cleanup 1 s later, once, with the reason for the thread, and a late answer reads it as lapsed', async () => {
     const rules = tight();
     const folder = mkdtempSync(join(tmpdir(), 'procure-restart-'));
     const w = fakeVault(() => offer({ total: BIG }), { folder });
@@ -720,7 +720,8 @@ describe('a vault that holds less than the offer\'s total', () => {
     void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-restart-late', models: noModels });
     await new Promise((ok) => setTimeout(ok, 20));
     expect(showJob(folder, 'j-restart-early', 'status')).toMatchObject({ state: 'needs_funds' });
-    const later = { ...base, now: () => NOW + 600_000 };
+    const dead = () => false;
+    const later = { ...base, now: () => NOW + 1000, processAlive: dead };
     const ended = await resumeJobs(later);
     expect(ended.map((e) => [e.jobId, e.state, e.outcome])).toEqual([['j-restart-early', 'not_bought', FUNDS_RESTARTED], ['j-restart-late', 'not_bought', FUNDS_RESTARTED]]);
     expect(await resumeJobs(later)).toEqual([]);
@@ -734,9 +735,9 @@ describe('a vault that holds less than the offer\'s total', () => {
     const e = { folder: first.folder, rules: ask.rules, rulesBytes: ask.bytes, vault: first.world.vault, chain: chainFor(rulesHash(ask.bytes)), report: (l: Line) => first.lines.push(l), balance: async () => 1n };
     void approveJob({ ...e, now: () => NOW, sleep: () => new Promise<void>(() => {}), requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
     await new Promise((ok) => setTimeout(ok, 20));
-    const late = await approveJob({ ...e, now: () => NOW + 3 * 3600_000, requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
+    const late = await approveJob({ ...e, processAlive: () => false, now: () => NOW + 3 * 3600_000, requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
     expect(late).toMatchObject({ state: 'not_bought', outcome: FUNDS_LAPSED });
-    expect(takeNotices({ ...e, now: () => NOW + 3 * 3600_000 }).map((n) => [n.outcome, n.restarted])).toEqual([[FUNDS_LAPSED, false]]);
+    expect(takeNotices({ ...e, processAlive: () => false, now: () => NOW + 3 * 3600_000 }).map((n) => [n.outcome, n.restarted])).toEqual([[FUNDS_LAPSED, false]]);
     expect(first.world.funded).toEqual([]);
   });
 
@@ -751,9 +752,12 @@ describe('a vault that holds less than the offer\'s total', () => {
     const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, chain: chainFor(rulesHash(rules.bytes)), report: () => {}, balance: async () => funds };
     const live = runJob({ ...base, now: () => t, sleep, job: BUY(), jobId: 'j-live', models: noModels });
     await new Promise((ok) => setTimeout(ok, 20));
-    const beside = { ...base, now: () => t + 20_000 };
-    expect(await resumeJobs(beside)).toEqual([]);
-    expect(takeNotices(beside)).toEqual([]);
+    for (const after of [1000, 120_000, 3 * 3600_000]) {
+      const beside = { ...base, now: () => t + after };
+      expect(await resumeJobs(beside)).toEqual([]);
+      expect(takeNotices(beside)).toEqual([]);
+    }
+    expect(showJob(folder, 'j-live', 'status')).toMatchObject({ state: 'needs_funds' });
     funds = BigInt(BIG);
     wake();
     expect(await live).toMatchObject({ state: 'released' });
@@ -763,7 +767,7 @@ describe('a vault that holds less than the offer\'s total', () => {
     funds = 1n;
     const slow = runJob({ ...base, vault: w2.vault, now: () => t, sleep, job: BUY(), jobId: 'j-slow', models: noModels });
     await new Promise((ok) => setTimeout(ok, 20));
-    const stale = { ...base, vault: w2.vault, now: () => t + 120_000 };
+    const stale = { ...base, vault: w2.vault, now: () => t + 1000, processAlive: () => false };
     expect((await resumeJobs(stale)).map((e) => [e.jobId, e.outcome])).toEqual([['j-slow', FUNDS_RESTARTED]]);
     funds = BigInt(BIG);
     wake();
