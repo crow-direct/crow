@@ -703,7 +703,7 @@ export class PublicWorld {
       declines: declinesOf(() => Object.values(adjudicators)),
       judgment: (id) => records.get(id) ?? null,
       judgments: recordsOf,
-      deletion: (id) => deletions.log?.get(id) ?? null,
+      deletion: (id, op) => deletions.log?.get(id, op) ?? null,
       faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, secret, now, ...(live ? { live } : {}) }),
     };
     const gasQuote = o.live ? (o.env['OPERATOR_FEE_GAS'] ?? '0') : undefined;
@@ -933,6 +933,7 @@ export class PublicWorld {
       now,
       domain,
       operator: { address: lc(deleter.address) as Address, key: deleter.privateKey },
+      cosigners: [key('demo-operator-2')].map((k) => ({ address: lc(k.address) as Address, key: k.privateKey })),
       records: {
         of: recordsOf,
         replace: async (r) => {

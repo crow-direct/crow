@@ -3,7 +3,7 @@ import { generatePrivateKey } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Agent } from '../../../examples/agent.ts';
 import { serveTwoOrigins } from '../../../examples/two-origins.ts';
-import { canonicalJson, holdbackDomain, openJudgmentNotes, verifyMessage, withNotes, type DeletionRecord, type Hex32, type Judgment } from '@holdback/core';
+import { canonicalJson, holdbackDomain, openJudgmentNotes, parseDeletion, verifyMessage, withNotes, type DeletionRecord, type Hex32, type Judgment } from '@holdback/core';
 import { SIM_CHAIN_ID } from '@holdback/settlement/sim';
 import { MemoryStorage, PublicWorld, type PublicWorldOptions } from './index.js';
 import { legacyText, outsideReach, redactLegacy } from '@holdback/operator';
@@ -16,7 +16,7 @@ const WORK_CANARY = 'workcanary5d1k4m';
 class ScanStorage extends MemoryStorage {
   async scan(needle: string): Promise<string[]> {
     const hits: string[] = [];
-    for (const prefix of ['jr', 'jrr', 'jd', 'dl', 'b', 'e', 'ct', 'meta', 'hr']) {
+    for (const prefix of ['jr', 'jrr', 'jd', 'dl', 'dlo', 'b', 'e', 'ct', 'meta', 'hr']) {
       for (const [k, v] of await this.list<unknown>({ prefix: `${prefix}:` })) if (JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)).includes(needle)) hits.push(k);
     }
     return hits;
@@ -69,6 +69,17 @@ async function deletionOf(urls: string[], id: Hex32): Promise<DeletionRecord> {
   throw new Error(`no deletion record for ${id}`);
 }
 
+async function eachOperatorsOwn(urls: string[], id: Hex32): Promise<DeletionRecord[]> {
+  return Promise.all(urls.map(async (u) => {
+    const signer = ((await (await fetch(`${u}/v1/status`)).json()) as J).receiptSigner as string;
+    const record = (await (await fetch(`${u}/v1/commitments/${id}/deletion`)).json()) as DeletionRecord;
+    expect(parseDeletion(record).ok).toBe(true);
+    expect(record.operator.toLowerCase()).toBe(signer.toLowerCase());
+    expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), record, signer as DeletionRecord['operator'])).toBe(true);
+    return record;
+  }));
+}
+
 describe('the rails keep no readable deal content once a deal settles (ADR-0058, T-667)', () => {
   it('a refunded checks-only deal: the public record has no check detail, the buyer opens it, and a signed deletion record names what the rails deleted', async () => {
     const storage = new ScanStorage();
@@ -83,16 +94,19 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     await expect(openJudgmentNotes(published, r.seller.address, r.seller.encryptionSecretKey)).rejects.toThrow();
 
     const record = await deletionOf(urls, r.id);
-    const status = (await (await fetch(`${urls[1]}/v1/status`)).json()) as J;
     expect(record).toMatchObject({ type: 'Deletion', commitmentId: r.id, finalState: 'Refunded', outsideReach: [] });
     expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), record, record.operator)).toBe(true);
-    expect([(await (await fetch(`${urls[0]}/v1/status`)).json() as J).receiptSigner, status.receiptSigner].map((a: string) => a.toLowerCase())).toContain(record.operator.toLowerCase());
     expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), { ...record, deletedAt: '2030-01-01T00:00:00Z' }, record.operator)).toBe(false);
     expect(new Set(record.items.map((i) => i.kind))).toEqual(new Set(['adjudicator_copy', 'deal_key']));
     expect(world.chain.terms!(r.id)).toMatchObject({ prunedTerms: expect.any(Object) });
     expect(world.chain.terms!(r.id)).not.toHaveProperty('acceptance');
     expect(record.finalEvent).toEqual({ seq: expect.any(Number), hash: expect.stringMatching(/^0x[0-9a-f]{64}$/) });
-    expect((await (await fetch(`${urls[1]}/v1/commitments/${r.id}/deletion`)).json()) as J).toEqual(record);
+    const [own1, own2] = await eachOperatorsOwn(urls, r.id);
+    expect(own1).toEqual(record);
+    expect(own2!.operator).not.toBe(own1!.operator);
+    const { operator: _o1, signature: _s1, ...body1 } = own1!; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { operator: _o2, signature: _s2, ...body2 } = own2!; // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect(body2).toEqual(body1);
 
     expect(await storage.list({ prefix: `jd:` }).then((m) => [...m.keys()].filter((k) => k.includes(r.id)))).toEqual([]);
     expect(await storage.scan(CHECK_CANARY)).toEqual([]);
@@ -105,7 +119,7 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     expect(world.broken).toBe(false);
   }, 60_000);
 
-  it('a rubric deal whose seller names a key: both parties open the judges\' text, and a reopened world serves the same record and deletes nothing twice', async () => {
+  it('a rubric deal whose seller names a key: both parties open the judges\' text, and a reopened world serves the same record and deletes nothing twice, and signs a copy for each operator of a record kept from before', async () => {
     const storage = new ScanStorage();
     const first = await open(storage);
     const r = await deal(first.urls, { rubric: true, sellerKey: true });
@@ -116,9 +130,12 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     expect(s).toEqual(b);
     expect(b!.deterministic).toEqual([{ index: 1, checkId: 'rows', detail: '1 rows' }]);
     const record = await deletionOf(first.urls, r.id);
+    const own = await eachOperatorsOwn(first.urls, r.id);
     await first.close();
+    await storage.delete([...(await storage.list({ prefix: 'dlo:' })).keys()]);
     const again = await open(storage);
     expect((await (await fetch(`${again.urls[0]}/v1/commitments/${r.id}/deletion`)).json()) as J).toEqual(record);
+    expect(await eachOperatorsOwn(again.urls, r.id)).toEqual(own);
     await new Promise((res) => setTimeout(res, 500));
     expect((await (await fetch(`${again.urls[0]}/v1/commitments/${r.id}/deletion`)).json()) as J).toEqual(record);
   }, 60_000);
