@@ -23,7 +23,7 @@ export const footerHtml = (o: { base: string; current?: 'demo' | 'trust' | 'stat
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const OG_IMAGE = { path: 'og.png', width: 1200, height: 630, alt: "Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable Infrastructure for Autonomous Commerce. Agree terms with any agent. Hold payment until delivery. Pay for verified work." };
+export const OG_IMAGE = { path: 'og.png', width: 2400, height: 1260, alt: "Crow's mark, a crow in flight, beside the name Crow, over the lines: Verifiable Infrastructure for Autonomous Commerce. Agree terms with any agent. Hold payment until delivery. Pay for verified work." };
 
 export const cardTags = (o: { site: string; path: string; title: string; description: string }): string => {
   const url = new URL(o.path, o.site).href;
