@@ -215,6 +215,7 @@ describe('owner.sh', () => {
       ['setup', owner, '1', '1', '1', '1', '99999', 'bot'],
       ['cancel-setup', owner],
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d')],
+      ['register', owner],
     ];
     for (const a of shapes) {
       const r = run(a);
@@ -266,6 +267,9 @@ describe('owner.sh', () => {
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), '--seen', `0x${'d1'.repeat(20)}`],
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), `0x${'d1'.repeat(20)}`, `0x${'d2'.repeat(20)}`],
       ['vault-lookup', owner, join(agents, 'agent-0a1b2c3d')],
+      ['register', owner, 'x'],
+      ['register-owner', owner, 'brave-otter-paints-golden-lanterns'],
+      ['register-owner', '/Users/x/crow-slack/config.json', 'brave-otter-paints-golden-lanterns'],
     ];
     for (const a of refused) {
       const r = run(a);
@@ -273,6 +277,39 @@ describe('owner.sh', () => {
       expect(r.stdout, a.join(' ')).toBe('');
     }
     expect(run(['request', owner, h, 'slack:T0ABC:U0ABC']).stderr).toMatch(/approve on approve\.crow\.direct, never here/);
+  });
+});
+
+describe('registering an owner at the deploy', () => {
+  const mac = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'crow-register-'));
+    const config = join(dir, 'config.json');
+    writeFileSync(config, JSON.stringify({ teamId: 'T0ABC', owner: { owners: ['U0A'], server: 'passkey' } }));
+    return config;
+  };
+
+  it('attack.register-deploy-no-terminal: refuses without a terminal to type yes in, even with --yes, before it writes or sends anything', () => {
+    const config = mac();
+    const before = readFileSync(config, 'utf8');
+    for (const extra of [[], ['--yes']]) {
+      const r = spawnSync('bash', [join(R, 'deploy.sh'), '--host', '192.0.2.1', '--config', config, '--register-owner', 'brave-otter-paints-golden-lanterns', ...extra], { encoding: 'utf8', input: 'yes\n', env: { PATH: process.env['PATH'], HOME: join(config, '..') } });
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toMatch(/standard input is not a terminal: registering an owner needs a typed yes, and --yes does not give it/);
+      expect(r.stderr).not.toMatch(/0x[0-9a-fA-F]{4}/);
+    }
+    expect(readFileSync(config, 'utf8')).toBe(before);
+  });
+
+  it('attack.register-only-deploy: only deploy.sh starts register-owner; the Slack app and the server wrapper cannot write owner.wallets', () => {
+    expect(read('deploy.sh')).toContain('"$ROOT/tools/procure/owner.ts" register-owner "$config" "$register"');
+    expect(read('owner.sh')).not.toMatch(/register-owner/);
+    for (const f of readdirSync(join(ROOT, 'apps/slack-app/src'))) {
+      const src = readFileSync(join(ROOT, 'apps/slack-app/src', f), 'utf8');
+      expect(src, f).not.toMatch(/register-owner|wallets/);
+    }
+    const procure = readFileSync(join(ROOT, 'tools/procure/owner.ts'), 'utf8');
+    expect(procure.match(/wallets: \[\.\.\.wallets, wallet\]/g)).toHaveLength(1);
+    expect(read('install.sh')).toContain('node "$R/server-config.mjs" owner "$A/current/agent.json" ${slack_cfg:+"$slack_cfg"}');
   });
 });
 
