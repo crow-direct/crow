@@ -39,6 +39,9 @@ echo '{"teamId":"T0TEST","channels":["C0TEST"],"requesters":["U0TEST"],"approver
 printf '{"version":1,"agent":"0x0000000000000000000000000000000000000001","vault":"0x0000000000000000000000000000000000000002","module":"0x0000000000000000000000000000000000000003","chainId":11155111,"rpc":"https://ethereum-sepolia-rpc.publicnode.com","operators":["https://api.crow.direct"],"buyer":{"vendor":"anthropic","model":"claude-opus-5-5"},"classifier":{"vendor":"deepseek","model":"deepseek-v4-pro"},"vaultClient":{"dir":"/Users/someone/vault-client","commit":"%s"}}\n' "$VAULT_COMMIT" > "$work/agent/agent.json"
 echo '{"version":1,"vendors":[],"tasks":[]}' > "$work/agent/rules.json"
 tar -C "$work/agent" -cf "$IN/agent.tar" .
+mkdir "$work/staged"
+echo '{"version":1,"vendors":[],"tasks":[]}' > "$work/staged/with-lab.json"
+tar -C "$work/staged" -cf "$IN/staged.tar" .
 echo '{"abi":[]}' > "$work/vault/out/Probe.sol/Probe.json"
 tar -C "$work/vault" -czf "$IN/vault-out.tgz" out
 echo "$VAULT_COMMIT" > "$IN/vault-commit"
@@ -52,7 +55,8 @@ ok "install without a token stops and names the token"
 [ -L /srv/crow/agent ] && [ "$(readlink -f /srv/crow/agent)" = /srv/crow/agents/initial ] || fail "/srv/crow/agent does not link to /srv/crow/agents/initial"
 [ -f /srv/crow/agents/initial/jobs/old.json ] || fail "the old agent folder's jobs did not move to /srv/crow/agents/initial"
 [ "$(stat -c '%U %a' /srv/crow/agents)" = "crow-runner 700" ] || fail "/srv/crow/agents is not crow-runner 0700"
-[ "$(stat -c '%U %a' /srv/crow/agents/owner/owner.json)" = "crow-runner 600" ] || fail "owner.json is not crow-runner 0600"
+[ "$(stat -c '%U %G %a' /srv/crow/agents/owner)" = "root crow-runner 750" ] || fail "the owner folder is not root:crow-runner 0750"
+[ "$(stat -c '%U %G %a' /srv/crow/agents/owner/owner.json)" = "root crow-runner 640" ] || fail "owner.json is not root:crow-runner 0640"
 node -e 'const o = JSON.parse(require("fs").readFileSync("/srv/crow/agents/owner/owner.json", "utf8")); if (o.key !== undefined || o.approve?.base !== "https://approve.crow.direct" || o.passkeyOnly !== true || o.agentLink !== "/srv/crow/agents/current" || o.vault !== "0x0000000000000000000000000000000000000002") process.exit(3);' || fail "owner.json holds a key, or misses approve.base, passkeyOnly, the agent link or the vault"
 ok "the agent folder moved into /srv/crow/agents, and owner.json holds no key and allows only a passkey vault"
 for u in crow-runner crow-slack; do
@@ -154,6 +158,13 @@ sudo -u crow-slack sudo -n -u crow-runner CROW_AGENTS=/tmp /usr/local/lib/crow/o
 sudo -u crow-slack sudo -n -u crow-runner /usr/local/bin/node /srv/crow/holdback/tools/procure/owner.ts show /srv/crow/agents/owner >/dev/null 2>&1 && fail "the Slack app's user can run owner.ts without the wrapper"
 sudo -u crow-slack ls /srv/crow/agents >/dev/null 2>&1 && fail "crow-slack can list /srv/crow/agents"
 sudo -u crow-slack cat /srv/crow/agents/owner/owner.json >/dev/null 2>&1 && fail "crow-slack can read owner.json"
+sudo -u crow-runner cat /srv/crow/agents/owner/owner.json >/dev/null || fail "crow-runner cannot read owner.json"
+sudo -u crow-runner sh -c 'echo x >> /srv/crow/agents/owner/owner.json' 2>/dev/null && fail "crow-runner can change owner.json"
+sudo -u crow-runner sh -c 'echo x > /srv/crow/agents/owner/new.json' 2>/dev/null && fail "crow-runner can write into the owner folder"
+[ "$(stat -c '%U %G %a' /srv/crow/agents/owner/staged /srv/crow/agents/owner/staged/with-lab.json | tr '\n' ' ')" = "root crow-runner 750 root crow-runner 640 " ] || fail "the staged rules are not root:crow-runner, 0750 and 0640"
+sudo -u crow-runner cat /srv/crow/agents/owner/staged/with-lab.json >/dev/null || fail "crow-runner cannot read the staged rules"
+sudo -u crow-runner sh -c 'echo x >> /srv/crow/agents/owner/staged/with-lab.json' 2>/dev/null && fail "crow-runner can change a staged rules file"
+sudo -u crow-runner sh -c 'echo x > /srv/crow/agents/owner/staged/evil.json' 2>/dev/null && fail "crow-runner can add a staged rules file"
 ok "the owner wrapper takes only show, plan and adopt on the owner folder, and the Slack app's user reads nothing in it"
 slack_log() { journalctl --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value crow-slack)"; }
 for d in /tmp/p /dev/shm/p; do

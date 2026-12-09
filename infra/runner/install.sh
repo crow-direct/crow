@@ -47,7 +47,8 @@ if [ -d "$SRV/agent" ] && [ ! -L "$SRV/agent" ]; then
   mv "$SRV/agent" "$A/initial"
   say "agent folder moved to $A/initial; $SRV/agent now links to it"
 fi
-install -d -m 0700 -o crow-runner -g crow-runner "$A/initial" "$A/owner"
+install -d -m 0700 -o crow-runner -g crow-runner "$A/initial"
+install -d -m 0750 -o root -g crow-runner "$A/owner"
 if [ ! -L "$A/current" ]; then
   ln -s "$A/initial" "$A/current"
   chown -h crow-runner:crow-runner "$A/current"
@@ -76,7 +77,7 @@ for f in agent-key.json deal-key.json gas-key.json; do
 done
 if [ -f "$A/initial/agent.json" ]; then
   node "$R/server-config.mjs" owner "$A/initial/agent.json" > "$IN/owner.json" || die "agent.json names no vault, so the owner folder was not set up"
-  install -m 0600 -o crow-runner -g crow-runner "$IN/owner.json" "$A/owner/owner.json"
+  install -m 0640 -o root -g crow-runner "$IN/owner.json" "$A/owner/owner.json"
 fi
 if [ -f "$IN/staged.tar" ]; then
   stage="$(mktemp -d)"
@@ -84,9 +85,9 @@ if [ -f "$IN/staged.tar" ]; then
   [ -z "$(find "$stage" -mindepth 1 ! -type f ! -path "$stage")" ] || die "the staged rules upload holds something other than plain files"
   for f in "$stage"/*; do [ -e "$f" ] || continue; [[ "$(basename "$f")" =~ ^[A-Za-z0-9._-]{1,80}\.json$ ]] || die "the staged rules upload holds $(basename "$f"): only <name>.json files may come"; done
   rm -rf "$A/owner/staged"
-  install -d -m 0700 -o crow-runner -g crow-runner "$A/owner/staged"
+  install -d -m 0750 -o root -g crow-runner "$A/owner/staged"
   n=0
-  for f in "$stage"/*; do [ -e "$f" ] || continue; install -m 0600 -o crow-runner -g crow-runner "$f" "$A/owner/staged/"; n=$((n + 1)); done
+  for f in "$stage"/*; do [ -e "$f" ] || continue; install -m 0640 -o root -g crow-runner "$f" "$A/owner/staged/"; n=$((n + 1)); done
   rm -rf "$stage"
   say "staged rules: $n file(s) in $A/owner/staged"
 fi

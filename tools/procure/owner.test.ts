@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -407,6 +407,27 @@ describe('owner changes for a vault owned by a passkey', () => {
     writeFileSync(join(w.dir, 'staged', 'with-lab.json'), JSON.stringify(rules([TEST, LABV])));
     const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'the robotics lab' }, { nowS: NOW, newFolder: w.newFolder });
     expect(JSON.parse(readFileSync(join(r.approve.adopt.newFolder, PLANNED), 'utf8'))).toMatchObject({ newAgent: NEW });
+  });
+
+  it('plans a seller and adopts it with the owner folder, owner.json and the staged rules read-only, as the server installs them', async () => {
+    const w = world({ passkey: true, noKey: true });
+    mkdirSync(join(w.dir, 'staged'));
+    const bytes = JSON.stringify(rules([TEST, LABV]));
+    writeFileSync(join(w.dir, 'staged', 'with-lab.json'), bytes);
+    const made = join(w.root, 'agent-0a1b2c3d');
+    const newFolder = () => { mkdirSync(made, { recursive: true }); writeFileSync(join(made, 'agent.json'), JSON.stringify({ agent: NEW, vault: VAULT })); writeFileSync(join(made, 'rules.json'), bytes); return made; };
+    for (const f of [join(w.dir, 'owner.json'), join(w.dir, 'staged', 'with-lab.json')]) chmodSync(f, 0o440);
+    for (const d of [join(w.dir, 'staged'), w.dir]) chmodSync(d, 0o550);
+    try {
+      const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'the robotics lab' }, { nowS: NOW, newFolder });
+      expect(r.approve.adopt.newFolder).toBe(made);
+      const { rulesHash } = await import('./rules.ts');
+      w.grants.set(NEW, { id: `0x${Buffer.from(`${NEW}${rulesHash(Buffer.from(bytes))}`).subarray(0, 32).toString('hex').padEnd(64, '0')}`, parent: '1', caps: { ...CAPS }, open: 0, closed: false });
+      expect(await adoptIfLive(w.dir, w.chain, made)).toMatchObject({ status: 'done', newAgent: NEW });
+      expect(readlinkSync(w.link)).toBe(made);
+    } finally {
+      for (const d of [w.dir, join(w.dir, 'staged')]) chmodSync(d, 0o750);
+    }
   });
 
   it('opens a signed request with a sentence code when owner.json asks for one, signed by the agent key', async () => {
