@@ -398,7 +398,7 @@ describe('primary decision on the demo CSV (about 0.5 MB)', () => {
     expect(a.adj.seedFor(`0x${'12'.repeat(32)}`)).not.toBe(a.adj.seedFor(id));
   });
 
-  it('rejects without the panel when the delivered plaintext does not match its hash', async () => {
+  it('rejects without the panel, after deliverBy, when the delivered plaintext does not match its hash', async () => {
     const s = new TestSettlement();
     const a = bench(A, 'bench-a', s);
     bench(C, 'bench-c', s);
@@ -408,6 +408,7 @@ describe('primary decision on the demo CSV (about 0.5 MB)', () => {
     s.fund(c.id);
     s.at('2026-11-01T09:59:00Z');
     await s.deliver(c.id, demoCsv(100), [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })), (d) => ({ ...d, plaintextSha256: `sha256:${'0'.repeat(64)}` }));
+    s.at('2026-11-01T10:00:30Z');
     await a.adj.runOnce();
     expect(s.state(c.id).kind).toBe('Refunded');
     expect(a.calls).toHaveLength(0);
@@ -900,59 +901,6 @@ describe('a judged result survives a restart (A-4)', () => {
   });
 });
 
-describe('intake refusals publish nothing (review item 3)', () => {
-  it('a key the primary cannot unwrap refuses without a record or a decision; the fallback takes over at judgeBy', async () => {
-    const { s, a, b, id } = await setup();
-    const c = s.cases.get(id)!;
-    const bad = { ...c.delivery!.encryptedKeys.find((k) => k.recipient === A.address)!, ciphertext: c.delivery!.encryptedKeys.find((k) => k.recipient === BUYER.address)!.ciphertext };
-    const { signature: _s, ...unsigned } = { ...c.delivery!, encryptedKeys: c.delivery!.encryptedKeys.map((k) => (k.recipient === A.address ? bad : k)) }; // eslint-disable-line @typescript-eslint/no-unused-vars
-    c.delivery = { ...unsigned, signature: await signMessage(SELLER.key, DOMAIN, { ...unsigned, type: 'Delivery' }) };
-    c.state = { ...(c.state as object), delivery: c.delivery } as typeof c.state;
-    s.at('2026-11-01T10:00:30Z');
-    const report = await a.adj.runOnce();
-    expect(report.refused[0]!.problem.type).toBe('adjudicator_unavailable');
-    expect(report.refused[0]!.problem.detail).toMatch(/cannot open its envelope in the seller's delivery \(key_unwrap_failed\); not judged, nothing signed, retrying on each pass\. If nothing changes, this turn passes to the fallback or the default outcome by the terms/);
-    expect(s.records.size).toBe(0);
-    expect(s.decisions(id)).toHaveLength(0);
-    s.at('2026-11-01T10:01:00Z');
-    expect((await a.adj.runOnce()).refused.map((r) => r.problem.type)).toEqual(['adjudicator_unavailable']);
-    expect(s.decisions(id)).toHaveLength(0);
-    s.at('2026-11-01T10:02:00Z');
-    await b.adj.runOnce();
-    expect(s.state(id).kind).toBe('Released');
-  });
-
-  it('a delivery with no envelope for the primary is said the same way, retried and never decided (T-537)', async () => {
-    const { s, a, b, id } = await setup();
-    const c = s.cases.get(id)!;
-    const { signature: _s, ...unsigned } = { ...c.delivery!, encryptedKeys: c.delivery!.encryptedKeys.filter((k) => k.recipient !== A.address) }; // eslint-disable-line @typescript-eslint/no-unused-vars
-    c.delivery = { ...unsigned, signature: await signMessage(SELLER.key, DOMAIN, { ...unsigned, type: 'Delivery' }) };
-    c.state = { ...(c.state as object), delivery: c.delivery } as typeof c.state;
-    s.at('2026-11-01T10:00:30Z');
-    const report = await a.adj.runOnce();
-    expect(report.refused.map((r) => [r.problem.type, r.problem.detail])).toEqual([['adjudicator_unavailable', expect.stringMatching(/^the seller's delivery holds no envelope for this adjudicator; not judged, nothing signed, retrying on each pass/)]]);
-    expect([s.records.size, s.decisions(id).length, a.calls.length]).toEqual([0, 0, 0]);
-    s.at('2026-11-01T10:02:00Z');
-    await b.adj.runOnce();
-    expect(s.state(id).kind).toBe('Released');
-  });
-
-  it('a stored ciphertext that does not match the delivery is retried, never decided', async () => {
-    const { s, a, id } = await setup();
-    const uri = s.cases.get(id)!.delivery!.ciphertext.uri;
-    const good = s.blobs.get(uri)!;
-    s.blobs.set(uri, new Uint8Array(good.length));
-    s.at('2026-11-01T10:00:30Z');
-    const report = await a.adj.runOnce();
-    expect(report.refused[0]!.problem.detail).toMatch(/stored ciphertext/);
-    expect(s.records.size).toBe(0);
-    expect(s.state(id).kind).toBe('Delivered');
-    s.blobs.set(uri, good);
-    await a.adj.runOnce();
-    expect(s.state(id).kind).toBe('Released');
-  });
-});
-
 describe('review item 4: rules the mutation sweep found untested', () => {
   it('the appeal panel keeps three families when one family dominates the registry', async () => {
     const { s, a, c, id } = await setup({ registry: ONE_FAMILY_HEAVY, scriptA: onlyClaudePasses });
@@ -1018,16 +966,16 @@ describe('review item 4: rules the mutation sweep found untested', () => {
     expect(b.calls).toHaveLength(0);
   });
 
-  it("a released key the fallback cannot open is retried, and says the default follows, not the fallback", async () => {
+  it('a released key the fallback cannot open is a defect after deliverBy: the fallback rejects without a judge (adjudication.md 8.4)', async () => {
     const { s, b, id, commitment } = await setup();
     const delivery = s.cases.get(id)!.delivery!;
     const mine = s.cases.get(id)!.held.get(B.address)!;
     const unopenable = { ...mine, ciphertext: delivery.encryptedKeys.find((k) => k.recipient === BUYER.address)!.ciphertext };
     s.at('2026-11-01T10:02:00Z');
     const r = await b.adj.decideTask({ commitment, role: 'fallback', attempt: 1, delivery, releasedKey: unopenable, roundFixedAt: commitment.timing.judgeBy, deadline: commitment.timing.fallbackBy });
-    expect(!r.ok && r.error.type).toBe('adjudicator_unavailable');
-    expect(!r.ok && r.error.detail).toMatch(/\(key_unwrap_failed\); not judged, nothing signed, retrying on each pass\. If nothing changes, the default outcome follows by the terms$/);
-    expect(s.records.size).toBe(0);
+    expect(r.ok && r.value.decision?.outcome).toBe('reject');
+    expect([...s.records.values()].map((x) => [x.aggregate.decision, x.aggregate.reasons[0]])).toEqual([['reject', 'intake refused the delivery: key_unwrap_failed']]);
+    expect(b.calls).toHaveLength(0);
   });
 
   it('refuses a bound policy whose appeal template hash is not this build', async () => {

@@ -192,12 +192,15 @@ describe('a delivery whose ciphertext no store returns (T-347)', () => {
     expect((await a.adj.runOnce()).accepted).toEqual([c.id]);
   });
 
-  it('a store that returns other bytes under the URI is not judged either (the existing rule), and the pass goes on', async () => {
+  it('a store that returns other bytes under the URI after deliverBy is a defect: it rejects without a judge, and the pass goes on (adjudication.md 8.4)', async () => {
     const { s, a, bad, good, delivery, bytes } = await twoDeals();
     s.blobs.set(delivery.ciphertext.uri, bytes.map((x, i) => (i === 40 ? x ^ 1 : x)));
     const report = await a.adj.runOnce();
-    expect(report.refused).toEqual([{ commitmentId: bad.id, problem: { type: 'invalid_state', detail: expect.stringMatching(/stored ciphertext does not match/) } }]);
-    expect(s.decisions(bad.id)).toEqual([]);
+    expect(report.decided).toEqual([
+      { commitmentId: bad.id, role: 'primary', outcome: 'reject' },
+      { commitmentId: good.id, role: 'primary', outcome: 'accept' },
+    ]);
+    expect(s.state(bad.id).kind).toBe('Refunded');
     expect(s.state(good.id).kind).toBe('Released');
   });
 });
