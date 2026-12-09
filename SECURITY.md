@@ -12,8 +12,7 @@ Write in English. The same contact is in https://crow.direct/.well-known/securit
 
 ## What happens next
 
-- We acknowledge your report within 3 business days.
-- We assess severity and confirm or decline the issue within 7 days.
+- We read every report, assess its severity, and tell you whether we confirm the issue.
 - We fix in private, keep you updated, and publish a GitHub security advisory once the fix ships, crediting you unless you prefer otherwise.
 - We aim to disclose within 90 days of your report, sooner if the fix ships sooner.
 
