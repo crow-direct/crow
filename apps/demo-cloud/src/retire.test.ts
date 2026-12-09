@@ -16,7 +16,7 @@ const WORK_CANARY = 'workcanary5d1k4m';
 class ScanStorage extends MemoryStorage {
   async scan(needle: string): Promise<string[]> {
     const hits: string[] = [];
-    for (const prefix of ['jr', 'jrr', 'jd', 'dl', 'b', 'e', 'ct', 'meta', 'hr']) {
+    for (const prefix of ['jr', 'jrr', 'jd', 'dl', 'dlo', 'b', 'e', 'ct', 'meta', 'hr']) {
       for (const [k, v] of await this.list<unknown>({ prefix: `${prefix}:` })) if (JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)).includes(needle)) hits.push(k);
     }
     return hits;

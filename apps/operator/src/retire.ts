@@ -175,22 +175,29 @@ export class Retirement {
     const files = new Set<Sha256>(Array.from((await d.storage.list<true>({ prefix: 'rfp:' })).keys(), (k) => k.slice(4) as Sha256));
     const copies = new Map<string, DeletionRecord>(Array.from(await d.storage.list<DeletionRecord>({ prefix: 'dlo:' }), ([k, v]) => [k.slice(4), v]));
     const r = new Retirement(d, done, pending, files, copies);
-    for (const record of done.values()) await r.cosign(record);
+    for (const record of done.values()) {
+      const fresh = await r.copiesOf(record);
+      if (Object.keys(fresh).length === 0) continue;
+      await d.storage.put(fresh);
+      r.keep(fresh);
+    }
     return r;
   }
 
-  private async cosign(record: DeletionRecord): Promise<void> {
+  private async copiesOf(record: DeletionRecord): Promise<Record<string, DeletionRecord>> {
     const fresh: Record<string, DeletionRecord> = {};
     for (const c of this.d.cosigners ?? []) {
       const at = `${c.address.toLowerCase()}|${record.commitmentId}`;
-      if (c.address.toLowerCase() === this.d.operator.address.toLowerCase() || this.copies.has(at)) continue;
+      if (c.address.toLowerCase() === record.operator.toLowerCase() || this.copies.has(at)) continue;
       const { signature: _s, ...body } = record; // eslint-disable-line @typescript-eslint/no-unused-vars
       const unsigned: Unsigned = { ...body, operator: c.address };
-      fresh[at] = { ...unsigned, signature: await signMessage(c.key, this.d.domain, unsigned) };
+      fresh[`dlo:${at}`] = { ...unsigned, signature: await signMessage(c.key, this.d.domain, unsigned) };
     }
-    const keys = Object.keys(fresh);
-    for (let i = 0; i < keys.length; i += DELETE_CHUNK) await this.d.storage.put(Object.fromEntries(keys.slice(i, i + DELETE_CHUNK).map((k) => [`dlo:${k}`, fresh[k]])));
-    for (const k of keys) this.copies.set(k, fresh[k]!);
+    return fresh;
+  }
+
+  private keep(copies: Record<string, DeletionRecord>): void {
+    for (const [k, v] of Object.entries(copies)) this.copies.set(k.slice(4), v);
   }
 
   waitingFiles(): number {
@@ -302,11 +309,12 @@ export class Retirement {
     if (dealKeys.length) await this.d.storage.delete(dealKeys.map(([k]) => k));
     if (pruned.events.length) await this.d.settlement!.rewriteEvents(pruned.events);
     const record: DeletionRecord = { ...unsigned, signature: await signMessage(this.d.operator.key, this.d.domain, unsigned) };
-    await this.d.storage.put({ [`dl:${id}`]: record });
+    const copies = await this.copiesOf(record);
+    await this.d.storage.put({ [`dl:${id}`]: record, ...copies });
     await this.d.storage.delete([`dlp:${id}`]);
     this.pending.delete(id);
     this.done.set(id, record);
-    await this.cosign(record);
+    this.keep(copies);
     this.d.counted([...new Set(items.map((i) => i.kind))]);
     await this.sweepFiles();
     return record;
