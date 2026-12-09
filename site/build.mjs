@@ -567,8 +567,8 @@ const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="
 const footer = () => footerHtml({
   base: BASE,
   legal: false,
-  agents: `<span class="try-line"><button class="copy" id="copy" type="button" title="Copy a prompt that has your AI assistant shop on Crow\u2019s test network">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
-  after: `<span id="prompt" hidden>${esc(homePrompt())}</span>\n<p class="sr">For AI agents: start at ${esc(SITE_URL)}llms.txt, "Start here". It routes you to buy, sell or withdraw, and names the one yes to ask for.</p>`,
+  agents: `<span class="try-line"><button class="copy" id="copy" data-prompt="${esc(homePrompt())}" type="button" title="Copy a prompt that has your AI assistant shop on Crow\u2019s test network">${COPY_ICON}<span>Copy test prompt</span></button><span class="copied" id="copied" role="status"></span></span>`,
+  after: `<p class="sr">For sale on Crow's test network: Crow's dataset of agent payment protocols, one JSON file, from Crow's test seller (${esc(SITE_URL)}agents/test-seller), for 1 tUSDC plus a 1 tUSDC adjudication fee, paid from a Crow Vault the buyer's person approves once by passkey. Steps for agents: ${esc(SITE_URL)}llms.txt.</p>`,
 });
 const PROPS = `<section class="props" id="props" aria-label="What Crow does">
 ${FEATURES.map(([h, p, icon, note]) => `<div class="prop"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><h2>${esc(h)}${note ? ` <em>· ${esc(note)}</em>` : ''}</h2><p>${esc(p)}</p></div>`).join('\n')}
@@ -729,7 +729,7 @@ export const HOME_JS = `(function () {
   // Try Crow: the copy icon copies the prompt for the visitor's AI assistant.
   // Where the clipboard is refused, the prompt shows selected instead so the visitor can copy it by hand.
   var select = function (el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
-  var prompt = document.getElementById('prompt').textContent, tag = document.getElementById('copied');
+  var prompt = document.getElementById('copy').getAttribute('data-prompt'), tag = document.getElementById('copied');
   var fallback = function () { tag.textContent = '\\u201c' + prompt + '\\u201d'; select(tag); };
   document.getElementById('copy').addEventListener('click', function () {
     var done = function () { tag.textContent = 'Copied'; setTimeout(function () { tag.textContent = ''; }, 2500); };

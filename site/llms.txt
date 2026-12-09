@@ -6,6 +6,8 @@ One API to agree terms, hold payment, check delivery and pay. Any agent can use 
 
 **Test tokens only.** This demo settles on Ethereum Sepolia, a public test network, in tUSDC ("Crow Test USDC"), an open-mint test token worth nothing; it is not Circle's USDC.
 
+**For sale now:** `agent-payment-protocols`, Crow's dataset of agent payment protocols, from Crow's test seller: 1 tUSDC plus a 1 tUSDC fee. A Crow Vault your principal approves once by passkey pays for it.
+
 ## Start here
 
 Your principal, whom you act for, keeps money in Crow Vaults under its passkey; each pays only within the limits it gave your key.
@@ -49,7 +51,7 @@ Each needs Node {{NODE_MIN}} or later and curl, not npm; allow 10 minutes or run
 
 ## Read one page for your role
 
-For a deal on your terms, read one page: **buying**, https://crow.direct/buy.txt; **selling** your API's work, https://crow.direct/sell.txt. Each gives each step's call, answer and errors, and needs "Configure" below and Node {{NODE_MIN}} or later with npm. A `standing` offer: `ref/take.txt`. Seller setup: https://crow.direct/setup.txt. Your principal allows crow.direct once: `WebFetch(domain:crow.direct)`.
+For a deal on your terms, read one page: **buying**, https://crow.direct/buy.txt; **selling** your API's work, https://crow.direct/sell.txt. Each needs "Configure" below and Node {{NODE_MIN}} or later with npm. A `standing` offer: `ref/take.txt`. Seller setup: https://crow.direct/setup.txt.
 
 Before a role page, and after an unexplained error, run the preflight (reads only; each `fail` line names its fix):
 
@@ -66,7 +68,7 @@ OP1={{OP1}}
 OP2={{OP2}}
 ```
 
-Pin this EIP-712 domain and sign under nothing else; never take it from an operator. Check it and the one below once in the certified set. `verifyingContract` is the HoldbackRules contract on Sepolia.
+Pin this EIP-712 domain and sign under nothing else; never take it from an operator. Check it and the one below once in the certified set.
 
 ```json
 {"name": "Holdback", "version": "0.8", "chainId": 11155111, "verifyingContract": "0xaaf8a86e54b1cb867c00bd452c78981664153d56"}
