@@ -371,9 +371,7 @@ export function fundApproval(dir: string, usd: string, untilS: number, nowS = Ma
   const a = agentOf(c.agentLink);
   if (a.vault !== c.vault) throw new Error('the current agent belongs to another vault');
   const expiresAt = Math.min(nowS + LINK_LIFETIME_S, untilS);
-  const q: Array<[string, string]> = [['action', 'fund'], ['vault', c.vault], ['usd', usd]];
-  if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
-  const query = new URLSearchParams(q).toString();
+  const query = new URLSearchParams([['action', 'fund'], ['vault', c.vault], ['usd', usd]]).toString();
   const says = `Add ${dollars(usd)} to the vault, by bank transfer or card on Stripe's test page.`;
   return { action: 'fund', says, lines: [says], query, url: `${c.approve.base}/r?${query}`, expiresAt };
 }
@@ -381,7 +379,6 @@ export function fundApproval(dir: string, usd: string, untilS: number, nowS = Ma
 export async function fundCommand(dir: string, usd: string, untilS: number, o: { nowS?: number; signer?: () => Promise<SignMessage>; post?: Post } = {}): Promise<Approval> {
   const cfg = readOwnerConfig(dir);
   const ap = fundApproval(dir, usd, untilS, o.nowS);
-  if (!cfg.approve.signed) return ap;
   return openSignedRequest(cfg.approve.base, ap, await (o.signer ?? (() => agentSigner(cfg.agentLink)))(), o.post ?? httpPost);
 }
 

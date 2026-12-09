@@ -12,6 +12,7 @@ import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
 import { checkLink, checkRequest, knownSellers } from './request.ts';
+import { FUND_MISMATCH, FundGate, UNSIGNED_FUND } from './fund-gate.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
 import { b64urlToBytes } from './webauthn.ts';
 
@@ -148,6 +149,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const crowVaults = (env['RAMP_CROW_VAULTS'] ?? '').split(',').map((v) => v.trim()).filter(Boolean);
   if (crowVaults.some((v) => !ADDRESS.test(v))) throw new Error('refusing to start: RAMP_CROW_VAULTS lists Crow\'s own vaults, comma-separated addresses');
   const registry = new OwnerRegistry(input.owners, undefined, crowVaults);
+  const fundGate = new FundGate({ registry, principalOf: (vault) => owner.principalOf(vault) });
   const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), holdsBudget: (vault, agent) => owner.holdsBudget(vault, agent) });
   const opCode = new Map<string, OpCode>(input.opCodes?.initial ?? []);
   const setCode = (hash: string, code: string | null): void => {
@@ -162,7 +164,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
   };
   const costly = new RateLimit(30, 10 * 60_000);
-  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout', '/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim', '/owner/passkeys/prune']);
+  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout', '/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim', '/owner/passkeys/prune', '/fund/challenge']);
   const deps: RampDeps = {
     chain,
     store,
@@ -252,9 +254,18 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const src = queryFrom(input, client);
         await freshSellers();
         const checked = checkLink(new URLSearchParams(src.query));
+        const ownerPasskey = checked.action === 'fund' && (await fundGate.ownerOf(checked.vault!)) !== null;
+        if (ownerPasskey && !src.code) throw new RangeError(UNSIGNED_FUND);
         if (!src.code) return send(200, checked);
         const found = book.get(src.code)!;
-        return send(200, { ...checked, handshake: { sentence: showCode(found.code), agent: found.agent, expiresAt: found.expiresAt } });
+        return send(200, { ...checked, ...(ownerPasskey ? { ownerPasskey: true } : {}), handshake: { sentence: showCode(found.code), agent: found.agent, expiresAt: found.expiresAt } });
+      }
+      if (req.method === 'POST' && path === '/fund/challenge') {
+        const input = JSON.parse(await req.text()) as Record<string, unknown>;
+        const src = queryFrom({ code: input['code'] }, client);
+        const c = checkLink(new URLSearchParams(src.query));
+        if (c.action !== 'fund' || (await fundGate.ownerOf(c.vault!)) === null) throw new RangeError('This link needs no passkey.');
+        return send(200, { challenge: fundGate.challenge(src.code!) });
       }
       if (req.method === 'POST' && path === '/r/prepare-action') {
         const input = JSON.parse(await req.text()) as Record<string, unknown>;
@@ -329,7 +340,16 @@ export async function createApp(input: AppInput): Promise<Handler> {
       if (req.method === 'GET' && path === '/') return html(homePage(origin));
       if (req.method === 'GET' && (path === '/funded' || path === '/demo')) return Response.redirect(`${origin}/`, 302);
       if (req.method === 'POST' && path === '/checkout') {
-        const input = JSON.parse(await req.text()) as { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
+        const input = JSON.parse(await req.text()) as Record<string, unknown> & { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
+        if (typeof input.code === 'string' && input.code) {
+          const found = book.usable(input.code);
+          const c = checkLink(new URLSearchParams(found.query));
+          if (c.action === 'fund') {
+            if (String(input.vault).toLowerCase() !== c.vault!.toLowerCase() || input.usd !== c.usd) throw new RangeError(FUND_MISMATCH);
+            const wallet = await fundGate.ownerOf(c.vault!);
+            if (wallet) await fundGate.approve(input, found.code, wallet, origin);
+          }
+        }
         const session = await startCheckout(deps, input, origin);
         if (typeof input.code === 'string') book.mark(input.code, 'approved');
         return send(201, session);

@@ -222,6 +222,7 @@ describe('attack: the guide tells agents to pay offers whose judge the seller pi
 import { generateKeyPairSync, randomBytes as rnd, sign as nodeSign, type KeyObject } from 'node:crypto';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { LookupLimiter, passkeyName, PASSKEY_NAME_WORDS } from './codes.ts';
+import { FUND_NOT_SIGNED, FUND_STALE, FundGate, NOT_OWNER_PASSKEY, UNSIGNED_FUND } from './fund-gate.ts';
 import { keyForSetup, OWNERS_FULL, pruneMessage, NO_TOKEN, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 
@@ -480,5 +481,38 @@ describe('attack: owner registration', () => {
     expect(view).toContain('If you run the deploy yourself, the normal case');
     expect(view).toContain('Never send both in the same message');
     for (const m of [UNKNOWN_CODE, NO_TOKEN, NOT_SIGNED, UNKNOWN_PASSKEY]) expect(m).not.toMatch(CHAIN_WORDS);
+  });
+
+  it("attack.fund-passkey: Crow's add-funds link needs the passkey registered as the vault's owner, signing a fresh challenge for that link", async () => {
+    let now = 1_800_000_000;
+    const t = make({ now: () => now });
+    const owner = passkey();
+    const { token } = await t.issue();
+    const code = (await t.register(token, owner)).body['code']!;
+    const wallet = (await t.call('/owner/claim', { code })).body['wallet']! as `0x${string}`;
+    const other = passkey();
+    const { token: token2 } = await t.issue();
+    const code2 = (await t.register(token2, other)).body['code']!;
+    await t.call('/owner/claim', { code: code2 });
+    const CROW = `0x${'c0'.repeat(20)}`;
+    const STRANGER = `0x${'5a'.repeat(20)}`;
+    const gate = new FundGate({ registry: t.registry, principalOf: async (v) => (v.toLowerCase() === CROW ? wallet : v.toLowerCase() === STRANGER ? `0x${'99'.repeat(20)}` : (() => { throw new Error('not a vault'); })()) as `0x${string}` });
+    expect(await gate.ownerOf(CROW)).toBe(wallet.toLowerCase());
+    expect(await gate.ownerOf(STRANGER)).toBeNull();
+    expect(await gate.ownerOf(`0x${'00'.repeat(20)}`)).toBeNull();
+    const pay = (challenge: string, pk = owner, o: { origin?: string } = {}) => ({ challenge, credentialId: pk.id, ...pk.assert(challenge, o) });
+    const ch = gate.challenge('brave-otter');
+    await expect(gate.approve(pay(ch), 'brave-otter', wallet, ORIGIN)).resolves.toBeUndefined();
+    await expect(gate.approve(pay(ch), 'brave-otter', wallet, ORIGIN)).rejects.toThrow(FUND_STALE);
+    await expect(gate.approve(pay(gate.challenge('calm-heron')), 'brave-otter', wallet, ORIGIN)).rejects.toThrow(FUND_STALE);
+    await expect(gate.approve(pay(gate.challenge('brave-otter'), other), 'brave-otter', wallet, ORIGIN)).rejects.toThrow(NOT_OWNER_PASSKEY);
+    await expect(gate.approve(pay(gate.challenge('brave-otter'), passkey()), 'brave-otter', wallet, ORIGIN)).rejects.toThrow(NOT_OWNER_PASSKEY);
+    await expect(gate.approve(pay(gate.challenge('brave-otter'), owner, { origin: 'https://evil.example' }), 'brave-otter', wallet, ORIGIN)).rejects.toThrow(FUND_NOT_SIGNED);
+    const c3 = gate.challenge('brave-otter');
+    await expect(gate.approve({ ...pay(c3), signature: owner.assert('other')['signature'] }, 'brave-otter', wallet, ORIGIN)).rejects.toThrow(FUND_NOT_SIGNED);
+    const late = gate.challenge('brave-otter');
+    now += 301;
+    await expect(gate.approve(pay(late), 'brave-otter', wallet, ORIGIN)).rejects.toThrow(FUND_STALE);
+    expect([UNSIGNED_FUND, NOT_OWNER_PASSKEY, FUND_NOT_SIGNED, FUND_STALE].join(' ')).not.toMatch(CHAIN_WORDS);
   });
 });

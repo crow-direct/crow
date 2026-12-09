@@ -95,14 +95,14 @@ async function start(){
     $('title').textContent=headline(C);
     label(C.action==='status'?'Status':C.action==='fund'?'Ready to pay':'Approval needed');
     if(C.action==='status'||C.action==='fund')$('safe').style.display='none';
-    const FULL=/0x[0-9a-fA-F]{40}/;let shown=C.summary.filter(t=>!FULL.test(t));let hidden=C.summary.length-shown.length;
+    const FULL=/0x[0-9a-fA-F]{40}/;let shown=C.summary.filter(t=>!FULL.test(t));if(C.ownerPasskey)shown=['Add '+dollars(C.usd)+' to the vault you own','Approve with the passkey you registered as the owner','Then pay by bank transfer or card on Stripe’s test page'];let hidden=C.summary.length-shown.length;
     if(C.action==='setup'){const r=C.request,who=r.agentName||'Your agent',ends=new Date(Date.now()+Number(r.days)*864e5).toUTCString().slice(5,16);const sellers=C.summary.filter(t=>t.startsWith('• ')).map(t=>t.slice(2)).map(t=>t.includes(' (checked against ')?t.split(' (checked against ')[0]+' (checked)':/^a seller your agent named/.test(t)?'a seller your agent named (not checked by Crow)':t.split(',')[0]);
       shown=[...(r.registered?['Approve with the passkey you registered as the owner']:[]),who+' may spend '+dollars(r.total)+' in total: up to '+dollars(r.perPurchase)+' per purchase and '+dollars(r.perDay)+' per day, until '+ends,...(sellers.length?['Only to: '+sellers.join('; ')]:[]),'You add '+dollars(r.fund)+' by bank or card next','Vault name: “'+r.vaultName+'”'];hidden=0}
     $('summary').textContent='';list($('summary'),shown);line($('summary'),hidden?(hidden===1?'One line names full addresses':hidden+' lines name full addresses')+': open Details below to check them.':'Every address and limit: Details, below.','note');
     $('detailsbody').textContent='';line($('detailsbody'),'Everything this approves, in full:');list($('detailsbody'),C.summary);
     if(C.warnings.length){const w=document.createElement('div');w.className='warn';line(w,'Check before you approve:');list(w,C.warnings);$('summary').appendChild(w)}
     if(C.action==='status'){$('go').style.display='none';$('intro').textContent='What your vault holds and what your agent may spend.'}
-    else{$('go').textContent=C.action==='setup'&&C.request.registered?'Continue with your registered passkey':BUTTONS[C.action];$('go').disabled=false}
+    else{$('go').textContent=C.action==='setup'&&C.request.registered?'Continue with your registered passkey':C.ownerPasskey?'Add funds with passkey':BUTTONS[C.action];$('go').disabled=false}
     if(C.action!=='setup')status();
   }catch(e){$('summary').textContent='';label(/expired/i.test(e.message)?'Expired':/cancelled/i.test(e.message)?'Cancelled':'Link problem');$('title').textContent=/expired/i.test(e.message)?'This request expired':/cancelled/i.test(e.message)?'This request was cancelled':'This link does not work';line($('summary'),e.message+' Nothing has changed.','err');$('go').style.display='none';$('notme').style.display='none';$('safe').style.display='none'}
 }
@@ -123,9 +123,9 @@ async function signAndSend(prepared,secs,out,btn,reviewed){
 }
 
 $('go').onclick=async()=>{
-  const btn=$('go'),out=$('out');if(!SETUP)out.textContent='';btn.disabled=true;const idle=SETUP?'Looks right, approve with Face ID or Touch ID':BUTTONS[C.action];
+  const btn=$('go'),out=$('out');if(!SETUP)out.textContent='';btn.disabled=true;const idle=SETUP?'Looks right, approve with Face ID or Touch ID':C.ownerPasskey?'Add funds with passkey':BUTTONS[C.action];
   try{
-    if(C.action==='fund'){btn.textContent='Opening the payment page…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
+    if(C.action==='fund'){let pk={};if(C.ownerPasskey){btn.textContent='Waiting for your Face ID or Touch ID…';const ch=(await post('/fund/challenge',{code:CODE})).challenge;const a=await navigator.credentials.get({publicKey:{challenge:fromB64u(ch),userVerification:'preferred',timeout:60000}});pk={challenge:ch,credentialId:b64u(a.rawId),authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)}}btn.textContent='Opening the payment page…';const r=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',code:CODE||undefined,...pk});S.vault=C.vault;if(C.grant)S.grant=C.grant;save(S);location.href=r.url;return}
     if(C.action==='setup'&&!SETUP){
       if(C.request.registered){
         btn.textContent='Waiting for your Face ID or Touch ID…';
