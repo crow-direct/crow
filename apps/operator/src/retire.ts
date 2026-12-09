@@ -40,6 +40,7 @@ export interface RetireDeps {
   now: () => number;
   domain: HoldbackDomain;
   operator: { address: Address; key: Hex };
+  cosigners?: ReadonlyArray<{ address: Address; key: Hex }>;
   records: { of(id: Hex32): Judgment[]; replace(r: Judgment): Promise<void> };
   adjudicators: ReadonlyArray<{ address: string; forget(id: Hex32): number }>;
   finalEvent(id: Hex32): { seq: number; hash: Hex32 } | null;
@@ -165,13 +166,31 @@ export class Retirement {
     private readonly done: Map<Hex32, DeletionRecord>,
     private readonly pending: Map<Hex32, Unsigned>,
     private readonly files: Set<Sha256>,
+    private readonly copies: Map<string, DeletionRecord>,
   ) {}
 
   static async load(d: RetireDeps): Promise<Retirement> {
     const done = new Map<Hex32, DeletionRecord>(Array.from(await d.storage.list<DeletionRecord>({ prefix: 'dl:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
     const pending = new Map<Hex32, Unsigned>(Array.from(await d.storage.list<Unsigned>({ prefix: 'dlp:' }), ([k, v]) => [k.slice(4) as Hex32, v]));
     const files = new Set<Sha256>(Array.from((await d.storage.list<true>({ prefix: 'rfp:' })).keys(), (k) => k.slice(4) as Sha256));
-    return new Retirement(d, done, pending, files);
+    const copies = new Map<string, DeletionRecord>(Array.from(await d.storage.list<DeletionRecord>({ prefix: 'dlo:' }), ([k, v]) => [k.slice(4), v]));
+    const r = new Retirement(d, done, pending, files, copies);
+    for (const record of done.values()) await r.cosign(record);
+    return r;
+  }
+
+  private async cosign(record: DeletionRecord): Promise<void> {
+    const fresh: Record<string, DeletionRecord> = {};
+    for (const c of this.d.cosigners ?? []) {
+      const at = `${c.address.toLowerCase()}|${record.commitmentId}`;
+      if (c.address.toLowerCase() === this.d.operator.address.toLowerCase() || this.copies.has(at)) continue;
+      const { signature: _s, ...body } = record; // eslint-disable-line @typescript-eslint/no-unused-vars
+      const unsigned: Unsigned = { ...body, operator: c.address };
+      fresh[at] = { ...unsigned, signature: await signMessage(c.key, this.d.domain, unsigned) };
+    }
+    const keys = Object.keys(fresh);
+    for (let i = 0; i < keys.length; i += DELETE_CHUNK) await this.d.storage.put(Object.fromEntries(keys.slice(i, i + DELETE_CHUNK).map((k) => [`dlo:${k}`, fresh[k]])));
+    for (const k of keys) this.copies.set(k, fresh[k]!);
   }
 
   waitingFiles(): number {
@@ -207,8 +226,10 @@ export class Retirement {
     return this.done.has(id);
   }
 
-  get(id: Hex32): DeletionRecord | null {
-    return this.done.get(id) ?? null;
+  get(id: Hex32, operator?: Address): DeletionRecord | null {
+    const record = this.done.get(id);
+    if (!record || operator === undefined || operator.toLowerCase() === record.operator.toLowerCase()) return record ?? null;
+    return this.copies.get(`${operator.toLowerCase()}|${id}`) ?? null;
   }
 
   async retire(id: Hex32, final: Final): Promise<DeletionRecord> {
@@ -285,6 +306,7 @@ export class Retirement {
     await this.d.storage.delete([`dlp:${id}`]);
     this.pending.delete(id);
     this.done.set(id, record);
+    await this.cosign(record);
     this.d.counted([...new Set(items.map((i) => i.kind))]);
     await this.sweepFiles();
     return record;
