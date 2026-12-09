@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -34,6 +34,7 @@ export interface OwnerConfig {
   decimals: number;
   closeOldGrant: boolean;
   approve: { base: string; signed: boolean };
+  passkeyOnly: boolean;
 }
 
 export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget';
@@ -70,6 +71,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const APPROVE_BASE = 'https://approve.crow.direct';
 export const LINK_LIFETIME_S = 24 * 3600;
 export const MAX_LINK_SELLERS = 20;
+export const PASSKEY_ONLY = 'owner.json allows only a vault owned by a passkey, and the chain shows this vault owned by a key. Make key-owned changes on the signing machine. Nothing changed.';
 export const NO_KEY_PAUSE = 'Pause and resume from chat work only for a vault set up at approve.crow.direct, owned by a passkey. This vault is owned by a key, and owner.ts has no pause step for it. Nothing changed.';
 const lc = (x: unknown) => String(x ?? '').toLowerCase();
 const HASH = /^0x[0-9a-f]{64}$/;
@@ -85,7 +87,7 @@ export function readOwnerConfig(dir: string): OwnerConfig {
   if (c.key?.op !== undefined && !/^op:\/\/[^\s]+$/.test(c.key.op)) throw new Error('owner.json key.op is an op:// reference');
   const base = String(c.approve?.base ?? APPROVE_BASE).replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw new Error('owner.json approve.base is an https origin, such as https://approve.crow.direct');
-  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key ?? {}, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true, approve: { base, signed: c.approve?.signed === true } };
+  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key ?? {}, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true, approve: { base, signed: c.approve?.signed === true }, passkeyOnly: c.passkeyOnly === true };
 }
 
 export function units(text: string, decimals: number): string {
@@ -347,7 +349,16 @@ export function newAgentFolder(dir: string, bytes: Buffer, name: string): string
     const r = spawnSync(process.execPath, ['--no-warnings', join(HERE, 'procure.ts'), 'setup', folder, '--vault', cur.vault, '--module', cur.module, '--rules', staged, '--vault-client', `${cur.vaultClient.dir}@${cur.vaultClient.commit}`], { encoding: 'utf8' });
     if (!existsSync(join(folder, 'agent.json'))) throw new Error(`setup failed (exit ${r.status}): ${String(r.stderr).trim().split('\n').at(-1) ?? ''}`);
   }
-  if (realpathSync(folder) !== realpathSync(cfg.agentLink)) copyFileSync(join(cfg.agentLink, 'gas-key.json'), join(folder, 'gas-key.json'));
+  if (realpathSync(folder) !== realpathSync(cfg.agentLink)) {
+    const gas = join(cfg.agentLink, 'gas-key.json');
+    const into = join(folder, 'gas-key.json');
+    if (lstatSync(gas).isSymbolicLink()) {
+      if (lstatSync(into, { throwIfNoEntry: false })) unlinkSync(into);
+      symlinkSync(resolve(dirname(gas), readlinkSync(gas)), into);
+    } else {
+      copyFileSync(gas, into);
+    }
+  }
   return folder;
 }
 
@@ -368,7 +379,9 @@ export function replanner(dir: string, chain: OwnerChain) {
 
 export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { signer?: () => Promise<SignMessage>; post?: Post; nowS?: number; newFolder?: (bytes: Buffer, name: string) => string } = {}): Promise<J> {
   const cfg = readOwnerConfig(dir);
-  if (await ownedByPasskey(chain)) {
+  const passkey = await ownedByPasskey(chain);
+  if (cfg.passkeyOnly && !passkey) throw new Error(PASSKEY_ONLY);
+  if (passkey) {
     let ap = await planApproval(dir, chain, args, o.nowS, o.newFolder);
     if (cfg.approve.signed) ap = await openSignedRequest(cfg.approve.base, ap, await (o.signer ?? (() => agentSigner(cfg.agentLink)))(), o.post ?? httpPost);
     return { approve: ap, lines: ap.lines };
@@ -395,6 +408,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const chain = await chainFor(dir);
   const cfg = readOwnerConfig(dir);
+  if (cfg.passkeyOnly && !(await ownedByPasskey(chain))) throw new Error(PASSKEY_ONLY);
   if (cmd === 'show') {
     const a = agentOf(cfg.agentLink);
     const g = await chain.grantOf(a.agent);

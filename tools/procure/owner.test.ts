@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { adoptIfLive, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
+import { adoptIfLive, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, PASSKEY_ONLY, ownedByPasskey, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -25,7 +26,7 @@ const rules = (vendors: J[]) => ({
 const TEST = { id: 'crow-test', seller: SELLER, policy: 'auto', name: "Crow's test seller" };
 const LABV = { id: 'robotics-lab', seller: LAB, policy: 'auto', name: 'the robotics lab', aliases: ['robotics lab'] };
 
-function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: boolean; approve?: J } = {}) {
+function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: boolean; approve?: J; passkeyOnly?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'owner-'));
   const dir = join(root, 'owner');
   const agentDir = join(root, 'agent-old');
@@ -35,7 +36,7 @@ function world(o: { open?: number; close?: boolean; passkey?: boolean; noKey?: b
   writeFileSync(join(agentDir, 'rules.json'), JSON.stringify(rules([TEST])));
   const link = join(root, 'agent');
   symlinkSync(agentDir, link);
-  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, ...(o.noKey ? {} : { key: { file: join(dir, 'owner-key.json') } }), ...(o.close ? { closeOldGrant: true } : {}), ...(o.approve ? { approve: o.approve } : {}) }));
+  writeFileSync(join(dir, 'owner.json'), JSON.stringify({ vault: VAULT, agentLink: link, ...(o.noKey ? {} : { key: { file: join(dir, 'owner-key.json') } }), ...(o.close ? { closeOldGrant: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.passkeyOnly ? { passkeyOnly: true } : {}) }));
   const grants = new Map<string, GrantState>([[OLD, { id: `0x${'01'.padStart(64, '0')}`, parent: '1', caps: { ...CAPS }, open: o.open ?? 0, closed: false }]]);
   const sent: Step[] = [];
   const chain: OwnerChain = {
@@ -266,6 +267,35 @@ describe('owner changes for a vault owned by a passkey', () => {
     const sign = async () => ({ agent: OLD, signature: '0xsig' });
     await expect(openSignedRequest('https://approve.crow.direct', ap, sign, async () => ({ status: 400, json: { detail: 'You hold no budget in that vault' } }))).rejects.toThrow(/HTTP 400\): You hold no budget/);
     await expect(openSignedRequest('https://approve.crow.direct', ap, sign, async () => ({ status: 201, json: { sentence: 'x', url: 'https://evil.example/a/x' } }))).rejects.toThrow(/did not open the request/);
+  });
+
+  it('refuses every plan when owner.json says passkey only and the chain shows a key, as on the always-on server', async () => {
+    const args = { kind: 'limits', perPayment: '250', perDay: '250', lifetime: '1000' };
+    const k = world({ noKey: true, passkeyOnly: true });
+    expect(readOwnerConfig(k.dir).passkeyOnly).toBe(true);
+    await expect(planCommand(k.dir, k.chain, args, { nowS: NOW })).rejects.toThrow(PASSKEY_ONLY);
+    expect(existsSync(join(k.dir, 'pending'))).toBe(false);
+    const w = world({ passkey: true, noKey: true, passkeyOnly: true });
+    expect((await planCommand(w.dir, w.chain, args, { nowS: NOW })).approve.url).toMatch(/^https:\/\/approve\.crow\.direct\/r\?action=limits&/);
+  });
+
+  it('links the new agent folder to the same gas key when the current one is a link, and copies it when it is a file', () => {
+    const bytes = Buffer.from(JSON.stringify(rules([TEST, LABV])));
+    for (const linked of [true, false]) {
+      const w = world({ noKey: true });
+      const target = join(w.root, 'run-gas-key.json');
+      writeFileSync(target, '{"privateKey":"0xgas"}');
+      if (linked) symlinkSync(target, join(w.link, 'gas-key.json'));
+      else writeFileSync(join(w.link, 'gas-key.json'), '{"privateKey":"0xgas"}');
+      const made = join(w.root, `agent-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}`);
+      mkdirSync(made);
+      writeFileSync(join(made, 'agent.json'), JSON.stringify({ agent: NEW, vault: VAULT }));
+      writeFileSync(join(made, 'gas-key.json'), '{"privateKey":"0xnew"}');
+      expect(newAgentFolder(w.dir, bytes, 'with-lab.json')).toBe(made);
+      expect(lstatSync(join(made, 'gas-key.json')).isSymbolicLink()).toBe(linked);
+      if (linked) expect(readlinkSync(join(made, 'gas-key.json'))).toBe(target);
+      expect(readFileSync(join(made, 'gas-key.json'), 'utf8')).toBe('{"privateKey":"0xgas"}');
+    }
   });
 
   it('reads an owner.json without a key, and refuses an approve base that is not an https origin', () => {
