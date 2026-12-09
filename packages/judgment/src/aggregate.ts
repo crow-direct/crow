@@ -73,7 +73,8 @@ interface Rule {
   parametric: boolean;
 }
 const FIXED: Rule = { silentFails: false, parametric: false };
-const NEXT: Rule = { silentFails: true, parametric: true };
+const SILENT: Rule = { silentFails: true, parametric: false };
+const PARAMETRIC: Rule = { silentFails: true, parametric: true };
 
 function withCuts(input: AggregateInput, rule: Rule): Aggregate {
   const decided = decide(input, rule);
@@ -98,7 +99,11 @@ export function aggregateByScore(input: AggregateInput): Aggregate {
 }
 
 export function aggregateSilentFails(input: AggregateInput): Aggregate {
-  return byScore(input, NEXT);
+  return byScore(input, SILENT);
+}
+
+export function aggregateByParameters(input: AggregateInput): Aggregate {
+  return byScore(input, PARAMETRIC);
 }
 
 function decide(input: AggregateInput, rule: Rule): Aggregate {
@@ -179,7 +184,7 @@ function decide(input: AggregateInput, rule: Rule): Aggregate {
 
   const acceptShare = meets(pass.length, thresholds.acceptSupermajority, n) && (rule.parametric || pass.length > fail.length);
   const silent = rule.silentFails ? input.verdicts.length - n : 0;
-  const holdsIfSilentFailed = silent === 0 || (meets(pass.length, thresholds.acceptSupermajority, n + silent) && (rubric.criteria.length === 0 || sumWS * 100 >= rubric.passThreshold * totalWeight * (n + silent)));
+  const holdsIfSilentFailed = silent === 0 || (meets(pass.length, thresholds.acceptSupermajority, n + silent) && (rule.parametric || pass.length > fail.length + silent) && (rubric.criteria.length === 0 || sumWS * 100 >= rubric.passThreshold * totalWeight * (n + silent)));
   const acceptVotes = acceptShare && passFamilies.length >= passNeed && scoreOk;
   if (acceptVotes && holdsIfSilentFailed) {
     return { decision: 'accept', ...stats, reasons: [cap(`${pass.length} of ${n} valid verdicts pass, from ${passFamilies.length} families, score at or above ${rubric.passThreshold / 100}`)] };

@@ -98,6 +98,11 @@
       "version": "agg-8",
       "status": "kept",
       "since": "crow#994, 2026-12-09: agg-7 with an accept that must hold if every seat with no valid verdict had failed with the lowest scores; carried beside agg-7, read only with template pair 3; the default moves in a second deploy"
+    },
+    {
+      "version": "agg-9",
+      "status": "kept",
+      "since": "crow#983, ADR-0064, ADR-0068, 2026-12-09: agg-8 with the policy's decision family minimum per role (2 when absent) and no pass-over-fail tie rule; the shares sum to more than 1; carried beside agg-8, read only with template pair 3"
     }
   ],
   "registries": [

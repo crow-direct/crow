@@ -177,29 +177,29 @@ describe('attack.silent-seat-when-failing (crow#994): a would-fail seat that ret
 });
 
 describe('a one-family panel the parties chose (ADR-0064, crow#983)', () => {
-  const AGG_8: PolicyVersions = { ...LIVE, aggregationVersion: 'agg-8' };
+  const AGG_9: PolicyVersions = { ...LIVE, aggregationVersion: 'agg-9' };
   const CLAUDE_ONLY = [APPEAL_SEATS[0]!, APPEAL_SEATS[1]!, APPEAL_SEATS[4]!];
   const ONE = { minFamilies: 1, minDecisionFamilies: 1 };
 
-  it('agg-8 seats three Claude judges and accepts their unanimous pass', async () => {
-    const d = await judge(CLAUDE_ONLY, () => JSON.stringify(clean()), 'first-instance', AGG_8, ONE);
+  it('agg-9 seats three Claude judges and accepts their unanimous pass', async () => {
+    const d = await judge(CLAUDE_ONLY, () => JSON.stringify(clean()), 'first-instance', AGG_9, ONE);
     expect(d.aggregate).toMatchObject({ decision: 'accept', passCount: 3, passFamilies: ['claude'] });
   });
 
-  it('agg-8 without a decision family minimum escalates the same panel: the default is 2', async () => {
-    const d = await judge(CLAUDE_ONLY, () => JSON.stringify(clean()), 'first-instance', AGG_8, { minFamilies: 1 });
+  it('agg-9 without a decision family minimum escalates the same panel: the default is 2', async () => {
+    const d = await judge(CLAUDE_ONLY, () => JSON.stringify(clean()), 'first-instance', AGG_9, { minFamilies: 1 });
     expect(d.aggregate.decision).toBe('escalate');
     expect(d.aggregate.reasons[0]).toMatch(/a decision needs verdicts from 2/);
   });
 
-  it('agg-7 refuses the policy before calling a judge: it fixes the minimum at 2', async () => {
+  it.each(['agg-7', 'agg-8'])('%s refuses the policy before calling a judge: it fixes the minimum at 2', async (version) => {
     let calls = 0;
-    await expect(judge(CLAUDE_ONLY, () => (calls++, JSON.stringify(clean())), 'first-instance', LIVE, ONE)).rejects.toThrow(/invalid_terms: minDecisionFamilies 1: aggregation versions before agg-8 fix it at 2/);
+    await expect(judge(CLAUDE_ONLY, () => (calls++, JSON.stringify(clean())), 'first-instance', { ...LIVE, aggregationVersion: version }, ONE)).rejects.toThrow(/invalid_terms: minDecisionFamilies 1: aggregation versions before agg-9 fix it at 2/);
     expect(calls).toBe(0);
   });
 
   it('a silent seat still never counts toward the accept on a one-family panel', async () => {
-    const d = await judge(CLAUDE_ONLY, (req) => (req.judgeId === 'claude-opus-5-5' ? { kind: 'timeout' } : JSON.stringify({ ...clean(), criteria: IDS.map((id) => ({ id, refs: [], reasons: ['meets_terms'], score: 3 })) })), 'first-instance', AGG_8, ONE);
+    const d = await judge(CLAUDE_ONLY, (req) => (req.judgeId === 'claude-opus-5-5' ? { kind: 'timeout' } : JSON.stringify({ ...clean(), criteria: IDS.map((id) => ({ id, refs: [], reasons: ['meets_terms'], score: 3 })) })), 'first-instance', AGG_9, ONE);
     expect(d.aggregate).toMatchObject({ decision: 'escalate', passCount: 2, validCount: 2 });
   });
 });

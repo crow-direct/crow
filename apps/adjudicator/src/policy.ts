@@ -127,6 +127,11 @@ export function defaultPolicy(id: string, over: Partial<AdjudicatorPolicy> = {})
   };
 }
 
+export function roleNumbers(policy: AdjudicatorPolicy, appeal: boolean): { minValid: number; minDecisionFamilies?: number } {
+  const minDecisionFamilies = appeal ? policy.minDecisionFamiliesAppeal : policy.minDecisionFamilies;
+  return { minValid: appeal ? policy.minValidAppeal : policy.minValid, ...(minDecisionFamilies !== undefined ? { minDecisionFamilies } : {}) };
+}
+
 export function roleParamsProblem(policy: AdjudicatorPolicy, impl: PolicyImpl): Problem | null {
   const parametric = impl.aggregation.parametric === true;
   const roles = [

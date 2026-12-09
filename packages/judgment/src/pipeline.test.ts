@@ -414,16 +414,17 @@ describe('pipeline: red-team round fixes', () => {
   const third = { numerator: 1, denominator: 3 };
   it.each([
     ['the default 2/3 and 2/3, agg-5', {}, false, undefined],
-    ['an accept share of 1/2, agg-5', { acceptSupermajority: half }, false, /strict majority, which aggregation versions before agg-8 need/],
-    ['an accept share of 1/2 beside a reject share of 2/3, agg-8', { acceptSupermajority: half }, true, undefined],
-    ['a reject share of 1/3 beside an accept share of 2/3: they sum to 1, agg-8', { rejectSupermajority: third }, true, /sum to 1 or less/],
-    ['shares of 1/2 and 1/2, agg-8', { acceptSupermajority: half, rejectSupermajority: half }, true, /sum to 1 or less/],
-    ['a zero numerator, agg-8', { acceptSupermajority: { numerator: 0, denominator: 3 } }, true, /0 < numerator/],
+    ['an accept share of 1/2, agg-5', { acceptSupermajority: half }, false, /strict majority, which aggregation versions before agg-9 need/],
+    ['an accept share of 1/2 beside a reject share of 2/3, agg-9', { acceptSupermajority: half }, true, undefined],
+    ['a reject share of 1/3 beside an accept share of 2/3: they sum to 1, agg-9', { rejectSupermajority: third }, true, /sum to 1 or less/],
+    ['shares of 1/2 and 1/2, agg-9', { acceptSupermajority: half, rejectSupermajority: half }, true, /sum to 1 or less/],
+    ['a zero numerator, agg-9', { acceptSupermajority: { numerator: 0, denominator: 3 } }, true, /0 < numerator/],
     ['a decision family minimum of 2, agg-5', { minDecisionFamilies: 2 }, false, undefined],
-    ['a decision family minimum of 1, agg-5', { minDecisionFamilies: 1 }, false, /before agg-8 fix it at 2/],
-    ['a decision family minimum of 1, agg-8', { minDecisionFamilies: 1 }, true, undefined],
-    ['a decision family minimum of 5, above any panel, agg-8 (allowed: the panel never decides)', { minDecisionFamilies: 5 }, true, undefined],
-    ['a decision family minimum of 0, agg-8', { minDecisionFamilies: 0 }, true, /minDecisionFamilies must be an integer/],
+    ['a decision family minimum of 1, agg-5', { minDecisionFamilies: 1 }, false, /before agg-9 fix it at 2/],
+    ['a decision family minimum of 1, agg-9', { minDecisionFamilies: 1 }, true, undefined],
+    ['a decision family minimum of 5, above any panel, agg-9 (allowed: the panel never decides)', { minDecisionFamilies: 5 }, true, undefined],
+    ['a decision family minimum of 0, agg-9', { minDecisionFamilies: 0 }, true, /minDecisionFamilies must be a whole number/],
+    ['a decision family minimum of 1001, agg-9 (the schema sets no maximum)', { minDecisionFamilies: 1001 }, true, undefined],
     ['a family minimum of 1, agg-5', { minFamilies: 1 }, false, undefined],
   ] as const)('validatePolicy (ADR-0064): %s', (_name, over, parametric, refused) => {
     const why = validatePolicy({ ...POLICY, ...over }, parametric);

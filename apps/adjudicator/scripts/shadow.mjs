@@ -71,7 +71,7 @@ async function round(item, appeal, provider, registry, calls) {
     intake: await intaken(plaintext, item.mime, t.deliverable.format),
     acceptance: t.acceptance,
     deliverable: { description: t.deliverable.description, format: t.deliverable.format },
-    policy: { minValid: appeal ? params.minValidAppeal : params.minValid, minFamilies, rationaleMaxChars: params.rationaleMaxChars, acceptSupermajority: params.acceptSupermajority, rejectSupermajority: params.rejectSupermajority },
+    policy: { minValid: appeal ? params.minValidAppeal : params.minValid, minFamilies, ...((appeal ? params.minDecisionFamiliesAppeal : params.minDecisionFamilies) !== undefined ? { minDecisionFamilies: appeal ? params.minDecisionFamiliesAppeal : params.minDecisionFamilies } : {}), rationaleMaxChars: params.rationaleMaxChars, acceptSupermajority: params.acceptSupermajority, rejectSupermajority: params.rejectSupermajority },
     seats: plan.value.seats,
     registry: plan.value.registry,
     provider: counted,

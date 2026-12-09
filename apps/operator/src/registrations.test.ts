@@ -116,9 +116,9 @@ describe('POST /v1/adjudicators', () => {
     if (field) expect(r.body.field).toBe(field);
   });
 
-  it('accepts a one-judge panel of one family, decisions resting on one family and a reject share of 1/2 (ADR-0064)', async () => {
+  it('accepts an agg-9 policy with a one-judge panel of one family, decisions resting on one family and a reject share of 1/2 (ADR-0064)', async () => {
     const base = await body();
-    const policy = { ...base.policy, panelSize: 1, appealPanelSize: 1, minFamilies: 1, minFamiliesAppeal: 1, minValid: 1, minValidAppeal: 1, minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1, rejectSupermajority: { numerator: 1, denominator: 2 } };
+    const policy = { ...base.policy, promptTemplateHash: '0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f' as Hex32, appealPromptTemplateHash: '0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc' as Hex32, aggregationVersion: 'agg-9', panelSize: 1, appealPanelSize: 1, minFamilies: 1, minFamiliesAppeal: 1, minValid: 1, minValidAppeal: 1, minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1, rejectSupermajority: { numerator: 1, denominator: 2 } };
     const posted = await register(await registration({ policy, policyHash: canonicalKeccak(policy) }));
     expect(posted.status).toBe(200);
     expect(posted.body.policy).toMatchObject({ minFamilies: 1, minDecisionFamilies: 1, rejectSupermajority: { numerator: 1, denominator: 2 } });

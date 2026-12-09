@@ -38,7 +38,7 @@ import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
 import { holdUntil } from './hold.js';
-import { checkPolicyBinding, KEPT_POLICIES, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
+import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
 import { panelSeed, roundFor } from './randomness.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
@@ -1016,9 +1016,8 @@ export class Adjudicator {
         acceptance: commitment.acceptance,
         deliverable: { description: commitment.deliverable.description, format: commitment.deliverable.format },
         policy: {
-          minValid: appeal ? policy.minValidAppeal : policy.minValid,
+          ...roleNumbers(policy, appeal),
           minFamilies,
-          ...((appeal ? policy.minDecisionFamiliesAppeal : policy.minDecisionFamilies) !== undefined ? { minDecisionFamilies: (appeal ? policy.minDecisionFamiliesAppeal : policy.minDecisionFamilies)! } : {}),
           rationaleMaxChars: policy.rationaleMaxChars,
           acceptSupermajority: policy.acceptSupermajority,
           rejectSupermajority: policy.rejectSupermajority,

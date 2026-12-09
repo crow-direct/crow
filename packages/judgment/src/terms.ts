@@ -14,7 +14,7 @@ const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 
 export function validateFraction(f: Fraction, name: string, majority = true): string | undefined {
   if (!isInt(f.denominator, 1, 100) || !isInt(f.numerator, 1, f.denominator)) return `${name} must be integers with 0 < numerator <= denominator <= 100`;
   if (!majority) return undefined;
-  if (!(2 * f.numerator > f.denominator)) return `${name} ${f.numerator}/${f.denominator} is not a strict majority, which aggregation versions before agg-8 need`;
+  if (!(2 * f.numerator > f.denominator)) return `${name} ${f.numerator}/${f.denominator} is not a strict majority, which aggregation versions before agg-9 need`;
   return undefined;
 }
 
@@ -27,8 +27,8 @@ export function validatePolicy(p: JudgmentPolicy, parametric = false): string | 
   }
   if (!(isInt(p.minValid, 0, 1000) && isInt(p.minFamilies, 1, 1000) && isInt(p.rationaleMaxChars, 0, 600))) return 'minValid, minFamilies or rationaleMaxChars out of range';
   if (p.minDecisionFamilies === undefined) return undefined;
-  if (!isInt(p.minDecisionFamilies, 1, 1000)) return 'minDecisionFamilies must be an integer 1..1000';
-  if (!parametric && p.minDecisionFamilies !== DEFAULT_DECISION_FAMILIES) return `minDecisionFamilies ${p.minDecisionFamilies}: aggregation versions before agg-8 fix it at ${DEFAULT_DECISION_FAMILIES}`;
+  if (!isInt(p.minDecisionFamilies, 1, Number.MAX_SAFE_INTEGER)) return 'minDecisionFamilies must be a whole number of 1 or more';
+  if (!parametric && p.minDecisionFamilies !== DEFAULT_DECISION_FAMILIES) return `minDecisionFamilies ${p.minDecisionFamilies}: aggregation versions before agg-9 fix it at ${DEFAULT_DECISION_FAMILIES}`;
   return undefined;
 }
 
