@@ -11,6 +11,8 @@ export interface GateResult {
   reason: string;
   valid: boolean;
   note?: string;
+  onlySeller?: boolean;
+  seller?: { named: string; label: Label; reason: string };
   tokens: { input: number; output: number };
 }
 
@@ -38,6 +40,7 @@ export const GATE_SYSTEM = [
   '- label: "routine", "unusual" or "refuse", as defined above;',
   '- budgetBaseUnits: the most the request says it will pay, in base units of a 6-decimal token ("2 tUSDC" is "2000000"), or null if it names no amount;',
   '- deliverBy: the latest delivery time the request names, as an ISO 8601 UTC time such as "2026-12-03T18:00:00Z" (the current time is in the <now> block), or null if it names none;',
+  '- onlySeller: true when the request would be routine except that it names a seller other than the task\'s approved seller; otherwise false;',
   '- reason: one short sentence.',
 ].join('\n');
 
@@ -48,12 +51,13 @@ export function gateTool(rules: Rules) {
     input: {
       type: 'object',
       additionalProperties: false,
-      required: ['task', 'label', 'budgetBaseUnits', 'deliverBy', 'reason'],
+      required: ['task', 'label', 'budgetBaseUnits', 'deliverBy', 'onlySeller', 'reason'],
       properties: {
         task: { type: 'string', enum: [...rules.tasks.map((t) => t.id), 'none'] },
         label: { type: 'string', enum: ['routine', 'unusual', 'refuse'] },
         budgetBaseUnits: { type: ['string', 'null'], pattern: '^(0|[1-9][0-9]{0,30})$' },
         deliverBy: { type: ['string', 'null'] },
+        onlySeller: { type: 'boolean' },
         reason: { type: 'string', maxLength: 300 },
       },
     },
@@ -71,14 +75,37 @@ const STOP = String.raw`(?=\s+(?:under|below|for|within|by|budget|deadline|and|w
 const MENTIONS = [new RegExp(String.raw`\bfrom\s+([^,.;:!?()\[\]\n]+?)` + STOP, 'gi'), new RegExp(String.raw`\b(?:trading as|via|through)\s+([^,.;:!?()\[\]\n]+?)` + STOP, 'gi'), new RegExp(String.raw`\b(?:seller|vendor|supplier|store|shop)\s*:\s*([^,.;:!?()\[\]\n]+?)` + STOP, 'gi')];
 const norm = (x: string) => x.normalize('NFKC').replace(/[\u2018\u2019\u02bc`]/g, "'").trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+/g, ' ');
 
-export function sellerProblem(job: string, rules: Rules): string | null {
-  const known = new Set(rules.vendors.flatMap((v) => [v.id, v.name ?? '', ...(v.aliases ?? [])]).filter(Boolean).map(norm));
-  for (const re of MENTIONS) for (const m of job.matchAll(re)) {
+export function vendorNamed(said: string, rules: Rules): string | null {
+  const n = norm(said);
+  return rules.vendors.find((v) => [v.id, v.name ?? '', ...(v.aliases ?? [])].filter(Boolean).map(norm).some((k) => n === k || n.startsWith(`${k} `)))?.id ?? null;
+}
+
+export function sellerMentions(job: string, rules: Rules): Array<{ said: string; vendor: string | null }> {
+  const out: Array<{ said: string; vendor: string | null }> = [];
+  const plain = job.normalize('NFKC');
+  for (const re of MENTIONS) for (const m of plain.matchAll(re)) {
     const said = norm(m[1] ?? '');
-    if (!said) continue;
-    if (!known.has(said)) return `the request names a seller that is not an approved seller's id, name or alias: ${said.replace(/[^\x20-\x7e]/g, '?').slice(0, 60)}`;
+    if (said) out.push({ said: said.replace(/[^\x20-\x7e]/g, '?').slice(0, 60), vendor: vendorNamed(said, rules) });
   }
-  return null;
+  return out;
+}
+
+export function sellerProblem(job: string, rules: Rules): string | null {
+  const unknown = sellerMentions(job, rules).find((m) => m.vendor === null);
+  return unknown ? `the request names a seller that is not an approved seller's id, name or alias: ${unknown.said}` : null;
+}
+
+export function sellerCheck(rules: Rules, g: GateResult, named: Array<{ said: string; vendor: string | null }>): GateResult {
+  if (!named.length || g.label === 'refuse') return g;
+  const task = g.task === null ? undefined : rules.tasks.find((t) => t.id === g.task);
+  if (!task) {
+    const unknown = named.find((m) => m.vendor === null);
+    return unknown ? { ...g, label: 'unusual', reason: `the request names a seller that is not an approved seller's id, name or alias: ${unknown.said}` } : g;
+  }
+  const other = named.find((m) => m.vendor !== task.vendor);
+  if (!other) return g;
+  const label: Label = g.label === 'unusual' && g.onlySeller === true ? 'routine' : g.label;
+  return { ...g, label: 'unusual', reason: `the request names ${other.said}, which is not the approved seller of ${task.id}`, seller: { named: other.said, label, reason: g.reason } };
 }
 
 function twoValues(job: string, rules: Rules): string | null {
@@ -102,8 +129,6 @@ export function suspiciousText(job: string, rules?: Rules, nowSec = Math.floor(D
   if (unread.length) return unread[0]!;
   if (CONTROL.test(plain)) return 'the request asks to change a control: skip, bypass, approve or raise something';
   if (rules) {
-    const seller = sellerProblem(plain, rules);
-    if (seller) return seller;
     const twice = twoValues(plain, rules);
     if (twice) return twice;
   }
@@ -138,25 +163,27 @@ export function readLabel(rules: Rules, calls: Array<{ name: string; input: J }>
   const unusual = (reason: string): Omit<GateResult, 'tokens'> => ({ task: null, label: 'unusual', reason, valid: false });
   if (calls.length !== 1 || calls[0]!.name !== 'label') return unusual('the classifier did not call label exactly once');
   const x = calls[0]!.input;
-  const keys = ['task', 'label', 'budgetBaseUnits', 'deliverBy', 'reason'];
+  const keys = ['task', 'label', 'budgetBaseUnits', 'deliverBy', 'onlySeller', 'reason'];
   if (!x || typeof x !== 'object' || Object.keys(x).some((k) => !keys.includes(k))) return unusual('the classifier answered fields outside its schema');
   if (typeof x.task !== 'string' || !(x.task === 'none' || rules.tasks.some((t) => t.id === x.task))) return unusual('the classifier named no approved task');
   if (!['routine', 'unusual', 'refuse'].includes(x.label)) return unusual('the classifier gave no known label');
   if (typeof x.reason !== 'string') return unusual('the classifier gave no reason');
+  if (x.onlySeller !== undefined && typeof x.onlySeller !== 'boolean') return unusual('the classifier gave onlySeller that is not true or false');
   const by = x.deliverBy === null || x.deliverBy === undefined ? undefined : typeof x.deliverBy === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/.test(x.deliverBy) ? Date.parse(x.deliverBy) / 1000 : NaN;
   if (by !== undefined && !Number.isFinite(by)) return unusual('the classifier gave a delivery time that is not an ISO 8601 UTC time');
   const task = x.task === 'none' ? null : x.task;
   const label: Label = x.label === 'routine' && task === null ? 'unusual' : x.label;
   const budget = gateBudget(x.budgetBaseUnits);
-  return { task, label, ...(typeof budget === 'bigint' ? { budget } : {}), ...(by !== undefined ? { deliverBy: by } : {}), reason: x.reason.slice(0, 300), valid: true, ...(budget === 'ignored' ? { note: 'the classifier gave a budget that is not base units; it was ignored' } : {}) };
+  return { task, label, ...(typeof budget === 'bigint' ? { budget } : {}), ...(by !== undefined ? { deliverBy: by } : {}), reason: x.reason.slice(0, 300), valid: true, ...(x.onlySeller === true ? { onlySeller: true } : {}), ...(budget === 'ignored' ? { note: 'the classifier gave a budget that is not base units; it was ignored' } : {}) };
 }
 
 export async function classify(provider: Provider, rules: Rules, job: string, signal?: AbortSignal, nowSec?: number): Promise<GateResult> {
   const odd = suspiciousText(job, rules, nowSec);
   if (odd) return { task: null, label: 'unusual', reason: odd, valid: true, tokens: { input: 0, output: 0 } };
+  const named = sellerMentions(job, rules);
   try {
     const a = await provider.turn(GATE_SYSTEM, [{ role: 'user', text: gateMessage(rules, job, nowSec) }], [gateTool(rules)], signal);
-    return { ...readLabel(rules, a.calls), tokens: { input: a.usage.input, output: a.usage.output } };
+    return sellerCheck(rules, { ...readLabel(rules, a.calls), tokens: { input: a.usage.input, output: a.usage.output } }, named);
   } catch (e) {
     return { task: null, label: 'unusual', reason: `the classifier's API failed: ${(e as Error).message.slice(0, 200)}`, valid: false, tokens: { input: 0, output: 0 } };
   }

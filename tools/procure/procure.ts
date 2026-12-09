@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { liveProvider, type Provider } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { addressOfKey, bindingOf, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads } from '../../examples/procure-chain.ts';
+import { addressOfKey, bindingOf, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
 import { checkRules, rulesHash, type Rules } from './rules.ts';
 import { approveJob, reporterTo, resumeJobs, runJob, showJob, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
@@ -126,7 +126,7 @@ export function childEnv(folder: string, agent: AgentFile, env: NodeJS.ProcessEn
   return {
     PATH: env['PATH'] ?? '/usr/bin:/bin', HOME: env['HOME'] ?? folder,
     HOLDBACK_ROOT: ROOT, HOLDBACK_OPERATORS: agent.operators.join(','),
-    CREST_RPC: env['CREST_RPC'] || agent.rpc, CREST_VAULT: agent.vault, CREST_MODULE: agent.module,
+    CREST_RPC: env['CREST_RPC'] || agent.rpc, CREST_VAULT: agent.vault, CREST_MODULE: agent.module, CREST_AGENT: agent.agent,
     CREST_KEY_FILE: join(folder, 'agent-key.json'), CREST_STORE: join(folder, 'store'), CREST_GAS_KEY: gas,
     CREST_BUYER: 'vault', CREST_DEAL_KEY_FILE: join(folder, 'deal-key.json'),
     ...(agent.deployment ? { HOLDBACK_DEPLOYMENT: readFileSync(agent.deployment, 'utf8') } : {}),
@@ -165,8 +165,34 @@ export async function check(folder: string, env = process.env): Promise<J> {
   return { agent: agent.agent, limits, vault: agent.vault, rulesSha256: rulesHash(rulesBytes), binding, vaultClient: pin ?? `pinned at ${agent.vaultClient.commit.slice(0, 12)}`, buyer: agent.buyer, classifier: agent.classifier, vendors: rules.vendors.map((v) => `${v.id} (${v.policy})`), tasks: rules.tasks.map((t) => `${t.id}: ${t.policy}, auto up to ${t.autoLimit}, most ${t.most} base units`) };
 }
 
+export async function rulesCovered(reads: GrantReads, agent: string, rulesBytes: Buffer): Promise<{ covered: boolean; rulesSha256: string; grant?: string; why?: string }> {
+  const rulesSha256 = rulesHash(rulesBytes);
+  const id = await reads.grantOf(agent);
+  if (id === 0n) return { covered: false, rulesSha256, why: `the agent ${agent} holds no grant in the vault` };
+  const g = await reads.getGrant(id);
+  if (grantId(BigInt(g.parent), agent, rulesSha256) !== id) return { covered: false, rulesSha256, why: "these rules are not the ones the owner approved: their SHA-256 is not the salt in the agent's grant" };
+  return { covered: true, rulesSha256, grant: `0x${id.toString(16).padStart(64, '0')}` };
+}
+
+export async function covered(folder: string, env = process.env): Promise<{ covered: boolean; rulesSha256: string; grant?: string; why?: string }> {
+  const agent = checkAgentFile(readJson(join(folder, 'agent.json')));
+  const rulesBytes = readFileSync(join(folder, 'rules.json'));
+  checkRules(JSON.parse(rulesBytes.toString('utf8')));
+  await onTestChain(agent, env);
+  return rulesCovered(viemReads(env['CREST_RPC'] || agent.rpc, agent.vault), agent.agent, rulesBytes);
+}
+
+export function keyProblem(folder: string, agent: AgentFile): string | null {
+  const raw = readJson(join(folder, 'agent-key.json'))?.privateKey;
+  const key = typeof raw === 'string' ? raw : '';
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key) || addressOfKey(key) !== agent.agent) return `agent-key.json does not hold the key of the agent agent.json names (${agent.agent}), so the vault would charge a grant that is not the one tied to these rules. Nothing is sent: put this folder's own agent-key.json in place`;
+  return null;
+}
+
 function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?: string): Env & { agent: AgentFile } {
   const { agent, rules, rulesBytes } = loadFolder(folder);
+  const wrongKey = keyProblem(folder, agent);
+  if (wrongKey) throw new Error(wrongKey);
   const secrets = secretsOf(folder, env);
   const report: Reporter = jobId ? reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); also?.(l); }) : (l) => { console.log(JSON.stringify(l)); also?.(l); };
   const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env), credential: (n) => env[n], log: (l) => console.error(secrets.scrub(l)) });
@@ -174,7 +200,7 @@ function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?:
   return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)) };
 }
 
-export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<JobEnd> {
+export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal; sellerConsent?: string }): Promise<JobEnd> {
   const env = o.env ?? process.env;
   const e = envFor(folder, env, o.also, o.jobId);
   await onTestChain(e.agent, env);
@@ -182,7 +208,7 @@ export async function runFolder(folder: string, job: string, o: { jobId: string;
     ...e, job, jobId: o.jobId, ...(o.requester ? { requester: o.requester } : {}),
     models: () => providers(e.agent, env),
     fetchCard: async (url) => { const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); return (await r.text()).slice(0, 200_000); },
-    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}),
+    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}), ...(o.sellerConsent ? { sellerConsent: o.sellerConsent } : {}),
   });
 }
 
@@ -223,8 +249,8 @@ async function readStdin(): Promise<string> {
 export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
-  if (!folder || !['check', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
-    console.error('node tools/procure/procure.ts setup|check|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
+  if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
+    console.error('node tools/procure/procure.ts setup|check|covered|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
     return 2;
   }
   const dir = resolve(folder);
@@ -233,15 +259,21 @@ export async function main(argv: string[]): Promise<number> {
     console.log(JSON.stringify(c, null, 2));
     return c.binding.ok && !String(c.vaultClient).includes('not') ? 0 : 1;
   }
+  if (cmd === 'covered') {
+    const c = await covered(dir);
+    console.log(JSON.stringify(c));
+    return c.covered ? 0 : 4;
+  }
   if (cmd === 'run') {
     const args = [...rest];
     const jobId = flag(args, 'job-id') ?? `j-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${Math.random().toString(16).slice(2, 8)}`;
     const requester = flag(args, 'requester');
+    const sellerConsent = flag(args, 'seller-consent');
     const ask = args.includes('--ask');
     const words = args.filter((a) => a !== '--ask');
     const job = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ');
     if (!job.trim()) throw new Error('run takes the job: plain words, or "buy" lines, or - to read them from stdin');
-    const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), ask, ...(ask ? { approve: terminalApprover } : {}) });
+    const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), ...(sellerConsent ? { sellerConsent } : {}), ask, ...(ask ? { approve: terminalApprover } : {}) });
     return EXIT[end.state];
   }
   if (cmd === 'approve') {

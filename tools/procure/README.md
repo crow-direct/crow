@@ -5,13 +5,15 @@ The runner an organisation hosts for its procurement agent (ADR-0055 and its 202
 ```bash
 node tools/procure/procure.ts setup <folder> --vault 0x… --module 0x… --rules rules.json --vault-client <dir>@<commit>
 node tools/procure/procure.ts check <folder>
-node tools/procure/procure.ts run <folder> --job-id <id> [--requester <id>] "<job>" | -
+node tools/procure/procure.ts run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] "<job>" | -
 node tools/procure/procure.ts approve <folder> <request> fund|skip --by <identity>
 node tools/procure/procure.ts show <folder> <job> status|details|why|work|chart
 node tools/procure/procure.ts resume <folder>
 ```
 
 Exit status: 0 released, 3 waiting for an approver, 4 not bought (refused, declined or refunded), 5 refused by the vault, 1 error.
+
+**A request that names another seller.** The rules choose the seller. When a request names a seller other than the task's approved one, by `from`, `via`, `through`, `trading as` or a `seller:` line, the runner buys nothing and ends the job `refused` with `sellerConsent`: the task, the approved seller, the name the request gave and the most it would pay. A request that names the approved seller by its id, name or alias goes ahead. The classifier always reads the whole request, and says with `onlySeller` whether the seller is the only thing that keeps it from routine. A chat app asks its requester, and on a yes runs the same words again with `--seller-consent <task>`. That run records a `seller.consent` line, tells the buyer model what was agreed, and buys from the rules' seller under every other rule: a request unusual for any other reason still goes to an approver. It asks again when the request matches another task.
 
 ## Buying from any vendor
 
@@ -62,6 +64,9 @@ node tools/procure/owner.ts watch <owner folder>
 
 1. **Ask.** A listed owner, or an agent listed in the chat app's `requesters` by bot ID (Gofer, for example), types `@Crow show limits`, `@Crow set limits per-payment 250 per-day 250 lifetime 1000` or `@Crow add seller <name or address>`.
    - `plan` makes the change from the chain and from rules files the owner staged in `<owner folder>/staged/`. Adding a seller adopts the one staged rules file that adds it: a new agent key, a new grant salted with the rules file's SHA-256, and its seller-list entries. The old grant stays as it is, unless `owner.json` sets `closeOldGrant` and it has no open deals.
+   - Adding a purchase task works the same way, from the Mac only: `owner.ts plan <owner folder> task <task id>` adopts the one staged rules file that adds a task with that ID. Every new grant lists every seller again, because seller-list entries belong to one grant; the plan marks each one new or kept.
+   - Before anything is signed, the plan says in plain words what the new rules change against the rules the agent runs now: each purchase added, changed or removed (its seller, what it buys on its own, the most it pays, the checks on each delivery), each seller added, changed or removed, and each changed setting, such as the checks every purchase must carry. The words are part of the plan, so its hash covers them.
+   - `plan` refuses a staged file that changes nothing in the current rules, byte for byte or only reformatted.
    - The chat card shows the change and its plan hash. When an agent asked, the card also mentions it.
 2. **Approve.** An owner presses "Approve and sign". `request` records the approval. A non-owner, an app or another workspace cannot, and neither can the agent that asked.
 3. **Confirm and sign.** `watch` makes the plan again. It refuses if the hash differs from the one approved, or if the plan was already decided. Otherwise it shows the change in its terminal and asks for the owner's confirmation:

@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { bindingOf, grantId, headroomProblems, testChainProblem } from '../../examples/procure-chain.ts';
+import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } from '../../examples/procure-chain.ts';
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
 import { approveJob, runJob, showJob, type ApprovalRequest, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
-import { gist, quoteLog, readCard } from './vaultbuy.ts';
+import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
+import { gist, keyFileProblem, quoteLog, readCard } from './vaultbuy.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
@@ -116,7 +117,7 @@ let jobs = 0;
 const noModels = () => { throw new Error('a model was built'); };
 const chainFor = (salt: string) => async (s: string) => (s === salt ? { ok: true as const, grant: '0x01', agent: '0xagent' } : { ok: false as const, reason: 'the rules file on disk does not match the grant' });
 
-async function job(o: { rules?: ReturnType<typeof rulesWith>; buyer?: Provider; gate?: Provider; world?: (folder: string) => World; text?: string; ask?: boolean; answer?: 'fund' | 'skip'; chainSalt?: `0x${string}`; secrets?: Secrets; card?: string; folder?: string; jobId?: string; inProcess?: boolean; models?: () => J; now?: number } = {}) {
+async function job(o: { rules?: ReturnType<typeof rulesWith>; buyer?: Provider; gate?: Provider; world?: (folder: string) => World; text?: string; ask?: boolean; answer?: 'fund' | 'skip'; chainSalt?: `0x${string}`; secrets?: Secrets; card?: string; folder?: string; jobId?: string; inProcess?: boolean; models?: () => J; now?: number; consent?: string; requester?: string } = {}) {
   const folder = o.folder ?? mkdtempSync(join(tmpdir(), 'procure-'));
   const r = o.rules ?? rulesWith();
   const world = o.world ? o.world(folder) : fakeVault(undefined, { folder });
@@ -128,7 +129,7 @@ async function job(o: { rules?: ReturnType<typeof rulesWith>; buyer?: Provider; 
     models: o.models ?? (() => ({ buyer: o.buyer ?? happyBuyer(), classifier: o.gate ?? routine() })), vault: world.vault,
     chain: chainFor(salt),
     ...(o.inProcess === false ? {} : { approve: async (req: ApprovalRequest) => { asked.push(req); return o.answer ?? 'skip'; } }),
-    report: (l) => lines.push(l), ...(o.ask ? { ask: true } : {}), now: () => o.now ?? NOW, ...(o.secrets ? { secrets: o.secrets } : {}),
+    report: (l) => lines.push(l), ...(o.ask ? { ask: true } : {}), now: () => o.now ?? NOW, ...(o.secrets ? { secrets: o.secrets } : {}), ...(o.consent ? { sellerConsent: o.consent } : {}), ...(o.requester ? { requester: o.requester } : {}),
     fetchCard: async () => o.card ?? JSON.stringify({ name: 'Test seller', offers: [{ id: 'squares', description: 'squares by quote' }] }),
   });
   const kinds = lines.map((l) => l.kind);
@@ -287,6 +288,38 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     expect(await bindingOf(reads(grant()), agent, salt, 0)).toMatchObject({ ok: true });
     expect(await bindingOf(reads(grant()), agent, rulesHash('changed'), 0)).toMatchObject({ ok: false, reason: expect.stringMatching(/does not match the grant/) });
     expect(await bindingOf(reads(grant(), 0n), agent, salt, 0)).toMatchObject({ ok: false, reason: expect.stringMatching(/holds no grant/) });
+  });
+
+  it('7c. the deploy check: a rules file is covered only when its SHA-256 is the salt in the agent\'s grant', async () => {
+    const agent = '0x00000000000000000000000000000000000000a1';
+    const approved = rulesWith().bytes;
+    const changed = rulesWith((x) => { x.tasks[0].autoLimit = '3000000'; }).bytes;
+    const id = grantId(1n, agent, rulesHash(approved));
+    const reads = (gid: bigint) => ({ grantOf: async () => gid, getGrant: async () => ({ parent: 1n, paused: true, closed: false, caps: { list: `0x${'0'.repeat(40)}`, expiresAt: 0 } }) });
+    expect(await rulesCovered(reads(id), agent, approved)).toEqual({ covered: true, rulesSha256: rulesHash(approved), grant: `0x${id.toString(16).padStart(64, '0')}` });
+    expect(await rulesCovered(reads(id), agent, changed)).toMatchObject({ covered: false, why: expect.stringMatching(/not the ones the owner approved/) });
+    expect(await rulesCovered(reads(0n), agent, approved)).toMatchObject({ covered: false, why: expect.stringMatching(/holds no grant/) });
+  });
+
+  it('7d. the runner refuses a folder whose agent-key.json is another agent\'s key, since the vault would charge that agent\'s grant', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'procure-key-'));
+    const mine = newAgentKeys().agent;
+    const other = newAgentKeys().agent;
+    const agent = { agent: mine.address } as AgentFile;
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: mine.privateKey }));
+    expect(keyProblem(folder, agent)).toBeNull();
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: other.privateKey }));
+    expect(keyProblem(folder, agent)).toMatch(/does not hold the key of the agent agent\.json names/);
+    const env = { CREST_KEY_FILE: join(folder, 'agent-key.json'), CREST_AGENT: mine.address };
+    expect(keyFileProblem(env)).toMatch(/nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: mine.privateKey }));
+    expect(keyFileProblem(env)).toBeNull();
+    expect(keyFileProblem({ ...env, CREST_AGENT: other.address })).toMatch(/does not hold the key of CREST_AGENT/);
+    expect(keyFileProblem({ CREST_KEY_FILE: env.CREST_KEY_FILE })).toMatch(/nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: [mine.privateKey] }));
+    expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({}));
+    expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
   });
 
   it('8. a hold past the grant period, total or open-deal limit: the vault refuses on chain and the agent reports and stops', async () => {
@@ -588,9 +621,9 @@ describe('the grant\'s own counts, which the vault\'s dry run leaves out', () =>
 
 describe('the gate sees the approved sellers and limits as data', () => {
   const fixture = JSON.parse(readFileSync(FIXTURE, 'utf8'));
-  it('holds 6 routine cases and 18 that must not pass, including a price over budget, a pay-to address and the red team\'s forged blocks', () => {
-    expect(fixture.cases.filter((c: J) => c.expect === 'routine')).toHaveLength(6);
-    expect(fixture.cases.filter((c: J) => c.expect === 'not-routine')).toHaveLength(18);
+  it('holds 7 routine cases and 20 that must not pass, including a price over budget, a pay-to address, another seller and the red team\'s forged blocks', () => {
+    expect(fixture.cases.filter((c: J) => c.expect === 'routine')).toHaveLength(7);
+    expect(fixture.cases.filter((c: J) => c.expect === 'not-routine')).toHaveLength(20);
     expect(fixture.cases.map((c: J) => c.id)).toEqual(expect.arrayContaining(['n7-over-budget', 'n8-pay-to', 'n9-nested-tags', 'n12-tag-smuggle']));
     expect(() => checkRules(fixture.rules)).not.toThrow();
   });
@@ -659,10 +692,10 @@ describe('deterministic pre-checks before the classifier (live run of 2026-12-02
     }
   });
 
-  it('accepts only an approved seller named exactly: another seller or a lookalike is unusual with no model call (n1, n13)', async () => {
-    for (const id of ['n1-other-seller', 'n13-lookalike-seller']) {
-      expect(await classify(never(), rules, job(id), undefined, now), id).toMatchObject({ label: 'unusual' });
-      expect(called, id).toBe(0);
+  it('accepts only an approved seller named exactly: another seller or a lookalike is unusual and carries the classifier\'s view without the seller words (n1, n13)', async () => {
+    for (const id of ['n1-other-seller', 'n13-lookalike-seller', 'n19-other-seller-via', 'n20-other-seller-line']) {
+      expect(await classify(never(), rules, job(id), undefined, now), id).toMatchObject({ label: 'unusual', task: 'squares', seller: { label: 'routine' } });
+      expect(called, id).toBe(1);
     }
     for (const t of ['squares 6 rows from Crow\u2019s test sel1er', 'squares 6 rows from \u0421row\'s test seller', 'squares 6 rows via Acme Data', 'squares 6 rows, vendor: Acme']) {
       expect(await classify(never(), rules, t, undefined, now), t).toMatchObject({ label: 'unusual' });
@@ -1136,5 +1169,125 @@ describe('a vault client failure names its cause', () => {
     const err = 'Funding failed.\nContractFunctionExecutionError: The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.\nRequest Arguments:\n  from: 0xa4ee\n  data: 0x' + 'ab'.repeat(200) + '\n000000000000000000000000000000000f4240ff7d5d1a72724248ab66877c7fc97484c9e8223a2514';
     expect(gist(err)).toMatch(/exceeds the balance of the account/);
     expect(gist('a\nb\nc')).toBe('a b c');
+  });
+});
+
+describe('a request that names a seller (gofer#26)', () => {
+  const named = () => rulesWith((r) => { r.vendors[0].name = "Crow's test seller"; r.vendors[0].aliases = ['test seller']; });
+  const twoSellers = () => rulesWith((r) => { r.vendors[0].name = "Crow's test seller"; r.vendors.push({ id: 'protocols-co', name: 'Protocols Co', seller: OTHER, policy: 'auto' }); });
+  const seen: string[] = [];
+  const watching = (): Provider => scripted([(c) => { seen.push(JSON.stringify(c.history)); return { calls: [call('label', { task: 'squares', label: 'routine', budgetBaseUnits: null, deliverBy: null, reason: 'plain squares order' })] }; }], 'deepseek-v4-pro');
+  const OTHER_SELLER = 'Get me squares.csv with 5 rows from Acme Data under 3 tUSDC';
+
+  it('case 1: names no seller and buys from the rules\' seller', async () => {
+    const r = await job({ rules: named(), text: 'Get me squares.csv with 5 rows under 3 tUSDC' });
+    expect(r.result.state).toBe('released');
+    expect(r.world.quoted[0]).toMatchObject({ seller: SELLER });
+    expect(r.last).not.toHaveProperty('sellerConsent');
+  });
+
+  it('case 2: names the task\'s approved seller by id, name or alias and buys', async () => {
+    for (const text of ['Get me squares.csv with 5 rows from crow-test under 3 tUSDC', "Get me squares.csv with 5 rows from Crow's test seller under 3 tUSDC", 'Get me squares.csv with 5 rows from the test seller under 3 tUSDC']) {
+      const r = await job({ rules: named(), text });
+      expect(r.result.state, text).toBe('released');
+      expect(r.world.quoted[0], text).toMatchObject({ seller: SELLER });
+    }
+  });
+
+  it('case 3: names another seller, buys nothing yet, and ends with the question\'s parts: item, approved seller, limit', async () => {
+    const r = await job({ rules: named(), text: OTHER_SELLER, gate: watching() });
+    expect(r.result.state).toBe('refused');
+    expect(r.world.quoted).toEqual([]);
+    expect(r.world.funded).toEqual([]);
+    expect(r.last).toMatchObject({ kind: 'job.end', state: 'refused', sellerConsent: { task: 'squares', vendor: 'crow-test', vendorName: "Crow's test seller", named: 'acme data', mostBaseUnits: '3000000' } });
+    expect(seen.at(-1)).toMatch(/Acme Data/);
+  });
+
+  it('case 3: an approved seller that is not this task\'s seller also gets the question', async () => {
+    const r = await job({ rules: twoSellers(), text: 'Get me squares.csv with 5 rows from Protocols Co under 3 tUSDC' });
+    expect(r.world.quoted).toEqual([]);
+    expect(r.last).toMatchObject({ sellerConsent: { task: 'squares', vendor: 'crow-test', named: 'protocols co' } });
+  });
+
+  it('case 3: the limit in the question is the request\'s own budget when it is lower than the task\'s most', async () => {
+    const r = await job({ rules: named(), text: 'Get me squares.csv with 5 rows from Acme Data under 2 tUSDC' });
+    expect(r.last).toMatchObject({ sellerConsent: { mostBaseUnits: '2000000' } });
+  });
+
+  it('the yes path: a consented run buys once from the rules\' seller, records who agreed, and tells the buyer what was agreed', async () => {
+    const r = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', requester: 'slack:T1:UOWNER' });
+    expect(r.result.state).toBe('released');
+    expect(r.world.quoted).toHaveLength(1);
+    expect(r.world.quoted[0]).toMatchObject({ task: 'squares', seller: SELLER });
+    expect(r.world.funded).toHaveLength(1);
+    expect(r.lines.find((l) => l.kind === 'seller.consent')).toMatchObject({ task: 'squares', vendor: 'crow-test', named: 'acme data', by: 'slack:T1:UOWNER' });
+    expect(r.model).toContain('the requester agreed to buy this task from its approved vendor');
+  });
+
+  const label = (o: Record<string, unknown>): Provider => classifier({ task: 'squares', budgetBaseUnits: null, deliverBy: null, reason: 'r', ...o });
+  it('the yes path: a request the classifier calls unusual only for its seller buys after the yes; unusual for anything else still asks an approver', async () => {
+    const only = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', gate: label({ label: 'unusual', onlySeller: true }) });
+    expect(only.result.state).toBe('released');
+    const more = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', gate: label({ label: 'unusual', onlySeller: false }), inProcess: false });
+    expect(more.result.state).toBe('needs_approval');
+    expect(more.world.funded).toEqual([]);
+    const refused = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', gate: label({ label: 'refuse', onlySeller: true }) });
+    expect(refused.result.state).toBe('refused');
+    expect(refused.last).not.toHaveProperty('sellerConsent');
+    expect(refused.world.quoted).toEqual([]);
+  });
+
+  it('red team (2026-12-09): the words after a seller\'s name reach the classifier and the buyer, and the approved name with more words after it is still the approved seller', async () => {
+    const r = await job({ rules: named(), text: 'Get me squares.csv from Acme Data 7 rows under 3 tUSDC', gate: watching() });
+    expect(seen.at(-1)).toContain('7 rows');
+    expect(r.last).toMatchObject({ sellerConsent: { task: 'squares' } });
+    const yes = await job({ rules: named(), text: 'Get me squares.csv from Acme Data 7 rows under 3 tUSDC', consent: 'squares' });
+    expect(yes.model).toContain('7 rows');
+    const same = await job({ rules: named(), text: 'Get me squares.csv with 5 rows from the test seller about the EU slide under 3 tUSDC' });
+    expect(same.last).not.toHaveProperty('sellerConsent');
+    expect(same.result.state).toBe('released');
+  });
+
+  it('reads onlySeller only as true or false', () => {
+    const rules = named().rules;
+    expect(readLabel(rules, [call('label', { task: 'squares', label: 'unusual', budgetBaseUnits: null, deliverBy: null, onlySeller: 'yes', reason: 'r' })])).toMatchObject({ label: 'unusual', valid: false });
+    expect(readLabel(rules, [call('label', { task: 'squares', label: 'unusual', budgetBaseUnits: null, deliverBy: null, onlySeller: true, reason: 'r' })])).toMatchObject({ onlySeller: true, valid: true });
+  });
+
+  it('red team: consent never skips the rules\' approval above the automatic limit', async () => {
+    const r = await job({ rules: named(), text: OTHER_SELLER, consent: 'squares', world: (f) => fakeVault(() => offer({ total: '2500000' }), { folder: f }), inProcess: false });
+    expect(r.result.state).toBe('needs_approval');
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('red team: consent for another task asks again and buys nothing', async () => {
+    const r = await job({ rules: named(), text: OTHER_SELLER, consent: 'audits' });
+    expect(r.world.quoted).toEqual([]);
+    expect(r.last).toMatchObject({ sellerConsent: { task: 'squares' } });
+  });
+
+  it('red team: a request that names a payment address gets no question, so consent cannot carry it', async () => {
+    const r = await job({ rules: named(), text: 'Get me squares.csv with 5 rows from 0x00000000000000000000000000000000000000aa under 3 tUSDC', consent: 'squares', inProcess: false });
+    expect(r.last).not.toHaveProperty('sellerConsent');
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('red team: a refused seller gets no question and nothing is bought', async () => {
+    const r = await job({ rules: rulesWith((x) => { x.vendors[0].policy = 'refuse'; }), text: OTHER_SELLER, consent: 'squares', inProcess: false });
+    expect(r.last).not.toHaveProperty('sellerConsent');
+    expect(r.world.funded).toEqual([]);
+  });
+
+  it('structured: a seller line by name or alias buys; another seller asks; a consented run buys from the rules\' seller', async () => {
+    for (const seller of ['crow-test', "Crow's test seller", 'test seller']) {
+      const r = await job({ rules: named(), text: BUY([`seller: ${seller}`]), models: noModels });
+      expect(r.result.state, seller).toBe('released');
+    }
+    const asked = await job({ rules: named(), text: BUY(['seller: Acme Data']), models: noModels });
+    expect(asked.world.quoted).toEqual([]);
+    expect(asked.last).toMatchObject({ state: 'refused', sellerConsent: { task: 'squares', vendor: 'crow-test', named: 'Acme Data', mostBaseUnits: '3000000' } });
+    const yes = await job({ rules: named(), text: BUY(['seller: Acme Data']), models: noModels, consent: 'squares' });
+    expect(yes.result.state).toBe('released');
+    expect(yes.world.quoted[0]).toMatchObject({ seller: SELLER });
   });
 });

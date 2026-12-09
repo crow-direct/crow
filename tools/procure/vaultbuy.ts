@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FollowResult, FundResult, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
 import { fill, type Offer, type Task } from './rules.ts';
 import { quotedWords } from '../../examples/plain.ts';
+import { addressOfKey } from '../../examples/procure-chain.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -89,10 +91,21 @@ export const gist = (s: string, n = 300) => {
 
 const tail = (s: string, n = 400) => s.trim().split('\n').slice(-3).join(' ').replace(/[^\x20-\x7e]/g, '?').slice(-n);
 
+export function keyFileProblem(env: Record<string, string | undefined>): string | null {
+  if (env['CREST_KEY_FILE'] === undefined) return null;
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(env['CREST_KEY_FILE'], 'utf8'))?.privateKey; } catch { raw = undefined; }
+  const want = String(env['CREST_AGENT'] ?? '').toLowerCase();
+  if (typeof raw !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(raw) || !/^0x[0-9a-f]{40}$/.test(want) || addressOfKey(raw) !== want) return 'CREST_KEY_FILE does not hold the key of CREST_AGENT, the agent whose grant the runner checked against its rules: nothing is sent';
+  return null;
+}
+
 export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
   const run = (args: string[], extra: Record<string, string> = {}, shown: (line: string) => string | null = (l) => l, script = join(o.checkout, 'client/vault-buy.ts'), stdin?: string): Promise<{ code: number | null; stdout: string; stderr: string }> => {
     const pin = pinProblem(o.checkout, o.commit);
     if (pin) return Promise.resolve({ code: 2, stdout: '', stderr: `${pin}: nothing is sent` });
+    const wrongKey = keyFileProblem({ ...o.env, ...extra });
+    if (wrongKey) return Promise.resolve({ code: 2, stdout: '', stderr: wrongKey });
     return new Promise((resolve) => {
       const child = spawn(o.node ?? process.execPath, ['--no-warnings', script, ...args], { env: { ...o.env, ...extra }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
       if (stdin !== undefined) child.stdin!.end(stdin);

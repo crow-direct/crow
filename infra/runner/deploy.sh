@@ -7,7 +7,7 @@ REPO=https://github.com/crow-direct/crow
 die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
 pack() { if tar --no-xattrs --no-mac-metadata -cf /dev/null -T /dev/null 2>/dev/null; then COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata "$@"; else tar "$@"; fi; }
 
-host=""; ref=main; agent=""; staged=""; yes=0
+host=""; ref=main; agent=""; staged=""; yes=0; grant_check=""
 vault="$HOME/crow-procure/vault-client"
 config="$HOME/crow-slack/config.json"
 user=crow
@@ -52,6 +52,9 @@ if [ -n "$agent" ]; then
   [ -f "$agent/agent.json" ] && [ -f "$agent/rules.json" ] || die "$agent is not an agent folder (agent.json, rules.json)"
   pinned="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).vaultClient?.commit ?? ""))' "$agent/agent.json")"
   [ "$pinned" = "$vault_sha" ] || die "the agent pins the vault client at ${pinned:0:12}, and $vault is at ${vault_sha:0:12}"
+  set +e; grant_check="$(node --no-warnings "$ROOT/tools/procure/procure.ts" covered "$agent")"; rc=$?; set -e
+  [ "$rc" != 4 ] || die "these rules are not the ones the owner approved; adopt them with tools/procure/owner.ts first. Nothing was sent. $grant_check"
+  [ "$rc" = 0 ] || die "the agent's grant could not be checked against $agent/rules.json (exit $rc). Nothing was sent"
   mkdir "$work/agent"
   cp "$agent/agent.json" "$agent/rules.json" "$work/agent/"
   dep="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).deployment ?? ""))' "$agent/agent.json")"
@@ -80,6 +83,7 @@ deploy: Crow's always-on runner
   Vault client:     $vault_sha ($vault, with its out/ ABIs)
   Slack app config: $config, with the server's runner and folder
   Agent folder:     ${agent:-not moved; the server keeps its own}${agent:+ (agent.json and rules.json only; the key files come from 1Password)}
+  Rules on chain:   ${agent:+$grant_check}${agent:-not checked; no agent folder is sent}
   Staged rules:     ${staged:-not sent; the server keeps its own}${staged:+ (every *.json; they replace the staged rules on the server)}
 EOF
 if [ "$yes" = 0 ]; then
