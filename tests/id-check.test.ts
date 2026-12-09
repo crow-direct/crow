@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, MERGE_GROUP, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, runMergeGroup, tagProblems, taskIds } from '../scripts/id-check.mjs';
+import { DEPENDABOT_PASS, FIRST_TAGGED, FIRST_WITH_ROW, KNOWN_DUPLICATES, MERGE_GROUP, NO_TASK, RESERVE, checkPr, duplicateProblems, rowLine, runCheck, runMergeGroup, tagProblems, taskIds } from '../scripts/id-check.mjs';
 
 const head = (id: string, extra: string) => `# ${id}: a task\n\n- **Lane:** infra\n${extra}- **Status:** todo\n\n## Intent\n\nNames N88 here, which does not count.\n`;
 function dir(files: Record<string, string>): string {
@@ -77,6 +77,16 @@ describe('the ID check: the task file names its roadmap row (T-437)', () => {
     expect(NO_TASK).toBe('names no task: put its ID in the branch (t-405-…), the title or a "Closes" line, or write "no ticket" in the body');
     expect(check({ title: 'chore: bump', body: 'No ticket: a dependency bump.' }).ok).toBe(true);
     expect(check({ branch: 't-999-unfiled' }).ok).toBe(false);
+  });
+
+  it.each([
+    ['Dependabot\'s author on a dependabot/ branch passes', 'dependabot[bot]', 'dependabot/npm_and_yarn/npm-613237ab30', true],
+    ['another author on a dependabot/ branch still fails', 'rafa', 'dependabot/npm_and_yarn/npm-613237ab30', false],
+    ['Dependabot\'s author on another branch still fails', 'dependabot[bot]', 'misc', false],
+  ])('treats a Dependabot pull request as "no ticket": %s', (_, author, branch, ok) => {
+    const r = check({ author, branch, title: 'chore(deps): bump the npm group' });
+    expect(r.ok).toBe(ok);
+    expect(r.reason).toBe(ok ? DEPENDABOT_PASS : NO_TASK);
   });
 
   it('ignores the template\'s HTML comments: guidance in them is no answer', () => {
