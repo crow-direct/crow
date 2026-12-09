@@ -201,7 +201,7 @@ describe('try.ts', () => {
     const md = readFileSync(here('../site/llms.txt'), 'utf8');
     const html = readFileSync(here('../site/index.html'), 'utf8');
     expect(html === page(md), 'site/index.html is stale: run node site/build.mjs').toBe(true);
-    const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
+    const span = /<button class="copy" id="copy" data-prompt="([^"]*)"/.exec(html);
     const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
     expect(prompt).toMatch(/^Hi! Could you check what crow\.direct has for sale and buy me one small thing\? Start at https:\/\/crow\.direct\/llms\.txt\./);
     expect(html).not.toContain('try.mjs');
