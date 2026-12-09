@@ -23,28 +23,37 @@ export function certifiedText({ domain, deployment, npm, bundles, elsewhere = ne
   return `${JSON.stringify(set, null, 2)}\n`;
 }
 
-export function releaseSteps(text, { commit, date = new Date().toISOString().slice(0, 10) }) {
+export const KEY_PLACEHOLDER = '<path to your SSH public key, such as ~/.ssh/id_ed25519.pub>';
+const shellWord = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+export function releaseSteps(text, { commit, folder, signingKey, date = new Date().toISOString().slice(0, 10) }) {
   const tag = `certified-${date}-${commit.slice(0, 7)}`;
   const digest = sha256(text);
+  const key = signingKey ? shellWord(signingKey) : KEY_PLACEHOLDER;
+  const cd = `cd ${shellWord(folder)} && `;
   return [
     `# The certified set at ${commit}: site/${CERTIFIED_FILE}, sha256 ${digest}.`,
-    '# Run these on Rafa\'s word, with the site deploy that serves these bundles. The tag is signed with your git signing key.',
-    `git tag -s ${tag} -m "Crow certified set, site/${CERTIFIED_FILE} sha256 ${digest}" ${commit}`,
-    `git push origin refs/tags/${tag}`,
-    `gh release create ${tag} site/${CERTIFIED_FILE} --repo ${CERTIFIED_REPO} --verify-tag --latest --title "Crow certified set ${date}" --notes "The pins and bundle hashes crow.direct serves from ${commit}. Agents compare them once before a first run: ${CERTIFIED_URL}"`,
-    `curl -fsSL ${CERTIFIED_URL} | shasum -a 256   # expect ${digest}`,
+    `# Run these on Rafa's word, with the site deploy that serves these bundles. The tag is signed with the SSH key${signingKey ? ' from --signing-key or git config user.signingkey' : ': replace the placeholder with your public key\'s path, or pass --signing-key'}.`,
+    `${cd}git -c gpg.format=ssh -c user.signingkey=${key} tag -s ${tag} -m "Crow certified set, site/${CERTIFIED_FILE} sha256 ${digest}" ${commit}`,
+    `${cd}git push origin refs/tags/${tag}`,
+    `${cd}gh release create ${tag} site/${CERTIFIED_FILE} --repo ${CERTIFIED_REPO} --verify-tag --latest --title "Crow certified set ${date}" --notes "The pins and bundle hashes crow.direct serves from ${commit}. Agents compare them once before a first run: ${CERTIFIED_URL}"`,
+    `${cd}curl -fsSL ${CERTIFIED_URL} | shasum -a 256   # expect ${digest}`,
   ].join('\n');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  if (process.argv[2] !== 'release') {
-    console.error('usage: node site/certified.mjs release   (builds the site, then prints the release steps; runs none of them)');
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf('--signing-key');
+  if (argv[0] !== 'release' || (at >= 0 && !argv[at + 1])) {
+    console.error('usage: node site/certified.mjs release [--signing-key <SSH public key path>]   (builds the site, then prints the release steps; runs none of them)');
     process.exit(2);
   }
   const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+  const config = (name) => { try { return git('config', '--get', name); } catch { return ''; } };
+  const signingKey = at >= 0 ? argv[at + 1] : config('user.signingkey');
   if (git('status', '--porcelain')) throw new Error('the checkout has uncommitted changes: release from a clean checkout of main');
   execFileSync('pnpm', ['build'], { stdio: ['ignore', 2, 2] });
   const text = readFileSync(new URL(CERTIFIED_FILE, import.meta.url), 'utf8');
   const commit = git('rev-parse', 'HEAD');
-  console.log(releaseSteps(text, { commit }));
+  console.log(releaseSteps(text, { commit, folder: git('rev-parse', '--show-toplevel'), signingKey }));
 }
