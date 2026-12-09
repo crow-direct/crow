@@ -4,8 +4,6 @@ import { agentModule, buyerSigner, encode, verify, type J } from './holdback.ts'
 
 export type Hex = `0x${string}`;
 const ID = /^0x[0-9a-f]{64}$/;
-const ENDED = ['Released', 'Refunded', 'Settled'];
-const FUNDED = ['Held', 'Delivered', ...ENDED];
 const lc = (s: unknown) => String(s ?? '').toLowerCase();
 const BEHIND_SEC = 600, AHEAD_SEC = 60;
 const WINDOWS = ['offerExpiresInSec', 'fundWithinSec', 'deliverWithinSec', 'judgeWithinSec', 'fallbackWithinSec', 'appealWindowSec', 'appealDecideSec'] as const;

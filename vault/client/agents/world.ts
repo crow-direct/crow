@@ -96,7 +96,6 @@ export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l:
     say('Starting Crow\'s test seller.');
     const pin = pinOf(deployment);
     let held = false;
-    let seller: J;
     const server: Server = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
@@ -108,7 +107,7 @@ export async function startWorld(o: { log?: (l: string) => void; sellerLog?: (l:
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agents/test-seller`;
     const seed = `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`;
-    seller = new TestSeller({ storage: new MemoryStorage(), operators: [...operators], seed, pin, base, log: o.sellerLog ?? (() => {}), quoteLimits: { perHour: 10_000, perDay: 100_000, waiting: 50, inLine: 50 }, limits: { open: 100, perHour: 10_000, perDay: 100_000, perClientPerHour: 10_000, perClientPerDay: 100_000 } });
+    const seller: J = new TestSeller({ storage: new MemoryStorage(), operators: [...operators], seed, pin, base, log: o.sellerLog ?? (() => {}), quoteLimits: { perHour: 10_000, perDay: 100_000, waiting: 50, inLine: 50 }, limits: { open: 100, perHour: 10_000, perDay: 100_000, perClientPerHour: 10_000, perClientPerDay: 100_000 } });
     let running = true;
     const loop = (async () => {
       while (running) {
