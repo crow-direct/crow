@@ -2,7 +2,7 @@
 
 State: built and tested in CI on a fresh Ubuntu 24.04 machine (T-659, row N265). Nothing is created yet. Rafa creates the server and the 1Password service account; this page says what to click and what to type.
 
-The runner puts Crow's Slack app and the procurement runner on a small server, so @Crow answers when the Mac is closed. It is built on the shared machine base in `infra/host` (its README holds the choices every Crow machine shares). The vault owner's key stays on the Mac: a hijacked Slack account or server can make the agent buy within its limits, and cannot raise them.
+The runner puts Crow's Slack app and the procurement runner on a small server, so @Crow answers when the Mac is closed. It is built on the shared machine base in `infra/host` (its README holds the choices every Crow machine shares). No key that can change the vault is on the server. For a vault owned by a passkey, the server plans each change and an owner approves it with Face ID on approve.crow.direct; for a vault owned by a key, the owner key stays on the Mac. Either way, a hijacked Slack account or server can make the agent buy within its limits, and cannot raise them.
 
 ## What runs where
 
@@ -12,10 +12,12 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | The procurement runner | Server, user `crow-runner` | Started for each job by the Slack app through one sudo rule. `crow-procure-resume.service` follows deals funded before a restart |
 | Secrets | Server memory (`/run/crow`) | `crow-secrets.service` reads them from 1Password at start. Stopping it removes them |
 | Heartbeat | Server | `crow-heartbeat.timer`, every minute. Posts to `#alerts` after 5 min down |
-| Owner signer (`owner.ts`) and the owner key | Rafa's Mac only | Unchanged |
+| Owner planning (`owner.ts show`, `plan`, `adopt`) | Server, user `crow-runner`, for a vault owned by a passkey only | Started for each vault change by the Slack app through a second sudo rule (`owner.sh`). It makes the approve.crow.direct link; it never approves |
+| The owner key, for a vault owned by a key | Rafa's Mac only | Unchanged: vault changes stay off on the server |
+| The vault owners' passkeys | The owners' phones and computers | approve.crow.direct asks for Face ID or Touch ID |
 
 **Separation on the server:**
-- The Slack app's user cannot read the agent key, the gas key, the model keys or the 1Password token. It can start only `run`, `approve`, `show`, `check` and `resume` on the one agent folder, each with exactly the arguments the Slack app sends: a job ID with no `/`, a request ID, a Slack identity.
+- The Slack app's user cannot read the agent key, the gas key, the model keys or the 1Password token. It can start only `run`, `approve`, `show`, `check` and `resume` on the one agent folder, each with exactly the arguments the Slack app sends: a job ID with no `/`, a request ID, a Slack identity. For vault changes it can start only `owner.ts show`, `plan` and `adopt` on the one owner folder, again in fixed shapes. It cannot record or sign an approval.
 - Neither service user may use cron or `at` (`/etc/cron.allow` and `/etc/at.allow` name only root), so a hijacked process does not outlive a stop of its service.
 - The runner's user cannot read the Slack tokens or the 1Password token.
 - CI checks each of these on every change (`ci-test.sh`).
@@ -24,11 +26,12 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 
 | File | What it does |
 | --- | --- |
-| `deploy.sh` | Runs on the Mac. Uploads the Slack app (`apps/slack-app` at the chosen commit), the vault client's ABIs, the rewritten Slack config and, with `--agent`, `agent.json` and `rules.json`; then runs `install.sh` from holdback at the chosen commit. It never sends a key file |
+| `deploy.sh` | Runs on the Mac. Uploads the Slack app (`apps/slack-app` at the chosen commit), the vault client's ABIs, the rewritten Slack config and, with `--agent`, `agent.json` and `rules.json`, and with `--staged`, every `*.json` in a staged rules folder; then runs `install.sh` from holdback at the chosen commit. It never sends a key file |
 | `install.sh` | Runs on the server as root, on the base (`infra/host/base.sh`). Running it again with the same inputs changes nothing |
-| `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; the owner signer and seller tool off) and `agent.json` (the server's vault client folder) |
+| `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; vault changes on through `owner.sh` only when the config's owner section says `"server": "passkey"`; the seller tool off), `agent.json` (the server's vault client folder), and writes the server's `owner.json` from `agent.json` |
 | `procure.sh` | The one way into the runner. It takes only the five job commands on `/srv/crow/agent`, each in the one argument shape the Slack app sends, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
-| `sudoers.crow` | Lets the Slack app's user start `procure.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
+| `owner.sh` | The one way into owner planning. It takes only `show`, `plan limits\|seller\|pause\|resume` and `adopt <new agent folder>` on `/srv/crow/agents/owner`, each in one argument shape. `request`, `sign`, `watch` and `status` are refused |
+| `sudoers.crow` | Lets the Slack app's user start `procure.sh` and `owner.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
 | `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
 | `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, the Slack socket from the app's own log lines, and the gas of the addresses that pay it (below) |
@@ -41,7 +44,12 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 - **A deal lane's floor** sits below the World's own top-up floor (`LANE_FLOOR` in `apps/demo-cloud/src/world.ts`). The World refills a lane before it gets there, so a deal lane crosses it only when refills have stopped: an empty funding lane, or a stopped World.
 - When the relayer key is replaced (`relayer.mjs --replace`), update the addresses in `heartbeat.json` and deploy.
 
-**What changes for Rafa:** vault changes from Slack ("show limits", "set limits", "add seller") stay off on the server, because they need the owner signer next to the agent folder. Until the passkey approvals (row N269), make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below). In Slack, @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
+**The folders on the server:**
+- `/srv/crow/agents/` belongs to `crow-runner`, mode 0700. It holds `initial/` (the agent folder `deploy.sh --agent` fills, with its key files linked to `/run/crow`), `owner/` (`owner.json`, `staged/`, and the plans) and one `agent-<8 hex digits>/` per seller added from Slack.
+- `/srv/crow/agents/current` links to the agent the runner uses, and `/srv/crow/agent` links to `current`. An approved new seller moves `current`; nothing else does.
+- An install moves an older server's `/srv/crow/agent` folder to `/srv/crow/agents/initial` once, with the Slack app stopped.
+
+**What changes for Rafa:** with a vault owned by a passkey, every vault change starts in `#procurement`: Gofer, or an owner, asks @Crow ("show limits", "set limits …", "add seller …"), @Crow posts the plan and an "Approve with passkey" button, and an owner approves on the page with Face ID. No bot can approve. With a vault owned by a key, vault changes stay off on the server: make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below), and @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
 
 ## One-time setup: the checklist
 
@@ -59,6 +67,7 @@ Follow it top to bottom; no session is needed. Each step ends with a check, so y
 | `runner-anthropic` | API Credential | the buyer model's key | A new key with a monthly spend limit is safer than the Mac's key |
 | `runner-deepseek` | API Credential | the classifier's key | As above |
 | `runner-sepolia-rpc` | API Credential, optional | a Sepolia RPC address | Leave it out to use the public RPC in `agent.json` |
+| `runner-pilot-scan-1-quote` | API Credential, optional | the pilot seller's quote credential | The seller gives it. The runner reads it as `HOLDBACK_AGENT_PILOT_SCAN_1_QUOTE`, the name the seller's quote task gives in `credentialEnv`. Without it, that task asks nothing and says so |
 | `runner-agent-key` | Document | the agent folder's `agent-key.json` | The commands below |
 | `runner-deal-key` | Document | `deal-key.json` | The commands below |
 | `runner-gas-key` | Document | `gas-key.json` | The commands below |
@@ -77,7 +86,7 @@ op document create ~/crow-procure/agent/deal-key.json --vault crow-runner --titl
 op document create ~/crow-procure/agent/gas-key.json --vault crow-runner --title runner-gas-key
 ```
 
-- [ ] **Check:** the vault lists seven items, or eight with the RPC.
+- [ ] **Check:** the vault lists seven items, plus the RPC and the quote credential when you added them.
 
 ### 2. Make the 1Password service account
 
@@ -233,19 +242,55 @@ It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit
 
 ## Changing the vault
 
+### A vault owned by a passkey
+
+Set it up once, in this order:
+
+1. **Create the passkey vault** at approve.crow.direct for the runner's agent. A session prepares the setup link from the agent's address, the SHA-256 of its `rules.json` and its sellers (`apps/test-ramp/README.md`, "The Slack runner on a passkey vault"). Open it and approve with Face ID. Then set `vault` in `~/crow-procure/agent/agent.json` to the new vault's address.
+2. **Turn vault changes on for the server:** in `~/crow-slack/config.json`, the `owner` section lists the owners' Slack user IDs in `owners` and says `"server": "passkey"`. Gofer's bot ID (`B…`) is in `requesters`.
+3. **Add the 1Password item** `runner-pilot-scan-1-quote` (step 1 of the checklist), when the pilot seller's quote task is in the rules.
+4. **Deploy**, with the staged rules files when a seller is to be added:
+
+```bash
+infra/runner/deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent --staged ~/crow-procure/staged
+```
+
+5. **Check:** in `#procurement`, `@Crow show limits` answers with "owner: a passkey, through approve.crow.direct".
+
+The server writes its own `owner.json`: no `key`, `approve.base` `https://approve.crow.direct`, `passkeyOnly`, and `closeOldGrant`, so an approved new seller closes the old budget when it has no open deals. With `passkeyOnly`, `owner.ts` refuses every command if the chain shows the vault owned by a key.
+
+**Limits** change the current agent's budget. The agent key stays the same, so the server needs nothing else.
+
+**A new seller** makes a new agent key on the server: `plan seller` runs `procure.ts setup` into `/srv/crow/agents/agent-<8 hex digits>/`, and `adopt` moves `current` to it once the chain shows the approved budget. That folder links to the gas key in `/run/crow`, as the first folder does, but its own agent key and deal key are files on the server's disk (mode 0600, user `crow-runner`). So:
+- **A reboot or a deploy keeps them.** Install never touches an adopted folder, and refuses `--agent` while the runner uses one ("deploy without --agent").
+- **1Password does not hold them.** The service account only reads, so the server cannot write them back. If the Droplet or its disk is lost, the new agent key is lost: its budget can no longer be spent, and an owner sets up a new one at approve.crow.direct. Deals that agent had open follow their own deadlines.
+- **Rafa's step after each new seller:** when the thread says "The new budget is live", copy the two key files into your own Private vault (not `crow-runner`, so a leaked service-account token does not reach them). This prints the folder the runner now uses, `/srv/crow/agents/agent-<id>`:
+
+```bash
+ssh crow@$CROW_RUNNER sudo readlink /srv/crow/agents/current
+```
+
+Then, with `<id>` replaced:
+
+```bash
+ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.json agent-<id>/deal-key.json | op document create - --vault Private --title runner-agent-<id> --file-name agent-<id>.tar
+```
+
+- After a new seller, the resume run follows only the new agent's deals. A deal the old agent still had open is followed by `procure.sh resume` on the old folder, run by hand.
+
+### A vault owned by a key
+
 The owner key never goes to the server, so the owner signer runs on the Mac:
 
 - **Limits:** `owner.ts plan`, `request` and `watch` on the Mac, as in `tools/procure/README.md`. The agent key stays the same, so the server needs nothing.
 - **A new seller:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent`.
 
-Row N269 replaces this with a signing page and a passkey.
-
 ## If the server is taken over
 
-Someone with the server has the 1Password token (so every item in the vault `crow-runner`), the Slack tokens, the model keys, the agent key, the deal key, the gas key, the RPC address and the alerts webhook. The keys work from anywhere, so destroying the Droplet comes last. The vault's grant still bounds what the agent key can spend: its per-payment, daily and lifetime caps and its seller list (`owner.ts show` prints them). Raising them needs the owner key, which is not there.
+Someone with the server has the 1Password token (so every item in the vault `crow-runner`), the Slack tokens, the model keys, the agent keys and deal keys (adopted ones included), the gas key, the RPC address and the alerts webhook. The keys work from anywhere, so destroying the Droplet comes last. The vault's grant still bounds what the agent key can spend: its per-payment, daily and lifetime caps and its seller list (`owner.ts show` prints them). Raising them needs an owner's passkey or the owner key, and neither is there.
 
 In this order:
-1. **Stop the agent key spending:** on the Mac, set the grant's limits to zero with the owner key, `owner.ts plan limits 0 0 0` then `sign`, as in `tools/procure/README.md` (that the vault accepts zero caps is guessed; if it refuses, set them to the smallest amount it takes).
+1. **Stop the agent key spending:** for a vault owned by a passkey, pause it at approve.crow.direct (`@Crow pause spending` from a Slack account that was not taken over posts the link). For a vault owned by a key, on the Mac, set the grant's limits to zero with the owner key, `owner.ts plan limits 0 0 0` then `sign`, as in `tools/procure/README.md` (that the vault accepts zero caps is guessed; if it refuses, set them to the smallest amount it takes).
 2. **Move the gas wallet's ETH** to a new wallet, and give every agent that used the old gas key a new one: the Mac's other agents share it.
 3. **Revoke the 1Password service account:** 1Password.com → Developer → Service Accounts → `crow-runner` → Delete.
 4. **Revoke the Slack tokens:** api.slack.com/apps → Crow → OAuth & Permissions → Revoke All OAuth Tokens, then reinstall the app for a new bot token; Basic Information → App-Level Tokens → revoke the token and make a new one. Delete the `#alerts` webhook under Incoming Webhooks and make a new one.
