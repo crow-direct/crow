@@ -332,6 +332,43 @@ describe('pinned_key in base.sh', () => {
   });
 });
 
+describe('host_ready in base.sh', () => {
+  const fn = readFileSync(join(H, 'base.sh'), 'utf8').match(/^host_ready\(\) \{[\s\S]*?^\}$/m)![0];
+  const connected = readFileSync(join(ROOT, 'infra/runner/install.sh'), 'utf8').match(/^CONNECTED='(.*)'$/m)![1]!;
+  const systemd = `T=0
+sleep() { T=$((T + 1)); }
+systemctl() {
+  case "$*" in
+    "show -p Job --value "*) if [ "$T" -lt "$JOB_UNTIL" ]; then echo 4242; fi ;;
+    "show -p InvocationID --value "*) if [ "$T" -lt "$JOB_UNTIL" ]; then echo old; elif [ "$T" -ge "$ACTIVE_FROM" ]; then echo new; fi ;;
+    "is-active "*) if [ "$T" -lt "$JOB_UNTIL" ] || [ "$T" -ge "$ACTIVE_FROM" ]; then echo active; else echo activating; return 3; fi ;;
+  esac
+}
+journalctl() {
+  case "$*" in
+    *_SYSTEMD_INVOCATION_ID=old) echo "2026-12-09T15:14:00.000Z socket: connected" ;;
+    *_SYSTEMD_INVOCATION_ID=new)
+      echo "2026-12-09T15:16:29.000Z Crow's Slack app started for workspace T0TEST, 1 channel(s)"
+      if [ -n "$CONNECT_AT" ] && [ "$T" -ge "$CONNECT_AT" ]; then echo "2026-12-09T15:16:29.500Z socket: connected"; yes "2026-12-09T15:16:30.000Z seller: polled" | head -n 5000; fi ;;
+  esac
+}`;
+  const wait = (pattern: string, secs: number, timeline: { jobUntil: number; activeFrom: number; connectAt?: number }) =>
+    spawnSync('bash', ['-c', `${systemd}\n${fn}\nset -euo pipefail\nif host_ready crow-slack.service "$1" "$2"; then echo "ready at $T s"; else echo "gave up at $T s"; fi`, 'x', pattern, String(secs)], {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'], JOB_UNTIL: String(timeline.jobUntil), ACTIVE_FROM: String(timeline.activeFrom), CONNECT_AT: timeline.connectAt === undefined ? '' : String(timeline.connectAt) },
+    }).stdout.trim();
+
+  it.each([
+    ['keeps an app that connects after the old one took 90 s to stop and the secrets 5 s to load, with more log lines after the connect', connected, 90, { jobUntil: 95, activeFrom: 95, connectAt: 97 }, 'ready at 97 s'],
+    ['fails an app that never connects, 90 s after its start', connected, 90, { jobUntil: 95, activeFrom: 95 }, 'gave up at 185 s'],
+    ['fails an app that never connects after a prompt stop', connected, 90, { jobUntil: 2, activeFrom: 2 }, 'gave up at 92 s'],
+    ['waits for the secrets restart to finish, not the state before it', '', 120, { jobUntil: 95, activeFrom: 95 }, 'ready at 95 s'],
+    ['gives up on a job that never ends after the seconds plus 180 s', '', 90, { jobUntil: 1e6, activeFrom: 1e6 }, 'gave up at 270 s'],
+  ])('%s', (_name, pattern, secs, timeline, outcome) => {
+    expect(wait(pattern, secs, timeline)).toBe(outcome);
+  });
+});
+
 describe('the base files', () => {
   it('hold no secret and no reference to one', () => {
     const files = ['cloud-init.yaml', 'base.sh', ...readdirSync(join(H, 'systemd')).map((f) => `systemd/${f}`)];

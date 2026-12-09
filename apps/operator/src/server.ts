@@ -49,7 +49,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { Sha256, Signature, Timestamp, TokenAmount } from '@holdback/core';
 import { CryptoError, sha256 } from '@holdback/core/crypto';
 import { MAX_CIPHERTEXT_BYTES, StoreError, type CiphertextStore } from '@holdback/core/store';
-import { JUDGED_MAX_PLAINTEXT_BYTES } from '@holdback/judgment';
+import { JUDGED_MAX_PLAINTEXT_BYTES, listedNumbers } from '@holdback/judgment';
 import { ENVELOPE_SPEC } from './envelope-spec.js';
 import { FeedbackDesk, FeedbackError, MAX_REPORT_BYTES, parseReport, type FeedbackOptions } from './feedback.js';
 import { startupGuards } from './guards.js';
@@ -66,7 +66,7 @@ import type { Registry } from './registry.js';
 
 export { statusOf } from './problems.js';
 export const API_VERSION = 'v1';
-export const SCHEMA_VERSION = '0.21';
+export const SCHEMA_VERSION = '0.22';
 const MAX_BODY_BYTES = 1_048_576;
 export const BODY_READ_ON_BYTES = 1_048_576;
 export const bodyCeiling = (limit: number): number => Math.min(MAX_CIPHERTEXT_BYTES, limit + BODY_READ_ON_BYTES);
@@ -835,6 +835,7 @@ export class Operator {
         expired: !(Date.parse(this.settlementNow()) < Date.parse(r.registration.expiresAt)),
         bond: this.phaseOne ? 'none' : !read ? 'unknown' : hasBond(bond) ? 'bonded' : 'none',
         ...(defaultFor.length ? { defaultFor } : {}),
+        panelNumbers: listedNumbers(r.policy),
       },
     };
   }
@@ -1308,7 +1309,7 @@ export class Operator {
         if (!items.length) fail('not_found', `no judgment record for ${id} on this operator`);
         return { items };
       }
-      if (s.length === 4 && s[3] === 'deletion') return reg.deletion?.(id as Hex32) ?? fail('not_found', `no deletion record for ${id} on this operator: the rails delete a deal's readable content when it reaches its final state (ADR-0058)`);
+      if (s.length === 4 && s[3] === 'deletion') return reg.deletion?.(id as Hex32, this.signer) ?? fail('not_found', `no deletion record for ${id} on this operator: the rails delete a deal's readable content when it reaches its final state (ADR-0058)`);
       if (s.length === 4 && s[3] === 'key') {
         const recipient = q.get('recipient') ?? undefined;
         if (!isAddress(recipient)) fail('invalid_terms', 'key takes ?recipient=<address>');

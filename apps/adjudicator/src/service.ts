@@ -1041,7 +1041,7 @@ export class Adjudicator {
     const outcome: DecisionOutcome | null = impl.aggregation.signedOutcome(draft.aggregate.decision, { appeal, ...(task.firstOutcome ? { firstOutcome: task.firstOutcome } : {}) });
     let record: Judgment;
     try {
-      record = await this.#record(task, { ...draft, panel: { ...panelBase, ran: draft.panel.ran, members: draft.panel.members } });
+      record = await this.#record(task, { ...draft, panel: { ...panelBase, ran: draft.panel.ran, members: draft.panel.members, ...(draft.panel.numbers ? { numbers: draft.panel.numbers } : {}) } });
     } catch (e) {
       const held = this.#drafts.get(key);
       const store = this.#cfg.judgedStore;

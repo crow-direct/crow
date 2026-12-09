@@ -61,7 +61,7 @@ export interface Registry {
   now?(): Timestamp;
   judgment?(commitmentId: Hex32): Judgment | null;
   judgments?(commitmentId: Hex32): Judgment[];
-  deletion?(commitmentId: Hex32): DeletionRecord | null;
+  deletion?(commitmentId: Hex32, operator: Address): DeletionRecord | null;
 }
 
 export function simRegistry(chain: SimChain): Registry {

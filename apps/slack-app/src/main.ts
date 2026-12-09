@@ -12,6 +12,7 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const ID = /^[UWB][A-Z0-9]{2,20}$/;
 const NOTICES_MS = 5 * 60_000;
+const DRAIN_MS = 5000;
 
 export function readConfig(raw: J): Omit<Config, 'botUserId' | 'botId'> & { runner: string[]; alerts?: { channel: string; sellers?: WatchedSeller[]; operator?: string }; ownerCommand?: string[]; seller?: Omit<SellerConfig, 'botUserId' | 'teamId'> & { command?: string[]; api?: { base: string; credentialEnv: string } } } {
   const bad = (why: string): never => { throw new Error(`config: ${why}`); };
@@ -52,14 +53,14 @@ function readSeller(x: J, bad: (why: string) => never): Omit<SellerConfig, 'botU
   return { channel: x.channel, owners: x.owners, decimals, symbol: typeof x.symbol === 'string' ? x.symbol : 'tUSDC', ...(x.name ? { name: x.name } : {}), ...(x.command ? { command: x.command } : {}), ...(x.api ? { api: { base: x.api.base, credentialEnv: x.api.credentialEnv } } : {}) };
 }
 
-async function main(): Promise<void> {
+export async function main(o: { base?: string } = {}): Promise<void> {
   const botToken = process.env['SLACK_BOT_TOKEN'];
   const appToken = process.env['SLACK_APP_TOKEN'];
   if (!botToken?.startsWith('xoxb-') || !appToken?.startsWith('xapp-')) throw new Error('SLACK_BOT_TOKEN (xoxb-…) and SLACK_APP_TOKEN (xapp-…) must be set in the environment; nothing was started');
   const path = process.env['CROW_SLACK_CONFIG'];
   if (!path) throw new Error('CROW_SLACK_CONFIG names the config file');
   const cfg = readConfig(JSON.parse(readFileSync(path, 'utf8')));
-  const api = new SlackApi({ botToken, appToken });
+  const api = new SlackApi({ botToken, appToken, ...(o.base ? { base: o.base } : {}) });
   const me = await api.authTest();
   if (me.teamId !== cfg.teamId) throw new Error(`the bot token belongs to workspace ${me.teamId}, not the config's ${cfg.teamId}`);
   const log = (l: string) => console.error(`${new Date().toISOString()} ${l}`);
@@ -95,7 +96,17 @@ async function main(): Promise<void> {
     feedbackTick();
   }
   log(`Crow's Slack app started for workspace ${cfg.teamId}, ${cfg.channels.length} channel(s)`);
-  await runSocket(api, async (env) => { if (!(await seller?.handle(env))) await app.handle(env); }, { signal: stop.signal, log });
+  const handling = new Set<Promise<void>>();
+  await runSocket(api, (env) => {
+    const p = (async () => { if (!(await seller?.handle(env))) await app.handle(env); })();
+    handling.add(p);
+    p.then(() => handling.delete(p), () => handling.delete(p));
+    return p;
+  }, { signal: stop.signal, log });
+  const drained = Promise.allSettled([...handling]).then(() => app.idle()).then(() => true, () => true);
+  const done = await Promise.race([drained, new Promise<false>((ok) => setTimeout(() => ok(false), DRAIN_MS).unref())]);
+  log(done ? 'stopped on a signal' : `stopped on a signal; work still running after ${DRAIN_MS / 1000} s was cut off`);
+  process.exit(0);
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

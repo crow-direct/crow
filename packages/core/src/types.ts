@@ -733,6 +733,14 @@ export interface PanelMember {
   verdict?: JudgeVerdict | CodedRecordVerdict | SealedProseVerdict;
 }
 
+export interface PanelNumbers {
+  minFamilies: number;
+  minDecisionFamilies: number;
+  minValid: number;
+  acceptSupermajority: Fraction;
+  rejectSupermajority: Fraction;
+}
+
 export interface Judgment {
   commitmentId: Hex32;
   attempt: number;
@@ -751,6 +759,7 @@ export interface Judgment {
     beaconRound?: number;
     seed?: Hex32;
     members: PanelMember[];
+    numbers?: PanelNumbers;
   };
   aggregate: {
     decision: DecisionOutcome | 'cure';

@@ -103,6 +103,11 @@
       "version": "agg-9",
       "status": "kept",
       "since": "crow#983, ADR-0064, ADR-0068, 2026-12-09: agg-8 with the policy's decision family minimum per role (2 when absent) and no pass-over-fail tie rule; the shares sum to more than 1; carried beside agg-8, read only with template pair 3"
+    },
+    {
+      "version": "agg-10",
+      "status": "kept",
+      "since": "crow#1062, ADR-0064, ADR-0069, 2026-12-09: agg-9's rule, and a record whose panel judged states the numbers it ran under (panel.numbers), defaults included; carried beside agg-9, read only with template pair 3"
     }
   ],
   "registries": [

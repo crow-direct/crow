@@ -20,7 +20,7 @@ export interface Config {
 
 export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload' | 'respond'>;
 type LinkKind = 'register' | 'approve' | 'fund';
-type Link = { id: string; kind: LinkKind; url: string; until: number; body: string; channel?: string; ts?: string; responds?: Set<string>; following?: boolean };
+type Link = { id: string; kind: LinkKind; url: string; until: number; body: string; channel?: string; ts?: string; responds?: Set<string>; following?: boolean; tail?: J[] };
 export type LinkState = { state: 'open' | 'used' | 'cancelled' | 'expired' | 'closed'; at?: number; passkey?: string };
 const LINK_CODE = /^\/a\/([a-z]+(?:-[a-z]+){4})$/;
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -358,11 +358,15 @@ export class CrowSlackApp {
     const owners = line(...this.c.owner!.owners.map((o) => `<@${o}>`), asker);
     const check = sentence ? ` The page shows the sentence "${sentence}"; approve only if it matches.` : '';
     const body = `${owners} ${esc(ap.says)} Nothing changes until an owner approves it with their passkey (Face ID or Touch ID) on the page.${check}`;
+    const details = Array.isArray(ap.details) ? (ap.details as unknown[]).map(String).filter((l) => /^[\x20-\x7e]{1,400}$/.test(l)).slice(0, 20) : [];
+    const detailsText = `Details, every address in full:\n${details.map((l) => esc(l)).join('\n')}`.slice(0, 2900);
+    const tail = details.length ? [{ type: 'context', elements: [{ type: 'mrkdwn', text: detailsText, verbatim: true }] }] : [];
     const ts = await this.api.post({ channel, thread_ts: thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Open the approval page>`, blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
       { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Approve with passkey' }, url }] },
+      ...tail,
     ] });
-    this.follow({ kind: 'approve', url, until: this.untilOf(ap.expiresAt), body, channel, ts });
+    this.follow({ kind: 'approve', url, until: this.untilOf(ap.expiresAt), body, channel, ts, tail });
     const folder = String(ap.adopt?.newFolder ?? '');
     if (folder.startsWith('/')) void this.followAdoption(channel, thread, folder, asker).catch((e) => this.log(`adoption follow failed: ${(e as Error).message}`));
   }
@@ -567,7 +571,7 @@ export class CrowSlackApp {
       if (!end) continue;
       const said = this.linkLine(link.kind, end);
       const text = `${link.body}\n${said}`;
-      const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: link.body, verbatim: true } }, { type: 'section', text: { type: 'mrkdwn', text: said, verbatim: true } }];
+      const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: link.body, verbatim: true } }, { type: 'section', text: { type: 'mrkdwn', text: said, verbatim: true } }, ...(link.tail ?? [])];
       this.links.delete(link.id);
       if (link.responds?.size) {
         for (const url of link.responds) await this.api.respond(url, { replace_original: true, text, blocks }).catch((e) => this.log(`passkey link: could not replace a private message: ${(e as Error).message}`));

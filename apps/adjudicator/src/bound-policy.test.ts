@@ -4,7 +4,7 @@ import { keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { demoCsv, DOMAIN, makeCommitment, party, TestSettlement, tusd, type Party } from './_sim.js';
 import { checkPolicyBinding, defaultPolicy, KEPT_POLICIES, keptConsistency, parseKeptPolicies, policyHashOf, roleNumbers, type KeptPolicies } from './policy.js';
-import { Adjudicator, type AdjudicatorConfig } from './service.js';
+import { Adjudicator, recordHashOf, type AdjudicatorConfig } from './service.js';
 
 const entry = (id: string, family: string, provider: 'anthropic' | 'openai-compatible', stamp = '20260601') => ({ id, provider, family, model: `${id}-${stamp}`, status: 'active' as const });
 const load = (doc: RegistryDoc): LoadedRegistry => {
@@ -287,13 +287,14 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(keptConsistency()).toEqual([]);
   });
 
-  it('carries template pair 3, agg-6 to agg-9, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
+  it('carries template pair 3, agg-6 to agg-10, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
     const pair3 = KEPT_POLICIES.templatePairs.find((p) => p.promptTemplateHash === TEMPLATE_PAIR_3.firstHash);
     expect(pair3).toMatchObject({ appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, status: 'kept' });
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-6')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-7')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-8')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-9')?.status).toBe('kept');
+    expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-10')?.status).toBe('kept');
     expect(KEPT_POLICIES.default).toMatchObject({ promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' });
     const coded = defaultPolicy('t616/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-6' });
     expect(checkPolicyBinding(coded, policyHashOf(coded)).ok).toBe(true);
@@ -343,6 +344,31 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(r.decided.map((d) => [d.role, d.outcome])).toEqual([['primary', outcome]]);
     expect(s.state(c.id).kind).toBe(state);
     expect(a.models().every((m) => m.startsWith('claude-'))).toBe(true);
+  });
+
+  const two3 = { numerator: 2, denominator: 3 };
+  it.each([
+    ['agg-10 with no decision family minimum: the record states the default of 2', 'agg-10', {}, { minFamilies: 1, minDecisionFamilies: 2, minValid: 2, acceptSupermajority: two3, rejectSupermajority: two3 }],
+    ['agg-10 with decisions resting on one family', 'agg-10', { minDecisionFamilies: 1 }, { minFamilies: 1, minDecisionFamilies: 1, minValid: 2, acceptSupermajority: two3, rejectSupermajority: two3 }],
+    ['agg-9: the record states no numbers, so its replay hash stays', 'agg-9', { minDecisionFamilies: 1 }, undefined],
+  ] as const)('through the service, the judgment record states the panel numbers it ran under (ADR-0064 decision 3, ADR-0069): %s', async (_name, aggregationVersion, over, numbers) => {
+    const s = new TestSettlement();
+    const policy = coded9({ aggregationVersion, minFamilies: 1, minFamiliesAppeal: 1, ...over });
+    const a = bench(A, 'bench-a', s, { policy, registry: ONE_FAMILY });
+    bench(B, 'bench-b', s, { policy: { ...policy, id: 'bench-b/p1' }, registry: ONE_FAMILY });
+    bench(C, 'bench-c', s, { policy: { ...policy, id: 'bench-c/p1' }, registry: ONE_FAMILY });
+    const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(policy), registryHash: ONE_FAMILY.hash, buyer: BUYER, seller: SELLER });
+    s.offer(c);
+    expect((await a.adj.runOnce()).accepted).toEqual([c.id]);
+    s.fund(c.id);
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(c.id, demoCsv(), [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
+    s.at('2026-11-01T10:00:30Z');
+    expect((await a.adj.runOnce()).decided).toHaveLength(1);
+    const record = [...s.records.values()][0]!;
+    expect(record.panel.ran).toBe(true);
+    expect(record.panel.numbers).toEqual(numbers);
+    expect(recordHashOf(record)).toBe(record.recordHash);
   });
 
   it.each([

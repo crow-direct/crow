@@ -124,6 +124,21 @@ describe('POST /v1/adjudicators', () => {
     expect(posted.body.policy).toMatchObject({ minFamilies: 1, minDecisionFamilies: 1, rejectSupermajority: { numerator: 1, denominator: 2 } });
   });
 
+  it('serves each role panel numbers with the defaults filled in, and the policy as registered (ADR-0064 decision 3, ADR-0069)', async () => {
+    const r = await registration();
+    expect('minDecisionFamilies' in r.policy || 'minDecisionFamiliesAppeal' in r.policy).toBe(false);
+    expect((await register(r)).status).toBe(200);
+    const served = (await call('GET', `/v1/adjudicators/${outsider.address}`)).body;
+    const two3 = { numerator: 2, denominator: 3 };
+    expect(served.observed.panelNumbers).toEqual({
+      firstInstance: { minFamilies: r.policy.minFamilies, minDecisionFamilies: 2, minValid: r.policy.minValid, acceptSupermajority: two3, rejectSupermajority: two3 },
+      appeal: { minFamilies: r.policy.minFamiliesAppeal, minDecisionFamilies: 2, minValid: r.policy.minValidAppeal, acceptSupermajority: two3, rejectSupermajority: two3 },
+    });
+    expect(served.policy).toEqual(r.policy);
+    expect(canonicalKeccak(served.policy)).toBe(served.policyHash);
+    expect(await verifyRegistration(domain, served)).toBe(true);
+  });
+
   it('stores the canonical spelling: whole-second Z times, a low-s signature with v 27 or 28', async () => {
     const r = await registration();
     const { issuedAt, expiresAt, signature } = r.registration;

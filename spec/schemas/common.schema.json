@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.21/common.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.22/common.schema.json",
   "title": "Common definitions",
   "$defs": {
     "Address": {
@@ -296,6 +296,38 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100
+        }
+      }
+    },
+    "PanelNumbers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minFamilies",
+        "minDecisionFamilies",
+        "minValid",
+        "acceptSupermajority",
+        "rejectSupermajority"
+      ],
+      "description": "One role's panel numbers with the defaults filled in (ADR-0064 decision 3, ADR-0069): the model families the panel seats, the families a decision rests on (2 when the policy is silent), the valid verdicts it needs, and the accept and reject shares",
+      "properties": {
+        "minFamilies": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minDecisionFamilies": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minValid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptSupermajority": {
+          "$ref": "#/$defs/Fraction"
+        },
+        "rejectSupermajority": {
+          "$ref": "#/$defs/Fraction"
         }
       }
     },

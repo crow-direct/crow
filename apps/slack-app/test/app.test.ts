@@ -450,7 +450,7 @@ describe('owner commands', () => {
   it('posts the budget link for a new seller, then says when the runner moved to the new agent', async () => {
     let live = 0;
     const own = fakeRunner((args) => {
-      if (args[0] === 'plan') return { lines: [{ approve: { action: 'budget', says: 'Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab).', url: 'https://approve.crow.direct/r?action=budget&vault=0xbe&agent=0xa2&from=1&rules=0x00&seller=0x01&seller=0x02&expires=1', adopt: { newAgent: '0xa2', newFolder: '/agent-0a1b2c3d' } } }] };
+      if (args[0] === 'plan') return { lines: [{ approve: { action: 'budget', says: 'Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, the robotics lab (new)).', details: [`the robotics lab: paid at 0x${'69'.repeat(20)}; disputes decided by 0x${'7c'.repeat(20)}, backup 0x${'6d'.repeat(20)}, appeals heard by 0x${'0c'.repeat(20)}`, 'bad <!channel> ‮ line'], url: 'https://approve.crow.direct/r?action=budget&vault=0xbe&agent=0xa2&from=1&rules=0x00&seller=0x01&seller=0x02&expires=1', adopt: { newAgent: '0xa2', newFolder: '/agent-0a1b2c3d' } } }] };
       if (args[0] === 'adopt') return { lines: [++live < 3 ? { status: 'waiting' } : { status: 'done', newAgent: '0xa2' }] };
       return {};
     });
@@ -458,6 +458,8 @@ describe('owner commands', () => {
     await a.handle(mention({ user: 'UOWNER', ts: '1764670031.000100', text: '<@UCROW> add seller the robotics lab' }));
     assert.deepEqual(own.calls[0]!.args, ['plan', '/owner', 'seller', 'the', 'robotics', 'lab']);
     assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOWNER> Give a new agent key the current budget under the staged rules with-lab\.json/);
+    assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /0x6969/);
+    assert.equal(made('chat.postMessage')[0]!.body.blocks[2].elements[0].text, `Details, every address in full:\nthe robotics lab: paid at 0x${'69'.repeat(20)}; disputes decided by 0x${'7c'.repeat(20)}, backup 0x${'6d'.repeat(20)}, appeals heard by 0x${'0c'.repeat(20)}`);
     await until(() => made('chat.postMessage').some((c) => /new budget is live/.test(String(c.body.text))));
     assert.deepEqual(own.calls.filter((c) => c.args[0] === 'adopt').map((c) => c.args), [['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d']]);
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The new budget is live. Agent 0xa2 now buys under the new rules.');
@@ -920,6 +922,20 @@ describe('a passkey button after it is used', () => {
       assert.ok(!live(done), name);
       assert.equal(said(done), want, name);
     }
+  });
+
+  it('keeps the full-address details under the closed approval, so only the button goes', async () => {
+    const page = approvePage({ [`/requests/${CODE}`]: [{ state: 'approved', approvedAt: NOW_S, passkey: NAME }] });
+    const details = [`the robotics lab: paid at 0x${'69'.repeat(20)}`];
+    const own = fakeRunner(() => ({ lines: [{ approve: { action: 'sellers', says: 'Let the agent pay the robotics lab.', url: CODE_LINK, expiresAt: NOW_S + 3600, details } }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1, fetch: page.f });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764672500.000100', text: '<@UCROW> add seller the robotics lab' }));
+    await until(() => made('chat.update').length === 1);
+    const done = made('chat.update')[0]!.body;
+    assert.ok(!live(done));
+    assert.deepEqual(done.blocks.map((b: J) => b.type), ['section', 'section', 'context']);
+    assert.equal(done.blocks[1].text.text, `Approved with passkey "${NAME}" at 09:00 UTC.`);
+    assert.equal(done.blocks[2].elements[0].text, `Details, every address in full:\n${details[0]}`);
   });
 
   it('replaces the private register message of every owner who clicked, not only the last', async () => {

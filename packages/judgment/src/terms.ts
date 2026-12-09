@@ -1,4 +1,4 @@
-import type { AcceptanceSpec, AdjudicatorPolicy, Bps, Criterion, DeterministicCheck, Fraction } from '@holdback/core';
+import type { AcceptanceSpec, AdjudicatorPolicy, Bps, Criterion, DeterministicCheck, Fraction, PanelNumbers } from '@holdback/core';
 
 export type { Bps, Fraction };
 export type JudgmentCheck = DeterministicCheck;
@@ -8,6 +8,24 @@ export type JudgmentAcceptance = Pick<AcceptanceSpec, 'deterministicChecks' | 'r
 export type JudgmentPolicy = Pick<AdjudicatorPolicy, 'minValid' | 'minFamilies' | 'rationaleMaxChars' | 'acceptSupermajority' | 'rejectSupermajority'> & { minDecisionFamilies?: number };
 
 export const DEFAULT_DECISION_FAMILIES = 2;
+
+export function statedNumbers(p: Pick<JudgmentPolicy, 'minFamilies' | 'minValid' | 'acceptSupermajority' | 'rejectSupermajority' | 'minDecisionFamilies'>): PanelNumbers {
+  return {
+    minFamilies: p.minFamilies,
+    minDecisionFamilies: p.minDecisionFamilies ?? DEFAULT_DECISION_FAMILIES,
+    minValid: p.minValid,
+    acceptSupermajority: { numerator: p.acceptSupermajority.numerator, denominator: p.acceptSupermajority.denominator },
+    rejectSupermajority: { numerator: p.rejectSupermajority.numerator, denominator: p.rejectSupermajority.denominator },
+  };
+}
+
+export function listedNumbers(policy: AdjudicatorPolicy): { firstInstance: PanelNumbers; appeal: PanelNumbers } {
+  const shares = { acceptSupermajority: policy.acceptSupermajority, rejectSupermajority: policy.rejectSupermajority };
+  return {
+    firstInstance: statedNumbers({ minFamilies: policy.minFamilies, minValid: policy.minValid, ...shares, ...(policy.minDecisionFamilies !== undefined ? { minDecisionFamilies: policy.minDecisionFamilies } : {}) }),
+    appeal: statedNumbers({ minFamilies: policy.minFamiliesAppeal, minValid: policy.minValidAppeal, ...shares, ...(policy.minDecisionFamiliesAppeal !== undefined ? { minDecisionFamilies: policy.minDecisionFamiliesAppeal } : {}) }),
+  };
+}
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= lo && n <= hi;
 
