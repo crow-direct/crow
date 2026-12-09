@@ -18,6 +18,8 @@ const WALLET_ABI = parseAbi([
   'struct Call { address target; uint256 value; bytes data; }',
   'function execute(address target, uint256 value, bytes data) payable',
   'function executeBatch(Call[] calls) payable',
+  'function nextOwnerIndex() view returns (uint256)',
+  'function ownerAtIndex(uint256 index) view returns (bytes)',
 ]);
 const VAULT_FACTORY_ABI = parseAbi([
   'function create(address principal, address token, bytes32 salt) returns (address)',
@@ -158,12 +160,30 @@ export interface OwnerChain {
   balance(vault: Address): Promise<bigint>;
   budget(vault: Address, grantId: bigint): Promise<Budget>;
   principalOf(vault: Address): Promise<Address>;
+  soleOwner(account: Address): Promise<boolean>;
   holdsBudget(vault: Address, agent: Address): Promise<boolean>;
   findForAgent(agent: Address): Promise<AgentVault[]>;
   gasForAgent(agent: Address): Promise<{ sent: bigint; balance: bigint }>;
   gasAllowed(agent: Address): boolean;
   allowGas(agent: Address): void;
   forget(hash: Hex): void;
+}
+
+export interface WalletReads {
+  nextOwnerIndex(account: Address): Promise<bigint>;
+  ownerAtIndex(account: Address, index: bigint): Promise<Hex>;
+  walletOf(owners: Hex[]): Promise<Address>;
+}
+
+export async function soleOwnerOf(account: Address, read: WalletReads): Promise<boolean> {
+  try {
+    if ((await read.nextOwnerIndex(account)) !== 1n) return false;
+    const key = await read.ownerAtIndex(account, 0n);
+    if (!/^0x[0-9a-fA-F]{128}$/.test(key)) return false;
+    return (await read.walletOf([key])).toLowerCase() === account.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 function caps(a: Extract<Action, { kind: 'grant' }>) {
@@ -522,6 +542,12 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     balance: (vault) => reader.readContract({ address: cfg.token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [vault] }),
 
     principalOf: (vault) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
+
+    soleOwner: (account) => soleOwnerOf(account, {
+      nextOwnerIndex: (a) => reader.readContract({ address: a, abi: WALLET_ABI, functionName: 'nextOwnerIndex' }),
+      ownerAtIndex: (a, i) => reader.readContract({ address: a, abi: WALLET_ABI, functionName: 'ownerAtIndex', args: [i] }),
+      walletOf: (owners) => reader.readContract({ address: COINBASE_WALLET_FACTORY, abi: WALLET_FACTORY_ABI, functionName: 'getAddress', args: [owners, 0n] }),
+    }),
 
     async holdsBudget(vault, agent) {
       if (!(await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'isVault', args: [vault] }).catch(() => false))) return false;

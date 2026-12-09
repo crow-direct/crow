@@ -388,8 +388,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
         if (done.action.kind === 'pause' && !done.action.paused && fromCode && done.agent) {
           const by = book.get(fromCode)?.agent?.toLowerCase();
           const key = done.vault.toLowerCase();
+          const sole = by === done.agent.toLowerCase() && !vaultMeta.get(key)?.by && (await owner.principalOf(done.vault).then((p) => owner.soleOwner(p)).catch(() => false));
           const was = vaultMeta.get(key);
-          if (by && by === done.agent.toLowerCase() && !was?.by) {
+          if (by && sole && !was?.by) {
             const meta: VaultMeta = { ...was, by };
             vaultMeta.set(key, meta);
             metaStore?.save(key, meta);

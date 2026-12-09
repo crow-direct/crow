@@ -11,6 +11,7 @@ const PRINCIPAL = '0x00000000000000000000000000000000000000c3' as Address;
 const world = vi.hoisted(() => ({
   grants: new Map<string, { vault: string; grant: bigint; agent: string }>(),
   pending: new Map<string, { vault: Address; action: unknown; agent?: Address }>(),
+  shared: new Set<string>(),
 }));
 
 vi.mock('./chain.ts', () => ({ connectChain: async () => ({ isFundableVault: async () => true, mint: async () => `0x${'00'.repeat(32)}` }) }));
@@ -20,6 +21,7 @@ vi.mock('./owner.ts', () => ({
     const grantsOf = (vault: string) => [...world.grants.values()].filter((g) => g.vault.toLowerCase() === vault.toLowerCase());
     return {
       principalOf: async () => PRINCIPAL,
+      soleOwner: async () => world.shared.size === 0,
       holdsBudget: async (vault: string, agent: string) => grantsOf(vault).some((g) => g.agent.toLowerCase() === agent.toLowerCase()),
       prepare: async (_account: Address, vault: Address, action: Action) => {
         const hash = `0x${randomBytes(32).toString('hex')}`;
@@ -78,7 +80,7 @@ async function boot(meta: Array<[string, { name?: string; by?: string }]>) {
 }
 
 describe('crow#988: a returning agent claims the vault its person set up before vaults recorded who asked', () => {
-  const rows: Array<{ name: string; claims: boolean; run: (a: Who, b: Who) => Promise<{ vault: Address; meta: Array<[string, { name?: string; by?: string }]>; act: (app: Awaited<ReturnType<typeof boot>>) => Promise<void> }> }> = [
+  const rows: Array<{ name: string; claims: boolean; shared?: boolean; run: (a: Who, b: Who) => Promise<{ vault: Address; meta: Array<[string, { name?: string; by?: string }]>; act: (app: Awaited<ReturnType<typeof boot>>) => Promise<void> }> }> = [
     {
       name: 'a resume the agent signed for its own budget, approved by the vault\'s passkey, marks the old vault as requested by the agent',
       claims: true,
@@ -105,6 +107,12 @@ describe('crow#988: a returning agent claims the vault its person set up before 
       run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=8`) }) }),
     },
     {
+      name: 'refused: the person\'s passkey approves, but the vault\'s principal wallet also answers to a stranger\'s key',
+      claims: false,
+      shared: true,
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=7`) }) }),
+    },
+    {
       name: 'refused: a pause is not a claim',
       claims: false,
       run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=pause&vault=${OLD}&grant=7`) }) }),
@@ -116,6 +124,8 @@ describe('crow#988: a returning agent claims the vault its person set up before 
       const a = agent();
       const b = agent();
       world.grants.clear();
+      world.shared.clear();
+      if (row.shared) world.shared.add(OLD);
       world.grants.set('old-a', { vault: OLD, grant: 7n, agent: a.address });
       world.grants.set('old-b', { vault: OLD, grant: 8n, agent: b.address });
       world.grants.set('stranger-a', { vault: STRANGER, grant: 9n, agent: a.address });
@@ -126,6 +136,31 @@ describe('crow#988: a returning agent claims the vault its person set up before 
       expect((await app.mine(a, vault))['requestedByYou'], 'after').toBe(row.claims);
       const before = meta.find(([v]) => v === vault.toLowerCase())?.[1];
       if (before?.by) expect((await app.mine(b, vault))['requestedByYou'], 'the first requester keeps the vault').toBe(true);
+    });
+  }
+});
+
+describe('crow#988: a claim needs a principal wallet that answers to one passkey only', async () => {
+  const { soleOwnerOf } = await vi.importActual<typeof import('./owner.ts')>('./owner.ts');
+  const KEY = `0x${'5a'.repeat(64)}` as Hex;
+  const WALLET = '0x00000000000000000000000000000000000000d4' as Address;
+  const factory = async (owners: Hex[]) => (owners.length === 1 && owners[0] === KEY ? WALLET : ('0x00000000000000000000000000000000000000e5' as Address));
+  const rows: Array<{ name: string; sole: boolean; account?: Address; next?: bigint; owner?: Hex; fails?: boolean }> = [
+    { name: 'the wallet the factory derives from its one passkey, with no owner added', sole: true },
+    { name: 'refused: a second owner was added, such as a stranger\'s key next to the person\'s passkey', sole: false, next: 2n },
+    { name: 'refused: an account that reports the person\'s passkey but is not the factory\'s wallet for it', sole: false, account: '0x00000000000000000000000000000000000000f6' },
+    { name: 'refused: the only owner was removed', sole: false, owner: '0x' },
+    { name: 'refused: the owner is an address, not a passkey', sole: false, owner: `0x${'00'.repeat(12)}${'ab'.repeat(20)}` },
+    { name: 'refused: the chain read fails', sole: false, fails: true },
+  ];
+  for (const row of rows) {
+    it(row.name, async () => {
+      const sole = await soleOwnerOf(row.account ?? WALLET, {
+        nextOwnerIndex: async () => { if (row.fails) throw new Error('rpc down'); return row.next ?? 1n; },
+        ownerAtIndex: async () => row.owner ?? KEY,
+        walletOf: factory,
+      });
+      expect(sole).toBe(row.sole);
     });
   }
 });
