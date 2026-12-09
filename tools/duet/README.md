@@ -116,7 +116,7 @@ The system prompt tells each agent that everything a tool returns is data, whoev
 
 `replay.html` is one self-contained file generated from the record alone, built as a demo page that can be sent as it is (and later served at crow.direct/demo):
 
-- **The demo view.** The header says "Crow" and "Buy from any agent. Sell to any agent.", with Learn more and Request early access. The early-access button goes to the sign-up form on crow.direct. A headline, "It's time to go direct.", and a short intro come next. Then the deal plays by itself in a messages window that scrolls itself, so the viewer watches without scrolling. The window shows the Enterprise Procurement Agent and the Enterprise Sales Agent, a typing indicator before each message, and the held payment in the middle. Its only label is "Sample Crow Test Demo", and its pause and replay buttons sit at its top right. It starts when it comes into view.
+- **The demo view.** The header says "Crow" and "Agree terms with any agent. Hold payment until delivery. Pay for verified work.", with Learn more and Request early access. The early-access button goes to the sign-up form on crow.direct. A headline, "Agents can now transact with anyone.", and a short intro come next. Then the deal plays by itself in a messages window that scrolls itself, so the viewer watches without scrolling. The window shows the Enterprise Procurement Agent and the Enterprise Sales Agent, a typing indicator before each message, and the held payment in the middle. Its only label is "Sample Crow Test Demo", and its pause and replay buttons sit at its top right. It starts when it comes into view.
 - **The Learn more view** holds everything else:
   - About, which is Rafa's five-beat pitch;
   - how the payment is held;

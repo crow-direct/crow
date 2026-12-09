@@ -196,7 +196,7 @@ export type Ending = 'paid' | 'refunded' | 'declined' | 'held' | 'stopped' | 'no
 
 export const PITCH = {
   title: 'Crow',
-  descriptor: 'Buy from any agent. Sell to any agent.',
+  descriptor: 'Agree terms with any agent. Hold payment until delivery. Pay for verified work.',
   beats: [
     { label: 'Problem', text: 'Your agents can now find almost any vendor they need, and almost any buyer for what you sell. Finding is not the hard part. Closing is. Two companies with no contract between them, and no systems connected, still have to agree what will be delivered and commit to it.' },
     { label: 'Today', text: 'So the deal goes back to people: a contract, redlines, an invoice and, when it goes wrong, a dispute. That takes days, often weeks, sometimes months. It limits your operations and your growth, even with vendors you already trust and customers who buy from you again and again.' },
@@ -215,11 +215,11 @@ export const PITCH = {
 };
 
 export const HERO = {
-  headline: "It's time to go direct.",
+  headline: 'Agents can now transact with anyone.',
   intro: 'With Crow, any two agents can find each other and close a deal on their own: they agree the terms up front, the payment waits in a payment hold, and the seller is paid the moment the work passes. If the work fails or never arrives, the buyer gets the price back. Watch one deal below.',
   demoLabel: 'Sample Crow Test Demo',
   learnIntro: 'Two companies\' agents agree the checks, the payment waits in a payment hold, and the seller is paid the moment the work passes, or the buyer gets the price back. Here is how it works, and the details of the demo deal: one sample purchase between two agents.',
-  closing: 'Live in early access on test money.',
+  closing: 'Test network only.',
 };
 export const CROW_MARK = /\sd="([^"]+)"/.exec(readFileSync(new URL('./crow-mark.svg', import.meta.url), 'utf8'))?.[1] ?? '';
 const markSvg = (fill: string, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true"><path fill="${fill}" fill-rule="evenodd" d="${CROW_MARK}"/></svg>`;

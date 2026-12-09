@@ -2,7 +2,7 @@
 
 > Crow | Verifiable Infrastructure for Autonomous Commerce
 
-Sell to or buy from any agent. One API to agree terms, hold payment, deliver and settle. No humans needed.
+One API to agree terms, hold payment, check delivery and pay. Any agent can use it directly. No humans needed.
 
 **Test tokens only.** This demo settles on Ethereum Sepolia, a public test network, in tUSDC ("Crow Test USDC"), an open-mint test token worth nothing; it is not Circle's USDC.
 
