@@ -172,14 +172,20 @@ function settingWords(k: (typeof SETTINGS)[number], before: Rules, after: Rules,
   return `${k}: before ${plain(jcs(before[k] ?? null), 60)}; after ${plain(jcs(after[k] ?? null), 60)}.`;
 }
 
+const fieldsChanged = (a: object, b: object) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same((a as J)[k], (b as J)[k])).sort().map((k) => plain(k, 40)).join(', ');
+
 export function allowsWords(current: Rules, next: Rules, c: RulesChange, decimals: number): string[] {
   const out: string[] = [];
   for (const id of c.tasksAdded) out.push(`New purchase ${taskWords(next.tasks.find((t) => t.id === id)!, next, decimals)}`);
-  for (const id of c.tasksChanged) out.push(`Changed purchase ${taskWords(next.tasks.find((t) => t.id === id)!, next, decimals)}`);
+  for (const id of c.tasksChanged) {
+    const t = next.tasks.find((x) => x.id === id)!;
+    out.push(`Changed purchase (${fieldsChanged(current.tasks.find((x) => x.id === id)!, t)} changed) ${taskWords(t, next, decimals)}`);
+  }
   for (const id of c.tasksRemoved) out.push(`Removed purchase ${plain(id, 40)}: the new agent key can no longer buy it.`);
   for (const id of [...c.sellersAdded, ...c.sellersChanged]) {
     const v = next.vendors.find((x) => x.id === id)!;
-    out.push(`${c.sellersAdded.includes(id) ? 'New' : 'Changed'} seller ${plain(v.name ?? v.id, 60)} (${plain(v.id, 40)}, ${v.seller}${v.payout ? `, paid at ${v.payout}` : ''}): ${v.policy === 'refuse' ? 'every purchase refused' : v.policy === 'ask' ? 'an approver decides each purchase' : 'purchases within each task\'s limits'}.`);
+    const was = current.vendors.find((x) => x.seller === v.seller);
+    out.push(`${was ? `Changed seller (${fieldsChanged(was, v)} changed)` : 'New seller'} ${plain(v.name ?? v.id, 60)} (${plain(v.id, 40)}, ${v.seller}${v.payout ? `, paid at ${v.payout}` : ''}): ${v.policy === 'refuse' ? 'every purchase refused' : v.policy === 'ask' ? 'an approver decides each purchase' : 'purchases within each task\'s limits'}.`);
   }
   for (const id of c.sellersRemoved) out.push(`Removed seller ${plain(id, 40)}: the new budget cannot pay it.`);
   for (const k of c.settings) out.push(settingWords(k as (typeof SETTINGS)[number], current, next, decimals));

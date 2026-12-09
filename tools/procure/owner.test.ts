@@ -180,7 +180,7 @@ describe('the owner signer', () => {
     const p = await planTask(w);
     expect(p.changes).toMatchObject({ tasksAdded: ['protocols'], tasksChanged: ['squares'], sellersRemoved: ['robotics-lab'] });
     expect(p.allows).toContain('Removed seller robotics-lab: the new budget cannot pay it.');
-    expect(p.allows!.some((l) => l.startsWith('Changed purchase squares: "squares" from Crow\'s test seller (crow-test). It buys on its own up to 3 tUSDC'))).toBe(true);
+    expect(p.allows!.some((l) => l.startsWith('Changed purchase (autoLimit changed) squares: "squares" from Crow\'s test seller (crow-test). It buys on its own up to 3 tUSDC'))).toBe(true);
   });
 
   it('refuses a staged rules file that changes nothing, byte for byte or only reformatted', async () => {
