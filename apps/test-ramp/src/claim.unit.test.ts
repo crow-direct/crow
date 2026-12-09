@@ -61,12 +61,19 @@ async function boot(meta: Array<[string, { name?: string; by?: string }]>) {
     const res = await app(new Request(`https://approve.crow.direct${path}`, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), '198.51.100.9');
     return { status: res.status, json: (await res.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   };
-  const signed = async (who: Who, query: string) => {
+  const open = async (who: Who, query: string) => {
     const expiresAt = Math.floor(Date.now() / 1000) + 1800;
     const signature = await privateKeyToAccount(who.key).signMessage({ message: requestMessage(query, expiresAt) });
-    const r = await call('POST', '/requests', { query, agent: who.address, expiresAt, signature });
+    return call('POST', '/requests', { query, agent: who.address, expiresAt, signature });
+  };
+  const signed = async (who: Who, query: string) => {
+    const r = await open(who, query);
     expect(r.status, JSON.stringify(r.json)).toBe(201);
     return String(r.json['url']).split('/a/')[1]!;
+  };
+  const malformed = async (who: Who, query: string) => {
+    const r = await open(who, query);
+    expect(r.status, JSON.stringify(r.json)).toBe(400);
   };
   const approve = async (input: { code: string } | { query: string }) => {
     const prepared = await call('POST', '/r/prepare-action', input);
@@ -76,41 +83,56 @@ async function boot(meta: Array<[string, { name?: string; by?: string }]>) {
     expect(done.status, JSON.stringify(done.json)).toBe(200);
   };
   const mine = async (who: Who, vault: Address) => ((await call('GET', `/agent/${who.address}`)).json['vaults'] as Array<Record<string, unknown>>).find((v) => String(v['vault']).toLowerCase() === vault.toLowerCase())!;
-  return { signed, approve, mine };
+  return { signed, malformed, approve, mine };
 }
 
 describe('crow#988: a returning agent claims the vault its person set up before vaults recorded who asked', () => {
   const rows: Array<{ name: string; claims: boolean; shared?: boolean; run: (a: Who, b: Who) => Promise<{ vault: Address; meta: Array<[string, { name?: string; by?: string }]>; act: (app: Awaited<ReturnType<typeof boot>>) => Promise<void> }> }> = [
     {
-      name: 'a resume the agent signed for its own budget, approved by the vault\'s passkey, marks the old vault as requested by the agent',
+      name: 'a claim the agent signed for its own budget, approved by the vault\'s only passkey, marks the old vault as requested by the agent',
       claims: true,
-      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=7`) }) }),
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=claim&vault=${OLD}&grant=7`) }) }),
     },
     {
       name: 'a vault set up without a signed request (a meta record with no requester) is claimable the same way',
       claims: true,
-      run: async (a) => ({ vault: OLD, meta: [[OLD.toLowerCase(), {}]], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=7`) }) }),
+      run: async (a) => ({ vault: OLD, meta: [[OLD.toLowerCase(), {}]], act: async (app) => app.approve({ code: await app.signed(a, `action=claim&vault=${OLD}&grant=7`) }) }),
     },
     {
-      name: 'refused: the stranger who controls a vault with a budget for the agent approves a resume the agent never signed',
+      name: 'refused: a plain resume the agent signed, approved by the vault\'s only passkey, never claims (a counterparty paused the budget it gave the agent)',
       claims: false,
-      run: async () => ({ vault: STRANGER, meta: [], act: async (app) => app.approve({ query: `action=resume&vault=${STRANGER}&grant=9` }) }),
+      run: async (a) => ({ vault: STRANGER, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${STRANGER}&grant=9`) }) }),
+    },
+    {
+      name: 'refused: an intent field outside the action (action=resume&claim=1) never claims',
+      claims: false,
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=7&claim=1`) }) }),
+    },
+    {
+      name: 'refused: a claim with a wrong intent field (no budget number, or a misspelt action) is not opened',
+      claims: false,
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => { await app.malformed(a, `action=claim&vault=${OLD}`); await app.malformed(a, `action=Claim&vault=${OLD}&grant=7`); } }),
+    },
+    {
+      name: 'refused: a claim link the agent never signed, approved by the vault\'s owner on their own',
+      claims: false,
+      run: async () => ({ vault: STRANGER, meta: [], act: async (app) => app.approve({ query: `action=claim&vault=${STRANGER}&grant=9` }) }),
     },
     {
       name: 'refused: a vault already marked as another agent\'s stays theirs',
       claims: false,
-      run: async (a, b) => ({ vault: OLD, meta: [[OLD.toLowerCase(), { name: 'Acme main', by: b.address.toLowerCase() }]], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=7`) }) }),
+      run: async (a, b) => ({ vault: OLD, meta: [[OLD.toLowerCase(), { name: 'Acme main', by: b.address.toLowerCase() }]], act: async (app) => app.approve({ code: await app.signed(a, `action=claim&vault=${OLD}&grant=7`) }) }),
     },
     {
-      name: 'refused: the agent signs a resume for another agent\'s budget in the same vault',
+      name: 'refused: the agent signs a claim for another agent\'s budget in the same vault',
       claims: false,
-      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=8`) }) }),
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=claim&vault=${OLD}&grant=8`) }) }),
     },
     {
       name: 'refused: the person\'s passkey approves, but the vault\'s principal wallet also answers to a stranger\'s key',
       claims: false,
       shared: true,
-      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=resume&vault=${OLD}&grant=7`) }) }),
+      run: async (a) => ({ vault: OLD, meta: [], act: async (app) => app.approve({ code: await app.signed(a, `action=claim&vault=${OLD}&grant=7`) }) }),
     },
     {
       name: 'refused: a pause is not a claim',

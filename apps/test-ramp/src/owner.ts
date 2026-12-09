@@ -60,7 +60,7 @@ export type Action =
   | { kind: 'withdraw'; usd: string }
   | { kind: 'setup'; request: SetupRequest }
   | { kind: 'limits'; grant: bigint; perPurchase?: string; perDay?: string; total?: string; days?: string }
-  | { kind: 'pause'; grant: bigint; paused: boolean }
+  | { kind: 'pause'; grant: bigint; paused: boolean; claim?: true }
   | { kind: 'budget'; agent: Address; rules?: Hex; from?: bigint; limits?: { perPurchase: string; perDay: string; total: string; days: string }; close: boolean; sellers: string[] }
   | { kind: 'sellers'; grant: bigint; add: string[]; remove: string[] };
 
@@ -425,7 +425,9 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
         if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
         agent = g.controller;
         inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setPaused', args: [action.grant, action.paused, '0x'] });
-        display = [action.paused ? `Pause spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}. It can't buy anything until you resume it.` : `Resume spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}, within its current limits.`];
+        display = action.claim
+          ? [`This vault is yours: agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)} may buy from it, within its current limits.`]
+          : [action.paused ? `Pause spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}. It can't buy anything until you resume it.` : `Resume spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}, within its current limits.`];
       } else if (action.kind === 'budget') {
         const root = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [account] });
         if (root === 0n) throw new RangeError('This passkey does not control that vault.');

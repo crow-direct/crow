@@ -147,7 +147,7 @@ export function checkRequest(params: URLSearchParams): Checked {
   return { request, summary, warnings };
 }
 
-export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'budget' | 'sellers';
+export type LinkAction = 'setup' | 'status' | 'fund' | 'withdraw' | 'limits' | 'pause' | 'resume' | 'claim' | 'budget' | 'sellers';
 
 const COUNTERPARTY = /^0x[0-9a-fA-F]{64}$/;
 
@@ -279,6 +279,12 @@ function checkAction(params: URLSearchParams): CheckedLink {
     const summary = action === 'pause'
       ? ['Pause your agent\'s spending now', 'It can\'t buy anything until you resume it; money already in purchases is unaffected']
       : ['Resume your agent\'s spending, within its current limits'];
+    return { action, passkey: true, summary, warnings: [], vault, grant };
+  }
+  if (action === 'claim') {
+    const vault = vaultOf(params);
+    const grant = grantOf(params);
+    const summary = [`Confirm that your Crow Vault ${short(vault)} is yours, so your agent may buy from it`, 'Approve only if you set up this vault yourself', 'Its budget and limits stay as they are; if its spending was paused, it turns back on'];
     return { action, passkey: true, summary, warnings: [], vault, grant };
   }
   if (action === 'budget') {
