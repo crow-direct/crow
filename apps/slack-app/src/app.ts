@@ -349,9 +349,12 @@ export class CrowSlackApp {
     const owners = line(...this.c.owner!.owners.map((o) => `<@${o}>`), asker);
     const check = sentence ? ` The page shows the sentence "${sentence}"; approve only if it matches.` : '';
     const body = `${owners} ${esc(ap.says)} Nothing changes until an owner approves it with their passkey (Face ID or Touch ID) on the page.${check}`;
+    const details = Array.isArray(ap.details) ? (ap.details as unknown[]).map(String).filter((l) => /^[\x20-\x7e]{1,400}$/.test(l)).slice(0, 20) : [];
+    const detailsText = `Details, every address in full:\n${details.map((l) => esc(l)).join('\n')}`.slice(0, 2900);
     await this.api.post({ channel, thread_ts: thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Open the approval page>`, blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
       { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Approve with passkey' }, url }] },
+      ...(details.length ? [{ type: 'context', elements: [{ type: 'mrkdwn', text: detailsText, verbatim: true }] }] : []),
     ] });
     const folder = String(ap.adopt?.newFolder ?? '');
     if (folder.startsWith('/')) void this.followAdoption(channel, thread, folder, asker).catch((e) => this.log(`adoption follow failed: ${(e as Error).message}`));

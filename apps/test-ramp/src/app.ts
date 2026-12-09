@@ -97,7 +97,7 @@ async function loadKnownSellers(cards: string | undefined, discovery: string | u
       const card = await get(url).catch(() => null);
       if (card?.type !== 'crow-agent' || typeof card.seller !== 'string' || !ADDR.test(card.seller) || typeof card.name !== 'string') continue;
       const name = card.name.replace(/[^\x20-\x7e]/g, '').slice(0, 40);
-      next.set([card.seller.toLowerCase(), ...adj].join(','), { seller: `${name} (checked against ${new URL(url).host})`, adjudicators: `the adjudicators ${hosts} name` });
+      next.set([card.seller.toLowerCase(), ...adj].join(','), { seller: `${name} (checked against ${new URL(url).host})`, adjudicators: `the judges who decide disputes that ${hosts} name` });
     }
   } catch {
     next.clear();

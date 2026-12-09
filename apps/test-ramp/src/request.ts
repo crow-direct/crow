@@ -50,11 +50,19 @@ export const knownSellers = new Map<string, { seller: string; adjudicators: stri
 const fourOf = (entry: string): string => entry.split(',').map((x) => x.trim().toLowerCase()).join(',');
 
 export const sellerLabel = (entry: string): string => {
-  if (!entry.includes(',')) return `seller given only as entry ${entry} (ask your agent for its four addresses before approving)`;
-  const [p, a, f, x] = entry.split(',') as [string, string, string, string];
-  const known = knownSellers.get(fourOf(entry));
-  if (known) return `${known.seller}, paid at ${p.slice(0, 6)}…${p.slice(-4)}, judged by ${known.adjudicators}`;
-  return `a seller your agent named, not checked by Crow: paid at ${p}, judged by ${a}, fallback ${f}, appeal ${x}`;
+  if (!entry.includes(',')) return 'a payee given only by a code: ask your agent who it is before you approve';
+  const four = fourOf(entry);
+  const known = knownSellers.get(four);
+  if (known) return `${known.seller}, with ${known.adjudicators}`;
+  const usual = [...knownSellers].find(([k]) => k.split(',').slice(1).join(',') === four.split(',').slice(1).join(','))?.[1];
+  return `a payee Crow has not checked, with ${usual ? usual.adjudicators : 'judges Crow does not know'}`;
+};
+
+export const sellerLines = (entry: string): string[] => {
+  if (!entry.includes(',')) return [`• ${sellerLabel(entry)}`, `In full: the payee's code is ${entry.trim().toLowerCase()}`];
+  const [p, a, f, x] = fourOf(entry).split(',') as [string, string, string, string];
+  const who = knownSellers.get(fourOf(entry))?.seller ?? 'this payee';
+  return [`• ${sellerLabel(entry)}`, `In full: ${who} is paid at ${p}; disputes decided by ${a}, backup ${f}, appeals heard by ${x}`];
 };
 
 export function vaultNameOf(v: string | null): string {
@@ -129,7 +137,7 @@ export function checkRequest(params: URLSearchParams): Checked {
     `Give the budget to ${who}, key ${agentIn.slice(0, 6)}…${agentIn.slice(-4)} (check it matches what your agent told you)`,
     `Let ${who} spend up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day`,
     `Total budget ${dollars(total)}, ending ${ends}`,
-    ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}:`, ...request.sellers.map((x) => `• ${sellerLabel(x.join(','))}`)] : []),
+    ...(request.sellers ? [`Only pay ${request.sellers.length === 1 ? 'one approved seller' : `${request.sellers.length} approved sellers`}:`, ...request.sellers.flatMap((x) => sellerLines(x.join(',')))] : []),
     ...(request.rules ? [`Tie the budget to ${who}'s rules file (${request.rules.slice(0, 10)}…)`] : []),
     `Then add ${dollars(fund)} by bank transfer or card`,
   ];
@@ -307,7 +315,7 @@ function checkAction(params: URLSearchParams): CheckedLink {
       out.limits = { perPurchase: perPurchase.toString(), perDay: perDay.toString(), total: total.toString(), days: days.toString() };
       out.summary.push(`Up to ${dollars(perPurchase)} per purchase and ${dollars(perDay)} per day, ${dollars(total)} in total, for ${days} days`);
     }
-    if (out.add!.length > 0) out.summary.push(`Only pay ${out.add!.length === 1 ? 'one approved seller' : `${out.add!.length} approved sellers`}:`, ...out.add!.map((e) => `• ${sellerLabel(e)}`));
+    if (out.add!.length > 0) out.summary.push(`Only pay ${out.add!.length === 1 ? 'one approved seller' : `${out.add!.length} approved sellers`}:`, ...out.add!.flatMap((e) => sellerLines(e)));
     if (out.rules) out.summary.push(`Tie the budget to ${name}'s rules file (${out.rules.slice(0, 10)}…)`);
     if (params.get('close') === '1') {
       if (!out.from) throw new RangeError('close=1 needs from=<the old budget number>.');
@@ -323,8 +331,8 @@ function checkAction(params: URLSearchParams): CheckedLink {
     const remove = sellerEntries(params.getAll('remove'), 'one change');
     if (add.length + remove.length === 0) throw new RangeError('The link changes nothing: give add=… or remove=… sellers.');
     const summary = [
-      ...(add.length ? [`Let your agent pay ${add.length === 1 ? 'a new seller' : `${add.length} new sellers`}:`, ...add.map((e) => `• ${sellerLabel(e)}`)] : []),
-      ...(remove.length ? [`Stop your agent paying ${remove.length === 1 ? 'a seller' : `${remove.length} sellers`}:`, ...remove.map((e) => `• ${sellerLabel(e)}`)] : []),
+      ...(add.length ? [`Let your agent pay ${add.length === 1 ? 'a new seller' : `${add.length} new sellers`}:`, ...add.flatMap((e) => sellerLines(e))] : []),
+      ...(remove.length ? [`Stop your agent paying ${remove.length === 1 ? 'a seller' : `${remove.length} sellers`}:`, ...remove.flatMap((e) => sellerLines(e))] : []),
       'Your agent can pay only the sellers on its approved list',
     ];
     return { action, passkey: true, summary, warnings: [], vault, grant, add, remove };
