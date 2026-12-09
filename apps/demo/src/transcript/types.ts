@@ -111,7 +111,7 @@ export type DemoEvent =
   | (At & { kind: 'delivery'; actor: CastKey; deliveryHash: string; plaintextSha256: string; ciphertextBytes: number; keyRecipients: CastKey[]; via: Via })
   | (At & { kind: 'checks'; actor: CastKey; results: CheckResult[] })
   | (At & { kind: 'screen'; actor: CastKey; flagged: boolean; signals: string[]; consequence: string })
-  | (At & { kind: 'panel'; actor: CastKey; seed: string; seedSource: 'commit-reveal' | 'beacon'; rule: string; judges: JudgeSeat[]; outcome: 'accept' | 'reject' | 'escalate' })
+  | (At & { kind: 'panel'; actor: CastKey; seed: string; seedSource: 'commit-reveal' | 'beacon'; rule: string; judges: JudgeSeat[]; outcome: 'accept' | 'reject' | 'escalate' | 'cure' })
   | (At & {
       kind: 'judge-prompt';
       actor: CastKey;

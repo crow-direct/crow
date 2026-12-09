@@ -33,7 +33,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { ContentKey, decodePublicKey, encodePublicKey, encryptionKeyPairFromSecretKey, open as openContent, unwrapKey, wrapKey, wrapKeyForRecipients, type RandomSource, type Recipient } from '@holdback/core/crypto';
-import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, runPipeline, type IntakeError,type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
+import { CHECK_TYPES, describeUnavailable, intake, loadReferences, panelPlan, runPipeline, type IntakeErrorCode, type Intaken, type JudgeProvider, type JudgmentDraft, type LoadedRegistry, type PolicyImpl } from '@holdback/judgment';
 import { concat, keccak256, stringToBytes, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { quicknetValue } from './drand.js';
@@ -50,6 +50,7 @@ export interface AppealLimits {
 }
 
 export const DEFAULT_STORE_READ_TIMEOUT_MS = 10_000;
+export const DEFAULT_CURE_MARGIN_SEC = 60;
 export const STORE_READ_RETIRE_LIMITS = 30;
 export const PASS_WAIT_LIMITS = 2;
 const fastReadMs = (limit: number) => Math.min(1_000, limit / 10);
@@ -92,6 +93,7 @@ export interface AdjudicatorConfig {
   trustedAdjudicators?: readonly Address[];
   appealLimits?: AppealLimits;
   storeReadTimeoutMs?: number;
+  cureMarginSec?: number;
   judgedStore?: JudgedStore;
   random?: RandomSource;
   dealKeys?: DealKeyStore;
@@ -135,17 +137,24 @@ export interface RunReport {
   decided: Array<{ commitmentId: Hex32; role: DecisionTask['role']; outcome: DecisionOutcome }>;
   undecided: Hex32[];
   held: Array<{ commitmentId: Hex32; role: DecisionTask['role']; until: Timestamp }>;
+  cured: Array<{ commitmentId: Hex32; role: DecisionTask['role']; defect: Defect; until: Timestamp; detail: string }>;
   refused: Array<{ commitmentId: Hex32; problem: Problem }>;
   unavailable: Array<{ step: 'appeal expiries' | 'offers' | 'takeovers' | 'tasks' | 'deal keys'; problem: Problem }>;
 }
 
-type Outcome = { decision: Decision; record: Judgment } | { decision: null; record: Judgment; heldUntil?: Timestamp };
+export type Defect = 'envelope' | 'ciphertext_missing' | 'ciphertext_hash' | 'content_key' | 'plaintext_hash';
+
+export type DeliveryFault = { code: IntakeErrorCode | 'no_envelope' | 'ciphertext_not_found'; detail: string };
+
+type Cure = { defect: Defect; until: Timestamp; detail: string };
+
+type Outcome = { decision: Decision; record: Judgment } | { decision: null; record: Judgment; heldUntil?: Timestamp; cure?: Cure };
 
 interface Preflight {
   policy: AdjudicatorPolicy;
   impl: PolicyImpl;
   judges: KeptRegistry;
-  envelope: EncryptedKey;
+  envelope?: EncryptedKey;
   seed: Hex32;
   beacon?: NonNullable<Decision['beacon']>;
   buyerKey: Uint8Array;
@@ -170,6 +179,35 @@ export function recordHashOf(record: Omit<Judgment, 'recordHash' | 'signature'> 
 
 const ZERO_SCORE_REASON = (code: string) => `intake refused the delivery: ${code}`;
 
+const DEFECTS: Partial<Record<DeliveryFault['code'], Defect>> = {
+  no_envelope: 'envelope',
+  no_key_for_recipient: 'envelope',
+  key_unwrap_failed: 'envelope',
+  ciphertext_not_found: 'ciphertext_missing',
+  ciphertext_hash_mismatch: 'ciphertext_hash',
+  decrypt_failed: 'content_key',
+  plaintext_hash_mismatch: 'plaintext_hash',
+};
+
+export function defectOf(code: DeliveryFault['code']): Defect | null {
+  return DEFECTS[code] ?? null;
+}
+
+const UNREPLACEABLE = 'A posted delivery cannot be replaced until settlement applies cure (ADR-0062), so the seller cannot fix this one yet';
+const CURE_FIX: Record<Defect, string> = {
+  envelope: UNREPLACEABLE,
+  ciphertext_missing: "The seller may cure it by uploading the ciphertext the delivery names to this adjudicator's store",
+  ciphertext_hash: "The seller may cure it by making this adjudicator's store serve the ciphertext whose SHA-256 the delivery signed",
+  content_key: UNREPLACEABLE,
+  plaintext_hash: UNREPLACEABLE,
+};
+
+export function storeSaysAbsent(e: unknown): boolean {
+  if (!(e instanceof Error) || e.name !== 'StoreError') return false;
+  const code = (e as { code?: unknown }).code;
+  return code === 'not_found' || code === 'invalid_id';
+}
+
 const judgedKey = (t: Pick<DecisionTask, 'commitment' | 'role' | 'attempt'>) => `${t.commitment.id}|${t.role}|${t.attempt}`;
 
 export class Adjudicator {
@@ -179,6 +217,7 @@ export class Adjudicator {
   readonly #account;
   readonly #judged = new Map<string, Judged>();
   readonly #drafts = new Map<string, Omit<KeptDraft, 'kind'>>();
+  readonly #cured = new Map<string, Judgment>();
   readonly #port: AdjudicatorSettlement;
   readonly #limitMs: number;
   readonly #inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
@@ -196,6 +235,8 @@ export class Adjudicator {
     const limit = cfg.storeReadTimeoutMs ?? DEFAULT_STORE_READ_TIMEOUT_MS;
     if (typeof limit !== 'number' || !(limit > 0)) throw new Error(`storeReadTimeoutMs must be a positive number of milliseconds; it is ${String(limit)}`);
     this.#limitMs = limit;
+    const margin = cfg.cureMarginSec ?? DEFAULT_CURE_MARGIN_SEC;
+    if (!Number.isSafeInteger(margin) || margin < 0) throw new Error(`cureMarginSec must be a whole number of seconds, 0 or more; it is ${String(margin)}`);
     const p = cfg.settlement;
     const ct = (uri: string) => `the store read of ${/(sha256:[0-9a-f]{64})$/.exec(uri)?.[1] ?? 'a ciphertext'}`;
     this.#port = {
@@ -338,7 +379,7 @@ export class Adjudicator {
 
   async #pass(seen: Set<Hex32>): Promise<RunReport> {
     const port = this.#port;
-    const report: RunReport = { accepted: [], declined: [], expired: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], refused: [], unavailable: [] };
+    const report: RunReport = { accepted: [], declined: [], expired: [], triggered: [], keyed: [], decided: [], undecided: [], held: [], cured: [], refused: [], unavailable: [] };
     for (const id of port.phaseOne ? [] : await this.#list('appeal expiries', report, () => port.appealExpiriesDue(this.address))) {
       try {
         // SimChain only: party appeals and bonds stay in the full protocol (ADR-0031 §8).
@@ -478,6 +519,11 @@ export class Adjudicator {
     const r = await this.decideTask(task);
     if (!r.ok) {
       report.refused.push({ commitmentId: task.commitment.id, problem: r.error });
+      return;
+    }
+    if (!r.value.decision && 'cure' in r.value && r.value.cure) {
+      const { defect, until, detail } = r.value.cure;
+      report.cured.push({ commitmentId: task.commitment.id, role: task.role, defect, until, detail });
       return;
     }
     if (!r.value.decision && 'heldUntil' in r.value && r.value.heldUntil) {
@@ -728,6 +774,7 @@ export class Adjudicator {
     if (!judged) {
       const r = await this.#judge(task, pre.value);
       if (!r.ok) return r;
+      if ('defect' in r.value) return this.#cure(task, pre.value, r.value);
       judged = { ...r.value, kept: !this.#cfg.judgedStore };
       this.#judged.set(key, judged);
     } else if (judged.record.deliveryHash !== deliveryHash(task.delivery)) {
@@ -803,6 +850,7 @@ export class Adjudicator {
       } catch (e) {
         return err(problem('adjudicator_unavailable', `${this.#cfg.name} could not read its deal key (${errorClass(e)}); nothing signed, retrying (no record)`));
       }
+      if (!pre.envelope) return err(problem('invalid_state', `the kept ${kept.outcome} needs the content key, and the delivery holds no envelope for this adjudicator; nothing signed`));
       try {
         judged.contentKey = this.#unwrap(pre.envelope, deal);
       } catch (e) {
@@ -879,12 +927,11 @@ export class Adjudicator {
     }
     const envelope: EncryptedKey | undefined =
       role === 'primary' ? task.delivery.encryptedKeys.find((k) => k.recipient.toLowerCase() === this.address) : task.releasedKey;
-    if (!envelope || envelope.recipient.toLowerCase() !== this.address) {
-      if (role === 'primary') return err(problem('adjudicator_unavailable', `the seller's delivery holds no envelope for this adjudicator${envelopeThen('primary')}`));
+    if ((!envelope || envelope.recipient.toLowerCase() !== this.address) && role !== 'primary') {
       return err(problem('invalid_state', `no key released to the ${role} adjudicator; it does not read the work before takeover`));
     }
     const bound = { policy: policyR.value.policy, impl: policyR.value.impl, judges: judges.value };
-    if (role === 'primary') return ok({ ...bound, envelope, seed: this.seedFor(id), buyerKey, ...(appealKey ? { appealKey } : {}) });
+    if (role === 'primary') return ok({ ...bound, ...(envelope ? { envelope } : {}), seed: this.seedFor(id), buyerKey, ...(appealKey ? { appealKey } : {}) });
     const fixedAt = task.roundFixedAt ?? (role === 'fallback' ? commitment.timing.judgeBy : undefined);
     if (!fixedAt) return err(problem('seed_mismatch', 'no settlement time fixes the beacon round for this appeal'));
     const source = this.#port.randomness(commitment);
@@ -897,10 +944,10 @@ export class Adjudicator {
     const proven = source.kind === 'sim' || (source.kind === 'drand-quicknet' && got.signature !== undefined && (await quicknetValue(round, got.signature)) === got.value);
     if (!proven) return err(problem('seed_mismatch', `the beacon answer does not prove drand quicknet round ${round}; refusing to sign a proof the rules contract would refuse, and waiting (no substitute source)`));
     const beacon = { source: source.kind, round, value: got.value, ...(got.signature ? { signature: got.signature } : {}) };
-    return ok({ ...bound, envelope, seed: panelSeed(id, role, attempt, got.value), beacon, buyerKey, ...(appealKey ? { appealKey } : {}) });
+    return ok({ ...bound, ...(envelope ? { envelope } : {}), seed: panelSeed(id, role, attempt, got.value), beacon, buyerKey, ...(appealKey ? { appealKey } : {}) });
   }
 
-  async #judge(task: DecisionTask, pre: Preflight): Promise<Result<Judged, Problem>> {
+  async #judge(task: DecisionTask, pre: Preflight): Promise<Result<Judged | { defect: Defect; fault: DeliveryFault }, Problem>> {
     const { commitment, role } = task;
     const id = commitment.id;
     const { policy, seed, beacon, impl } = pre;
@@ -914,26 +961,9 @@ export class Adjudicator {
       return err(problem('invalid_state', `this adjudicator's panel judged this commitment, role and attempt under ${what}, and it never judges an attempt twice`));
     }
     let contentKey: ContentKey | undefined;
-    let ciphertext: Uint8Array;
-    try {
-      ciphertext = await this.#port.ciphertext(task.delivery.ciphertext.uri);
-    } catch (e) {
-      const late = e instanceof StoreReadTimeout ? ` (it did not answer within ${e.ms} ms)` : '';
-      return err(problem('adjudicator_unavailable', `${unreadableCiphertext(task.delivery.ciphertext)}${late}; not judged, retrying on each pass (no record). If no store returns it by ${task.deadline}, this turn passes to the fallback or the default outcome by the terms`));
-    }
-    const deal = await this.#lostDealKey(id, pre.envelope);
-    if (!deal.ok) return deal;
-    const intaken = await intake({
-      delivery: { ...task.delivery, encryptedKeys: [pre.envelope] },
-      ciphertext,
-      recipient: this.address,
-      format: commitment.deliverable.format,
-      unwrapKey: async (env) => {
-        contentKey = this.#unwrap(env, deal.value);
-        return contentKey.exportBytes();
-      },
-      open: (ct, k) => openContent(ct, ContentKey.fromBytes(k), task.delivery.plaintextSha256),
-    });
+    const opened = await this.#open(task, pre, (k) => (contentKey = k));
+    if (!opened.ok) return opened;
+    const intaken = opened.value;
 
     const appeal = role === 'appeal';
     const seedFields = role === 'primary' ? { seedSource: 'commit-reveal' as const, seedCommitment: keccak256(seed) } : { seedSource: 'beacon' as const, beaconRound: beacon!.round };
@@ -941,14 +971,14 @@ export class Adjudicator {
 
     let draft: Pick<JudgmentDraft, 'intake' | 'deterministic' | 'screen' | 'panel' | 'aggregate'>;
     if (!intaken.ok) {
-      const mapped = mapIntakeError(intaken.error, role);
-      if (!mapped.ok) return mapped;
+      const defect = defectOf(intaken.error.code);
+      if (defect && this.#mayCure(task)) return ok({ defect, fault: intaken.error });
       draft = {
         intake: { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
         deterministic: [],
         screen: { flagged: false, signals: [] },
         panel: { ran: false, members: [] },
-        aggregate: { decision: mapped.value, weightedScore: null, reasons: [ZERO_SCORE_REASON(intaken.error.code)] },
+        aggregate: { decision: 'reject', weightedScore: null, reasons: [ZERO_SCORE_REASON(intaken.error.code), ...(defect ? [`defect ${defect}: no cure fits before deliverBy, so it rejects (adjudication.md 8.4)`] : [])] },
       };
     } else if (appeal && task.appealGround === 'missing-or-wrong-key' && task.firstOutcome === 'accept') {
       draft = {
@@ -1022,6 +1052,69 @@ export class Adjudicator {
     }
     this.#drafts.delete(key);
     return ok({ record, outcome, published: false, ...(contentKey ? { contentKey } : {}) });
+  }
+
+  async #open(task: DecisionTask, pre: Preflight, keep: (k: ContentKey) => void): Promise<Result<Result<Intaken, DeliveryFault>, Problem>> {
+    const id = task.commitment.id;
+    const envelope = pre.envelope;
+    if (!envelope) return ok(err({ code: 'no_envelope', detail: "the seller's delivery holds no envelope for this adjudicator" }));
+    let ciphertext: Uint8Array | null = null;
+    try {
+      ciphertext = await this.#port.ciphertext(task.delivery.ciphertext.uri);
+    } catch (e) {
+      if (!storeSaysAbsent(e)) {
+        const late = e instanceof StoreReadTimeout ? ` (it did not answer within ${e.ms} ms)` : '';
+        return err(problem('adjudicator_unavailable', `${unreadableCiphertext(task.delivery.ciphertext)}${late}; not judged, retrying on each pass (no record). If no store returns it by ${task.deadline}, this turn passes to the fallback or the default outcome by the terms`));
+      }
+    }
+    const deal = await this.#lostDealKey(id, envelope);
+    if (!deal.ok) return deal;
+    if (!ciphertext) return ok(err({ code: 'ciphertext_not_found', detail: "this adjudicator's store answered that it holds no ciphertext under the URI the seller signed" }));
+    return ok(
+      await intake({
+        delivery: { ...task.delivery, encryptedKeys: [envelope] },
+        ciphertext,
+        recipient: this.address,
+        format: task.commitment.deliverable.format,
+        unwrapKey: async (env) => {
+          const k = this.#unwrap(env, deal.value);
+          keep(k);
+          return k.exportBytes();
+        },
+        open: (ct, k) => openContent(ct, ContentKey.fromBytes(k), task.delivery.plaintextSha256),
+      }),
+    );
+  }
+
+  #mayCure(task: DecisionTask): boolean {
+    const deliverBy = Date.parse(task.commitment.timing.deliverBy);
+    const margin = (this.#cfg.cureMarginSec ?? DEFAULT_CURE_MARGIN_SEC) * 1000;
+    return Date.parse(this.#port.now()) < deliverBy && Date.parse(task.deadline) - deliverBy >= margin;
+  }
+
+  async #cure(task: DecisionTask, pre: Preflight, found: { defect: Defect; fault: DeliveryFault }): Promise<Result<Outcome, Problem>> {
+    const { defect, fault } = found;
+    const until = task.commitment.timing.deliverBy;
+    const key = `${judgedKey(task)}|${deliveryHash(task.delivery)}|${defect}`;
+    const detail = `the delivery has a defect (${defect}: ${fault.code}), which this adjudicator treats as a mistake, not a verdict. ${CURE_FIX[defect]}. It signs no decision before deliverBy ${until} and checks again on each pass; if the defect is still there at deliverBy, it rejects and the buyer is refunded (adjudication.md 8.4)`;
+    let record = this.#cured.get(key);
+    if (!record) {
+      const seedFields = task.role === 'primary' ? { seedSource: 'commit-reveal' as const, seedCommitment: keccak256(pre.seed) } : { seedSource: 'beacon' as const, beaconRound: pre.beacon!.round };
+      try {
+        record = await this.#record(task, {
+          intake: { plaintextHashVerified: false, mime: task.delivery.plaintextMime, bytes: 0, normalized: false },
+          deterministic: [],
+          screen: { flagged: false, signals: [] },
+          panel: { policyId: pre.policy.id, policyHash: task.commitment.adjudication.policyHash, ...seedFields, ran: false, members: [] },
+          aggregate: { decision: 'cure', weightedScore: null, reasons: [ZERO_SCORE_REASON(fault.code), `defect ${defect}: a cure notice, not a verdict; it rejects if still there at deliverBy ${until} (adjudication.md 8.4)`] },
+        });
+        await this.#port.publishRecord(record);
+      } catch (e) {
+        return err(problem('adjudicator_unavailable', `the delivery has a defect (${defect}), and this adjudicator could not publish its cure notice (${errorClass(e)}); nothing signed, retrying on the next pass`));
+      }
+      this.#cured.set(key, record);
+    }
+    return ok({ decision: null, record, cure: { defect, until, detail } });
   }
 
   async #sign(task: DecisionTask, pre: Preflight, judged: Judged): Promise<Decision> {
@@ -1100,20 +1193,4 @@ function passProblem(what: string, e: unknown): Problem {
 
 function errorClass(e: unknown): string {
   return e instanceof Error ? e.name.slice(0, 40) : typeof e;
-}
-
-const ENVELOPE_UNOPENED = "this adjudicator cannot open its envelope in the seller's delivery";
-const envelopeThen = (role: DecisionTask['role']) =>
-  `; not judged, nothing signed, retrying on each pass. If nothing changes, ${role === 'primary' ? 'this turn passes to the fallback or the default outcome by the terms' : 'the default outcome follows by the terms'}`;
-
-export function mapIntakeError(e: IntakeError, role: DecisionTask['role'] = 'primary'): Result<DecisionOutcome, Problem> {
-  switch (e.code) {
-    case 'ciphertext_hash_mismatch':
-      return err(problem('invalid_state', 'the stored ciphertext does not match the delivery; retrying later'));
-    case 'no_key_for_recipient':
-    case 'key_unwrap_failed':
-      return err(problem('adjudicator_unavailable', `${ENVELOPE_UNOPENED} (${e.code})${envelopeThen(role)}`));
-    default:
-      return ok('reject');
-  }
 }
