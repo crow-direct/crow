@@ -169,6 +169,7 @@ describe('aggregate: the decision table is pinned to AGGREGATION_VERSION', () =>
     'agg-7': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
     'agg-8': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
     'agg-9': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
+    'agg-10': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
   };
   const corpus = () => fc.sample(arbInputPublic, { seed: 2718, numRuns: 3000 }).map(buildPublic);
   const digestOf = (impl: { aggregate: typeof aggregate; signedOutcome: typeof signedOutcome }) => {
@@ -190,6 +191,7 @@ describe('aggregate: the decision table is pinned to AGGREGATION_VERSION', () =>
     'agg-7': '1e13c30b94ae1db6180cecd3d64412bde9b61a595d482967b8ea231f02d787e1',
     'agg-8': 'c420904465cbd400ae3c4896e27e869d26f118b4c6d1c07ed02da22fd5c05fdc',
     'agg-9': 'c420904465cbd400ae3c4896e27e869d26f118b4c6d1c07ed02da22fd5c05fdc',
+    'agg-10': 'c420904465cbd400ae3c4896e27e869d26f118b4c6d1c07ed02da22fd5c05fdc',
   };
   const panelCorpus = unflaggedPanelCorpus;
   const panelDigestOf = (impl: { aggregate: typeof aggregate }) => createHash('sha256').update(panelCorpus().map((i) => impl.aggregate(i).decision).join(',')).digest('hex');
