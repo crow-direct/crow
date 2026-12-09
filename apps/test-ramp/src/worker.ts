@@ -66,6 +66,7 @@ export class Ramp {
       const regs = [...(await storage.list<Registration>({ prefix: 'owner-reg:' })).values()];
       const tokens = [...(await storage.list<IssuedToken>({ prefix: 'owner-token:' }))].map(([k, v]): [string, IssuedToken] => [k.slice(12), v]);
       const passkeys = [...(await storage.list<StoredPasskey>({ prefix: 'passkey:' }))].map(([k, v]): [string, StoredPasskey] => [k.slice(8), v]);
+      const nonces = [...(await storage.list<number>({ prefix: 'prune-nonce:' }))].map(([k, v]): [string, number] => [k.slice(12), v]);
       const metas = [...(await storage.list<VaultMeta>({ prefix: 'vault:' }))].map(([k, v]): [string, VaultMeta] => [k.slice(6), v]);
       return createApp({
         env: strings(this.env),
@@ -78,7 +79,7 @@ export class Ramp {
         vaultMeta: { initial: metas, save: (vault, meta) => void storage.put(`vault:${vault}`, meta) },
         opCodes: { initial: codes, save: (hash, code) => void (code === null ? storage.delete(`opcode:${hash}`) : storage.put(`opcode:${hash}`, code)) },
         vaultBuy: VAULT_BUY,
-        owners: { tokens, registrations: regs, passkeys, save: (key, value) => void (value ? storage.put(key, value) : storage.delete(key)) },
+        owners: { tokens, registrations: regs, passkeys, nonces, save: (key, value) => void (value ? storage.put(key, value) : storage.delete(key)) },
       });
     });
     this.app.catch(() => {

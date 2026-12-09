@@ -28,7 +28,7 @@ export const SETUP_NEEDS_REGISTERED = 'This setup uses the passkey you registere
 
 export type Asker = 'owner' | 'bot';
 export const tokenMessage = (token: string, asked: Asker, expiresAt: number): string => `Crow owner registration\n${token}\nasked by ${asked}\nexpires ${expiresAt}`;
-export const pruneMessage = (vault: string, keep: string[], expiresAt: number): string => `Crow owner passkeys to keep\n${vault.toLowerCase()}\n${[...keep].map((w) => w.toLowerCase()).sort().join(',')}\nexpires ${expiresAt}`;
+export const pruneMessage = (vault: string, keep: string[], nonce: string, expiresAt: number): string => `Crow owner passkeys to keep\n${vault.toLowerCase()}\n${[...keep].map((w) => w.toLowerCase()).sort().join(',')}\nnonce ${nonce}\nexpires ${expiresAt}`;
 
 export type Key = { x: bigint; y: bigint };
 
@@ -40,7 +40,8 @@ export interface RegisterStore {
   tokens?: Array<[string, IssuedToken]>;
   registrations?: Registration[];
   passkeys?: Array<[string, StoredPasskey]>;
-  save?(key: string, value: IssuedToken | Registration | StoredPasskey | null): void;
+  nonces?: Array<[string, number]>;
+  save?(key: string, value: IssuedToken | Registration | StoredPasskey | number | null): void;
 }
 
 const hexOf = (v: bigint): string => `0x${v.toString(16)}`;
@@ -54,6 +55,7 @@ export class OwnerRegistry {
   private readonly open_ = new Map<string, Registration>();
   private readonly keys = new Map<string, StoredPasskey>();
   private readonly challenges = new Map<string, { token: string; expiresAt: number }>();
+  private readonly nonces = new Map<string, number>();
   private readonly save: NonNullable<RegisterStore['save']>;
   readonly now: () => number;
   private readonly exempt: Set<string>;
@@ -65,6 +67,7 @@ export class OwnerRegistry {
     for (const [t, v] of store.tokens ?? []) this.tokens.set(t, v);
     for (const r of store.registrations ?? []) this.open_.set(r.code, r);
     for (const [id, p] of store.passkeys ?? []) this.keys.set(id, p);
+    for (const [n, t] of store.nonces ?? []) this.nonces.set(n, t);
   }
 
   issue(token: string, issuer: Address, vault: Address, expiresAt: number, asked: Asker = 'owner'): void {
@@ -157,6 +160,16 @@ export class OwnerRegistry {
     return r;
   }
 
+  useNonce(nonce: string, expiresAt: number): void {
+    const t = this.now();
+    for (const [n, e] of this.nonces) if (e <= t) this.drop('prune-nonce:', this.nonces, n);
+    if (!TOKEN.test(nonce)) throw new RangeError('nonce must be 32 random bytes in base64url.');
+    if (this.nonces.has(nonce)) throw new RangeError('This request to clear passkeys was used already. Nothing changed.');
+    if (this.nonces.size >= MAX_CHALLENGES) throw new RangeError('Too many requests to clear passkeys right now. Nothing changed. Try again in ten minutes.');
+    this.nonces.set(nonce, expiresAt);
+    this.save(`prune-nonce:${nonce}`, expiresAt);
+  }
+
   prune(vault: Address, keep: string[]): number {
     const v = vault.toLowerCase();
     const wanted = new Set(keep.map((w) => w.toLowerCase()));
@@ -239,9 +252,11 @@ export function registerRoutes(deps: RegisterDeps): (req: Request, client: strin
       const keep = Array.isArray(input['keep']) ? input['keep'].map(String) : null;
       if (!ADDRESS.test(agent) || !ADDRESS.test(vault) || !keep || keep.some((w) => !ADDRESS.test(w))) throw new RangeError('agent, vault and every wallet in keep must be addresses.');
       if (!Number.isSafeInteger(expiresAt) || expiresAt <= reg.now() || expiresAt > reg.now() + 600) throw new RangeError('expiresAt must be within the next 10 minutes, in unix seconds.');
-      const ok = await verifyMessage({ address: agent as Address, message: pruneMessage(vault, keep, expiresAt), signature: text(input, 'signature') as Hex }).catch(() => false);
+      const nonce = text(input, 'nonce');
+      const ok = await verifyMessage({ address: agent as Address, message: pruneMessage(vault, keep, nonce, expiresAt), signature: text(input, 'signature') as Hex }).catch(() => false);
       if (!ok) throw new RangeError('The signature does not match the agent address.');
       if (!(await deps.holdsBudget(vault as Address, agent as Address))) throw new RangeError('That agent holds no budget in that vault, so it cannot clear its passkeys.');
+      reg.useNonce(nonce, expiresAt);
       const removed = reg.prune(vault as Address, keep);
       log(`owner passkeys of vault ${vault.toLowerCase()} pruned by agent ${agent.toLowerCase()}: ${removed} removed`);
       return send(200, { removed });
