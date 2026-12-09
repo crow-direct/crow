@@ -57,11 +57,13 @@ const final = async (buyer: Agent, id: Hex) => {
   };
   for (let i = 0; i < 100 && !(await done()); i++) await new Promise((r) => setTimeout(r, 100));
 };
+const signed = new Map<string, J>();
 async function decided(price: string, work: string, description?: string) {
   const { offer, seller, buyer } = await funded(price, description);
   const { delivery } = await seller.deliverAndShare(offer.terms, new TextEncoder().encode(work));
   await buyer.waitFor(offer.id, ['Released', 'Refunded']);
   await final(buyer, offer.id);
+  signed.set(offer.id, offer.terms);
   return dealRecord(offer.id, { operators: [...world.info.operators], party: 'seller', delivery });
 }
 async function split() {
@@ -73,6 +75,7 @@ async function split() {
   await buyer.call('POST', mine.path, { ...mine.body, sellerSignature: theirs.body.sellerSignature });
   await buyer.waitFor(offer.id, ['Settled']);
   await final(buyer, offer.id);
+  signed.set(offer.id, offer.terms);
   return dealRecord(offer.id, { operators: [...world.info.operators], party: 'seller' });
 }
 
@@ -107,13 +110,17 @@ function folder(seller: J = SELLER) {
   dirs.push(dir);
   const sellerFile = join(dir, 'seller.json');
   writeFileSync(sellerFile, `${JSON.stringify(seller, null, 2)}\n`);
-  const run = async (record: J, args: string[] = [], o: { buyer?: J; name?: string } = {}) => {
+  const run = async (record: J, args: string[] = [], o: { buyer?: J; name?: string; terms?: J } = {}) => {
     const recordFile = join(dir, `${o.name ?? 'record'}.json`);
     writeFileSync(recordFile, typeof record === 'string' ? record : JSON.stringify(record, null, 2));
     const extra: string[] = [];
     if (o.buyer !== undefined) {
       writeFileSync(join(dir, 'buyer.json'), JSON.stringify(o.buyer));
       extra.push('--buyer', join(dir, 'buyer.json'));
+    }
+    if (o.terms !== undefined) {
+      writeFileSync(join(dir, 'terms.json'), JSON.stringify(o.terms));
+      extra.push('--terms', join(dir, 'terms.json'));
     }
     const lines: string[] = [];
     offline = true;
@@ -136,7 +143,8 @@ const clone = (x: J): J => JSON.parse(JSON.stringify(x));
 describe("seller-invoice: the seller's invoice and credit note from a deal record", () => {
   it('a Released deal: an invoice for the price, with the tax the seller states split out of it, and the deal\'s references', async () => {
     const f = folder();
-    const r = await f.run(records.released, [], { buyer: BUYER });
+    const own = signed.get(records.released.commitmentId)!;
+    const r = await f.run(records.released, [], { buyer: BUYER, terms: own });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain('Issued invoice INV-2026-0001');
     const d = f.doc('INV-2026-0001');
@@ -145,7 +153,7 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
       format: 'crow-invoice/1', kind: 'invoice', number: 'INV-2026-0001', issueDate: '2026-11-19', supplyDate: records.released.row.settledAt.slice(0, 10), credits: null,
       seller: { name: 'Example Data GmbH', taxId: 'DE123456789', signingAddress: t.seller.toLowerCase(), payoutAddress: t.sellerPayoutAddress.toLowerCase() },
       buyer: { name: 'Buyer Ltd', taxId: 'GB123456789', reference: 'PO-77', signingAddress: t.buyer.toLowerCase(), paymentAddress: t.buyerPaymentAddress.toLowerCase() },
-      deal: { commitmentId: records.released.commitmentId, outcome: 'Released', description: t.deliverable.description, price: { base: PRICE, decimal: '25.00' }, sellerShare: { base: PRICE } },
+      deal: { commitmentId: records.released.commitmentId, outcome: 'Released', description: own.deliverable.description, price: { base: PRICE, decimal: '25.00' }, sellerShare: { base: PRICE } },
       token: { id: 'tUSD', symbol: 'tUSD', decimals: 6 },
       totals: { net: { base: '21008403', decimal: '21.008403' }, tax: { base: '3991597' }, total: { base: PRICE, decimal: '25.00' } },
       tax: { treatment: 'rate', rateBps: 1900 },
@@ -238,6 +246,17 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect(f.sellerNow().numbering.invoice.next).toBe(1);
   });
 
+  it.each([
+    ['another deal\'s terms', () => signed.get(records.refunded.commitmentId)!],
+    ['its own terms with another description', () => ({ ...signed.get(records.released.commitmentId)!, deliverable: { ...signed.get(records.released.commitmentId)!.deliverable, description: 'something else' } })],
+  ])('refuses a terms file that is not this deal\'s signed terms (%s), and writes nothing', async (_name, terms) => {
+    const f = folder();
+    const r = await f.run(records.released, [], { buyer: BUYER, terms: terms() });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/the terms file is not this deal's signed terms: it hashes to 0x[0-9a-f]{64}, not the commitment ID/);
+    expect(f.documents()).toEqual([]);
+  });
+
   it('refuses a tampered record by the check it fails, and writes nothing', async () => {
     const f = folder();
     const cases: Array<[string, (r: J) => void, RegExp]> = [
@@ -290,7 +309,7 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
       taxId: "' onmouseover='x",
       reference: '</td></tr></table><iframe src="https://example.com">',
     };
-    const r = await f.run(records.hostile, [], { buyer: hostile });
+    const r = await f.run(records.hostile, [], { buyer: hostile, terms: signed.get(records.hostile.commitmentId) });
     expect(r.code, r.out).toBe(0);
     const page = f.html('INV-2026-0001');
     for (const bad of ['<script', '<img', '<iframe', "' onmouseover", '"><img', '\u202E', '</table><']) expect(page, bad).not.toContain(bad);

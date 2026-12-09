@@ -344,6 +344,18 @@ have changed since, so the lines are those of that commit. SimChain steps core's
 | `TickExpiry`, the `~cppExp` guards | SimChain's `beforeCaptureExpiry` (`Sim:602`), which refuses a payment to the seller from `authorizationExpiry` as the escrow does |
 | `CppReclaim` | none on SimChain, which has no escrow contract beside it. The full profile keeps the step so that the bond properties of T-337 still cover it |
 
+SimChain's phase-one profile (genesis `profile: 'phase_one'`) follows the phase-one column above (crow#1010):
+
+- **Default:** the `default` trigger steps `trigger_default` and `apply_default_outcome` in one submission and
+  posts no bond compensation, as `HoldbackRules.triggerDefault` does. `Defaulted` is never stored. A later
+  `apply_default` changes nothing, as on `EvmSettlement`.
+- **Funding:** refused from `offerExpiresAt`, as `agreeAndFund` refuses.
+- **Expiry:** the on-chain record is not in phase one. `expire_offer` marks an unfunded offer `Expired` as the
+  operators' clock record, as on `EvmSettlement`; the contract stores nothing for that deal (`Stage.None`), so
+  `PhaseOneCuts` still holds for the contract's stage. A funded deal never reaches `Expired`.
+
+`packages/settlement/sim/properties.test.ts` checks these on random interleavings.
+
 Core's own `phase_one` profile keeps core's shape: a default in two steps, a delivery as its own step, funding
 until `fundBy`. The EVM adapter maps the contract's single calls onto those steps. The model's phase-one profile
 follows the contract.

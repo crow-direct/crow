@@ -948,7 +948,9 @@ export class PublicWorld {
         const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
         return e ? { seq: e.seq, hash: e.hash } : null;
       },
-      ...(live ? { settlement: { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) } } : {}),
+      settlement: live
+        ? { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) }
+        : { pruneSettled: async (id: Hex32) => ({ removed: [], events: (await (chain as SimChain).pruneSettled(id)).events }), rewriteEvents: async () => undefined },
       references: {
         uses: () => fileUses(chain, (id) => !deletions.log?.has(id)),
         read: async (h) => (await storage.get<Uint8Array>(`ct:${h}`)) ?? null,

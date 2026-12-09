@@ -1,3 +1,4 @@
+import { isPruned, plusSeconds, type SettlementProfile } from '@holdback/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Submission, TimeoutKind } from '../src/interface.js';
@@ -25,7 +26,7 @@ interface Params {
   senior: bigint;
 }
 
-async function build(p: Params): Promise<{ chain: SimChain; genesis: Genesis; deals: Deal[]; cast: Cast }> {
+async function build(p: Params, profile: SettlementProfile = 'full'): Promise<{ chain: SimChain; genesis: Genesis; deals: Deal[]; cast: Cast }> {
   const cast = simCast('prop');
   const rulebook = { ...SIM_RULEBOOK, appealBondRateBps: p.bondBps, defaultOutcome: { judged: { refundBuyer: true as const, sellerCompensationRateBps: p.compBps } } };
   const club = simClub(simActor('club-operator', 'prop').address, rulebook);
@@ -37,9 +38,11 @@ async function build(p: Params): Promise<{ chain: SimChain; genesis: Genesis; de
     bonds: { primary: p.junior, fallback: p.junior, appeal: p.junior },
     seniorForTests: { primary: p.senior, fallback: p.senior, appeal: p.senior },
   });
-  const chain = new SimChain(genesis);
-  const deals = p.prices.map((price, i) => new Deal(chain, cast, { club, price: tusd(price), tag: `prop-${i}` }));
-  return { chain, genesis, deals, cast };
+  const g: Genesis = profile === 'phase_one' ? { ...genesis, profile } : genesis;
+  const chain = new SimChain(g);
+  const timing = { offerExpiresAt: plusSeconds(START, 900), fundBy: plusSeconds(START, 1800), deliverBy: plusSeconds(START, 3600), judgeBy: plusSeconds(START, 4200), fallbackBy: plusSeconds(START, 4800), appealWindowSec: 0, appealDecideSec: 300, maxSubmissions: 1 as const };
+  const deals = p.prices.map((price, i) => new Deal(chain, cast, { club, price: tusd(price), tag: `prop-${i}`, ...(profile === 'phase_one' ? { over: { timing } } : {}) }));
+  return { chain, genesis: g, deals, cast };
 }
 
 function checkInvariants(chain: SimChain, cast: Cast): void {
@@ -254,6 +257,90 @@ describe('random interleavings of messages and triggers', () => {
     const reached = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'offer.expired', 'appeal.expired', 'fallback.triggered'];
     const deep = ['appeal.filed', 'default.triggered', 'commitment.settled'];
     for (const k of runs >= 120 ? [...reached, ...deep] : runs >= 40 ? reached : []) expect(kinds, k).toContain(k);
+  }, 300_000);
+});
+
+const withPrune: fc.Arbitrary<Action | { a: 'prune'; d: number }> = fc.oneof({ weight: 12, arbitrary: action }, { weight: 1, arbitrary: deal.map((d) => ({ a: 'prune' as const, d })) });
+const BODIES = ['deliverable', 'acceptance'] as const;
+
+async function explore(profile: SettlementProfile, runs: number): Promise<{ kinds: Set<string>; stages: Set<string>; pruned: number }> {
+  const kinds = new Set<string>();
+  const stages = new Set<string>();
+  let pruned = 0;
+  await fc.assert(
+    fc.asyncProperty(params, fc.array(withPrune, { minLength: 20, maxLength: 60 }), async (p, actions) => {
+      const { chain, genesis, deals, cast } = await build(p, profile);
+      let n = 0;
+      for (const x of actions) {
+        if (x.a === 'advance') chain.advance(x.seconds);
+        else if (x.a === 'prune') {
+          const d = deals[x.d]!;
+          const view = await chain.state(d.id);
+          const r = await chain.pruneSettled(d.id);
+          const terms = chain.terms(d.id);
+          if (!view?.finalAt) {
+            expect(r.removed, 'nothing is pruned before the final state').toEqual([]);
+            if (terms) expect(isPruned(terms), 'the book keeps the bodies until the final state').toBe(false);
+          } else {
+            expect(isPruned(terms!), `the book holds the hashed form once ${view.escrowState} is final`).toBe(true);
+            for (const k of BODIES) expect(terms, `no ${k} body after the final state`).not.toHaveProperty(k);
+            pruned += r.removed.length;
+          }
+          expect(r.events, 'SimChain events never carry the bodies').toEqual([]);
+        } else if (x.a !== 'resubmit' && x.a !== 'validate') {
+          const s = await toSubmission(chain, deals, x, p.bondBps);
+          if (s) {
+            const r = await chain.submit(s, { idempotencyKey: `k${n++}` });
+            if (r.ok) for (const e of r.events) kinds.add(e.type);
+            if (r.ok && profile === 'phase_one' && r.events.some((e) => e.type === 'default.triggered')) {
+              expect(r.events.map((e) => e.type).filter((t) => t === 'default.triggered' || t === 'settlement.refunded'), 'a phase-one default refunds in the call that triggers it').toEqual(['default.triggered', 'settlement.refunded']);
+              expect(r.state.escrowState).toBe('Refunded');
+            }
+          }
+        }
+        for (const d of deals) {
+          const kind = chain.escrowState(d.id)?.kind;
+          if (kind) stages.add(kind);
+        }
+        checkInvariants(chain, cast);
+        checkCommitments(chain, deals);
+      }
+      if (profile === 'phase_one') {
+        const log = chain.log();
+        for (const d of deals) {
+          const s = chain.escrowState(d.id);
+          const funded = log.find((e) => e.commitmentId === d.id && e.type === 'hold.funded');
+          expect(s?.kind, 'phase one has no Defaulted stage').not.toBe('Defaulted');
+          if (s?.kind === 'Expired') expect(funded, 'only an unfunded offer is marked Expired: the contract stores nothing for it').toBeUndefined();
+          if (funded) expect(Date.parse(funded.at) < Date.parse(d.terms.timing.offerExpiresAt), 'phase one funds only before offerExpiresAt').toBe(true);
+        }
+        expect(log.filter((e) => e.type === 'bond.slashed' || e.type === 'appeal.filed'), 'phase one has no bonds and no party appeal').toEqual([]);
+      }
+      const replayed = await SimChain.replay(genesis, chain.journal());
+      expect(replayed.digest(), 'a replay of the journal, prunes included, reaches the same state').toBe(chain.digest());
+    }),
+    { numRuns: runs, seed: SEED },
+  );
+  return { kinds, stages, pruned };
+}
+
+describe('the phase-one profile follows the contract and formal/Holdback.tla (crow#1010)', () => {
+  it('never reaches Defaulted, refunds a default in one call, funds only before offerExpiresAt, and marks only unfunded offers Expired', async () => {
+    const runs = propertyRuns(80);
+    const { kinds, stages, pruned } = await explore('phase_one', runs);
+    expect(stages.has('Defaulted')).toBe(false);
+    if (runs >= 80) {
+      for (const k of ['default.triggered', 'settlement.refunded', 'offer.expired', 'fallback.triggered']) expect(kinds, k).toContain(k);
+      expect(pruned).toBeGreaterThan(0);
+    }
+  }, 300_000);
+});
+
+describe("SimChain's book drops the terms' bodies at the final state (ADR-0058 section 3, crow#1010)", () => {
+  it('keeps them until the deal is final, then holds only the hashed form, in both profiles', async () => {
+    const runs = propertyRuns(40);
+    const { pruned } = await explore('full', runs);
+    if (runs >= 40) expect(pruned).toBeGreaterThan(0);
   }, 300_000);
 });
 
