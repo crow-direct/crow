@@ -617,6 +617,17 @@ describe('approval by a listed person', () => {
       expect(r.world.funded).toEqual([]);
     }
   });
+
+  it('attack: a cap lowered, or an approver removed, while an approval waits pays nothing', async () => {
+    const lowered = rulesWith((x) => { x.tasks[0].most = '2000000'; });
+    const r = await waiting();
+    expect(await approveJob({ ...env(r), rules: lowered.rules, rulesBytes: lowered.bytes, chain: chainFor(rulesHash(lowered.bytes)), requestId: r.result.requestId!, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'refused', outcome: 'the offer no longer passes the rules: nothing was paid' });
+    expect(r.lines.find((l) => l.kind === 'refused' && l['field'] === 'recheck')).toMatchObject({ why: 'price: the hold is 2500000 base units, above the limit of 2000000 for this job' });
+    const removed = rulesWith((x) => { x.tasks[0].approvers = ['slack:T1:U2']; });
+    const s = await waiting();
+    expect(await approveJob({ ...env(s), rules: removed.rules, rulesBytes: removed.bytes, chain: chainFor(rulesHash(removed.bytes)), requestId: s.result.requestId!, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ refused: expect.stringMatching(/not a listed approver/) });
+    expect([...r.world.funded, ...s.world.funded]).toEqual([]);
+  });
 });
 
 describe('offer windows', () => {
@@ -1086,6 +1097,32 @@ describe('resume', () => {
     at(plain, true, NOW / 1000 + 30);
     expect(await resumeJobs(env(plain))).toMatchObject([{ state: 'needs_approval' }]);
     expect(showJob(plain, 'j-left', 'why')).toMatchObject({ why: [RESUMED_ASK] });
+    const lowered = mkdtempSync(join(tmpdir(), 'procure-inbox-lowered-'));
+    at(lowered, false, NOW / 1000 + 30);
+    const low = inboxRules((t) => { t.most = '3500000'; t.autoLimit = '3500000'; });
+    expect(await resumeJobs({ ...env(lowered), rules: low.rules, rulesBytes: low.bytes, chain: chainFor(rulesHash(low.bytes)) })).toMatchObject([{ state: 'refused', outcome: 'refused: nothing bought' }]);
+    const thrown = mkdtempSync(join(tmpdir(), 'procure-inbox-thrown-'));
+    at(thrown, false, NOW / 1000 + 30);
+    expect(await resumeJobs({ ...env(thrown), vault: { ...vault, async adopt() { throw new Error('the await child crashed'); } } })).toMatchObject([{ state: 'not_bought', outcome: 'the resumed wait failed: the await child crashed; nothing was paid' }]);
+  });
+
+  it('takes over every inbox wait before following a funded deal that sorts earlier', async () => {
+    const r = inboxRules();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-order-'));
+    mkdirSync(join(folder, 'jobs', 'j-a-funded'), { recursive: true });
+    writeFileSync(join(folder, 'jobs', 'j-a-funded', 'job.json'), JSON.stringify({ jobId: 'j-a-funded', lines: 0, funded: { commitmentId: `0x${'ab'.repeat(32)}`, task: 'arm-run', total: '4000000', tx: '0x01' } }));
+    mkdirSync(join(folder, 'jobs', 'j-b-inbox'), { recursive: true });
+    writeFileSync(join(folder, 'jobs', 'j-b-inbox', 'job.json'), JSON.stringify({ jobId: 'j-b-inbox', lines: 0, inbox: { purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000', task: 'arm-run', values: {}, until: NOW / 1000 + 30, ref: 'q1', plain: false, label: 'routine', labelTask: 'arm-run', ask: false, limits: { budget: '4000000' } } }));
+    let adopted = false;
+    let settle: () => void = () => {};
+    const vault: VaultClient = {
+      async quote() { throw new Error('no new quote'); },
+      async adopt() { adopted = true; settle(); return { ok: false, reason: 'no offer from the seller within 30 s: nothing was paid' }; },
+      async fund() { throw new Error('funded'); },
+      async follow() { await new Promise<void>((ok) => { settle = ok; if (adopted) ok(); }); return { outcome: 'Released' }; },
+    };
+    const out = await resumeJobs({ folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: () => false });
+    expect(out.map((x) => x.jobId).sort()).toEqual(['j-a-funded', 'j-b-inbox']);
   });
 });
 

@@ -743,7 +743,8 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
     }
     return { refused: `request ${o.requestId} was already answered ${j.state.decision.answer} by ${text(j.state.decision.by, 80)}: nothing changed` };
   }
-  if (!pending.approvers.includes(o.by)) {
+  const listed = o.rules.tasks.find((t) => t.id === pending.task);
+  if (!pending.approvers.includes(o.by) || (listed && !(listed.approvers ?? []).includes(o.by))) {
     j.say('approval.refused', { requestId: o.requestId, by: text(o.by, 120), why: 'not a listed approver for this task' });
     return { refused: `${text(o.by, 120)} is not a listed approver for ${pending.task}: nothing was signed or paid` };
   }
@@ -765,7 +766,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   const task = o.rules.tasks.find((t) => t.id === pending.task);
   if (!task) return j.end('refused', `the rules no longer list ${pending.task}: nothing was paid`);
   const q = j.state.quote;
-  const limits: Limits = { budget: BigInt(q.limits.budget), ...(q.limits.deliverBy !== undefined ? { deliverBy: q.limits.deliverBy } : {}) };
+  const limits = limitsFor(o.rules, task, [BigInt(q.limits.budget)], q.limits.deliverBy);
   const ref: QuoteRef = { ref: q.ref, task, values: q.values, offer: q.offer, vaultAllows: q.vaultAllows };
   const refusals = [...policyRefusals(o.rules, task), ...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...exactRefusals(task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   if (refusals.length) {
@@ -873,8 +874,13 @@ async function resumeInbox(seen: Job): Promise<JobEnd | undefined> {
     const q = await e.vault.adopt(task, vendor.seller, { purchase: w.purchase, requestId: String(w.requestId), price: String(w.price) }, Math.ceil(left), quoteExtra(j, e.rules, task, w.values));
     j.state.inbox.answered = true;
     j.save();
-    const limits: Limits = { budget: BigInt(w.limits.budget), ...(w.limits.deliverBy !== undefined ? { deliverBy: w.limits.deliverBy } : {}) };
+    const limits = limitsFor(e.rules, task, [BigInt(w.limits.budget)], w.limits.deliverBy);
     return await quoteAndAct(j, q, { ref: String(w.ref ?? 'q1'), task, values: w.values }, w.label, w.labelTask, { ask: w.plain === true || w.ask === true, ...(w.plain === true ? { askWhy: RESUMED_ASK } : {}) }, limits, w.gate);
+  } catch (err) {
+    const k = new Job(e, seen.jobId);
+    if (k.state.result || k.state.funding || k.state.funded) throw err;
+    k.state.inbox = { ...k.state.inbox, answered: true };
+    return k.end('not_bought', `the resumed wait failed: ${text((err as Error).message, 200)}; nothing was paid`);
   } finally {
     rmSync(join(seen.dir, INBOX_LOCK), { force: true });
   }
@@ -884,14 +890,15 @@ export async function resumeJobs(o: Env): Promise<JobEnd[]> {
   const out: JobEnd[] = endWaitingJobs(o);
   const jobs = join(o.folder, 'jobs');
   if (!existsSync(jobs)) return out;
+  const ids = readdirSync(jobs).sort().filter((id) => findJob(o.folder, id));
   const waits: Array<Promise<JobEnd | undefined>> = [];
-  for (const id of readdirSync(jobs).sort()) {
-    if (!findJob(o.folder, id)) continue;
+  const follow: Job[] = [];
+  for (const id of ids) {
     const j = new Job(o, id);
-    if (inboxOpen(j.state)) {
-      waits.push(resumeInbox(j).catch((err: Error) => { j.say('resume.failed', { why: text(err.message, 300) }); return undefined; }));
-      continue;
-    }
+    if (inboxOpen(j.state)) waits.push(resumeInbox(j).catch((err: Error) => { j.say('resume.failed', { why: text(err.message, 300) }); return undefined; }));
+    else follow.push(j);
+  }
+  for (const j of follow) {
     if (!(j.state.funded || j.state.funding) || FINAL.includes(j.state.state)) continue;
     const task = o.rules.tasks.find((t) => t.id === (j.state.funded ?? j.state.funding).task);
     if (!task) continue;
