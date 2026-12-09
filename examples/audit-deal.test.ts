@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bodyHashes, canonicalKeccak } from '@holdback/core';
 import { preflightDelivery } from '@holdback/judgment';
 import { loadTermsFile } from '@holdback/testkit';
 import { generatePrivateKey } from 'viem/accounts';
@@ -79,8 +80,9 @@ describe('examples/audit-deal.ts', () => {
     const terms = await get(1, `/v1/commitments/${r.commitmentId}/terms`);
     expect((Date.parse(terms.timing.deliverBy) - Date.parse(terms.createdAt)) / 1000).toBe(DELIVERY_WINDOW_SEC);
     const template = JSON.parse(readFileSync(new URL('./seller-adapter.template.json', import.meta.url), 'utf8'));
-    expect(terms.acceptance).toEqual({ deterministicChecks: fill(template.checks, SCOPE), rubric: { criteria: [], passThreshold: 0 } });
-    expect(terms.deliverable.description).toContain(`commit ${SCOPE.commit}. Scope: ${SCOPE.files.join(', ')}.`);
+    const acceptance = { deterministicChecks: fill(template.checks, SCOPE), rubric: { criteria: [], passThreshold: 0 } };
+    expect(bodyHashes(terms)).toEqual({ deliverableHash: canonicalKeccak(r.offer.deliverable), acceptanceHash: canonicalKeccak(acceptance) });
+    expect(r.offer.deliverable.description).toContain(`commit ${SCOPE.commit}. Scope: ${SCOPE.files.join(', ')}.`);
     expect(terms.buyer).toBe(r.buyer);
     expect(terms.seller).toBe(r.seller);
 
@@ -92,7 +94,7 @@ describe('examples/audit-deal.ts', () => {
     expect(r.report).toMatchObject({ checks: 'accept', findings: 3 });
     const report = JSON.parse(r.delivery!.work!);
     expect(report).toMatchObject({ commit: SCOPE.commit, filesReviewed: SCOPE.files });
-    const pre = preflightDelivery({ plaintext: new TextEncoder().encode(r.delivery!.work!), mime: 'application/json', format: 'application/json', acceptance: terms.acceptance });
+    const pre = preflightDelivery({ plaintext: new TextEncoder().encode(r.delivery!.work!), mime: 'application/json', format: 'application/json', acceptance });
     expect(pre.result).toBe('accept');
     expect(r.report!.plaintextSha256).toBe(pre.plaintextSha256);
 
@@ -193,8 +195,7 @@ describe('examples/audit-deal.ts with a seller\'s own report and terms (T-326)',
 
     const file = loadTermsFile(TWO_FILES_TERMS);
     const terms = await get(1, `/v1/commitments/${r.commitmentId}/terms`);
-    expect(terms.deliverable).toEqual(file.deliverable);
-    expect(terms.acceptance).toEqual(file.acceptance);
+    expect(bodyHashes(terms)).toEqual({ deliverableHash: canonicalKeccak(file.deliverable), acceptanceHash: canonicalKeccak(file.acceptance) });
     expect(terms.price).toEqual({ token: 'tUSD', amount: '1234560000' });
     const after = (at: string) => (Date.parse(at) - Date.parse(terms.createdAt)) / 1000;
     expect(after(terms.timing.deliverBy)).toBe(172_800);

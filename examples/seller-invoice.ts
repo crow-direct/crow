@@ -260,6 +260,7 @@ export type Options = {
   issueDate: string; supplyDate?: string;
   tax?: Tax; taxNote?: string;
   fiat?: { rate: string; currency: string; source: string; date: string };
+  terms?: J;
 };
 export type Made = { doc: J; html: string; json: string; sha256: string; number: string; series: 'invoice' | 'creditNote'; reused: boolean; gap: number };
 
@@ -290,6 +291,14 @@ export const explorerOf = (pin: Pin): string | null => pin.chain?.explorer ?? (p
 export async function make(record: J, o: Options): Promise<Made> {
   const d = await dealOf(record);
   const t = d.terms;
+  let own: string | null = null;
+  try {
+    own = o.terms === undefined ? null : lc(commitmentIdOf(o.terms));
+  } catch {
+    own = null;
+  }
+  if (o.terms !== undefined && own !== lc(d.commitmentId)) refuse(`the terms file is not this deal's signed terms: it hashes to ${own ?? 'nothing (malformed)'}, not the commitment ID ${d.commitmentId}`);
+  const body = o.terms ?? t;
   const { kind, amount } = kindOf(d, o.credits);
   const tax = o.tax ?? o.seller.tax;
   const taxNote = o.taxNote ?? o.seller.taxNote;
@@ -333,7 +342,7 @@ export async function make(record: J, o: Options): Promise<Made> {
   const network = chainId === SEPOLIA_CHAIN ? 'Sepolia, a test network: its tokens have no monetary value' : chainId === SIM_CHAIN ? 'SimChain, a local simulation: its tokens have no monetary value' : `chain ${chainId}`;
   const base = explorerOf(d.pin);
   const explorer = (tx: string | null) => (tx && base ? `${base}/tx/${tx}` : null);
-  const description = plain(String(t.deliverable?.description ?? '')).slice(0, DESCRIPTION_MAX);
+  const description = plain(String(body.deliverable?.description ?? '')).slice(0, DESCRIPTION_MAX);
   const payment = kind === 'invoice'
     ? { status: d.outcome === 'Settled' ? 'paid: the seller\'s share of a settlement both parties signed' : 'paid: released to the seller on acceptance', to: lc(t.sellerPayoutAddress), amount: amt(amount), transaction: d.settlement, explorer: explorer(d.settlement), settledAt: d.settledAt }
     : { status: d.outcome === 'Settled' ? 'refunded: the buyer\'s share of a settlement both parties signed' : d.reclaimed ? 'refunded: the buyer reclaimed the hold' : 'refunded on the adjudicator\'s decision', to: lc(t.buyerPaymentAddress), amount: amt(amount), transaction: d.settlement, explorer: explorer(d.settlement), settledAt: d.settledAt };
@@ -350,7 +359,7 @@ export async function make(record: J, o: Options): Promise<Made> {
     buyer: { ...o.buyer, source: 'as the buyer disclosed them to the seller; null where it did not', signingAddress: lc(t.buyer), paymentAddress: lc(t.buyerPaymentAddress) },
     deal: {
       commitmentId: d.commitmentId, outcome: d.outcome, reclaimed: d.reclaimed, settledAt: d.settledAt,
-      description, descriptionSource: "the seller's words in the signed terms", deliverableKind: t.deliverable?.kind == null ? null : plain(String(t.deliverable.kind)).slice(0, 64), format: t.deliverable?.format == null ? null : plain(String(t.deliverable.format)).slice(0, 128),
+      description, descriptionSource: o.terms ? "the seller's words in its own copy of the signed terms, which hash to the commitment ID" : "the seller's words in the signed terms", deliverableKind: body.deliverable?.kind == null ? null : plain(String(body.deliverable.kind)).slice(0, 64), format: body.deliverable?.format == null ? null : plain(String(body.deliverable.format)).slice(0, 128),
       price: amt(d.price), sellerShare: amt(d.sellerShare), refunded: amt(d.price - d.sellerShare),
       network: { chainId, name: network, rulesContract: lc(d.pin.domain.verifyingContract) },
       transactions: { funding: { hash: d.funding, explorer: explorer(d.funding) }, settlement: { hash: d.settlement, explorer: explorer(d.settlement) } },
@@ -453,7 +462,7 @@ ${f ? `<p>In ${esc(f.currency)}: net ${esc(f.net)}, tax ${esc(f.tax)}, total ${e
 const USAGE = [
   "seller-invoice: the seller's invoice, or a credit note for a refund, from a finished deal's record.",
   'Usage:',
-  '  node examples/seller-invoice.ts <deal record> <seller details file> [--buyer <file>]',
+  '  node examples/seller-invoice.ts <deal record> <seller details file> [--buyer <file>] [--terms <file>]',
   '       [--credits <invoice number> --credits-date <YYYY-MM-DD>] [--issue-date <YYYY-MM-DD>] [--supply-date <YYYY-MM-DD>]',
   '       [--tax <basis points>|reverse-charge|none] [--tax-note <text>]',
   '       [--rate <decimal> --currency <code> --rate-source <text> --rate-date <YYYY-MM-DD>] [--out <directory>]',
@@ -462,11 +471,13 @@ const USAGE = [
   '  "email", "tax": {"treatment": "rate", "rateBps": 1900} | {"treatment": "reverse-charge"} | {"treatment": "none"}, with an optional "note",',
   '  "numbering": {"invoice": {"prefix": "INV-2026-", "next": 1, "digits": 4}, "creditNote": {...}}}. The command adds "issued", its register.',
   'The buyer file is JSON with any of: name, address, country, taxId, reference (the buyer\'s own order number).',
+  'The terms file is your own copy of the signed terms, the offer you signed. Once a deal is final the operators serve only the',
+  '  hashes of its description and checks (ADR-0058), so the record lacks them; --terms puts the description back on the document.',
   'It writes <number>.json and <number>.html. A refund needs --credits: with no invoice issued, no document is due.',
   'No network. Exit 0 written; 1 refused, nothing written; 2 could not run.',
 ].join('\n');
 
-const FLAGS = ['--buyer', '--credits', '--credits-date', '--issue-date', '--supply-date', '--tax', '--tax-note', '--rate', '--currency', '--rate-source', '--rate-date', '--out'];
+const FLAGS = ['--buyer', '--terms', '--credits', '--credits-date', '--issue-date', '--supply-date', '--tax', '--tax-note', '--rate', '--currency', '--rate-source', '--rate-date', '--out'];
 
 export async function main(argv: readonly string[], io = { out: (s: string) => console.log(s), err: (s: string) => console.error(s) }, now = () => new Date()): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
@@ -525,6 +536,7 @@ export async function main(argv: readonly string[], io = { out: (s: string) => c
       ...(f['--tax'] !== undefined ? { tax: taxOf(f['--tax'], '--tax') } : {}),
       ...(f['--tax-note'] !== undefined ? { taxNote: text(f['--tax-note'], '--tax-note') } : {}),
       ...(given.length ? { fiat: { rate: f['--rate']!, currency: f['--currency']!, source: text(f['--rate-source'], '--rate-source'), date: f['--rate-date']! } } : {}),
+      ...(f['--terms'] !== undefined ? { terms: json(f['--terms'], 'terms file') as J } : {}),
     });
     const dir = f['--out'] ?? dirname(recordFile);
     const out = [join(dir, `${made.number}.json`), join(dir, `${made.number}.html`)];
