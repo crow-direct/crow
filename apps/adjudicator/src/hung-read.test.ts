@@ -57,15 +57,39 @@ const recipients = () => [A, B, C, BUYER].map((p) => ({ recipient: p.address, pu
 
 const pass = (adj: Adjudicator, ms = 2_000): Promise<RunReport> => driven(adj.runOnce(), ms);
 
-beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.parse('2026-11-01T10:00:00Z') }));
-afterEach(() => void vi.useRealTimers());
+const IDLE_TURNS = 1_000;
+let cryptoInFlight = 0;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.parse('2026-11-01T10:00:00Z') });
+  const subtle = globalThis.crypto.subtle;
+  for (const name of ['importKey', 'encrypt', 'decrypt', 'digest'] as const) {
+    const real = (subtle[name] as (...a: unknown[]) => Promise<unknown>).bind(subtle);
+    vi.spyOn(subtle, name).mockImplementation((async (...a: unknown[]) => {
+      cryptoInFlight++;
+      try {
+        return await real(...a);
+      } finally {
+        cryptoInFlight--;
+      }
+    }) as never);
+  }
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 async function driven<T>(run: Promise<T>, ms: number): Promise<T> {
   let settled = false;
   const result = run.finally(() => (settled = true));
   const started = Date.now();
   while (!settled) {
-    while (!settled && vi.getTimerCount() === 0) await new Promise<void>((r) => setImmediate(r));
+    for (let idle = 0; !settled && vi.getTimerCount() === 0; ) {
+      idle = cryptoInFlight > 0 ? 0 : idle + 1;
+      if (idle > IDLE_TURNS) throw new Error('the pass waits on a read no time limit ends: a store read stalled it');
+      await new Promise<void>((r) => setImmediate(r));
+    }
     if (settled) break;
     await vi.advanceTimersToNextTimerAsync();
     if (!settled && Date.now() - started > ms) throw new Error(`the pass did not return within ${ms} ms: a store read stalled it`);
