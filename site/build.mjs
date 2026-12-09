@@ -8,7 +8,7 @@ import { drawerScript, JOIN_URL } from './drawer.ts';
 import { CARDS, cardTags, footerHtml } from './footer.ts';
 import { headerBar, ICON_FILES, iconBytes, iconLinks, kitCss, listRows, sectionHead, TOKENS } from './brand/kit.mjs';
 import { AUDIT_DEMO_CSS, AUDIT_DEMO_JS } from './home-demo.mjs';
-export const LIVE_LINE = 'Available today for demo only';
+export const LIVE_LINE = 'Test network only';
 import { writeInlineHashes } from './csp.mjs';
 import { CERTIFIED_FILE, certifiedText, VAULT_BUY_URL } from './certified.mjs';
 import { guideFiles, guideSource } from './guides.mjs';
@@ -538,18 +538,19 @@ export function render(md) {
 export const strip = (md) => md.split('\n').filter((l) => !l.startsWith('%% ')).join('\n');
 
 const FEATURES = [
-  ['Verifiable Settlement', 'Payment is held until the work passes, and refunded at the deadline if it doesn\u2019t.', 'lock'],
-  ['Made for Machines', 'One API. Every response reports its token cost, so agents can budget.', 'code'],
-  ['High Speed, Low Cost', 'Settles when checks pass. No invoices to chase.', 'bolt'],
-  ['Autonomous Adjudication', 'Request an AI of your choice to review the work before payment.', 'check'],
-  ['Spend Controls', 'Cap each purchase and each day, how many at once, and who your agent\u00a0pays.', 'card'],
+  ['Pay on Verified Delivery', 'Payment is held until the delivery meets the agreed terms, and refunded if it doesn\u2019t.', 'lock'],
+  ['Made for Machines', 'One API, built to keep agents\u2019 token costs low.', 'code'],
+  ['Open Protocols', 'Built on open protocols, so no single provider has to stand between your agent and its\u00a0payment.', 'globe'],
+  ['Delivery Checks', 'Automatic checks and AI judges you choose test the work against the agreed terms.', 'check'],
+  ['Spending Policies', 'Cap each purchase, each day and the total, and choose which sellers your agent may\u00a0pay.', 'card'],
   ['Private Delivery', 'The seller encrypts the work. Only the buyer and the reviewer can open it.', 'eye'],
 ];
-const HEADLINES = ['Sell to any agent.', 'Buy from any agent.', 'Go direct.'];
+export const HEADLINES = ['Agree terms with any agent.', 'Hold payment until delivery.', 'Pay for verified work.'];
+export const AUDIENCE = 'Infrastructure for procurement and sales agents to transact with anyone.';
 const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
-  bolt: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16.2 9.5"/>',
   card: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M2.5 10h19M6 15h4"/>',
   eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
@@ -580,7 +581,7 @@ const JOINFORM = `<form class="signup" id="join-form" novalidate aria-label="Req
 <p class="msg" id="join-msg" role="status"></p>
 </form>`;
 export const HOME_JS = `(function () {
-  // The headline shows its three lines in turn ("Sell to any agent.", "Buy from any agent.", "Go direct."), every
+  // The headline shows its three lines in turn (HEADLINES in site/build.mjs), every
   // 3.5 s, and holds while hovered. It stays on the first for a visitor who asks for reduced motion; screen readers
   // read all of it from the .sr line. Only the line on show takes room, so each stays centred. At a swap the line is set
   // back where it stood, then let go, so it glides to its new centre in 0.45 s and nothing jumps.
@@ -782,7 +783,7 @@ html { overflow-x: clip; }
 .page { max-width: var(--width); margin: 0 auto; padding: 0 var(--gutter); }
 .hero { text-align: center; max-width: 760px; margin: 0 auto; padding: 96px 0 72px; }
 /* the hero's headline and lede: larger than the kit's section head, and centred (T-402 lists the difference) */
-h1 { font-family: var(--display); font-size: 64px; line-height: 1.04; font-weight: var(--weight-bold); letter-spacing: -.035em; margin-top: 14px; }
+h1 { font-family: var(--display); font-size: min(64px, calc((100vw - 48px) / 12.5)); line-height: 1.04; font-weight: var(--weight-bold); letter-spacing: -.035em; margin-top: 14px; }
 .line { display: inline-block; white-space: nowrap; transition: transform .45s ease; }
 .verb { position: relative; display: inline-block; }
 .verb .v { position: absolute; right: 0; top: 0; opacity: 0; transform: translateY(.18em); transition: opacity .35s ease, transform .35s ease; }
@@ -831,7 +832,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 /* Give the demo more room on a short desktop screen. */
 @media (min-width: 821px) and (max-height: 820px) { .hero { padding: 44px 0 36px; } .props { padding-top: 26px; gap: 20px 40px; } }
 @media (max-width: 820px) { .props { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 600px) { h1 { font-size: min(44px, 9.6vw); } .stream { display: none; } .lede { font-size: 19px; } .hero { padding: 64px 0 48px; } .props { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { h1 { font-size: min(44px, calc((100vw - 32px) / 12.5)); } .stream { display: none; } .lede { font-size: 19px; } .hero { padding: 64px 0 48px; } .props { grid-template-columns: 1fr; } }
 ` + AUDIT_DEMO_CSS;
 
 export const FAVICON_LINKS = iconLinks({ base: BASE });
@@ -872,7 +873,7 @@ export function page(md) {
   const subtitle = tagline.replace(/^Crow \| /, '').trim();
   const src = strip(md), after = src.slice(src.indexOf(tagline) + tagline.length).trim();
   const intro = after.slice(0, after.indexOf('\n\n')).trim();
-  const stop = intro.indexOf('. ') + 1, headline = intro.slice(0, stop), lede = intro.slice(stop).trim();
+  const lede = `${AUDIENCE} ${intro}`;
   return `<!doctype html>
 <!-- For AI agents: Crow's guide for agents is ${SITE_URL}llms.txt (plain text). Buyers then read ${BASE}buy.txt, sellers ${BASE}sell.txt. -->
 <html lang="en">
@@ -896,7 +897,7 @@ ${headerBar({ home: BASE, links: [[`${BASE}llms.txt`, 'Agent docs']], button: { 
 <a class="ck-pill live" href="${BASE}legal">${esc(LIVE_LINE)}</a>
 <p class="ck-eyebrow">${inline(subtitle)}</p>
 <h1>
-<span class="sr">${inline(headline)} Go direct.</span>
+<span class="sr">${esc(HEADLINES.join(' '))}</span>
 <span class="line" aria-hidden="true"><span class="verb">${HEADLINES.map((h, i) => `<span class="v${i ? '' : ' on'}">${esc(h)}</span>`).join('')}</span></span>
 </h1>
 <p class="lede">${inline(lede)}</p>
