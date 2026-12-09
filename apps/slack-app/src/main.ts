@@ -65,6 +65,7 @@ async function main(): Promise<void> {
   const alerts = cfg.alerts ? new Alerts(api, cfg.alerts.channel, log) : undefined;
   const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}), ...(alerts ? { alerts } : {}) });
   const stop = new AbortController();
+  void app.notices().catch((e) => log(`notices: could not read jobs a restart ended: ${(e as Error).message}`));
   process.on('SIGTERM', () => stop.abort());
   process.on('SIGINT', () => stop.abort());
   let tool: SellerTool | undefined;

@@ -657,10 +657,32 @@ describe('a vault that holds less than the purchase needs', () => {
     assert.deepEqual(own.calls.map((c) => c.args), [['fund', '/owner', '1044', String(Date.parse(UNTIL) / 1000)]]);
     const p = posts[0]!;
     assert.match(String(p.thread_ts), /^17646701\d\d\.000100$/);
-    assert.match(p.text, /^<@UOWNER> <@UOTHER> Your vault holds \$1,000\.00; this purchase needs \$2,043\.50\. Add at least \$1,043\.50 to go ahead\. The link adds \$1,044\.00 by bank transfer or card on Stripe's test page\. Crow checks the vault every 30 s and carries on with this purchase when the money arrives, until 09:30 UTC\./);
+    assert.match(p.text, /^<@UOWNER> <@UOTHER> Your vault holds \$1,000\.00; this purchase needs \$2,043\.50\. Add at least \$1,043\.50 to go ahead\. The page asks for the owner's passkey \(Face ID or Touch ID\), then adds \$1,044\.00 by bank transfer or card on Stripe's test page\. Crow checks the vault every 30 s and carries on with this purchase when the money arrives, until 09:30 UTC\./);
     assert.match(p.text, /The page shows the sentence "brave otter carries golden bells"; go ahead only if it matches\./);
-    assert.deepEqual(p.blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Add funds', LINK]]);
+    assert.deepEqual(p.blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Add funds with passkey', LINK]]);
     assert.doesNotMatch(visible(p), /0x|address|chain|token|wallet|hash/i);
+    s.calls.length = 0;
+    const tomorrow = await run([{ ...short, until: '2026-12-03T01:15:00.000Z' }]);
+    assert.match(tomorrow.posts[0]!.text, /until 2026-12-03 01:15 UTC\./);
+  });
+
+  it('after a restart, says in each purchase thread that the job ended and why, once', async () => {
+    const notices = [
+      { kind: 'notice', job: `slack-C1-${TS}`, requester: 'slack:T1:UASKER', state: 'not_bought', outcome: 'the runner restarted while waiting for funds; ask again', restarted: true },
+      { kind: 'notice', job: 'slack-C1-1764669700.000100', requester: 'slack:T1:UASKER', state: 'not_bought', outcome: 'the offer expired before funds arrived; ask again', restarted: false },
+      { kind: 'notice', job: 'slack-C9-1764669700.000100', requester: 'slack:T1:UASKER', state: 'not_bought', restarted: true },
+      { kind: 'notice', job: '../evil', state: 'not_bought' },
+    ];
+    const runner = fakeRunner((args) => (args[0] === 'notices' ? { lines: notices } : {}));
+    const a = new CrowSlackApp(api, runner, config({ owner: OWNER }), { now: () => NOW });
+    await a.notices();
+    assert.deepEqual(runner.calls.map((c) => c.args), [['notices', '/agent']]);
+    const posts = made('chat.postMessage').map((c) => c.body);
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0]!.thread_ts, TS);
+    assert.match(posts[0]!.text, /^<@UASKER> Not bought: the runner restarted while waiting for funds; ask again\./);
+    assert.equal(posts[1]!.thread_ts, '1764669700.000100');
+    assert.match(posts[1]!.text, /^<@UASKER> Not bought: the offer expired before funds arrived; ask again\./);
   });
 
   it('says when the money arrived and carries on, and says plainly when the offer expired first', async () => {
