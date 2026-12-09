@@ -385,6 +385,16 @@ export async function createApp(input: AppInput): Promise<Handler> {
           vaultMeta.set(done.vault.toLowerCase(), meta);
           metaStore?.save(done.vault.toLowerCase(), meta);
         }
+        if (done.action.kind === 'pause' && !done.action.paused && fromCode && done.agent) {
+          const by = book.get(fromCode)?.agent?.toLowerCase();
+          const key = done.vault.toLowerCase();
+          const was = vaultMeta.get(key);
+          if (by && by === done.agent.toLowerCase() && !was?.by) {
+            const meta: VaultMeta = { ...was, by };
+            vaultMeta.set(key, meta);
+            metaStore?.save(key, meta);
+          }
+        }
         if (fromCode) {
           book.mark(fromCode, 'approved');
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);

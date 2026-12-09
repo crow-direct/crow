@@ -403,6 +403,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
       } else if (action.kind === 'pause') {
         const g = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'getGrant', args: [action.grant] });
         if (g.controller === '0x0000000000000000000000000000000000000000' || g.parent === 0n) throw new RangeError('That budget does not exist in this vault.');
+        agent = g.controller;
         inner = encodeFunctionData({ abi: VAULT_ABI, functionName: 'setPaused', args: [action.grant, action.paused, '0x'] });
         display = [action.paused ? `Pause spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}. It can't buy anything until you resume it.` : `Resume spending by agent ${g.controller.slice(0, 6)}…${g.controller.slice(-4)}, within its current limits.`];
       } else if (action.kind === 'budget') {
