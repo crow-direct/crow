@@ -162,6 +162,8 @@ export function checkRules(raw: J): Rules {
     only(t.scope, Object.keys(t.scope ?? {}), `${w}.scope`);
     const scope = Object.fromEntries(Object.entries(t.scope).map(([k, f]) => [k, field(f, `${w}.scope.${k}`)]));
     if (t.fixed !== undefined) only(t.fixed, Object.keys(t.fixed), `${w}.fixed`);
+    const both = Object.keys(t.fixed ?? {}).filter((k) => Object.hasOwn(scope, k));
+    if (both.length) throw new RulesError(`${w}.fixed.${both[0]} is also a scope field: a requester could replace the owner's fixed value`);
     if (t.order !== undefined) only(t.order, ['template'], `${w}.order`);
     only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions', 'exact'], `${w}.expect`);
     if (t.expect.exact !== undefined && typeof t.expect.exact !== 'boolean') throw new RulesError(`${w}.expect.exact is true or false`);
@@ -335,19 +337,21 @@ export function offerLapse(offer: Offer): number | undefined {
   return at.length ? Math.min(...at) : undefined;
 }
 
-export const exactRefusals = (task: Task, offer: Offer, values: Record<string, J>): string[] => (task.expect.exact ? templateMatches(task, offer, values) : []);
+const EXACT = ' (the task takes only its own checks)';
+export const exactRefusals = (task: Task, offer: Offer, values: Record<string, J>): string[] => (task.expect.exact ? templateMatches(task, offer, values).map((x) => `${x}${EXACT}`) : []);
 
 export function templateMatches(task: Task, offer: Offer, values: Record<string, J>): string[] {
   const out: string[] = [];
   const want = fill(task.expect, values);
   const theirs: J[] = Array.isArray(offer.checks) ? offer.checks : [];
-  for (const c of want.checks as J[]) {
-    const found = theirs.filter((x) => x?.id === c.id);
-    if (found.length !== 1 || !same(found[0], c)) out.push(`template: the check ${c.id} differs from the task's`);
+  const group = (cs: J[], id: unknown) => cs.filter((x) => x?.id === id).map((x) => jcs(x ?? null)).sort();
+  for (const id of [...new Set((want.checks as J[]).map((c) => c.id))]) {
+    if (jcs(group(want.checks, id)) !== jcs(group(theirs, id))) out.push(`template: the check ${id} differs from the task's`);
   }
   if (theirs.length !== want.checks.length) out.push(`template: the offer has ${theirs.length} checks, the task ${want.checks.length}`);
   if (want.deliverable !== undefined && !same(offer.deliverable, want.deliverable)) out.push("template: the deliverable differs from the task's");
-  const judged = Array.isArray(offer.rubric?.criteria) && offer.rubric.criteria.length > 0;
+  const criteria = offer.rubric?.criteria;
+  const judged = criteria !== undefined && criteria !== null && !(Array.isArray(criteria) && criteria.length === 0);
   if (want.rubric !== undefined ? !same(offer.rubric, want.rubric) : judged) out.push("template: the judged criteria differ from the task's");
   return out;
 }
@@ -362,7 +366,7 @@ export interface Decision {
 export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: string[]; template: string[]; label: Label; labelTask: string | null; ask: boolean }): Decision {
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
   if (o.refusals.length) return { action: 'refuse', why: o.refusals };
-  if (task.expect.exact && o.template.length) return { action: 'refuse', why: o.template.map((x) => `${x} (the task takes only its own checks)`) };
+  if (task.expect.exact && o.template.length) return { action: 'refuse', why: o.template.map((x) => `${x}${EXACT}`) };
   if (vendor.policy === 'refuse') return { action: 'refuse', why: [`vendor: the rules refuse every purchase from ${vendor.id}`] };
   if (task.policy === 'refuse') return { action: 'refuse', why: [`task: the rules refuse the task ${task.id}`] };
   if (o.label === 'refuse') return { action: 'refuse', why: ['classifier: the classifier refused the job'] };

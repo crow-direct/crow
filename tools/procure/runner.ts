@@ -307,7 +307,7 @@ async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
 }
 
 async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits, gate?: string): Promise<Act> {
-  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...(await headroomFor(j, ref))];
+  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
   if (d.action === 'refuse') {

@@ -150,7 +150,26 @@ describe('the owner signer', () => {
     const after = checkRules({ ...withProtocols([TEST]), tasks: withProtocols([TEST]).tasks.map((t: J) => (t.id === 'protocols' ? { ...t, expect: { ...t.expect, exact: true } } : t)) });
     const words = allowsWords(before, after, rulesChange(before, after), 6);
     expect(words).toHaveLength(1);
-    expect(words[0]).toMatch(/^Changed purchase protocols .*it checks each delivery for shape \(json_schema\), hidden, and refuses any offer whose checks, deliverable or judged criteria differ from these;.*Before: also changed: expect \(deliverable, rubric, submissions or exact match\)\.$/);
+    expect(words[0]).toMatch(/^Changed purchase protocols .*it checks each delivery for shape \(json_schema\), hidden, and refuses any offer whose checks or judged criteria differ from these;.*Before: an approver could fund an offer whose checks differ from its own\.$/);
+  });
+
+  it('neutrality.exact-off: tells the owner in plain words when a purchase stops refusing offers whose checks differ', () => {
+    const exactOn = (on: boolean) => checkRules({ ...withProtocols([TEST]), tasks: withProtocols([TEST]).tasks.map((t: J) => (t.id === 'protocols' ? { ...t, expect: { ...t.expect, ...(on ? { exact: true } : {}) } } : t)) });
+    const before = exactOn(true), after = exactOn(false);
+    const words = allowsWords(before, after, rulesChange(before, after), 6);
+    expect(words).toHaveLength(1);
+    expect(words[0]!.split('Before:')[1]).toMatch(/refused any offer whose checks|no longer refuses|exact match was on/);
+  });
+
+  it('attack.exact-words: the plan does not promise a deliverable check the runner does not make', async () => {
+    const before = checkRules(withProtocols([TEST]));
+    const after = checkRules({ ...withProtocols([TEST]), tasks: withProtocols([TEST]).tasks.map((t: J) => (t.id === 'protocols' ? { ...t, expect: { ...t.expect, exact: true } } : t)) });
+    const words = allowsWords(before, after, rulesChange(before, after), 6)[0]!;
+    const { exactRefusals } = await import('./rules.ts');
+    const task = after.tasks.find((t) => t.id === 'protocols')!;
+    const offer = { checks: task.expect.checks, deliverable: { kind: 'dataset', description: 'anything the seller likes' }, rubric: { criteria: [], passThreshold: 0 } } as J;
+    const comparesDeliverable = exactRefusals(task, offer, {}).length > 0;
+    expect(comparesDeliverable || !/deliverable/.test(words)).toBe(true);
   });
 
   it('adds a purchase task for a seller already listed: a new key and grant, every seller entry listed again, and the change in plain words', async () => {
