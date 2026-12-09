@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,10 +11,11 @@ import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } 
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
-import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, resumeJobs, runJob, showJob, takeNotices, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
+import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, RESUMED_ASK, resumeJobs, runJob, showJob, takeNotices, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
-import { gist, keyFileProblem, quoteLog, readCard, validateOrder, vaultBuyClient } from './vaultbuy.ts';
+import { gist, keyFileProblem, quoteLog, readCard, sealedChecksOf, validateOrder, vaultBuyClient } from './vaultbuy.ts';
+import { commitmentIdOf } from '../../examples/verify.ts';
 import { agreedDelivery, backoffMs, matchesRequest, proposalOf, quoteRetry, sellerRefusal, declineText } from './vault-offer.ts';
 import { pinProblems, readVerdict, sandboxProfile, verifyWork } from './verifywork.ts';
 import { at, csvColumns, encodePng, lineChart, seriesFrom } from './chart.ts';
@@ -70,6 +71,7 @@ function offer(o: Partial<Offer> & { rows?: number; total?: string; deliverInSec
     deadlines: { deliverBy: new Date(NOW + (o.deliverInSec ?? 3600) * 1000).toISOString(), offerExpiresAt: new Date(NOW + 1800_000).toISOString(), fundBy: new Date(NOW + 2400_000).toISOString(), maxSubmissions: 1 },
     adjudicators: ADJ,
     sellerPayoutAddress: SELLER,
+    sealedChecks: null,
     ...o,
   } as Offer;
 }
@@ -604,6 +606,17 @@ describe('approval by a listed person', () => {
     expect(await approveJob({ ...env(r), requestId: r.result.requestId!, answer: 'skip', by: 'slack:T1:U1' })).toMatchObject({ state: 'declined' });
     expect(r.world.funded).toEqual([]);
   });
+
+  it('attack: a rules change to refuse the vendor or the task while an approval waits pays nothing (crow#1023)', async () => {
+    for (const [patch, why] of [[(x: J) => { x.vendors[0].policy = 'refuse'; }, 'vendor: the rules refuse every purchase from crow-test'], [(x: J) => { x.tasks[0].policy = 'refuse'; }, 'task: the rules refuse the task squares']] as const) {
+      const r = await waiting();
+      const changed = rulesWith(patch);
+      const end = await approveJob({ ...env(r), rules: changed.rules, rulesBytes: changed.bytes, chain: chainFor(rulesHash(changed.bytes)), requestId: r.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
+      expect(end).toMatchObject({ state: 'refused', outcome: 'the offer no longer passes the rules: nothing was paid' });
+      expect(r.lines.find((l) => l.kind === 'refused' && l['field'] === 'recheck')).toMatchObject({ why });
+      expect(r.world.funded).toEqual([]);
+    }
+  });
 });
 
 describe('offer windows', () => {
@@ -1018,6 +1031,62 @@ describe('resume', () => {
     expect(w.followed).toHaveLength(1);
     expect(w.funded).toEqual([]);
   });
+
+  it('adopts the offer for a proposal a restart left unanswered, once, and leaves a live wait alone (crow#1024)', async () => {
+    const r = inboxRules();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-restart-'));
+    const sent = { purchase: 'v-1764669600000-ab12', requestId: `0x${'aa'.repeat(32)}`, price: '3000000' };
+    let die: (e: Error) => void = () => {};
+    const adopted: J[] = [];
+    const funded: string[] = [];
+    const vault: VaultClient = {
+      async quote(_t, _s, _scope, _b, x) { x?.proposed?.(sent); return new Promise((_ok, no) => { die = no; }); },
+      async adopt(task, seller, s, waitSec, x) {
+        adopted.push({ task: task.id, seller, ...s, waitSec });
+        const of = offer({ total: '4000000' });
+        return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer, vaultAllows: true };
+      },
+      async fund(id) { funded.push(id); return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
+      async follow() { return { outcome: 'Released' }; },
+    };
+    const running = runJob({ folder, job: 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: 'j-inbox-restart', models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW });
+    const settled = running.catch((e: Error) => e.message);
+    await new Promise((ok) => setTimeout(ok, 50));
+    const killed = JSON.parse(readFileSync(join(folder, 'jobs', 'j-inbox-restart', '.inbox-wait'), 'utf8')).token;
+    const env = (alive: boolean, now = NOW + 20_000) => ({ folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => now, processAlive: (l: { token?: string }) => alive || l.token !== killed });
+    expect(await resumeJobs(env(true))).toEqual([]);
+    expect(adopted).toEqual([]);
+    const [end, again] = await Promise.all([resumeJobs(env(false)), resumeJobs(env(false))]);
+    expect([...end, ...again]).toMatchObject([{ state: 'released' }]);
+    expect(adopted).toEqual([{ task: 'arm-run', seller: LAB, ...sent, waitSec: 40 }]);
+    expect(funded).toHaveLength(1);
+    expect(await resumeJobs(env(false))).toEqual([]);
+    die(new Error('the runner was killed'));
+    expect(await settled).toBe('the runner was killed');
+    expect(funded).toHaveLength(1);
+  });
+
+  it('ends a proposal a restart left unanswered once its wait has passed, and asks the owner when the buying agent never saw the offer', async () => {
+    const r = inboxRules();
+    const at = (folder: string, plain: boolean, until: number) => {
+      mkdirSync(join(folder, 'jobs', 'j-left'), { recursive: true });
+      writeFileSync(join(folder, 'jobs', 'j-left', 'job.json'), JSON.stringify({ jobId: 'j-left', lines: 0, inbox: { purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000', task: 'arm-run', values: { orderSha256: 'ff', nonce: '01' }, until, ref: 'q1', plain, label: 'routine', labelTask: 'arm-run', ask: plain, limits: { budget: '4000000' } } }));
+    };
+    const vault: VaultClient = {
+      async quote() { throw new Error('no new quote'); },
+      async adopt() { const of = offer({ total: '4000000' }); return { ok: true, offer: { ...of, seller: LAB, sellerPayoutAddress: LAB, deliverable: { kind: 'dataset', description: 'order ff nonce 01' }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: 'ff' }] } as Offer, vaultAllows: true }; },
+      async fund() { throw new Error('funded'); },
+      async follow() { throw new Error('followed'); },
+    };
+    const env = (folder: string) => ({ folder, rules: r.rules, rulesBytes: r.bytes, vault, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW, processAlive: () => false });
+    const late = mkdtempSync(join(tmpdir(), 'procure-inbox-late-'));
+    at(late, false, NOW / 1000 - 1);
+    expect(await resumeJobs(env(late))).toMatchObject([{ state: 'not_bought', outcome: 'no offer from the seller within 60 s: nothing was paid' }]);
+    const plain = mkdtempSync(join(tmpdir(), 'procure-inbox-plain-'));
+    at(plain, true, NOW / 1000 + 30);
+    expect(await resumeJobs(env(plain))).toMatchObject([{ state: 'needs_approval' }]);
+    expect(showJob(plain, 'j-left', 'why')).toMatchObject({ why: [RESUMED_ASK] });
+  });
 });
 
 describe('the vault client\'s quote output', () => {
@@ -1027,6 +1096,55 @@ describe('the vault client\'s quote output', () => {
     expect(quoteLog(`vault-buy approve ${id} 3000000`)).toBeNull();
     expect(quoteLog('The offer costs 4000000 base units, above 3000000: nothing is signed or paid.')).toBe('The offer costs 4000000 base units, above 3000000: nothing is signed or paid.');
     expect(quoteLog(`vault-buy approve ${id} 3000000 && rm -rf /`)).not.toBeNull();
+  });
+});
+
+describe('sealed checks in an offer (crow#1025)', () => {
+  const example = (): J => JSON.parse(readFileSync(new URL('../../spec/examples/commitment.example.json', import.meta.url), 'utf8'));
+  const idOf = (t: J) => commitmentIdOf(Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'id' && k !== 'signatures')));
+  const servedBy = (by: Record<string, J>) => (async (url: string) => (by[new URL(url).host] === undefined ? new Response('{}', { status: 503 }) : new Response(JSON.stringify(by[new URL(url).host])))) as unknown as typeof fetch;
+
+  it('reads them only from terms that hash to the commitment ID, skipping an operator that serves other terms', async () => {
+    const terms = example();
+    const id = idOf(terms);
+    const hidden = structuredClone(terms);
+    delete hidden.acceptance.sealedChecks;
+    expect(await sealedChecksOf(['https://a', 'https://b'], id, servedBy({ a: hidden, b: terms }))).toEqual({ count: 1, commitment: terms.acceptance.sealedChecks.commitment, weightBps: 2000 });
+    expect(await sealedChecksOf(['https://a', 'https://c'], id, servedBy({ a: hidden }))).toBeUndefined();
+    expect(await sealedChecksOf(['https://a'], idOf(hidden), servedBy({ a: hidden }))).toBeNull();
+    const pruned = { ...hidden, prunedTerms: { acceptanceHash: idOf(terms) } };
+    expect(await sealedChecksOf(['https://a'], idOf(pruned), servedBy({ a: pruned }))).toBeUndefined();
+  });
+
+  it('replaces whatever the vault client\'s output claims with what the signed terms say', async () => {
+    const terms = example();
+    const id = idOf(terms);
+    const dir = mkdtempSync(join(tmpdir(), 'procure-pinned-'));
+    const git = (...a: string[]) => spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    mkdirSync(join(dir, 'client'));
+    writeFileSync(join(dir, 'client', 'vault-buy.ts'), `console.log(JSON.stringify({ approval: 'needed', ...${JSON.stringify({ ...offer(), commitmentId: id, sealedChecks: null })}, vault: { check: { allows: true } } })); process.exit(3);\n`);
+    git('add', '-A');
+    git('commit', '-qm', 'pin');
+    const client = vaultBuyClient({ checkout: dir, commit: git('rev-parse', 'HEAD').stdout.trim(), env: { HOLDBACK_OPERATORS: 'https://a,https://b' }, fetch: servedBy({ b: terms }) });
+    const q = await client.quote(rulesWith().rules.tasks[0]!, SELLER, { rows: 5 }, 3000000n);
+    expect(q).toMatchObject({ ok: true, offer: { commitmentId: id, sealedChecks: { count: 1 } } });
+    const unread = await vaultBuyClient({ checkout: dir, commit: git('rev-parse', 'HEAD').stdout.trim(), env: { HOLDBACK_OPERATORS: 'https://a' }, fetch: servedBy({}) }).quote(rulesWith().rules.tasks[0]!, SELLER, { rows: 5 }, 3000000n);
+    expect(unread.ok && 'sealedChecks' in unread.offer).toBe(false);
+  });
+
+  it('attack: an offer that carries sealed checks, or does not show them, is never bought automatically, and a task that takes only its own checks refuses it', async () => {
+    const sealed = { count: 2, commitment: `0x${'5e'.repeat(32)}`, weightBps: 3000 };
+    for (const [given, why] of [[sealed, 'template: the offer carries 2 sealed checks the task does not expect'], [undefined, 'template: the offer does not show whether it carries sealed checks']] as const) {
+      const loose = await job({ text: BUY(), models: noModels, world: (f) => fakeVault(() => offer({ sealedChecks: given }), { folder: f }), answer: 'skip' });
+      expect(loose.asked.map((a) => a.why)).toEqual([[why]]);
+      expect(loose.world.funded).toEqual([]);
+      const strict = await job({ text: BUY(), models: noModels, rules: rulesWith((x) => { x.tasks[0].expect.exact = true; }), world: (f) => fakeVault(() => offer({ sealedChecks: given }), { folder: f }) });
+      expect(strict.result.state).toBe('refused');
+      expect(strict.asked).toEqual([]);
+      expect(strict.world.funded).toEqual([]);
+    }
+    expect(templateMatches(rulesWith().rules.tasks[0]!, offer(), { rows: 5 })).toEqual([]);
   });
 });
 

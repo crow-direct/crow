@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgent, type AgentEnd } from '../duet/loop.ts';
 import type { Provider, ToolSpec } from '../duet/providers.ts';
@@ -10,7 +10,7 @@ import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { COLORS, lineChart, seriesFrom } from './chart.ts';
 import { verifyWork, type Verified } from './verifywork.ts';
-import { buildScope, decide, exactRefusals, jobLimits, lateText, limitsFor, offerLapse, offerRefusals, onlyLate, rulesHash, templateMatches, type Label, type Late, type Limits, type Offer, type Rules, type Task } from './rules.ts';
+import { buildScope, decide, exactRefusals, jobLimits, lateText, limitsFor, offerLapse, offerRefusals, onlyLate, policyRefusals, rulesHash, templateMatches, type Label, type Late, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
 export type { Binding };
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -23,14 +23,18 @@ export type QuoteResult = { ok: true; offer: Offer; vaultAllows: boolean; vaultS
 export type FundResult = { ok: true; tx: string } | { ok: false; refused: string; said: string };
 export type FollowResult = { outcome: string; work?: string; transactions?: J };
 
+export interface InboxSent { purchase: string; requestId: string; price: string }
+
 export interface QuoteExtra {
   values?: Record<string, J>;
   adjudicators?: { primary: string; fallback: string; appeal: string };
   progress?: (kind: string, fields: Record<string, unknown>) => void;
+  proposed?: (sent: InboxSent) => void;
 }
 
 export interface VaultClient {
   quote(task: Task, seller: string, scope: J, budget: bigint, extra?: QuoteExtra): Promise<QuoteResult>;
+  adopt?(task: Task, seller: string, sent: InboxSent, waitSec: number, extra?: QuoteExtra): Promise<QuoteResult>;
   fund(commitmentId: string, max: bigint): Promise<FundResult>;
   follow(commitmentId: string): Promise<FollowResult>;
   open?(commitmentId: string, file: string): Promise<{ ok: true; bytes: number; sha256: string } | { ok: false; why: string }>;
@@ -311,7 +315,9 @@ type Funds = { ok: true } | { lapsed: true } | { refused: string[] } | { ended: 
 const ENDED_MARK = '.funds-ended';
 const WAIT_LOCK = '.funds-wait';
 
-export interface WaitLock { pid: number; start: string | null }
+export interface WaitLock { pid: number; start: string | null; token?: string }
+const INBOX_LOCK = '.inbox-wait';
+export const RESUMED_ASK = 'runner: the runner restarted before the buying agent saw this offer';
 
 function processStart(pid: number): string | null {
   try {
@@ -331,14 +337,38 @@ export function processAlive(lock: WaitLock): boolean {
   return lock.start === null || processStart(lock.pid) === lock.start;
 }
 
-function holdsWait(j: Job): boolean {
-  let lock: WaitLock;
+function readLock(j: Job, name: string): WaitLock | undefined {
   try {
-    lock = JSON.parse(readFileSync(join(j.dir, WAIT_LOCK), 'utf8'));
+    const lock = JSON.parse(readFileSync(join(j.dir, name), 'utf8'));
+    return Number.isSafeInteger(lock?.pid) ? lock : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function holdsWait(j: Job, name = WAIT_LOCK): boolean {
+  const lock = readLock(j, name);
+  return lock !== undefined && (j.e.processAlive ?? processAlive)(lock);
+}
+
+function writeLock(j: Job, name: string): void {
+  const token = randomBytes(8).toString('hex');
+  const tmp = join(j.dir, `${name}.${token}`);
+  writeFileSync(tmp, JSON.stringify({ pid: process.pid, start: processStart(process.pid), token }), { mode: 0o600 });
+  renameSync(tmp, join(j.dir, name));
+}
+
+function takeInbox(j: Job): boolean {
+  const held = readLock(j, INBOX_LOCK);
+  if (held && (j.e.processAlive ?? processAlive)(held)) return false;
+  const from = typeof held?.token === 'string' && /^[0-9a-f]{16}$/.test(held.token) ? held.token : 'none';
+  try {
+    writeFileSync(join(j.dir, `.inbox-took-${from}`), '', { flag: 'wx', mode: 0o600 });
   } catch {
     return false;
   }
-  return Number.isSafeInteger(lock?.pid) && (j.e.processAlive ?? processAlive)(lock);
+  writeLock(j, INBOX_LOCK);
+  return true;
 }
 
 async function readBalance(j: Job): Promise<bigint | undefined> {
@@ -402,7 +432,7 @@ async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
   }
 }
 
-async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits, gate?: string): Promise<Act> {
+async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver; askWhy?: string }, limits: Limits, gate?: string): Promise<Act> {
   let refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   if (refusals.length === 0) {
     const f = await awaitFunds(j, ref, limits);
@@ -410,7 +440,7 @@ async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: stri
     if ('ended' in f) return { ended: true };
     if ('refused' in f) refusals = f.refused;
   }
-  const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
+  const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true, ...(o.askWhy ? { askWhy: o.askWhy } : {}) });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
   if (d.action === 'refuse') {
     const late = onlyLate(refusals, ref.offer, limits);
@@ -456,6 +486,39 @@ function quoteExtra(j: Job, rules: Rules, task: Task, values: Record<string, J>)
   return { values, adjudicators: rules.acceptAdjudicators[0]!, progress: (kind, fields) => j.say(kind, { task: task.id, vendor: task.vendor, ...(v?.name ? { vendorName: v.name } : {}), ...fields }) };
 }
 
+interface InboxResume { ref: string; plain: boolean; label: Label; labelTask: string | null; ask: boolean; gate?: string; limits: Limits }
+
+async function askQuote(j: Job, vault: VaultClient, rules: Rules, task: Task, seller: string, scope: J, values: Record<string, J>, resume: InboxResume): Promise<QuoteResult> {
+  const extra = quoteExtra(j, rules, task, values);
+  if (task.inbox) {
+    const waitSec = task.inbox.waitSec;
+    extra.proposed = (sent) => {
+      writeLock(j, INBOX_LOCK);
+      j.state.inbox = { purchase: sent.purchase, requestId: sent.requestId, price: sent.price, task: task.id, values, until: j.nowSec + waitSec, ref: resume.ref, plain: resume.plain, label: resume.label, labelTask: resume.labelTask, ask: resume.ask, ...(resume.gate ? { gate: resume.gate } : {}), limits: { budget: resume.limits.budget.toString(), ...(resume.limits.deliverBy !== undefined ? { deliverBy: resume.limits.deliverBy } : {}) } };
+      j.save();
+    };
+  }
+  try {
+    const q = await vault.quote(task, seller, scope, resume.limits.budget, extra);
+    if (j.state.inbox) {
+      j.state.inbox.answered = true;
+      j.save();
+    }
+    return q;
+  } finally {
+    if (task.inbox) rmSync(join(j.dir, INBOX_LOCK), { force: true });
+  }
+}
+
+function endOf(j: Job, r: Act): JobEnd | Promise<JobEnd> {
+  if ('refused' in r) return j.end('refused', r.late ? `refused: ${lateText(r.late)}` : 'refused: nothing bought', { refusals: r.refused, ...(r.late ? { late: r.late } : {}) });
+  if ('needs' in r) return j.end('needs_approval', 'waiting for a listed approver');
+  if ('declined' in r) return j.end('declined', 'declined by the owner');
+  if ('lapsed' in r) return j.end('not_bought', FUNDS_LAPSED, { fundsLapsed: true });
+  if ('ended' in r) return endedElsewhere(j);
+  return fundAndFollow(j, r.go);
+}
+
 function askSeller(j: Job, rules: Rules, task: Task, named: string, budget: bigint): JobEnd | null {
   const v = rules.vendors.find((x) => x.id === task.vendor)!;
   if (v.policy === 'refuse' || task.policy === 'refuse') return null;
@@ -493,20 +556,18 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
     return j.end('refused', 'the scope is outside the task');
   }
   j.say('quote.ask', { task: p.task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
-  const q = await o.vault.quote(p.task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, p.task, built.values));
+  const q = await askQuote(j, o.vault, o.rules, p.task, vendor.seller, built.scope, built.values, { ref: 'q1', plain: false, label: 'routine', labelTask: p.task.id, ask: o.ask === true, limits });
+  return quoteAndAct(j, q, { ref: 'q1', task: p.task, values: built.values }, 'routine', p.task.id, o, limits);
+}
+
+async function quoteAndAct(j: Job, q: QuoteResult, at: { ref: string; task: Task; values: Record<string, J> }, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver; askWhy?: string }, limits: Limits, gate?: string): Promise<JobEnd> {
   if (!q.ok) {
-    j.say('quote.failed', { task: p.task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
+    j.say('quote.failed', { task: at.task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
     return j.end('not_bought', `no offer: ${text(q.reason, 200)}`, q.sellerSaid ? { sellerSaid: q.sellerSaid } : {});
   }
-  const ref: QuoteRef = { ref: 'q1', task: p.task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
-  j.say('quote', { quote: 'q1', task: p.task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
-  const r = await decideAndAct(j, ref, 'routine', p.task.id, o, limits);
-  if ('refused' in r) return j.end('refused', r.late ? `refused: ${lateText(r.late)}` : 'refused: nothing bought', { refusals: r.refused, ...(r.late ? { late: r.late } : {}) });
-  if ('needs' in r) return j.end('needs_approval', 'waiting for a listed approver');
-  if ('declined' in r) return j.end('declined', 'declined by the owner');
-  if ('lapsed' in r) return j.end('not_bought', FUNDS_LAPSED, { fundsLapsed: true });
-  if ('ended' in r) return endedElsewhere(j);
-  return fundAndFollow(j, r.go);
+  const ref: QuoteRef = { ...at, offer: q.offer, vaultAllows: q.vaultAllows };
+  j.say('quote', { quote: at.ref, task: at.task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
+  return endOf(j, await decideAndAct(j, ref, label, labelTask, o, limits, gate));
 }
 
 async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
@@ -578,7 +639,8 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       if (built.problems.length) return result({ refused: built.problems }, true);
       const limits = limitsFor(o.rules, task, narrowing, fromJob.deliverBy);
       j.say('quote.ask', { task: task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), scope: task.order ? { orderSha256: built.values.orderSha256 } : built.scope, budgetBaseUnits: limits.budget });
-      const q = await o.vault.quote(task, vendor.seller, built.scope, limits.budget, quoteExtra(j, o.rules, task, built.values));
+      const nextRef = `q${quotes.length + 1}`;
+      const q = await askQuote(j, o.vault, o.rules, task, vendor.seller, built.scope, built.values, { ref: nextRef, plain: true, label: gate.label, labelTask: gate.task, ask: true, ...(gate.label !== 'routine' || gate.task !== task.id ? { gate: gate.reason } : {}), limits });
       if (!q.ok) {
         j.say('quote.failed', { task: task.id, why: text(q.reason, 400), ...(q.sellerSaid ? { sellerSaid: q.sellerSaid } : {}) });
         noOffer = text(q.reason, 200);
@@ -587,7 +649,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
       }
       const refusals = [...offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows), ...exactRefusals(task, q.offer, built.values)];
       const template = templateMatches(task, q.offer, built.values);
-      const ref: QuoteRef = { ref: `q${quotes.length + 1}`, task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
+      const ref: QuoteRef = { ref: nextRef, task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
       quotes.push(ref);
       lateQuotes.push(onlyLate(refusals, q.offer, limits));
       j.say('quote', { quote: ref.ref, task: task.id, commitmentId: q.offer.commitmentId, totalBaseUnits: q.offer.fees.total.amount, deliverBy: q.offer.deadlines?.deliverBy, withinRules: refusals.length === 0, refusals, template, vault: q.vaultAllows ? 'allows' : text(q.vaultSaid, 300) });
@@ -705,7 +767,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   const q = j.state.quote;
   const limits: Limits = { budget: BigInt(q.limits.budget), ...(q.limits.deliverBy !== undefined ? { deliverBy: q.limits.deliverBy } : {}) };
   const ref: QuoteRef = { ref: q.ref, task, values: q.values, offer: q.offer, vaultAllows: q.vaultAllows };
-  const refusals = [...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...exactRefusals(task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
+  const refusals = [...policyRefusals(o.rules, task), ...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...exactRefusals(task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   if (refusals.length) {
     j.say('refused', { by: 'runner', field: 'recheck', why: refusals.join('; ') });
     return j.end('refused', 'the offer no longer passes the rules: nothing was paid', { refusals });
@@ -783,18 +845,59 @@ export function takeNotices(o: Env): Array<{ job: string; requester: string | nu
   return out;
 }
 
+const inboxOpen = (s: J): boolean => Boolean(s.inbox) && s.inbox.answered !== true && !s.quote && !s.result && !s.funding && !s.funded && !FINAL.includes(s.state);
+
+async function resumeInbox(seen: Job): Promise<JobEnd | undefined> {
+  const e = seen.e;
+  if (!e.vault.adopt || !takeInbox(seen)) return undefined;
+  try {
+    const j = new Job(e, seen.jobId);
+    const w = j.state.inbox;
+    if (!inboxOpen(j.state) || typeof w.purchase !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(w.purchase)) return undefined;
+    j.say('resume', { inbox: text(w.requestId, 80), task: text(w.task, 60) });
+    const binding = await e.chain(rulesHash(e.rulesBytes));
+    if (!binding.ok) {
+      j.say('refused', { by: 'runner', field: 'grant', why: binding.reason });
+      return j.end('refused', 'the grant no longer matches the rules: nothing was paid');
+    }
+    const task = e.rules.tasks.find((t) => t.id === w.task);
+    if (!task?.inbox) return j.end('refused', `the rules no longer take inbox offers for ${text(w.task, 60)}: nothing was paid`);
+    const policy = policyRefusals(e.rules, task);
+    if (policy.length) {
+      j.say('refused', { by: 'runner', field: 'task', why: policy.join('; ') });
+      return j.end('refused', `the rules refuse ${task.id}: nothing was paid`, { refusals: policy });
+    }
+    const left = Number(w.until) - j.nowSec;
+    if (!(left > 0)) return j.end('not_bought', `no offer from the seller within ${task.inbox.waitSec} s: nothing was paid`);
+    const vendor = e.rules.vendors.find((v) => v.id === task.vendor)!;
+    const q = await e.vault.adopt(task, vendor.seller, { purchase: w.purchase, requestId: String(w.requestId), price: String(w.price) }, Math.ceil(left), quoteExtra(j, e.rules, task, w.values));
+    j.state.inbox.answered = true;
+    j.save();
+    const limits: Limits = { budget: BigInt(w.limits.budget), ...(w.limits.deliverBy !== undefined ? { deliverBy: w.limits.deliverBy } : {}) };
+    return await quoteAndAct(j, q, { ref: String(w.ref ?? 'q1'), task, values: w.values }, w.label, w.labelTask, { ask: w.plain === true || w.ask === true, ...(w.plain === true ? { askWhy: RESUMED_ASK } : {}) }, limits, w.gate);
+  } finally {
+    rmSync(join(seen.dir, INBOX_LOCK), { force: true });
+  }
+}
+
 export async function resumeJobs(o: Env): Promise<JobEnd[]> {
   const out: JobEnd[] = endWaitingJobs(o);
   const jobs = join(o.folder, 'jobs');
   if (!existsSync(jobs)) return out;
+  const waits: Array<Promise<JobEnd | undefined>> = [];
   for (const id of readdirSync(jobs).sort()) {
     if (!findJob(o.folder, id)) continue;
     const j = new Job(o, id);
+    if (inboxOpen(j.state)) {
+      waits.push(resumeInbox(j).catch((err: Error) => { j.say('resume.failed', { why: text(err.message, 300) }); return undefined; }));
+      continue;
+    }
     if (!(j.state.funded || j.state.funding) || FINAL.includes(j.state.state)) continue;
     const task = o.rules.tasks.find((t) => t.id === (j.state.funded ?? j.state.funding).task);
     if (!task) continue;
     j.say('resume', { commitmentId: (j.state.funded ?? j.state.funding).commitmentId, funded: Boolean(j.state.funded) });
     out.push(await followDeal(j, task));
   }
+  for (const r of await Promise.all(waits)) if (r) out.push(r);
   return out;
 }
