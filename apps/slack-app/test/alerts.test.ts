@@ -328,21 +328,30 @@ describe('the alerts channel', () => {
       assert.ok(s.calls.filter((c) => c.method === 'chat.postMessage').every((c) => c.body.channel === 'CALERTS'));
     });
 
-    it('names a deal whose buyer is one of Crow\'s own vaults as a Crow vault buy, not an external one', async () => {
-      const VAULT = `0x${'BE'.repeat(20)}`;
-      for (const [vaults, line] of [
-        [[{ address: VAULT, name: 'the <!here> vault' }], `Crow vault buy: the &lt;!here&gt; vault (vault 0x${'be'.repeat(20)}) opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`],
-        [[{ address: VAULT }], `Crow vault buy: vault 0x${'be'.repeat(20)} opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`],
-        [[{ address: `0x${'cd'.repeat(20)}`, name: 'another vault' }, { address: 'not an address' }], `External buy: agent 0x${'be'.repeat(20)} opened deal 0xb2b2…b2b2 with Crow test seller at 19.00 tUSDC, now offered.`],
-      ] as const) {
+    it('names a deal paid from one of Crow\'s own vaults as a Crow vault buy, unconfirmed until the vault funds it', async () => {
+      const VAULT = `0x${'BE'.repeat(20)}`, V = VAULT.toLowerCase(), STRANGER = `0x${'57'.repeat(20)}`;
+      const D = 'deal 0xb2b2…b2b2 with Crow test seller';
+      const rows: Array<[string, Array<{ address: string; name?: string }>, Record<string, string>, string[], string[]]> = [
+        ['named vault, offered then funded', [{ address: VAULT, name: 'the <!here> vault' }], { buyer: VAULT }, ['Offered', 'Held'], [
+          `Crow vault buy (unconfirmed until funded): the &lt;!here&gt; vault (vault ${V}) opened ${D} at 19.00 tUSDC, now offered.`,
+          `Funded by the buyer: ${D}, from the &lt;!here&gt; vault (vault ${V}): the Crow vault buy is confirmed.`,
+        ]],
+        ['vault already funded at first sight', [{ address: VAULT }], { buyer: STRANGER, buyerPaymentAddress: VAULT }, ['Held'], [`Crow vault buy: vault ${V} opened ${D} at 19.00 tUSDC.`, `Funded by the buyer: ${D}.`]],
+        ['buyer names the vault, another address pays', [{ address: VAULT }], { buyer: VAULT, buyerPaymentAddress: STRANGER }, ['Offered'], [`External buy: agent ${V} opened ${D} at 19.00 tUSDC, now offered.`]],
+        ['vault not listed', [{ address: `0x${'cd'.repeat(20)}`, name: 'another vault' }, { address: 'not an address' }], { buyer: VAULT }, ['Offered'], [`External buy: agent ${V} opened ${D} at 19.00 tUSDC, now offered.`]],
+      ];
+      for (const [label, vaults, terms, states, lines] of rows) {
         s.calls.length = 0;
-        const { w, f } = world();
-        const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f, vaults: [...vaults] });
+        let deals: Array<{ commitmentId: string; escrowState: string }> = [];
+        const f = (async (url: string) => new Response(JSON.stringify(url.includes('/terms') ? { ...terms, seller: SELLER, price: { amount: '19000000' } } : url.includes('/events') ? { items: [] } : { items: deals, nextCursor: null }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+        const watch = new SellerWatch(new Alerts(api, 'CALERTS'), [{ address: SELLER, name: 'Crow test seller' }], { fetch: f, vaults });
         await watch.tick();
-        w.deals = [{ commitmentId: B, escrowState: 'Offered' }];
-        await watch.tick();
-        await watch.tick();
-        assert.deepEqual(alertsPosted(), [line]);
+        for (const st of states) {
+          deals = [{ commitmentId: B, escrowState: st }];
+          await watch.tick();
+          await watch.tick();
+        }
+        assert.deepEqual(alertsPosted(), lines, label);
       }
     });
 

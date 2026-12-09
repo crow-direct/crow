@@ -9,7 +9,7 @@ export const APPROVE_BASE = 'https://approve.crow.direct';
 export const RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
 export const SELLER_TOOL_ENV = 'CROW_SELLER_TOOL_CREDENTIAL';
 export const SELLER_TOOL_ITEM = 'runner-seller-tool';
-export const OWNER_RUNNER =Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
+export const OWNER_RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
 
 export function slackConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('the Slack app config is not a JSON object');
@@ -34,7 +34,7 @@ export function slackConfig(raw) {
     if (!url || url.protocol !== 'https:' || url.username || url.password) throw new Error('seller.api.base is the seller tool\'s https address, which the server can reach');
     const seller = { ...raw.seller };
     delete seller.command;
-    out.seller ={ ...seller, api: { base: String(base), credentialEnv: SELLER_TOOL_ENV, optional: true } };
+    out.seller = { ...seller, api: { base: String(base), credentialEnv: SELLER_TOOL_ENV, optional: true } };
     notes.push(`The seller half runs on the server against the seller tool at ${url.host}. Its credential comes from the 1Password item ${SELLER_TOOL_ITEM} (as ${SELLER_TOOL_ENV}); without that item the app starts and the seller half posts no buy request.`);
   } else if (out.seller !== undefined) {
     delete out.seller;

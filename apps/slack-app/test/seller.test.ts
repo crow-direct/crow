@@ -96,6 +96,25 @@ describe('the seller half', () => {
     assert.deepEqual(calls.map((c) => c[0]), ['pending', 'pending']);
   });
 
+  it('posts at most three new requests a poll, rolls the rest into one line, and forgets requests no longer pending', async () => {
+    const id = (i: number) => `0x${i.toString(16).padStart(64, '0')}`;
+    let pending = Array.from({ length: 50 }, (_, i) => ({ id: id(i + 1), buyer: `0x${'be'.repeat(20)}`, task: 'flood' }));
+    const run = async () => ({ code: 0, lines: pending, stderr: '' });
+    const app = new CrowSellerApp(api, stubSink, cfg);
+    const asked = new Set<string>();
+    assert.equal(await pollPending(app, run, asked), 3);
+    const posts = made('chat.postMessage').map((c) => c.body.text as string);
+    assert.equal(posts.length, 4);
+    assert.equal(posts.filter((t) => t.includes('<@USELLER>')).length, 3);
+    assert.equal(posts[3], '47 more buy requests arrived at once. They are not posted one by one; answer them at the seller tool.');
+    assert.equal(asked.size, 50);
+    assert.equal(await pollPending(app, run, asked), 0);
+    assert.equal(made('chat.postMessage').length, 4);
+    pending = [pending[0]!, { id: id(99), buyer: `0x${'be'.repeat(20)}`, task: 'late' }];
+    assert.equal(await pollPending(app, run, asked), 1);
+    assert.deepEqual([...asked].sort(), [id(1), id(99)]);
+  });
+
   it('turns a pending line into a request only when its id and buyer are well formed', () => {
     assert.equal(requestFrom({ id: 'x', buyer: `0x${'be'.repeat(20)}` }), null);
     assert.equal(requestFrom({ id: `0x${'ab'.repeat(32)}`, buyer: 'nobody' }), null);

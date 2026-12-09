@@ -12,6 +12,7 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const STATES: Record<string, string> = { Offered: 'offered', Agreed: 'agreed', Held: 'funded by the buyer', Delivered: 'delivered', Released: 'released, the seller is paid', Refunded: 'refunded to the buyer', Settled: 'settled' };
 const CHANGES: Record<string, string> = { Held: 'Funded by the buyer', Delivered: 'Delivered', Released: 'Released: the seller is paid', Refunded: 'Refunded to the buyer', Settled: 'Settled' };
 const EVENTS: Record<string, string> = { 'hold.funded': 'Held', 'delivery.submitted': 'Delivered', 'settlement.released': 'Released', 'settlement.refunded': 'Refunded', 'settlement.reclaimed': 'Refunded', 'commitment.settled': 'Settled' };
+const FUNDED = ['Held', 'Delivered', 'Released'];
 const short = (id: string) => `${id.slice(0, 6)}…${id.slice(-4)}`;
 
 export function tokenAmount(base: unknown, token: { symbol: string; decimals: number }): string | undefined {
@@ -39,6 +40,7 @@ export class SellerWatch {
   private readonly token: { symbol: string; decimals: number };
   private readonly maxPages: number;
   private readonly vaults: Map<string, string | undefined>;
+  private readonly unconfirmed = new Map<string, string>();
   private readonly known = new Map<string, string>();
   private readonly waiting = new Set<string>();
   private readonly posted = new Map<string, Set<string>>();
@@ -82,10 +84,13 @@ export class SellerWatch {
   private async opened(seller: WatchedSeller, id: string, state: string): Promise<void> {
     const t = await this.get(`/v1/commitments/${id}/terms`).catch(() => null);
     const buyer = ADDRESS.test(String(t?.buyer)) ? String(t.buyer).toLowerCase() : undefined;
+    const payer = ADDRESS.test(String(t?.buyerPaymentAddress)) ? String(t.buyerPaymentAddress).toLowerCase() : buyer;
     const price = this.amount(t?.price?.amount);
     const who = alertText(seller.name ?? seller.address);
-    const vault = buyer && this.vaults.has(buyer) ? { name: this.vaults.get(buyer) } : undefined;
-    const opener = vault ? `Crow vault buy: ${vault.name ? `${alertText(vault.name)} (vault ${buyer})` : `vault ${buyer}`}` : `External buy: ${buyer ? `agent ${buyer}` : 'a buyer'}`;
+    const vault = payer && this.vaults.has(payer) ? (this.vaults.get(payer) ? `${alertText(this.vaults.get(payer))} (vault ${payer})` : `vault ${payer}`) : undefined;
+    const funded = FUNDED.includes(state);
+    if (vault && !funded && (this.unconfirmed.size < 5000 || this.unconfirmed.has(id))) this.unconfirmed.set(id, vault);
+    const opener = vault ? `Crow vault buy${funded ? '' : ' (unconfirmed until funded)'}: ${vault}` : `External buy: ${buyer ? `agent ${buyer}` : 'a buyer'}`;
     await this.alerts.post(`${opener} opened deal ${short(id)} with ${who}${price ? ` at ${price}` : ''}${CHANGES[state] ? '' : `, now ${STATES[state] ?? alertText(state).slice(0, 40)}`}.`);
   }
 
@@ -130,9 +135,12 @@ export class SellerWatch {
       for (const st of await this.path(d.id, d.state)) {
         if (done.has(st)) continue;
         done.add(st);
-        await this.alerts.post(`${CHANGES[st]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}.`);
+        const vault = st === 'Held' ? this.unconfirmed.get(d.id) : undefined;
+        if (vault) this.unconfirmed.delete(d.id);
+        await this.alerts.post(`${CHANGES[st]}: deal ${short(d.id)} with ${alertText(d.seller.name ?? d.seller.address)}${vault ? `, from ${vault}: the Crow vault buy is confirmed` : ''}.`);
       }
       if (this.posted.size < 5000 || this.posted.has(d.id)) this.posted.set(d.id, done);
+      if (d.state === 'Released' || d.state === 'Refunded' || d.state === 'Settled') this.unconfirmed.delete(d.id);
     }
   }
 }
