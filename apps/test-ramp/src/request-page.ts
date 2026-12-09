@@ -70,16 +70,18 @@ const OLD_PASSKEY=()=>navigator.credentials.get({publicKey:{challenge:crypto.get
 function register(){
   label('Register as the owner');['safe','notme','more','foot'].forEach(id=>$(id).style.display='none');
   $('title').textContent='Register as the owner';$('summary').textContent='';
-  list($('summary'),['Crow takes a new vault only from an owner who registered a passkey.','Registering moves no money and approves nothing.','Create a passkey, or use the one you registered before.']);
+  const TOKEN=new URLSearchParams(location.search).get('t')||'';
+  if(!/^[A-Za-z0-9_-]{43}$/.test(TOKEN)){line($('summary'),'This page works only from the register link Crow posts. Ask Crow for a new one: “@Crow register owner”. Nothing changed.','err');$('go').style.display='none';return}
+  list($('summary'),['Crow takes a new vault only from an owner who registered a passkey.','Registering moves no money and approves nothing.','Create a passkey, or use the one you registered before. Your device asks you to confirm.']);
   const go=$('go'),again=document.createElement('button');go.textContent='Create a passkey';go.disabled=false;again.textContent='Use a passkey I already have';again.style.cssText='width:100%;margin-top:8px';go.after(again);
   const finish=r=>{go.style.display='none';again.remove();label('Registered');$('title').textContent='Your owner code';$('summary').textContent='';
     const c=line($('summary'),'“'+r.code+'”');c.style.cssText='font-size:22px;font-weight:600;margin:4px 0 12px';
-    list($('summary'),['Give this code to whoever deploys Crow within '+minutesLeft(r.expiresAt)+' minutes. It works once.','At the deploy it is typed with hyphens: '+r.code.split(' ').join('-'),'The deploy then shows your passkey’s name: “'+r.passkeyName+'”. Say yes only if it matches.'])};
+    list($('summary'),['The deploy reads this code within '+minutesLeft(r.expiresAt)+' minutes, once. At the deploy it is typed with hyphens: '+r.code.split(' ').join('-'),'Your passkey’s name for this code: “'+r.passkeyName+'”. The deploy shows a name, and the answer is yes only if it is this one.','If you run the deploy yourself, the normal case, compare the name with this page. If someone else deploys, give them the code one way and say the name another way, for example aloud. Never send both in the same message.'])};
+  const signed=async(id,extra)=>{const ch=(await post('/owner/challenge',{token:TOKEN})).challenge;const a=await navigator.credentials.get({publicKey:{challenge:fromB64u(ch),...(id?{allowCredentials:[{type:'public-key',id:fromB64u(id)}]}:{}),userVerification:'preferred',timeout:60000}});S={credentialId:b64u(a.rawId)};save(S);return post('/owner/register',{token:TOKEN,challenge:ch,credentialId:S.credentialId,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature),...extra})};
   const run=async f=>{$('out').textContent='';go.disabled=true;again.disabled=true;try{finish(await f())}catch(e){line($('out'),e.message||'That did not work. Nothing changed.','err');go.disabled=false;again.disabled=false}};
-  go.onclick=()=>run(async()=>{go.textContent='Creating your passkey…';const cred=await NEW_PASSKEY('Crow owner','Crow owner');const spki=cred.response.getPublicKey&&cred.response.getPublicKey();go.textContent='Create a passkey';if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');S={credentialId:b64u(cred.rawId)};save(S);return post('/owner/register',{publicKey:b64u(spki),credentialId:S.credentialId})});
-  again.onclick=()=>run(async()=>{const a=await OLD_PASSKEY();S={credentialId:b64u(a.rawId)};save(S);return post('/owner/register',{credentialId:S.credentialId})});
+  go.onclick=()=>run(async()=>{go.textContent='Creating your passkey…';const cred=await NEW_PASSKEY('Crow owner','Crow owner');const spki=cred.response.getPublicKey&&cred.response.getPublicKey();if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');go.textContent='Confirm once more to register it…';try{return await signed(b64u(cred.rawId),{publicKey:b64u(spki)})}finally{go.textContent='Create a passkey'}});
+  again.onclick=()=>run(()=>signed(null,{}));
 }
-
 async function start(){
   if(ENTRY){entry();return}
   if(REGISTER){register();return}

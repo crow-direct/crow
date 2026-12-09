@@ -146,7 +146,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const book = new RequestBook(undefined, input.requests);
   const limiter = new LookupLimiter();
   const registry = new OwnerRegistry(input.owners);
-  const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), limiter });
+  const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), holdsBudget: (vault, agent) => owner.holdsBudget(vault, agent) });
   const opCode = new Map<string, OpCode>(input.opCodes?.initial ?? []);
   const setCode = (hash: string, code: string | null): void => {
     const now = Date.now();
@@ -160,7 +160,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
     if (opCode.size > 5_000) for (const k of [...opCode.keys()].slice(0, opCode.size - 5_000)) setCode(k, null);
   };
   const costly = new RateLimit(30, 10 * 60_000);
-  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout', '/owner/register', '/owner/claim']);
+  const COSTLY = new Set(['/r/prepare', '/r/prepare-action', '/demo/submit', '/requests', '/checkout', '/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim']);
   const deps: RampDeps = {
     chain,
     store,
@@ -210,7 +210,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
       const url = new URL(req.url);
       const path = url.pathname;
       if (req.method === 'POST' && (COSTLY.has(path) || /^\/agent\/0x[0-9a-fA-F]{40}\/gas$/.test(path))) costly.take(visitorOf(client));
-      const routed = await ownerRoutes(req, client);
+      const routed = await ownerRoutes(req, client, origin);
       if (routed) return routed;
       if (req.method === 'GET' && (path === '/agents.txt' || path === '/llms.txt')) return text(agentsTxt(origin, vaultBuySha));
       if (req.method === 'GET' && path === '/r' && url.search === '') return Response.redirect(`${origin}/`, 302);

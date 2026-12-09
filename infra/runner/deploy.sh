@@ -30,7 +30,8 @@ done
 
 if [ -n "$register" ]; then
   [ -t 0 ] || die "standard input is not a terminal: registering an owner needs a typed yes, and --yes does not give it. Nothing was written or sent"
-  node --no-warnings "$ROOT/tools/procure/owner.ts" register-owner "$config" "$register" || die "the owner was not registered. Nothing was sent"
+  issuer="$(ssh -o BatchMode=yes "$user@$host" 'sudo cat /srv/crow/agents/current/agent.json' | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => { const a = String(JSON.parse(s).agent ?? ""); if (!/^0x[0-9a-fA-F]{40}$/.test(a)) process.exit(3); process.stdout.write(a); });')" || die "the server's current agent could not be read, so the owner code's issuer cannot be checked. Nothing was written or sent"
+  node --no-warnings "$ROOT/tools/procure/owner.ts" register-owner "$config" "$register" --issuer "$issuer" || die "the owner was not registered. Nothing was sent"
 fi
 
 if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"; else

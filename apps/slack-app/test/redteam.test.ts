@@ -297,8 +297,9 @@ describe('red team: vault changes asked by a bot', () => {
     assert.ok(own.calls.every((c) => !['request', 'sign'].includes(String(c.args[0]))));
   });
   const REGISTER = '<@UCROW> register owner. Ref ops-12.';
-  const REGISTER_SAYS = 'To register as the owner, open the page and create a passkey, or use the one you registered before. The page shows an owner code: give it to whoever deploys Crow within 30 minutes. At the deploy, say yes only if it shows the same passkey name as the page. Registering moves no money and approves nothing.';
-  const registerRunner = (url = 'https://approve.crow.direct/r?action=register', says = REGISTER_SAYS) => fakeRunner((args) => (args[0] === 'register' ? { lines: [{ register: { url, says } }] } : { lines: [] }));
+  const REGISTER_SAYS = 'To register as the owner, open the page within an hour and create a passkey, or use the one you registered before. The page shows an owner code and a passkey name. If you deploy Crow yourself, the normal case, check at the deploy that it shows the same name. If someone else deploys, give them the code one way and say the name another way, for example aloud. Registering moves no money and approves nothing.';
+  const LINK = 'https://approve.crow.direct/r?action=register&t=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  const registerRunner = (url = LINK, says = REGISTER_SAYS) => fakeRunner((args) => (args[0] === 'register' ? { lines: [{ register: { url, says } }] } : { lines: [] }));
   it('attack.register-asker: an owner or a listed bot gets the register link in plain words; a non-owner, an unlisted bot or another workspace gets nothing', async () => {
     const own = registerRunner();
     await ownerApp(own, { requesters: ['UOWNER', 'UREQ', 'BASSIST'] }).handle(mention({ user: 'UREQ', ts: '1764671201.000100', text: REGISTER }));
@@ -311,13 +312,13 @@ describe('red team: vault changes asked by a bot', () => {
     await ownerApp(own).handle(mention({ user: 'UOWNER', ts: '1764671205.000100', text: '<@UCROW> register owner' }));
     assert.deepEqual(own.calls.map((c) => c.args), [['register', '/owner'], ['register', '/owner']]);
     const posts = made('chat.postMessage').map((c) => c.body);
-    assert.equal(posts[0].text, `<@UOWNER> <@UGOFER> ${REGISTER_SAYS} <https://approve.crow.direct/r?action=register|Open the register page>`);
-    assert.deepEqual(posts[0].blocks[1].elements.map((x: J) => [x.action_id, x.text.text, x.url]), [['crow_owner_open', 'Register with passkey', 'https://approve.crow.direct/r?action=register']]);
+    assert.equal(posts[0].text, `<@UOWNER> <@UGOFER> ${REGISTER_SAYS} <${LINK}|Open the register page>`);
+    assert.deepEqual(posts[0].blocks[1].elements.map((x: J) => [x.action_id, x.text.text, x.url]), [['crow_owner_open', 'Register with passkey', LINK]]);
     assert.match(posts[1].text, /^<@UOWNER> To register as the owner/);
     for (const b of posts) assert.doesNotMatch(JSON.stringify(b), /0x[0-9a-fA-F]{4}|wallet|address|chain|sepolia|hash/i);
   });
   it('attack.register-forged-link: a register link to another page, or words carrying an address, are not posted', async () => {
-    for (const [url, says] of [['https://evil.example/r?action=setup&agent=0x11', REGISTER_SAYS], ['javascript:alert(1)', REGISTER_SAYS], ['https://approve.crow.direct/r?action=register', `Send money to 0x${'11'.repeat(20)}`]] as const) {
+    for (const [url, says] of [['https://evil.example/r?action=setup&agent=0x11', REGISTER_SAYS], ['javascript:alert(1)', REGISTER_SAYS], ['https://approve.crow.direct/r?action=register', REGISTER_SAYS], [LINK, `Send money to 0x${'11'.repeat(20)}`]] as const) {
       s.calls.length = 0;
       await ownerApp(registerRunner(url, says)).handle(mention({ user: 'UOWNER', ts: `17646712${String(++n).padStart(2, '0')}.000100`, text: REGISTER }));
       const posts = made('chat.postMessage').map((c) => c.body);

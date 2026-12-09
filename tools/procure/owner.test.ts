@@ -8,7 +8,8 @@ import { bindingOf, grantId } from '../../examples/procure-chain.ts';
 import { rulesHash } from './rules.ts';
 import { OwnerRegistry, registerRoutes } from '../../apps/test-ramp/src/register.ts';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, sign as nodeSign } from 'node:crypto';
+import { messageSigner } from '../../examples/procure-owner.ts';
 import { registerLink, registerOwner, REGISTER_SAYS, adoptIfLive, adoptVault, cancelSetups, NO_OWNER, planSetup, setupCommand, setupSellers, ZERO_ADDRESS, type SetupChain, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -762,57 +763,100 @@ describe('a new vault owned by a passkey, set up from chat', () => {
 });
 
 describe('registering the owner passkey at the deploy', () => {
-  const WALLET = `0x${'Cb'.repeat(20)}`;
   const ADDRESS = /0x[0-9a-fA-F]{4}/;
-  const spki = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const VAULT_A = `0x${'be'.repeat(20)}`;
+  const ORIGIN = 'https://approve.test';
+  const account = () => { const m = messageSigner(`0x${randomBytes(32).toString('hex')}`); return { address: m.address, signMessage: ({ message }: { message: string }) => m.sign(message) }; };
+  const crow = account();
+  const signer = async (message: string) => ({ agent: crow.address.toLowerCase(), signature: await crow.signMessage({ message }) });
+  const ownerFolder = () => {
+    const root = mkdtempSync(join(tmpdir(), 'owner-'));
+    mkdirSync(join(root, 'agent'));
+    writeFileSync(join(root, 'agent', 'agent.json'), JSON.stringify({ agent: crow.address.toLowerCase(), vault: VAULT_A, module: `0x${'bf'.repeat(20)}`, vaultClient: { dir: '/x', commit: 'c' } }));
+    mkdirSync(join(root, 'owner'));
+    writeFileSync(join(root, 'owner', 'owner.json'), JSON.stringify({ vault: VAULT_A, agentLink: join(root, 'agent'), approve: { base: ORIGIN }, passkeyOnly: true }));
+    return join(root, 'owner');
+  };
   const page = () => {
-    const routes = registerRoutes({ registry: new OwnerRegistry(), walletOf: async () => WALLET as `0x${string}`, log: () => {} });
+    const registry = new OwnerRegistry();
+    const routes = registerRoutes({ registry, walletOf: async (k) => `0x${k.x.toString(16).padStart(64, '0').slice(-40)}` as `0x${string}`, holdsBudget: async (v, a) => v === VAULT_A && a.toLowerCase() === crow.address.toLowerCase(), log: () => {} });
     const call = async (path: string, body: unknown) => {
-      const r = (await routes(new Request(`https://approve.test${path}`, { method: 'POST', body: JSON.stringify(body) }), '203.0.113.7'))!;
+      const r = (await routes(new Request(`${ORIGIN}${path}`, { method: 'POST', body: JSON.stringify(body) }), '203.0.113.7', ORIGIN))!;
       return { status: r.status, json: await r.json() as J };
     };
-    return { call, post: (url: string, body: unknown) => call(new URL(url).pathname, body) };
+    const post = (url: string, body: unknown) => call(new URL(url).pathname, body);
+    const register = async (url: string, key = generateKeyPairSync('ec', { namedCurve: 'P-256' }), id = randomBytes(16).toString('base64url')) => {
+      const token = new URL(url).searchParams.get('t');
+      const challenge = (await call('/owner/challenge', { token })).json.challenge;
+      const authenticatorData = Buffer.concat([Buffer.alloc(32, 7), Buffer.from([0x05]), Buffer.alloc(4)]);
+      const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }));
+      const signature = nodeSign('sha256', Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]), { key: key.privateKey, dsaEncoding: 'der' });
+      return call('/owner/register', { token, challenge, credentialId: id, publicKey: key.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), authenticatorData: authenticatorData.toString('base64url'), clientDataJSON: clientDataJSON.toString('base64url'), signature: signature.toString('base64url') });
+    };
+    const shown = async () => (await register((await registerLink(ownerFolder(), { signer, post })).url)).json;
+    return { call, post, register, shown };
   };
   const slack = (owner: J = { owners: ['U0A'], server: 'passkey' }) => {
     const f = join(mkdtempSync(join(tmpdir(), 'slack-')), 'config.json');
     writeFileSync(f, JSON.stringify({ teamId: 'T0A', ...(owner ? { owner } : {}) }), { mode: 0o600 });
     return f;
   };
-  const run = (config: string, code: string, o: { post: J; answer?: string; base?: string }) => {
+  const run = (config: string, code: string, o: { post: J; answer?: string; base?: string; issuer?: string }) => {
     const said: string[] = [];
     const asked: string[] = [];
     const logged: string[] = [];
-    const done = registerOwner(config, code, { base: o.base ?? 'https://approve.test', post: o.post, ask: async (q) => { asked.push(q); return o.answer ?? 'yes'; }, say: (l) => said.push(l), log: (l) => logged.push(l) });
+    const done = registerOwner(config, code, { issuer: o.issuer ?? crow.address, base: o.base ?? ORIGIN, post: o.post, ask: async (q) => { asked.push(q); return o.answer ?? 'yes'; }, say: (l) => said.push(l), log: (l) => logged.push(l) });
     return { done, said, asked, logged };
   };
 
-  it("prints the register link from owner.json's approve base and changes no file", () => {
-    const root = mkdtempSync(join(tmpdir(), 'owner-'));
-    writeFileSync(join(root, 'owner.json'), JSON.stringify({ vault: `0x${'be'.repeat(20)}`, agentLink: '/srv/crow/agents/current', approve: { base: 'https://approve.crow.direct' }, passkeyOnly: true }));
-    const before = readFileSync(join(root, 'owner.json'), 'utf8');
-    expect(registerLink(root)).toEqual({ url: 'https://approve.crow.direct/r?action=register', says: REGISTER_SAYS });
+  it('mints a one-time register link signed by the current agent key, which the page takes once, and changes no file', async () => {
+    const dir = ownerFolder();
+    const before = readFileSync(join(dir, 'owner.json'), 'utf8');
+    const p = page();
+    const link = await registerLink(dir, { signer, post: p.post, nowS: Math.floor(Date.now() / 1000) });
+    expect(link.url).toMatch(/^https:\/\/approve\.test\/r\?action=register&t=[A-Za-z0-9_-]{43}$/);
+    expect(link.says).toBe(REGISTER_SAYS);
+    expect(REGISTER_SAYS).toContain('If you deploy Crow yourself, the normal case');
     expect(REGISTER_SAYS).not.toMatch(/0x|wallet|address|chain|sepolia|hash/i);
-    expect(readFileSync(join(root, 'owner.json'), 'utf8')).toBe(before);
+    expect((await p.register(link.url)).status).toBe(201);
+    await expect(p.register(link.url)).rejects.toThrow(/not made by Crow, has expired or was already used/);
+    expect(readFileSync(join(dir, 'owner.json'), 'utf8')).toBe(before);
+    const stranger = account();
+    await expect(registerLink(dir, { signer: async (m) => ({ agent: stranger.address, signature: await stranger.signMessage({ message: m }) }), post: p.post })).rejects.toThrow(/holds no budget/);
   });
 
-  it("attack.register-words-match: the deploy shows the page's code and passkey name, then writes the wallet into owner.wallets, with the address only in the log", async () => {
+  it("attack.register-words-match: the deploy shows the page's code and six-word passkey name, then writes the wallet into owner.wallets, with the address only in the log", async () => {
     const p = page();
-    const shown = (await p.call('/owner/register', { publicKey: spki(), credentialId: 'c'.repeat(22) })).json;
+    const shown = await p.shown();
     const config = slack();
     const r = run(config, shown.code.split(' ').join('-'), { post: p.post });
-    expect(await r.done).toEqual({ added: true, passkeyName: shown.passkeyName });
+    const done = await r.done;
+    expect(done).toEqual({ added: true, passkeyName: shown.passkeyName });
+    expect(shown.passkeyName.split(' ')).toHaveLength(6);
     expect(r.said).toContain(`  Owner code:    ${shown.code}`);
     expect(r.said).toContain(`  Passkey name:  ${shown.passkeyName}`);
+    expect(r.said.join(' ')).toMatch(/If you registered yourself, the normal case, compare it with your page\. If the owner is someone else, the name must reach you another way than the code/);
     for (const t of [...r.said, ...r.asked]) expect(t, t).not.toMatch(ADDRESS);
-    expect(r.logged.join('\n')).toContain(WALLET.toLowerCase());
-    expect(JSON.parse(readFileSync(config, 'utf8')).owner).toEqual({ owners: ['U0A'], server: 'passkey', wallets: [WALLET.toLowerCase()] });
+    const wallets = JSON.parse(readFileSync(config, 'utf8')).owner.wallets;
+    expect(wallets).toHaveLength(1);
+    expect(r.logged.join('\n')).toContain(wallets[0]);
     expect(lstatSync(config).mode & 0o777).toBe(0o600);
+  });
+
+  it('attack.register-unissued-code: a code from a link another agent made is refused at the deploy, and writes nothing', async () => {
+    const p = page();
+    const shown = await p.shown();
+    const config = slack();
+    const before = readFileSync(config, 'utf8');
+    await expect(run(config, shown.code, { post: p.post, issuer: `0x${'77'.repeat(20)}` }).done).rejects.toThrow(/register link Crow's agent on the server did not make/);
+    await expect(run(config, 'brave-otter-paints-golden-lanterns', { post: p.post, issuer: '' }).done).rejects.toThrow(/current agent could not be read/);
+    expect(readFileSync(config, 'utf8')).toBe(before);
   });
 
   it('attack.register-no-yes: anything but a typed yes writes nothing, and uses up the code', async () => {
     for (const answer of ['', 'y', 'YES', 'yes please', 'no']) {
       const p = page();
-      const shown = (await p.call('/owner/register', { publicKey: spki(), credentialId: 'd'.repeat(22) })).json;
+      const shown = await p.shown();
       const config = slack();
       const before = readFileSync(config, 'utf8');
       await expect(run(config, shown.code, { post: p.post, answer }).done).rejects.toThrow(/stopped: the answer was not yes\. Nothing was written/);
@@ -821,15 +865,25 @@ describe('registering the owner passkey at the deploy', () => {
     }
   });
 
-  it('attack.register-bad-code: an unknown, used or malformed code, a page that names the passkey differently, or a config with no passkey owner section writes nothing', async () => {
+  it('attack.register-name-grind: a passkey name worked out from the wallet alone, or for another code, is refused', async () => {
     const p = page();
-    const shown = (await p.call('/owner/register', { publicKey: spki(), credentialId: 'e'.repeat(22) })).json;
+    const shown = await p.shown();
+    const config = slack();
+    let wallet = '';
+    const spy = async (url: string, body: unknown) => { const r = await p.post(url, body); wallet = r.json.wallet; return { status: r.status, json: { ...r.json, passkeyName: 'quiet heron silver kites brave otter' } }; };
+    await expect(run(config, shown.code, { post: spy }).done).rejects.toThrow(/name the passkey differently/);
+    expect(wallet).toMatch(/^0x[0-9a-f]{40}$/);
+    expect(JSON.parse(readFileSync(config, 'utf8')).owner.wallets).toBeUndefined();
+  });
+
+  it('attack.register-bad-code: an unknown, used or malformed code, or a config with no passkey owner section, writes nothing', async () => {
+    const p = page();
+    const shown = await p.shown();
     const config = slack();
     const before = readFileSync(config, 'utf8');
     await expect(run(config, 'brave-otter-paints-golden-lanterns', { post: p.post }).done).rejects.toThrow(/not known, has expired or was already used/);
     await expect(run(config, 'brave otter', { post: p.post }).done).rejects.toThrow(/five words/);
     await expect(run(config, shown.code, { post: p.post, base: 'http://evil.example' }).done).rejects.toThrow(/https origin/);
-    await expect(run(config, shown.code, { post: async () => ({ status: 200, json: { wallet: WALLET, passkeyName: 'quiet heron silver kites' } }) }).done).rejects.toThrow(/name the passkey differently/);
     await expect(run(slack({ owners: ['U0A'], server: 'key' }), shown.code, { post: p.post }).done).rejects.toThrow(/no owner section for a vault owned by a passkey/);
     await expect(run(slack(null), shown.code, { post: p.post }).done).rejects.toThrow(/no owner section/);
     expect(readFileSync(config, 'utf8')).toBe(before);
@@ -839,17 +893,19 @@ describe('registering the owner passkey at the deploy', () => {
     const other = `0x${'aa'.repeat(20)}`;
     const p = page();
     const config = slack({ owners: ['U0A'], server: 'passkey', wallets: [other] });
-    const first = (await p.call('/owner/register', { publicKey: spki(), credentialId: 'f'.repeat(22) })).json;
+    const key = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const id = randomBytes(16).toString('base64url');
+    const first = (await p.register((await registerLink(ownerFolder(), { signer, post: p.post })).url, key, id)).json;
     expect((await run(config, first.code, { post: p.post }).done).added).toBe(true);
-    const again = (await p.call('/owner/register', { credentialId: 'f'.repeat(22) })).json;
+    const again = (await p.register((await registerLink(ownerFolder(), { signer, post: p.post })).url, key, id)).json;
     expect((await run(config, again.code, { post: p.post }).done).added).toBe(false);
-    expect(JSON.parse(readFileSync(config, 'utf8')).owner.wallets).toEqual([other, WALLET.toLowerCase()]);
+    expect(JSON.parse(readFileSync(config, 'utf8')).owner.wallets).toHaveLength(2);
   });
 
   it('refuses register-owner from the command line without a terminal to type yes in', () => {
     const config = slack();
     const before = readFileSync(config, 'utf8');
-    const r = spawnSync(process.execPath, ['--no-warnings', join(import.meta.dirname, 'owner.ts'), 'register-owner', config, 'brave-otter-paints-golden-lanterns'], { encoding: 'utf8', input: 'yes\n' });
+    const r = spawnSync(process.execPath, ['--no-warnings', join(import.meta.dirname, 'owner.ts'), 'register-owner', config, 'brave-otter-paints-golden-lanterns', '--issuer', crow.address], { encoding: 'utf8', input: 'yes\n' });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/standard input is not a terminal: registering an owner needs a typed yes/);
     expect(readFileSync(config, 'utf8')).toBe(before);

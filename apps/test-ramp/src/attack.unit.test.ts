@@ -219,105 +219,193 @@ describe('attack: the guide tells agents to pay offers whose judge the seller pi
   });
 });
 
-import { generateKeyPairSync } from 'node:crypto';
-import { LookupLimiter, walletWords } from './codes.ts';
-import { keyForSetup, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, NOT_REGISTERED_FOR_SETUP, UNKNOWN_CODE, type Registration } from './register.ts';
+import { generateKeyPairSync, randomBytes as rnd, sign as nodeSign, type KeyObject } from 'node:crypto';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { LookupLimiter, passkeyName, PASSKEY_NAME_WORDS } from './codes.ts';
+import { keyForSetup, NO_TOKEN, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 
 describe('attack: owner registration', () => {
-  const spki = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-  const WALLET = `0x${'Ab'.repeat(20)}`;
+  const ORIGIN = 'https://approve.test';
+  const VAULT_A = `0x${'be'.repeat(20)}`;
   const ADDRESS = /0x[0-9a-fA-F]{40}/;
   const CHAIN_WORDS = /0x|wallet|address|chain|sepolia|block|transaction|\bgas\b|hash|ethereum/i;
-  const make = (o: { now?: () => number; limiter?: LookupLimiter; spent?: string[] } = {}) => {
-    const saved = new Map<string, Registration | null>();
-    const registry = new OwnerRegistry({ registrations: { initial: [], save: (c, r) => void saved.set(c, r) } }, o.now);
-    const logged: string[] = [];
-    const routes = registerRoutes({ registry, walletOf: async () => WALLET as `0x${string}`, ...(o.limiter ? { limiter: o.limiter } : {}), log: (l) => logged.push(l) });
-    const call = async (path: string, body: unknown, client = '203.0.113.7') => {
-      const r = await routes(new Request(`https://approve.test${path}`, { method: 'POST', body: JSON.stringify(body) }), client);
-      return { status: r!.status, body: await r!.json() as Record<string, string> };
+  const passkey = () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const spki = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+    const assert = (challenge: string, o: { origin?: string; key?: KeyObject } = {}) => {
+      const authenticatorData = Buffer.concat([Buffer.alloc(32, 7), Buffer.from([0x05]), Buffer.alloc(4)]);
+      const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: o.origin ?? ORIGIN }));
+      const hash = createHash('sha256').update(clientDataJSON).digest();
+      const signature = nodeSign('sha256', Buffer.concat([authenticatorData, hash]), { key: o.key ?? privateKey, dsaEncoding: 'der' });
+      return { authenticatorData: authenticatorData.toString('base64url'), clientDataJSON: clientDataJSON.toString('base64url'), signature: signature.toString('base64url') };
     };
-    return { registry, call, saved, logged };
+    return { spki, id: rnd(16).toString('base64url'), assert, privateKey };
+  };
+  const make = (o: { now?: () => number; budget?: (v: string, a: string) => boolean; limiter?: LookupLimiter } = {}) => {
+    const registry = new OwnerRegistry({}, o.now);
+    const logged: string[] = [];
+    const crow = privateKeyToAccount(generatePrivateKey());
+    const routes = registerRoutes({ registry, walletOf: async (k) => `0x${k.x.toString(16).padStart(64, '0').slice(-40)}` as `0x${string}`, holdsBudget: async (v, a) => (o.budget ?? ((vv, aa) => vv === VAULT_A && aa.toLowerCase() === crow.address.toLowerCase()))(v, a), ...(o.limiter ? { limiter: o.limiter } : {}), log: (l) => logged.push(l) });
+    const call = async (path: string, body: unknown, client = '203.0.113.7') => {
+      const r = (await routes(new Request(`${ORIGIN}${path}`, { method: 'POST', body: JSON.stringify(body) }), client, ORIGIN))!;
+      return { status: r.status, body: await r.json() as Record<string, string> };
+    };
+    const issue = async (signer = crow, vault = VAULT_A) => {
+      const token = rnd(32).toString('base64url');
+      const expiresAt = registry.now() + 3600;
+      const r = await call('/owner/tokens', { token, agent: signer.address, vault, expiresAt, signature: await signer.signMessage({ message: tokenMessage(token, expiresAt) }) });
+      return { token, r };
+    };
+    const register = async (token: string, pk: ReturnType<typeof passkey>, o2: { existing?: boolean; origin?: string; key?: KeyObject } = {}) => {
+      const ch = await call('/owner/challenge', { token });
+      const challenge = ch.body['challenge'] ?? 'none';
+      return call('/owner/register', { token, challenge, credentialId: pk.id, ...(o2.existing ? {} : { publicKey: pk.spki }), ...pk.assert(challenge, o2) });
+    };
+    return { registry, call, issue, register, logged, crow };
   };
 
-  it('registers a new passkey with a five-word code and its passkey name, no address, and spends nothing', async () => {
+  it('registers a passkey from a Crow-issued link, after the passkey signs a server challenge, with a six-word name bound to the code and no address', async () => {
     const t = make();
-    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'c'.repeat(22) });
+    const { token, r: issued } = await t.issue();
+    expect(issued.status).toBe(201);
+    const pk = passkey();
+    const r = await t.register(token, pk);
     expect(r.status).toBe(201);
     expect(r.body['code']!.split(' ')).toHaveLength(5);
-    expect(r.body['passkeyName']).toBe(walletWords(WALLET));
+    expect(r.body['passkeyName']!.split(' ')).toHaveLength(PASSKEY_NAME_WORDS);
     expect(JSON.stringify(r.body)).not.toMatch(ADDRESS);
-    expect(t.logged.join(' ')).toContain(WALLET.toLowerCase());
+    expect(t.logged.join(' ')).toContain(t.crow.address.toLowerCase());
+    const claim = await t.call('/owner/claim', { code: r.body['code'] });
+    expect(claim.body['issuer']).toBe(t.crow.address.toLowerCase());
+    expect(claim.body['passkeyName']).toBe(r.body['passkeyName']);
+    expect(claim.body['passkeyName']).toBe(passkeyName(claim.body['wallet']!, r.body['code']!));
   });
 
-  it('confirms a passkey registered before, and refuses one Crow never saw', async () => {
+  it('attack.register-unissued-code: no link, a made-up link, a used link, or a link signed by an agent with no budget opens no code', async () => {
     const t = make();
-    await t.call('/owner/register', { publicKey: spki(), credentialId: 'd'.repeat(22) });
-    const again = await t.call('/owner/register', { credentialId: 'd'.repeat(22) });
-    expect(again.status).toBe(201);
-    expect(again.body['passkeyName']).toBe(walletWords(WALLET));
-    expect((await t.call('/owner/register', { credentialId: 'e'.repeat(22) })).status).toBe(404);
-    await expect(t.call('/owner/register', { publicKey: spki(), credentialId: 'd'.repeat(22) })).rejects.toThrow(/already registered with another key/);
+    const pk = passkey();
+    expect((await t.call('/owner/register', { publicKey: pk.spki, credentialId: pk.id })).body['detail']).toBe(NO_TOKEN);
+    await expect(t.call('/owner/challenge', { token: rnd(32).toString('base64url') })).rejects.toThrow(NO_TOKEN);
+    const stranger = privateKeyToAccount(generatePrivateKey());
+    await expect(t.issue(stranger)).rejects.toThrow(/holds no budget/);
+    const token = rnd(32).toString('base64url');
+    const expiresAt = t.registry.now() + 3600;
+    await expect(t.call('/owner/tokens', { token, agent: t.crow.address, vault: VAULT_A, expiresAt, signature: await stranger.signMessage({ message: tokenMessage(token, expiresAt) }) })).rejects.toThrow(/signature does not match/);
+    const { token: once } = await t.issue();
+    expect((await t.register(once, pk)).status).toBe(201);
+    await expect(t.register(once, passkey())).rejects.toThrow(NO_TOKEN);
+  });
+
+  it('attack.register-off-curve-key: a key that is not a P-256 point, or a key the sender does not hold, is refused', async () => {
+    const t = make();
+    const pk = passkey();
+    const off = Buffer.from(pk.spki, 'base64url');
+    off[off.length - 1] ^= 1;
+    const { token } = await t.issue();
+    const ch = (await t.call('/owner/challenge', { token })).body['challenge']!;
+    await expect(t.call('/owner/register', { token, challenge: ch, credentialId: pk.id, publicKey: off.toString('base64url'), ...pk.assert(ch) })).rejects.toThrow(/not a point on the P-256 curve/);
+    const other = passkey();
+    const unheld = await t.register(token, { ...pk, assert: (c: string) => other.assert(c) });
+    expect(unheld).toEqual({ status: 400, body: { type: 'invalid', detail: NOT_SIGNED } });
+    expect((await t.register(token, pk, { origin: 'https://evil.example' })).body['detail']).toBe(NOT_SIGNED);
+  });
+
+  it('attack.register-passkey-flood: an unclaimed registration stores no passkey, so it can neither fill the table nor be used for setup', async () => {
+    const t = make();
+    const pk = passkey();
+    const { token } = await t.issue();
+    await t.register(token, pk);
+    expect(t.registry.known(pk.id)).toBeNull();
+    expect(() => keyForSetup(t.registry, { credentialId: pk.id }, true)).toThrow(NOT_REGISTERED_FOR_SETUP);
+    const { token: next } = await t.issue();
+    expect((await t.register(next, pk, { existing: true })).body['detail']).toBe(UNKNOWN_PASSKEY);
+  });
+
+  it('attack.register-open-flood: one link opens one code, a wallet has one open code, and an issuer has at most three links', async () => {
+    const t = make();
+    const pk = passkey();
+    const first = await t.register((await t.issue()).token, pk);
+    const second = await t.register((await t.issue()).token, pk);
+    expect((await t.call('/owner/claim', { code: first.body['code'] })).status).toBe(404);
+    expect((await t.call('/owner/claim', { code: second.body['code'] })).status).toBe(200);
+    const tokens = [];
+    for (let i = 0; i < 4; i++) tokens.push((await t.issue()).token);
+    await expect(t.call('/owner/challenge', { token: tokens[0] })).rejects.toThrow(NO_TOKEN);
+    expect((await t.register(tokens[3]!, passkey())).status).toBe(201);
+  });
+
+  it('attack.register-name-grind: the name depends on the code as well as the wallet, so a name learned earlier is refused for a new code', async () => {
+    const t = make();
+    const pk = passkey();
+    const a = await t.register((await t.issue()).token, pk);
+    const aClaim = await t.call('/owner/claim', { code: a.body['code'] });
+    const b = await t.register((await t.issue()).token, pk, { existing: true });
+    expect(b.status).toBe(201);
+    expect(b.body['passkeyName']).not.toBe(a.body['passkeyName']);
+    expect(passkeyName(aClaim.body['wallet']!, b.body['code']!)).toBe(b.body['passkeyName']);
+    expect(passkeyName(aClaim.body['wallet']!, b.body['code']!)).not.toBe(a.body['passkeyName']);
   });
 
   it('attack.register-unknown-code: an unknown, mistyped or empty code reads nothing', async () => {
     const t = make();
     for (const code of ['brave otter paints golden lanterns', 'not five words', '', 42, null]) {
-      const r = await t.call('/owner/claim', { code });
-      expect(r).toEqual({ status: 404, body: { type: 'not_found', detail: UNKNOWN_CODE } });
+      expect(await t.call('/owner/claim', { code })).toEqual({ status: 404, body: { type: 'not_found', detail: UNKNOWN_CODE } });
     }
   });
 
   it('attack.register-expired-code: a code read after its 30 minutes reads nothing, and is gone', async () => {
     let now = 1_000_000;
     const t = make({ now: () => now });
-    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'f'.repeat(22) });
+    const r = await t.register((await t.issue()).token, passkey());
     now += REGISTRATION_LIFE_S;
     expect((await t.call('/owner/claim', { code: r.body['code'] })).status).toBe(404);
     now -= REGISTRATION_LIFE_S;
     expect((await t.call('/owner/claim', { code: r.body['code'] })).status).toBe(404);
   });
 
-  it("attack.register-someone-elses-code: a code works once, so a stranger who reads it after the deploy gets nothing, and the owner learns at the deploy if a stranger read it first", async () => {
+  it("attack.register-someone-elses-code: a code works once, so a stranger who reads it after the deploy gets nothing", async () => {
     const t = make();
-    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'g'.repeat(22) });
-    const first = await t.call('/owner/claim', { code: r.body['code']!.split(' ').join('-') });
-    expect(first.status).toBe(200);
-    expect(first.body).toEqual({ wallet: WALLET.toLowerCase(), passkeyName: walletWords(WALLET) });
+    const r = await t.register((await t.issue()).token, passkey());
+    expect((await t.call('/owner/claim', { code: r.body['code']!.split(' ').join('-') })).status).toBe(200);
     expect((await t.call('/owner/claim', { code: r.body['code'] }, '198.51.100.9')).status).toBe(404);
-    expect([...t.saved.values()].at(-1)).toBeNull();
   });
 
-  it('attack.register-guessing: a visitor guessing codes is stopped after 20 misses, and every visitor after 500 misses in all', async () => {
-    const limiter = new LookupLimiter();
-    const t = make({ limiter });
-    const r = await t.call('/owner/register', { publicKey: spki(), credentialId: 'h'.repeat(22) });
+  it('attack.register-guessing: claims have their own limiter: 20 misses stop a visitor, 500 in all stop every visitor, and misses elsewhere do not count', async () => {
+    const shared = new LookupLimiter();
+    for (let i = 0; i < 25; i++) for (let j = 0; j < 20; j++) shared.miss(`10.9.${i}.${j}`);
+    const t = make();
+    const r = await t.register((await t.issue()).token, passkey());
     for (let i = 0; i < 20; i++) await t.call('/owner/claim', { code: 'brave otter paints golden lanterns' });
     await expect(t.call('/owner/claim', { code: r.body['code'] })).rejects.toThrow(/Too many unknown codes from here/);
     for (let i = 0; i < 25; i++) for (let j = 0; j < 20; j++) await t.call('/owner/claim', { code: 'brave otter paints golden lanterns' }, `10.0.${i}.${j}`).catch(() => {});
     await expect(t.call('/owner/claim', { code: r.body['code'] }, '192.0.2.200')).rejects.toThrow(/Too many unknown codes are being tried/);
+    const fresh = make();
+    const r2 = await fresh.register((await fresh.issue()).token, passkey());
+    expect((await fresh.call('/owner/claim', { code: r2.body['code'] }, '192.0.2.201')).status).toBe(200);
   });
 
-  it('attack.setup-other-passkey: a setup for the registered owner takes only a registered passkey, never a new one', () => {
-    const registry = new OwnerRegistry();
-    const k = spki();
-    expect(() => keyForSetup(registry, { publicKey: k }, true)).toThrow(SETUP_NEEDS_REGISTERED);
-    expect(() => keyForSetup(registry, { credentialId: 'i'.repeat(22) }, true)).toThrow(NOT_REGISTERED_FOR_SETUP);
-    registry.remember('i'.repeat(22), { x: 5n, y: 7n }, WALLET as `0x${string}`);
-    expect(keyForSetup(registry, { credentialId: 'i'.repeat(22) }, true)).toEqual({ x: 5n, y: 7n });
-    expect(keyForSetup(registry, { publicKey: k }, false).x).toBeTypeOf('bigint');
+  it('attack.setup-other-passkey: a setup for the registered owner takes only a claimed passkey, never a new one', async () => {
+    const t = make();
+    const pk = passkey();
+    expect(() => keyForSetup(t.registry, { publicKey: pk.spki }, true)).toThrow(SETUP_NEEDS_REGISTERED);
+    const r = await t.register((await t.issue()).token, pk);
+    expect(() => keyForSetup(t.registry, { credentialId: pk.id }, true)).toThrow(NOT_REGISTERED_FOR_SETUP);
+    await t.call('/owner/claim', { code: r.body['code'] });
+    expect(keyForSetup(t.registry, { credentialId: pk.id }, true).x).toBeTypeOf('bigint');
+    expect(keyForSetup(t.registry, { publicKey: pk.spki }, false).x).toBeTypeOf('bigint');
     expect(checkRequest(new URLSearchParams([['total', '100'], ['agent', `0x${'22'.repeat(20)}`], ['owner', 'registered']])).request.registered).toBe(true);
     expect(() => checkRequest(new URLSearchParams([['total', '100'], ['agent', `0x${'22'.repeat(20)}`], ['owner', 'me']]))).toThrow(/owner= takes only/);
   });
 
-  it('the register page and its code show no address, hash or chain word', () => {
+  it('the register page and its messages show no address, hash or chain word, and say the name travels apart from the code', () => {
     const view = REQUEST_PAGE.slice(REQUEST_PAGE.indexOf('function register(){'), REQUEST_PAGE.indexOf('\nasync function start(){'));
     expect(view.length).toBeGreaterThan(500);
-    const shown = [...view.matchAll(/'([^'\n]{12,})'/g)].map((m) => m[1]!).filter((t) => / /.test(t));
+    const shown = [...view.matchAll(/'([^'\n]{12,})'/g)].map((m) => m[1]!).filter((x) => / /.test(x));
     expect(shown.length).toBeGreaterThan(5);
-    for (const t of shown) expect(t, t).not.toMatch(CHAIN_WORDS);
-    expect(UNKNOWN_CODE).not.toMatch(CHAIN_WORDS);
-    expect(walletWords(WALLET)).toMatch(/^[a-z]+( [a-z]+){3}$/);
+    for (const x of shown) expect(x, x).not.toMatch(CHAIN_WORDS);
+    expect(view).toContain('If you run the deploy yourself, the normal case');
+    expect(view).toContain('Never send both in the same message');
+    for (const m of [UNKNOWN_CODE, NO_TOKEN, NOT_SIGNED, UNKNOWN_PASSKEY]) expect(m).not.toMatch(CHAIN_WORDS);
   });
 });

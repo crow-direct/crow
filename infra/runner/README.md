@@ -285,15 +285,15 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 
 **First, register as the owner.** Crow takes a new vault only from a registered owner. Until one is registered, `@Crow set up vault …` answers "Register as the owner first", and nothing else happens. Registering takes three steps, once per owner:
 
-1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (Gofer may ask too). @Crow posts the link with a "Register with passkey" button.
-2. **Register on the page:** press the button, then "Create a passkey", or "Use a passkey I already have" if you registered before. Approve with Face ID or Touch ID. The page shows your owner code, five words such as "brave otter paints golden lanterns", and your passkey's name, four words. The code works once, within 30 minutes. Nothing is spent and no money moves.
+1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (Gofer may ask too). @Crow posts a one-time link, valid 1 hour, with a "Register with passkey" button. Only links Crow's agent made work.
+2. **Register on the page:** press the button, then "Create a passkey", or "Use a passkey I already have" if you registered before. Approve with Face ID or Touch ID (twice for a new passkey). The page shows your owner code, five words such as "brave otter paints golden lanterns", and your passkey's name, six words. The code works once, within 30 minutes. Nothing is spent and no money moves. If you deploy yourself, the normal case, you compare the name with your own page. If someone else deploys, give them the code one way and say the name another way, for example aloud.
 3. **Deploy with the code,** typed with hyphens, and type `yes` when the deploy shows the passkey name the page showed:
 
 ```bash
 cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --register-owner brave-otter-paints-golden-lanterns
 ```
 
-The deploy reads the code once, shows the code and the passkey's name, and asks for `yes`. `--yes` does not answer it, and without a terminal the deploy stops. After `yes` it adds your passkey to `owner.wallets` in `~/crow-slack/config.json`, then goes on with the usual deploy, which writes it into the server's `owner.json`. If the name differs from the page's, answer no: the code is not yours. A code that expired or was used already stops the deploy before anything is sent; register again for a new one. The address is written only to `~/crow-slack/owner-registrations.log`.
+The deploy reads the server's current agent, reads the code once, refuses a code from a link another agent made, shows the code and the passkey's name, and asks for `yes`. `--yes` does not answer it, and without a terminal the deploy stops. After `yes` it adds your passkey to `owner.wallets` in `~/crow-slack/config.json`, then goes on with the usual deploy, which writes it into the server's `owner.json`. If the name differs from the page's, answer no: the code is not yours. A code that expired or was used already stops the deploy before anything is sent; register again for a new one. The address is written only to `~/crow-slack/owner-registrations.log`.
 
 Each setup link then asks for the passkey you registered, not a new one.
 
@@ -350,4 +350,4 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 - **One copy only:** run one Slack app per bot token.
 - **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it.
 - **Removing an owner:** the deploy only adds passkeys. To remove one, a session edits `owner.wallets` in `~/crow-slack/config.json`, then deploys.
-- **A changed approve.crow.direct:** the passkey name is worked out on the Mac from the wallet the page returns, so a wrong code or a mixed-up record shows a different name. It does not stop someone who has taken over approve.crow.direct: with about 2^24 tries they can make a passkey whose four-word name matches yours.
+- **A changed approve.crow.direct:** the passkey name is worked out on the Mac from the wallet the page returns and the code, so a wrong code or a mixed-up record shows a different name, and a name cannot be matched offline. Someone who has taken over approve.crow.direct could still show a name of their choosing on the page itself.

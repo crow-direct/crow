@@ -702,19 +702,29 @@ async function checkCandidate(chain: SetupChain, v: string, agent: string, salt:
 export const NO_OWNER = 'Register as the owner first: Crow takes a new vault only from an owner registered with their passkey, and no owner is registered yet. Ask "@Crow register owner", open the page, then deploy with the owner code it shows. Nothing changed.';
 
 export const REGISTER_PATH = '/r?action=register';
-export const REGISTER_SAYS = 'To register as the owner, open the page and create a passkey, or use the one you registered before. The page shows an owner code: give it to whoever deploys Crow within 30 minutes. At the deploy, say yes only if it shows the same passkey name as the page. Registering moves no money and approves nothing.';
+export const REGISTER_LINK_LIFE_S = 3600;
+export const REGISTER_SAYS = 'To register as the owner, open the page within an hour and create a passkey, or use the one you registered before. The page shows an owner code and a passkey name. If you deploy Crow yourself, the normal case, check at the deploy that it shows the same name. If someone else deploys, give them the code one way and say the name another way, for example aloud. Registering moves no money and approves nothing.';
+const TOKEN_MESSAGE = (token: string, expiresAt: number) => `Crow owner registration\n${token}\nexpires ${expiresAt}`;
 const CODE_WORDS = /^[a-z]+([ -][a-z]+){4}$/;
 const BASE = /^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 
-export function registerLink(dir: string): { url: string; says: string } {
-  return { url: `${readOwnerConfig(dir).approve.base}${REGISTER_PATH}`, says: REGISTER_SAYS };
+export async function registerLink(dir: string, o: { nowS?: number; signer?: SignMessage; post?: Post } = {}): Promise<{ url: string; says: string; expiresAt: number }> {
+  const cfg = readOwnerConfig(dir);
+  const a = agentOf(cfg.agentLink);
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + REGISTER_LINK_LIFE_S;
+  const s = await (o.signer ?? (await agentSigner(cfg.agentLink)))(TOKEN_MESSAGE(token, expiresAt));
+  const r = await (o.post ?? httpPost)(`${cfg.approve.base}/owner/tokens`, { token, agent: s.agent, vault: a.vault, expiresAt, signature: s.signature });
+  if (r.status !== 201) throw new Error(`approve.crow.direct did not take the register link (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/0x[0-9a-fA-F]+/g, '[hidden]').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)}`);
+  return { url: `${cfg.approve.base}${REGISTER_PATH}&t=${token}`, says: REGISTER_SAYS, expiresAt };
 }
 
 export type Ask = (question: string) => Promise<string>;
 
-export async function registerOwner(config: string, code: string, o: { base?: string; post?: Post; ask: Ask; say: (line: string) => void; log: (line: string) => void }): Promise<{ added: boolean; passkeyName: string }> {
+export async function registerOwner(config: string, code: string, o: { issuer: string; base?: string; post?: Post; ask: Ask; say: (line: string) => void; log: (line: string) => void }): Promise<{ added: boolean; passkeyName: string }> {
   const words = code.trim().toLowerCase().split(/[\s-]+/).filter(Boolean).join(' ');
   if (!CODE_WORDS.test(words)) throw new Error('the owner code is the five words the register page showed, such as brave-otter-paints-golden-lanterns. Nothing was written.');
+  if (!ADDRESS.test(lc(o.issuer))) throw new Error("the server's current agent could not be read, so the code's issuer cannot be checked. Nothing was written.");
   const base = (o.base ?? APPROVE_BASE).replace(/\/+$/, '');
   if (!BASE.test(base)) throw new Error('the register page address is not an https origin, such as https://approve.crow.direct. Nothing was written.');
   const raw = readJson(config);
@@ -724,13 +734,14 @@ export async function registerOwner(config: string, code: string, o: { base?: st
   if (r.status !== 200) throw new Error(`the register page did not answer (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)} Nothing was written.`);
   const wallet = lc(r.json?.wallet);
   if (!ADDRESS.test(wallet)) throw new Error('the register page answered without a passkey. Nothing was written.');
-  const { walletWords } = await import('../../apps/test-ramp/src/codes.ts');
-  const name = walletWords(wallet);
+  if (lc(r.json?.issuer) !== lc(o.issuer)) throw new Error("this owner code came from a register link Crow's agent on the server did not make. Ask @Crow for a new register link. Nothing was written.");
+  const { passkeyName } = await import('../../apps/test-ramp/src/codes.ts');
+  const name = passkeyName(wallet, words);
   if (r.json?.passkeyName !== name) throw new Error('the register page and this machine name the passkey differently, so the answer cannot be trusted. Nothing was written.');
   o.say('Owner registration');
   o.say(`  Owner code:    ${words}`);
   o.say(`  Passkey name:  ${name}`);
-  o.say('The register page showed a passkey name under the code. If it is not the name above, this is not your passkey: answer no.');
+  o.say('The register page showed a passkey name with the code. If you registered yourself, the normal case, compare it with your page. If the owner is someone else, the name must reach you another way than the code, for example aloud. If it is not the name above, answer no.');
   const answer = await o.ask("Type yes to make this passkey an owner of Crow's vaults: ");
   if (answer.trim() !== 'yes') throw new Error('stopped: the answer was not yes. Nothing was written.');
   const wallets: string[] = Array.isArray(raw.owner.wallets) ? raw.owner.wallets.map(lc) : [];
@@ -858,18 +869,22 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
 
 export async function main(argv: string[], o: { chain?: (dir: string) => Promise<OwnerChain> } = {}): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
-  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register <owner folder> …, or register-owner <Slack config> <owner code>'); return 2; }
+  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>'); return 2; }
   const dir = resolve(dirRaw);
   if (cmd === 'register') {
     if (rest.length) throw new Error('register <owner folder>');
-    console.log(JSON.stringify({ register: registerLink(dir) }));
+    console.log(JSON.stringify({ register: await registerLink(dir) }));
     return 0;
   }
   if (cmd === 'register-owner') {
     if (!process.stdin.isTTY) throw new Error('standard input is not a terminal: registering an owner needs a typed yes. Nothing was written.');
+    const at = rest.indexOf('--issuer');
+    const issuer = at >= 0 ? String(rest[at + 1] ?? '') : '';
+    const code = rest.filter((_, i) => at < 0 || (i !== at && i !== at + 1)).join(' ');
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     try {
-      await registerOwner(dir, rest.join(' '), {
+      await registerOwner(dir, code, {
+        issuer,
         ...(process.env['CROW_APPROVE_BASE'] ? { base: process.env['CROW_APPROVE_BASE'] } : {}),
         ask: (q) => new Promise((ok) => rl.question(q, ok)),
         say: (l) => process.stderr.write(`${l}\n`),
@@ -947,7 +962,7 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   }
-  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register <owner folder> …, or register-owner <Slack config> <owner code>');
+  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>');
   return 2;
 }
 

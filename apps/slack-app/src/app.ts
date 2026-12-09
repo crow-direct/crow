@@ -90,7 +90,7 @@ export const workName = (task: string, bytes: Buffer) => {
   return `${base}.${ext}`;
 };
 const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending|set up vault|cancel vault setup|register owner)\b/i;
-const REGISTER_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/r\?action=register$/;
+const REGISTER_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/r\?action=register&t=[A-Za-z0-9_-]{43}$/;
 const SETUP_VAULT = /^set up vault per-payment ([1-9][0-9]{0,9}) per-day ([1-9][0-9]{0,9}) lifetime ([1-9][0-9]{0,9})(?: fund ([1-9][0-9]{0,9}))?(?: days ([1-9][0-9]{0,4}))?[.!]?$/i;
 const noAddress = (t: string) => t.replace(/0x[0-9a-fA-F]{4,}…?[0-9a-fA-F]*/g, '[hidden]');
 const SETUP_FOLDER = /^\/[A-Za-z0-9._/-]{1,200}\/agent-[0-9a-f]{8}$/;
