@@ -1,10 +1,28 @@
 {
   "repository": "crow-direct/crow-spec",
-  "tag": "v0.20013",
-  "commit": "d080593afa538d6d5a4d6d769d09cfdd259b006a",
-  "files": {
-    "protocol.md": "cbafe8dafe41de92a9f0850844905820ec5a50c6a30de1770c50ab3b7e856dfd",
-    "lineage.md": "09cf28d51f2376ce05c495eb9ed7ea7259ea62a8b0b58acb84bd142e7fc22f8c",
-    "standards.md": "39308d5ef38bac2d2afe097a2dcb2013d327b543928912c68f2fe616cfce8e4e"
+  "documents": {
+    "hold": {
+      "tag": "v0.20016",
+      "commit": "3ea191c4bf303fb1af5d160d2428b5e72452df35",
+      "files": {
+        "hold.md": "b25b0995335623532426d7a18787ef59acf051e8194fb829b6663424b8c12651",
+        "lineage.md": "becb88a4bd440f07e0a44be539429a1a8ee6c4326b8975f87e07cb7599046c73",
+        "standards.md": "7423a4e9f5a1df426f27074b73810887566f93fd11575dec61e2fdcb7f25a5c9"
+      }
+    },
+    "adjudication": {
+      "tag": "adjudication-v0.10005",
+      "commit": "3ea191c4bf303fb1af5d160d2428b5e72452df35",
+      "files": {
+        "adjudication.md": "ee2e4ebf1bbe33ae583f85427a27a82404260b4f7956d7e719672a35b5b8be2f"
+      }
+    },
+    "vault": {
+      "tag": "vault-v0.10003",
+      "commit": "3ea191c4bf303fb1af5d160d2428b5e72452df35",
+      "files": {
+        "vault.md": "a5dc33f7f2a09cfad3f21fad398ee8dd6f5ffb4f73f869b87c718a8a66e5a71a"
+      }
+    }
   }
 }
