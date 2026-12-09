@@ -126,7 +126,7 @@ export function childEnv(folder: string, agent: AgentFile, env: NodeJS.ProcessEn
   return {
     PATH: env['PATH'] ?? '/usr/bin:/bin', HOME: env['HOME'] ?? folder,
     HOLDBACK_ROOT: ROOT, HOLDBACK_OPERATORS: agent.operators.join(','),
-    CREST_RPC: env['CREST_RPC'] || agent.rpc, CREST_VAULT: agent.vault, CREST_MODULE: agent.module,
+    CREST_RPC: env['CREST_RPC'] || agent.rpc, CREST_VAULT: agent.vault, CREST_MODULE: agent.module, CREST_AGENT: agent.agent,
     CREST_KEY_FILE: join(folder, 'agent-key.json'), CREST_STORE: join(folder, 'store'), CREST_GAS_KEY: gas,
     CREST_BUYER: 'vault', CREST_DEAL_KEY_FILE: join(folder, 'deal-key.json'),
     ...(agent.deployment ? { HOLDBACK_DEPLOYMENT: readFileSync(agent.deployment, 'utf8') } : {}),
@@ -183,7 +183,8 @@ export async function covered(folder: string, env = process.env): Promise<{ cove
 }
 
 export function keyProblem(folder: string, agent: AgentFile): string | null {
-  const key = String(readJson(join(folder, 'agent-key.json')).privateKey ?? '');
+  const raw = readJson(join(folder, 'agent-key.json'))?.privateKey;
+  const key = typeof raw === 'string' ? raw : '';
   if (!/^0x[0-9a-fA-F]{64}$/.test(key) || addressOfKey(key) !== agent.agent) return `agent-key.json does not hold the key of the agent agent.json names (${agent.agent}), so the vault would charge a grant that is not the one tied to these rules. Nothing is sent: put this folder's own agent-key.json in place`;
   return null;
 }

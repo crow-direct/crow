@@ -310,6 +310,8 @@ describe('attack tests: spending past a limit fails with nothing signed or paid'
     expect(keyProblem(folder, agent)).toBeNull();
     writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: other.privateKey }));
     expect(keyProblem(folder, agent)).toMatch(/does not hold the key of the agent agent\.json names/);
+    writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({ privateKey: [mine.privateKey] }));
+    expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
     writeFileSync(join(folder, 'agent-key.json'), JSON.stringify({}));
     expect(keyProblem(folder, agent)).toMatch(/Nothing is sent/);
   });

@@ -61,7 +61,7 @@ export interface Plan {
   rulesSha256?: string;
   newAgent?: string;
   newFolder?: string;
-  sellers?: Array<{ vendor: string; seller: string; counterparty: string; added?: boolean }>;
+  sellers?: Array<{ vendor: string; seller: string; pays?: string; primary?: string; counterparty: string; added?: boolean }>;
   changes?: RulesChange;
   allows?: string[];
   closeOld?: boolean;
@@ -131,9 +131,11 @@ export async function planLimits(dir: string, chain: OwnerChain, want: { perPaym
 }
 
 const SETTINGS = ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', 'maxModelTokensPerJob', 'minOfferWindowSec', 'requireChecks', 'acceptAdjudicators'] as const;
+const SETTING_NAMES: Record<string, string> = { requireChecks: 'the checks every purchase must carry', acceptAdjudicators: 'the accepted adjudicators', mostPerJob: 'the most for one purchase', maxDeliverSec: 'the longest delivery time', minOfferWindowSec: 'the shortest offer window' };
 const same = (a: unknown, b: unknown) => jcs(a ?? null) === jcs(b ?? null);
-const plain = (x: unknown, n = 120) => String(x ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, n);
+const plain = (x: unknown, n = 120) => String(x ?? '').replace(/[^\x20-\x7e]/g, '?').replace(/["[\]]/g, "'").slice(0, n);
 const TOKEN = 'tUSDC';
+const hostOf = (u: unknown) => { try { return plain(new URL(String(u)).host, 80); } catch { return plain(u, 80); } };
 
 export function rulesChange(current: Rules, next: Rules): RulesChange {
   const sellerOf = (r: Rules, v: Vendor) => r.vendors.find((x) => x.seller === v.seller);
@@ -157,39 +159,80 @@ function policyWords(policy: string, autoLimit: string, most: string, decimals: 
   return `buys on its own up to ${shown(autoLimit, decimals)} ${TOKEN}, asks an approver above that, and never pays more than ${shown(most, decimals)} ${TOKEN}`;
 }
 
+const checkName = (c: J) => `${plain(c?.id ?? c?.type, 40)}${c?.type && c?.id ? ` (${plain(c.type, 30)})` : ''}${c?.required === false ? ' (not required)' : ''}`;
+const approversWords = (t: Task) => (t.approvers?.length ? `approvers ${t.approvers.map((a) => plain(a, 60)).join(', ')}` : 'any approver the rules list');
+const quoteWords = (t: Task) => [t.quote ? `quotes from ${hostOf(t.quote.url)}${t.quote.credentialEnv ? ` with the credential ${plain(t.quote.credentialEnv, 60)}` : ''}` : '', t.inbox ? `offers through ${hostOf(t.inbox.card)}` : ''].filter(Boolean).join(', ') || 'no quote source';
+const vendorWords = (v: Vendor | undefined, id: string) => `${plain(v?.name ?? id, 60)} (${plain(id, 40)}${v ? `, ${v.seller}${v.payout ? `, paid at ${v.payout}` : ''}` : ', not in the rules'})`;
+
 function taskWords(t: Task, r: Rules, decimals: number): string {
-  const v = r.vendors.find((x) => x.id === t.vendor);
-  const checks = t.expect.checks.map((c) => plain(c?.id ?? c?.type, 40)).filter(Boolean);
-  return `${plain(t.id, 40)}: "${plain(t.description)}" from ${plain(v?.name ?? t.vendor, 60)} (${plain(t.vendor, 40)}). It ${policyWords(t.policy, t.autoLimit, t.most, decimals)}. It checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}${t.approvers?.length ? `; approvers: ${t.approvers.map((a) => plain(a, 60)).join(', ')}` : ''}.`;
+  const checks = t.expect.checks.map(checkName).filter(Boolean);
+  return `${plain(t.id, 40)} from ${vendorWords(r.vendors.find((x) => x.id === t.vendor), t.vendor)}: it ${policyWords(t.policy, t.autoLimit, t.most, decimals)}; it checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}; ${approversWords(t)} ${t.approvers?.length ? 'decide' : 'decides'}; ${quoteWords(t)}. Described as: [${plain(t.description)}]`;
 }
 
+function taskBefore(old: Task, t: Task, r: Rules, decimals: number): string {
+  const out: string[] = [];
+  if (old.policy !== t.policy || old.autoLimit !== t.autoLimit || old.most !== t.most) out.push(`it ${policyWords(old.policy, old.autoLimit, old.most, decimals)}`);
+  if (old.vendor !== t.vendor) out.push(`it bought from ${vendorWords(r.vendors.find((x) => x.id === old.vendor), old.vendor)}`);
+  if (quoteWords(old) !== quoteWords(t)) out.push(quoteWords(old));
+  if (!same(old.approvers, t.approvers)) out.push(`${approversWords(old)} decided`);
+  const byId = (cs: J[]) => new Map(cs.map((c, i) => [String(c?.id ?? c?.type ?? i), c]));
+  const was = byId(old.expect.checks), now = byId(t.expect.checks);
+  const checks = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) => (!now.has(k) ? [`check ${checkName(was.get(k))} removed`] : !was.has(k) ? [`check ${checkName(now.get(k))} added`] : same(was.get(k), now.get(k)) ? [] : [`check ${checkName(now.get(k))} changed, was ${checkName(was.get(k))}`]));
+  out.push(...checks);
+  const covered = new Set(['policy', 'autoLimit', 'most', 'vendor', 'quote', 'inbox', 'approvers', 'id']);
+  const exp = !same({ ...old.expect, checks: [] }, { ...t.expect, checks: [] });
+  const rest = [...new Set([...Object.keys(old), ...Object.keys(t)])].filter((k) => !covered.has(k) && k !== 'expect' && !same((old as J)[k], (t as J)[k])).sort();
+  if (exp) rest.push('expect (deliverable, rubric or submissions)');
+  if (rest.length) out.push(`also changed: ${rest.map((k) => plain(k, 60)).join(', ')}`);
+  return out.join('; ');
+}
+
+const adjWords = (r: Rules) => r.acceptAdjudicators.map((a) => `primary ${a.primary}, fallback ${a.fallback}, appeal ${a.appeal}`).join(' | ') || 'none';
+
 function settingWords(k: (typeof SETTINGS)[number], before: Rules, after: Rules, decimals: number): string {
-  const ids = (r: Rules) => r.requireChecks.map((c) => plain(c.id ?? c.type, 40)).join(', ') || 'none';
+  const ids = (r: Rules) => r.requireChecks.map(checkName).join(', ') || 'none';
   if (k === 'requireChecks') return `Checks every purchase must carry: before ${ids(before)}; after ${ids(after)}.`;
   if (k === 'mostPerJob') return `Most for one purchase: before ${shown(before.mostPerJob, decimals)} ${TOKEN}; after ${shown(after.mostPerJob, decimals)} ${TOKEN}.`;
   if (k === 'maxDeliverSec' || k === 'minOfferWindowSec') return `${k === 'maxDeliverSec' ? 'Longest delivery time' : 'Shortest offer window'}: before ${before[k] ?? 'none'} s; after ${after[k] ?? 'none'} s.`;
-  if (k === 'acceptAdjudicators') return `Accepted adjudicator sets: before ${before.acceptAdjudicators.length}; after ${after.acceptAdjudicators.length}, which changes which seller entries are listed.`;
+  if (k === 'acceptAdjudicators') return `Accepted adjudicators, who decide acceptance and release: before ${adjWords(before)}; after ${adjWords(after)}.`;
   return `${k}: before ${plain(jcs(before[k] ?? null), 60)}; after ${plain(jcs(after[k] ?? null), 60)}.`;
 }
 
-const fieldsChanged = (a: object, b: object) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same((a as J)[k], (b as J)[k])).sort().map((k) => plain(k, 40)).join(', ');
+const vendorPolicy = (v: Vendor) => (v.policy === 'refuse' ? 'every purchase refused' : v.policy === 'ask' ? 'an approver decides each purchase' : "purchases within each task's limits");
 
 export function allowsWords(current: Rules, next: Rules, c: RulesChange, decimals: number): string[] {
   const out: string[] = [];
   for (const id of c.tasksAdded) out.push(`New purchase ${taskWords(next.tasks.find((t) => t.id === id)!, next, decimals)}`);
   for (const id of c.tasksChanged) {
     const t = next.tasks.find((x) => x.id === id)!;
-    out.push(`Changed purchase (${fieldsChanged(current.tasks.find((x) => x.id === id)!, t)} changed) ${taskWords(t, next, decimals)}`);
+    out.push(`Changed purchase ${taskWords(t, next, decimals)}. Before: ${taskBefore(current.tasks.find((x) => x.id === id)!, t, current, decimals)}.`);
   }
   for (const id of c.tasksRemoved) out.push(`Removed purchase ${plain(id, 40)}: the new agent key can no longer buy it.`);
-  for (const id of [...c.sellersAdded, ...c.sellersChanged]) {
+  for (const id of c.sellersAdded) {
     const v = next.vendors.find((x) => x.id === id)!;
-    const was = current.vendors.find((x) => x.seller === v.seller);
-    out.push(`${was ? `Changed seller (${fieldsChanged(was, v)} changed)` : 'New seller'} ${plain(v.name ?? v.id, 60)} (${plain(v.id, 40)}, ${v.seller}${v.payout ? `, paid at ${v.payout}` : ''}): ${v.policy === 'refuse' ? 'every purchase refused' : v.policy === 'ask' ? 'an approver decides each purchase' : 'purchases within each task\'s limits'}.`);
+    out.push(`New seller ${vendorWords(v, v.id)}: ${vendorPolicy(v)}.`);
   }
-  for (const id of c.sellersRemoved) out.push(`Removed seller ${plain(id, 40)}: the new budget cannot pay it.`);
+  for (const id of c.sellersChanged) {
+    const v = next.vendors.find((x) => x.id === id)!;
+    const was = current.vendors.find((x) => x.seller === v.seller)!;
+    out.push(`Changed seller ${vendorWords(v, v.id)}: ${vendorPolicy(v)}. Before: ${vendorWords(was, was.id)}: ${vendorPolicy(was)}.`);
+  }
+  for (const id of c.sellersRemoved) {
+    const v = current.vendors.find((x) => x.id === id);
+    out.push(`Removed seller ${vendorWords(v, id)}: the new budget cannot pay it.`);
+  }
   for (const k of c.settings) out.push(settingWords(k as (typeof SETTINGS)[number], current, next, decimals));
   return out;
+}
+
+export function alsoChanges(c: RulesChange): string[] {
+  return [
+    ...c.tasksChanged.map((t) => `the purchase ${t}`),
+    ...c.tasksRemoved.map((t) => `removes the purchase ${t}`),
+    ...c.sellersChanged.map((v) => `the seller ${v}`),
+    ...c.sellersRemoved.map((v) => `removes the seller ${v}`),
+    ...c.settings.map((k) => SETTING_NAMES[k] ?? k),
+  ];
 }
 
 export function stagedFor(dir: string, current: Rules, query: string, adds: Adds = 'seller'): { name: string; bytes: Buffer; rules: Rules; added: Rules['vendors'] } {
@@ -230,8 +273,13 @@ export async function planRules(dir: string, chain: OwnerChain, query: string, n
   if (await chain.grantOf(n.agent)) throw new Error('the new agent already holds a grant');
   const salt = rulesHash(s.bytes);
   const grantId = `0x${BigInt(grantIdOf(1n, n.agent, salt)).toString(16).padStart(64, '0')}`;
+  const listed = new Set<string>();
+  for (const v of current.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of current.acceptAdjudicators) listed.add(lc(await chain.counterpartyOf(v.payout ?? v.seller, adj)));
   const sellers: NonNullable<Plan['sellers']> = [];
-  for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) sellers.push({ vendor: v.id, seller: v.seller, counterparty: lc(await chain.counterpartyOf(v.payout ?? v.seller, adj)), ...(changes.sellersAdded.includes(v.id) ? { added: true } : {}) });
+  for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) {
+    const counterparty = lc(await chain.counterpartyOf(v.payout ?? v.seller, adj));
+    sellers.push({ vendor: v.id, seller: v.seller, pays: v.payout ?? v.seller, primary: adj.primary, counterparty, ...(listed.has(counterparty) ? {} : { added: true }) });
+  }
   const closeOld = c.closeOldGrant && g.open === 0;
   const steps: Step[] = [{ call: 'grant', agent: n.agent, caps: g.caps, salt }, ...sellers.map((x) => ({ call: 'list' as const, grant: grantId, counterparty: x.counterparty })), ...(closeOld ? [{ call: 'close' as const, grant: g.id }] : [])];
   return { kind: 'rules', chainId: await chain.chainId(), vault: c.vault, agent: a.agent, grant: g.id, staged: s.name, rulesSha256: salt, newAgent: n.agent, newFolder: folder, sellers, changes, allows: allowsWords(current, s.rules, changes, c.decimals), closeOld, steps };
@@ -247,8 +295,8 @@ export function describePlan(p: Plan, decimals: number): string[] {
     `Adopt the staged rules ${p.staged} (SHA-256 ${p.rulesSha256}) with a new agent key ${p.newAgent}:`,
     `  a new grant with the current limits, salted with that SHA-256;`,
     ...(p.allows?.length ? ['What the new rules change, against the rules the agent runs now:', ...p.allows.map((l) => `  ${l}`)] : []),
-    'Seller entries the new grant lists, one per seller and adjudicator set (entries belong to one grant, so kept sellers are listed again):',
-    ...p.sellers!.map((x) => `  ${x.added ? 'new' : 'kept'} seller ${x.vendor}: ${x.seller}`),
+    'Seller entries the new grant lists, one per seller and adjudicator set. Entries belong to one grant, so each is listed again; "kept" means the rules the agent runs now list the same entry:',
+    ...p.sellers!.map((x) => `  ${x.added ? 'new' : 'kept'} entry for ${x.vendor}: pays ${x.pays ?? x.seller}${x.primary ? ` with primary adjudicator ${x.primary}` : ''}`),
     p.closeOld ? `  then close the old grant ${p.grant.slice(0, 10)}…, which retires agent ${p.agent}` : `  the old grant ${p.grant.slice(0, 10)}… stays open, as it is`,
   ];
 }
@@ -307,8 +355,9 @@ function budgetApproval(c: OwnerConfig, p: Plan, nowS: number): Approval {
   const query = new URLSearchParams(q).toString();
   const names = [...new Set(p.sellers!.map((x) => x.vendor))];
   const t = p.changes;
-  const tasks = [t?.tasksAdded.length ? `adding the purchase${t.tasksAdded.length > 1 ? 's' : ''} ${t.tasksAdded.join(', ')}` : '', t?.tasksRemoved.length ? `removing the purchase${t.tasksRemoved.length > 1 ? 's' : ''} ${t.tasksRemoved.join(', ')}` : ''].filter(Boolean).map((x) => `, ${x}`).join('');
-  const says = `Give a new agent key the current budget under the staged rules ${p.staged}${tasks}, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.join(', ')})${p.closeOld ? ', and close the old budget' : ''}.`;
+  const tasks = t?.tasksAdded.length ? `, adding the purchase${t.tasksAdded.length > 1 ? 's' : ''} ${t.tasksAdded.join(', ')}` : '';
+  const also = t ? alsoChanges(t) : [];
+  const says = `Give a new agent key the current budget under the staged rules ${p.staged}${tasks}, paying only ${names.length === 1 ? 'one approved seller' : `${names.length} approved sellers`} (${names.join(', ')})${p.closeOld ? ', and close the old budget' : ''}.${also.length ? ` It also changes: ${also.join('; ')}.` : ''}`;
   return { action: 'budget', says, lines: describePlan(p, c.decimals), query, url: `${c.approve.base}/r?${query}`, expiresAt, adopt: { newAgent: p.newAgent!, newFolder: p.newFolder! } };
 }
 
