@@ -148,7 +148,7 @@ out="$(timeout 120 sudo -u crow-slack sudo -n -u crow-runner /usr/local/lib/crow
 echo "$out" | grep -q '^owner.sh: \|not permitted\|password is required' && fail "the owner wrapper refused show: $out"
 O=/srv/crow/agents/owner
 H="0x$(printf 'ab%.0s' $(seq 32))"
-refuse=("request $O $H slack:T0TEST:U0TEST" "sign $O $H" "watch $O" "status $O $H" "show /tmp" "plan $O seller \$(id)" "adopt $O /tmp/agent-00000000" "adopt $O /srv/crow/agents/initial")
+refuse=("request $O $H slack:T0TEST:U0TEST" "sign $O $H" "watch $O" "status $O $H" "show /tmp" "plan $O seller \$(id)" "adopt $O /tmp/agent-00000000" "adopt $O /srv/crow/agents/initial" "setup $O 2.5 500 2000 2000 30" "setup $O 250 500 2000 2000" "adopt-vault $O /tmp/agent-00000000" "adopt-vault $O /srv/crow/agents/initial")
 for line in "${refuse[@]}"; do
   read -r -a args <<< "$line"
   rc=0; owner_as_slack "${args[@]}" >/dev/null 2>&1 || rc=$?
@@ -165,7 +165,8 @@ sudo -u crow-runner sh -c 'echo x > /srv/crow/agents/owner/new.json' 2>/dev/null
 sudo -u crow-runner cat /srv/crow/agents/owner/staged/with-lab.json >/dev/null || fail "crow-runner cannot read the staged rules"
 sudo -u crow-runner sh -c 'echo x >> /srv/crow/agents/owner/staged/with-lab.json' 2>/dev/null && fail "crow-runner can change a staged rules file"
 sudo -u crow-runner sh -c 'echo x > /srv/crow/agents/owner/staged/evil.json' 2>/dev/null && fail "crow-runner can add a staged rules file"
-ok "the owner wrapper takes only show, plan and adopt on the owner folder, and the Slack app's user reads nothing in it"
+sudo -u crow-runner sh -c 'mkdir /srv/crow/agents/.agent-0000bbbb.setup-ci && mv /srv/crow/agents/.agent-0000bbbb.setup-ci /srv/crow/agents/agent-0000bbbb && echo "{}" > /srv/crow/agents/agent-0000bbbb/.planned && rm -r /srv/crow/agents/agent-0000bbbb' || fail "crow-runner cannot build an agent folder and its .planned mark in /srv/crow/agents"
+ok "the owner wrapper takes only show, plan, adopt, setup and adopt-vault on the owner folder, and the Slack app's user reads nothing in it"
 slack_log() { journalctl --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value crow-slack)"; }
 for d in /tmp/p /dev/shm/p; do
   slack_log | grep -q "probe traversal $d: exit 2 nothing read" || { slack_log | grep probe; fail "the bridge did not refuse a job path through $d from inside the Slack service"; }

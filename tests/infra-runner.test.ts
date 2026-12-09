@@ -206,6 +206,9 @@ describe('owner.sh', () => {
       ['plan', owner, 'pause'],
       ['plan', owner, 'resume'],
       ['adopt', owner, join(agents, 'agent-0a1b2c3d')],
+      ['setup', owner, '250', '500', '2000', '2000', '30'],
+      ['setup', owner, '1', '1', '1', '1', '99999'],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d')],
     ];
     for (const a of shapes) {
       const r = run(a);
@@ -238,6 +241,18 @@ describe('owner.sh', () => {
       ['adopt', owner, join(agents, 'agent-0a1b2c3d', '..', 'owner')],
       ['adopt', owner, join(agents, 'agent-0A1B2C3D')],
       ['adopt', owner, join(agents, 'agent-0a1b2c3d'), 'x'],
+      ['setup', owner, '250', '500', '2000', '2000'],
+      ['setup', owner, '250', '500', '2000', '2000', '30', 'x'],
+      ['setup', owner, '2.5', '500', '2000', '2000', '30'],
+      ['setup', owner, '0', '500', '2000', '2000', '30'],
+      ['setup', owner, '250', '500', '2000', '2000', '100000'],
+      ['setup', owner, '250', '500', '2000', '-1', '30'],
+      ['setup', owner, '250', '500', '2000', '2000', '--rpc'],
+      ['setup', owner, '250', '500', '2000', '$(id)', '30'],
+      ['setup', '/somewhere/else', '250', '500', '2000', '2000', '30'],
+      ['adopt-vault', owner, '/tmp/agent-0a1b2c3d'],
+      ['adopt-vault', owner, join(agents, 'owner')],
+      ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), 'x'],
     ];
     for (const a of refused) {
       const r = run(a);
@@ -287,6 +302,9 @@ describe('the files that go to the server', () => {
     expect([...versions][0]!.split('.')[0]).toBe(`v${readFileSync(join(ROOT, '.nvmrc'), 'utf8').replace(/\D/g, '')}`);
   });
 
+  it('writes owner.json from the agent the runner uses, so a vault set up from chat reaches the owner folder at the next deploy', () => {
+    expect(read('install.sh')).toContain('node "$R/server-config.mjs" owner "$A/current/agent.json"');
+  });
   it('runs install.sh only through main, so a deploy over standard input reads the whole script first', () => {
     const lines = read('install.sh').trimEnd().split('\n');
     const start = lines.indexOf('main() {');
