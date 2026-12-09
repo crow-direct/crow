@@ -9,7 +9,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | Part | Where | How |
 | --- | --- | --- |
 | Crow's Slack app | Server, user `crow-slack` | `crow-slack.service`, Socket Mode: no open port. Restarts 10 s after any stop |
-| The procurement runner | Server, user `crow-runner` | Started for each job by the Slack app through one sudo rule. `crow-procure-resume.service` follows deals funded before a restart |
+| The procurement runner | Server, user `crow-runner` | Started for each job by the Slack app through one sudo rule. `crow-procure-resume.service` follows deals funded before a restart, in every agent folder |
 | Secrets | Server memory (`/run/crow`) | `crow-secrets.service` reads them from 1Password at start. Stopping it removes them |
 | Heartbeat | Server | `crow-heartbeat.timer`, every minute. Posts to `#alerts` after 5 min down |
 | Owner planning (`owner.ts show`, `plan`, `adopt`) | Server, user `crow-runner`, for a vault owned by a passkey only | Started for each vault change by the Slack app through a second sudo rule (`owner.sh`). It makes the approve.crow.direct link; it never approves |
@@ -17,7 +17,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | The vault owners' passkeys | The owners' phones and computers | approve.crow.direct asks for Face ID or Touch ID |
 
 **Separation on the server:**
-- The Slack app's user cannot read the agent key, the gas key, the model keys or the 1Password token. It can start only `run`, `approve`, `show`, `check` and `resume` on the one agent folder, each with exactly the arguments the Slack app sends: a job ID with no `/`, a request ID, a Slack identity. For vault changes it can start only `owner.ts show`, `plan` and `adopt` on the one owner folder, again in fixed shapes. It cannot record or sign an approval.
+- The Slack app's user cannot read the agent key, the gas key, the model keys or the 1Password token. It can start only `run`, `approve`, `show`, `check` and `resume` on the one agent folder, each with exactly the arguments the Slack app sends: a job ID with no `/`, a request ID, a Slack identity. For vault changes it can start only `owner.ts show`, `plan` and `adopt` on the one owner folder, again in fixed shapes. It cannot record or sign an approval, and it cannot move the runner to an agent folder that no plan made.
 - Neither service user may use cron or `at` (`/etc/cron.allow` and `/etc/at.allow` name only root), so a hijacked process does not outlive a stop of its service.
 - The runner's user cannot read the Slack tokens or the 1Password token.
 - CI checks each of these on every change (`ci-test.sh`).
@@ -30,13 +30,13 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 | `install.sh` | Runs on the server as root, on the base (`infra/host/base.sh`). Running it again with the same inputs changes nothing |
 | `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; vault changes on through `owner.sh` only when the config's owner section says `"server": "passkey"`; the seller tool off), `agent.json` (the server's vault client folder), and writes the server's `owner.json` from `agent.json` |
 | `procure.sh` | The one way into the runner. It takes only the five job commands on `/srv/crow/agent`, each in the one argument shape the Slack app sends, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
-| `owner.sh` | The one way into owner planning. It takes only `show`, `plan limits\|seller\|pause\|resume` and `adopt <new agent folder>` on `/srv/crow/agents/owner`, each in one argument shape. `request`, `sign`, `watch` and `status` are refused |
+| `owner.sh` | The one way into owner planning. It takes only `show`, `plan limits\|seller\|pause\|resume` and `adopt <new agent folder>` on `/srv/crow/agents/owner`, each in one argument shape. `request`, `sign`, `watch` and `status` are refused. Every command runs under one lock (`/srv/crow/agents/.owner.lock`, through `flock`), so two asks at once run one after the other |
 | `sudoers.crow` | Lets the Slack app's user start `procure.sh` and `owner.sh` as `crow-runner`, and nothing else. `env_reset` stops it from setting the wrapper's variables |
 | `secrets.manifest` | What the base's secrets loader reads (the base README explains the format). The Slack tokens go to a root-only file only `crow-slack.service` reads; the model keys and the three key files go to `crow-runner` |
 | `slack.refs`, `runner.refs`, `runner.optional.refs` | The 1Password references, one item per variable. A missing or empty optional item is skipped, and the runner then uses `agent.json`'s public RPC. The model key names are those in `tools/duet/providers.ts` (`KEY_ENV`) |
 | `heartbeat.json` | What the heartbeat watches: the secrets loader, the Slack app, the resume run, the Slack socket from the app's own log lines, and the gas of the addresses that pay it (below) |
 | `systemd/crow-slack.service` | The Slack app over Socket Mode, as `crow-slack`. It cannot use `NoNewPrivileges`, because it reaches the runner through sudo. Each start also starts the resume run |
-| `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, then exits |
+| `systemd/crow-procure-resume.service` | After a restart, follows each deal funded before it to its end, in the first agent folder and in each adopted one at once (`procure.sh resume /srv/crow/agents`), then exits |
 | `ci-test.sh` | The CI check on a throwaway Ubuntu machine, with a stand-in `op`, Slack app and agent folder |
 
 **Low gas.** The heartbeat reads the Sepolia ETH of each address that pays gas every 15 minutes (the `gas` section of `heartbeat.json`; how it works: `infra/host/README.md`). Those are the relayer's funding lane and its three deal lanes, which both operators share (discovery's `demo.relayer`). The demo adjudicators and the faucet pay no gas: the adjudicators sign and a lane sends, and the faucet mints from the funding lane. So they are not listed.
@@ -45,8 +45,9 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 - When the relayer key is replaced (`relayer.mjs --replace`), update the addresses in `heartbeat.json` and deploy.
 
 **The folders on the server:**
-- `/srv/crow/agents/` belongs to `crow-runner`, mode 0700. It holds `initial/` (the agent folder `deploy.sh --agent` fills, with its key files linked to `/run/crow`), `owner/` (`owner.json`, `staged/`, and the plans) and one `agent-<8 hex digits>/` per seller added from Slack.
-- `/srv/crow/agents/current` links to the agent the runner uses, and `/srv/crow/agent` links to `current`. An approved new seller moves `current`; nothing else does.
+- `/srv/crow/agents/` belongs to `crow-runner`, mode 0700. It holds `initial/` (the agent folder `deploy.sh --agent` fills, with its key files linked to `/run/crow`), `owner/` and one `agent-<8 hex digits>/` per seller added from Slack.
+- `owner/` holds `owner.json` and `staged/`, which word every passkey link. Install writes them as `root:crow-runner`, folders 0750 and files 0640: the runner reads them and cannot change them, so code running as the runner cannot slip a payee into a staged rules file.
+- `/srv/crow/agents/current` links to the agent the runner uses, and `/srv/crow/agent` links to `current`. An approved new seller moves `current`; nothing else does. `plan` marks the folder it makes (`.planned`), `adopt` moves `current` only to a marked folder whose budget is live, and removes the mark, so the runner never moves back to an older agent.
 - An install moves an older server's `/srv/crow/agent` folder to `/srv/crow/agents/initial` once, with the Slack app stopped.
 
 **What changes for Rafa:** with a vault owned by a passkey, every vault change starts in `#procurement`: Gofer, or an owner, asks @Crow ("show limits", "set limits …", "add seller …"), @Crow posts the plan and an "Approve with passkey" button, and an owner approves on the page with Face ID. No bot can approve. With a vault owned by a key, vault changes stay off on the server: make them on the Mac with `tools/procure/owner.ts` (see "Changing the vault" below), and @Crow answers those commands with "Only the vault's listed owners can see or change its limits and sellers. Nothing changed."
@@ -276,7 +277,7 @@ Then, with `<id>` replaced:
 ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.json agent-<id>/deal-key.json | op document create - --vault Private --title runner-agent-<id> --file-name agent-<id>.tar
 ```
 
-- After a new seller, the resume run follows only the new agent's deals. A deal the old agent still had open is followed by `procure.sh resume` on the old folder, run by hand.
+- After a new seller, the resume run still follows the old agent's open deals: it runs in every agent folder.
 
 ### A vault owned by a key
 

@@ -92,6 +92,8 @@ node tools/procure/owner.ts watch <owner folder>
 - Pause and resume work only for a vault owned by a passkey. For a vault owned by a key, `plan` refuses them.
 - Adding a seller makes the new agent folder from the one staged rules file that adds it, as for a key vault. The budget link copies the old grant's limits (`from`), salts the new grant with the rules file's SHA-256, and lists every seller entry (`counterpartyOf` for each seller and adjudicator set), at most 20. `close=1` is added when `owner.json` sets `closeOldGrant` and the old grant has no open deals.
 - When the current agent folder's `gas-key.json` is a link, as on the always-on server, the new folder links to the same file instead of copying it.
+- `plan` marks the agent folder it makes with a `.planned` file. `adopt` refuses a folder without it and removes it after the move, so it never moves the runner back to an older agent.
+- `setup` builds an agent folder under a temporary name and renames it into place, so a second `setup` into the same folder fails instead of replacing the first agent key.
 - The runner keeps its current agent until the chain shows the new agent's budget, tied to its rules file. `adopt` checks that and then moves `agentLink` to the new folder. The chat app runs it every 30 s for up to 24 h after posting the link, and says in the thread when the new budget is live. After a restart of the chat app, run `adopt` by hand.
 
 ## Who decides

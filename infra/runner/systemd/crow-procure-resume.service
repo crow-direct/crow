@@ -1,5 +1,5 @@
 [Unit]
-Description=Crow: follow deals funded before a restart to their end
+Description=Crow: follow deals funded before a restart to their end, in every agent folder
 Requires=crow-secrets.service
 After=crow-secrets.service network-online.target
 Wants=network-online.target
@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=exec
 User=crow-runner
 Group=crow-runner
-ExecStart=/usr/local/lib/crow/procure.sh resume /srv/crow/agent
+ExecStart=/usr/local/lib/crow/procure.sh resume /srv/crow/agents
 Restart=on-failure
 RestartSec=60
 ProtectSystem=full

@@ -128,6 +128,17 @@ describe('procure.sh', () => {
     }
   });
 
+  it('follows the funded deals of every agent folder, the first and each adopted one, with one resume', () => {
+    const all = mkdtempSync(join(tmpdir(), 'crow-agents-all-'));
+    for (const f of ['initial', 'agent-0a1b2c3d', 'agent-11223344', 'agent-nothex12', 'owner', 'agent-99887766']) mkdirSync(join(all, f));
+    for (const f of ['initial', 'agent-0a1b2c3d', 'agent-11223344', 'agent-nothex12', 'owner']) writeFileSync(join(all, f, 'agent.json'), '{}');
+    const r = spawnSync('bash', [join(R, 'procure.sh'), 'resume', all], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENT: dir, CROW_AGENTS: all, CROW_RUNNER_ENV: env, CROW_NODE: node, CROW_HOLDBACK: '/srv/crow/holdback' } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim().split('\n').sort()).toEqual(['initial', 'agent-0a1b2c3d', 'agent-11223344'].map((f) => `--no-warnings --env-file=${env} /srv/crow/holdback/tools/procure/procure.ts resume ${join(all, f)}`).sort());
+    expect(spawnSync('bash', [join(R, 'procure.sh'), 'resume', all, 'x'], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENT: dir, CROW_AGENTS: all, CROW_RUNNER_ENV: env, CROW_NODE: node } }).status).toBe(2);
+    expect(spawnSync('bash', [join(R, 'procure.sh'), 'check', all], { encoding: 'utf8', env: { PATH: process.env['PATH'], CROW_AGENT: dir, CROW_AGENTS: all, CROW_RUNNER_ENV: env, CROW_NODE: node } }).status).toBe(2);
+  });
+
   it('refuses any other command, folder or argument', () => {
     const refused = [
       ['setup', dir],
