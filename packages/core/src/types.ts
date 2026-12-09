@@ -751,7 +751,7 @@ export interface Judgment {
     members: PanelMember[];
   };
   aggregate: {
-    decision: DecisionOutcome;
+    decision: DecisionOutcome | 'cure';
     weightedScore?: number | null;
     passCount?: number;
     failCount?: number;

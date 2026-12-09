@@ -19,7 +19,7 @@ export function slackConfig(raw) {
     if (!Array.isArray(owners) || owners.length === 0 || owners.some((o) => typeof o !== 'string' || !/^[UW][A-Z0-9]{2,20}$/.test(o))) throw new Error('owner.owners holds the vault owners\' Slack user IDs (U… or W…)');
     const wallets = raw.owner.wallets;
     if (wallets !== undefined && (!Array.isArray(wallets) || wallets.some((w) => !/^0x[0-9a-fA-F]{40}$/.test(String(w))))) throw new Error('owner.wallets lists the owners\' passkey wallet addresses (0x…)');
-    out.owner = { dir: OWNER_DIR, owners: [...owners], command: [...OWNER_RUNNER], ...(wallets?.length ? { wallets: wallets.map((w) => w.toLowerCase()) } : {}) };
+    out.owner = { dir: OWNER_DIR, owners: [...owners], command: [...OWNER_RUNNER], ...(wallets?.length ? { wallets: [...new Set(wallets.map((w) => w.toLowerCase()))] } : {}) };
     notes.push('Vault changes from Slack run on the server for a vault owned by a passkey: @Crow posts the approve.crow.direct link, and an owner approves on that page. owner.ts refuses them if the chain shows the vault owned by a key.');
   } else if (out.owner !== undefined) {
     delete out.owner;

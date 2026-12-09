@@ -309,7 +309,7 @@ cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/c
 
 4. **Ask in `#procurement`,** or let Gofer ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
 5. **Approve on the page:** press the button, check the limits and sellers, approve with Face ID or Touch ID, then add the test dollars by card or bank transfer (Stripe test mode).
-6. **Wait for the thread:** within about 30 s, @Crow says "Your new vault is live", with its limits. It checks first that the vault belongs to your registered passkey and carries exactly the budget and sellers you approved.
+6. **Wait for the thread:** within about 30 s, @Crow says "Your new vault is live", with its limits. Before it switches, it checks that the vault belongs to your registered passkey and was made by Crow's vault maker, and that the budget is for its new buying key, sits at the top of the vault, has exactly the limits and days you asked for in Slack, cannot be handed on, is open, and allows every seller in the staged rules file. The approval page cannot be changed by anyone else: @Crow signs the link it posts, and the page shows a five-word sentence that @Crow's message also shows.
 7. **Deploy once more, without `--agent`,** so `@Crow show limits` and the limit, seller and pause commands use the new vault. Until then they refuse.
 
 ```bash

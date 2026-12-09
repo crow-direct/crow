@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.19/judgment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.20/judgment.schema.json",
   "title": "Judgment record",
   "type": "object",
   "required": [
@@ -320,8 +320,10 @@
           "enum": [
             "accept",
             "reject",
-            "escalate"
-          ]
+            "escalate",
+            "cure"
+          ],
+          "description": "cure: a cure notice, not a verdict. The adjudicator found a defect before deliverBy (adjudication.md 8.4), signs no decision for it, and publishes this record so the parties see the defect's class; the seller may fix it until deliverBy (ADR-0066)"
         },
         "weightedScore": {
           "type": [

@@ -342,6 +342,7 @@ interface WaitingTurn {
   by: string;
   detail: string;
   kind: EscrowState['kind'];
+  cure?: boolean;
 }
 
 const WAITING_DETAIL_MAX = 600;
@@ -358,6 +359,7 @@ function waitingRoleOf(s: EscrowState, address: string): AdjudicatorRole | null 
 
 function waitingNotice(s: EscrowState | null, w: WaitingTurn): string | null {
   if (!s || s.kind !== w.kind) return null;
+  if (w.cure) return `The ${w.role} adjudicator returned the delivery for cure, a notice and not a verdict: ${w.detail}.`;
   const what = s.kind === 'Offered' ? 'accept this offer' : 'judge this deal';
   return `The ${w.role} adjudicator cannot ${what} yet: ${w.detail}. It tries again on each pass.`;
 }
@@ -483,7 +485,7 @@ export async function cannotJudgeNotice(
  * one sooner. A decided deal on a chain is final at once, whether core writes its appeal as `none` with appealBy at the
  * decision or as `expired`: either way no adjudicator acts on it again.
  */
-export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject): number[] | null {
+export function workAt(s: EscrowState, ours: (address: string) => boolean, now: number, marginSec = 0, held?: HeldReject, cured?: boolean): number[] | null {
   const { adjudicator, fallbackAdjudicator, appealAdjudicator } = s.terms.adjudication;
   const roundReady = (role: 'fallback' | 'appeal', from: number) => Math.max(from, roundPublicAt(s, role, marginSec) ?? from);
   const { offerExpiresAt, deliverBy, judgeBy, fallbackBy } = s.terms.timing;
@@ -499,7 +501,8 @@ export function workAt(s: EscrowState, ours: (address: string) => boolean, now: 
     case 'Delivered':
     case 'FallbackJudging': {
       if (passed(fallbackBy)) return null;
-      const at = s.kind === 'Delivered' && ours(adjudicator) && !passed(judgeBy) ? [heldTill('Delivered', now)] : [];
+      const cureEnds = cured && !passed(deliverBy) ? Date.parse(deliverBy) : null;
+      const at = s.kind === 'Delivered' && ours(adjudicator) && !passed(judgeBy) ? [cureEnds ?? heldTill('Delivered', now)] : [];
       if (ours(fallbackAdjudicator)) at.push(s.kind === 'Delivered' ? Date.parse(judgeBy) : roundReady('fallback', now));
       return at;
     }
@@ -875,7 +878,7 @@ export class PublicWorld {
         store: {
           ciphertext: async (uri) => {
             const id = /(sha256:[0-9a-f]{64})$/.exec(uri)?.[1];
-            if (!id) throw new Error(`ciphertext ${uri} is not in this demo's store`);
+            if (!id) throw new StoreError('invalid_id');
             return store.get(id as Sha256);
           },
           publishRecord: async (record) => {
@@ -1026,7 +1029,7 @@ export class PublicWorld {
     for (const id of this.commitments) {
       const s = this.chain.escrowState(id);
       const chainFinal = evm?.chainFinal(id) ?? null;
-      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id)) : null;
+      const at = s && !chainFinal ? workAt(s, (a) => ours.has(lc(a)), now, this.chain.beaconMarginSec ?? 0, this.held.get(id), this.waiting.get(id)?.cure === true) : null;
       if (at === null) {
         if (!chainFinal && evm?.behindStage(id)) continue;
         this.commitments.delete(id);
@@ -1207,7 +1210,8 @@ export class PublicWorld {
 
   private noteWaiting(address: string, r: RunReport): void {
     const by = lc(address);
-    const now = new Map(r.refused.filter((x) => x.problem.type === 'adjudicator_unavailable').map((x) => [x.commitmentId, x.problem.detail]));
+    const cured = new Set(r.cured.map((x) => x.commitmentId));
+    const now = new Map([...r.refused.filter((x) => x.problem.type === 'adjudicator_unavailable').map((x) => [x.commitmentId, x.problem.detail] as const), ...r.cured.map((x) => [x.commitmentId, x.detail] as const)]);
     if (r.unavailable.length === 0) for (const [id, w] of this.waiting) if (w.by === by && !now.has(id)) this.waiting.delete(id);
     for (const [id, raw] of now) {
       const s = this.chain.escrowState(id);
@@ -1216,8 +1220,9 @@ export class PublicWorld {
       this.declined.delete(id);
       const detail = waitingDetail(s, raw);
       const before = this.waiting.get(id);
-      if (!before || before.detail !== detail || before.by !== by) this.o.onError?.(new Error(`the ${role} adjudicator cannot act on ${id} yet: ${detail}`));
-      this.waiting.set(id, { role, by, detail, kind: s.kind });
+      const cure = cured.has(id);
+      if (!before || before.detail !== detail || before.by !== by) this.o.onError?.(new Error(cure ? `the ${role} adjudicator returned ${id} for cure: ${detail}` : `the ${role} adjudicator cannot act on ${id} yet: ${detail}`));
+      this.waiting.set(id, { role, by, detail, kind: s.kind, ...(cure ? { cure } : {}) });
     }
     const lists = new Set(r.unavailable.map((u) => `${by}|${u.step}`));
     for (const u of r.unavailable) if (!this.listsDown.has(`${by}|${u.step}`)) this.o.onError?.(new Error(`adjudicator ${by}: ${u.problem.detail.slice(0, WAITING_DETAIL_MAX)}`));

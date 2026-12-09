@@ -162,7 +162,7 @@ expect(!command.includes('npm') && command.startsWith(`mkdir -p crow-try && cd c
 expect(bundle.includes(`viem@${viem} (MIT License`) && bundle.includes(`tweetnacl@${tweetnacl} (public domain`), 'the try.mjs banner names other versions than the lockfile pins');
 const filledTry = sampleTxt.slice(sampleTxt.indexOf('## Try it'));
 const filledStart = sampleTxt.slice(sampleTxt.indexOf('## Start here'), sampleTxt.indexOf('\n## ', sampleTxt.indexOf('## Start here') + 3));
-const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
+const span = /<button class="copy" id="copy" data-prompt="([^"]*)"/.exec(html);
 const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 expect(prompt.includes('check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.length <= 400, "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
 expect(!prompt.includes('try.mjs') && !html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');
@@ -392,7 +392,8 @@ if (existsSync(here('status.html')) && existsSync(here('status.json'))) {
 if (existsSync(here('trust.html'))) {
   const t = read('trust.html');
   faq('trust.html', t);
-  for (const w of ['Coming soon', 'outside audit', 'SOC 2', 'test network']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Test network only', 'Its contracts have had an AI security review', 'every change runs through', 'SOC 2']) expect(shownText(t).includes(w), `site/trust.html no longer says "${w}": it states plainly what is not there yet`);
+  for (const w of ['Coming soon', 'coming soon', 'audited', 'will follow']) expect(!shownText(t).includes(w), `site/trust.html says "${w}": it states only what is true today and what comes before real money, with no promised dates (Rafa, 2026-12-09)`);
   const repo = 'https://github.com/crow-direct/crow/';
   const submodules = [...read('../.gitmodules').matchAll(/^\s*path = (.+)$/gm)].map((m) => m[1].trim());
   for (const m of t.matchAll(/href="https:\/\/github\.com\/crow-direct\/crow\/(blob|tree)\/main\/([^"#]+)/g)) expect(existsSync(here(`../${m[2]}`)) || submodules.includes(m[2]), `site/trust.html links ${repo}${m[1]}/main/${m[2]}, which is not in this checkout`);
