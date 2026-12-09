@@ -132,6 +132,17 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/tsconfig.tsbuildinfo
+            apps/*/dist
+            apps/*/tsconfig.tsbuildinfo
+            examples/dist
+            tools/sim/dist
+          key: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-${{ github.sha }}
+          restore-keys: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-
       - run: pnpm build
       - run: pnpm vitest run $(cat ci/docs-tests.txt)
 
@@ -156,7 +167,29 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/tsconfig.tsbuildinfo
+            apps/*/dist
+            apps/*/tsconfig.tsbuildinfo
+            examples/dist
+            tools/sim/dist
+          key: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-${{ github.sha }}
+          restore-keys: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-
       - run: pnpm build
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && matrix.shard == 1
+        with:
+          path: |
+            packages/*/dist
+            packages/*/tsconfig.tsbuildinfo
+            apps/*/dist
+            apps/*/tsconfig.tsbuildinfo
+            examples/dist
+            tools/sim/dist
+          key: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-${{ github.sha }}
       - run: pnpm test --shard=${{ matrix.shard }}/4
 
   contracts:
@@ -248,6 +281,17 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/tsconfig.tsbuildinfo
+            apps/*/dist
+            apps/*/tsconfig.tsbuildinfo
+            examples/dist
+            tools/sim/dist
+          key: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-${{ github.sha }}
+          restore-keys: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json') }}-
       - run: pnpm build
       - name: anvil tests (must not skip)
         env:
