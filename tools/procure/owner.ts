@@ -753,6 +753,7 @@ export async function registerOwner(config: string, code: string, o: { issuer: s
   if (raw?.owner?.server !== 'passkey' || !Array.isArray(raw.owner.owners) || raw.owner.owners.length === 0) throw new Error('the Slack config has no owner section for a vault owned by a passkey: add "owner" with the owners\' Slack IDs and "server": "passkey" first. Nothing was written.');
   const r = await (o.post ?? httpPost)(`${base}/owner/claim`, { code: words.split(' ').join('-') });
   if (r.status === 404) throw new Error('this owner code is not known, has expired or was already used. Register again on the page, then deploy with the new code. Nothing was written.');
+  if (r.status === 503 && r.json?.type === 'full') throw new Error('Crow cannot take new owners right now, so nothing was written. The code still works for 30 minutes: deploy again later, or ask a session to make room.');
   if (r.status !== 200) throw new Error(`the register page did not answer (HTTP ${r.status}): ${String(r.json?.detail ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 200)} Nothing was written.`);
   const wallet = lc(r.json?.wallet);
   if (!ADDRESS.test(wallet)) throw new Error('the register page answered without a passkey. Nothing was written.');

@@ -8,7 +8,9 @@ export const PASSKEY_LIFE_S = 90 * 86_400;
 const CHALLENGE_LIFE_S = 5 * 60;
 const MAX_OPEN = 2_000;
 const MAX_TOKENS = 1_000;
-const MAX_TOKENS_PER_ISSUER = 3;
+const MAX_TOKENS_PER_VAULT = 3;
+const MAX_CHALLENGES_PER_TOKEN = 3;
+const MAX_PASSKEYS_PER_VAULT = 20;
 const MAX_CHALLENGES = 5_000;
 const MAX_PASSKEYS = 20_000;
 const CREDENTIAL_ID = /^[A-Za-z0-9_-]{16,1400}$/;
@@ -20,15 +22,16 @@ export const UNKNOWN_PASSKEY = 'This passkey is not registered with Crow yet. Ch
 export const NO_TOKEN = 'This register link was not made by Crow, has expired or was already used. Ask Crow for a new register link.';
 export const NOT_SIGNED = 'The passkey did not sign this registration. Nothing changed. Try again.';
 export const NOT_REGISTERED_FOR_SETUP = 'This passkey is not the one registered as the owner. Register it first: ask Crow for the register link, then ask for the setup again.';
+export const OWNERS_FULL = 'Crow cannot take new owners right now. Your code still works for 30 minutes: try the deploy again later, or ask a session to make room.';
 export const SETUP_NEEDS_REGISTERED = 'This setup uses the passkey you registered as the owner. Choose that passkey when your device asks.';
 
 export const tokenMessage = (token: string, expiresAt: number): string => `Crow owner registration\n${token}\nexpires ${expiresAt}`;
 
 export type Key = { x: bigint; y: bigint };
 
-export interface IssuedToken { issuer: Address; expiresAt: number }
-export interface Registration { code: string; wallet: Address; issuer: Address; credentialId: string; x: string; y: string; expiresAt: number }
-export interface StoredPasskey { x: string; y: string; wallet: Address; expiresAt: number }
+export interface IssuedToken { issuer: Address; vault: Address; expiresAt: number }
+export interface Registration { code: string; wallet: Address; issuer: Address; vault: Address; credentialId: string; x: string; y: string; expiresAt: number }
+export interface StoredPasskey { x: string; y: string; wallet: Address; vault: Address; expiresAt: number }
 
 export interface RegisterStore {
   tokens?: Array<[string, IssuedToken]>;
@@ -38,6 +41,10 @@ export interface RegisterStore {
 }
 
 const hexOf = (v: bigint): string => `0x${v.toString(16)}`;
+
+export class OwnersFull extends Error {
+  constructor() { super(OWNERS_FULL); }
+}
 
 export class OwnerRegistry {
   private readonly tokens = new Map<string, IssuedToken>();
@@ -55,19 +62,19 @@ export class OwnerRegistry {
     for (const [id, p] of store.passkeys ?? []) this.keys.set(id, p);
   }
 
-  issue(token: string, issuer: Address, expiresAt: number): void {
+  issue(token: string, issuer: Address, vault: Address, expiresAt: number): void {
     this.sweep();
     const t = this.now();
     if (!TOKEN.test(token)) throw new RangeError('token must be 32 random bytes in base64url.');
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= t || expiresAt > t + TOKEN_MAX_LIFE_S) throw new RangeError(`expiresAt must be a future time at most ${TOKEN_MAX_LIFE_S / 3600} hours ahead, in unix seconds.`);
     if (this.tokens.has(token)) throw new RangeError('This token was issued already.');
-    const mine = [...this.tokens.entries()].filter(([, v]) => v.issuer === issuer.toLowerCase());
-    if (mine.length >= MAX_TOKENS_PER_ISSUER) {
+    const mine = [...this.tokens.entries()].filter(([, v]) => v.vault === vault.toLowerCase());
+    if (mine.length >= MAX_TOKENS_PER_VAULT) {
       const [oldest] = mine.sort((a, b) => a[1].expiresAt - b[1].expiresAt)[0]!;
       this.drop('owner-token:', this.tokens, oldest);
     }
     if (this.tokens.size >= MAX_TOKENS) throw new RangeError('Too many register links are waiting right now. Nothing changed. Try again later.');
-    const v: IssuedToken = { issuer: issuer.toLowerCase() as Address, expiresAt };
+    const v: IssuedToken = { issuer: issuer.toLowerCase() as Address, vault: vault.toLowerCase() as Address, expiresAt };
     this.tokens.set(token, v);
     this.save(`owner-token:${token}`, v);
   }
@@ -82,6 +89,7 @@ export class OwnerRegistry {
     if (!this.live(token)) throw new RangeError(NO_TOKEN);
     const t = this.now();
     for (const [c, v] of this.challenges) if (v.expiresAt <= t) this.challenges.delete(c);
+    if ([...this.challenges.values()].filter((v) => v.token === token).length >= MAX_CHALLENGES_PER_TOKEN) throw new RangeError('This register link has started too many times. Wait five minutes, or ask Crow for a new link.');
     if (this.challenges.size >= MAX_CHALLENGES) throw new RangeError('Too many registrations are starting right now. Nothing changed. Try again in a few minutes.');
     const c = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
     this.challenges.set(c, { token: token as string, expiresAt: t + CHALLENGE_LIFE_S });
@@ -113,7 +121,7 @@ export class OwnerRegistry {
     if (this.open_.size >= MAX_OPEN) throw new RangeError('Too many registrations are waiting right now. Nothing changed. Try again in a few minutes.');
     let code = makeCode();
     while (this.open_.has(code)) code = makeCode();
-    const r: Registration = { code, wallet: w, issuer: issued.issuer, credentialId, x: hexOf(key.x), y: hexOf(key.y), expiresAt: this.now() + REGISTRATION_LIFE_S };
+    const r: Registration = { code, wallet: w, issuer: issued.issuer, vault: issued.vault, credentialId, x: hexOf(key.x), y: hexOf(key.y), expiresAt: this.now() + REGISTRATION_LIFE_S };
     this.drop('owner-token:', this.tokens, token);
     this.open_.set(code, r);
     this.save(`owner-reg:${code}`, r);
@@ -125,13 +133,22 @@ export class OwnerRegistry {
     if (!code) return null;
     const r = this.open_.get(code);
     if (!r) return null;
-    this.drop('owner-reg:', this.open_, code);
-    if (r.expiresAt <= this.now()) return null;
+    if (r.expiresAt <= this.now()) {
+      this.drop('owner-reg:', this.open_, code);
+      return null;
+    }
     const known = this.keys.get(r.credentialId);
-    if (known && (known.x !== r.x || known.y !== r.y)) return null;
-    if (!known && this.keys.size >= MAX_PASSKEYS) this.sweep();
-    if (!known && this.keys.size >= MAX_PASSKEYS) return null;
-    const p: StoredPasskey = { x: r.x, y: r.y, wallet: r.wallet, expiresAt: this.now() + PASSKEY_LIFE_S };
+    if (known && (known.x !== r.x || known.y !== r.y)) {
+      this.drop('owner-reg:', this.open_, code);
+      return null;
+    }
+    if (!known) {
+      this.sweep();
+      const fromVault = [...this.keys.values()].filter((p) => p.vault === r.vault).length;
+      if (this.keys.size >= MAX_PASSKEYS || fromVault >= MAX_PASSKEYS_PER_VAULT) throw new OwnersFull();
+    }
+    this.drop('owner-reg:', this.open_, code);
+    const p: StoredPasskey = { x: r.x, y: r.y, wallet: r.wallet, vault: r.vault, expiresAt: this.now() + PASSKEY_LIFE_S };
     this.keys.set(r.credentialId, p);
     this.save(`passkey:${r.credentialId}`, p);
     return r;
@@ -198,7 +215,7 @@ export function registerRoutes(deps: RegisterDeps): (req: Request, client: strin
       const ok = await verifyMessage({ address: agent as Address, message: tokenMessage(token, expiresAt), signature: text(input, 'signature') as Hex }).catch(() => false);
       if (!ok) throw new RangeError('The signature does not match the agent address.');
       if (!(await deps.holdsBudget(vault as Address, agent as Address))) throw new RangeError('That agent holds no budget in that vault, so it cannot make register links.');
-      reg.issue(token, agent as Address, expiresAt);
+      reg.issue(token, agent as Address, vault as Address, expiresAt);
       log(`owner register link issued by agent ${agent.toLowerCase()}, expires ${expiresAt}`);
       return send(201, { expiresAt });
     }
@@ -227,7 +244,13 @@ export function registerRoutes(deps: RegisterDeps): (req: Request, client: strin
     }
     const who = visitorOf(client);
     limiter.check(who);
-    const r = reg.claim(input['code']);
+    let r: Registration | null;
+    try {
+      r = reg.claim(input['code']);
+    } catch (e) {
+      if (e instanceof OwnersFull) return send(503, { type: 'full', detail: OWNERS_FULL });
+      throw e;
+    }
     if (!r) {
       limiter.miss(who);
       return send(404, { type: 'not_found', detail: UNKNOWN_CODE });

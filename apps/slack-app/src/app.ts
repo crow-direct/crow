@@ -392,12 +392,14 @@ export class CrowSlackApp {
       await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, `No register link was made: ${esc(noAddress(r.stderr.trim().split('\n').at(-1) ?? 'no answer'))}`) });
       return;
     }
-    const owners = line(...this.c.owner!.owners.map((o) => `<@${o}>`), asker);
-    const body = `${owners} ${esc(says)}`;
-    await this.api.post({ channel: e.channel, thread_ts: thread, text: `${body} <${url}|Open the register page>`, blocks: [
-      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
-      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url }] },
-    ] });
+    const body = `${esc(says)} This link is only for you: it works once, so don't share it.`;
+    for (const owner of this.c.owner!.owners) {
+      await this.api.ephemeral({ channel: e.channel, user: owner, thread_ts: thread, text: `${body} <${url}|Open the register page>`, blocks: [
+        { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+        { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url }] },
+      ] });
+    }
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, "I've sent the registration link to the owners privately.") });
   }
 
   private async onCancelSetup(e: J, who: string, thread: string, text: string): Promise<void> {

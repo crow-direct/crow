@@ -523,6 +523,7 @@ export async function connectOwner(cfg: OwnerConfig): Promise<OwnerChain> {
     principalOf: (vault) => reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'principal' }),
 
     async holdsBudget(vault, agent) {
+      if (!(await reader.readContract({ address: cfg.vaultFactory, abi: VAULT_FACTORY_ABI, functionName: 'isVault', args: [vault] }).catch(() => false))) return false;
       const id = await reader.readContract({ address: vault, abi: VAULT_ABI, functionName: 'grantOf', args: [agent] }).catch(() => 0n);
       return id !== 0n && id !== ROOT;
     },
