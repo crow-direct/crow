@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { liveProvider, type Provider } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { addressOfKey, bindingOf, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
+import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
 import { checkRules, rulesHash, type Rules } from './rules.ts';
 import { approveJob, reporterTo, resumeJobs, runJob, showJob, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
@@ -205,7 +205,7 @@ function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?:
   const report: Reporter = jobId ? reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); also?.(l); }) : (l) => { console.log(JSON.stringify(l)); also?.(l); };
   const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env), credential: (n) => env[n], log: (l) => console.error(secrets.scrub(l)) });
   const reads = viemReads(env['CREST_RPC'] || agent.rpc, agent.vault);
-  return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)) };
+  return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)), balance: vaultBalance(env['CREST_RPC'] || agent.rpc, agent.vault) };
 }
 
 export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal; sellerConsent?: string }): Promise<JobEnd> {
@@ -230,7 +230,7 @@ export async function approveFolder(folder: string, requestId: string, answer: '
   return approveJob({ ...e, requestId, answer, by });
 }
 
-const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, unknown: 1 };
+const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, needs_funds: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, unknown: 1 };
 
 export const terminalApprover: Approver = async (req) => {
   if (!process.stdin.isTTY) return 'skip';

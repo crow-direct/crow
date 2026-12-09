@@ -45,6 +45,17 @@ export function viemReads(rpc: string, vault: string): GrantReads {
   };
 }
 
+const TOKEN_ABI = parseAbi(['function token() view returns (address)', 'function balanceOf(address) view returns (uint256)']);
+
+export function vaultBalance(rpc: string, vault: string): () => Promise<bigint> {
+  const client = createPublicClient({ transport: http(rpc, { retryCount: 4, retryDelay: 1000 }) });
+  const at = vault as `0x${string}`;
+  return async () => {
+    const token = await client.readContract({ address: at, abi: TOKEN_ABI, functionName: 'token' });
+    return client.readContract({ address: token, abi: TOKEN_ABI, functionName: 'balanceOf', args: [at] });
+  };
+}
+
 export function newAgentKeys(): { agent: { privateKey: string; encryptionSecretKey: string; address: string }; deal: { encryptionSecretKey: string; encryptionPublicKey: string }; gas: { privateKey: string; address: string } } {
   const privateKey = generatePrivateKey();
   const gasKey = generatePrivateKey();
