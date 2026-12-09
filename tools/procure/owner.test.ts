@@ -10,7 +10,8 @@ import { OwnerRegistry, registerRoutes } from '../../apps/test-ramp/src/register
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, sign as nodeSign } from 'node:crypto';
 import { messageSigner } from '../../examples/procure-owner.ts';
-import { prunePasskeys, registerLink, registerOwner, REGISTER_SAYS, adoptIfLive, adoptVault, cancelSetups, NO_OWNER, planSetup, setupCommand, setupSellers, ZERO_ADDRESS, type SetupChain, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step, allowsWords, rulesChange } from './owner.ts';
+import { checkLink } from '../../apps/test-ramp/src/request.ts';
+import { fundApproval, fundCommand, prunePasskeys, registerLink, registerOwner, REGISTER_SAYS, adoptIfLive, adoptVault, cancelSetups, NO_OWNER, planSetup, setupCommand, setupSellers, ZERO_ADDRESS, type SetupChain, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step, allowsWords, rulesChange } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -459,6 +460,38 @@ describe('owner changes for a vault owned by a passkey', () => {
     } finally {
       for (const d of [w.dir, join(w.dir, 'staged')]) chmodSync(d, 0o750);
     }
+  });
+
+  it('turns a short balance into the page\'s add-funds link: whole dollars, the vault from owner.json, expiring at the offer\'s deadline at the latest', async () => {
+    const w = world({ passkey: true, noKey: true });
+    const ap = fundApproval(w.dir, '1044', NOW + 1800, NOW);
+    expect(ap.query).toBe(`action=fund&vault=${VAULT}&usd=1044`);
+    expect(ap.expiresAt).toBe(NOW + 1800);
+    expect(ap.says).toBe("Add $1,044 to the vault, by bank transfer or card on Stripe's test page.");
+    expect(ap.says).not.toMatch(/0x/);
+    expect(fundApproval(w.dir, '5', NOW + 10 * 86400, NOW).expiresAt).toBe(NOW + 86400);
+    const page = checkLink(new URLSearchParams(ap.query), NOW);
+    expect(page).toMatchObject({ action: 'fund', usd: '1044', vault: VAULT });
+    expect(page.grant).toBeUndefined();
+    expect(page.limits).toBeUndefined();
+    for (const bad of ['0', '1044.5', '-1', '1e3', '$(id)', '12345678901']) expect(() => fundApproval(w.dir, bad, NOW + 1800, NOW)).toThrow(/whole dollars/);
+    expect(() => fundApproval(w.dir, '1044', NOW, NOW)).toThrow(/no link was made/);
+    expect(w.sent).toEqual([]);
+  });
+
+  it('always opens the add-funds link as a signed request from the agent, so the link carries no address and Slack and the page show one sentence', async () => {
+    const w = world({ passkey: true, noKey: true });
+    const signed: string[] = [];
+    const posted: J[] = [];
+    const signer = async () => async (m: string) => { signed.push(m); return { agent: OLD, signature: '0xsig' }; };
+    const post = async (url: string, body: J) => { posted.push({ url, body }); return { status: 201, json: { sentence: 'brave otter carries golden bells', url: 'https://approve.crow.direct/a/brave-otter-carries-golden-bells' } }; };
+    const ap = await fundCommand(w.dir, '1044', NOW + 1800, { signer, post, nowS: NOW });
+    const query = `action=fund&vault=${VAULT}&usd=1044`;
+    expect(signed).toEqual([requestMessage(query, NOW + 1800)]);
+    expect(posted).toEqual([{ url: 'https://approve.crow.direct/requests', body: { query, agent: OLD, expiresAt: NOW + 1800, signature: '0xsig' } }]);
+    expect(ap).toMatchObject({ action: 'fund', sentence: 'brave otter carries golden bells', url: 'https://approve.crow.direct/a/brave-otter-carries-golden-bells' });
+    expect(ap.url).not.toMatch(/0x/);
+    await expect(fundCommand(w.dir, '1044', NOW + 1800, { signer, nowS: NOW, post: async () => ({ status: 400, json: { detail: 'You hold no budget in that vault' } }) })).rejects.toThrow(/did not open the request/);
   });
 
   it('opens a signed request with a sentence code when owner.json asks for one, signed by the agent key', async () => {

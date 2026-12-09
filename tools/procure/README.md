@@ -122,6 +122,20 @@ node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder>
 - `adopt-vault` does not change `owner.json`. Until the next deploy rewrites it from the new agent folder, limit, seller and pause commands refuse with "the current agent belongs to another vault".
 - The chat messages of this flow carry no address or hash; the Slack app's log keeps them.
 
+### A vault that holds less than the purchase needs
+
+When an offer passes every rule and limit and the vault holds less than its total, the runner does not end the job. It reports `funds.needed` with the total, the balance and the shortfall in base units, and `procure.ts show <job> status` answers `needs_funds`. It reads the vault's balance every 30 s until the offer's funding deadline, less the rules' `minOfferWindowSec`, and for 24 h at most, the add-funds link's longest life. When the balance covers the total, it reports `funds.arrived`, checks the rules and the grant's counts again, and goes on once: to the approval card if the task asks, or to funding if an approver already approved. If the deadline passes first, the job ends `not_bought` with "the offer expired before funds arrived; ask again". A refusal by a cap, the seller list or any other rule is never turned into a request for funds.
+
+A restart ends a waiting job. The waiting runner holds `.funds-wait`, naming its process ID and, on Linux, the process's start time; `resume`, and `procure.ts notices <folder>`, which the chat app runs when it starts and every 5 min, end a `needs_funds` job only when that process is gone, `not_bought`, with "the offer expired before funds arrived; ask again" once its deadline has passed and "the runner restarted while waiting for funds; ask again" before it. `notices` prints one `notice` line per job ended this way, once, and the chat app says it in the purchase thread. An approval that arrives after the deadline reads the job as lapsed. A wait that finds its job ended this way (the `.funds-ended` mark) stops without paying.
+
+```bash
+node tools/procure/owner.ts fund <owner folder> <whole dollars> <until, unix seconds>
+```
+
+`fund` always opens a signed request with the current agent key, for `action=fund&vault=<owner.json vault>&usd=<dollars>`, expiring at the offer's deadline or in 24 h, whichever is sooner, and prints its `/a/<words>` link and sentence. The link carries no address. The chat app runs it through `infra/runner/owner.sh` when the runner reports `funds.needed`, and posts the amounts in dollars, the sentence and an "Add funds with passkey" button in the purchase thread, mentioning the owners.
+
+On approve.crow.direct, an add-funds request for a vault whose owner is a registered owner passkey asks for that passkey (Face ID or Touch ID) before Stripe's test page: the page signs a one-time challenge for that request (`POST /fund/challenge`), and `/checkout` checks the signature, the passkey's wallet against the vault's owner, and the amount and vault against the signed request. `/checkout` looks up the vault's owner first, for every payment: for a registered-owner vault it takes only that signed add-funds request with the passkey, or a one-time ticket the page got from a passkey-approved setup or limits change with funding, for that vault and amount. If the owner can't be read, it refuses. A code in `/checkout` must be an add-funds request for the same vault and amount, and only then is the request marked approved. A transfer of test dollars straight to the vault on chain stays possible, as for any account: the passkey is the owner's approval of Crow's link, not a lock on deposits.
+
 ## Who decides
 
 Rafa set the principle on 2026-12-02: "It's ok if some issues are escalated to model recommendations, as long as either User Primary Agent or the Principal itself (e.g. User / Human) is the one making core decisions."

@@ -77,6 +77,18 @@ export const amountText = (base: unknown, token: { symbol: string; decimals: num
   const frac = token.decimals ? String(n % d).padStart(token.decimals, '0').replace(/0+$/, '').padEnd(Math.min(2, token.decimals), '0') : '';
   return `${n / d}${frac ? `.${frac}` : ''} ${token.symbol}`;
 };
+const grouped = (n: bigint) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+export const usdText = (base: string, decimals: number, up = false): string => {
+  const n = BigInt(base);
+  const cent = decimals >= 2 ? 10n ** BigInt(decimals - 2) : 1n;
+  const cents = decimals >= 2 ? (up ? (n + cent - 1n) / cent : n / cent) : n * 10n ** BigInt(2 - decimals);
+  return `$${grouped(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
+};
+export const FUNDS_POLL_S = 30;
+export const FUNDS_LAPSED = 'the offer expired before funds arrived; ask again';
+export const FUNDS_RESTARTED = 'the runner restarted while waiting for funds; ask again';
+const JOB_THREAD = /^slack-([CG][A-Z0-9]{1,20})-(\d{10}\.\d{6})$/;
+const BASE = /^\d{1,40}$/;
 const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 export const jobIdFor = (channel: string, ts: string) => `slack-${channel}-${ts}`.replace(/[^A-Za-z0-9._:-]/g, '');
 const mention = (id: string) => (!id ? '' : id.startsWith('bot:') ? 'the requesting agent' : `<@${id}>`);
@@ -549,6 +561,47 @@ export class CrowSlackApp {
     return { text: `${head}\n${kv(rows)}` };
   }
 
+  async notices(): Promise<void> {
+    const r = await this.runner(['notices', this.c.folder]);
+    for (const n of r.lines) {
+      const m = n?.kind === 'notice' ? JOB_THREAD.exec(String(n.job)) : null;
+      if (!m || !this.c.channels.includes(m[1]!) || n.state !== 'not_bought') continue;
+      const requester = String(n.requester ?? '').split(':').pop() ?? '';
+      const job: JobRef = { channel: m[1]!, thread: m[2]!, requester: /^[UW][A-Z0-9]{2,20}$/.test(requester) ? requester : '', jobId: String(n.job) };
+      await this.render(job, { kind: 'job.end', state: 'not_bought', outcome: n.restarted === true ? FUNDS_RESTARTED : FUNDS_LAPSED, fundsLapsed: true, ...(n.restarted === true ? { restarted: true } : {}) });
+    }
+  }
+
+  private async fundsNeeded(job: JobRef, l: J): Promise<void> {
+    const d = this.c.token?.decimals ?? 6;
+    if (![l.totalBaseUnits, l.balanceBaseUnits, l.shortfallBaseUnits].every((x) => typeof x === 'string' && BASE.test(x)) || typeof l.until !== 'string' || !UTC.test(l.until)) return;
+    const head = `Your vault holds ${usdText(l.balanceBaseUnits, d)}; this purchase needs ${usdText(l.totalBaseUnits, d, true)}. Add at least ${usdText(l.shortfallBaseUnits, d, true)} to go ahead.`;
+    const until = Date.parse(l.until);
+    const day = new Date(until).toISOString().slice(0, 10) === new Date(this.now()).toISOString().slice(0, 10) ? '' : `${new Date(until).toISOString().slice(0, 10)} `;
+    const wait = `Crow checks the vault every ${FUNDS_POLL_S} s and carries on with this purchase when the money arrives, until ${day}${hhmm(until)} UTC. Nothing is paid until then.`;
+    if (!this.c.owner || !this.ownerRunner) {
+      await this.api.post({ channel: job.channel, thread_ts: job.thread, text: line(mention(job.requester), head, wait, 'Ask a vault owner to add funds.') });
+      return;
+    }
+    const unit = 10n ** BigInt(d);
+    const whole = ((BigInt(l.shortfallBaseUnits) + unit - 1n) / unit).toString();
+    const r = await this.ownerRunner(['fund', this.c.owner.dir, whole, String(Math.floor(until / 1000))]);
+    const ap = r.lines[0]?.fund;
+    const url = String(ap?.url ?? '');
+    const owners = line(...this.c.owner.owners.map((o) => `<@${o}>`));
+    if (r.code !== 0 || ap?.action !== 'fund' || !APPROVAL_URL.test(url)) {
+      await this.api.post({ channel: job.channel, thread_ts: job.thread, text: line(owners, head, wait, `No add-funds link was made: ${esc(noAddress(r.stderr.trim().split('\n').at(-1) ?? 'no answer'))}`) });
+      return;
+    }
+    const sentence = typeof ap.sentence === 'string' && /^[a-z]+( [a-z]+){2,7}$/.test(ap.sentence) ? ap.sentence : '';
+    const check = sentence ? ` The page shows the sentence "${sentence}"; go ahead only if it matches.` : '';
+    const body = `${owners} ${head} The page asks for the owner's passkey (Face ID or Touch ID), then adds ${usdText((BigInt(whole) * unit).toString(), d)} by bank transfer or card on Stripe's test page. ${wait}${check}`;
+    await this.api.post({ channel: job.channel, thread_ts: job.thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Add funds with passkey>`, blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
+      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Add funds with passkey' }, url }] },
+    ] });
+  }
+
   private async chartPost(job: JobRef, c: J): Promise<void> {
     if (!c || typeof c !== 'object' || !c.file) return;
     const legend = Array.isArray(c.legend) ? c.legend.slice(0, 6).map((x: J) => `${esc(x?.color)} ${esc(x?.name)}`).join(', ') : '';
@@ -628,6 +681,11 @@ export class CrowSlackApp {
         await this.alerts?.post(`Payment held: ${this.amount(l.holdBaseUnits) ?? 'an unread amount'} for ${esc(job.task ?? 'a purchase')} from ${esc(job.seller ?? l.seller ?? 'the seller')}, pending delivery verification.`, { channel: job.channel, ts: job.thread });
         return;
       }
+      if (l.kind === 'funds.needed') return await this.fundsNeeded(job, l);
+      if (l.kind === 'funds.arrived' && typeof l.balanceBaseUnits === 'string' && BASE.test(l.balanceBaseUnits)) {
+        await this.api.post({ channel: job.channel, thread_ts: job.thread, text: `Funds arrived: your vault holds ${usdText(l.balanceBaseUnits, this.c.token?.decimals ?? 6)}. Carrying on with this purchase.` });
+        return;
+      }
       if (l.kind !== 'job.end') return;
       if (l.state === 'refused' && l.sellerConsent && typeof l.sellerConsent === 'object') return await this.askConsent(job, l.sellerConsent);
       const state = String(l.state);
@@ -651,7 +709,7 @@ export class CrowSlackApp {
         await this.verifierPost(job, l.verify, Boolean(l.chart?.file));
         return;
       }
-      const why = state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
+      const why = state === 'not_bought' && l.fundsLapsed === true ? (l.restarted === true ? FUNDS_RESTARTED : FUNDS_LAPSED) : state === 'declined' ? 'declined by an approver' : state === 'vault_refused' ? 'the vault refused the payment' : state === 'refunded' ? 'refunded, because the delivery failed the agreed checks' : state === 'not_bought' ? 'no purchase was made' : state === 'refused' ? 'refused by your rules' : 'the purchase did not finish';
       const outcome = String(l.outcome ?? why);
       const sellerSaid = typeof l.sellerSaid === 'string' && l.sellerSaid.trim() ? Array.from(l.sellerSaid).slice(0, 200).join('') : undefined;
       const said = sellerSaid ? ` The seller said, quoted as written: ` + '`' + esc(sellerSaid).replace(/`/g, "'") + '`' : '';

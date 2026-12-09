@@ -114,6 +114,13 @@ export class OwnerRegistry {
     return p && p.expiresAt > this.now() ? { key: { x: BigInt(p.x), y: BigInt(p.y) }, wallet: p.wallet } : null;
   }
 
+  owns(wallet: string): boolean {
+    const w = wallet.toLowerCase();
+    const t = this.now();
+    for (const p of this.keys.values()) if (p.wallet.toLowerCase() === w && p.expiresAt > t) return true;
+    return false;
+  }
+
   open(token: string, wallet: Address, credentialId: string, key: Key): Registration {
     this.sweep();
     const issued = this.live(token);

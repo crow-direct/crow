@@ -4,10 +4,10 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { liveProvider, type Provider } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
-import { addressOfKey, bindingOf, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
+import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
 import { checkRules, rulesHash, type Rules } from './rules.ts';
-import { approveJob, reporterTo, resumeJobs, runJob, showJob, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
+import { approveJob, reporterTo, resumeJobs, runJob, showJob, takeNotices, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
 import { pinProblem, vaultBuyClient } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -205,7 +205,7 @@ function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?:
   const report: Reporter = jobId ? reporterTo(folder, jobId, (l) => { console.log(JSON.stringify(l)); also?.(l); }) : (l) => { console.log(JSON.stringify(l)); also?.(l); };
   const vault = vaultBuyClient({ checkout: agent.vaultClient.dir, commit: agent.vaultClient.commit, env: childEnv(folder, agent, env), credential: (n) => env[n], log: (l) => console.error(secrets.scrub(l)) });
   const reads = viemReads(env['CREST_RPC'] || agent.rpc, agent.vault);
-  return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)) };
+  return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)), balance: vaultBalance(env['CREST_RPC'] || agent.rpc, agent.vault) };
 }
 
 export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal; sellerConsent?: string }): Promise<JobEnd> {
@@ -230,7 +230,7 @@ export async function approveFolder(folder: string, requestId: string, answer: '
   return approveJob({ ...e, requestId, answer, by });
 }
 
-const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, unknown: 1 };
+const EXIT: Record<State, number> = { released: 0, refunded: 4, settled: 0, needs_approval: 3, needs_funds: 3, declined: 4, refused: 4, not_bought: 4, vault_refused: 5, unknown: 1 };
 
 export const terminalApprover: Approver = async (req) => {
   if (!process.stdin.isTTY) return 'skip';
@@ -257,7 +257,7 @@ async function readStdin(): Promise<string> {
 export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
-  if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
+  if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show', 'notices'].includes(cmd ?? '')) {
     console.error('node tools/procure/procure.ts setup|check|covered|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
     return 2;
   }
@@ -306,6 +306,12 @@ export async function main(argv: string[]): Promise<number> {
     }
     console.log(JSON.stringify(r));
     return r.error ? 4 : 0;
+  }
+  if (cmd === 'notices') {
+    const e = envFor(dir, process.env);
+    const quiet: Reporter = (l) => { writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); writeFileSync(join(dir, 'jobs', l.job, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); };
+    for (const n of takeNotices({ ...e, report: quiet })) console.log(JSON.stringify({ kind: 'notice', ...n }));
+    return 0;
   }
   const e = envFor(dir, process.env);
   await onTestChain(e.agent, process.env);
