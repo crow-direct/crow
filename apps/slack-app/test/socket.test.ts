@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { SlackApi } from '../src/slack.ts';
 import { runSocket } from '../src/socket.ts';
@@ -32,5 +36,34 @@ describe('Socket Mode', () => {
     stop.abort();
     await running;
     await s.close();
+  });
+
+  it('exits within seconds of SIGTERM, though its timers wait minutes', async () => {
+    const s = await startStandIn({ teamId: 'T0TEST' });
+    const dir = mkdtempSync(join(tmpdir(), 'crow-slack-main-'));
+    const config = join(dir, 'config.json');
+    const ran = join(dir, 'notices-ran');
+    writeFileSync(config, JSON.stringify({ teamId: 'T0TEST', channels: ['C0TEST'], requesters: ['U0TEST'], approvers: ['U0TEST'], folder: join(dir, 'agent'), runner: [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(ran)}, '')`] }));
+    const main = new URL('../src/main.ts', import.meta.url).href;
+    const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', `import { main } from ${JSON.stringify(main)}; await main({ base: process.env.B });`], { env: { PATH: process.env['PATH'], SLACK_BOT_TOKEN: 'xoxb-test', SLACK_APP_TOKEN: 'xapp-test', CROW_SLACK_CONFIG: config, B: s.base } });
+    let err = '';
+    child.stderr.on('data', (d) => (err += d));
+    const exited = new Promise<number | null>((ok) => child.on('exit', (code) => ok(code)));
+    try {
+      await until(() => /Z socket: connected$/m.test(err) || child.exitCode !== null, 10_000);
+      assert.match(err, /Z socket: connected$/m);
+      await until(() => existsSync(ran), 10_000);
+      await new Promise((r) => setTimeout(r, 300));
+      const sent = Date.now();
+      child.kill('SIGTERM');
+      const code = await Promise.race([exited, new Promise<string>((ok) => setTimeout(() => ok('still running after 5 s'), 5000).unref())]);
+      assert.equal(code, 0, err);
+      assert.ok(Date.now() - sent < 5000, `exit took ${Date.now() - sent} ms`);
+      assert.match(err, /Z stopped on a signal$/m);
+    } finally {
+      child.kill('SIGKILL');
+      await s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

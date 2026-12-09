@@ -52,14 +52,14 @@ function readSeller(x: J, bad: (why: string) => never): Omit<SellerConfig, 'botU
   return { channel: x.channel, owners: x.owners, decimals, symbol: typeof x.symbol === 'string' ? x.symbol : 'tUSDC', ...(x.name ? { name: x.name } : {}), ...(x.command ? { command: x.command } : {}), ...(x.api ? { api: { base: x.api.base, credentialEnv: x.api.credentialEnv } } : {}) };
 }
 
-async function main(): Promise<void> {
+export async function main(o: { base?: string } = {}): Promise<void> {
   const botToken = process.env['SLACK_BOT_TOKEN'];
   const appToken = process.env['SLACK_APP_TOKEN'];
   if (!botToken?.startsWith('xoxb-') || !appToken?.startsWith('xapp-')) throw new Error('SLACK_BOT_TOKEN (xoxb-…) and SLACK_APP_TOKEN (xapp-…) must be set in the environment; nothing was started');
   const path = process.env['CROW_SLACK_CONFIG'];
   if (!path) throw new Error('CROW_SLACK_CONFIG names the config file');
   const cfg = readConfig(JSON.parse(readFileSync(path, 'utf8')));
-  const api = new SlackApi({ botToken, appToken });
+  const api = new SlackApi({ botToken, appToken, ...(o.base ? { base: o.base } : {}) });
   const me = await api.authTest();
   if (me.teamId !== cfg.teamId) throw new Error(`the bot token belongs to workspace ${me.teamId}, not the config's ${cfg.teamId}`);
   const log = (l: string) => console.error(`${new Date().toISOString()} ${l}`);
@@ -96,6 +96,8 @@ async function main(): Promise<void> {
   }
   log(`Crow's Slack app started for workspace ${cfg.teamId}, ${cfg.channels.length} channel(s)`);
   await runSocket(api, async (env) => { if (!(await seller?.handle(env))) await app.handle(env); }, { signal: stop.signal, log });
+  log('stopped on a signal');
+  process.exit(0);
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
