@@ -287,11 +287,12 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(keptConsistency()).toEqual([]);
   });
 
-  it('carries template pair 3, agg-6 and agg-7, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
+  it('carries template pair 3, agg-6, agg-7 and agg-8, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
     const pair3 = KEPT_POLICIES.templatePairs.find((p) => p.promptTemplateHash === TEMPLATE_PAIR_3.firstHash);
     expect(pair3).toMatchObject({ appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, status: 'kept' });
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-6')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-7')?.status).toBe('kept');
+    expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-8')?.status).toBe('kept');
     expect(KEPT_POLICIES.default).toMatchObject({ promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' });
     const coded = defaultPolicy('t616/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-6' });
     expect(checkPolicyBinding(coded, policyHashOf(coded)).ok).toBe(true);

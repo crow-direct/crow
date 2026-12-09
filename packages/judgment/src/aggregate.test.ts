@@ -3,7 +3,7 @@ import type { JudgeVerdict } from '@holdback/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { criterion, RUBRIC } from './_helpers.js';
-import { AGGREGATION_VERSION, aggregate, preDecision, SCREEN_FLAGGED_REASON, signedOutcome, type AggregateInput, type PanelVerdict } from './aggregate.js';
+import { AGGREGATION_VERSION, aggregate, aggregateByScore, aggregateSilentFails, preDecision, SCREEN_FLAGGED_REASON, signedOutcome, type AggregateInput, type PanelVerdict } from './aggregate.js';
 import { KEPT } from './kept.js';
 import type { CheckOutcome } from './checks/index.js';
 import type { Fraction, JudgmentRubric } from './terms.js';
@@ -167,6 +167,7 @@ describe('aggregate: the decision table is pinned to AGGREGATION_VERSION', () =>
     'agg-5': 'ce2941a18e78b435a7c7b5011562b7e79f098db8ea6925a5702c878846b7de52',
     'agg-6': 'ce2941a18e78b435a7c7b5011562b7e79f098db8ea6925a5702c878846b7de52',
     'agg-7': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
+    'agg-8': '64aea0fc073ff6a51b89e9e13df9477d73634534b584cc4614424b2d4cfc291a',
   };
   const corpus = () => fc.sample(arbInputPublic, { seed: 2718, numRuns: 3000 }).map(buildPublic);
   const digestOf = (impl: { aggregate: typeof aggregate; signedOutcome: typeof signedOutcome }) => {
@@ -186,6 +187,7 @@ describe('aggregate: the decision table is pinned to AGGREGATION_VERSION', () =>
     'agg-5': '164860c833455d206e1cf3910fc5e6a5467105e77d026d36b8990a844a028e6d',
     'agg-6': '164860c833455d206e1cf3910fc5e6a5467105e77d026d36b8990a844a028e6d',
     'agg-7': '1e13c30b94ae1db6180cecd3d64412bde9b61a595d482967b8ea231f02d787e1',
+    'agg-8': 'c420904465cbd400ae3c4896e27e869d26f118b4c6d1c07ed02da22fd5c05fdc',
   };
   const panelCorpus = unflaggedPanelCorpus;
   const panelDigestOf = (impl: { aggregate: typeof aggregate }) => createHash('sha256').update(panelCorpus().map((i) => impl.aggregate(i).decision).join(',')).digest('hex');
@@ -359,6 +361,12 @@ describe('aggregate: the tie guard is defense in depth', () => {
     const half = { minValid: 2, acceptSupermajority: frac(1, 2), rejectSupermajority: frac(1, 2) };
     expect(decide({ thresholds: half, verdicts: [v('a', 'pass'), v('b', 'pass'), v('c', 'fail'), v('d', 'fail')] })).toBe('escalate');
   });
+  it('agg-8 counts silent seats in the tie guard: 2 passes, 1 fail and 1 silent seat at 1/2 escalate, though 2 of 4 meets the share', () => {
+    const half = { minValid: 2, acceptSupermajority: frac(1, 2), rejectSupermajority: frac(1, 2) };
+    const i = input({ rubric: { ...RUBRIC, passThreshold: 1 }, thresholds: half, verdicts: [v('a', 'pass'), v('b', 'pass'), v('c', 'fail', [0, 0, 0]), invalid('d')] });
+    expect(aggregateByScore(i).decision).toBe('accept');
+    expect(aggregateSilentFails(i).decision).toBe('escalate');
+  });
 });
 
 function unflaggedPanelCorpus(): AggregateInput[] {
@@ -421,6 +429,87 @@ describe('aggregate: ADR-0043 section 3, the patterns agg-4 changes', () => {
     ['escalated appeal, families 3, 2', ['claude', 'claude', 'claude', 'deepseek', 'deepseek'], 4, 'escalated', { 'reject->escalate': 4, allAnswered: 0 }],
     ['party appeal, families 3, 2', ['claude', 'claude', 'claude', 'deepseek', 'deepseek'], 4, 'party', { 'reject->escalate': 4, allAnswered: 0 }],
   ] as const)('%s', (_name, families, minValid, appeal, expected) => {
+    expect(changes([...families], minValid, appeal)).toEqual(expected);
+  });
+});
+
+describe('agg-8 (crow#994): a seat with no valid verdict never counts toward an accept', () => {
+  const silentFilled = (i: AggregateInput): AggregateInput => ({ ...i, verdicts: i.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? p : v(p.family, 'fail', [0, 0, 0]))) });
+  const silentCount = (i: AggregateInput) => i.verdicts.filter((p) => !p.verdict || p.verdict.overall === 'abstain').length;
+  const arbPanel = fc.record({
+    verdicts: fc.array(fc.record({ family: fc.constantFrom('claude', 'deepseek', 'gemini'), kind: fc.constantFrom('pass', 'fail', 'abstain', 'invalid'), scores: fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 3, maxLength: 3 }) }), { minLength: 1, maxLength: 7 }),
+    passThreshold: fc.integer({ min: 0, max: 400 }),
+    emptyRubric: fc.boolean(),
+    minValid: fc.integer({ min: 0, max: 5 }),
+    accept: arbFraction,
+    reject: arbFraction,
+    appeal: fc.constantFrom(undefined, 'escalated' as const, 'party' as const),
+  });
+  const panelOf = (a: typeof arbPanel extends fc.Arbitrary<infer T> ? T : never): AggregateInput => {
+    const i: AggregateInput = {
+      checks: [ok('cols'), ...(a.emptyRubric ? [bad('style', false)] : [])],
+      rubric: a.emptyRubric ? EMPTY : { ...RUBRIC, passThreshold: a.passThreshold },
+      screenFlagged: false,
+      ...(a.appeal ? { appeal: a.appeal } : {}),
+      verdicts: a.verdicts.map((x) => (x.kind === 'invalid' ? invalid(x.family) : v(x.family, x.kind as JudgeVerdict['overall'], x.scores))),
+      thresholds: { minValid: a.minValid, acceptSupermajority: a.accept, rejectSupermajority: a.reject },
+    };
+    if (a.emptyRubric) for (const x of i.verdicts) if (x.verdict) x.verdict.criteria = [];
+    return i;
+  };
+
+  it('every agg-8 accept is still an accept with each silent seat replaced by a fail scoring 0 on every criterion', () => {
+    fc.assert(fc.property(arbPanel, (a) => {
+      const i = panelOf(a);
+      if (aggregateSilentFails(i).decision === 'accept') expect(aggregateByScore(silentFilled(i)).decision).toBe('accept');
+    }), { seed: 994, numRuns: 3000 });
+  });
+
+  it('agg-8 differs from agg-7 only where agg-7 accepts with a silent seat, and then it escalates', () => {
+    let changed = 0;
+    fc.assert(fc.property(arbPanel, (a) => {
+      const i = panelOf(a);
+      const seven = aggregateByScore(i);
+      const eight = aggregateSilentFails(i);
+      if (silentCount(i) === 0 || (eight.decision === seven.decision && eight.decision !== 'escalate')) expect(eight).toEqual(seven);
+      else if (eight.decision !== seven.decision) {
+        changed++;
+        expect([seven.decision, eight.decision]).toEqual(['accept', 'escalate']);
+      }
+    }), { seed: 995, numRuns: 3000 });
+    expect(changed).toBeGreaterThan(0);
+  });
+
+  const OUT = { pass: [4, 4, 4], borderline: [4, 3, 3], fail: [1, 2, 1] } as const;
+  type Out = keyof typeof OUT | 'abstain' | 'timeout' | 'filter';
+  const OUTS: readonly Out[] = ['pass', 'borderline', 'fail', 'abstain', 'timeout', 'filter'];
+  const changes = (families: string[], minValid: number, appeal?: 'escalated' | 'party') => {
+    const out: Record<string, number> = {};
+    for (let k = 0; k < OUTS.length ** families.length; k++) {
+      const outs = families.map((_, j) => OUTS[Math.floor(k / OUTS.length ** j) % OUTS.length]!);
+      const filtered = outs.filter((o) => o === 'filter').length;
+      const i: AggregateInput = {
+        checks: [ok('cols')],
+        rubric: RUBRIC,
+        screenFlagged: false,
+        ...(appeal ? { appeal } : {}),
+        appealFamilies: 2,
+        filterAbstentions: filtered,
+        verdicts: outs.map((o, j) => (o === 'timeout' || o === 'filter' ? invalid(families[j]!) : o === 'abstain' ? v(families[j]!, 'abstain') : v(families[j]!, 'pass', [...OUT[o]]))),
+        thresholds: { minValid, acceptSupermajority: frac(2, 3), rejectSupermajority: frac(2, 3) },
+        escalate: Array.from({ length: filtered }, () => 'judge output rejected by a filter (schema)'),
+      };
+      const a = aggregateByScore(i).decision;
+      const b = aggregateSilentFails(i).decision;
+      if (a !== b) out[`${a}->${b}`] = (out[`${a}->${b}`] ?? 0) + 1;
+    }
+    return out;
+  };
+  it.each([
+    ['primary, claude, claude, deepseek', ['claude', 'claude', 'deepseek'], 2, undefined, { 'accept->escalate': 16 }],
+    ['escalated appeal, claude 3, deepseek 2', ['claude', 'claude', 'claude', 'deepseek', 'deepseek'], 4, 'escalated', { 'accept->escalate': 362 }],
+    ['party appeal, claude 3, deepseek 2', ['claude', 'claude', 'claude', 'deepseek', 'deepseek'], 4, 'party', { 'accept->escalate': 362 }],
+  ] as const)('the patterns agg-8 changes from agg-7: %s', (_name, families, minValid, appeal, expected) => {
     expect(changes([...families], minValid, appeal)).toEqual(expected);
   });
 });

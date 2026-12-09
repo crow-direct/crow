@@ -93,6 +93,11 @@
       "version": "agg-7",
       "status": "kept",
       "since": "T-634, ADR-0052, 2026-11-30: agg-6 with each valid seat voting from its own weighted score against the terms' pass threshold; carried beside agg-6, read only with template pair 3; the default moves after a live calibration"
+    },
+    {
+      "version": "agg-8",
+      "status": "kept",
+      "since": "crow#994, 2026-12-09: agg-7 with an accept that must hold if every seat with no valid verdict had failed with the lowest scores; carried beside agg-7, read only with template pair 3; the default moves in a second deploy"
     }
   ],
   "registries": [

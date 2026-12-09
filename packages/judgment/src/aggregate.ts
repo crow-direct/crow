@@ -67,21 +67,33 @@ function weightedSum(v: JudgeVerdict, rubric: JudgmentRubric): number {
 
 const meets = (count: number, f: Fraction, total: number) => count * f.denominator >= f.numerator * total;
 
-export function aggregate(input: AggregateInput): Aggregate {
-  const decided = decide(input);
+function withCuts(input: AggregateInput, silentFails: boolean): Aggregate {
+  const decided = decide(input, silentFails);
   return input.cuts?.length ? { ...decided, reasons: [...decided.reasons, ...input.cuts.map(cap)] } : decided;
 }
 
-export function aggregateByScore(input: AggregateInput): Aggregate {
-  if (input.rubric.criteria.length === 0) return aggregate(input);
+export function aggregate(input: AggregateInput): Aggregate {
+  return withCuts(input, false);
+}
+
+function byScore(input: AggregateInput, silentFails: boolean): Aggregate {
+  if (input.rubric.criteria.length === 0) return withCuts(input, silentFails);
   const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
   const filtered = input.filterAbstentions ?? 0;
   const flagged = input.appeal === 'escalated' && (input.screenFlagged || filtered > 0 || (input.escalate?.length ?? 0) > filtered || input.verdicts.some((p) => p.verdict?.injectionSuspected));
   const vote = (v: JudgeVerdict): JudgeVerdict['overall'] => (weightedSum(v, input.rubric) * 100 >= input.rubric.passThreshold * total && (!flagged || v.overall === 'pass') ? 'pass' : 'fail');
-  return aggregate({ ...input, verdicts: input.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? { ...p, verdict: { ...p.verdict, overall: vote(p.verdict) } } : p)) });
+  return withCuts({ ...input, verdicts: input.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? { ...p, verdict: { ...p.verdict, overall: vote(p.verdict) } } : p)) }, silentFails);
 }
 
-function decide(input: AggregateInput): Aggregate {
+export function aggregateByScore(input: AggregateInput): Aggregate {
+  return byScore(input, false);
+}
+
+export function aggregateSilentFails(input: AggregateInput): Aggregate {
+  return byScore(input, true);
+}
+
+function decide(input: AggregateInput, silentFails: boolean): Aggregate {
   const { checks, rubric, thresholds } = input;
   const inconclusive = input.inconclusive ?? [];
   const pre = preDecision(checks, rubric, inconclusive);
@@ -156,7 +168,10 @@ function decide(input: AggregateInput): Aggregate {
   }
 
   const acceptShare = meets(pass.length, thresholds.acceptSupermajority, n) && pass.length > fail.length;
-  if (acceptShare && passFamilies.length >= MIN_PASS_FAMILIES && scoreOk) {
+  const silent = silentFails ? input.verdicts.length - n : 0;
+  const holdsIfSilentFailed = silent === 0 || (meets(pass.length, thresholds.acceptSupermajority, n + silent) && pass.length > fail.length + silent && (rubric.criteria.length === 0 || sumWS * 100 >= rubric.passThreshold * totalWeight * (n + silent)));
+  const acceptVotes = acceptShare && passFamilies.length >= MIN_PASS_FAMILIES && scoreOk;
+  if (acceptVotes && holdsIfSilentFailed) {
     return { decision: 'accept', ...stats, reasons: [cap(`${pass.length} of ${n} valid verdicts pass, from ${passFamilies.length} families, score at or above ${rubric.passThreshold / 100}`)] };
   }
   const faulted = n < input.verdicts.length;
@@ -167,6 +182,8 @@ function decide(input: AggregateInput): Aggregate {
   }
   const why = rejectShare
     ? `after a fault, fail verdicts from ${failFamilies} family`
+    : acceptVotes
+      ? `${silent} of ${input.verdicts.length} seats returned no valid verdict, and the accept does not hold if they had failed with the lowest scores`
     : !acceptShare
       ? 'no supermajority'
       : passFamilies.length < MIN_PASS_FAMILIES
