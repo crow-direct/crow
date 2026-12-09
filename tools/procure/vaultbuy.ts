@@ -2,10 +2,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FollowResult, FundResult, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
+import type { FollowResult, FundResult, InboxSent, QuoteExtra, QuoteResult, VaultClient } from './runner.ts';
 import { fill, type Offer, type Task } from './rules.ts';
 import { quotedWords } from '../../examples/plain.ts';
 import { addressOfKey } from '../../examples/procure-chain.ts';
+import { commitmentIdOf, jcsHash } from '../../examples/verify.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -64,7 +65,7 @@ export function readCard(raw: J, seller: string, offer?: string): Card | string 
   return { seller: lc(raw.seller), to, key: intake.encryptionPublicKey, offers };
 }
 
-async function readJson(res: Response, what: string): Promise<J> {
+async function readJson(res: Response, what: string, cap = 65_536): Promise<J> {
   const reader = res.body?.getReader();
   if (!reader) throw new Error(`${what} has no body`);
   const parts: Uint8Array[] = [];
@@ -73,9 +74,9 @@ async function readJson(res: Response, what: string): Promise<J> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 65_536) {
+    if (size > cap) {
       await reader.cancel().catch(() => {});
-      throw new Error(`${what} is over 64 KiB`);
+      throw new Error(`${what} is over ${Math.round(cap / 1024)} KiB`);
     }
     parts.push(value);
   }
@@ -102,6 +103,25 @@ export async function validateOrder(url: string, orderText: string, get: typeof 
   const errors = Array.isArray(body?.errors) ? body.errors.slice(0, 5).map((x: J) => quotedWords(typeof x === 'string' ? x : x?.message ?? x?.error, 120)).filter(Boolean).join('; ') : '';
   if (body?.ok === false) return `the seller's validation refused the order${errors ? `: ${errors}` : ''}`;
   return `the seller's validation at ${host} answered ${res.status} without a verdict`;
+}
+
+const without = (o: J, keys: string[]): J => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => !keys.includes(k)));
+
+export async function sealedChecksOf(operators: string[], id: string, get: typeof fetch = fetch): Promise<J> {
+  for (const api of operators) {
+    try {
+      const res = await get(`${api}/v1/commitments/${lc(id)}/terms`, { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) continue;
+      const terms = without(await readJson(res, 'the terms', 1_048_576), ['id', 'signatures']);
+      if (lc(commitmentIdOf(terms)) !== lc(id)) continue;
+      const acceptance = terms.acceptance;
+      if (!acceptance || typeof acceptance !== 'object' || Array.isArray(acceptance)) continue;
+      const pruned = terms.prunedTerms?.acceptanceHash;
+      if (pruned !== undefined && lc(pruned) !== lc(jcsHash(acceptance))) continue;
+      return acceptance.sealedChecks ?? null;
+    } catch {}
+  }
+  return undefined;
 }
 
 export const gist = (s: string, n = 300) => {
@@ -193,30 +213,49 @@ export function vaultBuyClient(o: VaultBuyOptions): VaultClient {
     const p = lastJson(sent.stdout);
     if (sent.code !== 0 || p?.proposed !== true) return { ok: false, reason: `the proposal was not sent: ${p?.posted ? JSON.stringify(p.posted).slice(0, 300) : tail(sent.stderr)}` };
     x.progress?.('proposal.sent', { requestId: p.requestId, to: p.to, priceBaseUnits: p.price, feeBaseUnits: p.fee, budgetBaseUnits: p.budget, expiresAt: p.expiresAt, operators: p.posted.filter((y: J) => y.status === 200).length });
-    const got = await run(['await', String(p.purchase), String(inbox.waitSec)], env, (l) => l, INBOX);
+    const proposal: InboxSent = { purchase: String(p.purchase), requestId: String(p.requestId), price: String(p.price) };
+    x.proposed?.(proposal);
+    return awaitInbox(card.seller, proposal, inbox.waitSec, x);
+  };
+  const awaitInbox = async (seller: string, sent: InboxSent, waitSec: number, x: QuoteExtra): Promise<QuoteResult> => {
+    const got = await run(['await', sent.purchase, String(waitSec)], { CROW_SELLER: lc(seller), CREST_CLIENT_DIR: o.checkout }, (l) => l, INBOX);
     const j = lastJson(got.stdout);
     const declinedWith = got.code === 4 && j?.refused === true ? quotedWords(j.sellerReason) : undefined;
     if (declinedWith !== undefined) return { ok: false, reason: 'the seller declined the proposal: nothing was paid', sellerSaid: declinedWith };
-    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `no offer from the seller within ${inbox.waitSec} s: nothing was paid` };
+    if (got.code === 4 && j?.noOffer) return { ok: false, reason: `no offer from the seller within ${waitSec} s: nothing was paid` };
     if (got.code !== 3 || j?.approval !== 'needed') return { ok: false, reason: `the offer could not be read: ${tail(got.stderr)}` };
     const check = j.vault?.check ?? {};
-    x.progress?.('offer.received', { requestId: p.requestId, commitmentId: j.commitmentId, priceBaseUnits: j.price?.amount, totalBaseUnits: j.fees?.total?.amount, proposedPriceBaseUnits: p.price, counter: String(j.price?.amount) !== String(p.price) });
+    x.progress?.('offer.received', { requestId: sent.requestId, commitmentId: j.commitmentId, priceBaseUnits: j.price?.amount, totalBaseUnits: j.fees?.total?.amount, proposedPriceBaseUnits: sent.price, counter: String(j.price?.amount) !== String(sent.price) });
     return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
+  };
+  const operators = String(o.env['HOLDBACK_OPERATORS'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const sealed = async (r: QuoteResult): Promise<QuoteResult> => {
+    if (!r.ok) return r;
+    const offer = without(r.offer, ['sealedChecks']);
+    const seen = await sealedChecksOf(operators, String(offer.commitmentId), o.fetch);
+    return { ...r, offer: { ...offer, ...(seen !== undefined ? { sealedChecks: seen } : {}) } as Offer };
+  };
+  const anyQuote = async (task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra): Promise<QuoteResult> => {
+    if (task.inbox) return inboxQuote(task, seller, scope, budget, x);
+    if (!task.quote) return { ok: false, reason: 'the task names no quote' };
+    if (task.quote.options !== undefined || task.quote.waitSec !== undefined) return httpQuote(task, seller, scope, x);
+    const credential = task.quote.credentialEnv ? o.credential?.(task.quote.credentialEnv) : undefined;
+    if (task.quote.credentialEnv && !credential) return { ok: false, reason: `the task needs ${task.quote.credentialEnv} in the runner's environment: nothing was asked` };
+    const r = await run([task.quote.url, JSON.stringify(scope), budget.toString(), ...(task.quote.defaults ? [task.quote.defaults] : [])], { CROW_SELLER: seller, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, quoteLog);
+    const j = lastJson(r.stdout);
+    if ((r.code === 3 && j?.approval === 'needed') || (r.code === 1 && j?.approval === 'over-budget')) {
+      const check = j.vault?.check ?? {};
+      return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
+    }
+    return { ok: false, reason: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
   };
   return {
     async quote(task: Task, seller: string, scope: J, budget: bigint, x: QuoteExtra = {}): Promise<QuoteResult> {
-      if (task.inbox) return inboxQuote(task, seller, scope, budget, x);
-      if (!task.quote) return { ok: false, reason: 'the task names no quote' };
-      if (task.quote.options !== undefined || task.quote.waitSec !== undefined) return httpQuote(task, seller, scope, x);
-      const credential = task.quote.credentialEnv ? o.credential?.(task.quote.credentialEnv) : undefined;
-      if (task.quote.credentialEnv && !credential) return { ok: false, reason: `the task needs ${task.quote.credentialEnv} in the runner's environment: nothing was asked` };
-      const r = await run([task.quote.url, JSON.stringify(scope), budget.toString(), ...(task.quote.defaults ? [task.quote.defaults] : [])], { CROW_SELLER: seller, ...(credential ? { CROW_QUOTE_CREDENTIAL: credential } : {}) }, quoteLog);
-      const j = lastJson(r.stdout);
-      if ((r.code === 3 && j?.approval === 'needed') || (r.code === 1 && j?.approval === 'over-budget')) {
-        const check = j.vault?.check ?? {};
-        return { ok: true, offer: j as Offer, vaultAllows: check.allows === true, ...(check.said ? { vaultSaid: String(check.said) } : {}) };
-      }
-      return { ok: false, reason: `vault-buy exited ${r.code}: ${tail(r.stderr)}` };
+      return sealed(await anyQuote(task, seller, scope, budget, x));
+    },
+    async adopt(task: Task, seller: string, sent: InboxSent, waitSec: number, x: QuoteExtra = {}): Promise<QuoteResult> {
+      if (!task.inbox) return { ok: false, reason: 'the task takes no inbox offers' };
+      return sealed(await awaitInbox(seller, sent, waitSec, x));
     },
     async fund(commitmentId: string, max: bigint): Promise<FundResult> {
       const r = await run(['approve', commitmentId, max.toString(), '--stop-after-funding']);

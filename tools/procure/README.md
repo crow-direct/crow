@@ -31,7 +31,7 @@ A new vendor is data in the rules file, never new code in the runner. Each vendo
     - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault. The request expires after `waitSec` too, or after 600 s if that is longer.
     - A counter-offer goes through the same rules as any quote: automatic within `autoLimit`, an approver above it, refused above the budget.
   - **`order.template`:** an order the seller carries out, filled with `fixed` values, a fresh `{{nonce}}` and `{{issuedAt}}`, a UTC time one minute before the runner's clock, so a seller whose clock runs behind never sees it in the future. The runner fills `{{orderText}}`, `{{orderSha256}}`, `{{nonce}}` and the `fixed` values into the task's `expect` checks and deliverable, so the offer must name this order. When the seller builds its offer from its own template, `expect` is that template.
-  - **`expect`:** the exact checks and deliverable every offer must carry. An offer that differs goes to an approver. With `"exact": true` it is refused instead, and no approver can fund it: use it when a check pins something the purchase depends on, such as the seller's signing key.
+  - **`expect`:** the exact checks and deliverable every offer must carry. An offer that differs goes to an approver. So does an offer with sealed checks, or one whose sealed checks the runner cannot read from terms that hash to its commitment ID: a task never expects them. With `"exact": true` it is refused instead, and no approver can fund it: use it when a check pins something the purchase depends on, such as the seller's signing key.
   - **`chart`:** an optional chart drawn from the delivered JSON: `x` and up to 6 `series`, each a JSON pointer with an optional `scale`.
   - **`verify`:** an optional verifier the vendor supplies, run after release.
 
@@ -128,6 +128,8 @@ When an offer passes every rule and limit and the vault holds less than its tota
 
 A restart ends a waiting job. The waiting runner holds `.funds-wait`, naming its process ID and, on Linux, the process's start time; `resume`, and `procure.ts notices <folder>`, which the chat app runs when it starts and every 5 min, end a `needs_funds` job only when that process is gone, `not_bought`, with "the offer expired before funds arrived; ask again" once its deadline has passed and "the runner restarted while waiting for funds; ask again" before it. `notices` prints one `notice` line per job ended this way, once, and the chat app says it in the purchase thread. An approval that arrives after the deadline reads the job as lapsed. A wait that finds its job ended this way (the `.funds-ended` mark) stops without paying.
 
+A restart does not end an inbox wait. The runner that sent the proposal holds `.inbox-wait`. When that process is gone, `resume` takes the wait over once (the `.inbox-took-<token>` mark), checks the grant and the refuse policies again, and waits for the offer until `inbox.waitSec` after the proposal. It then decides as the run would; a job from plain words goes to an approver, since the buying agent never saw the offer. Past the wait, the job ends `not_bought`. The chat thread does not hear a resumed job's end yet.
+
 ```bash
 node tools/procure/owner.ts fund <owner folder> <whole dollars> <until, unix seconds>
 ```
@@ -155,6 +157,6 @@ Rafa set the principle on 2026-12-02: "It's ok if some issues are escalated to m
   - the offer matches the task's template exactly;
   - the label is routine.
 
-  Otherwise a listed approver decides, through `approve --by`, which re-checks without any label. The vault checks its grant and seller list again when it funds.
+  Otherwise a listed approver decides, through `approve --by`, which re-checks without any label, the seller's and the task's refuse policy included. The vault checks its grant and seller list again when it funds.
 - **Structured requests** (`buy` lines from any agent) use no model at all.
 - **Before the classifier is called,** deterministic pre-checks label a request unusual when its seller, amounts, times, control words or structure are facts the runner can check (`suspiciousText` in `gate.ts`).
