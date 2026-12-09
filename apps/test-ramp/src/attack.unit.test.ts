@@ -399,12 +399,15 @@ describe('attack: owner registration', () => {
     }
     const last = await t.register((await t.issue()).token, passkey());
     expect((await t.call('/owner/claim', { code: last.body['code'] })).status).toBe(503);
-    const prune = async (signer = t.crow, keep = keepers) => {
+    const prune = async (signer = t.crow, keep = keepers, nonce = rnd(32).toString('base64url')) => {
       const expiresAt = t.registry.now() + 300;
-      return t.call('/owner/passkeys/prune', { agent: signer.address, vault: VAULT_A, keep, expiresAt, signature: await signer.signMessage({ message: pruneMessage(VAULT_A, keep, expiresAt) }) });
+      const body = { agent: signer.address, vault: VAULT_A, keep, nonce, expiresAt, signature: await signer.signMessage({ message: pruneMessage(VAULT_A, keep, nonce, expiresAt) }) };
+      return { r: await t.call('/owner/passkeys/prune', body), replay: () => t.call('/owner/passkeys/prune', body) };
     };
     await expect(prune(privateKeyToAccount(generatePrivateKey()))).rejects.toThrow(/holds no budget/);
-    expect((await prune()).body['removed']).toBe(18);
+    const first = await prune();
+    expect(first.r.body['removed']).toBe(18);
+    await expect(first.replay()).rejects.toThrow(/used already/);
     expect((await t.call('/owner/claim', { code: last.body['code'] })).status).toBe(200);
     expect(OWNERS_FULL).toContain('owner.sh prune-passkeys /srv/crow/agents/owner');
   });

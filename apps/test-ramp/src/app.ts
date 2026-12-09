@@ -148,6 +148,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const limiter = new LookupLimiter();
   const crowVaults = (env['RAMP_CROW_VAULTS'] ?? '').split(',').map((v) => v.trim()).filter(Boolean);
   if (crowVaults.some((v) => !ADDRESS.test(v))) throw new Error('refusing to start: RAMP_CROW_VAULTS lists Crow\'s own vaults, comma-separated addresses');
+  if (crowVaults.length === 0) console.warn(new Date().toISOString(), 'RAMP_CROW_VAULTS is empty: Crow\'s own vaults share the register-link and passkey caps with every other vault');
   const registry = new OwnerRegistry(input.owners, undefined, crowVaults);
   const fundGate = new FundGate({ registry, principalOf: (vault) => owner.principalOf(vault) });
   const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), holdsBudget: (vault, agent) => owner.holdsBudget(vault, agent) });
