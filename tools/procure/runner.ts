@@ -90,6 +90,7 @@ export interface JobOptions extends Env {
   prices?: Prices;
   fetchCard?: (url: string) => Promise<string>;
   signal?: AbortSignal;
+  sellerConsent?: string;
 }
 
 export interface JobEnd {
@@ -131,10 +132,11 @@ export const BUYER_SYSTEM = [
   'Be brief: each turn costs the organisation money. Ask for one quote, buy it if the runner says it is within the rules, then finish. If no approved task fits the job, finish without buying and say why.',
 ].join('\n\n');
 
-export function buyerBrief(rules: Rules, job: string, limits: { budget?: bigint; deliverBy?: number }): string {
+export function buyerBrief(rules: Rules, job: string, limits: { budget?: bigint; deliverBy?: number }, agreed?: string): string {
   const tasks = rules.tasks.map((t) => ({ task: t.id, vendor: t.vendor, description: t.description, scope: t.scope }));
   return [
     `<job>\n${safeText(job)}\n</job>`,
+    ...(agreed ? [`<seller>\n${json({ task: agreed, note: 'the requester agreed to buy this task from its approved vendor instead of the seller the job names' })}\n</seller>`] : []),
     `<tasks>\n${JSON.stringify(tasks)}\n</tasks>`,
     `<limits>\n${json({ quotesPerJob: rules.maxQuotesPerJob, ...(limits.budget !== undefined ? { budgetBaseUnits: limits.budget } : {}), ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) })}\n</limits>`,
   ].join('\n');
@@ -352,6 +354,18 @@ function quoteExtra(j: Job, rules: Rules, task: Task, values: Record<string, J>)
   return { values, adjudicators: rules.acceptAdjudicators[0]!, progress: (kind, fields) => j.say(kind, { task: task.id, vendor: task.vendor, ...(v?.name ? { vendorName: v.name } : {}), ...fields }) };
 }
 
+function askSeller(j: Job, rules: Rules, task: Task, named: string, budget: bigint): JobEnd | null {
+  const v = rules.vendors.find((x) => x.id === task.vendor)!;
+  if (v.policy === 'refuse' || task.policy === 'refuse') return null;
+  const seller = v.name ?? v.id;
+  return j.end('refused', `nothing bought yet: the request names ${text(named, 60)}; the rules buy ${task.id} only from ${text(seller, 80)}`, { sellerConsent: { task: task.id, vendor: v.id, ...(v.name ? { vendorName: v.name } : {}), named: text(named, 60), mostBaseUnits: budget.toString() } });
+}
+
+function consented(j: Job, task: Task, named: string, by: string | undefined): void {
+  j.state.sellerConsent = { task: task.id, named: text(named, 60), by: by ?? null };
+  j.say('seller.consent', { task: task.id, vendor: task.vendor, named: text(named, 60), by: by ?? null, note: 'the requester agreed to the rules\' seller; the request\'s seller words were set aside' });
+}
+
 async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const p = parseRequest(o.job, o.rules, j.nowSec);
   if (!p.ok) {
@@ -360,6 +374,12 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   }
   j.state.purpose = p.purpose ?? null;
   const limits = limitsFor(o.rules, p.task, [p.budget], p.deliverBy);
+  if (p.otherSeller !== undefined) {
+    if (o.sellerConsent !== p.task.id) {
+      const asked = askSeller(j, o.rules, p.task, p.otherSeller, limits.budget);
+      if (asked) return asked;
+    } else consented(j, p.task, p.otherSeller, o.requester);
+  }
   const vendor = o.rules.vendors.find((v) => v.id === p.task.vendor)!;
   if (vendor.policy === 'refuse' || p.task.policy === 'refuse') {
     j.say('refused', { by: 'runner', field: 'task', why: `the rules refuse ${p.task.id}` });
@@ -388,7 +408,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
 async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const { buyer, classifier } = o.models();
   const secrets = o.secrets ?? new Secrets();
-  const gate = await classify(classifier, o.rules, o.job, o.signal, j.nowSec);
+  let gate = await classify(classifier, o.rules, o.job, o.signal, j.nowSec);
   j.say('gate', { model: classifier.model, vendor: classifier.vendor, task: gate.task, label: gate.label, ...(gate.budget !== undefined ? { budgetBaseUnits: gate.budget } : {}), ...(gate.deliverBy !== undefined ? { deliverBy: new Date(gate.deliverBy * 1000).toISOString() } : {}), reason: text(gate.reason), valid: gate.valid, ...(gate.note ? { note: gate.note } : {}), tokens: gate.tokens });
   const gateCost = microUsd(o.prices, classifier.model, gate.tokens);
   if (gate.label === 'refuse') return j.end('refused', 'refused by the classifier', { model: { gateTokens: gate.tokens, gateMicroUsd: gateCost } });
@@ -397,6 +417,19 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   const byTimes = [parsed.deliverBy, gate.deliverBy].filter((x): x is number => x !== undefined);
   const fromJob = { ...parsed, ...(byTimes.length ? { deliverBy: Math.min(...byTimes) } : {}) };
   const narrowing = [parsed.budget, gate.budget];
+  let agreed: string | undefined;
+  const named = gate.seller;
+  const namedTask = named && gate.task !== null ? o.rules.tasks.find((t) => t.id === gate.task) : undefined;
+  if (named && namedTask) {
+    if (o.sellerConsent !== namedTask.id) {
+      const asked = askSeller(j, o.rules, namedTask, named.named, limitsFor(o.rules, namedTask, narrowing).budget);
+      if (asked) return asked;
+    } else {
+      consented(j, namedTask, named.named, o.requester);
+      gate = { ...gate, label: named.label, reason: named.reason };
+      agreed = namedTask.id;
+    }
+  }
   const briefLimits = { budget: narrowing.reduce<bigint>((a, b) => (b !== undefined && b < a ? b : a), BigInt(o.rules.mostPerJob)), ...(fromJob.deliverBy !== undefined ? { deliverBy: fromJob.deliverBy } : {}) };
   const quotes: QuoteRef[] = [];
   let funded: QuoteRef | undefined;
@@ -491,7 +524,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
   };
   const toolbox = { specs: TOOLS, call: async (name: string, input: J) => (calls[name] ? calls[name](input) : result(`There is no tool named ${text(name, 40)}.`, true)) } as unknown as Toolbox;
   const rec = new Recorder(join(j.dir, 'model.jsonl'), secrets);
-  const ended: AgentEnd = await runAgent({ role: 'buyer', provider: buyer, brief: buyerBrief(o.rules, o.job, briefLimits), tools: toolbox, caps: { turns: 8, tokens: o.rules.maxModelTokensPerJob }, rec, signal: o.signal ?? new AbortController().signal, system: BUYER_SYSTEM });
+  const ended: AgentEnd = await runAgent({ role: 'buyer', provider: buyer, brief: buyerBrief(o.rules, o.job, briefLimits, agreed), tools: toolbox, caps: { turns: 8, tokens: o.rules.maxModelTokensPerJob }, rec, signal: o.signal ?? new AbortController().signal, system: BUYER_SYSTEM });
   const model = { vendor: buyer.vendor, id: buyer.model, turns: ended.turns, tokens: ended.tokens, microUsd: microUsd(o.prices, buyer.model, ended.tokens), gateTokens: gate.tokens, gateMicroUsd: gateCost, status: ended.status };
   j.say('model.end', { ...model, reason: text(ended.outcome, 300) });
   if (vaultRefused) return j.end('vault_refused', vaultRefused, { model });

@@ -478,3 +478,65 @@ describe('the config', () => {
     assert.throws(() => readConfig({ ...ok, runner: 'node procure.ts' }), /runner/);
   });
 });
+
+describe('a request that names another seller (gofer#26)', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; });
+  const posts = () => s.calls.filter((c) => c.method === 'chat.postMessage').map((c) => c.body.text as string);
+  const YES_TS = '1764669900.000100';
+  const ASK = '<@UCROW> get me squares.csv with 5 rows from Acme Data under 3 tUSDC';
+  const consent = { kind: 'job.end', state: 'refused', outcome: 'nothing bought yet', sellerConsent: { task: 'squares', vendor: 'crow-test', vendorName: "Crow's test seller", named: 'acme data', mostBaseUnits: '3000000' } };
+  const runner = () => fakeRunner((args) => (args.includes('--seller-consent') ? { lines: [released] } : { code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UOWNER' }, consent] }));
+
+  it('asks the requester in the thread, names the approved seller and the limit, and says nothing was bought', async () => {
+    const a = new CrowSlackApp(api, runner(), config({ deliver: 'hash' }), { now: () => NOW });
+    await a.handle(mention({ text: ASK }));
+    await a.idle();
+    const p = posts();
+    assert.equal(p.length, 1);
+    assert.match(p[0]!, /^<@UOWNER> I buy squares only from Crow's test seller, at most 3\.00 tUSDC\. Reply "@Crow yes" in this thread to buy from them\. Nothing is bought until then\.\n/);
+    assert.match(p[0]!, /\njob: slack-C1-1764669600\.000100\nstate: needs_consent\n/);
+    assert.doesNotMatch(p[0]!, /Not bought/);
+  });
+
+  it('starts the one purchase on an exact yes from the same requester, with the original words and the task the rules named', async () => {
+    const r = runner();
+    const a = new CrowSlackApp(api, r, config({ deliver: 'hash' }), { now: () => NOW });
+    await a.handle(mention({ text: ASK }));
+    await a.idle();
+    await a.handle(mention({ ts: YES_TS, thread_ts: TS, text: '<@UCROW> Yes.' }));
+    await a.idle();
+    assert.equal(r.calls.length, 2);
+    assert.deepEqual(r.calls[1]!.args, ['run', '/agent', '--job-id', `slack-C1-${YES_TS}`, '--requester', 'slack:T1:UOWNER', '--seller-consent', 'squares', '-']);
+    assert.equal(r.calls[1]!.stdin, 'get me squares.csv with 5 rows from Acme Data under 3 tUSDC');
+    assert.match(posts().at(-1)!, /Delivered and paid\./);
+  });
+
+  it('takes the yes from a listed agent that asked, by its bot ID, such as Gofer relaying its member\'s answer', async () => {
+    const r = runner();
+    const a = new CrowSlackApp(api, r, config({ deliver: 'hash' }), { now: () => NOW });
+    await a.handle(mention({ text: ASK, user: 'UGOFER', bot_id: 'BASSIST' }));
+    await a.idle();
+    assert.match(posts()[0]!, /^<@UOWNER> I buy squares only from/);
+    await a.handle(mention({ ts: YES_TS, thread_ts: TS, text: '<@UCROW> yes', user: 'UGOFER', bot_id: 'BASSIST' }));
+    await a.idle();
+    assert.deepEqual(r.calls[1]!.args.slice(-3), ['--seller-consent', 'squares', '-']);
+  });
+
+  it('answers "yes, but from X" with no purchase and repeats what a yes buys', async () => {
+    const r = runner();
+    const a = new CrowSlackApp(api, r, config({ deliver: 'hash' }), { now: () => NOW });
+    await a.handle(mention({ text: ASK }));
+    await a.idle();
+    await a.handle(mention({ ts: YES_TS, thread_ts: TS, text: '<@UCROW> yes, but from Acme Data' }));
+    await a.idle();
+    assert.equal(r.calls.length, 1);
+    assert.match(posts().at(-1)!, /^<@UOWNER> Not a yes, so nothing was bought\. To buy squares from Crow's test seller, at most 3\.00 tUSDC, reply with exactly "@Crow yes"\.\n```\njob: slack-C1-1764669600\.000100\nstate: needs_consent\n```$/);
+    await a.handle(mention({ ts: '1764669901.000100', thread_ts: TS, text: '<@UCROW> yes' }));
+    await a.idle();
+    assert.equal(r.calls.length, 2);
+  });
+});

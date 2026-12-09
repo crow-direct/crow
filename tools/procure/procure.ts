@@ -200,7 +200,7 @@ function envFor(folder: string, env: NodeJS.ProcessEnv, also?: Reporter, jobId?:
   return { agent, folder, rules, rulesBytes, secrets, report, vault, chain: (salt) => bindingOf(reads, agent.agent, salt, Math.floor(Date.now() / 1000)), headroom: async (amount) => headroomProblems(await grantPath(reads, agent.agent), amount, Math.floor(Date.now() / 1000)) };
 }
 
-export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<JobEnd> {
+export async function runFolder(folder: string, job: string, o: { jobId: string; requester?: string; ask?: boolean; approve?: Approver; also?: Reporter; env?: NodeJS.ProcessEnv; signal?: AbortSignal; sellerConsent?: string }): Promise<JobEnd> {
   const env = o.env ?? process.env;
   const e = envFor(folder, env, o.also, o.jobId);
   await onTestChain(e.agent, env);
@@ -208,7 +208,7 @@ export async function runFolder(folder: string, job: string, o: { jobId: string;
     ...e, job, jobId: o.jobId, ...(o.requester ? { requester: o.requester } : {}),
     models: () => providers(e.agent, env),
     fetchCard: async (url) => { const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); return (await r.text()).slice(0, 200_000); },
-    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}),
+    ...(e.agent.prices ? { prices: e.agent.prices } : {}), ...(o.ask ? { ask: true } : {}), ...(o.approve ? { approve: o.approve } : {}), ...(o.signal ? { signal: o.signal } : {}), ...(o.sellerConsent ? { sellerConsent: o.sellerConsent } : {}),
   });
 }
 
@@ -250,7 +250,7 @@ export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
   if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
-    console.error('node tools/procure/procure.ts setup|check|covered|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
+    console.error('node tools/procure/procure.ts setup|check|covered|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
     return 2;
   }
   const dir = resolve(folder);
@@ -268,11 +268,12 @@ export async function main(argv: string[]): Promise<number> {
     const args = [...rest];
     const jobId = flag(args, 'job-id') ?? `j-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${Math.random().toString(16).slice(2, 8)}`;
     const requester = flag(args, 'requester');
+    const sellerConsent = flag(args, 'seller-consent');
     const ask = args.includes('--ask');
     const words = args.filter((a) => a !== '--ask');
     const job = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ');
     if (!job.trim()) throw new Error('run takes the job: plain words, or "buy" lines, or - to read them from stdin');
-    const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), ask, ...(ask ? { approve: terminalApprover } : {}) });
+    const end = await runFolder(dir, job, { jobId, ...(requester ? { requester } : {}), ...(sellerConsent ? { sellerConsent } : {}), ask, ...(ask ? { approve: terminalApprover } : {}) });
     return EXIT[end.state];
   }
   if (cmd === 'approve') {
