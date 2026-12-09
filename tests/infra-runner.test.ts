@@ -126,6 +126,7 @@ describe('procure.sh', () => {
       ...['status', 'details', 'why', 'work', 'chart'].map((w) => ['show', dir, 'job-1', w]),
       ['check', dir],
       ['resume', dir],
+      ['notices', dir],
     ];
     for (const a of shapes) {
       const r = run(a);
@@ -162,6 +163,8 @@ describe('procure.sh', () => {
       ['approve', dir, req, 'fund', '--by', 'slack:T0ABC:U0ABC x'],
       ['check', dir, '--rpc', 'https://evil.example'],
       ['resume', dir, 'x'],
+      ['notices', dir, 'x'],
+      ['notices', '/tmp'],
     ];
     for (const a of refused) {
       const r = run(a);

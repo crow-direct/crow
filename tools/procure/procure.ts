@@ -7,7 +7,7 @@ import { Secrets } from '../duet/record.ts';
 import { addressOfKey, bindingOf, vaultBalance, grantId, grantPath, headroomProblems, newAgentKeys, rpcChainId, testChainProblem, viemReads, type GrantReads } from '../../examples/procure-chain.ts';
 import { family } from './gate.ts';
 import { checkRules, rulesHash, type Rules } from './rules.ts';
-import { approveJob, reporterTo, resumeJobs, runJob, showJob, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
+import { approveJob, reporterTo, resumeJobs, runJob, showJob, takeNotices, type ApproveEnd, type Approver, type Env, type JobEnd, type Prices, type Reporter, type State } from './runner.ts';
 import { pinProblem, vaultBuyClient } from './vaultbuy.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -257,7 +257,7 @@ async function readStdin(): Promise<string> {
 export async function main(argv: string[]): Promise<number> {
   const [cmd, folder, ...rest] = argv;
   if (cmd === 'setup') return setup(argv.slice(1));
-  if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show'].includes(cmd ?? '')) {
+  if (!folder || !['check', 'covered', 'run', 'resume', 'approve', 'show', 'notices'].includes(cmd ?? '')) {
     console.error('node tools/procure/procure.ts setup|check|covered|run|approve|show|resume <folder> …\n  run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] [--ask] "<job>" | -\n  approve <folder> <request> fund|skip --by <identity>\n  show <folder> <job> status|details|why|work|chart');
     return 2;
   }
@@ -306,6 +306,12 @@ export async function main(argv: string[]): Promise<number> {
     }
     console.log(JSON.stringify(r));
     return r.error ? 4 : 0;
+  }
+  if (cmd === 'notices') {
+    const e = envFor(dir, process.env);
+    const quiet: Reporter = (l) => { writeFileSync(join(dir, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); writeFileSync(join(dir, 'jobs', l.job, 'report.jsonl'), `${JSON.stringify(l)}\n`, { flag: 'a' }); };
+    for (const n of takeNotices({ ...e, report: quiet })) console.log(JSON.stringify({ kind: 'notice', ...n }));
+    return 0;
   }
   const e = envFor(dir, process.env);
   await onTestChain(e.agent, process.env);

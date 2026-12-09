@@ -303,6 +303,8 @@ type Act = { go: QuoteRef } | { needs: ApprovalRequest } | { refused: string[]; 
 export const FUNDS_POLL_MS = 30_000;
 export const FUNDS_LAPSED = 'the offer expired before funds arrived; ask again';
 const NO_LAPSE_WAIT_S = 600;
+export const FUNDS_MAX_WAIT_S = 24 * 3600;
+export const FUNDS_RESTARTED = 'the runner restarted while waiting for funds; ask again';
 
 type Funds = { ok: true } | { lapsed: true } | { refused: string[] };
 
@@ -321,7 +323,7 @@ async function awaitFunds(j: Job, ref: QuoteRef, limits: Limits): Promise<Funds>
   const first = await readBalance(j);
   if (first === undefined || first >= total) return { ok: true };
   const lapse = offerLapse(ref.offer) ?? j.nowSec + NO_LAPSE_WAIT_S;
-  const until = lapse - (j.e.rules.minOfferWindowSec ?? 0);
+  const until = Math.min(lapse - (j.e.rules.minOfferWindowSec ?? 0), j.nowSec + FUNDS_MAX_WAIT_S);
   const need = { totalBaseUnits: total.toString(), balanceBaseUnits: first.toString(), shortfallBaseUnits: (total - first).toString(), until: new Date(until * 1000).toISOString() };
   j.state.state = 'needs_funds';
   j.state.needsFunds = need;
@@ -615,6 +617,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   if (!id) return { refused: `no open request ${text(o.requestId, 40)}: nothing was signed or paid` };
   const j = new Job(o, id);
   const pending = j.state.pending as ApprovalRequest;
+  if (j.state.state === 'needs_funds' && j.nowSec >= Math.floor(Date.parse(j.state.needsFunds?.until) / 1000)) return endWaiting(j) ?? { refused: `request ${o.requestId} ended: nothing was signed or paid` };
   if (j.state.decision) {
     if (!j.state.result || j.state.result.state === 'needs_approval' || j.state.state === 'needs_funds') return { refused: `request ${o.requestId} was answered and its purchase is still running${j.state.state === 'needs_funds' ? ', waiting for funds' : ''}: nothing was signed or paid again` };
     if (j.state.decision.answer === o.answer && j.state.decision.by === o.by) {
@@ -673,8 +676,52 @@ export function showJob(folder: string, jobId: string, what: 'status' | 'details
   return { job: jobId, file: s.workFile ?? null };
 }
 
-export async function resumeJobs(o: Env): Promise<JobEnd[]> {
+function endWaiting(j: Job): JobEnd | undefined {
+  try {
+    writeFileSync(join(j.dir, '.funds-ended'), '', { flag: 'wx', mode: 0o600 });
+  } catch {
+    return undefined;
+  }
+  const until = Math.floor(Date.parse(j.state.needsFunds?.until) / 1000);
+  const lapsed = !(j.nowSec < until);
+  delete j.state.state;
+  j.state.notice = true;
+  return j.end('not_bought', lapsed ? FUNDS_LAPSED : FUNDS_RESTARTED, { fundsLapsed: true, ...(lapsed ? {} : { restarted: true }) });
+}
+
+export function endWaitingJobs(o: Env): JobEnd[] {
   const out: JobEnd[] = [];
+  const jobs = join(o.folder, 'jobs');
+  if (!existsSync(jobs)) return out;
+  for (const id of readdirSync(jobs).sort()) {
+    if (!findJob(o.folder, id)) continue;
+    const j = new Job(o, id);
+    if (j.state.state !== 'needs_funds') continue;
+    const r = endWaiting(j);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+export function takeNotices(o: Env): Array<{ job: string; requester: string | null; state: State; outcome: string; restarted: boolean }> {
+  endWaitingJobs(o);
+  const out: Array<{ job: string; requester: string | null; state: State; outcome: string; restarted: boolean }> = [];
+  const jobs = join(o.folder, 'jobs');
+  if (!existsSync(jobs)) return out;
+  for (const id of readdirSync(jobs).sort()) {
+    const f = findJob(o.folder, id);
+    if (!f) continue;
+    const s = JSON.parse(readFileSync(f, 'utf8'));
+    if (s.notice !== true || !s.result) continue;
+    out.push({ job: id, requester: s.requester ?? null, state: s.result.state, outcome: s.result.outcome, restarted: s.result.outcome === FUNDS_RESTARTED });
+    s.notice = false;
+    writeFileSync(f, `${json(s)}\n`, { mode: 0o600 });
+  }
+  return out;
+}
+
+export async function resumeJobs(o: Env): Promise<JobEnd[]> {
+  const out: JobEnd[] = endWaitingJobs(o);
   const jobs = join(o.folder, 'jobs');
   if (!existsSync(jobs)) return out;
   for (const id of readdirSync(jobs).sort()) {

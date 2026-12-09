@@ -11,7 +11,7 @@ import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } 
 import { classify, family, gateMessage, readLabel } from './gate.ts';
 import { evaluateGate, FIXTURE } from './gate-eval.ts';
 import { buildScope, checkRules, exactRefusals, jobLimits, lateBy, lateText, offerRefusals, rulesHash, RulesError, templateMatches, timeOf, unreadDetails, type Offer, type Rules } from './rules.ts';
-import { approveJob, FUNDS_LAPSED, runJob, showJob, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
+import { approveJob, FUNDS_LAPSED, FUNDS_RESTARTED, resumeJobs, runJob, showJob, takeNotices, type ApprovalRequest, type Env, type Line, type VaultClient } from './runner.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { keyProblem, rulesCovered, type AgentFile } from './procure.ts';
 import { gist, keyFileProblem, quoteLog, readCard, validateOrder, vaultBuyClient } from './vaultbuy.ts';
@@ -708,6 +708,43 @@ describe('a vault that holds less than the offer\'s total', () => {
     expect(await approveJob({ ...e, requestId: id, answer: 'fund', by: 'slack:T1:U1' })).toMatchObject({ state: 'released', replayed: true });
     expect(first.world.funded).toHaveLength(1);
     expect(first.lines.filter((l) => l.kind === 'funds.arrived')).toHaveLength(1);
+  });
+
+  it('a restart during the wait ends the job once, says why for the thread, and a late answer reads it as lapsed', async () => {
+    const rules = tight();
+    const folder = mkdtempSync(join(tmpdir(), 'procure-restart-'));
+    const w = fakeVault(() => offer({ total: BIG }), { folder });
+    const lines: Line[] = [];
+    const base = { folder, rules: rules.rules, rulesBytes: rules.bytes, vault: w.vault, chain: chainFor(rulesHash(rules.bytes)), report: (l: Line) => lines.push(l), balance: async () => 1n };
+    void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-restart-early', models: noModels });
+    void runJob({ ...base, now: () => NOW, sleep: () => new Promise<void>(() => {}), job: BUY(), jobId: 'j-restart-late', models: noModels });
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(showJob(folder, 'j-restart-early', 'status')).toMatchObject({ state: 'needs_funds' });
+    const later = { ...base, now: () => NOW + 600_000 };
+    const ended = await resumeJobs(later);
+    expect(ended.map((e) => [e.jobId, e.state, e.outcome])).toEqual([['j-restart-early', 'not_bought', FUNDS_RESTARTED], ['j-restart-late', 'not_bought', FUNDS_RESTARTED]]);
+    expect(await resumeJobs(later)).toEqual([]);
+    expect(takeNotices(later).map((n) => [n.job, n.outcome, n.restarted])).toEqual([['j-restart-early', FUNDS_RESTARTED, true], ['j-restart-late', FUNDS_RESTARTED, true]]);
+    expect(takeNotices(later)).toEqual([]);
+    expect(showJob(folder, 'j-restart-early', 'status')).toMatchObject({ state: 'not_bought' });
+    expect(w.funded).toEqual([]);
+
+    const ask = tight((x) => { x.tasks[0].autoLimit = '1000000'; });
+    const first = await job({ text: BUY(), models: noModels, rules: ask, inProcess: false, world: (f) => fakeVault(() => offer({ total: BIG }), { folder: f }), extra: clock([BigInt(BIG)]).extra });
+    const e = { folder: first.folder, rules: ask.rules, rulesBytes: ask.bytes, vault: first.world.vault, chain: chainFor(rulesHash(ask.bytes)), report: (l: Line) => first.lines.push(l), balance: async () => 1n };
+    void approveJob({ ...e, now: () => NOW, sleep: () => new Promise<void>(() => {}), requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
+    await new Promise((ok) => setTimeout(ok, 20));
+    const late = await approveJob({ ...e, now: () => NOW + 3 * 3600_000, requestId: first.result.requestId!, answer: 'fund', by: 'slack:T1:U1' });
+    expect(late).toMatchObject({ state: 'not_bought', outcome: FUNDS_LAPSED });
+    expect(takeNotices({ ...e, now: () => NOW + 3 * 3600_000 }).map((n) => [n.outcome, n.restarted])).toEqual([[FUNDS_LAPSED, false]]);
+    expect(first.world.funded).toEqual([]);
+  });
+
+  it('waits at most 24 h, the add-funds link\'s longest life, however far off the offer\'s deadline is', async () => {
+    const far = () => offer({ total: BIG, deadlines: { deliverBy: new Date(NOW + 3600_000).toISOString(), offerExpiresAt: new Date(NOW + 100000_000).toISOString(), fundBy: new Date(NOW + 100000_000).toISOString(), maxSubmissions: 1 } } as never);
+    const r = await job({ text: BUY(), models: noModels, rules: tight(), world: (f) => fakeVault(far, { folder: f }), extra: clock([1n]).extra });
+    expect(r.lines.find((l) => l.kind === 'funds.needed')).toMatchObject({ until: new Date(NOW + 86400_000).toISOString() });
+    expect(r.result.outcome).toBe(FUNDS_LAPSED);
   });
 
   it('a balance it cannot read changes nothing: the funding goes ahead as before', async () => {
