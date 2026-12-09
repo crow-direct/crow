@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   if (me.teamId !== cfg.teamId) throw new Error(`the bot token belongs to workspace ${me.teamId}, not the config's ${cfg.teamId}`);
   const log = (l: string) => console.error(`${new Date().toISOString()} ${l}`);
   const alerts = cfg.alerts ? new Alerts(api, cfg.alerts.channel, log) : undefined;
-  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}), ...(alerts ? { alerts } : {}) });
+  const app = new CrowSlackApp(api, spawnRunner(cfg.runner), { ...cfg, botUserId: me.userId, botId: me.botId }, { log, fetch, ...(cfg.ownerCommand ? { ownerRunner: spawnRunner(cfg.ownerCommand) } : {}), ...(alerts ? { alerts } : {}) });
   const stop = new AbortController();
   const noticesTick = () => void app.notices().catch((e) => log(`notices: could not read jobs a restart ended: ${(e as Error).message}`)).finally(() => { if (!stop.signal.aborted) setTimeout(noticesTick, NOTICES_MS); });
   noticesTick();

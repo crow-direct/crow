@@ -1,5 +1,7 @@
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+export const RESPONSE_URL = /^https:\/\/hooks\.slack\.com\/actions\/[A-Za-z0-9/_-]{10,300}$/;
+
 export interface SlackOptions {
   botToken: string;
   appToken: string;
@@ -54,6 +56,12 @@ export class SlackApi {
   async permalink(channel: string, ts: string): Promise<string | undefined> {
     const j = await this.send('chat.getPermalink', { channel, message_ts: ts }, 'bot', true);
     return typeof j.permalink === 'string' ? j.permalink : undefined;
+  }
+
+  async respond(url: string, body: Record<string, unknown>): Promise<void> {
+    if (!RESPONSE_URL.test(url)) throw new SlackError('response_url', 'not a Slack response URL');
+    const res = await this.o.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new SlackError('response_url', `HTTP ${res.status}`);
   }
 
   async ephemeral(m: { channel: string; user: string; text: string; thread_ts?: string; blocks?: unknown[] }): Promise<void> {

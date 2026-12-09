@@ -1,6 +1,6 @@
 import { Alerts } from './alerts.ts';
 import type { Runner } from './runner.ts';
-import type { SlackApi } from './slack.ts';
+import { RESPONSE_URL, type SlackApi } from './slack.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -18,7 +18,13 @@ export interface Config {
   botId: string;
 }
 
-export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload'>;
+export type Slack = Pick<SlackApi, 'post' | 'update' | 'ephemeral' | 'upload' | 'respond'>;
+type LinkKind = 'register' | 'approve' | 'fund';
+type Link = { id: string; kind: LinkKind; url: string; until: number; body: string; channel?: string; ts?: string; respond?: string; following?: boolean };
+export type LinkState = { state: 'open' | 'used' | 'cancelled' | 'expired'; at?: number; passkey?: string };
+const LINK_CODE = /^\/a\/([a-z]+(?:-[a-z]+){4})$/;
+const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const LINK_GRACE_MS = 60_000;
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`{3,}/g, "'''").replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu, '').replace(/[\uFE00-\uFE0F\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFFA0]|[\u{E0100}-\u{E01EF}]/gu, '').replace(/(\p{M}{2})\p{M}+/gu, '$1');
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
@@ -129,12 +135,15 @@ export class CrowSlackApp {
   private readonly pollMs: number;
 
   private readonly alerts?: Alerts;
+  private readonly fetchLink?: typeof fetch;
+  private readonly links = new Map<string, Link>();
   readonly bought = new Set<string>();
 
-  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number; alerts?: Alerts } = {}) {
+  constructor(api: Slack, runner: Runner, c: Config, o: { now?: () => number; log?: (line: string) => void; ownerRunner?: Runner; pollMs?: number; alerts?: Alerts; fetch?: typeof fetch } = {}) {
     this.api = api;
     this.runner = runner;
     if (o.ownerRunner) this.ownerRunner = o.ownerRunner;
+    if (o.fetch) this.fetchLink = o.fetch;
     this.pollMs = o.pollMs ?? 5000;
     if (o.alerts) this.alerts = o.alerts;
     this.c = c;
@@ -349,10 +358,11 @@ export class CrowSlackApp {
     const owners = line(...this.c.owner!.owners.map((o) => `<@${o}>`), asker);
     const check = sentence ? ` The page shows the sentence "${sentence}"; approve only if it matches.` : '';
     const body = `${owners} ${esc(ap.says)} Nothing changes until an owner approves it with their passkey (Face ID or Touch ID) on the page.${check}`;
-    await this.api.post({ channel, thread_ts: thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Open the approval page>`, blocks: [
+    const ts = await this.api.post({ channel, thread_ts: thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Open the approval page>`, blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
       { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Approve with passkey' }, url }] },
     ] });
+    this.follow({ kind: 'approve', url, until: this.untilOf(ap.expiresAt), body, channel, ts });
     const folder = String(ap.adopt?.newFolder ?? '');
     if (folder.startsWith('/')) void this.followAdoption(channel, thread, folder, asker).catch((e) => this.log(`adoption follow failed: ${(e as Error).message}`));
   }
@@ -397,9 +407,10 @@ export class CrowSlackApp {
     }
     const body = `${esc(says)} This link is only for you: it works once, so don't share it.`;
     const owners = this.c.owner!.owners;
+    const link = this.remember({ kind: 'register', url, until: this.untilOf(r.lines[0]?.register?.expiresAt), body });
     const sent = await Promise.allSettled(owners.map((owner) => this.api.ephemeral({ channel: e.channel, user: owner, thread_ts: thread, text: `${body} <${url}|Open the register page>`, blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
-      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url }] },
+      { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Register with passkey' }, url, ...(link ? { value: link.id } : {}) }] },
     ] })));
     const missed = owners.filter((_, i) => sent[i]!.status === 'rejected');
     for (const [i, o] of owners.entries()) if (sent[i]!.status === 'rejected') this.log(`register link not delivered to owner ${o}: ${String((sent[i] as PromiseRejectedResult).reason?.message ?? sent[i]).slice(0, 200)}`);
@@ -492,8 +503,79 @@ export class CrowSlackApp {
     return teamId === this.c.teamId && this.c.approvers.includes(user);
   }
 
+  private untilOf(expiresAtS: unknown, fallbackMs = this.now() + 86_400_000): number {
+    const s = Number(expiresAtS);
+    return Number.isSafeInteger(s) && s > 0 ? s * 1000 : fallbackMs;
+  }
+
+  private remember(l: Omit<Link, 'id'>): Link | null {
+    if (!this.fetchLink) return null;
+    const link: Link = { ...l, id: Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(12))).toString('hex') };
+    this.links.set(link.id, link);
+    if (this.links.size > 500) this.links.delete(this.links.keys().next().value!);
+    return link;
+  }
+
+  private follow(l: Omit<Link, 'id'>): void {
+    const link = this.remember(l);
+    if (!link) return;
+    link.following = true;
+    void this.followLink(link).catch((e) => this.log(`passkey link follow failed: ${(e as Error).message}`));
+  }
+
+  private async onLinkOpened(p: J, a: J): Promise<void> {
+    const link = this.links.get(String(a.value ?? ''));
+    const user = String(p.user?.id ?? '');
+    const respond = String(p.response_url ?? '');
+    if (!link || link.kind !== 'register' || !this.ownerOk({}, user, String(p.user?.team_id ?? p.team?.id ?? '')) || !RESPONSE_URL.test(respond)) return;
+    link.respond = respond;
+    if (link.following) return;
+    link.following = true;
+    void this.followLink(link).catch((e) => this.log(`passkey link follow failed: ${(e as Error).message}`));
+  }
+
+  async readLink(url: string): Promise<LinkState | null> {
+    const u = new URL(url);
+    const code = LINK_CODE.exec(u.pathname)?.[1];
+    const token = u.pathname === '/r' && u.searchParams.get('action') === 'register' ? u.searchParams.get('t') ?? '' : '';
+    const signal = AbortSignal.timeout(10_000);
+    const r = code ? await this.fetchLink!(`${u.origin}/requests/${code}`, { signal })
+      : LINK_TOKEN.test(token) ? await this.fetchLink!(`${u.origin}/owner/link`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }), signal })
+      : null;
+    if (!r?.ok) return null;
+    const j = (await r.json().catch(() => null)) as J;
+    const state = j?.state === 'approved' || j?.state === 'used' ? 'used' : j?.state === 'cancelled' || j?.state === 'expired' ? j.state : j?.state === 'pending' || j?.state === 'open' ? 'open' : null;
+    if (!state) return null;
+    const at = Number(j.approvedAt ?? j.usedAt);
+    return { state, ...(Number.isSafeInteger(at) && at > 0 ? { at: at * 1000 } : {}), ...(typeof j.passkey === 'string' && j.passkey ? { passkey: j.passkey } : {}) };
+  }
+
+  private linkLine(kind: LinkKind, s: LinkState): string {
+    if (s.state === 'expired') return 'This link has expired; ask again.';
+    if (s.state === 'cancelled') return `Cancelled on the page at ${hhmm(this.now())} UTC. Nothing changed.`;
+    const name = s.passkey ? Array.from(esc(noAddress(s.passkey)).replace(/"/g, "'")).slice(0, 64).join('').trim() : '';
+    return `${kind === 'register' ? 'Registered' : 'Approved'} with ${name ? `passkey "${name}"` : 'a passkey'} at ${hhmm(s.at ?? this.now())} UTC.`;
+  }
+
+  async followLink(link: Link, maxPolls = 5760): Promise<void> {
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((ok) => setTimeout(ok, this.pollMs * 6));
+      const s = await this.readLink(link.url).catch(() => null);
+      const end = s && s.state !== 'open' ? s : this.now() > link.until + LINK_GRACE_MS ? { state: 'expired' as const } : null;
+      if (!end) continue;
+      const said = this.linkLine(link.kind, end);
+      const text = `${link.body}\n${said}`;
+      const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: link.body, verbatim: true } }, { type: 'section', text: { type: 'mrkdwn', text: said, verbatim: true } }];
+      this.links.delete(link.id);
+      if (link.respond) await this.api.respond(link.respond, { replace_original: true, text, blocks });
+      else if (link.channel && link.ts) await this.api.update({ channel: link.channel, ts: link.ts, text, blocks });
+      return;
+    }
+  }
+
   private async onAction(p: J): Promise<void> {
     const a = p.actions?.[0];
+    if (a?.action_id === 'crow_owner_open') return this.onLinkOpened(p, a);
     if (a && (a.action_id === 'crow_owner_approve' || a.action_id === 'crow_owner_cancel')) return this.onOwnerAction(p, a);
     if (!a || (a.action_id !== 'crow_approve' && a.action_id !== 'crow_decline' && a.action_id !== 'crow_details')) return;
     const user = String(p.user?.id ?? '');
@@ -596,10 +678,11 @@ export class CrowSlackApp {
     const sentence = typeof ap.sentence === 'string' && /^[a-z]+( [a-z]+){2,7}$/.test(ap.sentence) ? ap.sentence : '';
     const check = sentence ? ` The page shows the sentence "${sentence}"; go ahead only if it matches.` : '';
     const body = `${owners} ${head} The page asks for the owner's passkey (Face ID or Touch ID), then adds ${usdText((BigInt(whole) * unit).toString(), d)} by bank transfer or card on Stripe's test page. ${wait}${check}`;
-    await this.api.post({ channel: job.channel, thread_ts: job.thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Add funds with passkey>`, blocks: [
+    const ts = await this.api.post({ channel: job.channel, thread_ts: job.thread, text: `${body} <${url.replace(/&/g, '&amp;')}|Add funds with passkey>`, blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
       { type: 'actions', elements: [{ type: 'button', action_id: 'crow_owner_open', style: 'primary', text: { type: 'plain_text', text: 'Add funds with passkey' }, url }] },
     ] });
+    this.follow({ kind: 'fund', url, until: this.untilOf(ap.expiresAt, until), body, channel: job.channel, ts });
   }
 
   private async chartPost(job: JobRef, c: J): Promise<void> {

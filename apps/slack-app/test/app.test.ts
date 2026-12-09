@@ -816,3 +816,129 @@ describe('a request that names another seller (gofer#26)', () => {
     assert.equal(r.calls.length, 2);
   });
 });
+
+describe('a passkey button after it is used', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  const responded: Array<{ url: string; body: J }> = [];
+  before(async () => {
+    s = await startStandIn();
+    const viaHooks = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).startsWith('https://hooks.slack.com/')) { responded.push({ url: String(url), body: JSON.parse(String(init?.body)) }); return new Response('ok'); }
+      return fetch(url, init);
+    }) as typeof fetch;
+    api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base, fetch: viaHooks });
+  });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; responded.length = 0; });
+  const made = (method: string) => s.calls.filter((c) => c.method === method);
+  const OWNER = { dir: '/owner', owners: ['UOWNER'] };
+  const NAME = 'Crow owner · 9 Dec 2026, 15:40';
+  const CODE = 'brave-otter-carries-golden-bells';
+  const CODE_LINK = `https://approve.crow.direct/a/${CODE}`;
+  const TOKEN = 'B'.repeat(43);
+  const REGISTER_LINK = `https://approve.crow.direct/r?action=register&t=${TOKEN}`;
+  const HOOK = 'https://hooks.slack.com/actions/T1/1764672000/abcdefghijklmnop';
+  const NOW_S = Math.floor(NOW / 1000);
+  const live = (b: J) => JSON.stringify(b.blocks ?? []).includes('"actions"');
+  const said = (b: J) => String(b.blocks?.at(-1)?.text?.text ?? '');
+  const approvePage = (byPath: Record<string, J[]>) => {
+    const asked: string[] = [];
+    const seen: Record<string, number> = {};
+    const f = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url));
+      asked.push(`${init?.method ?? 'GET'} ${u.pathname}${init?.body ? ` ${String(init.body)}` : ''}`);
+      const states = byPath[u.pathname] ?? [];
+      const j = states[Math.min(seen[u.pathname] = (seen[u.pathname] ?? -1) + 1, states.length - 1)];
+      return new Response(JSON.stringify(j ?? { type: 'not_found' }), { status: j ? 200 : 404 });
+    }) as typeof fetch;
+    return { f, asked };
+  };
+  const opened = (o: J = {}) => ({ type: 'interactive', envelope_id: `l${++n}`, payload: { type: 'block_actions', team: { id: 'T1' }, user: { id: o.user ?? 'UOWNER', team_id: 'T1' }, container: { type: 'message', is_ephemeral: true }, channel: { id: 'C1' }, response_url: o.respond ?? HOOK, actions: [{ action_id: 'crow_owner_open', value: o.value }] } });
+
+  it('after a registration and a vault setup, neither message keeps a live button, and each names the passkey used', async () => {
+    const own = fakeRunner((args) => {
+      if (args[0] === 'register') return { lines: [{ register: { url: REGISTER_LINK, says: 'To register as the owner, open the page within an hour and create a passkey.', expiresAt: NOW_S + 3600 } }] };
+      if (args[0] === 'setup') return { lines: [{ approve: { action: 'setup', says: 'Create a new vault owned by your passkey, then add $1,000 in test dollars.', url: CODE_LINK, sentence: 'brave otter carries golden bells', expiresAt: NOW_S + 86_400, setup: { newAgent: `0x${'a2'.repeat(20)}`, newFolder: '/agents/agent-0a1b2c3d' } } }] };
+      if (args[0] === 'adopt-vault') return { lines: [{ status: 'done', caps: { perPayment: '5000', perPeriod: '25000', lifetime: '100000' } }] };
+      return {};
+    });
+    const page = approvePage({
+      '/owner/link': [{ state: 'open' }, { state: 'used', usedAt: NOW_S - 120, passkey: NAME }],
+      [`/requests/${CODE}`]: [{ state: 'pending', expiresAt: NOW_S + 86_400 }, { state: 'approved', expiresAt: NOW_S + 86_400, approvedAt: NOW_S, passkey: NAME }],
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1, fetch: page.f });
+
+    await a.handle(mention({ user: 'UOWNER', ts: '1764672001.000100', text: '<@UCROW> register owner' }));
+    const button = made('chat.postEphemeral')[0]!.body.blocks[1].elements[0];
+    assert.deepEqual([button.text.text, button.url], ['Register with passkey', REGISTER_LINK]);
+    assert.match(button.value, /^[0-9a-f]{24}$/);
+    await a.handle(opened({ value: button.value, user: 'UAPPROVER' }));
+    await a.handle(opened({ value: button.value, respond: 'https://evil.example/actions/T1/1/abcdefghijklmnop' }));
+    await a.handle(opened({ value: 'f'.repeat(24) }));
+    await new Promise((ok) => setTimeout(ok, 30));
+    assert.deepEqual(page.asked, []);
+    await a.handle(opened({ value: button.value }));
+    await until(() => responded.length === 1);
+    const reg = responded[0]!;
+    assert.equal(reg.url, HOOK);
+    assert.equal(reg.body.replace_original, true);
+    assert.ok(!live(reg.body));
+    assert.equal(said(reg.body), `Registered with passkey "${NAME}" at 08:58 UTC.`);
+    assert.match(reg.body.blocks[0].text.text, /^To register as the owner, open the page within an hour/);
+
+    await a.handle(mention({ user: 'UOWNER', ts: '1764672002.000100', text: '<@UCROW> set up vault per-payment 5000 per-day 25000 lifetime 100000 fund 1000 days 30' }));
+    await until(() => made('chat.update').length === 1);
+    const card = made('chat.postMessage').find((c) => live(c.body))!;
+    const done = made('chat.update')[0]!.body;
+    assert.deepEqual([done.channel, /^\d{10}\.000100$/.test(done.ts)], ['C1', true]);
+    assert.ok(!live(done));
+    assert.equal(said(done), `Approved with passkey "${NAME}" at 09:00 UTC.`);
+    assert.equal(done.blocks[0].text.text, card.body.blocks[0].text.text);
+    assert.deepEqual(page.asked, [`POST /owner/link {"token":"${TOKEN}"}`, `POST /owner/link {"token":"${TOKEN}"}`, `GET /requests/${CODE}`, `GET /requests/${CODE}`]);
+    for (const b of [reg.body, done]) assert.doesNotMatch(JSON.stringify(b), /0x[0-9a-fA-F]{4}|wallet|address|chain/i);
+  });
+
+  it('says a link expired, was cancelled or was used without a stored name, in place of the button', async () => {
+    const rows: Array<[string, string, number, J[], string]> = [
+      ['the page says it expired', CODE_LINK, NOW_S + 3600, [{ state: 'expired' }], 'This link has expired; ask again.'],
+      ['the expiry passed while the page still waits', CODE_LINK, NOW_S - 120, [{ state: 'pending' }], 'This link has expired; ask again.'],
+      ['an unsigned link the page cannot report on passes its expiry', 'https://approve.crow.direct/r?action=pause&vault=0xbe&grant=1', NOW_S - 120, [], 'This link has expired; ask again.'],
+      ['the owner cancelled on the page', CODE_LINK, NOW_S + 3600, [{ state: 'cancelled' }], 'Cancelled on the page at 09:00 UTC. Nothing changed.'],
+      ['a passkey with no stored name approved it', CODE_LINK, NOW_S + 3600, [{ state: 'approved', approvedAt: NOW_S - 60 }], 'Approved with a passkey at 08:59 UTC.'],
+      ['a name that carries an address and quotes', CODE_LINK, NOW_S + 3600, [{ state: 'approved', approvedAt: NOW_S, passkey: `"Mine" 0x${'ab'.repeat(20)} <!here>` }], "Approved with passkey \"'Mine' [hidden] &lt;!here&gt;\" at 09:00 UTC."],
+    ];
+    for (const [i, [name, url, expiresAt, states, want]] of rows.entries()) {
+      s.calls.length = 0;
+      const page = approvePage({ [`/requests/${CODE}`]: states });
+      const own = fakeRunner(() => ({ lines: [{ approve: { action: 'pause', says: "Pause the agent's spending until you resume it.", url, expiresAt } }] }));
+      const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1, fetch: page.f });
+      await a.handle(mention({ user: 'UOWNER', ts: `17646721${String(i).padStart(2, '0')}.000100`, text: '<@UCROW> pause spending' }));
+      await until(() => made('chat.update').length === 1);
+      const done = made('chat.update')[0]!.body;
+      assert.ok(!live(done), name);
+      assert.equal(said(done), want, name);
+    }
+  });
+
+  it('takes the add-funds button away once the owner approved the payment', async () => {
+    const page = approvePage({ [`/requests/${CODE}`]: [{ state: 'approved', approvedAt: NOW_S, passkey: NAME }] });
+    const own = fakeRunner((args) => (args[0] === 'fund' ? { lines: [{ fund: { action: 'fund', says: 'Add $1,044.', url: CODE_LINK, sentence: 'brave otter carries golden bells', expiresAt: NOW_S + 1800 } }] } : {}));
+    const short = { kind: 'funds.needed', totalBaseUnits: '2043500000', balanceBaseUnits: '1000000000', shortfallBaseUnits: '1043500000', until: '2026-12-02T09:30:00.000Z' };
+    const a = new CrowSlackApp(api, fakeRunner(() => ({ code: 4, lines: [{ kind: 'job.start', requester: 'slack:T1:UASKER' }, short] })), config({ requesters: ['UASKER'], owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1, fetch: page.f });
+    await a.handle(mention({ user: 'UASKER', ts: '1764672200.000100' }));
+    await until(() => made('chat.update').length === 1);
+    const done = made('chat.update')[0]!.body;
+    assert.ok(!live(done));
+    assert.equal(said(done), `Approved with passkey "${NAME}" at 09:00 UTC.`);
+    assert.match(done.blocks[0].text.text, /Add at least \$1,043\.50 to go ahead\./);
+  });
+
+  it('follows no link when the app has no way to read the page', async () => {
+    const own = fakeRunner(() => ({ lines: [{ approve: { action: 'pause', says: 'Pause.', url: CODE_LINK, expiresAt: NOW_S - 120 } }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764672300.000100', text: '<@UCROW> pause spending' }));
+    await new Promise((ok) => setTimeout(ok, 30));
+    assert.equal(made('chat.update').length, 0);
+  });
+});
