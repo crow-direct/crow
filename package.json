@@ -13,6 +13,7 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
+    "near": "node scripts/near-tests.mjs",
     "validate:spec": "node scripts/validate-spec.mjs",
     "openapi": "node scripts/openapi.mjs",
     "snap": "tsc -b packages/testkit && node packages/testkit/dist/cli.js",
