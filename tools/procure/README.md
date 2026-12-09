@@ -96,6 +96,22 @@ node tools/procure/owner.ts watch <owner folder>
 - `setup` builds an agent folder under a temporary name and renames it into place, so a second `setup` into the same folder fails instead of replacing the first agent key.
 - The runner keeps its current agent until the chain shows the new agent's budget, tied to its rules file. `adopt` checks that and then moves `agentLink` to the new folder. The chat app runs it every 30 s for up to 24 h after posting the link, and says in the thread when the new budget is live. After a restart of the chat app, run `adopt` by hand.
 
+### A new vault owned by a passkey
+
+`@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30` sets up a new vault for the runner, owned by the passkey of the owner who approves it. `fund` (default: the lifetime) and `days` (default 30) are optional; every amount is whole dollars. The command names no seller: the vault takes its sellers from the one rules file in `<owner folder>/staged/`. Owners and agents in `requesters` can ask; only an owner's passkey approves.
+
+```bash
+node tools/procure/owner.ts setup <owner folder> <per payment> <per day> <lifetime> <fund> <days>
+node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder>
+```
+
+- `setup` makes a new agent folder `agent-<8 hex digits>` next to the owner folder: a new agent key and deal key, the current `agent.json` with the new key and no vault yet, the staged rules file as `rules.json`, and the current gas key. `procure.ts setup` builds the folder under a temporary name and renames it into place; `setup` then writes the folder's `.planned` mark, with `"kind": "setup"`, the new agent and the rules SHA-256.
+- It prints the approve.crow.direct setup link: `<base>/r?action=setup&agent=<new agent>&vaultName=Procurement&perPurchase=…&perDay=…&total=…&days=…&fund=…&rules=<SHA-256>&seller=<payout>,<adjudicator>,<fallback>,<appeal>…&expires=…`, with one seller entry per seller and adjudicator set in the staged rules file, at most 20. With `"signed": true` it opens the request with the new agent key instead and prints its sentence code.
+- approve.crow.direct uses `rules` as the new budget's salt (`apps/test-ramp/src/owner.ts`, `setup`), so the runner's rules check (`bindingOf`) passes for the new folder.
+- `setup` refuses amounts that are not whole dollars from 1, more than 99999 days, per payment above per day or per day above the lifetime, a staged folder with no rules file or more than one, and a rules file with no seller the vault could pay.
+- `adopt-vault` asks approve.crow.direct which vaults hold a budget for the new agent, then checks each on the chain. It moves `agentLink` to the new folder, and writes the vault into its `agent.json`, only for a vault the Crow Vault factory made (`isVault`), whose principal is a contract (a passkey wallet), with an open budget for that agent salted with its rules file's SHA-256 and a seller list. It refuses a vault owned by a key, an unsalted budget and two such vaults at once. Like `adopt`, it takes only a folder with a `.planned` mark, here one `setup` wrote, and removes the mark after the move, so a folder is adopted once and `adopt` and `adopt-vault` never take each other's folders. The chat app runs it every 30 s for up to 24 h and says in the thread when the vault is live.
+- `adopt-vault` does not change `owner.json`. Until the next deploy rewrites it from the new agent folder, limit, seller and pause commands refuse with "the current agent belongs to another vault".
+
 ## Who decides
 
 Rafa set the principle on 2026-12-02: "It's ok if some issues are escalated to model recommendations, as long as either User Primary Agent or the Principal itself (e.g. User / Human) is the one making core decisions."
