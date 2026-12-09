@@ -29,6 +29,7 @@ import {
   type TokenAmount,
 } from '@holdback/core';
 import { encodePublicKey, encryptionKeyPairFromSecretKey, seal, sha256, wrapKeyForRecipients, type ContentKey, type EncryptionKeyPair } from '@holdback/core/crypto';
+import { StoreError } from '@holdback/core/store';
 import { tusd } from '@holdback/settlement/sim';
 import { readFileSync } from 'node:fs';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -177,6 +178,7 @@ export class TestSettlement implements AdjudicatorSettlement {
   readonly policies = new Map<string, AdjudicatorPolicy>();
   readonly submitted: Array<AdjudicatorAcceptance | Decision> = [];
   phaseOne = false;
+  missingBlob: 'outage' | 'not_found' = 'outage';
   failNextDecisions = 0;
   failNextPublishes = 0;
   failNextExpiries = 0;
@@ -347,7 +349,7 @@ export class TestSettlement implements AdjudicatorSettlement {
 
   async ciphertext(uri: string) {
     const b = this.blobs.get(uri);
-    if (!b) throw new Error(`no blob ${uri}`);
+    if (!b) throw this.missingBlob === 'not_found' ? new StoreError('not_found') : new Error(`no blob ${uri}`);
     return b;
   }
 

@@ -169,7 +169,7 @@ const vendorWords = (v: Vendor | undefined, id: string) => `${plain(v?.name ?? i
 
 function taskWords(t: Task, r: Rules, decimals: number): string {
   const checks = t.expect.checks.map(checkName).filter(Boolean);
-  return `${plain(t.id, 40)} from ${vendorWords(r.vendors.find((x) => x.id === t.vendor), t.vendor)}: it ${policyWords(t.policy, t.autoLimit, t.most, decimals)}; it checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}; ${approversWords(t)} ${t.approvers?.length ? 'decide' : 'decides'}; ${quoteWords(t)}. Described as: [${plain(t.description)}]`;
+  return `${plain(t.id, 40)} from ${vendorWords(r.vendors.find((x) => x.id === t.vendor), t.vendor)}: it ${policyWords(t.policy, t.autoLimit, t.most, decimals)}; it checks each delivery for ${checks.length ? checks.join(', ') : 'nothing'}${t.expect.exact ? `, and refuses any offer whose checks${t.expect.deliverable !== undefined ? ', deliverable' : ''} or judged criteria differ from these` : ''}; ${approversWords(t)} ${t.approvers?.length ? 'decide' : 'decides'}; ${quoteWords(t)}. Described as: [${plain(t.description)}]`;
 }
 
 function taskBefore(old: Task, t: Task, r: Rules, decimals: number): string {
@@ -188,7 +188,9 @@ function taskBefore(old: Task, t: Task, r: Rules, decimals: number): string {
   const checks = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) => (!now.has(k) ? [`check ${label(k, was.get(k))} removed`] : !was.has(k) ? [`check ${label(k, now.get(k))} added`] : same(was.get(k), now.get(k)) ? [] : [`check ${label(k, now.get(k))} changed, was ${checkName(was.get(k))}`]));
   out.push(...checks);
   const covered = new Set(['policy', 'autoLimit', 'most', 'vendor', 'quote', 'inbox', 'approvers', 'id']);
-  const exp = !same({ ...old.expect, checks: [] }, { ...t.expect, checks: [] });
+  if (Boolean(old.expect.exact) !== Boolean(t.expect.exact)) out.push(old.expect.exact ? 'it refused any offer whose checks differ from its own; now an approver may fund one' : 'an approver could fund an offer whose checks differ from its own');
+  const rest0 = (e: Task['expect']) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'checks' && k !== 'exact'));
+  const exp = !same(rest0(old.expect), rest0(t.expect));
   const rest = [...new Set([...Object.keys(old), ...Object.keys(t)])].filter((k) => !covered.has(k) && k !== 'expect' && !same((old as J)[k], (t as J)[k])).sort();
   if (exp) rest.push('expect (deliverable, rubric or submissions)');
   if (rest.length) out.push(`also changed: ${rest.map((k) => plain(k, 60)).join(', ')}`);

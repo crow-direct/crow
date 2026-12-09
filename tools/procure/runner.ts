@@ -10,7 +10,7 @@ import { classify, safeText } from './gate.ts';
 import { isStructured, parseRequest } from './request.ts';
 import { COLORS, lineChart, seriesFrom } from './chart.ts';
 import { verifyWork, type Verified } from './verifywork.ts';
-import { buildScope, decide, jobLimits, lateText, limitsFor, offerLapse, offerRefusals, onlyLate, rulesHash, templateMatches, type Label, type Late, type Limits, type Offer, type Rules, type Task } from './rules.ts';
+import { buildScope, decide, exactRefusals, jobLimits, lateText, limitsFor, offerLapse, offerRefusals, onlyLate, rulesHash, templateMatches, type Label, type Late, type Limits, type Offer, type Rules, type Task } from './rules.ts';
 
 export type { Binding };
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -307,7 +307,7 @@ async function headroomFor(j: Job, ref: QuoteRef): Promise<string[]> {
 }
 
 async function decideAndAct(j: Job, ref: QuoteRef, label: Label, labelTask: string | null, o: { ask?: boolean; approve?: Approver }, limits: Limits, gate?: string): Promise<Act> {
-  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...(await headroomFor(j, ref))];
+  const refusals = [...offerRefusals(j.e.rules, ref.task, ref.offer, limits, j.nowSec, ref.vaultAllows), ...exactRefusals(ref.task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   const d = decide(j.e.rules, ref.task, ref.offer, { refusals, template: templateMatches(ref.task, ref.offer, ref.values), label, labelTask, ask: o.ask === true });
   j.say('decision', { quote: ref.ref, action: d.action, why: d.why });
   if (d.action === 'refuse') {
@@ -479,7 +479,7 @@ async function plainJob(j: Job, o: JobOptions): Promise<JobEnd> {
         sellerSaid = q.sellerSaid;
         return result({ failed: text(q.reason, 400) }, true);
       }
-      const refusals = offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows);
+      const refusals = [...offerRefusals(o.rules, task, q.offer, limits, j.nowSec, q.vaultAllows), ...exactRefusals(task, q.offer, built.values)];
       const template = templateMatches(task, q.offer, built.values);
       const ref: QuoteRef = { ref: `q${quotes.length + 1}`, task, values: built.values, offer: q.offer, vaultAllows: q.vaultAllows };
       quotes.push(ref);
@@ -584,7 +584,7 @@ export async function approveJob(o: ApproveOptions): Promise<ApproveEnd> {
   const q = j.state.quote;
   const limits: Limits = { budget: BigInt(q.limits.budget), ...(q.limits.deliverBy !== undefined ? { deliverBy: q.limits.deliverBy } : {}) };
   const ref: QuoteRef = { ref: q.ref, task, values: q.values, offer: q.offer, vaultAllows: q.vaultAllows };
-  const refusals = [...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...(await headroomFor(j, ref))];
+  const refusals = [...offerRefusals(o.rules, task, ref.offer, limits, Math.floor(now / 1000), ref.vaultAllows), ...exactRefusals(task, ref.offer, ref.values), ...(await headroomFor(j, ref))];
   if (refusals.length) {
     j.say('refused', { by: 'runner', field: 'recheck', why: refusals.join('; ') });
     return j.end('refused', 'the offer no longer passes the rules: nothing was paid', { refusals });
