@@ -6,14 +6,15 @@ import { b64urlToBytes, publicKeyFromSpki, verifyAssertion, type Assertion } fro
 export const REGISTRATION_LIFE_S = 30 * 60;
 export const TOKEN_MAX_LIFE_S = 24 * 3600;
 export const PASSKEY_LIFE_S = 90 * 86_400;
-export const USED_LINK_KEPT_S = 86_400;
+export const USED_LINK_KEPT_S = 3600;
 export const OWNER_LABEL = 'Crow owner';
 const CHALLENGE_LIFE_S = 5 * 60;
 const MAX_OPEN = 2_000;
 const MAX_TOKENS = 1_000;
 const MAX_TOKENS_PER_VAULT = 3;
-export const MAX_USED_TOKENS = 1_000;
-export const MAX_USED_TOKENS_PER_VAULT = 3;
+export const MAX_STORED_TOKENS = 5_000;
+export const MAX_STORED_TOKENS_PER_VAULT = 100;
+export const STORED_FULL = 'Too many register links were made for this vault, or for all vaults, in the last day. Nothing changed. Try again tomorrow.';
 const MAX_BOT_TOKENS_PER_VAULT = 1;
 const MAX_CHALLENGES_PER_TOKEN = 3;
 const MAX_PASSKEYS_PER_VAULT = 20;
@@ -37,7 +38,7 @@ export const pruneMessage = (vault: string, keep: string[], nonce: string, expir
 
 export type Key = { x: bigint; y: bigint };
 
-export interface IssuedToken { issuer: Address; vault: Address; asked: Asker; expiresAt: number; usedAt?: number; passkey?: string }
+export interface IssuedToken { issuer: Address; vault: Address; asked: Asker; expiresAt: number; usedAt?: number; passkey?: string; closed?: true }
 export interface Registration { code: string; wallet: Address; issuer: Address; vault: Address; credentialId: string; x: string; y: string; expiresAt: number; label?: string }
 export interface StoredPasskey { x: string; y: string; wallet: Address; vault: Address; expiresAt: number; label?: string }
 export type LinkState = { state: 'open' | 'used' | 'expired'; usedAt?: number; passkey?: string };
@@ -83,9 +84,17 @@ export class OwnerRegistry {
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= t || expiresAt > t + TOKEN_MAX_LIFE_S) throw new RangeError(`expiresAt must be a future time at most ${TOKEN_MAX_LIFE_S / 3600} hours ahead, in unix seconds.`);
     if (this.tokens.has(token)) throw new RangeError('This token was issued already.');
     const v: IssuedToken = { issuer: issuer.toLowerCase() as Address, vault: vault.toLowerCase() as Address, asked, expiresAt };
-    const same = [...this.tokens.entries()].filter(([, x]) => !x.usedAt && x.vault === v.vault && (x.asked ?? 'owner') === asked).sort((a, b) => a[1].expiresAt - b[1].expiresAt);
-    for (const [old] of same.slice(0, Math.max(0, same.length - (asked === 'bot' ? MAX_BOT_TOKENS_PER_VAULT : MAX_TOKENS_PER_VAULT) + 1))) this.drop('owner-token:', this.tokens, old);
-    if (!this.exempt.has(v.vault) && [...this.tokens.values()].filter((x) => !x.usedAt && !this.exempt.has(x.vault)).length >= MAX_TOKENS) throw new RangeError('Too many register links are waiting right now. Nothing changed. Try again later.');
+    if (!this.exempt.has(v.vault)) {
+      const stored = [...this.tokens.values()].filter((x) => !this.exempt.has(x.vault));
+      if (stored.length >= MAX_STORED_TOKENS || stored.filter((x) => x.vault === v.vault).length >= MAX_STORED_TOKENS_PER_VAULT) throw new RangeError(STORED_FULL);
+    }
+    const same = [...this.tokens.entries()].filter(([, x]) => !x.usedAt && !x.closed && x.vault === v.vault && (x.asked ?? 'owner') === asked).sort((a, b) => a[1].expiresAt - b[1].expiresAt);
+    for (const [old, x] of same.slice(0, Math.max(0, same.length - (asked === 'bot' ? MAX_BOT_TOKENS_PER_VAULT : MAX_TOKENS_PER_VAULT) + 1))) this.keep(old, { ...x, closed: true });
+    if (!this.exempt.has(v.vault) && [...this.tokens.values()].filter((x) => !x.usedAt && !x.closed && !this.exempt.has(x.vault)).length >= MAX_TOKENS) throw new RangeError('Too many register links are waiting right now. Nothing changed. Try again later.');
+    this.keep(token, v);
+  }
+
+  private keep(token: string, v: IssuedToken): void {
     this.tokens.set(token, v);
     this.save(`owner-token:${token}`, v);
   }
@@ -93,13 +102,13 @@ export class OwnerRegistry {
   live(token: unknown): IssuedToken | null {
     if (typeof token !== 'string' || !TOKEN.test(token)) return null;
     const v = this.tokens.get(token);
-    return v && !v.usedAt && v.expiresAt > this.now() ? v : null;
+    return v && !v.usedAt && !v.closed && v.expiresAt > this.now() ? v : null;
   }
 
   linkState(token: unknown): LinkState {
     const v = typeof token === 'string' && TOKEN.test(token) ? this.tokens.get(token) : undefined;
     if (v?.usedAt) return { state: 'used', usedAt: v.usedAt, ...(v.passkey ? { passkey: v.passkey } : {}) };
-    return { state: v && v.expiresAt > this.now() ? 'open' : 'expired' };
+    return { state: v && !v.closed && v.expiresAt > this.now() ? 'open' : 'expired' };
   }
 
   challenge(token: unknown): string {
@@ -147,10 +156,7 @@ export class OwnerRegistry {
     while (this.open_.has(code)) code = makeCode();
     const name = label || claimed?.label;
     const r: Registration = { code, wallet: w, issuer: issued.issuer, vault: issued.vault, credentialId, x: hexOf(key.x), y: hexOf(key.y), expiresAt: this.now() + REGISTRATION_LIFE_S, ...(name ? { label: name } : {}) };
-    const used: IssuedToken = { ...issued, usedAt: this.now(), ...(name ? { passkey: name } : {}) };
-    this.tokens.set(token, used);
-    this.save(`owner-token:${token}`, used);
-    this.capUsed(used.vault);
+    this.keep(token, { ...issued, usedAt: this.now(), ...(name ? { passkey: name } : {}) });
     this.open_.set(code, r);
     this.save(`owner-reg:${code}`, r);
     return r;
@@ -202,14 +208,6 @@ export class OwnerRegistry {
     return n;
   }
 
-  private capUsed(vault: Address): void {
-    const used = [...this.tokens.entries()].filter(([, x]) => x.usedAt).sort((a, b) => a[1].usedAt! - b[1].usedAt!);
-    const mine = used.filter(([, x]) => x.vault === vault);
-    for (const [t] of mine.slice(0, Math.max(0, mine.length - MAX_USED_TOKENS_PER_VAULT))) this.drop('owner-token:', this.tokens, t);
-    const others = used.filter(([t, x]) => this.tokens.has(t) && !this.exempt.has(x.vault));
-    for (const [t] of others.slice(0, Math.max(0, others.length - MAX_USED_TOKENS))) this.drop('owner-token:', this.tokens, t);
-  }
-
   private drop<V>(prefix: string, map: Map<string, V>, key: string): void {
     map.delete(key);
     this.save(`${prefix}${key}`, null);
@@ -217,7 +215,7 @@ export class OwnerRegistry {
 
   private sweep(): void {
     const t = this.now();
-    for (const [k, v] of this.tokens) if ((v.usedAt ? v.usedAt + USED_LINK_KEPT_S : v.expiresAt) <= t) this.drop('owner-token:', this.tokens, k);
+    for (const [k, v] of this.tokens) if (v.expiresAt + (v.usedAt || v.closed ? USED_LINK_KEPT_S : 0) <= t) this.drop('owner-token:', this.tokens, k);
     for (const [k, v] of this.open_) if (v.expiresAt <= t) this.drop('owner-reg:', this.open_, k);
     for (const [k, v] of this.keys) if (v.expiresAt <= t) this.drop('passkey:', this.keys, k);
   }

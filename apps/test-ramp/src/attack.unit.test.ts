@@ -223,7 +223,7 @@ import { generateKeyPairSync, randomBytes as rnd, sign as nodeSign, type KeyObje
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { LookupLimiter, passkeyName, PASSKEY_NAME_WORDS } from './codes.ts';
 import { FUND_MISMATCH, FUND_NOT_SIGNED, FUND_STALE, FundGate, gateCheckout, NOT_FUND_CODE, NOT_OWNER_PASSKEY, OWNER_UNREAD, UNSIGNED_FUND } from './fund-gate.ts';
-import { keyForSetup, MAX_USED_TOKENS, MAX_USED_TOKENS_PER_VAULT, OWNERS_FULL, pruneMessage, NO_TOKEN, USED_LINK_KEPT_S, type IssuedToken, type Registration, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
+import { keyForSetup, MAX_STORED_TOKENS, MAX_STORED_TOKENS_PER_VAULT, OWNERS_FULL, STORED_FULL, pruneMessage, NO_TOKEN, USED_LINK_KEPT_S, type IssuedToken, type Registration, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 
 describe('attack: owner registration', () => {
@@ -324,7 +324,7 @@ describe('attack: owner registration', () => {
     }
     const open = await Promise.all([t.issue(), t.issue(), t.issue()]);
     for (const { token } of open) expect((await t.call('/owner/link', { token })).body).toEqual({ state: 'open' });
-    expect(await Promise.all(used.map(async (token) => (await t.call('/owner/link', { token })).body['state']))).toEqual(['expired', 'used', 'used', 'used']);
+    expect(await Promise.all(used.map(async (token) => (await t.call('/owner/link', { token })).body['state']))).toEqual(['used', 'used', 'used', 'used']);
     for (const token of used) await expect(t.call('/owner/challenge', { token })).rejects.toThrow(NO_TOKEN);
   });
 
@@ -345,7 +345,7 @@ describe('attack: owner registration', () => {
     expect(() => after.open(token, `0x${'0b'.repeat(20)}`, rnd(16).toString('base64url'), { x: 3n, y: 4n })).toThrow(NO_TOKEN);
   });
 
-  it('attack.register-used-link-storage: used links are capped at three per vault and 1,000 across other vaults, Crow\'s own vault keeps its own, and a day later they are gone', () => {
+  it('attack.register-used-link-storage: a vault keeps at most 100 links and other vaults 5,000 in all, used and superseded included, Crow\'s own vault still makes links, and an hour after expiry they are gone', () => {
     const stored = new Map<string, unknown>();
     const save = (key: string, value: unknown) => void (value === null ? stored.delete(key) : stored.set(key, value));
     let now = 1_800_000_000;
@@ -358,20 +358,66 @@ describe('attack: owner registration', () => {
       reg.open(token, `0x${hex(i)}`, rnd(16).toString('base64url'), { x: BigInt(i + 1), y: 1n });
       return token;
     };
+    const issueOnly = (vault: `0x${string}`) => reg.issue(rnd(32).toString('base64url'), `0x${'c1'.repeat(20)}`, vault, now + 3600);
     const tokens = () => [...stored.keys()].filter((k) => k.startsWith('owner-token:')).length;
-    const crow = [0, 1, 2, 3].map((i) => use(CROW, i));
-    expect(crow.map((t) => reg.linkState(t).state)).toEqual(['expired', 'used', 'used', 'used']);
-    const one = [10, 11, 12, 13, 14].map((i) => use(VAULT_A as `0x${string}`, i));
-    expect(one.map((t) => reg.linkState(t).state)).toEqual(['expired', 'expired', 'used', 'used', 'used']);
-    const many = Array.from({ length: MAX_USED_TOKENS + 5 }, (_, i) => use(`0x${hex(0x1000 + i)}`, 0x1000 + i));
-    expect(tokens()).toBe(MAX_USED_TOKENS + MAX_USED_TOKENS_PER_VAULT);
-    expect(crow.slice(1).map((t) => reg.linkState(t).state)).toEqual(['used', 'used', 'used']);
-    expect(one.map((t) => reg.linkState(t).state).filter((s) => s === 'used')).toHaveLength(0);
-    expect(reg.linkState(many[4]!).state).toBe('expired');
-    expect(reg.linkState(many[5]!).state).toBe('used');
-    now += USED_LINK_KEPT_S + 1;
-    reg.issue(rnd(32).toString('base64url'), `0x${'c1'.repeat(20)}`, CROW, now + 3600);
+    const one = Array.from({ length: MAX_STORED_TOKENS_PER_VAULT }, (_, i) => use(VAULT_A as `0x${string}`, i));
+    expect(() => issueOnly(VAULT_A as `0x${string}`)).toThrow(STORED_FULL);
+    expect(new Set(one.map((t) => reg.linkState(t).state))).toEqual(new Set(['used']));
+    const crow = Array.from({ length: MAX_STORED_TOKENS_PER_VAULT + 5 }, (_, i) => use(CROW, 100 + i));
+    expect(new Set(crow.map((t) => reg.linkState(t).state))).toEqual(new Set(['used']));
+    for (let i = MAX_STORED_TOKENS_PER_VAULT; i < MAX_STORED_TOKENS; i++) issueOnly(`0x${hex(0x1000 + Math.floor(i / MAX_STORED_TOKENS_PER_VAULT))}`);
+    expect(tokens()).toBe(MAX_STORED_TOKENS + crow.length);
+    expect(() => issueOnly(`0x${hex(0x9999)}`)).toThrow(STORED_FULL);
+    expect(() => issueOnly(CROW)).not.toThrow();
+    expect(new Set([...one, ...crow].map((t) => reg.linkState(t).state))).toEqual(new Set(['used']));
+    now += 3600 + USED_LINK_KEPT_S;
+    issueOnly(CROW);
     expect(tokens()).toBe(1);
+  });
+
+  const signedIssue = async (t: ReturnType<typeof make>) => {
+    const token = rnd(32).toString('base64url');
+    const expiresAt = t.registry.now() + 3600;
+    const body = { token, asked: 'owner', agent: t.crow.address, vault: VAULT_A, expiresAt, signature: await t.crow.signMessage({ message: tokenMessage(token, 'owner', expiresAt) }) };
+    expect((await t.call('/owner/tokens', body)).status).toBe(201);
+    return { token, body };
+  };
+
+  it('attack.register-used-link-replay: replaying the signed request that issued a used link, after three later links of the same vault were used, opens no challenge', async () => {
+    const t = make();
+    const { token, body } = await signedIssue(t);
+    expect((await t.register(token, passkey())).status).toBe(201);
+    for (let i = 0; i < 3; i++) {
+      const { token: later } = await t.issue();
+      expect((await t.register(later, passkey())).status).toBe(201);
+    }
+    await expect(t.call('/owner/tokens', body)).rejects.toThrow();
+    await expect(t.call('/owner/challenge', { token })).rejects.toThrow(NO_TOKEN);
+  });
+
+  it('attack.register-used-link-evicted-replay: an agent with budget in 334 other vaults uses 1,000 links, and a replay of the request that issued another vault\'s used link opens no challenge', async () => {
+    const t = make();
+    const { token, body } = await signedIssue(t);
+    expect((await t.register(token, passkey())).status).toBe(201);
+    const hex = (i: number) => i.toString(16).padStart(40, '0');
+    for (let i = 0; i < 1_000; i++) {
+      const filler = rnd(32).toString('base64url');
+      t.registry.issue(filler, `0x${'c1'.repeat(20)}`, `0x${hex(0x1000 + Math.floor(i / 3))}`, t.registry.now() + 3600);
+      t.registry.open(filler, `0x${hex(0x9000 + i)}`, rnd(16).toString('base64url'), { x: BigInt(i + 1), y: 1n });
+    }
+    await expect(t.call('/owner/tokens', body)).rejects.toThrow();
+    await expect(t.call('/owner/challenge', { token })).rejects.toThrow(NO_TOKEN);
+  });
+
+  it('attack.register-used-link-same-second: a link used in the same second as three other links of its vault, but issued before them, still reads as used and cannot be issued again', async () => {
+    const now = 1_800_000_000;
+    const t = make({ now: () => now });
+    const { token: first, body } = await signedIssue(t);
+    const rest = [(await t.issue()).token, (await t.issue()).token, (await t.issue(t.crow, VAULT_A, 'bot')).token];
+    for (const token of rest) expect((await t.register(token, passkey())).status).toBe(201);
+    expect((await t.register(first, passkey())).status).toBe(201);
+    expect((await t.call('/owner/link', { token: first })).body['state']).toBe('used');
+    await expect(t.call('/owner/tokens', body)).rejects.toThrow();
   });
 
   it('attack.register-unissued-code: no link, a made-up link, a used link, or a link signed by an agent with no budget opens no code', async () => {

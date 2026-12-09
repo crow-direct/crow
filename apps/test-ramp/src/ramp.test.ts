@@ -26,6 +26,7 @@ describe('passkey names', () => {
   it.each([
     ['a name as typed', "Rafa's laptop", "Rafa's laptop"],
     ['control and direction characters', 'Rafa\u0000‮ laptop\n', 'Rafa laptop'],
+    ['hidden variation selectors', 'Rafa️\u{E0101}\u{E0102} laptop', 'Rafa laptop'],
     ['only spaces', '   ', 'Crow owner'],
     ['not text', 42, 'Crow owner'],
     ['a name past 64 bytes', 'é'.repeat(40), 'é'.repeat(32)],
