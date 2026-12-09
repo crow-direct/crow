@@ -1,1 +1,2 @@
 CREST_RPC=op://crow-runner/runner-sepolia-rpc/credential
+HOLDBACK_AGENT_PILOT_SCAN_1_QUOTE=op://crow-runner/runner-pilot-scan-1-quote/credential
