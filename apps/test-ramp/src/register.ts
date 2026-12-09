@@ -9,6 +9,7 @@ const CHALLENGE_LIFE_S = 5 * 60;
 const MAX_OPEN = 2_000;
 const MAX_TOKENS = 1_000;
 const MAX_TOKENS_PER_VAULT = 3;
+const MAX_BOT_TOKENS_PER_VAULT = 1;
 const MAX_CHALLENGES_PER_TOKEN = 3;
 const MAX_PASSKEYS_PER_VAULT = 20;
 const MAX_CHALLENGES = 5_000;
@@ -22,14 +23,16 @@ export const UNKNOWN_PASSKEY = 'This passkey is not registered with Crow yet. Ch
 export const NO_TOKEN = 'This register link was not made by Crow, has expired or was already used. Ask Crow for a new register link.';
 export const NOT_SIGNED = 'The passkey did not sign this registration. Nothing changed. Try again.';
 export const NOT_REGISTERED_FOR_SETUP = 'This passkey is not the one registered as the owner. Register it first: ask Crow for the register link, then ask for the setup again.';
-export const OWNERS_FULL = 'Crow cannot take new owners right now. Your code still works for 30 minutes: try the deploy again later, or ask a session to make room.';
+export const OWNERS_FULL = 'Crow cannot take new owners right now: too many passkeys are stored for this vault. Your code still works for 30 minutes. To make room, clear the passkeys that are no longer owners: ssh crow@$CROW_RUNNER sudo -u crow-runner /usr/local/lib/crow/owner.sh prune-passkeys /srv/crow/agents/owner, then deploy again.';
 export const SETUP_NEEDS_REGISTERED = 'This setup uses the passkey you registered as the owner. Choose that passkey when your device asks.';
 
-export const tokenMessage = (token: string, expiresAt: number): string => `Crow owner registration\n${token}\nexpires ${expiresAt}`;
+export type Asker = 'owner' | 'bot';
+export const tokenMessage = (token: string, asked: Asker, expiresAt: number): string => `Crow owner registration\n${token}\nasked by ${asked}\nexpires ${expiresAt}`;
+export const pruneMessage = (vault: string, keep: string[], expiresAt: number): string => `Crow owner passkeys to keep\n${vault.toLowerCase()}\n${[...keep].map((w) => w.toLowerCase()).sort().join(',')}\nexpires ${expiresAt}`;
 
 export type Key = { x: bigint; y: bigint };
 
-export interface IssuedToken { issuer: Address; vault: Address; expiresAt: number }
+export interface IssuedToken { issuer: Address; vault: Address; asked: Asker; expiresAt: number }
 export interface Registration { code: string; wallet: Address; issuer: Address; vault: Address; credentialId: string; x: string; y: string; expiresAt: number }
 export interface StoredPasskey { x: string; y: string; wallet: Address; vault: Address; expiresAt: number }
 
@@ -53,8 +56,10 @@ export class OwnerRegistry {
   private readonly challenges = new Map<string, { token: string; expiresAt: number }>();
   private readonly save: NonNullable<RegisterStore['save']>;
   readonly now: () => number;
+  private readonly exempt: Set<string>;
 
-  constructor(store: RegisterStore = {}, now: () => number = () => Math.floor(Date.now() / 1000)) {
+  constructor(store: RegisterStore = {}, now: () => number = () => Math.floor(Date.now() / 1000), crowVaults: string[] = []) {
+    this.exempt = new Set(crowVaults.map((v) => v.toLowerCase()));
     this.save = store.save ?? (() => {});
     this.now = now;
     for (const [t, v] of store.tokens ?? []) this.tokens.set(t, v);
@@ -62,19 +67,16 @@ export class OwnerRegistry {
     for (const [id, p] of store.passkeys ?? []) this.keys.set(id, p);
   }
 
-  issue(token: string, issuer: Address, vault: Address, expiresAt: number): void {
+  issue(token: string, issuer: Address, vault: Address, expiresAt: number, asked: Asker = 'owner'): void {
     this.sweep();
     const t = this.now();
     if (!TOKEN.test(token)) throw new RangeError('token must be 32 random bytes in base64url.');
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= t || expiresAt > t + TOKEN_MAX_LIFE_S) throw new RangeError(`expiresAt must be a future time at most ${TOKEN_MAX_LIFE_S / 3600} hours ahead, in unix seconds.`);
     if (this.tokens.has(token)) throw new RangeError('This token was issued already.');
-    const mine = [...this.tokens.entries()].filter(([, v]) => v.vault === vault.toLowerCase());
-    if (mine.length >= MAX_TOKENS_PER_VAULT) {
-      const [oldest] = mine.sort((a, b) => a[1].expiresAt - b[1].expiresAt)[0]!;
-      this.drop('owner-token:', this.tokens, oldest);
-    }
-    if (this.tokens.size >= MAX_TOKENS) throw new RangeError('Too many register links are waiting right now. Nothing changed. Try again later.');
-    const v: IssuedToken = { issuer: issuer.toLowerCase() as Address, vault: vault.toLowerCase() as Address, expiresAt };
+    const v: IssuedToken = { issuer: issuer.toLowerCase() as Address, vault: vault.toLowerCase() as Address, asked, expiresAt };
+    const same = [...this.tokens.entries()].filter(([, x]) => x.vault === v.vault && (x.asked ?? 'owner') === asked).sort((a, b) => a[1].expiresAt - b[1].expiresAt);
+    for (const [old] of same.slice(0, Math.max(0, same.length - (asked === 'bot' ? MAX_BOT_TOKENS_PER_VAULT : MAX_TOKENS_PER_VAULT) + 1))) this.drop('owner-token:', this.tokens, old);
+    if (!this.exempt.has(v.vault) && [...this.tokens.values()].filter((x) => !this.exempt.has(x.vault)).length >= MAX_TOKENS) throw new RangeError('Too many register links are waiting right now. Nothing changed. Try again later.');
     this.tokens.set(token, v);
     this.save(`owner-token:${token}`, v);
   }
@@ -145,13 +147,22 @@ export class OwnerRegistry {
     if (!known) {
       this.sweep();
       const fromVault = [...this.keys.values()].filter((p) => p.vault === r.vault).length;
-      if (this.keys.size >= MAX_PASSKEYS || fromVault >= MAX_PASSKEYS_PER_VAULT) throw new OwnersFull();
+      const others = [...this.keys.values()].filter((p) => !this.exempt.has(p.vault)).length;
+      if ((!this.exempt.has(r.vault) && others >= MAX_PASSKEYS) || fromVault >= MAX_PASSKEYS_PER_VAULT) throw new OwnersFull();
     }
     this.drop('owner-reg:', this.open_, code);
     const p: StoredPasskey = { x: r.x, y: r.y, wallet: r.wallet, vault: r.vault, expiresAt: this.now() + PASSKEY_LIFE_S };
     this.keys.set(r.credentialId, p);
     this.save(`passkey:${r.credentialId}`, p);
     return r;
+  }
+
+  prune(vault: Address, keep: string[]): number {
+    const v = vault.toLowerCase();
+    const wanted = new Set(keep.map((w) => w.toLowerCase()));
+    let n = 0;
+    for (const [id, p] of this.keys) if (p.vault === v && !wanted.has(p.wallet)) { this.drop('passkey:', this.keys, id); n++; }
+    return n;
   }
 
   private drop<V>(prefix: string, map: Map<string, V>, key: string): void {
@@ -196,7 +207,7 @@ const text = (input: Record<string, unknown>, name: string): string => {
   return v;
 };
 
-const PATHS = new Set(['/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim']);
+const PATHS = new Set(['/owner/tokens', '/owner/challenge', '/owner/register', '/owner/claim', '/owner/passkeys/prune']);
 
 export function registerRoutes(deps: RegisterDeps): (req: Request, client: string, origin: string) => Promise<Response | null> {
   const limiter = deps.limiter ?? new LookupLimiter();
@@ -212,12 +223,28 @@ export function registerRoutes(deps: RegisterDeps): (req: Request, client: strin
       const vault = text(input, 'vault');
       const expiresAt = Number(input['expiresAt']);
       if (!ADDRESS.test(agent) || !ADDRESS.test(vault)) throw new RangeError('agent and vault must be addresses: 0x followed by 40 hexadecimal characters.');
-      const ok = await verifyMessage({ address: agent as Address, message: tokenMessage(token, expiresAt), signature: text(input, 'signature') as Hex }).catch(() => false);
+      const asked = input['asked'] === 'bot' ? 'bot' : input['asked'] === undefined || input['asked'] === 'owner' ? 'owner' : null;
+      if (!asked) throw new RangeError('asked must be "owner" or "bot".');
+      const ok = await verifyMessage({ address: agent as Address, message: tokenMessage(token, asked, expiresAt), signature: text(input, 'signature') as Hex }).catch(() => false);
       if (!ok) throw new RangeError('The signature does not match the agent address.');
       if (!(await deps.holdsBudget(vault as Address, agent as Address))) throw new RangeError('That agent holds no budget in that vault, so it cannot make register links.');
-      reg.issue(token, agent as Address, vault as Address, expiresAt);
+      reg.issue(token, agent as Address, vault as Address, expiresAt, asked);
       log(`owner register link issued by agent ${agent.toLowerCase()}, expires ${expiresAt}`);
       return send(201, { expiresAt });
+    }
+    if (path === '/owner/passkeys/prune') {
+      const agent = text(input, 'agent');
+      const vault = text(input, 'vault');
+      const expiresAt = Number(input['expiresAt']);
+      const keep = Array.isArray(input['keep']) ? input['keep'].map(String) : null;
+      if (!ADDRESS.test(agent) || !ADDRESS.test(vault) || !keep || keep.some((w) => !ADDRESS.test(w))) throw new RangeError('agent, vault and every wallet in keep must be addresses.');
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= reg.now() || expiresAt > reg.now() + 600) throw new RangeError('expiresAt must be within the next 10 minutes, in unix seconds.');
+      const ok = await verifyMessage({ address: agent as Address, message: pruneMessage(vault, keep, expiresAt), signature: text(input, 'signature') as Hex }).catch(() => false);
+      if (!ok) throw new RangeError('The signature does not match the agent address.');
+      if (!(await deps.holdsBudget(vault as Address, agent as Address))) throw new RangeError('That agent holds no budget in that vault, so it cannot clear its passkeys.');
+      const removed = reg.prune(vault as Address, keep);
+      log(`owner passkeys of vault ${vault.toLowerCase()} pruned by agent ${agent.toLowerCase()}: ${removed} removed`);
+      return send(200, { removed });
     }
     if (path === '/owner/challenge') return send(200, { challenge: reg.challenge(input['token']) });
     if (path === '/owner/register') {

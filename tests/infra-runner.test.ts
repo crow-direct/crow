@@ -216,7 +216,9 @@ describe('owner.sh', () => {
       ['setup', owner, '1', '1', '1', '1', '99999', 'bot'],
       ['cancel-setup', owner],
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d')],
-      ['register', owner],
+      ['register', owner, 'owner'],
+      ['register', owner, 'bot'],
+      ['prune-passkeys', owner],
     ];
     for (const a of shapes) {
       const r = run(a);
@@ -269,6 +271,8 @@ describe('owner.sh', () => {
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d'), `0x${'d1'.repeat(20)}`, `0x${'d2'.repeat(20)}`],
       ['vault-lookup', owner, join(agents, 'agent-0a1b2c3d')],
       ['register', owner, 'x'],
+      ['register', owner],
+      ['prune-passkeys', owner, 'x'],
       ['register-owner', owner, 'brave-otter-paints-golden-lanterns'],
       ['register-owner', '/Users/x/crow-slack/config.json', 'brave-otter-paints-golden-lanterns'],
     ];

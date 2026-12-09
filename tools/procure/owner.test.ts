@@ -10,7 +10,7 @@ import { OwnerRegistry, registerRoutes } from '../../apps/test-ramp/src/register
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, sign as nodeSign } from 'node:crypto';
 import { messageSigner } from '../../examples/procure-owner.ts';
-import { registerLink, registerOwner, REGISTER_SAYS, adoptIfLive, adoptVault, cancelSetups, NO_OWNER, planSetup, setupCommand, setupSellers, ZERO_ADDRESS, type SetupChain, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step, allowsWords, rulesChange } from './owner.ts';
+import { prunePasskeys, registerLink, registerOwner, REGISTER_SAYS, adoptIfLive, adoptVault, cancelSetups, NO_OWNER, planSetup, setupCommand, setupSellers, ZERO_ADDRESS, type SetupChain, describePlan, main, newAgentFolder, NO_KEY_PAUSE, openSignedRequest, ownedByPasskey, PASSKEY_ONLY, PLANNED, planApproval, planCommand, planHash, planLimits, planRules, readOwnerConfig, recordApproval, requestMessage, setGrantIdOf, signRequest, units, writePending, type Caps, type GrantState, type OwnerChain, type Step, allowsWords, rulesChange } from './owner.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -958,6 +958,17 @@ describe('registering the owner passkey at the deploy', () => {
     const again = (await p.register((await registerLink(ownerFolder(), { signer, post: p.post })).url, key, id)).json;
     expect((await run(config, again.code, { post: p.post }).done).added).toBe(false);
     expect(JSON.parse(readFileSync(config, 'utf8')).owner.wallets).toHaveLength(2);
+  });
+
+  it("clears the vault's stored passkeys that owner.json no longer lists, signed by the current agent key", async () => {
+    const dir = ownerFolder();
+    const p = page();
+    const shown = await p.register((await registerLink(dir, { signer, post: p.post })).url);
+    const claimed = await p.call('/owner/claim', { code: shown.json.code });
+    writeFileSync(join(dir, 'owner.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'owner.json'), 'utf8')), wallets: [claimed.json.wallet] }));
+    expect(await prunePasskeys(dir, { signer, post: p.post })).toEqual({ removed: 0, kept: 1 });
+    writeFileSync(join(dir, 'owner.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'owner.json'), 'utf8')), wallets: [] }));
+    expect(await prunePasskeys(dir, { signer, post: p.post })).toEqual({ removed: 1, kept: 0 });
   });
 
   it('refuses register-owner from the command line without a terminal to type yes in', () => {
