@@ -505,6 +505,12 @@ async function askQuote(j: Job, vault: VaultClient, rules: Rules, task: Task, se
       j.save();
     }
     return q;
+  } catch (err) {
+    if (j.state.inbox && !JSON.parse(readFileSync(j.file, 'utf8')).result) {
+      j.state.inbox.answered = true;
+      j.save();
+    }
+    throw err;
   } finally {
     if (task.inbox) rmSync(join(j.dir, INBOX_LOCK), { force: true });
   }

@@ -1101,6 +1101,19 @@ describe('resume', () => {
     at(lowered, false, NOW / 1000 + 30);
     const low = inboxRules((t) => { t.most = '3500000'; t.autoLimit = '3500000'; });
     expect(await resumeJobs({ ...env(lowered), rules: low.rules, rulesBytes: low.bytes, chain: chainFor(rulesHash(low.bytes)) })).toMatchObject([{ state: 'refused', outcome: 'refused: nothing bought' }]);
+    const vendorOff = JSON.parse(inboxRules().bytes.toString('utf8'));
+    vendorOff.vendors.find((v: J) => v.id === 'arm-lab').policy = 'refuse';
+    for (const off of [inboxRules((t) => { t.policy = 'refuse'; }), { rules: checkRules(vendorOff), bytes: Buffer.from(JSON.stringify(vendorOff)) }]) {
+      const refused = mkdtempSync(join(tmpdir(), 'procure-inbox-refused-'));
+      at(refused, false, NOW / 1000 + 30);
+      const adopts: string[] = [];
+      expect(await resumeJobs({ ...env(refused), rules: off.rules, rulesBytes: off.bytes, chain: chainFor(rulesHash(off.bytes)), vault: { ...vault, async adopt(...a) { adopts.push('adopt'); return vault.adopt!(...a); } } })).toMatchObject([{ state: 'refused', outcome: 'the rules refuse arm-run: nothing was paid' }]);
+      expect(adopts).toEqual([]);
+    }
+    const failed = mkdtempSync(join(tmpdir(), 'procure-inbox-failed-'));
+    const failing: VaultClient = { ...vault, async quote(_t, _s, _scope, _b, x) { x?.proposed?.({ purchase: 'v-1-ab', requestId: `0x${'aa'.repeat(32)}`, price: '3000000' }); throw new Error('the report write failed'); } };
+    await expect(runJob({ folder: failed, job: 'buy\ntask: arm-run\nbudget: 4 tUSDC\nby: within 24 hours', rules: r.rules, rulesBytes: r.bytes, jobId: 'j-failed', models: noModels, vault: failing, chain: chainFor(rulesHash(r.bytes)), report: () => {}, now: () => NOW })).rejects.toThrow(/report write failed/);
+    expect(await resumeJobs({ ...env(failed), vault: failing })).toEqual([]);
     const thrown = mkdtempSync(join(tmpdir(), 'procure-inbox-thrown-'));
     at(thrown, false, NOW / 1000 + 30);
     expect(await resumeJobs({ ...env(thrown), vault: { ...vault, async adopt() { throw new Error('the await child crashed'); } } })).toMatchObject([{ state: 'not_bought', outcome: 'the resumed wait failed: the await child crashed; nothing was paid' }]);
