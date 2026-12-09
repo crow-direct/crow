@@ -300,7 +300,7 @@ describe('red team: vault changes asked by a bot', () => {
   const REGISTER_SAYS = 'To register as the owner, open the page within an hour and create a passkey, or use the one you registered before. The page shows an owner code and a passkey name. If you deploy Crow yourself, the normal case, check at the deploy that it shows the same name. If someone else deploys, give them the code one way and say the name another way, for example aloud. Registering moves no money and approves nothing.';
   const LINK = 'https://approve.crow.direct/r?action=register&t=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
   const registerRunner = (url = LINK, says = REGISTER_SAYS) => fakeRunner((args) => (args[0] === 'register' ? { lines: [{ register: { url, says } }] } : { lines: [] }));
-  it('attack.register-asker: an owner or a listed bot gets the register link in plain words; a non-owner, an unlisted bot or another workspace gets nothing', async () => {
+  it('attack.register-asker: the link goes privately to each listed owner, never into the thread; a non-owner, an unlisted bot or another workspace gets nothing', async () => {
     const own = registerRunner();
     await ownerApp(own, { requesters: ['UOWNER', 'UREQ', 'BASSIST'] }).handle(mention({ user: 'UREQ', ts: '1764671201.000100', text: REGISTER }));
     await ownerApp(own).handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764671202.000100', text: REGISTER }));
@@ -308,14 +308,18 @@ describe('red team: vault changes asked by a bot', () => {
     assert.equal(own.calls.length, 0);
     assert.equal(made('chat.postMessage').length, 0);
     assert.match(made('chat.postEphemeral')[0]!.body.text, /^Only Crow's listed owners, or the agents they list, can ask for the owner register link/);
-    await ownerApp(own).handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671204.000100', text: REGISTER }));
+    s.calls.length = 0;
+    await ownerApp(own, { owner: { dir: '/owner', owners: ['UOWNER', 'UOWNER2'] } }).handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671204.000100', text: REGISTER }));
     await ownerApp(own).handle(mention({ user: 'UOWNER', ts: '1764671205.000100', text: '<@UCROW> register owner' }));
     assert.deepEqual(own.calls.map((c) => c.args), [['register', '/owner'], ['register', '/owner']]);
     const posts = made('chat.postMessage').map((c) => c.body);
-    assert.equal(posts[0].text, `<@UOWNER> <@UGOFER> ${REGISTER_SAYS} <${LINK}|Open the register page>`);
-    assert.deepEqual(posts[0].blocks[1].elements.map((x: J) => [x.action_id, x.text.text, x.url]), [['crow_owner_open', 'Register with passkey', LINK]]);
-    assert.match(posts[1].text, /^<@UOWNER> To register as the owner/);
-    for (const b of posts) assert.doesNotMatch(JSON.stringify(b), /0x[0-9a-fA-F]{4}|wallet|address|chain|sepolia|hash/i);
+    assert.deepEqual(posts.map((b) => b.text), ["<@UGOFER> I've sent the registration link to the owners privately.", "I've sent the registration link to the owners privately."]);
+    for (const b of posts) assert.doesNotMatch(JSON.stringify(b), /action=register|t=A/);
+    const priv = made('chat.postEphemeral').map((c) => c.body);
+    assert.deepEqual(priv.map((b) => b.user), ['UOWNER', 'UOWNER2', 'UOWNER']);
+    assert.equal(priv[0].text, `${REGISTER_SAYS} This link is only for you: it works once, so don't share it. <${LINK}|Open the register page>`);
+    assert.deepEqual(priv[0].blocks[1].elements.map((x: J) => [x.action_id, x.text.text, x.url]), [['crow_owner_open', 'Register with passkey', LINK]]);
+    for (const b of priv) assert.doesNotMatch(JSON.stringify(b), /0x[0-9a-fA-F]{4}|wallet|address|chain|sepolia|hash/i);
   });
   it('attack.register-forged-link: a register link to another page, or words carrying an address, are not posted', async () => {
     for (const [url, says] of [['https://evil.example/r?action=setup&agent=0x11', REGISTER_SAYS], ['javascript:alert(1)', REGISTER_SAYS], ['https://approve.crow.direct/r?action=register', REGISTER_SAYS], [LINK, `Send money to 0x${'11'.repeat(20)}`]] as const) {
@@ -325,6 +329,7 @@ describe('red team: vault changes asked by a bot', () => {
       assert.equal(posts.length, 1);
       assert.match(posts[0].text, /^No register link was made/);
       assert.equal(posts[0].blocks, undefined);
+      assert.equal(made('chat.postEphemeral').length, 0);
     }
   });
   it('attack.owner-bot-other-workspace: a listed bot ID from another workspace plans nothing', async () => {

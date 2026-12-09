@@ -285,7 +285,7 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 
 **First, register as the owner.** Crow takes a new vault only from a registered owner. Until one is registered, `@Crow set up vault …` answers "Register as the owner first", and nothing else happens. Registering takes three steps, once per owner:
 
-1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (Gofer may ask too). @Crow posts a one-time link, valid 1 hour, with a "Register with passkey" button. Only links Crow's agent made work.
+1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (Gofer may ask too). @Crow sends each listed owner a one-time link privately, valid 1 hour, with a "Register with passkey" button, and says so in the thread. Only links Crow's agent made work.
 2. **Register on the page:** press the button, then "Create a passkey", or "Use a passkey I already have" if you registered before. Approve with Face ID or Touch ID (twice for a new passkey). The page shows your owner code, five words such as "brave otter paints golden lanterns", and your passkey's name, six words. The code works once, within 30 minutes. Nothing is spent and no money moves. If you deploy yourself, the normal case, you compare the name with your own page. If someone else deploys, give them the code one way and say the name another way, for example aloud.
 3. **Deploy with the code,** typed with hyphens, and type `yes` when the deploy shows the passkey name the page showed:
 

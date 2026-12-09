@@ -222,7 +222,7 @@ describe('attack: the guide tells agents to pay offers whose judge the seller pi
 import { generateKeyPairSync, randomBytes as rnd, sign as nodeSign, type KeyObject } from 'node:crypto';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { LookupLimiter, passkeyName, PASSKEY_NAME_WORDS } from './codes.ts';
-import { keyForSetup, NO_TOKEN, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
+import { keyForSetup, OWNERS_FULL, NO_TOKEN, NOT_REGISTERED_FOR_SETUP, NOT_SIGNED, OwnerRegistry, registerRoutes, REGISTRATION_LIFE_S, SETUP_NEEDS_REGISTERED, tokenMessage, UNKNOWN_CODE, UNKNOWN_PASSKEY } from './register.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 
 describe('attack: owner registration', () => {
@@ -333,6 +333,35 @@ describe('attack: owner registration', () => {
     for (let i = 0; i < 4; i++) tokens.push((await t.issue()).token);
     await expect(t.call('/owner/challenge', { token: tokens[0] })).rejects.toThrow(NO_TOKEN);
     expect((await t.register(tokens[3]!, passkey())).status).toBe(201);
+  });
+
+  it('attack.register-token-flood: links are capped per vault, so one vault granting budgets to many agent keys holds at most three', async () => {
+    const t = make({ budget: (v) => v === VAULT_A });
+    const tokens: string[] = [];
+    for (let i = 0; i < 6; i++) tokens.push((await t.issue(privateKeyToAccount(generatePrivateKey()))).token);
+    const live = tokens.filter((x) => t.registry.live(x));
+    expect(live).toEqual(tokens.slice(3));
+  });
+
+  it('attack.register-challenge-flood: one link opens at most three challenges, so it cannot crowd out other visitors', async () => {
+    const t = make();
+    const { token } = await t.issue();
+    for (let i = 0; i < 3; i++) await t.call('/owner/challenge', { token });
+    await expect(t.call('/owner/challenge', { token })).rejects.toThrow(/started too many times/);
+    const { token: other } = await t.issue();
+    expect((await t.call('/owner/challenge', { token: other })).status).toBe(200);
+  });
+
+  it('attack.register-claimed-flood: past 20 claimed passkeys from one vault, a claim says plainly that Crow is full and keeps the code', async () => {
+    const t = make();
+    for (let i = 0; i < 20; i++) {
+      const r = await t.register((await t.issue()).token, passkey());
+      expect((await t.call('/owner/claim', { code: r.body['code'] })).status).toBe(200);
+    }
+    const last = await t.register((await t.issue()).token, passkey());
+    expect(await t.call('/owner/claim', { code: last.body['code'] })).toEqual({ status: 503, body: { type: 'full', detail: OWNERS_FULL } });
+    expect((await t.call('/owner/claim', { code: last.body['code'] })).status).toBe(503);
+    expect(OWNERS_FULL).not.toMatch(CHAIN_WORDS);
   });
 
   it('attack.register-name-grind: the name depends on the code as well as the wallet, so a name learned earlier is refused for a new code', async () => {
