@@ -64,6 +64,7 @@ export function gatedOutsideCi(tests, ciPaths) {
 
 export const CI_ANVIL_LISTS = ['ci/anvil-settlement.txt', 'ci/anvil-world.txt'];
 export const CI_DOCS_LIST = 'ci/docs-tests.txt';
+export const CI_MACOS_LIST = 'ci/macos-sandbox.txt';
 
 export const ciPaths = (text) => [...new Set(text.split(/\s+/).filter(Boolean))];
 

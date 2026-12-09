@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CI_ANVIL_LISTS, CI_DOCS_LIST, gatedOutsideCi, readCiPaths } from '../scripts/health.mjs';
+import { CI_ANVIL_LISTS, CI_DOCS_LIST, CI_MACOS_LIST, gatedOutsideCi, readCiPaths } from '../scripts/health.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 
@@ -23,24 +23,23 @@ const EXEMPT: Record<string, string> = {
   'tests/outside-scan.test.ts': "two cases need Crow's private repository, which CI must not have; the public checks run in the shards",
   'packages/judgment/src/partner-c-record.test.ts': "needs the partner's deal record from Crow's private repository, which CI must not have",
   'packages/judgment/src/redteam.test.ts': 'an opt-in performance run (HOLDBACK_PERF=1), off by design',
-  'tools/procure/redteam-inbox.test.ts': "its verifier-sandbox cases need macOS sandbox-exec, which the Linux CI runners lack; the runner refuses to run a verifier off macOS, and the file's other cases run in the shards",
 };
 
 const tracked = execFileSync('git', ['ls-files', 'apps/', 'packages/', 'examples/', 'tools/', 'tests/'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   .split('\n')
   .filter((p) => p.endsWith('.test.ts'));
 const tests = tracked.map((path) => ({ path, text: readFileSync(`${root}${path}`, 'utf8') }));
-const named = readCiPaths(...CI_ANVIL_LISTS);
+const named = readCiPaths(...CI_ANVIL_LISTS, CI_MACOS_LIST);
 const workflow = readFileSync(`${root}.github/workflows/ci.yml`, 'utf8');
 
 describe('gated test files and CI', () => {
-  it('the anvil lists name test paths that exist, so a renamed file cannot drop out of the anvil job unseen', () => {
-    for (const list of CI_ANVIL_LISTS) expect(readCiPaths(list).length).toBeGreaterThan(0);
+  it('the anvil and macOS lists name test paths that exist, so a renamed file cannot drop out of its job unseen', () => {
+    for (const list of [...CI_ANVIL_LISTS, CI_MACOS_LIST]) expect(readCiPaths(list).length).toBeGreaterThan(0);
     expect(named.filter((p) => !existsSync(`${root}${p}`))).toEqual([]);
   });
 
   it('the workflow reads every list in ci/ and names no test path itself', () => {
-    for (const list of [...CI_ANVIL_LISTS, CI_DOCS_LIST]) expect(workflow).toContain(list);
+    for (const list of [...CI_ANVIL_LISTS, CI_DOCS_LIST, CI_MACOS_LIST]) expect(workflow).toContain(list);
     expect(workflow.match(/[\w./-]+\.test\.ts/g) ?? []).toEqual([]);
   });
 
