@@ -11,7 +11,7 @@ let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
 const validateExamples = () => (exampleResults ??= validateExamplesFresh(loadSpec()));
 
-const V = 'https://holdback.dev/schemas/v0.21';
+const V = 'https://holdback.dev/schemas/v0.22';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const example = (name: string): any => structuredClone(loadSpec().examples.find((e: { name: string }) => e.name === name).data);
 
@@ -73,9 +73,9 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  it('moves every schema $id to v0.21 and keeps the commitment schemaVersion at 0.8', () => {
+  it('moves every schema $id to v0.22 and keeps the commitment schemaVersion at 0.8', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.21\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.22\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.8');
@@ -785,6 +785,18 @@ describe('spec/', () => {
       const a = example('adjudicator');
       a.policy = { ...a.policy, ...over };
       expect(schema('adjudicator')(a)).toBe(valid);
+    });
+    const numbers = { minFamilies: 2, minDecisionFamilies: 2, minValid: 2, acceptSupermajority: { numerator: 2, denominator: 3 }, rejectSupermajority: { numerator: 2, denominator: 3 } };
+    it.each([
+      ['the numbers it ran under', numbers, true],
+      ['one family and a simple majority', { ...numbers, minFamilies: 1, minDecisionFamilies: 1, minValid: 0, acceptSupermajority: { numerator: 1, denominator: 2 } }, true],
+      ['no decision family minimum, which the record states with its default', { ...numbers, minDecisionFamilies: undefined }, false],
+      ['a decision family minimum of 0', { ...numbers, minDecisionFamilies: 0 }, false],
+      ['an extra field', { ...numbers, panelSize: 3 }, false],
+    ] as const)('the judgment record states the panel numbers, ADR-0069: %s', (_label, stated, valid) => {
+      const j = example('judgment.coded');
+      j.panel.numbers = JSON.parse(JSON.stringify(stated));
+      expect(schema('judgment')(j)).toBe(valid);
     });
     it.each([
       ['a criterion weight of 0', (c: { acceptance: { rubric: { criteria: Array<{ weight: number }> } } }) => (c.acceptance.rubric.criteria[0]!.weight = 0)],

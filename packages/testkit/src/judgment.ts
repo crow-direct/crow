@@ -1,4 +1,4 @@
-import { canonicalKeccak, err, ok, problem, type AdjudicatorPolicy, type Address, type CommitmentTerms, type Delivery, type DecisionOutcome, type Hex32, type Problem, type Result, type Sha256 } from '@holdback/core';
+import { canonicalKeccak, err, ok, problem, type AdjudicatorPolicy, type Address, type CommitmentTerms, type Delivery, type DecisionOutcome, type Hex32, type PanelNumbers, type Problem, type Result, type Sha256 } from '@holdback/core';
 import { sha256 } from '@holdback/core/crypto';
 import {
   describeUnavailable,
@@ -86,6 +86,7 @@ export interface JudgmentView {
     seed: Hex32;
     seedMatches: boolean | null;
     members: PanelMemberView[];
+    numbers?: PanelNumbers;
   };
   aggregate: { decision: DecisionOutcome; weightedScore: number | null; passCount?: number; failCount?: number; validCount?: number; passFamilies?: string[]; reasons: string[] };
   outcome: DecisionOutcome | null;
@@ -267,7 +268,7 @@ export async function runJudgment(input: RunJudgmentInput, judges: JudgeProvider
     intake: { ...intakeView, hashVerified: draft.intake.plaintextHashVerified, normalized: draft.intake.normalized },
     checks: draft.deterministic.map((c) => ({ id: c.checkId, type: types.get(c.checkId) ?? 'unknown', required: c.required, passed: c.passed, ...(c.detail !== undefined ? { detail: c.detail } : {}) })),
     screen: { flagged: draft.screen.flagged, signals: draft.screen.signals.map((s) => ({ kind: s.kind, ...(s.detail !== undefined ? { detail: s.detail } : {}) })) },
-    panel: { ...panelBase, ran: draft.panel.ran, members },
+    panel: { ...panelBase, ran: draft.panel.ran, members, ...(draft.panel.numbers ? { numbers: draft.panel.numbers } : {}) },
     aggregate: draft.aggregate,
     outcome,
   });

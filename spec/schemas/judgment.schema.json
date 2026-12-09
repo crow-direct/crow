@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.21/judgment.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.22/judgment.schema.json",
   "title": "Judgment record",
   "type": "object",
   "required": [
@@ -259,6 +259,10 @@
         "beaconRound": {
           "type": "integer",
           "minimum": 0
+        },
+        "numbers": {
+          "$ref": "common.schema.json#/$defs/PanelNumbers",
+          "description": "The numbers the panel ran under, defaults included (ADR-0064 decision 3, adjudication.md 10.1 item 7). Set when a panel judged under agg-10 or later; absent under older aggregation versions, and when no panel ran. minFamilies is the family minimum the panel was seated under"
         }
       },
       "allOf": [
