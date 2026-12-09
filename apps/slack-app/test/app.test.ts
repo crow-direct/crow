@@ -498,6 +498,56 @@ describe('owner commands', () => {
     assert.doesNotMatch(made('chat.postMessage')[0]!.body.text, /<@/);
   });
 
+  const SETUP_LINK = `https://approve.crow.direct/r?action=setup&agent=0x${'a2'.repeat(20)}&perPurchase=250&perDay=500&total=2000&days=30&fund=2000&rules=0x${'5e'.repeat(32)}&expires=1765086400`;
+  const setupPlan = { approve: { action: 'setup', says: "Create a new vault owned by your passkey, with a budget for Crow's new agent key 0xa2a2…a2a2: $250 per purchase, $500 per day and $2,000 in total for 30 days, paying only one approved seller (crow-test) from the staged rules vault.json, then add $2,000.", url: SETUP_LINK, setup: { newAgent: `0x${'a2'.repeat(20)}`, newFolder: '/agents/agent-0a1b2c3d' } } };
+  it('plans a new passkey vault for a listed bot, posts the passkey link with what it creates, and says in the thread when the vault is live', async () => {
+    let polls = 0;
+    const own = fakeRunner((args) => {
+      if (args[0] === 'setup') return { lines: [setupPlan] };
+      if (args[0] === 'adopt-vault') return { lines: [++polls < 2 ? { status: 'waiting' } : { status: 'done', vault: `0x${'d1'.repeat(20)}`, newAgent: `0x${'a2'.repeat(20)}`, caps: { perPayment: '250', perPeriod: '500', lifetime: '2000' } }] };
+      return {};
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670060.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000. Ref ops-40.' }));
+    await new Promise((ok) => setTimeout(ok, 60));
+    assert.deepEqual(own.calls.map((c) => c.args), [['setup', '/owner', '250', '500', '2000', '2000', '30'], ['adopt-vault', '/owner', '/agents/agent-0a1b2c3d'], ['adopt-vault', '/owner', '/agents/agent-0a1b2c3d']]);
+    const posts = made('chat.postMessage').map((c) => c.body);
+    assert.match(posts[0].text, /^<@UOWNER> <@UGOFER> Create a new vault owned by your passkey, .*\$250 per purchase, \$500 per day and \$2,000 in total for 30 days, paying only one approved seller \(crow-test\).* then add \$2,000\. Nothing changes until an owner approves it with their passkey/);
+    assert.deepEqual(posts[0].blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Approve with passkey', SETUP_LINK]]);
+    assert.match(posts[1].text, /^<@UGOFER> The new vault is live: 0xd1d1.*owned by a passkey\. Agent 0xa2a2.* now buys from it, up to 250 per payment, 500 per day and 2000 in total\./);
+  });
+  it('reads the set up vault form: whole dollars, optional fund and days, and nothing else', async () => {
+    const rows: Array<[string, string[] | null]> = [
+      ['set up vault per-payment 250 per-day 500 lifetime 2000', ['setup', '/owner', '250', '500', '2000', '2000', '30']],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 fund 900 days 90.', ['setup', '/owner', '250', '500', '2000', '900', '90']],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 days 7 Ref ops-41.', ['setup', '/owner', '250', '500', '2000', '2000', '7']],
+      ['set up vault per-payment 2.5 per-day 500 lifetime 2000', null],
+      ['set up vault per-payment 0 per-day 500 lifetime 2000', null],
+      ['set up vault per-payment $250 per-day 500 lifetime 2000', null],
+      ['set up vault per-payment 250 per-day 500', null],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 days 100000', null],
+      [`set up vault per-payment 250 per-day 500 lifetime 2000 seller 0x${'69'.repeat(20)}`, null],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 seller the robotics lab', null],
+      ['set up vault per-payment 250 per-day 500 lifetime 2000 fund 10 fund 20', null],
+      ['set up vault', null],
+    ];
+    for (const [i, [text, want]] of rows.entries()) {
+      s.calls.length = 0;
+      const own = fakeRunner(() => ({ code: 1, stderr: 'stopped here' }));
+      const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+      await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: `17646702${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
+      assert.deepEqual(own.calls.map((c) => c.args), want ? [want] : [], text);
+      if (!want) assert.match(made('chat.postMessage')[0]!.body.text, /^<@UGOFER> Owner commands: .*set up vault per-payment 250.*names no seller/, text);
+    }
+  });
+  it('posts the refusal when the server plans no vault, and follows nothing', async () => {
+    const own = fakeRunner(() => ({ code: 1, stderr: 'the staged rules folder holds 2 rules files (a.json, b.json), and the new vault takes its sellers from one: keep one. Nothing changed.' }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670070.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(own.calls.length, 1);
+    assert.match(made('chat.postMessage')[0]!.body.text, /^No vault was planned: the staged rules folder holds 2 rules files/);
+  });
   it('reads the exact owner phrasings, with or without a trailing reference', async () => {
     const rows: Array<[string, string[] | null]> = [
       ['show limits', ['show', '/owner']],
