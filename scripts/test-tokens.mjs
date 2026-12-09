@@ -22,7 +22,7 @@ export const PRICE = {
 const FALLBACK_PRICE = PRICE['claude-opus-5'];
 
 const PATH_TOKEN = /(?:[\w.@~-]*\/)*[\w.@*-]*\.(?:test\.(?:ts|tsx|mjs|js)|t\.sol|expect\.md|scenario\.ya?ml|tsx?|mjs|cjs|js|sol|md|ya?ml|json|tla|cfg|toml|csv|txt)\b|(?:[\w.@~-]*\/)*(?:contracts\/test|fixtures\/scenarios|formal|tests)(?:\/[\w.@*-]+)*/g;
-const RUN_TEST = /\b(?:vitest|forge\s+(?:test|coverage)|pnpm\s+(?:-s\s+|run\s+|exec\s+|-w\s+|--silent\s+)*(?:test|t|verify|snap)(?=\s|$|;|&|\|)|node\s+(?:--[\w-]+\s+)*--test\b|oracle-gaps|mutate\.mjs|formal\/check\.sh)/;
+const RUN_TEST = /\b(?:vitest|forge\s+(?:test|coverage)|pnpm\s+(?:-s\s+|run\s+|exec\s+|-w\s+|--silent\s+)*(?:test|t|near|verify|snap)(?=\s|$|;|&|\|)|node\s+(?:--[\w-]+\s+)*--test\b|oracle-gaps|mutate\.mjs|formal\/check\.sh)/;
 const RUN_CHECK = /\b(?:pnpm\s+(?:-s\s+|run\s+|exec\s+)*(?:typecheck|lint|build|validate:spec|precheck|demo)\b|tsc\b|eslint\b|forge\s+build|site\/(?:build|check)\.mjs)/;
 const PUSH = /(?:^|[;&|]\s*)git\s+(?:-C\s+\S+\s+)?push\b/;
 const CI_POLL = /\bgh\s+(?:run\s+(?:view|watch|list)|pr\s+checks|pr\s+view[^|;&]*(?:statusCheckRollup|checks))|\bgh\s+api\s+[^|;&]*(?:actions\/|check-runs|check-suites)/;

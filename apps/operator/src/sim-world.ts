@@ -179,7 +179,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     operators.push(
       await startOperator({
         settlement: chain,
-        registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])], deletion: (id) => deletions.log?.get(id) ?? null },
+        registry: { ...base, get mandates() { return chain.agentMandates(); }, faucet, defaultAdjudicators, declines: declinesOf(() => Object.values(adjudicators)), judgment: (id) => latest.get(id) ?? null, judgments: (id) => [...(all.get(id)?.values() ?? [])], deletion: (id, op) => deletions.log?.get(id, op) ?? null },
         store,
         inbox: new MemoryInboxStore(),
         maxCiphertextBytes: options.maxCiphertextBytes ?? SIM_MAX_CIPHERTEXT_BYTES,
@@ -249,6 +249,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
     now: () => Date.parse(chain.now()),
     domain,
     operator: { address: deleter.address.toLowerCase() as Address, key: deleter.privateKey },
+    cosigners: (options.operatorPorts ?? [0, 0]).map((_p, i) => worldAccount(`sim-operator-${i + 1}`)).map((a) => ({ address: a.address.toLowerCase() as Address, key: a.privateKey })),
     records: {
       of: (id) => [...(all.get(id)?.values() ?? [])],
       replace: async (r) => {
