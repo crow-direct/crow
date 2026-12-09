@@ -70,7 +70,10 @@ export function tagProblems(dir = TASKS, readTags = remoteTags) {
 }
 
 export const uncommented = (text) => String(text ?? '').replace(/<!--[\s\S]*?-->/g, ' ');
-export function checkPr({ title = '', branch = '', body: raw = '' } = {}, ids = taskIds(), dir = TASKS) {
+export const DEPENDABOT = 'dependabot[bot]';
+export const DEPENDABOT_PASS = 'a Dependabot pull request (author dependabot[bot], branch dependabot/…): no ticket';
+export function checkPr({ title = '', branch = '', body: raw = '', author = '' } = {}, ids = taskIds(), dir = TASKS) {
+  if (author === DEPENDABOT && branch.startsWith('dependabot/')) return { ok: true, ids: [], reason: DEPENDABOT_PASS };
   const body = uncommented(raw);
   const named = [...new Set([...`${branch} ${title} ${body}`.matchAll(T_ID)].map((m) => `T-${m[1]}`))].filter((id) => ids.has(id));
   if (named.length) {
@@ -105,10 +108,10 @@ export function runMergeGroup(dir = TASKS, readTags = remoteTags) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
-  let pr = { title: opt('--title') ?? '', branch: opt('--branch') ?? '', body: opt('--body') ?? '' };
+  let pr = { title: opt('--title') ?? '', branch: opt('--branch') ?? '', body: opt('--body') ?? '', author: opt('--author') ?? '' };
   if (!opt('--title') && process.env.GITHUB_EVENT_PATH) {
     const ev = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request ?? {};
-    pr = { title: ev.title ?? '', branch: ev.head?.ref ?? '', body: ev.body ?? '' };
+    pr = { title: ev.title ?? '', branch: ev.head?.ref ?? '', body: ev.body ?? '', author: ev.user?.login ?? '' };
   }
   const r = process.env.GITHUB_EVENT_NAME === 'merge_group' && !opt('--title') ? runMergeGroup() : runCheck(pr);
   console.log(`ID check: ${r.ok ? 'pass' : 'fail'}: ${r.reason}`);
