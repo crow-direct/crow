@@ -19,6 +19,7 @@ describe('token split', () => {
     ['Read', { file_path: `${ROOT}/reports/scratch/notes.md` }, ROOT, 'outside', undefined],
     ['Bash', { command: 'pnpm exec vitest run packages/core' }, ROOT, 'test:run', undefined],
     ['Bash', { command: 'pnpm t' }, ROOT, 'test:run', undefined],
+    ['Bash', { command: 'pnpm near packages/core/src/state.ts' }, ROOT, 'test:run', undefined],
     ['Bash', { command: 'gh pr checks 12' }, ROOT, 'ci:poll', undefined],
     ['Bash', { command: 'git push -u origin t-1-x' }, ROOT, 'push', undefined],
     ['Bash', { command: 'pnpm -s typecheck' }, ROOT, 'check', undefined],
