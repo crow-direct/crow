@@ -1,8 +1,8 @@
-import { isPruned, MAINNET_CHAIN_IDS, parseCommitmentState, parseEvent, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
+import { isPruned, MAINNET_CHAIN_IDS, offer, parseCommitmentState, parseEvent, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
 import { encodePacked, keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { Submission, SubmitResult } from '../src/interface.js';
-import { Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, tusd, type Cast } from './actors.js';
+import { Deal, simActor, simCast, simClub, simGenesis, SIM_RULEBOOK, tusd, wideScope, type Cast } from './actors.js';
 import { SimChain, type Genesis } from './simchain.js';
 
 const START = '2026-11-01T09:00:00Z';
@@ -517,11 +517,18 @@ describe("the book drops the terms' bodies at the final state (ADR-0058 section 
     expect(JSON.stringify(w.chain.escrowState(w.deal.id))).not.toContain(w.deal.terms.deliverable.description);
     expect(JSON.stringify(w.chain.journal()), 'the journal keeps no offer body (crow#1049)').not.toContain(w.deal.terms.deliverable.description);
     const hashedOffer = w.chain.journal().find((e) => e.op === 'submit' && e.submission.kind === 'offer');
-    expect(w.chain.takeRewrites().map((r) => r.entry)).toEqual([hashedOffer]);
-    const outside = await new SimChain(w.genesis).submit((hashedOffer as Extract<typeof hashedOffer, { op: 'submit' }>)!.submission);
+    const pending = w.chain.pendingRewrites();
+    expect(pending.map((r) => r.entry)).toEqual([hashedOffer]);
+    expect(w.chain.pendingRewrites(), 'a rewrite stays pending until acknowledged').toEqual(pending);
+    w.chain.ackRewrites(pending.map((r) => r.index));
+    const submission = (hashedOffer as { submission: Extract<Submission, { kind: 'offer' }> }).submission;
+    const outside = await new SimChain(w.genesis).submit(submission);
     expect(outside.ok ? null : outside.problem).toMatchObject({ type: 'invalid_terms', detail: expect.stringContaining('not prunedTerms') });
+    const malformed = await new SimChain(w.genesis).submit({ ...submission, commitment: { ...submission.commitment, prunedTerms: {} } as unknown as typeof submission.commitment });
+    expect(malformed.ok ? null : malformed.problem).toMatchObject({ type: 'invalid_terms' });
+    expect(offer({ commitment: submission.commitment, at: w.chain.now(), sellerScope: wideScope(['seller'], '2099-01-01T00:00:00Z' as Timestamp), rulebook: null, nonceUsed: false })).toMatchObject({ ok: false, error: { type: 'invalid_terms', detail: expect.stringContaining('not prunedTerms') } });
     expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
-    expect(w.chain.takeRewrites()).toEqual([]);
+    expect(w.chain.pendingRewrites()).toEqual([]);
     expect((await w.chain.state(w.deal.id))?.escrowState).toBe('Released');
     const replayed = await SimChain.replay(w.genesis, w.chain.journal());
     expect(replayed.digest()).toBe(w.chain.digest());

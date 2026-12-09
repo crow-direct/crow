@@ -17,7 +17,7 @@ import {
   problem,
   splitBps,
   step,
-  termsOf,
+  offeredTermsOf,
   toTimestamp,
   verifyMessage,
   verifyMutualSettlement,
@@ -93,14 +93,6 @@ const GENESIS_HASH: Hex32 = `0x${'00'.repeat(32)}`;
 const ALL_BPS = 10000n;
 const HALF_BPS = 5000n;
 const UINT256_MAX = (2n ** 256n - 1n).toString();
-
-function offeredTerms(c: AnyCommitment): AnyCommitmentTerms | PrunedCommitmentTerms {
-  if (!isPruned(c)) return termsOf(c);
-  const t = { ...termsOf(c as unknown as Commitment) } as Record<string, unknown>;
-  delete t['deliverable'];
-  delete t['acceptance'];
-  return { ...t, prunedTerms: c.prunedTerms } as PrunedCommitmentTerms;
-}
 
 interface Rec {
   state: EscrowState;
@@ -362,10 +354,12 @@ export class SimChain implements Settlement {
     return this.entries.length;
   }
 
-  takeRewrites(): Array<{ index: number; entry: JournalEntry }> {
-    const out = [...this.rewritten].sort((a, b) => a - b).map((index) => ({ index, entry: structuredClone(this.entries[index]!) }));
-    this.rewritten.clear();
-    return out;
+  pendingRewrites(): Array<{ index: number; entry: JournalEntry }> {
+    return [...this.rewritten].sort((a, b) => a - b).map((index) => ({ index, entry: structuredClone(this.entries[index]!) }));
+  }
+
+  ackRewrites(indexes: readonly number[]): void {
+    for (const i of indexes) this.rewritten.delete(i);
   }
 
   digest(): Hex32 {
@@ -545,7 +539,8 @@ export class SimChain implements Settlement {
     const terms = (id: Hex32) => this.w.recs.get(id)?.state.terms ?? refuse('not_found', `no commitment ${id}`);
     switch (s.kind) {
       case 'offer': {
-        const t = offeredTerms(s.commitment);
+        if (isPruned(s.commitment) && !this.replaying) refuse('invalid_terms', 'an offer carries the bodies of its terms (deliverable and acceptance), not prunedTerms');
+        const t = offeredTermsOf(s.commitment);
         if (!(await verifyTerms(this.domain, t, s.commitment.signatures.seller, t.seller, party))) refuse('invalid_signature', 'the seller did not sign these terms');
         break;
       }
@@ -718,12 +713,12 @@ export class SimChain implements Settlement {
       case 'offer': {
         const c = s.commitment;
         if (isPruned(c) && !this.replaying) refuse('invalid_terms', 'an offer carries the bodies of its terms (deliverable and acceptance), not prunedTerms');
-        const t = offeredTerms(c) as AnyCommitmentTerms;
+        const t = offeredTermsOf(c) as AnyCommitmentTerms;
         if (tx.rec(c.id)) refuse('invalid_state', `commitment ${c.id} was already offered`);
         const club = this.genesis.clubs.find((k) => k.id === t.clubId && k.rulebookHash === t.rulebookHash);
         const sellerScope = this.scopeFor(t.seller, t.clubId, { terms: t, club });
         const nonce = `${lc(t.seller)}:terms:${t.nonce}`;
-        const r = offer({ commitment: c, terms: t, at, sellerScope, rulebook: club?.rulebook ?? null, nonceUsed: tx.nonceUsed(nonce), profile: this.profile });
+        const r = offer({ commitment: c, allowPruned: this.replaying, at, sellerScope, rulebook: club?.rulebook ?? null, nonceUsed: tx.nonceUsed(nonce), profile: this.profile });
         if (!r.ok) refuse(r.error.type, r.error.detail);
         tx.useNonce(nonce);
         tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, reservations: {}, held: [], released: [], lastEventSeq: 0, updatedAt: at });

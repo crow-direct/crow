@@ -1063,7 +1063,8 @@ export class PublicWorld {
         return;
       }
       const chain = this.chain as SimChain;
-      const rewrites = chain.takeRewrites().filter((r) => r.index < this.persisted);
+      const pending = chain.pendingRewrites();
+      const rewrites = pending.filter((r) => r.index < this.persisted);
       const fresh = chain.journal(this.persisted);
       for (let i = 0; i < rewrites.length; i += 100) await this.telemetry.storage.put(Object.fromEntries(rewrites.slice(i, i + 100).map((r) => [jkey(r.index), r.entry])));
       for (let i = 0; i < fresh.length; i += 100) {
@@ -1071,6 +1072,7 @@ export class PublicWorld {
         await this.telemetry.storage.put(Object.fromEntries(batch.map((e, j) => [jkey(this.persisted + i + j), e])));
       }
       this.persisted += fresh.length;
+      chain.ackRewrites(pending.map((r) => r.index));
     });
     this.persisting = attempt.catch((e: unknown) => {
       if (!this.failed) {
