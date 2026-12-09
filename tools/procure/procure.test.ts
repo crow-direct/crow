@@ -947,8 +947,9 @@ describe('the verifier and the chart', () => {
 });
 
 describe('a robot run from one message, through the inbox', () => {
-  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string; open?: 'exact' | 'fails' } = {}) {
-    const r = inboxRules();
+  async function run(o: { counterPrice?: string; seller?: string; verifyValid?: boolean; text?: string; open?: 'exact' | 'fails'; exact?: boolean; policy?: 'ask'; otherChecks?: boolean } = {}) {
+    const r = inboxRules((t) => { if (o.exact) t.expect.exact = true; if (o.policy) t.policy = o.policy; });
+    let funds = 0;
     const folder = mkdtempSync(join(tmpdir(), 'procure-inbox-'));
     const lines: Line[] = [];
     const quoted: J[] = [];
@@ -958,11 +959,11 @@ describe('a robot run from one message, through the inbox', () => {
         x?.progress?.('proposal.sent', { requestId: `0x${'aa'.repeat(32)}`, priceBaseUnits: (budget - 1000000n).toString() });
         const price = o.counterPrice ?? (budget - 1000000n).toString();
         const of = offer({ total: (BigInt(price) + 1000000n).toString() });
-        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
+        const filled = { ...of, seller: o.seller ?? LAB, sellerPayoutAddress: o.seller ?? LAB, deliverable: { kind: 'dataset', description: `order ${x?.values?.orderSha256} nonce ${x?.values?.nonce}` }, checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: o.otherChecks ? 100001 : 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }] } as Offer;
         x?.progress?.('offer.received', { commitmentId: of.commitmentId, priceBaseUnits: price, totalBaseUnits: filled.fees.total.amount, counter: o.counterPrice !== undefined });
         return { ok: true, offer: filled, vaultAllows: true };
       },
-      async fund() { return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
+      async fund() { funds++; return { ok: true, tx: `0x${'cd'.repeat(32)}` }; },
       async follow() {
         const file = join(folder, 'delivered');
         writeFileSync(file, '{"episode":"run-1"}');
@@ -980,8 +981,29 @@ describe('a robot run from one message, through the inbox', () => {
       models: noModels, vault, chain: chainFor(rulesHash(r.bytes)), report: (l) => lines.push(l), now: () => NOW,
       verify: async (_t, v) => { verified.push(v); return { ran: true, valid: o.verifyValid ?? true, summary: o.verifyValid === false ? 'NOT VALID: 2 check(s) failed' : 'VALID', chart: join(folder, 'chart.png'), legend: [{ name: 'J1', color: 'blue' }] }; },
     });
-    return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)! };
+    return { result, lines, kinds: lines.map((l) => l.kind), quoted, verified, last: lines.at(-1)!, funds: () => funds, r, folder, vault };
   }
+
+  it('refuses, and never asks an approver, when a task takes only its own checks and the offer changes one', async () => {
+    const loose = await run({ otherChecks: true });
+    expect(loose.result.state).toBe('needs_approval');
+    const strict = await run({ otherChecks: true, exact: true });
+    expect(strict.result.state).toBe('refused');
+    expect(strict.funds()).toBe(0);
+    expect(strict.kinds).not.toContain('approval.needed');
+    expect(strict.lines.find((l) => l.kind === 'decision')).toMatchObject({ action: 'refuse', why: ['template: the check rows differs from the task\'s (the task takes only its own checks)'] });
+    expect((await run({ exact: true })).result.state).toBe('released');
+    expect(() => inboxRules((t) => { t.expect.exact = 'yes'; })).toThrow(/exact is true or false/);
+  });
+
+  it('checks the exact match again when an approver funds a waiting offer', async () => {
+    const waiting = await run({ exact: true, policy: 'ask' });
+    expect(waiting.result.state).toBe('needs_approval');
+    const changed = inboxRules((t) => { t.expect.exact = true; t.policy = 'ask'; t.expect.checks[0].max = 5; });
+    const end = await approveJob({ folder: waiting.folder, rules: changed.rules, rulesBytes: changed.bytes, models: noModels, vault: waiting.vault, chain: chainFor(rulesHash(changed.bytes)), report: () => {}, now: () => NOW, requestId: String(waiting.result.requestId), answer: 'fund', by: 'slack:T1:U1' });
+    expect(end).toMatchObject({ state: 'refused', outcome: 'the offer no longer passes the rules: nothing was paid' });
+    expect(waiting.funds()).toBe(0);
+  });
 
   it('proposes, adopts the offer, funds within the rules, and posts the verifier result after release', async () => {
     const r = await run();

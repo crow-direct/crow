@@ -30,7 +30,7 @@ export interface Task {
   scope: Record<string, Field>;
   fixed?: Record<string, J>;
   order?: { template: J };
-  expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number };
+  expect: { checks: J[]; deliverable?: J; rubric?: J; maxSubmissions?: number; exact?: boolean };
   maxDeliverSec?: number;
   verify?: { command: string[]; timeoutSec: number; pins?: Record<string, string> };
   chart?: { csv?: { pointer: string; encoding: 'text' | 'base64-gzip' }; x: { pointer?: string; column?: string; scale?: number }; series: Array<{ name: string; pointer?: string; column?: string; scale?: number }> };
@@ -163,7 +163,8 @@ export function checkRules(raw: J): Rules {
     const scope = Object.fromEntries(Object.entries(t.scope).map(([k, f]) => [k, field(f, `${w}.scope.${k}`)]));
     if (t.fixed !== undefined) only(t.fixed, Object.keys(t.fixed), `${w}.fixed`);
     if (t.order !== undefined) only(t.order, ['template'], `${w}.order`);
-    only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions'], `${w}.expect`);
+    only(t.expect, ['checks', 'deliverable', 'rubric', 'maxSubmissions', 'exact'], `${w}.expect`);
+    if (t.expect.exact !== undefined && typeof t.expect.exact !== 'boolean') throw new RulesError(`${w}.expect.exact is true or false`);
     if (!Array.isArray(t.expect.checks) || t.expect.checks.length === 0) throw new RulesError(`${w}.expect.checks lists the checks every offer must carry`);
     if (t.chart !== undefined) {
       const POINTER = /^(\/[^/]*){1,12}$/;
@@ -191,7 +192,7 @@ export function checkRules(raw: J): Rules {
       ...(t.quote !== undefined ? { quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}), ...(t.quote.options !== undefined ? { options: t.quote.options } : {}), ...(t.quote.waitSec !== undefined ? { waitSec: t.quote.waitSec } : {}) } } : {}),
       ...(t.inbox !== undefined ? { inbox: { card: https(t.inbox.card, `${w}.inbox.card`), ...(t.inbox.offer !== undefined ? { offer: t.inbox.offer } : {}), waitSec: t.inbox.waitSec, ...(t.inbox.price !== undefined ? { price: t.inbox.price } : {}) } } : {}),
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
-      expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
+      expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}), ...(t.expect.exact === true ? { exact: true } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
       ...(t.chart !== undefined ? { chart: { ...(t.chart.csv ? { csv: { pointer: t.chart.csv.pointer, encoding: t.chart.csv.encoding } } : {}), x: { ...(t.chart.x.pointer ? { pointer: t.chart.x.pointer } : {}), ...(t.chart.x.column ? { column: t.chart.x.column } : {}), ...(t.chart.x.scale !== undefined ? { scale: t.chart.x.scale } : {}) }, series: t.chart.series.map((x: J) => ({ name: x.name, ...(x.pointer ? { pointer: x.pointer } : {}), ...(x.column ? { column: x.column } : {}), ...(x.scale !== undefined ? { scale: x.scale } : {}) })) } } : {}),
       ...(t.verify !== undefined ? { verify: { command: t.verify.command, timeoutSec: t.verify.timeoutSec, ...(t.verify.pins !== undefined ? { pins: { ...t.verify.pins } } : {}) } } : {}),
@@ -334,6 +335,8 @@ export function offerLapse(offer: Offer): number | undefined {
   return at.length ? Math.min(...at) : undefined;
 }
 
+export const exactRefusals = (task: Task, offer: Offer, values: Record<string, J>): string[] => (task.expect.exact ? templateMatches(task, offer, values) : []);
+
 export function templateMatches(task: Task, offer: Offer, values: Record<string, J>): string[] {
   const out: string[] = [];
   const want = fill(task.expect, values);
@@ -359,6 +362,7 @@ export interface Decision {
 export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: string[]; template: string[]; label: Label; labelTask: string | null; ask: boolean }): Decision {
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
   if (o.refusals.length) return { action: 'refuse', why: o.refusals };
+  if (task.expect.exact && o.template.length) return { action: 'refuse', why: o.template.map((x) => `${x} (the task takes only its own checks)`) };
   if (vendor.policy === 'refuse') return { action: 'refuse', why: [`vendor: the rules refuse every purchase from ${vendor.id}`] };
   if (task.policy === 'refuse') return { action: 'refuse', why: [`task: the rules refuse the task ${task.id}`] };
   if (o.label === 'refuse') return { action: 'refuse', why: ['classifier: the classifier refused the job'] };

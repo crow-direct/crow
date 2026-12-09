@@ -30,7 +30,7 @@ A new vendor is data in the rules file, never new code in the runner. Each vendo
     - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault.
     - A counter-offer goes through the same rules as any quote: automatic within `autoLimit`, an approver above it, refused above the budget.
   - **`order.template`:** an order the seller carries out, filled with `fixed` values, a fresh `{{nonce}}` and `{{issuedAt}}`. The runner fills `{{orderText}}`, `{{orderSha256}}`, `{{nonce}}` and the `fixed` values into the task's `expect` checks and deliverable, so the offer must name this order. When the seller builds its offer from its own template, `expect` is that template.
-  - **`expect`:** the exact checks and deliverable every offer must carry.
+  - **`expect`:** the exact checks and deliverable every offer must carry. An offer that differs goes to an approver. With `"exact": true` it is refused instead, and no approver can fund it: use it when a check pins something the purchase depends on, such as the seller's signing key.
   - **`chart`:** an optional chart drawn from the delivered JSON: `x` and up to 6 `series`, each a JSON pointer with an optional `scale`.
   - **`verify`:** an optional verifier the vendor supplies, run after release.
 
