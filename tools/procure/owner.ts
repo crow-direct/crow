@@ -64,7 +64,7 @@ export interface Plan {
   rulesSha256?: string;
   newAgent?: string;
   newFolder?: string;
-  sellers?: Array<{ vendor: string; seller: string; pays?: string; primary?: string; counterparty: string; added?: boolean }>;
+  sellers?: Array<{ vendor: string; name?: string; seller: string; pays?: string; primary?: string; fallback?: string; appeal?: string; counterparty: string; added?: boolean; newPayee?: boolean; newAdjudicators?: boolean }>;
   changes?: RulesChange;
   allows?: string[];
   closeOld?: boolean;
@@ -145,6 +145,7 @@ const SETTINGS = ['version', 'mostPerJob', 'maxDeliverSec', 'maxQuotesPerJob', '
 const SETTING_NAMES: Record<string, string> = { requireChecks: 'the checks every purchase must carry', acceptAdjudicators: 'the accepted adjudicators', mostPerJob: 'the most for one purchase', maxDeliverSec: 'the longest delivery time', minOfferWindowSec: 'the shortest offer window' };
 const same = (a: unknown, b: unknown) => jcs(a ?? null) === jcs(b ?? null);
 const plain = (x: unknown, n = 120) => String(x ?? '').replace(/[^\x20-\x7e]/g, '?').replace(/["[\]]/g, "'").slice(0, n);
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const TOKEN = 'tUSDC';
 const hostOf = (u: unknown) => { try { return plain(new URL(String(u)).host, 80); } catch { return plain(u, 80); } };
 
@@ -293,10 +294,17 @@ export async function planRules(dir: string, chain: OwnerChain, query: string, n
   const grantId = `0x${BigInt(grantIdOf(1n, n.agent, salt)).toString(16).padStart(64, '0')}`;
   const listed = new Set<string>();
   for (const v of current.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of current.acceptAdjudicators) listed.add(lc(await chain.counterpartyOf(v.payout ?? v.seller, adj)));
+  const paidNow = new Set(current.vendors.filter((x) => x.policy !== 'refuse').map((v) => lc(v.payout ?? v.seller)));
+  const usual = new Set(current.acceptAdjudicators.map((a) => [a.primary, a.fallback, a.appeal].map(lc).join(',')));
   const sellers: NonNullable<Plan['sellers']> = [];
   for (const v of s.rules.vendors.filter((x) => x.policy !== 'refuse')) for (const adj of s.rules.acceptAdjudicators) {
     const counterparty = lc(await chain.counterpartyOf(v.payout ?? v.seller, adj));
-    sellers.push({ vendor: v.id, seller: v.seller, pays: v.payout ?? v.seller, primary: adj.primary, counterparty, ...(listed.has(counterparty) ? {} : { added: true }) });
+    sellers.push({
+      vendor: v.id, ...(v.name ? { name: v.name } : {}), seller: v.seller, pays: v.payout ?? v.seller, primary: adj.primary, fallback: adj.fallback, appeal: adj.appeal, counterparty,
+      ...(listed.has(counterparty) ? {} : { added: true }),
+      ...(paidNow.has(lc(v.payout ?? v.seller)) ? {} : { newPayee: true }),
+      ...(usual.has([adj.primary, adj.fallback, adj.appeal].map(lc).join(',')) ? {} : { newAdjudicators: true }),
+    });
   }
   const closeOld = c.closeOldGrant && g.open === 0;
   const steps: Step[] = [{ call: 'grant', agent: n.agent, caps: g.caps, salt }, ...sellers.map((x) => ({ call: 'list' as const, grant: grantId, counterparty: x.counterparty })), ...(closeOld ? [{ call: 'close' as const, grant: g.id }] : [])];
@@ -383,14 +391,22 @@ export async function fundCommand(dir: string, usd: string, untilS: number, o: {
 }
 
 function budgetApproval(c: OwnerConfig, p: Plan, nowS: number): Approval {
-  const entries = [...new Set(p.sellers!.map((x) => x.counterparty))];
-  if (entries.some((e) => !HASH.test(e))) throw new Error('a seller entry from the Holdback module is not 32 bytes of hex. Nothing changed.');
+  const entries = [...new Set(p.sellers!.map((x) => [x.pays ?? x.seller, x.primary, x.fallback, x.appeal].map(lc).join(',')))];
+  if (entries.some((e) => !e.split(',').every((a) => ADDRESS.test(a)))) throw new Error('a seller or its adjudicators are not four addresses. Nothing changed.');
   if (entries.length > MAX_LINK_SELLERS) throw new Error(`approve.crow.direct takes at most ${MAX_LINK_SELLERS} approved sellers in one budget, and the staged rules file ${p.staged} names ${entries.length} (one per seller and adjudicator set). Nothing changed.`);
   const q: Array<[string, string]> = [['action', 'budget'], ['vault', c.vault], ['agent', p.newAgent!], ['from', BigInt(p.grant).toString()], ['rules', p.rulesSha256!], ...entries.map((e): [string, string] => ['seller', e]), ...(p.closeOld ? [['close', '1'] as [string, string]] : [])];
   const expiresAt = nowS + LINK_LIFETIME_S;
   if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
-  const names = [...new Set(p.sellers!.map((x) => x.vendor))].map((v) => (p.changes?.sellersAdded.includes(v) ? `${v} (new)` : v));
+  const names = [...new Set(p.sellers!.map((x) => x.vendor))].map((v) => {
+    const es = p.sellers!.filter((x) => x.vendor === v);
+    const tags = [
+      ...(p.changes?.sellersAdded.includes(v) ? ['new'] : []),
+      ...(es.some((x) => x.newPayee) ? [`paid at ${short(lc(es[0]!.pays ?? es[0]!.seller))}`] : []),
+      ...[...new Set(es.filter((x) => x.newAdjudicators).map((x) => short(lc(x.primary))))].map((a) => `new adjudicator ${a}`),
+    ];
+    return `${plain(es[0]!.name ?? v, 60)}${tags.length ? ` (${tags.join(', ')})` : ''}`;
+  });
   const t = p.changes;
   const tasks = t?.tasksAdded.length ? `, adding the purchase${t.tasksAdded.length > 1 ? 's' : ''} ${t.tasksAdded.join(', ')}` : '';
   const also = t ? alsoChanges(t) : [];

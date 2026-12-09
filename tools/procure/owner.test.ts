@@ -183,7 +183,7 @@ describe('the owner signer', () => {
     stage(w.dir, 'with-protocols.json', withProtocols([TEST]));
     const p = await planTask(w);
     expect(p).toMatchObject({ kind: 'rules', staged: 'with-protocols.json', newAgent: NEW, closeOld: false, changes: { tasksAdded: ['protocols'], tasksRemoved: [], tasksChanged: [], sellersAdded: [], sellersRemoved: [], sellersChanged: [], settings: ['requireChecks'] } });
-    expect(p.sellers).toEqual([{ vendor: 'crow-test', seller: SELLER, pays: SELLER, primary: ADJ.primary, counterparty: expect.stringMatching(/^0x/) }]);
+    expect(p.sellers).toEqual([{ vendor: 'crow-test', name: "Crow's test seller", seller: SELLER, pays: SELLER, ...ADJ, counterparty: expect.stringMatching(/^0x/) }]);
     expect(p.steps.map((s) => s.call)).toEqual(['grant', 'list']);
     expect(p.allows).toEqual([
       `New purchase protocols from Crow's test seller (crow-test, ${SELLER}): it buys on its own up to 2 tUSDC, asks an approver above that, and never pays more than 3 tUSDC; it checks each delivery for shape (json_schema), hidden; any approver the rules list decides; quotes from crow.direct. Described as: [Crow's agent payment protocols dataset]`,
@@ -245,8 +245,9 @@ describe('the owner signer', () => {
     writeFileSync(join(w.dir, 'staged', 'next.json'), JSON.stringify({ ...quiet, tasks: [...quiet.tasks, PROTOCOLS], vendors: [TEST, LABV] }));
     const q = await planTask(w);
     expect(q.allows!.find((l) => l.startsWith('Changed purchase squares'))).toMatch(/Before: the quote was \{'url':'https:\/\/crow\.direct\/q'\}, now \{'defaults':'https:\/\/crow\.direct\/d','url':'https:\/\/crow\.direct\/other'\}; check rows \(not required\) \(copy 2\) added\.$/);
-    expect((await planApproval(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, NOW, w.newFolder)).says).toMatch(/\(crow-test, robotics-lab \(new\)\)/);
+    expect((await planApproval(w.dir, w.chain, { kind: 'rules', query: 'protocols', adds: 'task' }, NOW, w.newFolder)).says).toMatch(/\(Crow's test seller, the robotics lab \(new, paid at 0x6969…6969\)\)/);
     stage(w.dir, 'next.json', next);
+    expect(ap.says).toMatch(/\(Crow's test seller \(paid at 0x6666…6666, new adjudicator 0x[0-9a-f]{4}…[0-9a-f]{4}\)\)/);
     expect(ap.says).toMatch(/It also changes: the purchase squares; the seller crow-test; the checks every purchase must carry; the accepted adjudicators\.$/);
   });
 
@@ -351,10 +352,10 @@ describe('owner changes for a vault owned by a passkey', () => {
     expect(u.searchParams.get('agent')).toBe(NEW);
     expect(u.searchParams.get('from')).toBe(GRANT);
     expect(u.searchParams.get('rules')).toBe(p.rulesSha256);
-    expect(u.searchParams.getAll('seller')).toEqual(p.sellers!.map((x) => x.counterparty));
+    expect(u.searchParams.getAll('seller')).toEqual([SELLER, LAB].map((s) => [s, ADJ.primary, ADJ.fallback, ADJ.appeal].join(',')));
     expect(u.searchParams.get('close')).toBe('1');
     expect(u.searchParams.get('expires')).toBe(String(NOW + 86400));
-    expect(r.approve.says).toBe('Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (crow-test, robotics-lab (new)), and close the old budget.');
+    expect(r.approve.says).toBe("Give a new agent key the current budget under the staged rules with-lab.json, paying only 2 approved sellers (Crow's test seller, the robotics lab (new, paid at 0x6969…6969)), and close the old budget.");
     expect(r.approve.adopt).toEqual({ newAgent: NEW, newFolder: join(w.root, 'agent-new') });
     expect(existsSync(join(w.dir, 'pending'))).toBe(false);
     expect(w.sent).toEqual([]);
@@ -371,9 +372,20 @@ describe('owner changes for a vault owned by a passkey', () => {
     const u = new URL(r.approve.url);
     expect(u.searchParams.get('action')).toBe('budget');
     expect(u.searchParams.getAll('seller')).toHaveLength(1);
-    expect(r.approve.says).toBe('Give a new agent key the current budget under the staged rules with-protocols.json, adding the purchase protocols, paying only one approved seller (crow-test). It also changes: the checks every purchase must carry.');
+    expect(r.approve.says).toBe("Give a new agent key the current budget under the staged rules with-protocols.json, adding the purchase protocols, paying only one approved seller (Crow's test seller). It also changes: the checks every purchase must carry.");
     expect(r.lines.some((l: string) => l.includes('New purchase protocols'))).toBe(true);
     expect(w.sent).toEqual([]);
+  });
+
+  it('names each payee the vault has not paid before with a short payout address, and a new adjudicator set by its primary (crow#1019)', async () => {
+    const w = world({ passkey: true, noKey: true });
+    const evil = { primary: `0x${'bb'.repeat(20)}`, fallback: `0x${'bc'.repeat(20)}`, appeal: `0x${'bd'.repeat(20)}` };
+    const next: J = rules([{ ...TEST, payout: `0x${'66'.repeat(20)}` }, LABV]);
+    next.acceptAdjudicators = [evil];
+    stage(w.dir, 'moved.json', next);
+    const r = await planCommand(w.dir, w.chain, { kind: 'rules', query: 'robotics lab' }, { nowS: NOW, newFolder: w.newFolder });
+    expect(r.approve.says).toContain("paying only 2 approved sellers (Crow's test seller (paid at 0x6666…6666, new adjudicator 0xbbbb…bbbb), the robotics lab (new, paid at 0x6969…6969, new adjudicator 0xbbbb…bbbb))");
+    expect(new URL(r.approve.url).searchParams.getAll('seller')).toEqual([`0x${'66'.repeat(20)}`, LAB].map((s) => [s, evil.primary, evil.fallback, evil.appeal].join(',')));
   });
 
   it('refuses a budget link with more than 20 seller entries', async () => {

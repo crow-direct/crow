@@ -244,6 +244,30 @@ describe('setup request links from an agent', () => {
     }
   });
 
+  it('shows each payee of a budget by name and short payout address up front, and every address in full below (crow#1019)', () => {
+    const four = ['0x143688fa3886debfb55294a0d8ab12daf55ef4dc', '0x7c40a6762e59a3a14f9dd9d1a3a302cf54579647', '0x6d7cc8921fa0b40ea2bb8c0d10186141f18f3b44', '0x0cfd32d2708d46395f680ffb704d34790648d796'];
+    const other = ['0x' + '66'.repeat(20), ...four.slice(1)];
+    const strange = ['0x' + '66'.repeat(20), '0x' + 'bb'.repeat(20), '0x' + 'bc'.repeat(20), '0x' + 'bd'.repeat(20)];
+    knownSellers.set(four.join(','), { seller: "Crow's test seller (checked against crow.direct)", adjudicators: 'the adjudicators api.crow.direct names' });
+    try {
+      const params = new URLSearchParams([['action', 'budget'], ['vault', '0x' + '33'.repeat(20)], ['agent', '0x' + '55'.repeat(20)], ['from', '7'], ...[four, other, strange].map((s): [string, string] => ['seller', s.join(',')]), ['seller', '0x' + 'ab'.repeat(32)]]);
+      const c = checkLink(params);
+      const upFront = c.summary.filter((t) => !/0x[0-9a-fA-F]{40}/.test(t));
+      expect(upFront).toEqual(expect.arrayContaining([
+        "• Crow's test seller (checked against crow.direct), paid at 0x1436…f4dc, judged by the adjudicators api.crow.direct names",
+        '• a seller your agent named (not checked by Crow), paid at 0x6666…6666, judged by the adjudicators api.crow.direct names',
+        '• a seller your agent named (not checked by Crow), paid at 0x6666…6666, judged by adjudicators Crow does not know',
+        '• a seller given only by a code, not checked by Crow: ask your agent who it is before you approve',
+      ]));
+      const below = c.summary.filter((t) => t.startsWith('In full: '));
+      expect(below).toHaveLength(4);
+      expect(below.join(' ')).toContain(`Crow's test seller (checked against crow.direct) is paid at ${four[0]}`);
+      for (const a of [...other, ...strange, 'ab'.repeat(32)]) expect(below.join(' ')).toContain(a);
+    } finally {
+      knownSellers.clear();
+    }
+  });
+
   it('fills safe defaults from a total alone', () => {
     const c = q('total=2000');
     expect(c.request).toMatchObject({ org: '', agentName: '', total: '2000', perPurchase: '500', perDay: '1000', days: '30', fund: '2000', agent: AGENT });
