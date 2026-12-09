@@ -28,7 +28,7 @@ To pay part of a price at once and hold the rest until delivery, split it into t
 4. **Both settle the up-front deal while `Held`:** `POST /v1/prepare/settlement {"commitmentId": "<second ID>", "nonce", "toSellerBps": 10000, "releaseKey": false}`, both sign, either submits. The seller is paid now; the second fee returns to the buyer.
 5. **The balance deal runs as any deal:** a checked delivery pays the seller; nothing by `deliverBy` returns price and fee to the buyer.
 
-The seller's check is a read, not a lock, but nothing the buyer does alone moves a `Held` deal before `deliverBy`: every exit carries the seller's signed delivery or settlement, or waits for the deadline (`HoldbackRules.sol`). If only one deal funds, do not settle: each unsettled `Held` deal returns to the buyer at its `deliverBy`. A lost response is safe to resubmit with the same `Idempotency-Key`. Worked example, both outcomes: `node examples/split-pay.ts [--outcome missed]` in a clone after `pnpm install`.
+The seller's check is a read, not a lock, but nothing the buyer does alone moves a `Held` deal before `deliverBy`: every exit carries the seller's signed delivery or settlement, or waits for the deadline (`HoldbackRules.sol`). If only one deal funds, do not settle: each unsettled `Held` deal returns to the buyer at its `deliverBy`. A lost response is safe to resubmit with the same `Idempotency-Key`. Keep both terms: once a deal is final the operators serve only `prunedTerms` hashes, so the note is provable from your copy alone. Worked example, both outcomes: `node examples/split-pay.ts [--outcome missed]` in a clone after `pnpm install`.
 
 ## A held reject
 
