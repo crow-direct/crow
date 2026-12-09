@@ -262,7 +262,7 @@ export async function startSimWorld(options: SimWorldOptions = {}): Promise<SimW
       const e = chain.log().filter((x) => x.commitmentId === id).at(-1);
       return e ? { seq: e.seq, hash: e.hash } : null;
     },
-    settlement: { pruneSettled: async (id) => ({ removed: [], events: (await chain.pruneSettled(id)).events }), rewriteEvents: async () => undefined },
+    settlement: { pruneSettled: (id) => chain.pruneSettled(id), rewriteEvents: async () => undefined },
     references: {
       uses: () => {
         const uses = new FileUses();

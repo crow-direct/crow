@@ -6,6 +6,7 @@ import type { Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Agent } from './agent.ts';
 import { dealRecord } from './deal-record.ts';
+import { BODIES_FROM, main as recordTerms } from './record-terms.ts';
 import { esc, explorerOf, fractionOf, main, SELLER_FORMAT } from './seller-invoice.ts';
 import { freshNonce, pinOf, SIMCHAIN_DOMAIN, type Intent } from './verify.ts';
 
@@ -458,5 +459,32 @@ describe("seller-invoice: the seller's invoice and credit note from a deal recor
     expect((await f.run(records.released, ['--bogus', '1'])).out).toMatch(/unknown option --bogus/);
     expect((await f.run(records.released, ['--credits', 'INV-1', '--credits-date', '2026-11-01'])).out).toMatch(/refunded nothing/);
     expect(f.documents()).toEqual([]);
+  });
+});
+
+describe("record-terms: a retired deal's record takes the terms' bodies back from the party's own copy (crow#1056)", () => {
+  it('writes the description and checks into the record, the invoice then needs no --terms, and another deal\'s terms are refused', async () => {
+    const own = signed.get(records.released.commitmentId)!;
+    expect(records.released.terms.signed).not.toHaveProperty('deliverable');
+    const f = folder();
+    const [recordFile, termsFile, outFile, otherFile] = ['retired.json', 'own-terms.json', 'with-terms.json', 'other-terms.json'].map((n) => join(f.dir, n));
+    writeFileSync(recordFile!, JSON.stringify(records.released));
+    writeFileSync(termsFile!, JSON.stringify(own));
+    writeFileSync(otherFile!, JSON.stringify(signed.get(records.refunded.commitmentId)));
+    const lines: string[] = [];
+    const io = { out: (s: string) => void lines.push(s), err: (s: string) => void lines.push(s) };
+    expect(await recordTerms([recordFile!, termsFile!, '--out', outFile!], io), lines.join('\n')).toBe(0);
+    const full = JSON.parse(readFileSync(outFile!, 'utf8')) as J;
+    expect(full.terms).toMatchObject({ signed: { deliverable: own.deliverable, acceptance: own.acceptance }, bodiesFrom: BODIES_FROM, signatures: records.released.terms.signatures });
+    expect({ ...full, terms: null }).toEqual({ ...records.released, terms: null });
+    const r = await f.run(full, [], { buyer: BUYER });
+    expect(r.code, r.out).toBe(0);
+    expect(f.doc('INV-2026-0001').deal.description).toBe(own.deliverable.description);
+    expect(await recordTerms([recordFile!, otherFile!, '--out', join(f.dir, 'refused.json')], io)).toBe(1);
+    expect(lines.at(-1)).toMatch(/the terms file is not this deal's signed terms: it hashes to 0x[0-9a-f]{64}, not the commitment ID/);
+    writeFileSync(otherFile!, JSON.stringify({ ...own, warranty: 'the seller refunds in full on request' }));
+    expect(await recordTerms([recordFile!, otherFile!, '--out', join(f.dir, 'refused.json')], io)).toBe(1);
+    expect(lines.at(-1)).toMatch(/differs from the record's signed terms in a field outside the description and checks/);
+    expect(existsSync(join(f.dir, 'refused.json'))).toBe(false);
   });
 });
