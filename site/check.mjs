@@ -162,7 +162,7 @@ expect(!command.includes('npm') && command.startsWith(`mkdir -p crow-try && cd c
 expect(bundle.includes(`viem@${viem} (MIT License`) && bundle.includes(`tweetnacl@${tweetnacl} (public domain`), 'the try.mjs banner names other versions than the lockfile pins');
 const filledTry = sampleTxt.slice(sampleTxt.indexOf('## Try it'));
 const filledStart = sampleTxt.slice(sampleTxt.indexOf('## Start here'), sampleTxt.indexOf('\n## ', sampleTxt.indexOf('## Start here') + 3));
-const span = /<span id="prompt" hidden>([^<]*)<\/span>/.exec(html);
+const span = /<button class="copy" id="copy" data-prompt="([^"]*)"/.exec(html);
 const prompt = (span?.[1] ?? '').replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 expect(prompt.includes('check what crow.direct has for sale') && prompt.includes(`${SITE_URL}llms.txt`) && prompt.length <= 400, "the home page's prompt does not send the agent to llms.txt's \"Start here\" to check what is for sale");
 expect(!prompt.includes('try.mjs') && !html.includes('try.mjs.part') && !html.includes(trySha256()), 'index.html still carries the archived try command');

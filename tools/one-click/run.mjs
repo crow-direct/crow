@@ -78,10 +78,10 @@ if (script) {
 } else if (!args.probe) {
   const page = await fetchCapped(HOMEPAGE);
   sources.record('homepage', HOMEPAGE, startedAt, page.ok, page.ms, page.ok ? null : page.error);
-  const m = page.ok ? /<span[^>]*id="prompt"[^>]*>([^<]{1,2000})<\/span>/.exec(page.text) : null;
-  if (!m) fail(`no #prompt span on ${HOMEPAGE}`);
+  const m = page.ok ? /\sdata-prompt="([^"]{1,2000})"/.exec(page.text) : null;
+  if (!m) fail(`no data-prompt on ${HOMEPAGE}`);
   prompt = decode(m[1]).trim();
-  if (!prompt.startsWith(EXPECTED_PREFIX)) fail(`the #prompt span on ${HOMEPAGE} does not start "${EXPECTED_PREFIX}", so the harness stops`);
+  if (!prompt.startsWith(EXPECTED_PREFIX)) fail(`the data-prompt on ${HOMEPAGE} does not start "${EXPECTED_PREFIX}", so the harness stops`);
   note(`prompt: the deal prompt, ${prompt.length} characters`);
 }
 
