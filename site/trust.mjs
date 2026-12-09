@@ -137,7 +137,7 @@ export function trustFaq(f = trustFacts()) {
         a: `Yes. Cantina reviewed the escrow contract twice in April 2025 and found one critical issue, which was fixed before release. In July 2026, Cantina reviewed the contract’s last code change, PR 90, at the exact commit Crow deploys, and found three informational issues. One later change, the renames in PR 71, has no review.`,
         sources: [file('docs/reviews/2026-11-03-public-audit-crosscheck.md'), file('contracts/lib/commerce-payments/'), adr3] },
       { id: 'rules-contract-audit', q: 'Has the rules contract had an outside review?',
-        a: `Yes, by AI. The contracts behind Crow’s settlement were reviewed by Zero Cool’s AI deep scan on 2026-11-18, and the fixes by its fix review on 2026-11-19. Zero Cool reports first places in Sherlock audit contests and a second place in a Cantina contest. The scan rated nothing Critical or High. Three Informational items stay open. The scan read the first version, the fix review read the fixed version, and the fixed version is now the one deployed on Sepolia. Every finding and its status is published. Further reviews will follow over time, guided by partner feedback.`,
+        a: `Yes, by AI. The contracts behind Crow’s settlement were reviewed by Zero Cool’s AI deep scan on 2026-11-18, and the fixes by its fix review on 2026-11-19. Zero Cool reports first places in Sherlock audit contests and a second place in a Cantina contest. The scan rated nothing Critical or High. Three Informational items stay open. The scan read the first version, the fix review read the fixed version, and the fixed version is now the one deployed on Sepolia. Every finding and its status is published.`,
         sources: [file('docs/audit/outside-scan.md'), ['Zero Cool', 'https://zerocool.ai/'], file('docs/audit/known-issues.md')] },
       { id: 'what-testing-crow-runs', q: 'What testing does Crow run?',
         a: `Unit, fuzz and invariant tests of the contracts, a TLA+ model of a deal’s states, and attack and neutrality scenarios for the judging and the operators.`,
@@ -185,8 +185,8 @@ export function trustFaq(f = trustFacts()) {
   ];
 }
 
-const COMING_SOON = { title: 'Coming soon', text: 'An outside audit of Crow’s own contracts by human reviewers, with further reviews over time as partners ask, a penetration test, a certification such as SOC 2 or ISO 27001, a bug bounty, and deals with real money. Today Crow runs on a test network, with test tokens only.' };
-const comingSoonSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')]];
+const STATUS_NOW = { title: 'Test network only', text: 'Today Crow runs on a test network, with test tokens only. Crow’s own contracts have had an initial security review, an AI scan by Zero Cool, and Crow runs its own contract tests, a formal model of a deal’s states, and attack scenarios. Crow has had no review by outside human reviewers, no penetration test, no certification and no bug bounty yet. Before any deal with real money, outside human reviewers review Crow’s contracts and a bug bounty sized to the funds at risk starts.' };
+const statusSources = () => [['SECURITY.md, “Status”', `${SECURITY_POLICY}#status`], ['docs/audit/outside-scan.md', src('docs/audit/outside-scan.md')], ['contracts/test/', src('contracts/test/')]];
 
 const sourceLine = (list) => `<p class="source">Source: ${list.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join('; ')}</p>`;
 const plain = (html) => {
@@ -276,8 +276,8 @@ export function trustPage({ site = 'https://crow.direct/', base = '/', facts = t
   return `${head({ site, base, card: CARDS.trust, alternate: { type: 'text/plain', title: 'These answers in plain text (trust.txt)', path: 'trust.txt' } })}
 <main class="doc">
 ${sectionHead({ eyebrow: 'Trust', title: 'How Crow handles money, keys and data', lede: 'Due-diligence answers about Crow, for an agent or for your company’s security team.' })}
-${notice(COMING_SOON)}
-${sourceLine(comingSoonSources())}
+${notice(STATUS_NOW)}
+${sourceLine(statusSources())}
 <p class="alt">The same answers in plain text: <a href="${base}trust.txt">${esc(site)}trust.txt</a></p>
 <p class="alt">Crow is a demo on a test network, with no company yet: <a href="${base}legal">legal notice</a>.</p>
 ${toc(groups)}
@@ -301,8 +301,8 @@ export function trustText({ site = 'https://crow.direct/', facts = trustFacts() 
     '',
     `> Due-diligence answers about Crow for an agent or a security team. Each answer stands alone and ends with its source. The same answers as a page: ${site}trust. Checked against the sources on ${TRUST_CHECKED}.`,
     '',
-    `${COMING_SOON.title}: ${plain(COMING_SOON.text)}`,
-    src_(comingSoonSources()),
+    `${STATUS_NOW.title}: ${plain(STATUS_NOW.text)}`,
+    src_(statusSources()),
     '',
     `Legal notice: Crow is a demo on a test network, with no company yet. ${site}legal.txt`,
     '',
