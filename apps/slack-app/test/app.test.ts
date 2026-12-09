@@ -504,7 +504,7 @@ describe('owner commands', () => {
     let polls = 0;
     const own = fakeRunner((args) => {
       if (args[0] === 'setup') return { lines: [setupPlan] };
-      if (args[0] === 'adopt-vault') return { lines: [++polls < 2 ? { status: 'waiting' } : { status: 'done', vault: `0x${'d1'.repeat(20)}`, newAgent: `0x${'a2'.repeat(20)}`, caps: { perPayment: '250', perPeriod: '500', lifetime: '2000' } }] };
+      if (args[0] === 'adopt-vault') return { lines: [++polls < 2 ? { status: 'waiting' } : { status: 'done', vault: `0x${'d1'.repeat(20)}`, newAgent: `0x${'a2'.repeat(20)}`, principal: `0x${'cb'.repeat(20)}`, ownersWallet: true, caps: { perPayment: '250', perPeriod: '500', lifetime: '2000' } }] };
       return {};
     });
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
@@ -514,7 +514,46 @@ describe('owner commands', () => {
     const posts = made('chat.postMessage').map((c) => c.body);
     assert.match(posts[0].text, /^<@UOWNER> <@UGOFER> Create a new vault owned by your passkey, .*\$250 per purchase, \$500 per day and \$2,000 in total for 30 days, paying only one approved seller \(crow-test\).* then add \$2,000\. Nothing changes until an owner approves it with their passkey/);
     assert.deepEqual(posts[0].blocks[1].elements.map((e: J) => [e.action_id, e.text.text, e.url]), [['crow_owner_open', 'Approve with passkey', SETUP_LINK]]);
-    assert.match(posts[1].text, /^<@UGOFER> The new vault is live: 0xd1d1.*owned by a passkey\. Agent 0xa2a2.* now buys from it, up to 250 per payment, 500 per day and 2000 in total\./);
+    assert.match(posts[1].text, /^<@UGOFER> The new vault is live: 0xd1d1\w+, owned by contract wallet 0xcbcb\w+, one of the owners' wallets in the deploy config\. Check that this is the vault and wallet the approval page showed\. Agent 0xa2a2.* now buys from it, up to 250 per payment, 500 per day and 2000 in total\./);
+  });
+  it('offers each vault that passes every check as an owner-only button, adopts only the one an owner picks, and keeps polling through errors', async () => {
+    const V1 = `0x${'d1'.repeat(20)}`, V2 = `0x${'d2'.repeat(20)}`, P = `0x${'cb'.repeat(20)}`;
+    let polls = 0;
+    const own = fakeRunner((args) => {
+      if (args[0] === 'setup') return { lines: [setupPlan] };
+      if (args[0] === 'adopt-vault' && args.length === 4) return { lines: [{ status: 'done', vault: args[3], newAgent: `0x${'a2'.repeat(20)}`, principal: P, ownersWallet: false }] };
+      if (args[0] === 'adopt-vault') { polls++; return polls === 1 ? { code: 1, stderr: 'the RPC failed' } : polls === 2 ? { lines: [{ status: 'waiting' }] } : { lines: [{ status: 'choose', candidates: [{ vault: V1, principal: P }, { vault: V2, principal: P }] }] }; }
+      return {};
+    });
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670080.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
+    await new Promise((ok) => setTimeout(ok, 80));
+    const card = made('chat.postMessage').map((c) => c.body).find((b) => /pass every check/.test(b.text));
+    assert.ok(card, 'no pick card');
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.value]), [['crow_vault_use', `/agents/agent-0a1b2c3d ${V1}`], ['crow_vault_use', `/agents/agent-0a1b2c3d ${V2}`]]);
+    assert.equal(made('chat.postMessage').filter((c) => /pass every check/.test(c.body.text)).length, 1);
+    const pick = (user: string, value: string, team = 'T1') => ({ type: 'interactive', envelope_id: `v${++n}`, payload: { type: 'block_actions', team: { id: team }, user: { id: user, team_id: team }, channel: { id: 'C1' }, message: { ts: '1764670081.000100', thread_ts: '1764670080.000100' }, actions: [{ action_id: 'crow_vault_use', value }] } });
+    await a.handle(pick('UAPPROVER', `/agents/agent-0a1b2c3d ${V2}`));
+    await a.handle(pick('UOWNER', `/agents/agent-0a1b2c3d ${V2}`, 'T2'));
+    await a.handle(pick('UOWNER', `/tmp/agent-0a1b2c3d ${V2}`));
+    await a.handle(pick('UOWNER', `/agents/agent-0a1b2c3d ${V2} --seen`));
+    assert.equal(own.calls.filter((c) => c.args.length === 4).length, 0);
+    await a.handle(pick('UOWNER', `/agents/agent-0a1b2c3d ${V2}`));
+    assert.deepEqual(own.calls.filter((c) => c.args.length === 4).map((c) => c.args), [['adopt-vault', '/owner', '/agents/agent-0a1b2c3d', V2]]);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /^The new vault is live: 0xd2d2\w+, owned by contract wallet 0xcbcb\w+\. Check that/);
+    const before = own.calls.length;
+    await new Promise((ok) => setTimeout(ok, 30));
+    assert.ok(own.calls.length <= before + 1);
+    assert.ok(!made('chat.postMessage').some((c) => /kept its current vault/.test(c.body.text)));
+  });
+  it('stops following when the setup link expires, and says nothing was adopted', async () => {
+    let t = NOW;
+    const own = fakeRunner((args) => (args[0] === 'setup' ? { lines: [{ approve: { ...setupPlan.approve, expiresAt: Math.floor(NOW / 1000) + 60 } }] } : (t += 30_000, { lines: [{ status: 'waiting' }] })));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => t, ownerRunner: own, pollMs: 1 });
+    await a.handle(mention({ user: 'UOWNER', ts: '1764670090.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
+    await new Promise((ok) => setTimeout(ok, 60));
+    assert.equal(own.calls.filter((c) => c.args[0] === 'adopt-vault').length, 2);
+    assert.match(made('chat.postMessage').at(-1)!.body.text, /^The setup link expired, and no vault was adopted\./);
   });
   it('reads the set up vault form: whole dollars, optional fund and days, and nothing else', async () => {
     const rows: Array<[string, string[] | null]> = [

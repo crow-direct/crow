@@ -517,10 +517,12 @@ describe('a new vault owned by a passkey, set up from chat', () => {
   const OTHERVAULT = `0x${'d2'.repeat(20)}`;
   const RULES = rules([TEST, LABV]);
   const hashId = (_p: bigint, agent: string, salt: string) => `0x${createHash('sha256').update(`${agent}${salt}`).digest('hex')}`;
-  function setupWorld(o: { approve?: J; staged?: Record<string, unknown> } = {}) {
+  function setupWorld(o: { approve?: J; staged?: Record<string, unknown>; wallets?: string[] | null } = {}) {
     setGrantIdOf(hashId);
     const w = world({ noKey: true, passkeyOnly: true, close: true, ...(o.approve ? { approve: o.approve } : {}) });
     for (const [name, body] of Object.entries(o.staged ?? { 'vault.json': RULES })) stage(w.dir, name, body);
+    const ownerFile = join(w.dir, 'owner.json');
+    writeFileSync(ownerFile, JSON.stringify({ ...JSON.parse(readFileSync(ownerFile, 'utf8')), ...(o.wallets === null ? {} : { wallets: o.wallets ?? [PASSKEY] }) }));
     const folder = join(w.root, 'agent-0a1b2c3d');
     const makeFolder = (st: { bytes: Buffer }) => {
       mkdirSync(folder, { recursive: true });
@@ -529,7 +531,7 @@ describe('a new vault owned by a passkey, set up from chat', () => {
       return folder;
     };
     const salt = rulesHash(JSON.stringify(RULES));
-    const grants = new Map<string, GrantState>();
+    const grants = new Map<string, GrantState & { paused?: boolean }>();
     const principals = new Map<string, string>([[NEWVAULT, PASSKEY], [OTHERVAULT, KEYOWNER]]);
     const factory = new Set([NEWVAULT, OTHERVAULT]);
     const chain: SetupChain = {
@@ -538,6 +540,7 @@ describe('a new vault owned by a passkey, set up from chat', () => {
       principalOf: async (v) => principals.get(v) ?? ZERO_ADDRESS,
       isContract: async (a) => a === PASSKEY,
       grantIn: async (v, a) => grants.get(`${v}:${a}`) ?? null,
+      allowList: async () => CAPS.list,
     };
     const listed: string[] = [];
     const lookup = async () => listed;
@@ -610,22 +613,68 @@ describe('a new vault owned by a passkey, set up from chat', () => {
     expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup)).toEqual({ status: 'done', vault: NEWVAULT, newAgent: NEW });
   });
 
-  it('attack.setup-key-owned: refuses a vault owned by a key, one not made by the factory, an unsalted budget and a budget with no seller list', async () => {
+  it('attack.setup-key-owned: keeps waiting past a vault owned by a key, one the factory did not make, an unsalted, paused or expired budget, and a budget on another seller list, and says why', async () => {
     const rows: Array<[(w: ReturnType<typeof setupWorld>) => void, RegExp]> = [
-      [(w) => { w.live(OTHERVAULT); w.listed.push(OTHERVAULT); }, /owned by a key/],
+      [(w) => { w.live(OTHERVAULT); w.listed.push(OTHERVAULT); }, /owned by a key .*not a contract wallet/],
       [(w) => { w.factory.delete(NEWVAULT); w.live(NEWVAULT); w.listed.push(NEWVAULT); }, /not made by the Crow Vault factory/],
       [(w) => { w.live(NEWVAULT, `0x${'00'.repeat(32)}`); w.listed.push(NEWVAULT); }, /not tied to the agent's rules file/],
-      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.list = ZERO_ADDRESS; w.listed.push(NEWVAULT); }, /no seller list/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.paused = true; w.listed.push(NEWVAULT); }, /is paused/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.expiresAt = NOW - 1; w.listed.push(NEWVAULT); }, /expired/],
+      [(w) => { w.live(NEWVAULT); w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.list = ZERO_ADDRESS; w.listed.push(NEWVAULT); }, /does not use the deployment's seller list/],
     ];
     for (const [arrange, why] of rows) {
       const w = setupWorld();
       await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
       arrange(w);
-      const r = await adoptVault(w.dir, w.folder, w.chain, w.lookup);
-      expect(r).toMatchObject({ status: 'refused', why: expect.stringMatching(why) });
+      const said: string[] = [];
+      expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup, { nowS: NOW, log: (l) => said.push(l) })).toEqual({ status: 'waiting' });
+      expect(said.join('\n')).toMatch(why);
       expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
-      expect(readOwnerConfig(w.dir).vault).toBe(VAULT);
     }
+  });
+
+  it("attack.setup-stranger-wallet: a contract wallet that is not the owners' is never adopted on its own; with no wallets listed, every valid vault waits for an owner's pick", async () => {
+    const STRANGER = `0x${'5a'.repeat(20)}`;
+    const STRANGER_WALLET = `0x${'5b'.repeat(20)}`;
+    for (const wallets of [undefined, null] as const) {
+      const w = setupWorld({ wallets });
+      await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+      w.factory.add(STRANGER);
+      w.principals.set(STRANGER, STRANGER_WALLET);
+      const chain = { ...w.chain, isContract: async (x: string) => x === PASSKEY || x === STRANGER_WALLET };
+      w.live(STRANGER);
+      w.listed.push(STRANGER);
+      const r = await adoptVault(w.dir, w.folder, chain, w.lookup);
+      if (wallets === null) expect(r).toEqual({ status: 'choose', candidates: [{ vault: STRANGER, principal: STRANGER_WALLET }] });
+      else expect(r).toEqual({ status: 'waiting' });
+      expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+      w.live(NEWVAULT);
+      w.listed.push(NEWVAULT);
+      const r2 = await adoptVault(w.dir, w.folder, chain, w.lookup);
+      if (wallets === null) expect(r2.status).toBe('choose');
+      else expect(r2).toMatchObject({ status: 'done', vault: NEWVAULT, principal: PASSKEY, ownersWallet: true });
+    }
+  });
+
+  it('attack.setup-pending: refuses a second setup while one waits for approval, and removes a setup folder a day after its link expired unadopted', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    let made = 0;
+    await expect(planSetup(w.dir, WANT, { nowS: NOW + 60, makeFolder: (st) => { made++; return w.makeFolder(st); } })).rejects.toThrow(/already waiting for approval \(agent-0a1b2c3d\)/);
+    expect(made).toBe(0);
+    await expect(planSetup(w.dir, WANT, { nowS: NOW + 86400 + 60, makeFolder: () => { throw new Error('made'); } })).rejects.toThrow(/made/);
+    expect(existsSync(w.folder)).toBe(true);
+    await expect(planSetup(w.dir, WANT, { nowS: NOW + 3 * 86400, makeFolder: () => { throw new Error('made'); } })).rejects.toThrow(/made/);
+    expect(existsSync(w.folder)).toBe(false);
+  });
+
+  it('refuses a pick that does not pass the checks, and leaves the runner where it is', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(OTHERVAULT);
+    expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup, { pick: OTHERVAULT })).toMatchObject({ status: 'refused', why: expect.stringMatching(/owned by a key/) });
+    expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup, { pick: NEWVAULT })).toMatchObject({ status: 'refused', why: expect.stringMatching(/holds no budget/) });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
   });
 
   it('attack.setup-wrong-agent: ignores a budget for another agent, and refuses a folder no setup planned or whose key or rules changed', async () => {
@@ -675,13 +724,59 @@ describe('a new vault owned by a passkey, set up from chat', () => {
     expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
   });
 
-  it('attack.setup-two-vaults: refuses when two passkey vaults hold a budget for the agent, so an owner picks', async () => {
+  it('attack.setup-two-vaults: offers both vaults owned by the owners\' wallets, and adopts the one an owner picks', async () => {
     const w = setupWorld();
     await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
     w.principals.set(OTHERVAULT, PASSKEY);
     w.live(NEWVAULT);
     w.live(OTHERVAULT);
     w.listed.push(NEWVAULT, OTHERVAULT);
-    expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup)).toMatchObject({ status: 'refused', why: expect.stringMatching(/2 vaults owned by a passkey/) });
+    expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup)).toEqual({ status: 'choose', candidates: [{ vault: NEWVAULT, principal: PASSKEY }, { vault: OTHERVAULT, principal: PASSKEY }] });
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+    expect(await adoptVault(w.dir, w.folder, w.chain, async () => { throw new Error('a pick never looks up'); }, { pick: OTHERVAULT })).toMatchObject({ status: 'done', vault: OTHERVAULT, principal: PASSKEY, ownersWallet: true });
+    expect(readlinkSync(w.link)).toBe(w.folder);
+  });
+
+  it('attack.setup-stranger-vault: a vault a stranger made from the setup link, owned by their own contract, with their own seller list contract, is not adopted', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    const STRANGER = `0x${'5a'.repeat(20)}`;
+    const STRANGER_WALLET = `0x${'5b'.repeat(20)}`;
+    w.factory.add(STRANGER);
+    w.principals.set(STRANGER, STRANGER_WALLET);
+    const chain = { ...w.chain, isContract: async (a: string) => a === PASSKEY || a === STRANGER_WALLET };
+    w.live(STRANGER);
+    w.grants.get(`${STRANGER}:${NEW}`)!.caps.list = `0x${'5c'.repeat(20)}`;
+    w.listed.push(STRANGER);
+    const r = await adoptVault(w.dir, w.folder, chain, w.lookup);
+    expect(r.status).not.toBe('done');
+    expect(readlinkSync(w.link)).toBe(join(w.root, 'agent-old'));
+  });
+
+  it('attack.setup-decoy-refusal: a key-owned decoy vault listed before the owner approves does not end the wait', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(OTHERVAULT, `0x${'00'.repeat(32)}`);
+    w.listed.push(OTHERVAULT);
+    expect(await adoptVault(w.dir, w.folder, w.chain, w.lookup)).toEqual({ status: 'waiting' });
+  });
+
+  it('attack.setup-paused-grant: a vault whose budget is paused or already expired is not adopted', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    w.live(NEWVAULT);
+    w.grants.get(`${NEWVAULT}:${NEW}`)!.caps.expiresAt = 1;
+    w.listed.push(NEWVAULT);
+    expect((await adoptVault(w.dir, w.folder, w.chain, w.lookup)).status).not.toBe('done');
+  });
+
+  it('attack.setup-reverting-candidate: one listed address that reverts on grantOf does not abort the poll', async () => {
+    const w = setupWorld();
+    await planSetup(w.dir, WANT, { nowS: NOW, makeFolder: w.makeFolder });
+    const BAD = `0x${'0b'.repeat(20)}`;
+    const chain = { ...w.chain, grantIn: async (v: string, a: string) => { if (v === BAD) throw new Error('execution reverted'); return w.chain.grantIn(v, a); } };
+    w.live(NEWVAULT);
+    w.listed.push(BAD, NEWVAULT);
+    expect(await adoptVault(w.dir, w.folder, chain, w.lookup)).toMatchObject({ status: 'done', vault: NEWVAULT });
   });
 });

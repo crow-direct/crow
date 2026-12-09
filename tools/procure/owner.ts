@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,6 +35,7 @@ export interface OwnerConfig {
   closeOldGrant: boolean;
   approve: { base: string; signed: boolean };
   passkeyOnly: boolean;
+  wallets: string[];
 }
 
 export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget' | 'setup';
@@ -95,6 +96,12 @@ export const planHash = (p: Plan) => `0x${createHash('sha256').update(jcs(p)).di
 const readJson = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
 const write600 = (f: string, v: unknown) => { writeFileSync(`${f}.tmp`, `${JSON.stringify(v, null, 2)}\n`, { mode: 0o600 }); renameSync(`${f}.tmp`, f); };
 
+function walletsOf(w: unknown): string[] {
+  if (w === undefined) return [];
+  if (!Array.isArray(w) || w.some((x) => !/^0x[0-9a-fA-F]{40}$/.test(String(x)))) throw new Error("owner.json wallets lists the owners' passkey wallet addresses");
+  return w.map(lc);
+}
+
 export function readOwnerConfig(dir: string): OwnerConfig {
   const c = readJson(join(dir, 'owner.json'));
   if (!/^0x[0-9a-f]{40}$/.test(lc(c.vault))) throw new Error('owner.json names no vault');
@@ -103,7 +110,7 @@ export function readOwnerConfig(dir: string): OwnerConfig {
   if (c.key?.op !== undefined && !/^op:\/\/[^\s]+$/.test(c.key.op)) throw new Error('owner.json key.op is an op:// reference');
   const base = String(c.approve?.base ?? APPROVE_BASE).replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw new Error('owner.json approve.base is an https origin, such as https://approve.crow.direct');
-  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key ?? {}, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true, approve: { base, signed: c.approve?.signed === true }, passkeyOnly: c.passkeyOnly === true };
+  return { vault: lc(c.vault), agentLink: c.agentLink, key: c.key ?? {}, decimals: Number.isInteger(c.decimals) ? c.decimals : 6, closeOldGrant: c.closeOldGrant === true, approve: { base, signed: c.approve?.signed === true }, passkeyOnly: c.passkeyOnly === true, wallets: walletsOf(c.wallets) };
 }
 
 export function units(text: string, decimals: number): string {
@@ -523,7 +530,8 @@ export interface SetupChain {
   isVault(vault: string): Promise<boolean>;
   principalOf(vault: string): Promise<string>;
   isContract(address: string): Promise<boolean>;
-  grantIn(vault: string, agent: string): Promise<GrantState | null>;
+  grantIn(vault: string, agent: string): Promise<(GrantState & { paused?: boolean }) | null>;
+  allowList(): Promise<string>;
 }
 
 export type VaultLookup = (agent: string) => Promise<string[]>;
@@ -582,6 +590,9 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
   }
   if (!SETUP_DAYS.test(String(want.days))) throw new Error('days takes a whole number from 1 to 99999. Nothing changed.');
   if (BigInt(want.perPayment) > BigInt(want.perDay) || BigInt(want.perDay) > BigInt(want.lifetime)) throw new Error('per payment must be at most per day, and per day at most the lifetime. Nothing changed.');
+  const nowS = o.nowS ?? Math.floor(Date.now() / 1000);
+  const open = openSetup(dir, nowS);
+  if (open) throw new Error(`a vault setup is already waiting for approval (${basename(open)}): approve or let its link expire first. Nothing changed.`);
   const s = setupStaged(dir);
   const sellers = setupSellers(s.rules);
   if (sellers.length === 0) throw new Error(`the staged rules file ${s.name} names no seller the vault could pay. Nothing changed.`);
@@ -592,7 +603,7 @@ export async function planSetup(dir: string, want: SetupWant, o: { nowS?: number
   if (!ADDRESS.test(n.agent) || n.vault !== ZERO_ADDRESS) throw new Error('the new agent folder is not a fresh one with no vault. Nothing changed.');
   if (rulesHash(readFileSync(join(folder, 'rules.json'))) !== salt) throw new Error("the new agent folder's rules file is not the staged one. Nothing changed.");
   const q: Array<[string, string]> = [['action', 'setup'], ['agent', n.agent], ['vaultName', SETUP_VAULT_NAME], ['perPurchase', want.perPayment], ['perDay', want.perDay], ['total', want.lifetime], ['days', want.days], ['fund', want.fund], ['rules', salt], ...sellers.map((x): [string, string] => ['seller', x.entry])];
-  const expiresAt = (o.nowS ?? Math.floor(Date.now() / 1000)) + LINK_LIFETIME_S;
+  const expiresAt = nowS + LINK_LIFETIME_S;
   if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
   const names = [...new Set(sellers.map((x) => x.vendor))];
@@ -623,51 +634,107 @@ function switchAgent(dir: string, cfg: OwnerConfig, at: string, vault: string): 
   unlinkSync(join(at, PLANNED));
 }
 
-export async function adoptVault(dir: string, folder: string, chain: SetupChain, lookup: VaultLookup): Promise<J> {
+export const SETUP_GRACE_S = 24 * 3600;
+
+export function setupFolders(dir: string): Array<{ folder: string; rec: J }> {
+  const parent = dirname(resolve(dir));
+  return readdirSync(parent).filter((n) => SETUP_FOLDER.test(n)).flatMap((n) => {
+    const mark = join(parent, n, PLANNED);
+    if (!existsSync(mark)) return [];
+    try { const rec = readJson(mark); return rec?.kind === 'setup' ? [{ folder: join(parent, n), rec }] : []; } catch { return []; }
+  });
+}
+
+export function openSetup(dir: string, nowS: number): string | null {
   const cfg = readOwnerConfig(dir);
+  let open: string | null = null;
+  for (const { folder, rec } of setupFolders(dir)) {
+    if (Number(rec.expiresAt) > nowS) { open = folder; continue; }
+    if (Number(rec.expiresAt) + SETUP_GRACE_S < nowS && realpathSync(folder) !== realpathSync(cfg.agentLink)) rmSync(folder, { recursive: true, force: true });
+  }
+  return open;
+}
+
+export function setupAgentOf(dir: string, folder: string): { at: string; agent: string; rec: J } | { refused: string } {
   const at = resolve(folder);
   if (dirname(at) !== dirname(resolve(dir)) || !SETUP_FOLDER.test(basename(at))) throw new Error('the agent folder is not one owner.ts made next to the owner folder');
   const mark = join(at, PLANNED);
   const n = existsSync(join(at, 'agent.json')) ? agentOf(at) : null;
-  if (n && n.vault !== ZERO_ADDRESS && realpathSync(at) === realpathSync(cfg.agentLink) && !existsSync(mark)) return { status: 'done', vault: n.vault, newAgent: n.agent };
   const rec = n && existsSync(mark) ? readJson(mark) : null;
-  if (!n || rec?.kind !== 'setup') return { status: 'refused', why: 'owner.ts setup did not make this agent folder for a vault waiting for approval, or the runner used it before' };
-  if (n.agent !== lc(rec.newAgent)) return { status: 'refused', why: 'the agent folder holds another agent than the one the setup named' };
-  const salt = rulesHash(readFileSync(join(at, 'rules.json')));
-  if (salt !== rec.rules) return { status: 'refused', why: "the agent folder's rules file changed since the setup" };
-  if (n.vault !== ZERO_ADDRESS) {
-    switchAgent(dir, cfg, at, n.vault);
-    return { status: 'done', vault: n.vault, newAgent: n.agent };
-  }
+  if (!n || rec?.kind !== 'setup') return { refused: 'owner.ts setup did not make this agent folder for a vault waiting for approval, or the runner used it before' };
+  if (n.agent !== lc(rec.newAgent)) return { refused: 'the agent folder holds another agent than the one the setup named' };
+  return { at, agent: n.agent, rec };
+}
+
+type Candidate = { vault: string; principal: string; grant: GrantState };
+
+async function checkCandidate(chain: SetupChain, v: string, agent: string, salt: string, list: string, nowS: number): Promise<Candidate | string | null> {
+  if (!(await chain.isVault(v))) return `${v} was not made by the Crow Vault factory`;
+  const g = await chain.grantIn(v, agent);
+  if (!g) return null;
+  const principal = lc(await chain.principalOf(v));
+  if (!(await chain.isContract(principal))) return `the vault ${v} is owned by a key (${principal}), not a contract wallet`;
+  const want = `0x${BigInt(grantIdOf(BigInt(g.parent), agent, salt)).toString(16).padStart(64, '0')}`;
+  if (g.id !== want) return `the budget in ${v} is not tied to the agent's rules file`;
+  if (g.closed) return `the budget in ${v} is closed`;
+  if (g.paused) return `the budget in ${v} is paused`;
+  if (g.caps.expiresAt !== 0 && g.caps.expiresAt <= nowS) return `the budget in ${v} expired`;
+  if (lc(g.caps.list) !== list) return `the budget in ${v} does not use the deployment's seller list ${list}`;
+  return { vault: v, principal, grant: g };
+}
+
+export async function adoptVault(dir: string, folder: string, chain: SetupChain, lookup: VaultLookup, o: { pick?: string; nowS?: number; log?: (line: string) => void } = {}): Promise<J> {
+  const cfg = readOwnerConfig(dir);
+  const nowS = o.nowS ?? Math.floor(Date.now() / 1000);
+  const at = resolve(folder);
+  const cur = existsSync(join(at, 'agent.json')) ? agentOf(at) : null;
+  if (!o.pick && cur && cur.vault !== ZERO_ADDRESS && !existsSync(join(at, PLANNED)) && dirname(at) === dirname(resolve(dir)) && realpathSync(at) === realpathSync(cfg.agentLink)) return { status: 'done', vault: cur.vault, newAgent: cur.agent };
+  const s = setupAgentOf(dir, folder);
+  if ('refused' in s) return { status: 'refused', why: s.refused };
+  const salt = rulesHash(readFileSync(join(s.at, 'rules.json')));
+  if (salt !== s.rec.rules) return { status: 'refused', why: "the agent folder's rules file changed since the setup" };
+  if (cur!.vault !== ZERO_ADDRESS) return { status: 'refused', why: 'the agent folder already names a vault' };
   const id = await chain.chainId();
   if (id !== 11155111 && id !== 31337) throw new Error(`the RPC answers chain ${id}: only Sepolia or a local chain`);
-  const candidates = [...new Set((await lookup(n.agent)).map(lc).filter((v) => ADDRESS.test(v)))].slice(0, 50);
-  const ok: Array<{ vault: string; principal: string; grant: GrantState }> = [];
+  const list = lc(await chain.allowList());
+  if (!ADDRESS.test(list) || list === ZERO_ADDRESS) throw new Error("the deployment names no seller list, so a budget's list cannot be checked");
+  if (o.pick !== undefined && !ADDRESS.test(lc(o.pick))) throw new Error('the vault is an address');
+  const candidates = o.pick !== undefined ? [lc(o.pick)] : [...new Set((await lookup(s.agent)).map(lc).filter((v) => ADDRESS.test(v)))].slice(0, 50);
+  const ok: Candidate[] = [];
   const why: string[] = [];
   for (const v of candidates) {
-    const g = await chain.grantIn(v, n.agent);
-    if (!g) continue;
-    if (!(await chain.isVault(v))) { why.push(`the vault ${v} was not made by the Crow Vault factory`); continue; }
-    const principal = lc(await chain.principalOf(v));
-    if (!(await chain.isContract(principal))) { why.push(`the vault ${v} is owned by a key (${principal}), not a passkey wallet`); continue; }
-    const want = `0x${BigInt(grantIdOf(BigInt(g.parent), n.agent, salt)).toString(16).padStart(64, '0')}`;
-    if (g.id !== want) { why.push(`the budget in ${v} is not tied to the agent's rules file`); continue; }
-    if (g.closed) { why.push(`the budget in ${v} is closed`); continue; }
-    if (/^0x0{40}$/.test(lc(g.caps.list))) { why.push(`the budget in ${v} has no seller list, so it could pay any address`); continue; }
-    ok.push({ vault: v, principal, grant: g });
+    try {
+      const r = await checkCandidate(chain, v, s.agent, salt, list, nowS);
+      if (typeof r === 'string') why.push(r);
+      else if (r) ok.push(r);
+    } catch (e) {
+      why.push(`${v} could not be read: ${String((e as Error).message).replace(/[^\x20-\x7e]/g, '?').slice(0, 120)}`);
+    }
   }
-  if (ok.length > 1) return { status: 'refused', why: `${ok.length} vaults owned by a passkey hold a budget for this agent (${ok.map((x) => x.vault).join(', ')}): an owner picks one by hand` };
-  if (ok.length === 0) return why.length ? { status: 'refused', why: why[0] } : { status: 'waiting' };
-  const found = ok[0]!;
-  switchAgent(dir, cfg, at, found.vault);
-  const c = found.grant.caps;
-  return { status: 'done', vault: found.vault, newAgent: n.agent, principal: found.principal, grant: found.grant.id, caps: { perPayment: shown(c.perSpend, cfg.decimals), perPeriod: shown(c.perPeriod, cfg.decimals), periodSec: c.period, lifetime: shown(c.lifetime, cfg.decimals), expiresAt: c.expiresAt } };
+  for (const w of why) o.log?.(w);
+  const adopt = (c: Candidate) => {
+    switchAgent(dir, cfg, s.at, c.vault);
+    const k = c.grant.caps;
+    return { status: 'done', vault: c.vault, newAgent: s.agent, principal: c.principal, ownersWallet: cfg.wallets.includes(c.principal), grant: c.grant.id, caps: { perPayment: shown(k.perSpend, cfg.decimals), perPeriod: shown(k.perPeriod, cfg.decimals), periodSec: k.period, lifetime: shown(k.lifetime, cfg.decimals), expiresAt: k.expiresAt } };
+  };
+  if (o.pick !== undefined) return ok[0] ? adopt(ok[0]) : { status: 'refused', why: why[0] ?? `the vault ${o.pick} holds no budget for this agent` };
+  const pinned = ok.filter((c) => cfg.wallets.includes(c.principal));
+  if (pinned.length === 1) return adopt(pinned[0]!);
+  const offer = cfg.wallets.length ? pinned : ok;
+  if (offer.length) return { status: 'choose', candidates: offer.map((c) => ({ vault: c.vault, principal: c.principal })) };
+  return { status: 'waiting' };
 }
 
 async function setupChainFor(dir: string): Promise<SetupChain> {
   const m = await import('../../examples/procure-owner.ts');
   setGrantIdOf(m.grantIdHex);
   const { createPublicClient, http, parseAbi } = await import('viem');
+  const { VAULT_ABI } = await import('../../examples/procure-chain.ts');
+  const deployment = (chainId: number): J => {
+    const dep = join(HERE, '..', '..', 'vault', 'deployments', `${chainId}.json`);
+    if (!existsSync(dep)) throw new Error(`no Crow Vault deployment file ${basename(dep)}, so the factory and its seller list are unknown`);
+    return readJson(dep);
+  };
   const cfg = readOwnerConfig(dir);
   const a = readJson(join(cfg.agentLink, 'agent.json'));
   const pub = createPublicClient({ transport: http(process.env['CREST_RPC'] || a.rpc, { retryCount: 5, retryDelay: 1500 }) });
@@ -675,14 +742,19 @@ async function setupChainFor(dir: string): Promise<SetupChain> {
   return {
     chainId: () => on(cfg.vault).chainId(),
     isVault: async (vault) => {
-      const dep = join(HERE, '..', '..', 'vault', 'deployments', `${await pub.getChainId()}.json`);
-      if (!existsSync(dep)) throw new Error(`no Crow Vault deployment file ${basename(dep)}, so the factory is unknown`);
-      const factory = String(readJson(dep).factory) as `0x${string}`;
+      const factory = String(deployment(await pub.getChainId()).factory) as `0x${string}`;
       return Boolean(await pub.readContract({ address: factory, abi: parseAbi(['function isVault(address) view returns (bool)']), functionName: 'isVault', args: [vault as `0x${string}`] }));
     },
     principalOf: (vault) => on(vault).principal(),
     isContract: (x) => on(cfg.vault).isContract(x),
-    grantIn: (vault, agent) => on(vault).grantOf(agent),
+    grantIn: async (vault, agent) => {
+      const id = (await pub.readContract({ address: vault as `0x${string}`, abi: VAULT_ABI, functionName: 'grantOf', args: [agent as `0x${string}`] })) as bigint;
+      if (id === 0n) return null;
+      const g = (await pub.readContract({ address: vault as `0x${string}`, abi: VAULT_ABI, functionName: 'getGrant', args: [id] })) as J;
+      const c = g.caps;
+      return { id: `0x${id.toString(16).padStart(64, '0')}`, parent: String(g.parent), closed: g.closed, paused: g.paused, open: Number(g.open), caps: { perSpend: String(c.perSpend), perPeriod: String(c.perPeriod), lifetime: String(c.lifetime), maxOpen: Number(c.maxOpen), period: Number(c.period), expiresAt: Number(c.expiresAt), mayDelegate: c.mayDelegate, list: String(c.list).toLowerCase() } };
+    },
+    allowList: async () => String(deployment(await pub.getChainId()).allowList ?? ''),
   };
 }
 
@@ -747,8 +819,18 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
     console.log(JSON.stringify({ approve: ap, lines: ap.lines }));
     return 0;
   }
+  if (cmd === 'vault-lookup') {
+    const a = setupAgentOf(dir, String(rest[0]));
+    if ('refused' in a) return 0;
+    for (const v of await approveLookup(readOwnerConfig(dir).approve.base)(a.agent)) console.log(v.toLowerCase());
+    return 0;
+  }
   if (cmd === 'adopt-vault') {
-    const r = await adoptVault(dir, String(rest[0]), await setupChainFor(dir), approveLookup(readOwnerConfig(dir).approve.base));
+    const [folder, next, ...more] = rest;
+    const pick = next !== undefined && next !== '--seen' ? next : undefined;
+    if (pick !== undefined && more.length) throw new Error('adopt-vault <owner folder> <agent folder> [<vault> | --seen <vault>…]');
+    const seen = next === '--seen' ? more : [];
+    const r = await adoptVault(dir, String(folder), await setupChainFor(dir), async () => seen, { ...(pick !== undefined ? { pick } : {}), log: (l) => console.error(l) });
     console.log(JSON.stringify(r));
     return r.status === 'refused' ? 4 : 0;
   }

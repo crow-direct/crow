@@ -102,14 +102,20 @@ node tools/procure/owner.ts watch <owner folder>
 
 ```bash
 node tools/procure/owner.ts setup <owner folder> <per payment> <per day> <lifetime> <fund> <days>
-node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder>
+node tools/procure/owner.ts adopt-vault <owner folder> <new agent folder> <vault>
 ```
 
 - `setup` makes a new agent folder `agent-<8 hex digits>` next to the owner folder: a new agent key and deal key, the current `agent.json` with the new key and no vault yet, the staged rules file as `rules.json`, and the current gas key. `procure.ts setup` builds the folder under a temporary name and renames it into place; `setup` then writes the folder's `.planned` mark, with `"kind": "setup"`, the new agent and the rules SHA-256.
 - It prints the approve.crow.direct setup link: `<base>/r?action=setup&agent=<new agent>&vaultName=Procurement&perPurchase=…&perDay=…&total=…&days=…&fund=…&rules=<SHA-256>&seller=<payout>,<adjudicator>,<fallback>,<appeal>…&expires=…`, with one seller entry per seller and adjudicator set in the staged rules file, at most 20. With `"signed": true` it opens the request with the new agent key instead and prints its sentence code.
 - approve.crow.direct uses `rules` as the new budget's salt (`apps/test-ramp/src/owner.ts`, `setup`), so the runner's rules check (`bindingOf`) passes for the new folder.
 - `setup` refuses amounts that are not whole dollars from 1, more than 99999 days, per payment above per day or per day above the lifetime, a staged folder with no rules file or more than one, and a rules file with no seller the vault could pay.
-- `adopt-vault` asks approve.crow.direct which vaults hold a budget for the new agent, then checks each on the chain. It moves `agentLink` to the new folder, and writes the vault into its `agent.json`, only for a vault the Crow Vault factory made (`isVault`), whose principal is a contract (a passkey wallet), with an open budget for that agent salted with its rules file's SHA-256 and a seller list. It refuses a vault owned by a key, an unsalted budget and two such vaults at once. Like `adopt`, it takes only a folder with a `.planned` mark, here one `setup` wrote, and removes the mark after the move, so a folder is adopted once and `adopt` and `adopt-vault` never take each other's folders. The chat app runs it every 30 s for up to 24 h and says in the thread when the vault is live.
+- `setup` refuses while another setup waits for approval (its link has not expired). It removes a setup folder 24 h after its link expired unadopted.
+- `adopt-vault` checks each candidate vault on the chain, one at a time, and passes over any it cannot read. A vault passes only when the Crow Vault factory made it (`isVault`), a contract wallet owns it, and it holds a budget for the new agent that is salted with its rules file's SHA-256, not closed, not paused, not expired, and on the deployment's own seller list (`allowList` in `vault/deployments/<chain id>.json`).
+- On the server, `owner.sh adopt-vault <folder>` asks approve.crow.direct which vaults hold a budget for the new agent before it takes the lock, and passes their addresses on.
+  - When `owner.json` lists the owners' passkey wallets (`wallets`, from `owner.wallets` in the deploy's Slack config), `adopt-vault` adopts a passing vault on its own only if one of those wallets owns it, and only if exactly one does.
+  - Otherwise it answers `choose` with every passing vault and its owner, and the chat app posts one "Use vault 0x… (owner 0x…)" button per vault. Only a listed owner can press it, never a bot. The button runs `adopt-vault <folder> <vault>`, which checks that one vault again and adopts it.
+  - A vault that fails a check never ends the wait: `adopt-vault` answers `waiting`, and the chat app stops only when the setup link expires.
+- Like `adopt`, `adopt-vault` takes only a folder with a `.planned` mark, here one `setup` wrote, and removes the mark after the move, so a folder is adopted once and `adopt` and `adopt-vault` never take each other's folders.
 - `adopt-vault` does not change `owner.json`. Until the next deploy rewrites it from the new agent folder, limit, seller and pause commands refuse with "the current agent belongs to another vault".
 
 ## Who decides
