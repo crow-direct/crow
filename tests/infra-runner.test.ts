@@ -216,6 +216,7 @@ describe('owner.sh', () => {
       ['cancel-setup', owner],
       ['adopt-vault', owner, join(agents, 'agent-0a1b2c3d')],
       ['register', owner],
+      ['fund', owner, '1044', '1765086400'],
     ];
     for (const a of shapes) {
       const r = run(a);
@@ -253,6 +254,13 @@ describe('owner.sh', () => {
       ['setup', owner, '250', '500', '2000', '2000', '30'],
       ['setup', owner, '250', '500', '2000', '2000', '30', 'owner', 'x'],
       ['cancel-setup', owner, 'x'],
+      ['fund', owner, '1044'],
+      ['fund', owner, '1044.5', '1765086400'],
+      ['fund', owner, '0', '1765086400'],
+      ['fund', owner, '1044', '176508640'],
+      ['fund', owner, '1044', '--rpc'],
+      ['fund', owner, '1044', '1765086400', 'x'],
+      ['fund', '/somewhere/else', '1044', '1765086400'],
       ['setup', owner, '2.5', '500', '2000', '2000', '30'],
       ['setup', owner, '0', '500', '2000', '2000', '30'],
       ['setup', owner, '250', '500', '2000', '2000', '100000'],

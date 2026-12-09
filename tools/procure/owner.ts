@@ -38,7 +38,7 @@ export interface OwnerConfig {
   wallets: string[];
 }
 
-export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget' | 'setup';
+export type ApprovalKind = 'limits' | 'pause' | 'resume' | 'budget' | 'setup' | 'fund';
 
 export interface Approval {
   action: ApprovalKind;
@@ -359,6 +359,28 @@ export async function planApproval(dir: string, chain: OwnerChain, args: J, nowS
   if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
   const query = new URLSearchParams(q).toString();
   return { action: args.kind, says, lines, query, url: `${c.approve.base}/r?${query}`, expiresAt };
+}
+
+export function fundApproval(dir: string, usd: string, untilS: number, nowS = Math.floor(Date.now() / 1000)): Approval {
+  const c = readOwnerConfig(dir);
+  if (c.decimals !== 6) throw new Error(`approve.crow.direct counts the token with 6 decimals, and owner.json says ${c.decimals}. Nothing changed.`);
+  if (!WHOLE_DOLLARS.test(usd)) throw new Error('fund takes whole dollars, such as 1044. Nothing changed.');
+  if (!Number.isSafeInteger(untilS) || untilS <= nowS) throw new Error('the offer stops waiting for funds before the link could be used: no link was made. Nothing changed.');
+  const a = agentOf(c.agentLink);
+  if (a.vault !== c.vault) throw new Error('the current agent belongs to another vault');
+  const expiresAt = Math.min(nowS + LINK_LIFETIME_S, untilS);
+  const q: Array<[string, string]> = [['action', 'fund'], ['vault', c.vault], ['usd', usd]];
+  if (!c.approve.signed) q.push(['expires', String(expiresAt)]);
+  const query = new URLSearchParams(q).toString();
+  const says = `Add ${dollars(usd)} to the vault, by bank transfer or card on Stripe's test page.`;
+  return { action: 'fund', says, lines: [says], query, url: `${c.approve.base}/r?${query}`, expiresAt };
+}
+
+export async function fundCommand(dir: string, usd: string, untilS: number, o: { nowS?: number; signer?: () => Promise<SignMessage>; post?: Post } = {}): Promise<Approval> {
+  const cfg = readOwnerConfig(dir);
+  const ap = fundApproval(dir, usd, untilS, o.nowS);
+  if (!cfg.approve.signed) return ap;
+  return openSignedRequest(cfg.approve.base, ap, await (o.signer ?? (() => agentSigner(cfg.agentLink)))(), o.post ?? httpPost);
 }
 
 function budgetApproval(c: OwnerConfig, p: Plan, nowS: number): Approval {
@@ -869,7 +891,7 @@ export async function planCommand(dir: string, chain: OwnerChain, args: J, o: { 
 
 export async function main(argv: string[], o: { chain?: (dir: string) => Promise<OwnerChain> } = {}): Promise<number> {
   const [cmd, dirRaw, ...rest] = argv;
-  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>'); return 2; }
+  if (!dirRaw) { console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|fund <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>'); return 2; }
   const dir = resolve(dirRaw);
   if (cmd === 'register') {
     if (rest.length) throw new Error('register <owner folder>');
@@ -911,6 +933,13 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
     if (extra.length || days === undefined || (by !== 'owner' && by !== 'bot')) throw new Error('setup <owner folder> <per payment> <per day> <lifetime> <fund> <days> owner|bot: whole dollars and whole days, then who asked');
     const ap = await setupCommand(dir, { perPayment: perPayment!, perDay: perDay!, lifetime: lifetime!, fund: fund!, days, by });
     console.log(JSON.stringify({ approve: ap, lines: ap.lines }));
+    return 0;
+  }
+  if (cmd === 'fund') {
+    const [usd, until, ...extra] = rest;
+    if (extra.length || !usd || !/^[1-9][0-9]{9}$/.test(String(until))) throw new Error('fund <owner folder> <whole dollars> <until, unix seconds>');
+    const ap = await fundCommand(dir, usd, Number(until));
+    console.log(JSON.stringify({ fund: ap }));
     return 0;
   }
   if (cmd === 'cancel-setup') {
@@ -962,7 +991,7 @@ export async function main(argv: string[], o: { chain?: (dir: string) => Promise
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   }
-  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>');
+  console.error('owner.ts show|plan|request|status|sign|watch|adopt|setup|adopt-vault|register|fund <owner folder> …, or register-owner <Slack config> <owner code> --issuer <server agent>');
   return 2;
 }
 
