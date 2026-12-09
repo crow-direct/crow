@@ -480,6 +480,17 @@ describe('agg-8 (crow#994): a seat with no valid verdict never counts toward an 
     expect(changed).toBeGreaterThan(0);
   });
 
+  it.each([
+    ['primary: two clear passes and one timeout escalate at a 3.0 threshold (2 x 4.0 over 3 seats is 2.67)', { verdicts: [v('claude', 'pass'), v('deepseek', 'pass'), invalid('claude')] }, 'accept', 'escalate'],
+    ['primary: the same panel accepts at a 2.66 threshold', { rubric: { ...RUBRIC, passThreshold: 266 }, verdicts: [v('claude', 'pass'), v('deepseek', 'pass'), invalid('claude')] }, 'accept', 'accept'],
+    ['empty rubric, an optional check failed: 2 passes and 1 silent seat at 2/3 accept', { rubric: EMPTY, checks: [ok('cols'), bad('style', false)], verdicts: [{ family: 'claude', verdict: { criteria: [], overall: 'pass', injectionSuspected: false, rationale: '' } }, { family: 'deepseek', verdict: { criteria: [], overall: 'pass', injectionSuspected: false, rationale: '' } }, invalid('gemini')] }, 'accept', 'accept'],
+    ['empty rubric, an optional check failed: 2 passes and 2 silent seats at 2/3 escalate', { rubric: EMPTY, checks: [ok('cols'), bad('style', false)], verdicts: [{ family: 'claude', verdict: { criteria: [], overall: 'pass', injectionSuspected: false, rationale: '' } }, { family: 'deepseek', verdict: { criteria: [], overall: 'pass', injectionSuspected: false, rationale: '' } }, invalid('gemini'), invalid('gemini')] }, 'accept', 'escalate'],
+    ['appeal 5 seats at 4/5: four clear passes and one timeout accept (4 x 4.0 over 5 is 3.2)', { thresholds: { minValid: 4, acceptSupermajority: frac(4, 5), rejectSupermajority: frac(4, 5) }, verdicts: [v('a', 'pass'), v('a', 'pass'), v('b', 'pass'), v('b', 'pass'), invalid('a')] }, 'accept', 'accept'],
+  ] as const)('%s', (_name, over, seven, eight) => {
+    expect(aggregateByScore(input(over as Partial<AggregateInput>)).decision).toBe(seven);
+    expect(aggregateSilentFails(input(over as Partial<AggregateInput>)).decision).toBe(eight);
+  });
+
   const OUT = { pass: [4, 4, 4], borderline: [4, 3, 3], fail: [1, 2, 1] } as const;
   type Out = keyof typeof OUT | 'abstain' | 'timeout' | 'filter';
   const OUTS: readonly Out[] = ['pass', 'borderline', 'fail', 'abstain', 'timeout', 'filter'];
