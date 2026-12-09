@@ -222,7 +222,7 @@ export class Deal {
       policyHash: adjudication.policyHash,
       registryHash: adjudication.registryHash,
       fee: adjudication.fee,
-      bondReserved: price,
+      bondReserved: this.chain.profile === 'phase_one' ? tusd(0n) : price,
       nonce: this.nonce(),
       expiresAt: this.terms.timing.offerExpiresAt,
     } as const);

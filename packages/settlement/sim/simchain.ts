@@ -1,5 +1,8 @@
 import {
   hashedTermsOf,
+  isPruned,
+  isSealed,
+  pruneTerms,
   beaconRoundFor,
   canonicalKeccak,
   deliveryHash,
@@ -21,6 +24,7 @@ import {
   verifyTerms,
   type Address,
   type AnyCommitmentTerms,
+  type PrunedCommitmentTerms,
   type BeaconFact,
   type Club,
   type CommitmentStateView,
@@ -79,7 +83,8 @@ export type JournalEntry =
   | { op: 'submit'; submission: Submission; options: SubmitOptions }
   | { op: 'advance'; seconds: number }
   | { op: 'faucet'; address: Address; amount: string }
-  | { op: 'admit'; mandate: Mandate };
+  | { op: 'admit'; mandate: Mandate }
+  | { op: 'prune'; commitmentId: Hex32 };
 
 const MAINNETS: ReadonlySet<number> = new Set(MAINNET_CHAIN_IDS);
 const GENESIS_HASH: Hex32 = `0x${'00'.repeat(32)}`;
@@ -206,7 +211,7 @@ export const account = {
   senior: (a: string) => `bond:${lc(a)}:senior`,
 };
 
-const PARTY_KINDS = new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'appeal', 'mutual_settle']);
+const PARTY_KINDS =new Set<Submission['kind']>(['offer', 'agree', 'fund', 'agree_and_fund', 'deliver', 'early_accept', 'appeal', 'mutual_settle']);
 
 const TRIGGER_EVENT: Record<Exclude<TimeoutKind, 'settle'>, EscrowEvent['type']> = {
   expire_offer: 'expire',
@@ -376,6 +381,7 @@ export class SimChain implements Settlement {
     const chain = new SimChain(genesis);
     for (const [i, e] of journal.entries()) {
       if (e.op === 'advance') chain.advance(e.seconds);
+      else if (e.op === 'prune') await chain.pruneSettled(e.commitmentId);
       else if (e.op === 'faucet') chain.faucet(e.address, BigInt(e.amount));
       else if (e.op === 'admit') {
         const p = await chain.admit(e.mandate);
@@ -388,8 +394,20 @@ export class SimChain implements Settlement {
     return chain;
   }
 
-  terms(id: Hex32): AnyCommitmentTerms | null {
+  terms(id: Hex32): AnyCommitmentTerms | PrunedCommitmentTerms | null {
     return this.w.recs.get(id)?.state.terms ?? null;
+  }
+
+  pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }> {
+    return this.enqueue(async () => {
+      const rec = this.w.recs.get(id);
+      const terms = rec?.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
+      if (!rec || !terms || this.finalAt(rec) === null || isPruned(terms) || isSealed(terms)) return { removed: [], events: [] };
+      const { pruned, removed } = pruneTerms(terms);
+      this.w.recs.set(id, { ...rec, state: { ...rec.state, terms: pruned } as unknown as EscrowState });
+      this.entries.push({ op: 'prune', commitmentId: id });
+      return { removed: [{ kind: 'terms_body', body: removed }], events: [] };
+    });
   }
 
   async state(id: Hex32, options: StateOptions = {}): Promise<CommitmentStateView | null> {
@@ -421,7 +439,7 @@ export class SimChain implements Settlement {
     return this.submit({ kind: 'trigger', commitmentId, timeout }, options);
   }
 
-  private enqueue(f: () => Promise<SubmitResult>): Promise<SubmitResult> {
+  private enqueue<T>(f: () => Promise<T>): Promise<T> {
     const next = this.queue.then(f, f);
     this.queue = next.catch(() => undefined);
     return next;
@@ -775,6 +793,9 @@ export class SimChain implements Settlement {
   private fund(tx: Tx, m: Extract<Submission, { kind: 'fund' }>['message']): Hex32 {
     const rec = this.recOf(tx, m.commitmentId);
     const { terms } = rec.state;
+    if (this.profile === 'phase_one' && Date.parse(tx.at) >= Date.parse(terms.timing.offerExpiresAt)) {
+      refuse('deadline_passed', `offerExpiresAt passed at ${terms.timing.offerExpiresAt}: the phase-one contracts fund only before the offer expires (ADR-0031 section 6)`);
+    }
     tx.useNonce(`${lc(m.from)}:${m.nonce}`);
     const buyerScope = this.scopeFor(terms.buyer, terms.clubId, { terms, club: rec.club });
     const next = this.stepped(rec.state, {
@@ -910,9 +931,25 @@ export class SimChain implements Settlement {
     return id;
   }
 
+  private defaultInOneCall(tx: Tx, id: Hex32, prev: EscrowState): Hex32 {
+    const next = this.stepped(this.stepped(prev, { type: 'trigger_default', at: tx.at }), { type: 'apply_default_outcome', at: tx.at });
+    this.setState(tx, id, next);
+    const escrow = account.escrow(id);
+    const postings: Posting[] = [];
+    tx.emit('default.triggered', id, 'anyone', { from: prev.kind });
+    tx.post(escrow, account.party(next.terms.buyerPaymentAddress), tx.bal(escrow), 'price + fee back to the buyer: default outcome', postings);
+    tx.emit('settlement.refunded', id, 'anyone', { via: 'default_outcome', from: prev.kind, postings });
+    this.releaseAll(tx, id);
+    return id;
+  }
+
   private trigger_(tx: Tx, id: Hex32, timeout: TimeoutKind): Hex32 {
     const rec = this.recOf(tx, id);
     if (timeout === 'settle') refuse('invalid_state', 'settle applies to settle_after_window (Phase 4); guaranteed_on_decision settles at the decision');
+    if (this.profile === 'phase_one') {
+      if (timeout === 'apply_default') return rec.state.kind === 'Refunded' && rec.state.via.kind === 'default_outcome' ? id : refuse('invalid_state', 'no default to apply');
+      if (timeout === 'default') return this.defaultInOneCall(tx, id, rec.state);
+    }
     const prev = rec.state;
     const type = TRIGGER_EVENT[timeout as Exclude<TimeoutKind, 'settle'>];
     const next = this.stepped(prev, { type, at: tx.at } as EscrowEvent);

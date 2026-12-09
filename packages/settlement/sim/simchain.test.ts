@@ -1,4 +1,4 @@
-import { MAINNET_CHAIN_IDS, parseCommitmentState, parseEvent, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
+import { isPruned, MAINNET_CHAIN_IDS, parseCommitmentState, parseEvent, type Hex32, type ProblemType, type SealedKey, type Timestamp } from '@holdback/core';
 import { encodePacked, keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { Submission, SubmitResult } from '../src/interface.js';
@@ -22,7 +22,7 @@ interface World {
   refused: (s: Submission | Promise<Submission>) => Promise<ProblemType>;
 }
 
-async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>> } = {}): Promise<World> {
+async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebook?: typeof SIM_RULEBOOK; balances?: Partial<Record<keyof Cast, bigint>>; phaseOne?: boolean } = {}): Promise<World> {
   const cast = simCast();
   const club = simClub(simActor('club-operator').address, over.rulebook ?? SIM_RULEBOOK);
   const genesis = await simGenesis({
@@ -32,8 +32,10 @@ async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebo
     balances: over.balances ?? { buyer: 10_000_000_000n, seller: 1_000_000_000n },
     bonds: over.bonds ?? { primary: BOND, fallback: BOND, appeal: BOND },
   });
-  const chain = new SimChain(genesis);
+  const g: Genesis = over.phaseOne ? { ...genesis, profile: 'phase_one' } : genesis;
+  const chain = new SimChain(g);
   const deal = new Deal(chain, cast, { club });
+  const phaseOneDeal = over.phaseOne ? new Deal(chain, cast, { club, over: { timing: { ...deal.terms.timing, appealWindowSec: 0 } } }) : deal;
   const bal = async (a: { address: `0x${string}` }) => BigInt((await chain.balances([a.address]))[a.address]!.amount);
   const ok = async (s: Submission | Promise<Submission>) => {
     const r = await chain.submit(await s);
@@ -45,7 +47,7 @@ async function world(over: { bonds?: Partial<Record<keyof Cast, bigint>>; rulebo
     if (r.ok) throw new Error(`expected a refusal, got ${r.state.escrowState}`);
     return r.problem.type;
   };
-  return { chain, genesis, cast, deal, club, bal, ok, refused };
+  return { chain, genesis: g, cast, deal: phaseOneDeal, club, bal, ok, refused };
 }
 
 async function delivered(w: World): Promise<void> {
@@ -438,6 +440,86 @@ describe('timeouts with nothing judged', () => {
     await delivered(w);
     await w.ok(w.deal.decide('primary', 'accept'));
     expect(await w.refused(w.deal.trigger('settle'))).toBe('invalid_state');
+  });
+});
+
+describe('the phase-one profile follows the contract (crow#1010)', () => {
+  it.each([
+    ['the fallback is silent too', async (w: World) => {
+      w.chain.advanceTo(w.deal.terms.timing.judgeBy);
+      await w.ok(w.deal.trigger('fallback'));
+      w.chain.advanceTo(w.deal.terms.timing.fallbackBy);
+    }],
+    ['the escalation times out', async (w: World) => {
+      await w.ok(w.deal.decide('primary', 'escalate'));
+      w.chain.advanceTo((w.chain.escrowState(w.deal.id) as { escalation: { appealDecideBy: Timestamp } }).escalation.appealDecideBy);
+    }],
+  ])('a default after %s refunds the buyer in the call that triggers it, with no Defaulted stage and no bond', async (_name, toDefault) => {
+    const w = await world({ phaseOne: true });
+    await delivered(w);
+    await toDefault(w);
+    const r = await w.ok(w.deal.trigger('default'));
+    expect(types(r)).toEqual(['default.triggered', 'settlement.refunded']);
+    expect(r.state).toMatchObject({ escrowState: 'Refunded', finalAt: r.state.settledAt });
+    expect(w.chain.escrowState(w.deal.id)).toMatchObject({ via: { kind: 'default_outcome' } });
+    expect(await w.bal(w.cast.buyer)).toBe(10_000_000_000n);
+    expect(await w.bal(w.cast.seller)).toBe(1_000_000_000n);
+    expect(types(await w.ok(w.deal.trigger('apply_default')))).toEqual([]);
+  });
+
+  it('refuses apply_default when no default was triggered', async () => {
+    const w = await world({ phaseOne: true });
+    await delivered(w);
+    expect(await w.refused(w.deal.trigger('apply_default'))).toBe('invalid_state');
+  });
+
+  it.each([
+    [true, 'deadline_passed'],
+    [false, 'ok'],
+  ])('funding agreed before the offer expires and sent after it: phase one %s -> %s, as agreeAndFund on the contract', async (phaseOne, expected) => {
+    const w = await world({ phaseOne });
+    await w.ok(w.deal.offer());
+    await w.ok(w.deal.accept());
+    await w.ok(w.deal.agree());
+    w.chain.advanceTo(w.deal.terms.timing.offerExpiresAt);
+    const r = await w.chain.submit(await w.deal.fund());
+    expect(r.ok ? 'ok' : r.problem.type).toBe(expected);
+  });
+
+  it("marks an unfunded offer Expired by the operators' clock, as EvmSettlement does; the contract stores nothing for it", async () => {
+    const w = await world({ phaseOne: true });
+    await w.ok(w.deal.offer());
+    w.chain.advanceTo(w.deal.terms.timing.offerExpiresAt);
+    const r = await w.ok(w.deal.trigger('expire_offer'));
+    expect(types(r)).toEqual(['offer.expired']);
+    expect(r.state).toMatchObject({ escrowState: 'Expired', settledAt: null });
+    expect(w.chain.log().filter((e) => e.type === 'hold.funded')).toEqual([]);
+  });
+});
+
+describe("the book drops the terms' bodies at the final state (ADR-0058 section 3, crow#1010)", () => {
+  it.each([false, true])('phase one %s: prunes nothing before the final state, then keeps only the hashed form, once, and a replay reaches the same state', async (phaseOne) => {
+    const w = await world({ phaseOne });
+    await delivered(w);
+    expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
+    expect(w.chain.terms(w.deal.id)).toMatchObject({ acceptance: w.deal.terms.acceptance });
+    await w.ok(w.deal.decide('primary', 'accept'));
+    if (!phaseOne) {
+      expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
+      w.chain.advance(w.deal.terms.timing.appealWindowSec);
+    }
+    const pruned = await w.chain.pruneSettled(w.deal.id);
+    expect(pruned).toEqual({ removed: [{ kind: 'terms_body', body: { deliverable: w.deal.terms.deliverable, acceptance: w.deal.terms.acceptance } }], events: [] });
+    const terms = w.chain.terms(w.deal.id)!;
+    expect(isPruned(terms)).toBe(true);
+    expect(terms).not.toHaveProperty('deliverable');
+    expect(terms).not.toHaveProperty('acceptance');
+    expect(JSON.stringify(w.chain.escrowState(w.deal.id))).not.toContain(w.deal.terms.deliverable.description);
+    expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
+    expect((await w.chain.state(w.deal.id))?.escrowState).toBe('Released');
+    const replayed = await SimChain.replay(w.genesis, w.chain.journal());
+    expect(replayed.digest()).toBe(w.chain.digest());
+    expect(isPruned(replayed.terms(w.deal.id)!)).toBe(true);
   });
 });
 
