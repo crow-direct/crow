@@ -37,7 +37,10 @@ export const unslack = (s: string) => s
   .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, '@$1')
   .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string };
+type JobRef = { channel: string; thread: string; requester: string; jobId: string; offerTs?: string; tail?: Promise<void>; task?: string; seller?: string; budget?: string; asker?: string; who?: string; text?: string };
+type Consent = { asker: string; who: string; requester: string; task: string; seller: string; most: string; text: string; expires: number };
+export const CONSENT_MS = 3_600_000;
+const TASK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/;
 const SELLER_LINES = new Set(['quote.ask', 'quote', 'quote.failed', 'proposal.sent', 'offer.received', 'approval.needed', 'held', 'job.end']);
 const scopeText = (scope: unknown) => (scope && typeof scope === 'object' ? Object.entries(scope as Record<string, unknown>).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 6).map(([k, v]) => `${k} ${String(v).slice(0, 40)}`).join(', ') : '');
 const buying = (l: J) => { const s = scopeText(l.scope); return `${String(l.task ?? 'a purchase')}${s ? ` (${s})` : ''}`; };
@@ -96,6 +99,7 @@ export class CrowSlackApp {
   private readonly threads = new Map<string, string[]>();
   private readonly offers = new Map<string, { channel: string; ts: string }>();
   private readonly jobs = new Map<string, JobRef>();
+  private readonly consents = new Map<string, Consent>();
   private readonly api: Slack;
   private readonly runner: Runner;
   private readonly c: Config;
@@ -152,20 +156,71 @@ export class CrowSlackApp {
       if (!automated(e)) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Reply with exactly "@Crow approve" or "@Crow decline", or use the buttons on the offer. Nothing was approved.' });
       return;
     }
-    const listed = automated(e) ? typeof e.bot_id === 'string' && this.c.requesters.includes(e.bot_id) : this.c.requesters.includes(who);
-    if (!listed) {
+    if (e.thread_ts && /^yes\b/i.test(text)) return this.onYes(e, who, teamId, text);
+    if (!this.listed(e, who)) {
       if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.ts, text: 'Only listed requesters can start a purchase. Nothing was asked or paid.' });
       return;
     }
+    await this.startJob(e, who, teamId, text, []);
+  }
+
+  private listed(e: J, who: string): boolean {
+    return automated(e) ? typeof e.bot_id === 'string' && this.c.requesters.includes(e.bot_id) : this.c.requesters.includes(who);
+  }
+
+  private asker(e: J, who: string): string {
+    if (!automated(e)) return who;
+    return typeof e.bot_id === 'string' && e.bot_id ? `bot:${e.bot_id}` : '';
+  }
+
+  private async startJob(e: J, who: string, teamId: string, text: string, extra: string[]): Promise<void> {
     const thread = String(e.thread_ts ?? e.ts);
     const jobId = jobIdFor(e.channel, String(e.ts));
     const key = `${e.channel}:${thread}`;
     this.threads.set(key, [...(this.threads.get(key) ?? []).filter((j) => j !== jobId), jobId]);
-    const job: JobRef = { channel: String(e.channel), thread, requester: who, jobId };
+    const job: JobRef = { channel: String(e.channel), thread, requester: who, jobId, asker: this.asker(e, who), who, text };
     this.jobs.delete(jobId);
     this.jobs.set(jobId, job);
     if (this.jobs.size > 500) this.jobs.delete(this.jobs.keys().next().value!);
-    await this.runner(['run', this.c.folder, '--job-id', jobId, '--requester', `slack:${teamId}:${who}`, '-'], { stdin: text, onLine: (l) => this.enqueue(job, l) });
+    await this.runner(['run', this.c.folder, '--job-id', jobId, '--requester', `slack:${teamId}:${who}`, ...extra, '-'], { stdin: text, onLine: (l) => this.enqueue(job, l) });
+  }
+
+  private async onYes(e: J, who: string, teamId: string, text: string): Promise<void> {
+    const key = `${e.channel}:${e.thread_ts}`;
+    const c = this.consents.get(key);
+    const human = !automated(e) && !who.startsWith('bot:');
+    if (c && c.expires < this.now()) this.consents.delete(key);
+    if (!c || c.expires < this.now()) {
+      if (human) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Nothing in this thread is waiting for a yes. Nothing was bought.' });
+      return;
+    }
+    const asker = this.asker(e, who);
+    if (!asker || asker !== c.asker || who !== c.who || !this.listed(e, who)) {
+      if (human) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: e.thread_ts, text: 'Only the requester who asked can answer this question. Nothing was bought.' });
+      return;
+    }
+    if (!/^yes[.!]?$/i.test(text)) {
+      await this.api.post({ channel: e.channel, thread_ts: e.thread_ts, text: line(mention(c.requester), `Not a yes, so nothing was bought. To buy ${esc(c.task)} from ${esc(c.seller)}, at most ${this.amount(c.most)}, reply with exactly "@Crow yes".`) });
+      return;
+    }
+    this.consents.delete(key);
+    await this.startJob(e, who, teamId, c.text, ['--seller-consent', c.task]);
+  }
+
+  private async askConsent(job: JobRef, s: J): Promise<void> {
+    const task = String(s?.task ?? '');
+    const seller = String(s?.vendorName || s?.vendor || '').slice(0, 80);
+    const most = typeof s?.mostBaseUnits === 'string' && /^\d{1,40}$/.test(s.mostBaseUnits) ? s.mostBaseUnits : '';
+    if (!TASK.test(task) || !seller || !most || !job.asker || !job.who || job.text === undefined) {
+      await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), 'Not bought: the request names a seller the rules do not buy this from.'), [['job', job.jobId], ['state', 'refused']]) });
+      return;
+    }
+    const expires = this.now() + CONSENT_MS;
+    const key = `${job.channel}:${job.thread}`;
+    this.consents.delete(key);
+    this.consents.set(key, { asker: job.asker, who: job.who, requester: job.requester, task, seller, most, text: job.text, expires });
+    if (this.consents.size > 500) this.consents.delete(this.consents.keys().next().value!);
+    await this.api.post({ channel: job.channel, thread_ts: job.thread, ...this.text(line(mention(job.requester), `I buy ${esc(task)} only from ${esc(seller)}, at most ${this.amount(most)}. Reply "@Crow yes" in this thread to buy from them. Nothing is bought until then.`), [['job', job.jobId], ['state', 'needs_consent'], ['buying', task], ['seller', seller], ['at most', this.amount(most)], ['open until', new Date(expires).toISOString().slice(0, 19) + 'Z']]) });
   }
 
   private async onThreadCommand(command: string, e: J, who: string, teamId: string): Promise<void> {
@@ -474,6 +529,7 @@ export class CrowSlackApp {
         return;
       }
       if (l.kind !== 'job.end') return;
+      if (l.state === 'refused' && l.sellerConsent && typeof l.sellerConsent === 'object') return await this.askConsent(job, l.sellerConsent);
       const state = String(l.state);
       if (state === 'needs_approval') return;
       if (state === 'released' || state === 'settled') {

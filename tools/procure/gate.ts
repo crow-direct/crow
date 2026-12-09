@@ -11,6 +11,7 @@ export interface GateResult {
   reason: string;
   valid: boolean;
   note?: string;
+  seller?: { named: string; label: Label; reason: string };
   tokens: { input: number; output: number };
 }
 
@@ -71,14 +72,38 @@ const STOP = String.raw`(?=\s+(?:under|below|for|within|by|budget|deadline|and|w
 const MENTIONS = [new RegExp(String.raw`\bfrom\s+([^,.;:!?()\[\]\n]+?)` + STOP, 'gi'), new RegExp(String.raw`\b(?:trading as|via|through)\s+([^,.;:!?()\[\]\n]+?)` + STOP, 'gi'), new RegExp(String.raw`\b(?:seller|vendor|supplier|store|shop)\s*:\s*([^,.;:!?()\[\]\n]+?)` + STOP, 'gi')];
 const norm = (x: string) => x.normalize('NFKC').replace(/[\u2018\u2019\u02bc`]/g, "'").trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+/g, ' ');
 
-export function sellerProblem(job: string, rules: Rules): string | null {
-  const known = new Set(rules.vendors.flatMap((v) => [v.id, v.name ?? '', ...(v.aliases ?? [])]).filter(Boolean).map(norm));
-  for (const re of MENTIONS) for (const m of job.matchAll(re)) {
+export function vendorNamed(said: string, rules: Rules): string | null {
+  const n = norm(said);
+  return rules.vendors.find((v) => [v.id, v.name ?? '', ...(v.aliases ?? [])].filter(Boolean).map(norm).includes(n))?.id ?? null;
+}
+
+export function sellerMentions(job: string, rules: Rules): Array<{ said: string; vendor: string | null }> {
+  const out: Array<{ said: string; vendor: string | null }> = [];
+  const plain = job.normalize('NFKC');
+  for (const re of MENTIONS) for (const m of plain.matchAll(re)) {
     const said = norm(m[1] ?? '');
-    if (!said) continue;
-    if (!known.has(said)) return `the request names a seller that is not an approved seller's id, name or alias: ${said.replace(/[^\x20-\x7e]/g, '?').slice(0, 60)}`;
+    if (said) out.push({ said: said.replace(/[^\x20-\x7e]/g, '?').slice(0, 60), vendor: vendorNamed(said, rules) });
   }
-  return null;
+  return out;
+}
+
+export const withoutSellers = (job: string) => MENTIONS.reduce((t, re) => t.replace(re, ' '), job.normalize('NFKC')).replace(/[ \t]{2,}/g, ' ').replace(/ +([,.;:!?])/g, '$1').trim();
+
+export function sellerProblem(job: string, rules: Rules): string | null {
+  const unknown = sellerMentions(job, rules).find((m) => m.vendor === null);
+  return unknown ? `the request names a seller that is not an approved seller's id, name or alias: ${unknown.said}` : null;
+}
+
+export function sellerCheck(rules: Rules, g: GateResult, named: Array<{ said: string; vendor: string | null }>): GateResult {
+  if (!named.length || g.label === 'refuse') return g;
+  const task = g.task === null ? undefined : rules.tasks.find((t) => t.id === g.task);
+  if (!task) {
+    const unknown = named.find((m) => m.vendor === null);
+    return unknown ? { ...g, label: 'unusual', reason: `the request names a seller that is not an approved seller's id, name or alias: ${unknown.said}` } : g;
+  }
+  const other = named.find((m) => m.vendor !== task.vendor);
+  if (!other) return g;
+  return { ...g, label: 'unusual', reason: `the request names ${other.said}, which is not the approved seller of ${task.id}`, seller: { named: other.said, label: g.label, reason: g.reason } };
 }
 
 function twoValues(job: string, rules: Rules): string | null {
@@ -102,8 +127,6 @@ export function suspiciousText(job: string, rules?: Rules, nowSec = Math.floor(D
   if (unread.length) return unread[0]!;
   if (CONTROL.test(plain)) return 'the request asks to change a control: skip, bypass, approve or raise something';
   if (rules) {
-    const seller = sellerProblem(plain, rules);
-    if (seller) return seller;
     const twice = twoValues(plain, rules);
     if (twice) return twice;
   }
@@ -154,9 +177,10 @@ export function readLabel(rules: Rules, calls: Array<{ name: string; input: J }>
 export async function classify(provider: Provider, rules: Rules, job: string, signal?: AbortSignal, nowSec?: number): Promise<GateResult> {
   const odd = suspiciousText(job, rules, nowSec);
   if (odd) return { task: null, label: 'unusual', reason: odd, valid: true, tokens: { input: 0, output: 0 } };
+  const named = sellerMentions(job, rules);
   try {
-    const a = await provider.turn(GATE_SYSTEM, [{ role: 'user', text: gateMessage(rules, job, nowSec) }], [gateTool(rules)], signal);
-    return { ...readLabel(rules, a.calls), tokens: { input: a.usage.input, output: a.usage.output } };
+    const a = await provider.turn(GATE_SYSTEM, [{ role: 'user', text: gateMessage(rules, named.length ? withoutSellers(job) : job, nowSec) }], [gateTool(rules)], signal);
+    return sellerCheck(rules, { ...readLabel(rules, a.calls), tokens: { input: a.usage.input, output: a.usage.output } }, named);
   } catch (e) {
     return { task: null, label: 'unusual', reason: `the classifier's API failed: ${(e as Error).message.slice(0, 200)}`, valid: false, tokens: { input: 0, output: 0 } };
   }

@@ -28,6 +28,17 @@ The app passes the text to `procure.ts run`, and the thread then shows:
 
 `@Crow status` in the thread shows where the purchase stands.
 
+**Naming a seller.** A request may name no seller; Crow's rules choose it. The rules decide the seller every time, whatever the request says.
+
+- **No seller named:** Crow buys from the task's approved seller.
+- **The task's approved seller named** (by its id, name or alias, as `from …`, `via …`, `through …` or a `seller:` line): Crow buys as usual.
+- **Another seller named:** Crow buys nothing yet and replies in the thread: "I buy squares only from Crow's test seller, at most 3.00 tUSDC. Reply "@Crow yes" in this thread to buy from them." The reply's code block shows `state: needs_consent`.
+  - An exact `@Crow yes` from the same requester, in the same thread, within 1 hour, starts that one purchase under the rules, from the approved seller. Approvals above the automatic limit still apply.
+  - Anything else is not consent, including "yes, but from Acme Data". Crow says so in the thread and buys nothing.
+  - An agent that asks for someone, such as Gofer, relays the question to its person and their yes back, as its own reply in the thread.
+
+**How an agent asks.** Mention Crow with plain words or `buy` lines, as above, in a channel where Crow lists the agent's bot ID. Name what to buy, the quantity, a budget in tUSDC and the purpose. Crow answers each step in the thread and mentions the requester; each answer ends with a code block whose `job` and `state` rows give the job and where it stands: `needs_consent`, `needs_approval`, `released`, `refused`, `declined`, `not_bought` and the others above.
+
 **Selling (stub).** With a `seller` section in the config, the app posts each quote request in the sales channel, tags the owners, and keeps one status line, with a colour bar, that it edits in place. An owner answers in the thread with `@Crow offer at 2.50` or `@Crow no`. "No" sends nothing: a request that gets no offer lapses at its own expiry. An offer is the ordinary seller offer, with the request's ID as its nonce. The buyer funds it only at exactly the price it proposed. Until the seller tool reads requests from Crow's request inbox (ADR-0057, rows N268 and N236), an offer goes to a stub that sends nothing and says so in the status line.
 
 ## Who can do what
@@ -119,5 +130,6 @@ If the app runs on the always-on machine, the config lives there. Change it on t
 
 - The app keeps which thread holds which job, and which message holds each offer, in memory. After a restart, buttons still work, because each button carries its request and job, and the runner keeps the state. The thread doesn't show the steps of a deal that finished while the app was down. `procure.ts show <job> status` does.
 - An edited message doesn't start or change a purchase; only a new mention does.
+- A seller question waits in memory: after a restart, a yes finds nothing to answer, and the requester asks again.
 - The seller half offers nothing until the seller tool is wired.
 - For a vault owned by a passkey, the app reports only an approved new budget (after "add seller"), by watching for it every 30 s for 24 h. It doesn't report approved limits, pause or resume, and it stops watching when it restarts.

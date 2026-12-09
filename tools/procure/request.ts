@@ -1,9 +1,10 @@
+import { vendorNamed } from './gate.ts';
 import type { Rules, Task } from './rules.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export type Parsed =
-  | { ok: true; task: Task; scope: Record<string, J>; budget?: bigint; deliverBy?: number; purpose?: string }
+  | { ok: true; task: Task; scope: Record<string, J>; budget?: bigint; deliverBy?: number; purpose?: string; otherSeller?: string }
   | { ok: false; why: string };
 
 const HEAD = /^\s*(?:<@[A-Z0-9]+>\s*|@[^\s:]+\s+)?buy\s*$/i;
@@ -35,7 +36,6 @@ export function parseRequest(text: string, rules: Rules, nowSec: number): Parsed
   if (!task) return { ok: false, why: `task ${taskId.slice(0, 60)} is not an approved task; approved tasks: ${rules.tasks.map((t) => t.id).join(', ')}` };
   for (const k of got.keys()) if (!BASE.has(k) && !Object.hasOwn(task.scope, k)) return { ok: false, why: `the line ${k} is not a field of the task ${task.id}; its fields: ${Object.keys(task.scope).join(', ') || 'none'}` };
   const seller = got.get('seller');
-  if (seller !== undefined && seller !== task.vendor) return { ok: false, why: `the task ${task.id} is bought from ${task.vendor}, not ${seller.slice(0, 60)}` };
   const scope: Record<string, J> = {};
   for (const [k, f] of Object.entries(task.scope)) {
     const v = got.get(k);
@@ -46,6 +46,7 @@ export function parseRequest(text: string, rules: Rules, nowSec: number): Parsed
     } else scope[k] = v;
   }
   const out: Parsed = { ok: true, task, scope };
+  if (seller !== undefined && vendorNamed(seller, rules) !== task.vendor) out.otherSeller = seller.replace(/[^\x20-\x7e]/g, '?').slice(0, 60);
   const budget = got.get('budget');
   if (budget !== undefined) {
     const m = /^(\d{1,12})(?:\.(\d{1,6}))?\s*t?usdc$/i.exec(budget);

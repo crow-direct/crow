@@ -5,13 +5,15 @@ The runner an organisation hosts for its procurement agent (ADR-0055 and its 202
 ```bash
 node tools/procure/procure.ts setup <folder> --vault 0x… --module 0x… --rules rules.json --vault-client <dir>@<commit>
 node tools/procure/procure.ts check <folder>
-node tools/procure/procure.ts run <folder> --job-id <id> [--requester <id>] "<job>" | -
+node tools/procure/procure.ts run <folder> --job-id <id> [--requester <id>] [--seller-consent <task>] "<job>" | -
 node tools/procure/procure.ts approve <folder> <request> fund|skip --by <identity>
 node tools/procure/procure.ts show <folder> <job> status|details|why|work|chart
 node tools/procure/procure.ts resume <folder>
 ```
 
 Exit status: 0 released, 3 waiting for an approver, 4 not bought (refused, declined or refunded), 5 refused by the vault, 1 error.
+
+**A request that names another seller.** The rules choose the seller. When a request names a seller other than the task's approved one, by `from`, `via`, `through`, `trading as` or a `seller:` line, the runner buys nothing and ends the job `refused` with `sellerConsent`: the task, the approved seller, the name the request gave and the most it would pay. A request that names the approved seller by its id, name or alias goes ahead. A chat app asks its requester, and on a yes runs the same words again with `--seller-consent <task>`. That run sets the seller words aside, records a `seller.consent` line, and buys from the rules' seller under every other rule, approvals included. It asks again when the request matches another task.
 
 ## Buying from any vendor
 
