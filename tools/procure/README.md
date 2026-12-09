@@ -27,9 +27,10 @@ A new vendor is data in the rules file, never new code in the runner. Each vendo
     - `credentialEnv` names the runner variable that holds the seller's Bearer credential.
   - **`inbox`:** the runner reads the seller's card at `card`, checks that it names the approved seller, and posts a sealed proposal through the operators' request inbox (`site/ref/requests.txt`).
     - The proposal names the vault as the buyer, the task's `scope` (for an order task: `orderText`, `nonce`, `orderSha256`), its checks and deliverable, and a price: `price`, or else the budget minus the adjudication fee.
-    - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault.
+    - With `validate`, an https URL the seller publishes, the runner first posts `{"orderText": …}` there and proposes only when the answer says `"ok": true`. Any other answer, or none, ends the job with the seller's errors and nothing proposed.
+    - It then waits up to `waitSec` for an offer whose nonce is the request's ID, from that seller, to the vault. The request expires after `waitSec` too, or after 600 s if that is longer.
     - A counter-offer goes through the same rules as any quote: automatic within `autoLimit`, an approver above it, refused above the budget.
-  - **`order.template`:** an order the seller carries out, filled with `fixed` values, a fresh `{{nonce}}` and `{{issuedAt}}`. The runner fills `{{orderText}}`, `{{orderSha256}}`, `{{nonce}}` and the `fixed` values into the task's `expect` checks and deliverable, so the offer must name this order. When the seller builds its offer from its own template, `expect` is that template.
+  - **`order.template`:** an order the seller carries out, filled with `fixed` values, a fresh `{{nonce}}` and `{{issuedAt}}`, a UTC time one minute before the runner's clock, so a seller whose clock runs behind never sees it in the future. The runner fills `{{orderText}}`, `{{orderSha256}}`, `{{nonce}}` and the `fixed` values into the task's `expect` checks and deliverable, so the offer must name this order. When the seller builds its offer from its own template, `expect` is that template.
   - **`expect`:** the exact checks and deliverable every offer must carry.
   - **`chart`:** an optional chart drawn from the delivered JSON: `x` and up to 6 `series`, each a JSON pointer with an optional `scale`.
   - **`verify`:** an optional verifier the vendor supplies, run after release.

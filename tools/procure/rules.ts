@@ -26,7 +26,7 @@ export interface Task {
   autoLimit: string;
   most: string;
   quote?: { url: string; defaults?: string; credentialEnv?: string; options?: Record<string, J>; waitSec?: number };
-  inbox?: { card: string; offer?: string; waitSec: number; price?: string };
+  inbox?: { card: string; offer?: string; waitSec: number; price?: string; validate?: string };
   scope: Record<string, Field>;
   fixed?: Record<string, J>;
   order?: { template: J };
@@ -149,7 +149,8 @@ export function checkRules(raw: J): Rules {
     if (BigInt(most) > BigInt(mostPerJob)) throw new RulesError(`${w}.most is above mostPerJob`);
     if ((t.quote === undefined) === (t.inbox === undefined)) throw new RulesError(`${w} takes a quote or an inbox, not both or neither`);
     if (t.inbox !== undefined) {
-      only(t.inbox, ['card', 'offer', 'waitSec', 'price'], `${w}.inbox`);
+      only(t.inbox, ['card', 'offer', 'waitSec', 'price', 'validate'], `${w}.inbox`);
+      if (t.inbox.validate !== undefined && t.order === undefined) throw new RulesError(`${w}.inbox.validate needs an order to validate`);
       if (t.inbox.offer !== undefined && (typeof t.inbox.offer !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(t.inbox.offer))) throw new RulesError(`${w}.inbox.offer is an offer id from the card`);
       whole(t.inbox.waitSec, `${w}.inbox.waitSec`, 1);
       if (t.inbox.price !== undefined && BigInt(amount(t.inbox.price, `${w}.inbox.price`)) > BigInt(most)) throw new RulesError(`${w}.inbox.price is above its most`);
@@ -189,7 +190,7 @@ export function checkRules(raw: J): Rules {
     return {
       id: t.id, vendor: t.vendor, description: t.description, policy: policy(t.policy, `${w}.policy`), autoLimit, most,
       ...(t.quote !== undefined ? { quote: { url: https(t.quote.url, `${w}.quote.url`), ...(t.quote.defaults !== undefined ? { defaults: https(t.quote.defaults, `${w}.quote.defaults`) } : {}), ...(t.quote.credentialEnv !== undefined ? { credentialEnv: t.quote.credentialEnv } : {}), ...(t.quote.options !== undefined ? { options: t.quote.options } : {}), ...(t.quote.waitSec !== undefined ? { waitSec: t.quote.waitSec } : {}) } } : {}),
-      ...(t.inbox !== undefined ? { inbox: { card: https(t.inbox.card, `${w}.inbox.card`), ...(t.inbox.offer !== undefined ? { offer: t.inbox.offer } : {}), waitSec: t.inbox.waitSec, ...(t.inbox.price !== undefined ? { price: t.inbox.price } : {}) } } : {}),
+      ...(t.inbox !== undefined ? { inbox: { card: https(t.inbox.card, `${w}.inbox.card`), ...(t.inbox.offer !== undefined ? { offer: t.inbox.offer } : {}), waitSec: t.inbox.waitSec, ...(t.inbox.price !== undefined ? { price: t.inbox.price } : {}), ...(t.inbox.validate !== undefined ? { validate: https(t.inbox.validate, `${w}.inbox.validate`) } : {}) } } : {}),
       scope, ...(t.fixed !== undefined ? { fixed: t.fixed } : {}), ...(t.order !== undefined ? { order: { template: t.order.template } } : {}),
       expect: { checks: t.expect.checks, ...(t.expect.deliverable !== undefined ? { deliverable: t.expect.deliverable } : {}), ...(t.expect.rubric !== undefined ? { rubric: t.expect.rubric } : {}), ...(t.expect.maxSubmissions !== undefined ? { maxSubmissions: whole(t.expect.maxSubmissions, `${w}.expect.maxSubmissions`, 1) } : {}) },
       ...(t.maxDeliverSec !== undefined ? { maxDeliverSec: whole(t.maxDeliverSec, `${w}.maxDeliverSec`, 1) } : {}),
@@ -231,7 +232,7 @@ export function scopeValues(task: Task, given: J): { values: Record<string, J>; 
   return { values, problems };
 }
 
-export function buildScope(task: Task, given: J, nonce = randomBytes(16).toString('hex'), issuedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')): { scope: J; values: Record<string, J>; problems: string[] } {
+export function buildScope(task: Task, given: J, nonce = randomBytes(16).toString('hex'), issuedAt = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')): { scope: J; values: Record<string, J>; problems: string[] } {
   const { values, problems } = scopeValues(task, given);
   if (problems.length) return { scope: null, values, problems };
   if (!task.order) return { scope: { ...values, ...(task.fixed ?? {}) }, values, problems };
