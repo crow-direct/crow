@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isPruned } from '@holdback/core';
 import { startSimWorld, type SimWorld } from '@holdback/operator';
 import type { Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -192,6 +193,24 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
     }
   });
 
+  it('agrees on the terms when one operator already serves them pruned after the final state, and keeps the whole body', async () => {
+    const { id: _id, signatures: _sig, ...whole } = released.terms as J; // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect(isPruned((await (await realFetch(`${world.info.operators[0]}/v1/commitments/${released.id}/terms`)).json()) as J)).toBe(true);
+    const unpruned = await proxy(world.info.operators[1]!, { whole });
+    try {
+      for (const operators of [[world.info.operators[0]!, unpruned.url], [unpruned.url, world.info.operators[0]!]]) {
+        const r = await dealRecord(released.id, { operators, party: 'seller' });
+        expect(r.disagreements.map((x) => x.section), operators.join(' ')).not.toContain('terms');
+        expect(r.checks.filter((x) => x.check === 'commitment ID').every((x) => x.ok === true)).toBe(true);
+        expect((r.terms as J).signed.deliverable).toBeDefined();
+        expect((r.terms as J).signed.prunedTerms).toBeUndefined();
+        expect(r.row.price).toEqual((r.terms as J).signed.price);
+      }
+    } finally {
+      await unpruned.close();
+    }
+  });
+
   it('marks an operator that does not answer, and writes the record from the others', async () => {
     const r = await dealRecord(released.id, { operators: [world.info.operators[0]!, 'http://127.0.0.1:9'], party: 'seller' });
     expect(r.checks.find((x) => x.check === 'all operators answered')).toMatchObject({ ok: false, why: expect.stringContaining('127.0.0.1:9') });
@@ -215,7 +234,7 @@ describe('deal-record.ts writes one verified record of a finished deal (T-333)',
   });
 });
 
-async function proxy(target: string, lie: { state?: string; tamperPrice?: string; ciphertextUri?: string; noPostings?: boolean; txs?: Record<string, string>; refuseEvents?: { times: number; status: number }; refuseCiphertext?: boolean }): Promise<{ url: string; close(): Promise<void> }> {
+async function proxy(target: string, lie: { state?: string; tamperPrice?: string; ciphertextUri?: string; noPostings?: boolean; txs?: Record<string, string>; refuseEvents?: { times: number; status: number }; refuseCiphertext?: boolean; whole?: J }): Promise<{ url: string; close(): Promise<void> }> {
   let refusals = 0;
   const server = createServer(async (req, res) => {
     const path = req.url ?? '/';
@@ -232,9 +251,10 @@ async function proxy(target: string, lie: { state?: string; tamperPrice?: string
     const up = await realFetch(`${target}${path}`, { method: req.method! });
     let text = Buffer.from(await up.arrayBuffer()).toString();
     if (up.ok && (up.headers.get('content-type') ?? '').includes('json')) {
-      const body = JSON.parse(text);
+      let body = JSON.parse(text);
       if (lie.state && /^\/v1\/commitments\/0x[0-9a-f]{64}$/.test(path)) body.escrowState = lie.state;
       if (lie.tamperPrice && /\/terms$/.test(path)) body.price.amount = lie.tamperPrice;
+      if (lie.whole && /\/terms$/.test(path)) { const { id, signatures } = body; body = { ...lie.whole, id, signatures }; }
       if (lie.ciphertextUri && /\/events/.test(path)) for (const e of body.items) if (e.type === 'delivery.submitted') e.payload.ciphertext.uri = lie.ciphertextUri;
       if (lie.noPostings && /\/events/.test(path)) for (const e of body.items) if (e.payload) delete e.payload.postings;
       if (lie.txs && /\/events/.test(path)) for (const e of body.items) if (lie.txs[e.type]) e.payload = { ...e.payload, tx: lie.txs[e.type] };

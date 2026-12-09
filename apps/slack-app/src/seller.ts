@@ -109,9 +109,16 @@ export class CrowSellerApp {
     const rows = [req.buyer.about ? `About: ${esc(req.buyer.about).slice(0, 200)}` : '', req.budgetBaseUnits ? `Proposed price: ${fromBaseUnits(req.budgetBaseUnits, this.c.decimals)} ${this.c.symbol}${req.catalogueBaseUnits ? ` (catalogue ${fromBaseUnits(req.catalogueBaseUnits, this.c.decimals)} ${this.c.symbol})` : ''}` : '', req.deliverBy ? `Deliver by: ${esc(req.deliverBy)}` : '', req.expiresAt ? `Answer by: ${esc(req.expiresAt)}` : ''].filter(Boolean).join('\n');
     const s = this.status(req, `Status: waiting for an owner. Reply in this thread with "@Crow offer at <price>" or "@Crow no".`, COLOR.waiting);
     const ts = await this.api.post({ channel: this.c.channel, text: `${owners} ${s.text}${rows ? `\n${rows}` : ''}`, attachments: s.attachments });
+    if (this.open.size >= 500) this.open.delete(this.open.keys().next().value!);
     this.open.set(ts, { req, ts, done: false });
     await this.alerts?.post(`${owners} ${buyRequestLine(req, this.c.name ?? "Crow's seller", { symbol: this.c.symbol, decimals: this.c.decimals })}`, { channel: this.c.channel, ts });
     return ts;
+  }
+
+  async more(n: number): Promise<void> {
+    const line = `${n} more buy request${n === 1 ? '' : 's'} arrived at once. They are not posted one by one; answer them at the seller tool.`;
+    await this.api.post({ channel: this.c.channel, text: line });
+    await this.alerts?.post(line);
   }
 
   async handle(env: J): Promise<boolean> {
@@ -181,17 +188,24 @@ export function requestFrom(x: J): QuoteRequest | null {
   return r;
 }
 
+export const ASKS_PER_POLL = 3;
+export const MAX_ASKED = 2000;
+
 export async function pollPending(app: CrowSellerApp, tool: SellerTool | Run, asked: Set<string>): Promise<number> {
   const lines = typeof tool === 'function' ? (await tool(['pending'])).lines : await tool.pending();
-  let n = 0;
+  const pending = new Set<string>();
+  const fresh: QuoteRequest[] = [];
   for (const line of lines) {
     const req = requestFrom(line);
-    if (!req || asked.has(req.id)) continue;
-    asked.add(req.id);
-    await app.ask(req);
-    n++;
+    if (!req || pending.has(req.id) || pending.size >= MAX_ASKED) continue;
+    pending.add(req.id);
+    if (!asked.has(req.id)) fresh.push(req);
   }
-  return n;
+  for (const id of asked) if (!pending.has(id)) asked.delete(id);
+  for (const req of fresh) asked.add(req.id);
+  for (const req of fresh.slice(0, ASKS_PER_POLL)) await app.ask(req);
+  if (fresh.length > ASKS_PER_POLL) await app.more(fresh.length - ASKS_PER_POLL);
+  return Math.min(fresh.length, ASKS_PER_POLL);
 }
 
 export interface SellerTool {

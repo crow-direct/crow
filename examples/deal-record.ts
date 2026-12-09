@@ -48,6 +48,11 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const CIPHERTEXT_ID = /^sha256:[0-9a-f]{64}$/;
 const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const SECTIONS = ['terms', 'outcome', 'steps', 'delivery', 'judgment', 'settlement', 'balances'] as const;
+const termsKey = (x: J): J => {
+  if (!x?.signed) return x ?? null;
+  const { deliverable: _d, acceptance: _a, prunedTerms: _p, ...rest } = x.signed; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { ...x, signed: rest };
+};
 const SETTLED = ['settlement.released', 'settlement.refunded', 'settlement.reclaimed', 'commitment.settled'];
 const RECEIPT_TYPES = { Receipt: ['operator:address', 'eventSeq:uint64', 'eventHash:bytes32', 'hasCommitment:bool', 'commitmentId:bytes32'].map((s) => ({ name: s.split(':')[0]!, type: s.split(':')[1]! })) };
 const lc = (s: unknown) => String(s).toLowerCase();
@@ -485,8 +490,9 @@ export async function dealRecord(id: Hex, o: Options): Promise<DealRecord> {
   const agreed = {} as Record<(typeof SECTIONS)[number], boolean>;
   for (const s of SECTIONS) {
     const values = [...views.entries()].map(([api, v]) => [api, v.sections[s]] as const);
-    agreed[s] = new Set(values.map(([, x]) => jcs(x ?? null))).size === 1;
-    merged[s] = agreed[s] ? values[0]![1] : { byOperator: Object.fromEntries(values) };
+    agreed[s] = new Set(values.map(([, x]) => jcs(s === 'terms' ? termsKey(x) : (x ?? null)))).size === 1;
+    const whole = s === 'terms' ? values.find(([, x]) => x?.signed && !x.signed.prunedTerms) : undefined;
+    merged[s] = agreed[s] ? (whole ?? values[0]!)[1] : { byOperator: Object.fromEntries(values) };
     if (!agreed[s]) disagreements.push({ section: s, operators: values.map(([api]) => api) });
   }
 

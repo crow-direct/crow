@@ -2638,8 +2638,9 @@ async function dealRecord(id, o) {
 	const agreed = {};
 	for (const s of SECTIONS) {
 		const values = [...views.entries()].map(([api, v]) => [api, v.sections[s]]);
-		agreed[s] = new Set(values.map(([, x]) => jcs(x ?? null))).size === 1;
-		merged[s] = agreed[s] ? values[0][1] : { byOperator: Object.fromEntries(values) };
+		agreed[s] = new Set(values.map(([, x]) => jcs(s === "terms" ? termsKey(x) : x ?? null))).size === 1;
+		const whole = s === "terms" ? values.find(([, x]) => x?.signed && !x.signed.prunedTerms) : void 0;
+		merged[s] = agreed[s] ? (whole ?? values[0])[1] : { byOperator: Object.fromEntries(values) };
 		if (!agreed[s]) disagreements.push({
 			section: s,
 			operators: values.map(([api]) => api)
@@ -2733,7 +2734,7 @@ async function main(argv) {
 	process.stderr.write(`Record of ${r.commitmentId} written${out ? ` to ${out}` : ""}: ${count(true)} checks passed, ${count(null)} not run, ${count(false)} failed. ${r.disagreements.length ? `Operators differ on ${r.disagreements.map((d) => d.section).join(", ")}.` : `The ${r.operators.filter((x) => x.answered).length} answering operators agree.`}\n`);
 	return count(false) || r.disagreements.length ? 1 : 0;
 }
-var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, SETTLED, RECEIPT_TYPES, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
+var ID$1, ADDRESS, CIPHERTEXT_ID, CURSOR, SECTIONS, termsKey, SETTLED, RECEIPT_TYPES, lc, lowerAll, sha256$2, sum, isMoney$1, lateWorkLine, RETRY, refusedStatus, READ_PATH;
 var init_deal_record = __esmMin((() => {
 	init_entry();
 	init_help();
@@ -2751,6 +2752,14 @@ var init_deal_record = __esmMin((() => {
 		"settlement",
 		"balances"
 	];
+	termsKey = (x) => {
+		if (!x?.signed) return x ?? null;
+		const { deliverable: _d, acceptance: _a, prunedTerms: _p, ...rest } = x.signed;
+		return {
+			...x,
+			signed: rest
+		};
+	};
 	SETTLED = [
 		"settlement.released",
 		"settlement.refunded",
