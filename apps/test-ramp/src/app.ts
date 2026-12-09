@@ -12,7 +12,7 @@ import { homePage } from './home-page.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
 import { checkLink, checkRequest, knownSellers } from './request.ts';
-import { FUND_MISMATCH, FundGate, UNSIGNED_FUND } from './fund-gate.ts';
+import { FundGate, gateCheckout, UNSIGNED_FUND } from './fund-gate.ts';
 import { completedSession, createCheckoutSession, refund, verifyWebhook } from './stripe.ts';
 import { b64urlToBytes } from './webauthn.ts';
 
@@ -150,7 +150,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
   if (crowVaults.some((v) => !ADDRESS.test(v))) throw new Error('refusing to start: RAMP_CROW_VAULTS lists Crow\'s own vaults, comma-separated addresses');
   if (crowVaults.length === 0) console.warn(new Date().toISOString(), 'RAMP_CROW_VAULTS is empty: Crow\'s own vaults share the register-link and passkey caps with every other vault');
   const registry = new OwnerRegistry(input.owners, undefined, crowVaults);
-  const fundGate = new FundGate({ registry, principalOf: (vault) => owner.principalOf(vault) });
+  const fundGate = new FundGate({ registry, isVault: (vault) => chain.isFundableVault(vault), principalOf: (vault) => owner.principalOf(vault) });
+  const checkoutGate = (input: Record<string, unknown>, origin: string): Promise<string | null> => gateCheckout(fundGate, book, input, origin);
+  const fundAfter = new Map<string, string>();
   const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), holdsBudget: (vault, agent) => owner.holdsBudget(vault, agent) });
   const opCode = new Map<string, OpCode>(input.opCodes?.initial ?? []);
   const setCode = (hash: string, code: string | null): void => {
@@ -282,6 +284,10 @@ export async function createApp(input: AppInput): Promise<Handler> {
         else act = { kind: 'pause', grant: BigInt(c.grant!), paused: c.action === 'pause' };
         const account = await owner.principalOf(c.vault);
         const prepared = await owner.prepare(account, c.vault, act);
+        if (c.action === 'limits' && c.usd) {
+          if (fundAfter.size >= 5_000) fundAfter.delete(fundAfter.keys().next().value!);
+          fundAfter.set(prepared.hash, c.usd);
+        }
         if (src.code) setCode(prepared.hash, src.code);
         return send(201, { ...prepared, vault: c.vault });
       }
@@ -342,17 +348,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
       if (req.method === 'GET' && (path === '/funded' || path === '/demo')) return Response.redirect(`${origin}/`, 302);
       if (req.method === 'POST' && path === '/checkout') {
         const input = JSON.parse(await req.text()) as Record<string, unknown> & { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
-        if (typeof input.code === 'string' && input.code) {
-          const found = book.usable(input.code);
-          const c = checkLink(new URLSearchParams(found.query));
-          if (c.action === 'fund') {
-            if (String(input.vault).toLowerCase() !== c.vault!.toLowerCase() || input.usd !== c.usd) throw new RangeError(FUND_MISMATCH);
-            const wallet = await fundGate.ownerOf(c.vault!);
-            if (wallet) await fundGate.approve(input, found.code, wallet, origin);
-          }
-        }
+        const approved = await checkoutGate(input, origin);
         const session = await startCheckout(deps, input, origin);
-        if (typeof input.code === 'string') book.mark(input.code, 'approved');
+        if (approved) book.mark(approved, 'approved');
         return send(201, session);
       }
       if (req.method === 'POST' && path === '/webhook') {
@@ -392,6 +390,9 @@ export async function createApp(input: AppInput): Promise<Handler> {
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);
         }
         const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
+        const fundUsd = done.action.kind === 'setup' ? done.action.request.fund : fundAfter.get(hash);
+        fundAfter.delete(hash);
+        if (fundUsd && (await fundGate.ownerOf(done.vault).catch(() => null))) out['fundTicket'] = fundGate.ticket(done.vault, fundUsd);
         if (done.agent) out['agent'] = done.agent;
         if (done.grantId !== undefined) out['grantId'] = done.grantId.toString();
         if (done.action.kind === 'withdraw') {

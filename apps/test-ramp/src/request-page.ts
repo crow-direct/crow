@@ -152,7 +152,7 @@ $('go').onclick=async()=>{
       if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent='Looks right, approve with Face ID or Touch ID';return}
       S.vault=r.vault;S.grant=r.grantId;save(S);C.vault=r.vault;C.grant=r.grantId;
       done();btn.textContent='Approved';label('Approved');$('title').textContent='Your agent has its budget';const d=line(out,'Your vault is ready. ','done');link(d,r.receipt,'Receipt on the network');
-      const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.request.fund)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:S.vault,usd:C.request.fund,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);
+      const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.request.fund)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:S.vault,usd:C.request.fund,back:'r',ticket:r.fundTicket});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);
       status();return;
     }
     btn.textContent='Getting this ready…';
@@ -160,7 +160,7 @@ $('go').onclick=async()=>{
     const r=await signAndSend(p,C.action==='withdraw'?5:3,out,btn);
     if(!r){line(out,'Cancelled. Nothing was sent.');btn.disabled=false;btn.textContent=idle;return}
     done();btn.textContent='Done';label('Approved');$('title').textContent={limits:'Budget updated',pause:'Spending paused',resume:'Spending is back on',budget:'New budget set',sellers:'Approved sellers updated',withdraw:'Withdrawal sent'}[C.action]||'Approved';const d=line(out,'Approved and sent. ','done');link(d,r.receipt,'Receipt on the network');if(r.payout)line(out,r.payout);
-    if(C.action==='limits'&&C.usd){const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.usd)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r'});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);f.scrollIntoView({block:'nearest'})}
+    if(C.action==='limits'&&C.usd){const f=document.createElement('button');f.className='go';f.textContent='Add '+dollars(C.usd)+' by bank or card';f.onclick=async()=>{f.disabled=true;f.textContent='Opening the payment page…';try{const x=await post('/checkout',{vault:C.vault,usd:C.usd,back:'r',ticket:r.fundTicket});location.href=x.url}catch(e){line(out,e.message,'err');f.disabled=false}};out.appendChild(f);f.scrollIntoView({block:'nearest'})}
     status();
   }catch(e){line(out,e.message,'err');btn.disabled=false;btn.textContent=idle}
 };
