@@ -7,6 +7,8 @@ export const AGENT_LINK = `${AGENTS_DIR}/current`;
 export const OWNER_DIR = `${AGENTS_DIR}/owner`;
 export const APPROVE_BASE = 'https://approve.crow.direct';
 export const RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
+export const SELLER_TOOL_ENV = 'CROW_SELLER_TOOL_CREDENTIAL';
+export const SELLER_TOOL_ITEM = 'runner-seller-tool';
 export const OWNER_RUNNER = Object.freeze(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
 
 export function slackConfig(raw) {
@@ -25,9 +27,18 @@ export function slackConfig(raw) {
     delete out.owner;
     notes.push('Vault changes from Slack (show limits, set limits, add seller) stay off on the server: the vault is owned by a key, and the owner key never goes there. Make them on the Mac with tools/procure/owner.ts. For a vault owned by a passkey, set "server": "passkey" in the config\'s owner section.');
   }
-  if (out.seller !== undefined) {
+  if (out.seller !== undefined && raw.seller?.api !== undefined) {
+    const base = raw.seller.api?.base;
+    let url;
+    try { url = new URL(String(base)); } catch { url = undefined; }
+    if (!url || url.protocol !== 'https:' || url.username || url.password) throw new Error('seller.api.base is the seller tool\'s https address, which the server can reach');
+    const seller = { ...raw.seller };
+    delete seller.command;
+    out.seller = { ...seller, api: { base: String(base), credentialEnv: SELLER_TOOL_ENV, optional: true } };
+    notes.push(`The seller half runs on the server against the seller tool at ${url.host}. Its credential comes from the 1Password item ${SELLER_TOOL_ITEM} (as ${SELLER_TOOL_ENV}); without that item the app starts and the seller half posts no buy request.`);
+  } else if (out.seller !== undefined) {
     delete out.seller;
-    notes.push('The seller half stays off on the server: its tool runs elsewhere. Add it back when the seller tool has a server address.');
+    notes.push('The seller half stays off on the server: its tool runs elsewhere. Give the config\'s seller section "api": {"base": "https://…", "credentialEnv": "…"} to run it on the server.');
   }
   return { config: out, notes };
 }

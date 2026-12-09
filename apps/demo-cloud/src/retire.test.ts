@@ -12,13 +12,19 @@ type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const CHECK_CANARY = 'colcanary2b8x';
 const WORK_CANARY = 'workcanary5d1k4m';
+const TERMS_CANARY = 'termscanary7q3v';
 
 class ScanStorage extends MemoryStorage {
+  readonly firstWithTerms = new Map<string, unknown>();
+
+  override async put(entries: Record<string, unknown>): Promise<void> {
+    for (const [k, v] of Object.entries(entries)) if (k.startsWith('j:') && !this.firstWithTerms.has(k) && JSON.stringify(v).includes(TERMS_CANARY)) this.firstWithTerms.set(k, structuredClone(v));
+    return super.put(entries);
+  }
+
   async scan(needle: string): Promise<string[]> {
     const hits: string[] = [];
-    for (const prefix of ['jr', 'jrr', 'jd', 'dl', 'dlo', 'b', 'e', 'ct', 'meta', 'hr']) {
-      for (const [k, v] of await this.list<unknown>({ prefix: `${prefix}:` })) if (JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)).includes(needle)) hits.push(k);
-    }
+    for (const [k, v] of await this.list<unknown>({ prefix: '' })) if (JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)).includes(needle)) hits.push(k);
     return hits;
   }
 }
@@ -36,7 +42,7 @@ async function open(storage: ScanStorage, options: Partial<PublicWorldOptions> =
 
 const agent = (urls: string[]) => new Agent(urls, generatePrivateKey(), nacl.randomBytes(32));
 
-async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; appealWindowSec?: number; until?: string[] } = {}) {
+async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; appealWindowSec?: number; until?: string[]; description?: string } = {}) {
   const index = ((await (await fetch(`${urls[0]}/`)).json()) as J).demo;
   const [buyer, seller] = [agent(urls), agent(urls)];
   for (const a of [buyer, seller]) await a.call('POST', '/v1/faucet', { address: a.address });
@@ -48,7 +54,7 @@ async function deal(urls: string[], o: { rubric?: boolean; sellerKey?: boolean; 
     buyer: { address: buyer.address, encryptionPublicKey: buyer.encryptionPublicKey },
     adjudicators: { primary, fallback, appeal },
     price: { token: 'tUSD', amount: '30000000' },
-    deliverable: { kind: 'dataset', description: 'the customer list', format: 'text/csv', ...(o.sellerKey ? { sellerEncryptionPublicKey: seller.encryptionPublicKey } : {}) },
+    deliverable: { kind: 'dataset', description: o.description ?? 'the customer list', format: 'text/csv', ...(o.sellerKey ? { sellerEncryptionPublicKey: seller.encryptionPublicKey } : {}) },
     checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: o.rubric ? ['customer_id', CHECK_CANARY] : ['customer_id', 'email'] }, ...(o.rubric ? [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 5 }] : [])],
     ...(o.rubric ? { rubric: { passThreshold: 300, criteria: [{ id: 'fits', description: 'Fits.', weight: 1, anchors: { '0': 'No', '2': 'Partly', '4': 'Yes' } }] } } : {}),
     timing: { judgeWithinSec: 2, fallbackWithinSec: 2, appealWindowSec: o.appealWindowSec ?? 0, appealDecideSec: 2 },
@@ -97,7 +103,7 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     expect(record).toMatchObject({ type: 'Deletion', commitmentId: r.id, finalState: 'Refunded', outsideReach: [] });
     expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), record, record.operator)).toBe(true);
     expect(await verifyMessage(holdbackDomain(SIM_CHAIN_ID), { ...record, deletedAt: '2030-01-01T00:00:00Z' }, record.operator)).toBe(false);
-    expect(new Set(record.items.map((i) => i.kind))).toEqual(new Set(['adjudicator_copy', 'deal_key']));
+    expect(new Set(record.items.map((i) => i.kind))).toEqual(new Set(['adjudicator_copy', 'deal_key', 'terms_body']));
     expect(world.chain.terms!(r.id)).toMatchObject({ prunedTerms: expect.any(Object) });
     expect(world.chain.terms!(r.id)).not.toHaveProperty('acceptance');
     expect(record.finalEvent).toEqual({ seq: expect.any(Number), hash: expect.stringMatching(/^0x[0-9a-f]{64}$/) });
@@ -117,6 +123,36 @@ describe('the rails keep no readable deal content once a deal settles (ADR-0058,
     expect(JSON.stringify(lines)).not.toContain(CHECK_CANARY);
     expect(JSON.stringify(lines)).not.toContain(r.id);
     expect(world.broken).toBe(false);
+  }, 60_000);
+
+  it("crow#1049: the stored SimChain journal keeps no terms body after the final state, and a reopened world replays it to the same state", async () => {
+    const storage = new ScanStorage();
+    const first = await open(storage);
+    const r = await deal(first.urls, { description: `the customer list ${TERMS_CANARY}` });
+    const fullOffer = Object.fromEntries(storage.firstWithTerms);
+    expect(Object.keys(fullOffer), 'the offer entry held the terms body when first stored').toHaveLength(1);
+    const record = await deletionOf(first.urls, r.id);
+    expect(record.items.map((i) => i.kind)).toContain('terms_body');
+    for (const end = Date.now() + 5_000; Date.now() < end && (await storage.scan(TERMS_CANARY)).length > 0; ) await new Promise((res) => setTimeout(res, 50));
+    expect(await storage.scan(TERMS_CANARY)).toEqual([]);
+    const log = first.world.chain.log();
+    await first.close();
+    const again = await open(storage);
+    expect(again.world.chain.log().slice(0, log.length)).toEqual(log);
+    expect(((await (await fetch(`${again.urls[0]}/v1/commitments/${r.id}`)).json()) as J).escrowState).toBe(r.state.escrowState);
+    expect(again.world.chain.terms!(r.id)).toMatchObject({ prunedTerms: expect.any(Object) });
+    expect(await storage.scan(TERMS_CANARY)).toEqual([]);
+    expect(again.world.broken).toBe(false);
+
+    await again.close();
+    const prunes = [...(await storage.list<J>({ prefix: 'j:' }))].filter(([, e]) => e.op === 'prune' && e.commitmentId === r.id).map(([k]) => k);
+    await storage.put({ ...fullOffer, ...Object.fromEntries(prunes.map((k) => [k, { op: 'advance', seconds: 0 }])) });
+    expect(await storage.scan(TERMS_CANARY)).not.toEqual([]);
+    const crashed = await open(storage);
+    for (const end = Date.now() + 5_000; Date.now() < end && (await storage.scan(TERMS_CANARY)).length > 0; ) await new Promise((res) => setTimeout(res, 50));
+    expect(await storage.scan(TERMS_CANARY), 'a crash between the deletion record and the journal write is finished on reopen').toEqual([]);
+    expect(crashed.world.chain.terms!(r.id)).toMatchObject({ prunedTerms: expect.any(Object) });
+    expect((await (await fetch(`${crashed.urls[0]}/v1/commitments/${r.id}/deletion`)).json()) as J).toEqual(record);
   }, 60_000);
 
   it('a rubric deal whose seller names a key: both parties open the judges\' text, and a reopened world serves the same record and deletes nothing twice, and signs a copy for each operator of a record kept from before', async () => {

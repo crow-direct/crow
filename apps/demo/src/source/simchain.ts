@@ -186,11 +186,8 @@ async function compareRecords(world: DemoWorld, id: Hex32, published: readonly J
   const url = (op: string) => world.operatorUrl(op);
   const signers = new Map<string, Via>();
   for (const [op, via] of [['op-1', 'op1'], ['op-2', 'op2']] as const) {
-    try {
-      const status = await new Holdback({ operators: [url(op)], pollMs: 10, requestTimeoutMs: 500 }).status();
-      signers.set(lc(status.receiptSigner), via);
-    } catch {
-    }
+    const running = world.operators.find((o) => o.url === url(op));
+    if (running) signers.set(lc(running.operator.receiptSigner), via);
   }
   const records = (hash: string) => published.find((r) => r.recordHash === hash);
   const record = published.at(-1);

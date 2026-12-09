@@ -297,6 +297,14 @@ export function bodyHashes(t: AnyCommitmentTerms | PrunedCommitmentTerms): { del
     : { deliverableHash: canonicalKeccak(t.deliverable), acceptanceHash: canonicalKeccak(t.acceptance) };
 }
 
+export function offeredTermsOf(c: AnyCommitment): AnyCommitmentTerms | PrunedCommitmentTerms {
+  if (!isPruned(c)) return termsOf(c);
+  const t = { ...termsOf(c as unknown as Commitment) } as Record<string, unknown>;
+  delete t['deliverable'];
+  delete t['acceptance'];
+  return { ...t, prunedTerms: c.prunedTerms } as PrunedCommitmentTerms;
+}
+
 export function termsOf(c: Commitment): CommitmentTerms;
 export function termsOf(c: AnyCommitment): AnyCommitmentTerms;
 export function termsOf(c: AnyCommitment): AnyCommitmentTerms {

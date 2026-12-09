@@ -128,7 +128,7 @@ if [ -f "$IN/slack-config.json" ]; then
   say "Slack app config installed"
 fi
 
-install_host "$R/secrets.manifest" "$R/heartbeat.json" "$R/slack.refs" "$R/runner.refs" "$R/runner.optional.refs"
+install_host "$R/secrets.manifest" "$R/heartbeat.json" "$R/slack.refs" "$R/slack.optional.refs" "$R/runner.refs" "$R/runner.optional.refs"
 install -m 0755 -o root -g root "$R/procure.sh" "$R/owner.sh" "$LIB/"
 visudo -cqf "$R/sudoers.crow" || die "sudoers.crow does not pass visudo"
 install -m 0440 -o root -g root "$R/sudoers.crow" /etc/sudoers.d/crow

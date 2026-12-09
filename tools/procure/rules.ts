@@ -258,6 +258,7 @@ export interface Offer {
   adjudicators: Adjudicators;
   sellerPayoutAddress: string;
   timeline?: J;
+  sealedChecks?: J;
 }
 
 export interface Limits {
@@ -354,7 +355,15 @@ export function templateMatches(task: Task, offer: Offer, values: Record<string,
   const criteria = offer.rubric?.criteria;
   const judged = criteria !== undefined && criteria !== null && !(Array.isArray(criteria) && criteria.length === 0);
   if (want.rubric !== undefined ? !same(offer.rubric, want.rubric) : judged) out.push("template: the judged criteria differ from the task's");
+  if (offer.sealedChecks === undefined) out.push('template: the offer does not show whether it carries sealed checks');
+  else if (offer.sealedChecks !== null) out.push(`template: the offer carries ${Number.isSafeInteger(offer.sealedChecks?.count) ? `${offer.sealedChecks.count} ` : ''}sealed checks the task does not expect`);
   return out;
+}
+
+export function policyRefusals(rules: Rules, task: Task): string[] {
+  const vendor = rules.vendors.find((v) => v.id === task.vendor);
+  if (!vendor) return [`vendor: the rules no longer list ${task.vendor}`];
+  return [...(vendor.policy === 'refuse' ? [`vendor: the rules refuse every purchase from ${vendor.id}`] : []), ...(task.policy === 'refuse' ? [`task: the rules refuse the task ${task.id}`] : [])];
 }
 
 export type Label = 'routine' | 'unusual' | 'refuse';
@@ -364,15 +373,15 @@ export interface Decision {
   why: string[];
 }
 
-export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: string[]; template: string[]; label: Label; labelTask: string | null; ask: boolean }): Decision {
+export function decide(rules: Rules, task: Task, offer: Offer, o: { refusals: string[]; template: string[]; label: Label; labelTask: string | null; ask: boolean; askWhy?: string }): Decision {
   const vendor = rules.vendors.find((v) => v.id === task.vendor)!;
   if (o.refusals.length) return { action: 'refuse', why: o.refusals };
   if (task.expect.exact && o.template.length) return { action: 'refuse', why: o.template.map((x) => `${x}${EXACT}`) };
-  if (vendor.policy === 'refuse') return { action: 'refuse', why: [`vendor: the rules refuse every purchase from ${vendor.id}`] };
-  if (task.policy === 'refuse') return { action: 'refuse', why: [`task: the rules refuse the task ${task.id}`] };
+  const policy = policyRefusals(rules, task);
+  if (policy.length) return { action: 'refuse', why: policy.slice(0, 1) };
   if (o.label === 'refuse') return { action: 'refuse', why: ['classifier: the classifier refused the job'] };
   const why: string[] = [];
-  if (o.ask) why.push('owner: this run asks before every funding');
+  if (o.ask) why.push(o.askWhy ?? 'owner: this run asks before every funding');
   if (vendor.policy === 'ask') why.push(`vendor: the rules ask before buying from ${vendor.id}`);
   if (task.policy === 'ask') why.push(`task: the rules ask before buying ${task.id}`);
   if (BigInt(offer.fees.total.amount) > BigInt(task.autoLimit)) why.push(`price: ${offer.fees.total.amount} base units is above the auto limit of ${task.autoLimit}`);

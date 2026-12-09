@@ -219,10 +219,11 @@ describe('screen: large adversarial inputs finish without a failed pass', () => 
   ];
   for (const [name, text] of shapes) {
     it(`${name} (9 MB)`, () => {
-      const started = performance.now();
+      const started = process.cpuUsage();
       const r = run(text);
       expect(r.signals.map((x) => x.detail ?? '').filter((d) => /could not finish/.test(d))).toEqual([]);
-      expect(performance.now() - started).toBeLessThan(20_000);
+      const used = process.cpuUsage(started);
+      expect((used.user + used.system) / 1000).toBeLessThan(20_000);
     }, 60_000);
   }
 });

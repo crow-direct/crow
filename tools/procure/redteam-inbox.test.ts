@@ -96,7 +96,7 @@ async function inboxRun(o: RunOpts = {}) {
         checks: [{ id: 'rows', type: 'row_count_range', required: true, min: 1, max: 100000 }, { id: 'order', type: 'passes_through', required: true, sha256: x?.values?.orderSha256 }],
         rubric: { criteria: [], passThreshold: 0 },
         deadlines: { deliverBy: new Date(NOW + 3600_000).toISOString(), offerExpiresAt: new Date(NOW + 1800_000).toISOString(), fundBy: new Date(NOW + 2400_000).toISOString(), maxSubmissions: 1 },
-        adjudicators: ADJ, sellerPayoutAddress: LAB,
+        adjudicators: ADJ, sellerPayoutAddress: LAB, sealedChecks: null,
       } as Offer;
       return { ok: true, offer: o.shape ? o.shape(base, x) : base, vaultAllows: true };
     },

@@ -17,16 +17,18 @@ import {
   problem,
   splitBps,
   step,
-  termsOf,
+  offeredTermsOf,
   toTimestamp,
   verifyMessage,
   verifyMutualSettlement,
   verifyTerms,
   type Address,
+  type AnyCommitment,
   type AnyCommitmentTerms,
   type PrunedCommitmentTerms,
   type BeaconFact,
   type Club,
+  type Commitment,
   type CommitmentStateView,
   type Delivery,
   type EncryptedKey,
@@ -80,7 +82,7 @@ export function authorizationExpiry(terms: AnyCommitmentTerms, marginSec: number
 }
 
 export type JournalEntry =
-  | { op: 'submit'; submission: Submission; options: SubmitOptions }
+  | { op: 'submit'; submission: Submission; options: SubmitOptions; body?: Hex32 }
   | { op: 'advance'; seconds: number }
   | { op: 'faucet'; address: Address; amount: string }
   | { op: 'admit'; mandate: Mandate }
@@ -229,6 +231,8 @@ export class SimChain implements Settlement {
   private readonly w: Stores = { ledger: new Map(), recs: new Map(), nonces: new Set(), reserved: new Map(), spent: new Map(), log: [] };
   private readonly idempotency = new Map<string, { body: Hex32; result: Extract<SubmitResult, { ok: true }> }>();
   private readonly entries: JournalEntry[] = [];
+  private readonly rewritten = new Set<number>();
+  private replaying = false;
   private readonly mandates = new Map<string, Mandate>();
   private readonly contracts = new Map<string, SimContract>();
   private readonly ready: Promise<Problem | null>;
@@ -350,6 +354,14 @@ export class SimChain implements Settlement {
     return this.entries.length;
   }
 
+  pendingRewrites(): Array<{ index: number; entry: JournalEntry }> {
+    return [...this.rewritten].sort((a, b) => a - b).map((index) => ({ index, entry: structuredClone(this.entries[index]!) }));
+  }
+
+  ackRewrites(indexes: readonly number[]): void {
+    for (const i of indexes) this.rewritten.delete(i);
+  }
+
   digest(): Hex32 {
     const sorted = <V>(m: Map<string, V>) => [...m].sort(([a], [b]) => (a < b ? -1 : 1));
     return canonicalKeccak(
@@ -379,23 +391,32 @@ export class SimChain implements Settlement {
 
   static async replay(genesis: Genesis, journal: readonly JournalEntry[]): Promise<SimChain> {
     const chain = new SimChain(genesis);
+    chain.replaying = true;
     for (const [i, e] of journal.entries()) {
       if (e.op === 'advance') chain.advance(e.seconds);
-      else if (e.op === 'prune') await chain.pruneSettled(e.commitmentId);
-      else if (e.op === 'faucet') chain.faucet(e.address, BigInt(e.amount));
+      else if (e.op === 'prune') {
+        await chain.pruneSettled(e.commitmentId);
+        if (chain.entries.length === i) chain.entries.push(structuredClone(e));
+      } else if (e.op === 'faucet') chain.faucet(e.address, BigInt(e.amount));
       else if (e.op === 'admit') {
         const p = await chain.admit(e.mandate);
         if (p) throw new Error(`replay entry ${i} (admit) was refused: ${p.type}: ${p.detail}`);
       } else {
-        const r = await chain.submit(e.submission, e.options);
+        const r = await chain.enqueue(() => chain.process(e.submission, e.options, false, e.body));
         if (!r.ok) throw new Error(`replay entry ${i} (${e.submission.kind}) was refused: ${r.problem.type}: ${r.problem.detail}`);
       }
     }
+    chain.replaying = false;
     return chain;
   }
 
   terms(id: Hex32): AnyCommitmentTerms | PrunedCommitmentTerms | null {
     return this.w.recs.get(id)?.state.terms ?? null;
+  }
+
+  holdsBody(id: Hex32): boolean {
+    const t = this.w.recs.get(id)?.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms | undefined;
+    return t !== undefined && !isPruned(t) && !isSealed(t);
   }
 
   pruneSettled(id: Hex32): Promise<{ removed: Array<{ kind: 'terms_body'; body: unknown }>; events: number[] }> {
@@ -405,6 +426,13 @@ export class SimChain implements Settlement {
       if (!rec || !terms || this.finalAt(rec) === null || isPruned(terms) || isSealed(terms)) return { removed: [], events: [] };
       const { pruned, removed } = pruneTerms(terms);
       this.w.recs.set(id, { ...rec, state: { ...rec.state, terms: pruned } as unknown as EscrowState });
+      const at = this.entries.findIndex((e) => e.op === 'submit' && e.submission.kind === 'offer' && e.submission.commitment.id === id);
+      const offered = this.entries[at];
+      if (offered?.op === 'submit' && offered.submission.kind === 'offer' && !isPruned(offered.submission.commitment)) {
+        const commitment = pruneTerms(offered.submission.commitment as Commitment).pruned as unknown as AnyCommitment;
+        this.entries[at] = { ...offered, submission: { ...offered.submission, commitment }, body: offered.body ?? canonicalKeccak(toJson(offered.submission)) };
+        this.rewritten.add(at);
+      }
       this.entries.push({ op: 'prune', commitmentId: id });
       return { removed: [{ kind: 'terms_body', body: removed }], events: [] };
     });
@@ -445,13 +473,13 @@ export class SimChain implements Settlement {
     return next;
   }
 
-  private async process(submission: Submission, options: SubmitOptions, dryRun: boolean): Promise<SubmitResult> {
+  private async process(submission: Submission, options: SubmitOptions, dryRun: boolean, firstBody?: Hex32): Promise<SubmitResult> {
     const long = oversizedPartySignature(submission as unknown as { kind: string } & Record<string, unknown>);
     if (long) return { ok: false, problem: problem('payload_too_large', long) };
     const genesisProblem = await this.ready;
     if (genesisProblem) return { ok: false, problem: genesisProblem };
     const key = dryRun ? undefined : options.idempotencyKey;
-    const body = canonicalKeccak(toJson(submission));
+    const body = firstBody ?? canonicalKeccak(toJson(submission));
     if (key !== undefined) {
       const seen = this.idempotency.get(key);
       if (seen) return seen.body === body ? { ...structuredClone(seen.result), replayed: true } : { ok: false, problem: problem('idempotency_conflict', `idempotency key ${key} was used with another body`) };
@@ -478,7 +506,7 @@ export class SimChain implements Settlement {
     if (dryRun) return { ok: true, commitmentId: id, state, events: [], replayed: false, dryRun: true, signatureCheck };
     this.assertConserved(tx);
     tx.commit();
-    this.entries.push({ op: 'submit', submission: structuredClone(submission), options: { ...options } });
+    this.entries.push({ op: 'submit', submission: structuredClone(submission), options: { ...options }, ...(firstBody !== undefined ? { body: firstBody } : {}) });
     const result: Extract<SubmitResult, { ok: true }> = { ok: true, commitmentId: id, state, events: tx.events, replayed: false, dryRun: false, signatureCheck };
     if (key !== undefined) this.idempotency.set(key, { body, result: structuredClone(result) });
     return result;
@@ -511,7 +539,8 @@ export class SimChain implements Settlement {
     const terms = (id: Hex32) => this.w.recs.get(id)?.state.terms ?? refuse('not_found', `no commitment ${id}`);
     switch (s.kind) {
       case 'offer': {
-        const t = termsOf(s.commitment);
+        if (isPruned(s.commitment) && !this.replaying) refuse('invalid_terms', 'an offer carries the bodies of its terms (deliverable and acceptance), not prunedTerms');
+        const t = offeredTermsOf(s.commitment);
         if (!(await verifyTerms(this.domain, t, s.commitment.signatures.seller, t.seller, party))) refuse('invalid_signature', 'the seller did not sign these terms');
         break;
       }
@@ -683,12 +712,13 @@ export class SimChain implements Settlement {
     switch (s.kind) {
       case 'offer': {
         const c = s.commitment;
-        const t = termsOf(c);
+        if (isPruned(c) && !this.replaying) refuse('invalid_terms', 'an offer carries the bodies of its terms (deliverable and acceptance), not prunedTerms');
+        const t = offeredTermsOf(c) as AnyCommitmentTerms;
         if (tx.rec(c.id)) refuse('invalid_state', `commitment ${c.id} was already offered`);
         const club = this.genesis.clubs.find((k) => k.id === t.clubId && k.rulebookHash === t.rulebookHash);
         const sellerScope = this.scopeFor(t.seller, t.clubId, { terms: t, club });
         const nonce = `${lc(t.seller)}:terms:${t.nonce}`;
-        const r = offer({ commitment: c, at, sellerScope, rulebook: club?.rulebook ?? null, nonceUsed: tx.nonceUsed(nonce), profile: this.profile });
+        const r = offer({ commitment: c, allowPruned: this.replaying, at, sellerScope, rulebook: club?.rulebook ?? null, nonceUsed: tx.nonceUsed(nonce), profile: this.profile });
         if (!r.ok) refuse(r.error.type, r.error.detail);
         tx.useNonce(nonce);
         tx.setRec(c.id, { state: r.ok ? r.value : (undefined as never), club: club!, reservations: {}, held: [], released: [], lastEventSeq: 0, updatedAt: at });

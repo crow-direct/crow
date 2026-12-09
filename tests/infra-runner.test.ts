@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BASE_URL_ENV, KEY_ENV } from '../tools/duet/providers.ts';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
-import { agentFile, AGENT_DIR, AGENT_LINK, OWNER_DIR, OWNER_RUNNER, ownerFile, RUNNER, slackConfig } from '../infra/runner/server-config.mjs';
+import { agentFile, AGENT_DIR, AGENT_LINK, OWNER_DIR, OWNER_RUNNER, ownerFile, RUNNER, SELLER_TOOL_ENV, SELLER_TOOL_ITEM, slackConfig } from '../infra/runner/server-config.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const R = join(ROOT, 'infra/runner');
@@ -23,6 +23,17 @@ describe('server config', () => {
     expect(RUNNER).toEqual(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/procure.sh']);
     expect(slackConfig({ teamId: 'T0ABC' }).notes).toEqual([]);
     expect(() => slackConfig([])).toThrow(/not a JSON object/);
+  });
+
+  it('keeps the seller half on when it names an https seller tool, with the credential from the server\'s own variable', () => {
+    const seller = { channel: 'C0S', owners: ['U0A'], name: "Crow's seller", api: { base: 'https://seller.example', credentialEnv: 'MAC_SELLER_CREDENTIAL' } };
+    const r = slackConfig({ ...mac, seller });
+    expect(r.config.seller).toEqual({ ...seller, api: { base: 'https://seller.example', credentialEnv: SELLER_TOOL_ENV, optional: true } });
+    expect(SELLER_TOOL_ENV).toBe('CROW_SELLER_TOOL_CREDENTIAL');
+    expect(r.notes.join(' ')).toContain(`${SELLER_TOOL_ITEM} (as ${SELLER_TOOL_ENV})`);
+    expect(read('slack.optional.refs')).toBe(`${SELLER_TOOL_ENV}=op://crow-runner/${SELLER_TOOL_ITEM}/credential\n`);
+    expect(slackConfig({ ...mac, seller: { ...seller, command: ['x'] } }).config.seller).not.toHaveProperty('command');
+    for (const base of ['http://127.0.0.1:8787', 'https://user:pw@seller.example', 'seller.example', undefined]) expect(() => slackConfig({ ...mac, seller: { ...seller, api: { ...seller.api, base } } })).toThrow(/seller\.api\.base/);
   });
 
   it('keeps vault changes on for a vault owned by a passkey, through the owner wrapper on the server owner folder', () => {
@@ -94,10 +105,12 @@ describe("the runner's secrets manifest", () => {
     expect(readdirSync(join(r.run, 'runner')).sort()).toEqual(['keys', 'runner.env']);
   });
 
-  it('adds the optional RPC when the vault has it', () => {
-    const r = loadSecrets(MANIFEST, { ...VALUES, 'op://crow-runner/runner-sepolia-rpc/credential': 'https://rpc.example/SEKRITpath' }, DOCS, { refs: R });
+  it('adds the optional RPC and the seller tool\'s credential when the vault has them', () => {
+    const r = loadSecrets(MANIFEST, { ...VALUES, 'op://crow-runner/runner-sepolia-rpc/credential': 'https://rpc.example/SEKRITpath', 'op://crow-runner/runner-seller-tool/credential': 'SEKRITseller' }, DOCS, { refs: R });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(join(r.run, 'runner/runner.env'), 'utf8')).toMatch(/\nCREST_RPC='https:\/\/rpc\.example\/SEKRITpath'\n$/);
+    expect(readFileSync(join(r.run, 'slack.env'), 'utf8')).toBe("SLACK_BOT_TOKEN='xoxb-111-SEKRITbot'\nSLACK_APP_TOKEN='xapp-1-SEKRITapp'\nCROW_SELLER_TOOL_CREDENTIAL='SEKRITseller'\n");
+    expect(readFileSync(join(r.run, 'runner/runner.env'), 'utf8')).not.toContain('SEKRITseller');
   });
 
   it('stops when a key document is missing', () => {
@@ -336,7 +349,7 @@ describe('the files that go to the server', () => {
   });
 
   it('names only the vault crow-runner, field credential, and one item per name', () => {
-    const refs = ['slack.refs', 'runner.refs', 'runner.optional.refs'].flatMap((f) => read(f).split('\n')).filter((l) => l.includes('op://'));
+    const refs = ['slack.refs', 'slack.optional.refs', 'runner.refs', 'runner.optional.refs'].flatMap((f) => read(f).split('\n')).filter((l) => l.includes('op://'));
     for (const l of refs) expect(l).toMatch(/^[A-Z0-9_]+=op:\/\/crow-runner\/runner-[a-z0-9-]+\/credential$/);
     const items = refs.map((l) => l.split('/')[3]);
     expect(new Set(items).size).toBe(items.length);
@@ -353,7 +366,7 @@ describe('the files that go to the server', () => {
 
   it('starts every service from a file install.sh installs, as a user other than root', () => {
     const install = read('install.sh');
-    for (const f of ['procure.sh', 'owner.sh', 'secrets.manifest', 'heartbeat.json', 'slack.refs', 'runner.refs', 'runner.optional.refs']) expect(install).toContain(`"$R/${f}"`);
+    for (const f of ['procure.sh', 'owner.sh', 'secrets.manifest', 'heartbeat.json', 'slack.refs', 'slack.optional.refs', 'runner.refs', 'runner.optional.refs']) expect(install).toContain(`"$R/${f}"`);
     for (const u of ['crow-slack.service', 'crow-procure-resume.service']) expect(read(`systemd/${u}`)).toMatch(/^User=crow-/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Restart=always$/m);
     expect(read('systemd/crow-slack.service')).toMatch(/^Requires=crow-secrets.service$/m);
