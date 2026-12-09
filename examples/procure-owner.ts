@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { createPublicClient, createWalletClient, defineChain, encodeAbiParameters, http, keccak256, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+export { createPublicClient, encodeAbiParameters, http, keccak256, parseAbi } from 'viem';
+
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Caps = { perSpend: string; perPeriod: string; lifetime: string; maxOpen: number; period: number; expiresAt: number; mayDelegate: boolean; list: string };
 type Step = { call: 'setCaps'; grant: string; caps: Caps } | { call: 'grant'; agent: string; caps: Caps; salt: string } | { call: 'list'; grant: string; counterparty: string } | { call: 'close'; grant: string };
