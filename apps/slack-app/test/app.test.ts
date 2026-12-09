@@ -5,6 +5,7 @@ import { readConfig } from '../src/main.ts';
 import type { Runner, RunnerResult } from '../src/runner.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
+import { until } from './wait.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -213,7 +214,7 @@ describe("Crow's Slack app", () => {
     const a = app(r);
     const first = a.handle(action());
     const second = a.handle(action());
-    await new Promise((ok) => setTimeout(ok, 20));
+    await until(() => r.calls.some((c) => c.args[0] === 'approve'));
     release();
     await Promise.all([first, second]);
     assert.equal(r.calls.filter((c) => c.args[0] === 'approve').length, 1);
@@ -412,7 +413,7 @@ describe('owner commands', () => {
     await a.handle(ownerAction({ value: 'not-a-hash' }));
     assert.equal(own.calls.filter((c) => c.args[0] === 'request').length, 0);
     await a.handle(ownerAction());
-    await new Promise((ok) => setTimeout(ok, 30));
+    await until(() => made('chat.update').some((c) => /signed and sent/.test(String(c.body.text))));
     assert.deepEqual(own.calls.find((c) => c.args[0] === 'request')!.args, ['request', '/owner', H, 'slack:T1:UOWNER']);
     const updates = made('chat.update').map((c) => c.body.text as string);
     assert.match(updates[0]!, /approved in Slack by <@UOWNER> at 09:00 UTC\. Waiting for the owner's confirmation on the signing machine/);
@@ -457,7 +458,7 @@ describe('owner commands', () => {
     await a.handle(mention({ user: 'UOWNER', ts: '1764670031.000100', text: '<@UCROW> add seller the robotics lab' }));
     assert.deepEqual(own.calls[0]!.args, ['plan', '/owner', 'seller', 'the', 'robotics', 'lab']);
     assert.match(made('chat.postMessage')[0]!.body.text, /^<@UOWNER> Give a new agent key the current budget under the staged rules with-lab\.json/);
-    await new Promise((ok) => setTimeout(ok, 60));
+    await until(() => made('chat.postMessage').some((c) => /new budget is live/.test(String(c.body.text))));
     assert.deepEqual(own.calls.filter((c) => c.args[0] === 'adopt').map((c) => c.args), [['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d'], ['adopt', '/owner', '/agent-0a1b2c3d']]);
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The new budget is live. Agent 0xa2 now buys under the new rules.');
   });
@@ -487,7 +488,7 @@ describe('owner commands', () => {
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670051.000100', text: '<@UCROW> set limits per-payment 900 per-day 9 lifetime 9. Ref ops-21.' }));
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670052.000100', text: '<@UCROW> add seller the robotics lab. Ref ops-22.' }));
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670053.000100', text: '<@UCROW> set limits per-payment 900. Ref ops-23.' }));
-    await new Promise((ok) => setTimeout(ok, 60));
+    await until(() => made('chat.postMessage').length >= 5);
     const texts = made('chat.postMessage').map((c) => c.body.text as string);
     assert.equal(texts.length, 5);
     for (const t of texts) assert.match(t, /<@UGOFER>/, t);
@@ -512,7 +513,7 @@ describe('owner commands', () => {
     const logged: string[] = [];
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1, log: (l) => logged.push(l) });
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670060.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000. Ref ops-40.' }));
-    await new Promise((ok) => setTimeout(ok, 80));
+    await until(() => made('chat.postMessage').length >= 2);
     assert.deepEqual(own.calls.map((c) => c.args), [['setup', '/owner', '250', '500', '2000', '2000', '30', 'bot'], ...Array(3).fill(['adopt-vault', '/owner', '/agents/agent-0a1b2c3d'])]);
     const posts = made('chat.postMessage').map((c) => c.body);
     assert.equal(posts.length, 2);
@@ -526,7 +527,7 @@ describe('owner commands', () => {
     const own = fakeRunner(() => ({ code: 1, stderr: 'Register as the owner first: Crow takes a new vault only from an owner registered with their passkey, and no owner is registered yet. Nothing changed.' }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670065.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
-    await new Promise((ok) => setTimeout(ok, 20));
+    await until(() => made('chat.postMessage').length >= 1);
     assert.equal(own.calls.length, 1);
     assert.match(made('chat.postMessage')[0]!.body.text, /^No vault was planned: Register as the owner first: /);
   });
@@ -540,7 +541,7 @@ describe('owner commands', () => {
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670095.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
     assert.deepEqual(own.calls[0]!.args.at(-1), 'owner');
-    await new Promise((ok) => setTimeout(ok, 30));
+    await until(() => own.calls.some((c) => c.args[0] === 'adopt-vault'));
     assert.ok(!made('chat.postMessage').some((c) => JSON.stringify(c.body.blocks ?? []).includes('crow_vault_use')));
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670096.000100', text: '<@UCROW> cancel vault setup. Ref ops-50.' }));
     await a.handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764670097.000100', text: '<@UCROW> cancel vault setup' }));
@@ -556,7 +557,7 @@ describe('owner commands', () => {
     const refuse = fakeRunner((args) => (args[0] === 'setup' ? { lines: [setupPlan] } : { code: 4, lines: [{ status: 'refused', why: `the vault 0x${'d1'.repeat(20)} is odd` }] }));
     const b = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: refuse, pollMs: 1 });
     await b.handle(mention({ user: 'UOWNER', ts: '1764670100.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
-    await new Promise((ok) => setTimeout(ok, 30));
+    await until(() => made('chat.postMessage').some((c) => /^Crow kept its current vault/.test(String(c.body.text))));
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'Crow kept its current vault: the vault [hidden] is odd');
   });
   it('stops following when the setup link expires, and says nothing was adopted', async () => {
@@ -564,7 +565,7 @@ describe('owner commands', () => {
     const own = fakeRunner((args) => (args[0] === 'setup' ? { lines: [{ approve: { ...setupPlan.approve, expiresAt: Math.floor(NOW / 1000) + 60 } }] } : (t += 30_000, { lines: [{ status: 'waiting' }] })));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => t, ownerRunner: own, pollMs: 1 });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670090.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
-    await new Promise((ok) => setTimeout(ok, 60));
+    await until(() => made('chat.postMessage').some((c) => /setup link expired/.test(String(c.body.text))));
     assert.equal(own.calls.filter((c) => c.args[0] === 'adopt-vault').length, 2);
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The setup link expired before a vault was approved. Crow kept its current vault.');
   });
@@ -596,7 +597,7 @@ describe('owner commands', () => {
     const own = fakeRunner(() => ({ code: 1, stderr: 'the staged rules folder holds 2 rules files (a.json, b.json), and the new vault takes its sellers from one: keep one. Nothing changed.' }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
     await a.handle(mention({ user: 'UOWNER', ts: '1764670070.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000' }));
-    await new Promise((ok) => setTimeout(ok, 20));
+    await until(() => made('chat.postMessage').length >= 1);
     assert.equal(own.calls.length, 1);
     assert.match(made('chat.postMessage')[0]!.body.text, /^No vault was planned: the staged rules folder holds 2 rules files/);
   });

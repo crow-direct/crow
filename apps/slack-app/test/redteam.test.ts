@@ -5,6 +5,7 @@ import type { Runner, RunnerResult } from '../src/runner.ts';
 import { CrowSellerApp, readAnswer, toBaseUnits, type OfferSink, type QuoteRequest } from '../src/seller.ts';
 import { SlackApi } from '../src/slack.ts';
 import { startStandIn, type StandIn } from './standin.ts';
+import { until } from './wait.ts';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -166,7 +167,7 @@ describe('red team: the buyer half', () => {
     const a = app(r, { approvers: ['UAPPROVER', 'UAPPROVER2'] });
     const click = a.handle(action());
     const reply = a.handle(mention({ user: 'UAPPROVER2', ts: '1764669950.000100', thread_ts: TS, text: '<@UCROW> approve' }));
-    await new Promise((ok) => setTimeout(ok, 20));
+    await until(() => approves(r).length >= 1);
     release();
     await Promise.all([click, reply]);
     assert.equal(approves(r).length, 1);
@@ -292,7 +293,7 @@ describe('red team: vault changes asked by a bot', () => {
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671106.000100', thread_ts: TS, text: '<@UCROW> approve' }));
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671107.000100', text: '<@UCROW> adopt-vault /srv/crow/agents/agent-0a1b2c3d' }));
     await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671108.000100', text: '<@UCROW> set up vault per-payment 250 per-day 500 lifetime 2000 seller 0x6969696969696969696969696969696969696969' }));
-    await new Promise((ok) => setTimeout(ok, 30));
+    await until(() => made('chat.postMessage').some((c) => /Crow kept its current vault: stop/.test(String(c.body.text))));
     assert.deepEqual(own.calls.map((c) => c.args.slice(0, 2)), [['setup', '/owner'], ['adopt-vault', '/owner']]);
     assert.ok(own.calls.every((c) => !['request', 'sign'].includes(String(c.args[0]))));
   });
