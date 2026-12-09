@@ -12,6 +12,7 @@ import type {
   Agree,
   AnyCommitment,
   AnyCommitmentTerms,
+  PrunedCommitmentTerms,
   Appeal,
   Decision,
   DisclosureLevel,
@@ -92,6 +93,7 @@ export const LEVEL_RANK: Readonly<Record<DisclosureLevel, number>> = { private: 
 
 export interface OfferInput {
   commitment: AnyCommitment;
+  terms?: AnyCommitmentTerms | PrunedCommitmentTerms;
   at: Timestamp;
   sellerScope: Scope;
   rulebook: Rulebook | null;
@@ -171,7 +173,7 @@ function messageLive(m: { expiresAt: Timestamp }, at: Timestamp): R<true> {
 export function offer(input: OfferInput): R<Extract<EscrowState, { kind: 'Offered' }>> {
   const { commitment, at, rulebook } = input;
   if (!validTime(at)) return fail('invalid_terms', `offer time ${at} is not a timestamp`);
-  const terms = termsOf(commitment);
+  const terms = (input.terms ?? termsOf(commitment)) as AnyCommitmentTerms;
   if (commitment.id !== commitmentId(terms)) return fail('invalid_terms', 'id is not the struct hash of the terms');
   if (rulebook === null) return fail('rulebook_unknown', `no rulebook registered for ${terms.rulebookHash}`);
   if (rulebookHash(rulebook) !== terms.rulebookHash) return fail('rulebook_unknown', 'the rulebook supplied does not hash to terms.rulebookHash');

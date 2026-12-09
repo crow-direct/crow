@@ -950,7 +950,7 @@ export class PublicWorld {
       },
       settlement: live
         ? { pruneSettled: (id: Hex32) => live!.evm.pruneSettled(id), rewriteEvents: (seqs: readonly number[]) => live!.events.rewrite(seqs) }
-        : { pruneSettled: async (id: Hex32) => ({ removed: [], events: (await (chain as SimChain).pruneSettled(id)).events }), rewriteEvents: async () => undefined },
+        : { pruneSettled: (id: Hex32) => (chain as SimChain).pruneSettled(id), rewriteEvents: async () => undefined },
       references: {
         uses: () => fileUses(chain, (id) => !deletions.log?.has(id)),
         read: async (h) => (await storage.get<Uint8Array>(`ct:${h}`)) ?? null,
@@ -1035,7 +1035,7 @@ export class PublicWorld {
       if (at === null) {
         if (!chainFinal && evm?.behindStage(id)) continue;
         this.commitments.delete(id);
-        if (!this.retirement.has(id) || this.live?.evm.holdsBody(id)) this.toRetire.add(id);
+        if (!this.retirement.has(id) || this.live?.evm.holdsBody(id) || (this.chain instanceof SimChain && this.chain.holdsBody(id))) this.toRetire.add(id);
         continue;
       }
       if (s!.kind === 'Offered' && this.declined.has(id)) continue;
@@ -1062,7 +1062,9 @@ export class PublicWorld {
         return;
       }
       const chain = this.chain as SimChain;
+      const rewrites = chain.takeRewrites().filter((r) => r.index < this.persisted);
       const fresh = chain.journal(this.persisted);
+      for (let i = 0; i < rewrites.length; i += 100) await this.telemetry.storage.put(Object.fromEntries(rewrites.slice(i, i + 100).map((r) => [jkey(r.index), r.entry])));
       for (let i = 0; i < fresh.length; i += 100) {
         const batch = fresh.slice(i, i + 100);
         await this.telemetry.storage.put(Object.fromEntries(batch.map((e, j) => [jkey(this.persisted + i + j), e])));

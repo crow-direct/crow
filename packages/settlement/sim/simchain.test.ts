@@ -515,8 +515,13 @@ describe("the book drops the terms' bodies at the final state (ADR-0058 section 
     expect(terms).not.toHaveProperty('deliverable');
     expect(terms).not.toHaveProperty('acceptance');
     expect(JSON.stringify(w.chain.escrowState(w.deal.id))).not.toContain(w.deal.terms.deliverable.description);
-    expect(JSON.stringify(w.chain.journal()), 'the journal keeps the offer body until crow#1049').toContain(w.deal.terms.deliverable.description);
+    expect(JSON.stringify(w.chain.journal()), 'the journal keeps no offer body (crow#1049)').not.toContain(w.deal.terms.deliverable.description);
+    const hashedOffer = w.chain.journal().find((e) => e.op === 'submit' && e.submission.kind === 'offer');
+    expect(w.chain.takeRewrites().map((r) => r.entry)).toEqual([hashedOffer]);
+    const outside = await new SimChain(w.genesis).submit((hashedOffer as Extract<typeof hashedOffer, { op: 'submit' }>)!.submission);
+    expect(outside.ok ? null : outside.problem).toMatchObject({ type: 'invalid_terms', detail: expect.stringContaining('not prunedTerms') });
     expect(await w.chain.pruneSettled(w.deal.id)).toEqual({ removed: [], events: [] });
+    expect(w.chain.takeRewrites()).toEqual([]);
     expect((await w.chain.state(w.deal.id))?.escrowState).toBe('Released');
     const replayed = await SimChain.replay(w.genesis, w.chain.journal());
     expect(replayed.digest()).toBe(w.chain.digest());
