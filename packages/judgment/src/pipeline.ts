@@ -184,10 +184,10 @@ export function stageOne(
 
 export async function runPipeline(input: PipelineInput): Promise<Result<JudgmentDraft, Problem>> {
   const { acceptance, policy, seats } = input;
-  const policyProblem = validatePolicy(policy) ?? validateRubric(acceptance.rubric);
-  if (policyProblem) return err(problem('invalid_terms', policyProblem));
   const impl = implementationsFor(input.versions ?? NEWEST_VERSIONS, input.kept ?? KEPT);
   if (!impl.ok) return err(problem('policy_mismatch', impl.error));
+  const policyProblem = validatePolicy(policy, impl.value.aggregation.parametric === true) ?? validateRubric(acceptance.rubric);
+  if (policyProblem) return err(problem('invalid_terms', policyProblem));
   const { screen: screener, templates, aggregation } = impl.value;
   const resolved = resolveSeats(seats, policy, input.registry);
   if (!resolved.ok) return err(problem('invalid_terms', resolved.error));
@@ -200,7 +200,7 @@ export async function runPipeline(input: PipelineInput): Promise<Result<Judgment
   const screened = screener.screen({ data: input.intake.data, hiddenTagText: input.intake.hiddenTagText, removed: input.intake.removed, mime: input.intake.mime });
   const termSignals = screener.screenTerms(termsTexts(acceptance, input.deliverable.description));
   const baseScreen: ScreenResult = { flagged: screened.flagged || termSignals.length > 0, signals: [...screened.signals, ...termSignals].slice(0, 20) };
-  const thresholds = { minValid: policy.minValid, acceptSupermajority: policy.acceptSupermajority, rejectSupermajority: policy.rejectSupermajority };
+  const thresholds = { minValid: policy.minValid, acceptSupermajority: policy.acceptSupermajority, rejectSupermajority: policy.rejectSupermajority, ...(policy.minDecisionFamilies !== undefined ? { minDecisionFamilies: policy.minDecisionFamilies } : {}) };
   const base = { intake: input.intake.record, deterministic };
 
   if (next !== 'panel') {

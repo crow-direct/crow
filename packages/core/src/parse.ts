@@ -178,7 +178,11 @@ function adjudicatorRules(a: AdjudicatorRegistration): string | undefined {
   for (const key of ['acceptSupermajority', 'rejectSupermajority'] as const) {
     const { numerator: n, denominator: d } = a.policy[key];
     if (n > d) return `policy.${key} ${n}/${d} is above one`;
-    if (2 * n <= d) return `policy.${key} ${n}/${d} is not more than one half`;
+    if (n === 0) return `policy.${key} ${n}/${d} is zero`;
+  }
+  const { acceptSupermajority: acc, rejectSupermajority: rej } = a.policy;
+  if (acc.numerator * rej.denominator + rej.numerator * acc.denominator <= acc.denominator * rej.denominator) {
+    return `policy.acceptSupermajority ${acc.numerator}/${acc.denominator} and policy.rejectSupermajority ${rej.numerator}/${rej.denominator} sum to 1 or less, so one set of votes could meet both`;
   }
   return undefined;
 }

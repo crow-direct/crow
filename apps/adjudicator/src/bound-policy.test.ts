@@ -3,7 +3,7 @@ import { APPEAL_PROMPT_TEMPLATE_3_HASH, fakeProvider, KEPT, loadRegistry, TEMPLA
 import { keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { demoCsv, DOMAIN, makeCommitment, party, TestSettlement, tusd, type Party } from './_sim.js';
-import { checkPolicyBinding, defaultPolicy, KEPT_POLICIES, keptConsistency, parseKeptPolicies, policyHashOf, type KeptPolicies } from './policy.js';
+import { checkPolicyBinding, defaultPolicy, KEPT_POLICIES, keptConsistency, parseKeptPolicies, policyHashOf, roleNumbers, type KeptPolicies } from './policy.js';
 import { Adjudicator, type AdjudicatorConfig } from './service.js';
 
 const entry = (id: string, family: string, provider: 'anthropic' | 'openai-compatible', stamp = '20260601') => ({ id, provider, family, model: `${id}-${stamp}`, status: 'active' as const });
@@ -287,12 +287,13 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(keptConsistency()).toEqual([]);
   });
 
-  it('carries template pair 3, agg-6, agg-7 and agg-8, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
+  it('carries template pair 3, agg-6 to agg-9, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
     const pair3 = KEPT_POLICIES.templatePairs.find((p) => p.promptTemplateHash === TEMPLATE_PAIR_3.firstHash);
     expect(pair3).toMatchObject({ appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, status: 'kept' });
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-6')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-7')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-8')?.status).toBe('kept');
+    expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-9')?.status).toBe('kept');
     expect(KEPT_POLICIES.default).toMatchObject({ promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' });
     const coded = defaultPolicy('t616/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-6' });
     expect(checkPolicyBinding(coded, policyHashOf(coded)).ok).toBe(true);
@@ -301,6 +302,60 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error).toMatchObject({ type: 'policy_mismatch', detail: expect.stringMatching(/a policy pairs a template and an aggregation of one format/) });
     }
+  });
+
+  const coded9 = (over: Parameters<typeof defaultPolicy>[1] = {}) => defaultPolicy('t983/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-9', ...over });
+  it.each([
+    ['agg-9 with no new fields', {}, null],
+    ['agg-9 with decisions resting on one family at both roles and a reject share of 1/2', { minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1, rejectSupermajority: { numerator: 1, denominator: 2 } }, null],
+    ['agg-9 with a one-family panel seated at both roles', { minFamilies: 1, minFamiliesAppeal: 1, minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1 }, null],
+    ['agg-9 with shares that sum to 1', { rejectSupermajority: { numerator: 1, denominator: 3 } }, ['invalid_terms', /the first-instance panel under aggregation agg-9: .*sum to 1 or less/]],
+    ['agg-9 with an appeal decision family minimum of 0', { minDecisionFamiliesAppeal: 0 }, ['invalid_terms', /the appeal panel under aggregation agg-9: minDecisionFamilies must be a whole number/]],
+    ['agg-7 with a decision family minimum of 1', { aggregationVersion: 'agg-7', minDecisionFamilies: 1 }, ['policy_mismatch', /aggregation agg-7: minDecisionFamilies 1: aggregation versions before agg-9 fix it at 2/]],
+    ['agg-7 with a reject share of 1/2', { aggregationVersion: 'agg-7', rejectSupermajority: { numerator: 1, denominator: 2 } }, ['policy_mismatch', /strict majority, which aggregation versions before agg-9 need/]],
+    ['agg-7 with a decision family minimum of 2 written out', { aggregationVersion: 'agg-7', minDecisionFamilies: 2, minDecisionFamiliesAppeal: 2 }, null],
+  ] as const)('checkPolicyBinding reads the panel parameters before a primary signs (ADR-0064): %s', (_name, over, refused) => {
+    const p = coded9(over as Parameters<typeof defaultPolicy>[1]);
+    const r = checkPolicyBinding(p, policyHashOf(p));
+    if (!refused) expect(r.ok).toBe(true);
+    else expect(!r.ok && r.error).toMatchObject({ type: refused[0], detail: expect.stringMatching(refused[1]) });
+  });
+
+  const ONE_FAMILY = load({ version: 1, judges: [entry('claude-a', 'claude', 'anthropic'), entry('claude-b', 'claude', 'anthropic'), entry('claude-c', 'claude', 'anthropic')] });
+  it.each([
+    ['decisions resting on one family: the primary accepts and the deal ends Released', { minDecisionFamilies: 1 }, 'accept', 'Released'],
+    ['no decision family minimum: the default of 2 escalates the same panel', {}, 'escalate', 'Escalated'],
+  ] as const)('through the service, a one-family panel under agg-9 (ADR-0064): %s', async (_name, over, outcome, state) => {
+    const s = new TestSettlement();
+    const policy = coded9({ minFamilies: 1, minFamiliesAppeal: 1, ...over });
+    const a = bench(A, 'bench-a', s, { policy, registry: ONE_FAMILY });
+    bench(B, 'bench-b', s, { policy: { ...policy, id: 'bench-b/p1' }, registry: ONE_FAMILY });
+    bench(C, 'bench-c', s, { policy: { ...policy, id: 'bench-c/p1' }, registry: ONE_FAMILY });
+    const c = makeCommitment({ primary: A.address, fallback: B.address, appeal: C.address, policyHash: policyHashOf(policy), registryHash: ONE_FAMILY.hash, buyer: BUYER, seller: SELLER });
+    s.offer(c);
+    expect((await a.adj.runOnce()).accepted).toEqual([c.id]);
+    s.fund(c.id);
+    s.at('2026-11-01T09:59:00Z');
+    await s.deliver(c.id, demoCsv(), [A, B, C, BUYER].map((p) => ({ recipient: p.address, publicKey: p.enc.publicKey })));
+    s.at('2026-11-01T10:00:30Z');
+    const r = await a.adj.runOnce();
+    expect(r.refused).toEqual([]);
+    expect(r.decided.map((d) => [d.role, d.outcome])).toEqual([['primary', outcome]]);
+    expect(s.state(c.id).kind).toBe(state);
+    expect(a.models().every((m) => m.startsWith('claude-'))).toBe(true);
+  });
+
+  it.each([
+    ['first instance, both set', { minDecisionFamilies: 1, minDecisionFamiliesAppeal: 3 }, false, { minValid: 2, minDecisionFamilies: 1 }],
+    ['appeal, both set', { minDecisionFamilies: 1, minDecisionFamiliesAppeal: 3 }, true, { minValid: 4, minDecisionFamilies: 3 }],
+    ['appeal, only the first-instance value set: the appeal keeps the default', { minDecisionFamilies: 1 }, true, { minValid: 4 }],
+    ['first instance, only the appeal value set', { minDecisionFamiliesAppeal: 1 }, false, { minValid: 2 }],
+  ] as const)('roleNumbers gives each role its own numbers: %s', (_name, over, appeal, want) => {
+    expect(roleNumbers(coded9(over), appeal)).toEqual(want);
+  });
+
+  it('the default policy names no decision family minimum, so its hash does not move', () => {
+    expect(Object.keys(defaultPolicy('any/p1'))).not.toContain('minDecisionFamilies');
   });
 
   it('a value dropped from the code without a retired mark fails the check', () => {

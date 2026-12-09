@@ -515,6 +515,8 @@ export interface AdjudicatorPolicy {
   minFamiliesAppeal: number;
   minValid: number;
   minValidAppeal: number;
+  minDecisionFamilies?: number;
+  minDecisionFamiliesAppeal?: number;
   acceptSupermajority: Fraction;
   rejectSupermajority: Fraction;
   judgeTimeoutSec: number;

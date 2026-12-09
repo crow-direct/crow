@@ -14,6 +14,7 @@ export interface PanelVerdict {
 
 export interface Thresholds {
   minValid: number;
+  minDecisionFamilies?: number;
   acceptSupermajority: Fraction;
   rejectSupermajority: Fraction;
 }
@@ -67,34 +68,48 @@ function weightedSum(v: JudgeVerdict, rubric: JudgmentRubric): number {
 
 const meets = (count: number, f: Fraction, total: number) => count * f.denominator >= f.numerator * total;
 
-function withCuts(input: AggregateInput, silentFails: boolean): Aggregate {
-  const decided = decide(input, silentFails);
+interface Rule {
+  silentFails: boolean;
+  parametric: boolean;
+}
+const FIXED: Rule = { silentFails: false, parametric: false };
+const SILENT: Rule = { silentFails: true, parametric: false };
+const PARAMETRIC: Rule = { silentFails: true, parametric: true };
+
+function withCuts(input: AggregateInput, rule: Rule): Aggregate {
+  const decided = decide(input, rule);
   return input.cuts?.length ? { ...decided, reasons: [...decided.reasons, ...input.cuts.map(cap)] } : decided;
 }
 
 export function aggregate(input: AggregateInput): Aggregate {
-  return withCuts(input, false);
+  return withCuts(input, FIXED);
 }
 
-function byScore(input: AggregateInput, silentFails: boolean): Aggregate {
-  if (input.rubric.criteria.length === 0) return withCuts(input, silentFails);
+function byScore(input: AggregateInput, rule: Rule): Aggregate {
+  if (input.rubric.criteria.length === 0) return withCuts(input, rule);
   const total = input.rubric.criteria.reduce((s, c) => s + c.weight, 0);
   const filtered = input.filterAbstentions ?? 0;
   const flagged = input.appeal === 'escalated' && (input.screenFlagged || filtered > 0 || (input.escalate?.length ?? 0) > filtered || input.verdicts.some((p) => p.verdict?.injectionSuspected));
   const vote = (v: JudgeVerdict): JudgeVerdict['overall'] => (weightedSum(v, input.rubric) * 100 >= input.rubric.passThreshold * total && (!flagged || v.overall === 'pass') ? 'pass' : 'fail');
-  return withCuts({ ...input, verdicts: input.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? { ...p, verdict: { ...p.verdict, overall: vote(p.verdict) } } : p)) }, silentFails);
+  return withCuts({ ...input, verdicts: input.verdicts.map((p) => (p.verdict && p.verdict.overall !== 'abstain' ? { ...p, verdict: { ...p.verdict, overall: vote(p.verdict) } } : p)) }, rule);
 }
 
 export function aggregateByScore(input: AggregateInput): Aggregate {
-  return byScore(input, false);
+  return byScore(input, FIXED);
 }
 
 export function aggregateSilentFails(input: AggregateInput): Aggregate {
-  return byScore(input, true);
+  return byScore(input, SILENT);
 }
 
-function decide(input: AggregateInput, silentFails: boolean): Aggregate {
+export function aggregateByParameters(input: AggregateInput): Aggregate {
+  return byScore(input, PARAMETRIC);
+}
+
+function decide(input: AggregateInput, rule: Rule): Aggregate {
   const { checks, rubric, thresholds } = input;
+  const passNeed = rule.parametric ? (thresholds.minDecisionFamilies ?? MIN_PASS_FAMILIES) : MIN_PASS_FAMILIES;
+  const decisionNeed = rule.parametric ? (thresholds.minDecisionFamilies ?? MIN_DECISION_FAMILIES) : MIN_DECISION_FAMILIES;
   const inconclusive = input.inconclusive ?? [];
   const pre = preDecision(checks, rubric, inconclusive);
   if (pre === 'reject') {
@@ -140,7 +155,7 @@ function decide(input: AggregateInput, silentFails: boolean): Aggregate {
       ...(sampled ? ['the judges saw a sample of the deliverable, not all of it'] : []),
     ];
     const seats = input.verdicts.length;
-    const needFamilies = Math.max(MIN_PASS_FAMILIES, input.appealFamilies ?? MIN_PASS_FAMILIES);
+    const needFamilies = Math.max(passNeed, input.appealFamilies ?? passNeed);
     const missing = [
       ...(seats === 0 ? ['no seat returned a verdict'] : []),
       ...(n < seats ? [`${seats - n} of ${seats} seats returned no valid verdict`] : []),
@@ -163,21 +178,21 @@ function decide(input: AggregateInput, silentFails: boolean): Aggregate {
     return { decision: 'escalate', ...stats, reasons: [`${n} valid verdicts; the policy needs ${Math.max(1, thresholds.minValid)}`] };
   }
   const validFamilies = new Set(valid.map((v) => v.family)).size;
-  if (validFamilies < MIN_DECISION_FAMILIES) {
-    return { decision: 'escalate', ...stats, reasons: [`${n} valid verdicts from ${validFamilies} model family; a decision needs verdicts from ${MIN_DECISION_FAMILIES}`] };
+  if (validFamilies < decisionNeed) {
+    return { decision: 'escalate', ...stats, reasons: [`${n} valid verdicts from ${validFamilies} model family; a decision needs verdicts from ${decisionNeed}`] };
   }
 
-  const acceptShare = meets(pass.length, thresholds.acceptSupermajority, n) && pass.length > fail.length;
-  const silent = silentFails ? input.verdicts.length - n : 0;
-  const holdsIfSilentFailed = silent === 0 || (meets(pass.length, thresholds.acceptSupermajority, n + silent) && pass.length > fail.length + silent && (rubric.criteria.length === 0 || sumWS * 100 >= rubric.passThreshold * totalWeight * (n + silent)));
-  const acceptVotes = acceptShare && passFamilies.length >= MIN_PASS_FAMILIES && scoreOk;
+  const acceptShare = meets(pass.length, thresholds.acceptSupermajority, n) && (rule.parametric || pass.length > fail.length);
+  const silent = rule.silentFails ? input.verdicts.length - n : 0;
+  const holdsIfSilentFailed = silent === 0 || (meets(pass.length, thresholds.acceptSupermajority, n + silent) && (rule.parametric || pass.length > fail.length + silent) && (rubric.criteria.length === 0 || sumWS * 100 >= rubric.passThreshold * totalWeight * (n + silent)));
+  const acceptVotes = acceptShare && passFamilies.length >= passNeed && scoreOk;
   if (acceptVotes && holdsIfSilentFailed) {
     return { decision: 'accept', ...stats, reasons: [cap(`${pass.length} of ${n} valid verdicts pass, from ${passFamilies.length} families, score at or above ${rubric.passThreshold / 100}`)] };
   }
   const faulted = n < input.verdicts.length;
   const failFamilies = new Set(fail.map((v) => v.family)).size;
-  const rejectShare = meets(fail.length, thresholds.rejectSupermajority, n) && fail.length > pass.length;
-  if (rejectShare && (!faulted || failFamilies >= MIN_DECISION_FAMILIES)) {
+  const rejectShare = meets(fail.length, thresholds.rejectSupermajority, n) && (rule.parametric || fail.length > pass.length);
+  if (rejectShare && (!faulted || failFamilies >= decisionNeed)) {
     return { decision: 'reject', ...stats, reasons: [cap(`${fail.length} of ${n} valid verdicts fail`)] };
   }
   const why = rejectShare
@@ -186,7 +201,7 @@ function decide(input: AggregateInput, silentFails: boolean): Aggregate {
       ? `${silent} of ${input.verdicts.length} seats returned no valid verdict, and the accept does not hold if they had failed with the lowest scores`
     : !acceptShare
       ? 'no supermajority'
-      : passFamilies.length < MIN_PASS_FAMILIES
+      : passFamilies.length < passNeed
         ? `pass verdicts from ${passFamilies.length} family`
         : 'score below the pass threshold';
   return { decision: 'escalate', ...stats, reasons: [cap(`${pass.length} pass, ${fail.length} fail of ${n} valid: ${why}`)] };

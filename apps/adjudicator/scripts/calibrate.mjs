@@ -98,7 +98,7 @@ async function round(d, policyName, appeal, provider, registry, calls) {
     intake: await intaken(plaintext, d.mime, terms.deliverable.format),
     acceptance: terms.acceptance,
     deliverable: { description: terms.deliverable.description, format: terms.deliverable.format },
-    policy: { minValid: appeal ? live.minValidAppeal : live.minValid, minFamilies, rationaleMaxChars: live.rationaleMaxChars, acceptSupermajority: live.acceptSupermajority, rejectSupermajority: live.rejectSupermajority },
+    policy: { minValid: appeal ? live.minValidAppeal : live.minValid, minFamilies, ...((appeal ? live.minDecisionFamiliesAppeal : live.minDecisionFamilies) !== undefined ? { minDecisionFamilies: appeal ? live.minDecisionFamiliesAppeal : live.minDecisionFamilies } : {}), rationaleMaxChars: live.rationaleMaxChars, acceptSupermajority: live.acceptSupermajority, rejectSupermajority: live.rejectSupermajority },
     seats: plan.value.seats,
     registry: plan.value.registry,
     provider: counted,

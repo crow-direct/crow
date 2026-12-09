@@ -94,7 +94,9 @@ describe('POST /v1/adjudicators', () => {
 
   it.each<[string, (r: J) => J, number, string, string?]>([
     ['a body the schema refuses', (r) => ({ ...r, name: 'x'.repeat(121) }), 400, 'invalid_terms'],
-    ['a policy below the mandatory panel minimum', (r) => ({ ...r, policy: { ...r.policy, panelSize: 2 } }), 400, 'invalid_terms'],
+    ['a panelSize of 0', (r) => ({ ...r, policy: { ...r.policy, panelSize: 0 } }), 400, 'invalid_terms'],
+    ['a minDecisionFamilies of 0', (r) => ({ ...r, policy: { ...r.policy, minDecisionFamilies: 0 } }), 400, 'invalid_terms'],
+    ['an accept share and a reject share that sum to 1 (ADR-0064)', (r) => ({ ...r, policy: { ...r.policy, acceptSupermajority: { numerator: 2, denominator: 3 }, rejectSupermajority: { numerator: 1, denominator: 3 } } }), 400, 'invalid_terms'],
     ['a pool with balances', (r) => ({ ...r, pool: { ...r.pool, junior: { token: 'tUSD', amount: '1' } } }), 400, 'invalid_terms', 'pool'],
     ['a key that is not 32 bytes', (r) => ({ ...r, encryptionPublicKey: 'a2V5' }), 400, 'invalid_terms', 'encryptionPublicKey'],
     ['a policyHash that does not recompute', (r) => ({ ...r, policyHash: h('01') }), 400, 'invalid_terms', 'policyHash'],
@@ -107,10 +109,19 @@ describe('POST /v1/adjudicators', () => {
     ['a minValid above panelSize', (r) => ({ ...r, policy: { ...r.policy, minValid: r.policy.panelSize + 1 } }), 400, 'invalid_terms', 'policy.minValid'],
     ['a minValidAppeal above appealPanelSize', (r) => ({ ...r, policy: { ...r.policy, minValidAppeal: r.policy.appealPanelSize + 1 } }), 400, 'invalid_terms', 'policy.minValidAppeal'],
     ['a minFamilies above panelSize', (r) => ({ ...r, policy: { ...r.policy, minFamilies: r.policy.panelSize + 1 } }), 400, 'invalid_terms', 'policy.minFamilies'],
+    ['a minFamiliesAppeal above appealPanelSize', (r) => ({ ...r, policy: { ...r.policy, minFamiliesAppeal: r.policy.appealPanelSize + 1 } }), 400, 'invalid_terms', 'policy.minFamiliesAppeal'],
   ])('refuses %s', async (_label, edit, status, type, field) => {
     const r = await register(edit(structuredClone(await registration())));
     expect([r.status, r.body.type]).toEqual([status, type]);
     if (field) expect(r.body.field).toBe(field);
+  });
+
+  it('accepts an agg-9 policy with a one-judge panel of one family, decisions resting on one family and a reject share of 1/2 (ADR-0064)', async () => {
+    const base = await body();
+    const policy = { ...base.policy, promptTemplateHash: '0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f' as Hex32, appealPromptTemplateHash: '0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc' as Hex32, aggregationVersion: 'agg-9', panelSize: 1, appealPanelSize: 1, minFamilies: 1, minFamiliesAppeal: 1, minValid: 1, minValidAppeal: 1, minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1, rejectSupermajority: { numerator: 1, denominator: 2 } };
+    const posted = await register(await registration({ policy, policyHash: canonicalKeccak(policy) }));
+    expect(posted.status).toBe(200);
+    expect(posted.body.policy).toMatchObject({ minFamilies: 1, minDecisionFamilies: 1, rejectSupermajority: { numerator: 1, denominator: 2 } });
   });
 
   it('stores the canonical spelling: whole-second Z times, a low-s signature with v 27 or 28', async () => {

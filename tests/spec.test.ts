@@ -11,7 +11,7 @@ let exampleResults: ReturnType<typeof validateExamplesFresh> | undefined;
 const loadSpec = () => (spec ??= loadSpecFresh());
 const validateExamples = () => (exampleResults ??= validateExamplesFresh(loadSpec()));
 
-const V = 'https://holdback.dev/schemas/v0.20';
+const V = 'https://holdback.dev/schemas/v0.21';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const example = (name: string): any => structuredClone(loadSpec().examples.find((e: { name: string }) => e.name === name).data);
 
@@ -73,9 +73,9 @@ describe('spec/', () => {
     expect(validate(message)).toBe(false);
   });
 
-  it('moves every schema $id to v0.20 and keeps the commitment schemaVersion at 0.8', () => {
+  it('moves every schema $id to v0.21 and keeps the commitment schemaVersion at 0.8', () => {
     const { schemas, ajv } = loadSpec();
-    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.20\//);
+    for (const id of schemas.values()) expect(id).toMatch(/\/schemas\/v0\.21\//);
     const validate = ajv.getSchema(`${V}/commitment.schema.json`);
     const c = example('commitment');
     expect(c.schemaVersion).toBe('0.8');
@@ -771,6 +771,20 @@ describe('spec/', () => {
       expect(a.policy.acceptSupermajority).toEqual({ numerator: 2, denominator: 3 });
       a.policy.acceptSupermajority = f;
       expect(schema('adjudicator')(a)).toBe(false);
+    });
+    it.each([
+      ['a one-judge panel', { panelSize: 1, appealPanelSize: 1 }, true],
+      ['a family minimum of 1 at both roles', { minFamilies: 1, minFamiliesAppeal: 1 }, true],
+      ['a valid-verdict minimum of 0', { minValid: 0, minValidAppeal: 0 }, true],
+      ['decision family minimums of 1', { minDecisionFamilies: 1, minDecisionFamiliesAppeal: 1 }, true],
+      ['a panel of 0 judges', { panelSize: 0 }, false],
+      ['a family minimum of 0', { minFamilies: 0 }, false],
+      ['a decision family minimum of 0', { minDecisionFamilies: 0 }, false],
+      ['a fractional decision family minimum', { minDecisionFamiliesAppeal: 1.5 }, false],
+    ] as const)('the policy schema takes the parties numbers, ADR-0064: %s', (_label, over, valid) => {
+      const a = example('adjudicator');
+      a.policy = { ...a.policy, ...over };
+      expect(schema('adjudicator')(a)).toBe(valid);
     });
     it.each([
       ['a criterion weight of 0', (c: { acceptance: { rubric: { criteria: Array<{ weight: number }> } } }) => (c.acceptance.rubric.criteria[0]!.weight = 0)],

@@ -2,7 +2,7 @@ import { parseJudgment } from '@holdback/core';
 import { describe, expect, it } from 'vitest';
 import { ADJUDICATOR, delivery, fakeUnwrap, GOOD_CSV, NONCES, POLICY, RUBRIC, seal, utf8 } from './_helpers.js';
 import { intake, type Intaken } from './intake.js';
-import type { JudgmentAcceptance as AcceptanceSpec } from './terms.js';
+import { validatePolicy, type JudgmentAcceptance as AcceptanceSpec } from './terms.js';
 import { runPipeline, validateTerms, type JudgeProvider, type JudgeRequest, type JudgeResponse, type PanelSeat, type PipelineInput } from './pipeline.js';
 import { PROMPT_TEMPLATE_HASH } from './prompt.js';
 
@@ -408,6 +408,28 @@ describe('pipeline: red-team round fixes', () => {
   it('refuses a policy whose supermajority is not a strict majority', async () => {
     const { result } = await run({ policy: { ...POLICY, acceptSupermajority: { numerator: 1, denominator: 2 } } });
     expect(!result.ok && result.error.detail).toMatch(/strict majority/);
+  });
+
+  const half = { numerator: 1, denominator: 2 };
+  const third = { numerator: 1, denominator: 3 };
+  it.each([
+    ['the default 2/3 and 2/3, agg-5', {}, false, undefined],
+    ['an accept share of 1/2, agg-5', { acceptSupermajority: half }, false, /strict majority, which aggregation versions before agg-9 need/],
+    ['an accept share of 1/2 beside a reject share of 2/3, agg-9', { acceptSupermajority: half }, true, undefined],
+    ['a reject share of 1/3 beside an accept share of 2/3: they sum to 1, agg-9', { rejectSupermajority: third }, true, /sum to 1 or less/],
+    ['shares of 1/2 and 1/2, agg-9', { acceptSupermajority: half, rejectSupermajority: half }, true, /sum to 1 or less/],
+    ['a zero numerator, agg-9', { acceptSupermajority: { numerator: 0, denominator: 3 } }, true, /0 < numerator/],
+    ['a decision family minimum of 2, agg-5', { minDecisionFamilies: 2 }, false, undefined],
+    ['a decision family minimum of 1, agg-5', { minDecisionFamilies: 1 }, false, /before agg-9 fix it at 2/],
+    ['a decision family minimum of 1, agg-9', { minDecisionFamilies: 1 }, true, undefined],
+    ['a decision family minimum of 5, above any panel, agg-9 (allowed: the panel never decides)', { minDecisionFamilies: 5 }, true, undefined],
+    ['a decision family minimum of 0, agg-9', { minDecisionFamilies: 0 }, true, /minDecisionFamilies must be a whole number/],
+    ['a decision family minimum of 1001, agg-9 (the schema sets no maximum)', { minDecisionFamilies: 1001 }, true, undefined],
+    ['a family minimum of 1, agg-5', { minFamilies: 1 }, false, undefined],
+  ] as const)('validatePolicy (ADR-0064): %s', (_name, over, parametric, refused) => {
+    const why = validatePolicy({ ...POLICY, ...over }, parametric);
+    if (refused) expect(why).toMatch(refused);
+    else expect(why).toBeUndefined();
   });
 
   it('refuses a rubric with fractional weights', async () => {

@@ -188,15 +188,18 @@ describe('boundary parsers', () => {
   });
 
   it.each([
-    ['exactly one half', { numerator: 1, denominator: 2 }],
-    ['below one half', { numerator: 1, denominator: 3 }],
-    ['above one', { numerator: 4, denominator: 3 }],
-  ] as const)('refuses a supermajority of %s (ADR-0022)', (_label, f) => {
+    ['above one', { numerator: 4, denominator: 3 }, false],
+    ['zero', { numerator: 0, denominator: 3 }, false],
+    ['1/3 beside an accept share of 2/3: the two sum to exactly 1', { numerator: 1, denominator: 3 }, false],
+    ['1/2 beside an accept share of 2/3: the two sum to more than 1', { numerator: 1, denominator: 2 }, true],
+    ['1/1 beside an accept share of 2/3', { numerator: 1, denominator: 1 }, true],
+  ] as const)('a reject share of %s (ADR-0022, ADR-0064)', (_label, f, accepted) => {
     const a = example('adjudicator.example.json');
     expect(parseAdjudicator(a).ok).toBe(true);
+    expect((a['policy'] as Record<string, unknown>)['acceptSupermajority']).toEqual({ numerator: 2, denominator: 3 });
     (a['policy'] as Record<string, unknown>)['rejectSupermajority'] = f;
     const r = parseAdjudicator(a);
-    expect(r.ok).toBe(false);
+    expect(r.ok).toBe(accepted);
     if (!r.ok) expect(r.error.detail).toContain('rejectSupermajority');
   });
 

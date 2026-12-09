@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://holdback.dev/schemas/v0.20/common.schema.json",
+  "$id": "https://holdback.dev/schemas/v0.21/common.schema.json",
   "title": "Common definitions",
   "$defs": {
     "Address": {
@@ -286,7 +286,7 @@
         "numerator",
         "denominator"
       ],
-      "description": "An exact ratio such as 2/3 (ADR-0022). Where a fraction is a supermajority, parsers also require numerator <= denominator and 2 x numerator > denominator.",
+      "description": "An exact ratio such as 2/3 (ADR-0022). Where a fraction is a policy share, parsers also require 0 < numerator <= denominator, and an accept share and a reject share that sum to more than 1 (ADR-0064).",
       "properties": {
         "numerator": {
           "type": "integer",
