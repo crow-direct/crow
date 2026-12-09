@@ -11,7 +11,7 @@
     "RAMP_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
     "RAMP_SELLER_CARDS": "https://crow.direct/agents/test-seller/agent.json",
     "RAMP_DISCOVERY": "https://api.crow.direct/.well-known/holdback.json,https://api2.crow.direct/.well-known/holdback.json",
-    "RAMP_CROW_VAULTS": "0xbed696d077092ebed07e1eb1151c8d9e39ab80b1"
+    "RAMP_CROW_VAULTS": "0xbed696d077092ebed07e1eb1151c8d9e39ab80b1,0x65cc4b0833e11cdbbadbaf99fbaba462d0294241"
   },
   "durable_objects": { "bindings": [{ "name": "RAMP", "class_name": "Ramp" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ramp"] }],
