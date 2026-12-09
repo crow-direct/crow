@@ -228,6 +228,58 @@ describe('red team: the buyer half', () => {
   });
 });
 
+describe('red team: vault changes asked by a bot', () => {
+  let s: StandIn;
+  let api: SlackApi;
+  before(async () => { s = await startStandIn(); api = new SlackApi({ botToken: 'xoxb-test', appToken: 'xapp-test', base: s.base }); });
+  after(async () => { await s.close(); });
+  beforeEach(() => { s.calls.length = 0; });
+  const made = (m: string) => s.calls.filter((c) => c.method === m);
+  const H = `0x${'ab'.repeat(32)}`;
+  const OWNER = { dir: '/owner', owners: ['UOWNER'] };
+  const LIMITS = '<@UCROW> set limits per-payment 900 per-day 900 lifetime 9000. Ref ops-1.';
+  const keyPlan = () => fakeRunner((args) => (args[0] === 'plan' ? { lines: [{ planHash: H, lines: ['Change the limits'] }] } : { lines: [{ requested: H }] }));
+  const ownerAction = (user: string, team = 'T1') => ({ type: 'interactive', envelope_id: `rt${++n}`, payload: { type: 'block_actions', team: { id: team }, user: { id: user, team_id: team }, channel: { id: 'C1' }, message: { ts: '1764670000.000100', thread_ts: TS }, actions: [{ action_id: 'crow_owner_approve', value: H }] } });
+  const ownerApp = (own: Runner, c: Partial<Config> = {}) => new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER, ...c }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
+
+  it('attack.owner-unlisted-bot: a bot not in requesters, even posting with an owner\'s user ID, plans nothing', async () => {
+    const own = keyPlan();
+    const a = ownerApp(own);
+    await a.handle(mention({ user: 'UOWNER', bot_id: 'BOTHER', ts: '1764671001.000100', text: LIMITS }));
+    await a.handle(mention({ user: 'UOWNER', app_id: 'AOTHER', ts: '1764671002.000100', text: LIMITS }));
+    await a.handle(mention({ user: null, bot_id: 'BOTHER', ts: '1764671003.000100', text: '<@UCROW> show limits' }));
+    assert.deepEqual({ runs: own.calls.length, posts: made('chat.postMessage').length, ephemerals: made('chat.postEphemeral').length }, { runs: 0, posts: 0, ephemerals: 0 });
+  });
+
+  it('attack.owner-requester-human: a listed requester who is not an owner still cannot ask for a vault change', async () => {
+    const own = keyPlan();
+    await ownerApp(own, { requesters: ['UOWNER', 'UREQ', 'BASSIST'] }).handle(mention({ user: 'UREQ', ts: '1764671004.000100', text: LIMITS }));
+    assert.equal(own.calls.length, 0);
+    assert.match(made('chat.postEphemeral')[0]!.body.text, /Only the vault's listed owners/);
+  });
+
+  it('attack.owner-bot-approves: a listed bot can ask, and can never approve, by button or thread reply, as its bot or user ID', async () => {
+    const own = keyPlan();
+    const a = ownerApp(own, { approvers: ['UAPPROVER', 'UGOFER'] });
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671005.000100', text: LIMITS }));
+    assert.deepEqual(own.calls.map((c) => c.args[0]), ['plan']);
+    assert.deepEqual(made('chat.postMessage')[0]!.body.blocks[1].elements.map((e: J) => e.action_id), ['crow_owner_approve', 'crow_owner_cancel']);
+    await a.handle(ownerAction('BASSIST'));
+    await a.handle(ownerAction('UGOFER'));
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671006.000100', thread_ts: TS, text: '<@UCROW> approve' }));
+    await a.handle(mention({ user: 'UOWNER', bot_id: 'BASSIST', ts: '1764671007.000100', thread_ts: TS, text: '<@UCROW> approve' }));
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.deepEqual(own.calls.map((c) => c.args[0]), ['plan']);
+  });
+
+  it('attack.owner-bot-other-workspace: a listed bot ID from another workspace plans nothing', async () => {
+    const own = keyPlan();
+    await ownerApp(own).handle(mention({ team: 'T2', user: 'UGOFER', bot_id: 'BASSIST', ts: '1764671008.000100', text: LIMITS }));
+    await ownerApp(own).handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', user_team: 'T2', ts: '1764671009.000100', text: LIMITS }));
+    assert.equal(own.calls.length, 0);
+  });
+});
+
 describe('red team: the seller half', () => {
   let s: StandIn;
   let api: SlackApi;

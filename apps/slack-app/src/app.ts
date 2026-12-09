@@ -87,6 +87,7 @@ export const workName = (task: string, bytes: Buffer) => {
   return `${base}.${ext}`;
 };
 const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending)\b/i;
+const TRAILING_REF = /\s+Ref [A-Za-z0-9][A-Za-z0-9._:-]{0,63}\.?$/;
 const APPROVAL_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/(r\?|a\/)[A-Za-z0-9._~%&=?/-]{1,1500}$/;
 const automated = (e: J) => Boolean(e.bot_id || e.app_id || e.subtype === 'bot_message');
 
@@ -145,7 +146,8 @@ export class CrowSlackApp {
     if (!who) return;
     const raw = String(e.text ?? '').replace(new RegExp(`<@${this.c.botUserId}(?:\\|[^>]*)?>`, 'g'), '').trim();
     const text = unslack(raw);
-    if (OWNER_COMMAND.test(text)) return this.onOwnerCommand(e, who, teamId, text);
+    const asked = text.replace(TRAILING_REF, '');
+    if (OWNER_COMMAND.test(asked)) return this.onOwnerCommand(e, who, teamId, asked);
     const command = /^(status|approve|decline)[.!?]?$/i.exec(text)?.[1]?.toLowerCase();
     if (e.thread_ts && command) return this.onThreadCommand(command, e, who, teamId);
     if (e.thread_ts && /^(status|approve|decline)\b/i.test(text)) {
@@ -206,9 +208,14 @@ export class CrowSlackApp {
     return Boolean(this.c.owner && this.ownerRunner) && !automated(e) && teamId === this.c.teamId && this.c.owner!.owners.includes(who);
   }
 
+  private askerOk(e: J, who: string, teamId: string): boolean {
+    if (!automated(e)) return this.ownerOk(e, who, teamId);
+    return Boolean(this.c.owner && this.ownerRunner) && teamId === this.c.teamId && typeof e.bot_id === 'string' && /^B[A-Z0-9]{2,20}$/.test(e.bot_id) && this.c.requesters.includes(e.bot_id);
+  }
+
   private async onOwnerCommand(e: J, who: string, teamId: string, text: string): Promise<void> {
     const thread = String(e.thread_ts ?? e.ts);
-    if (!this.ownerOk(e, who, teamId)) {
+    if (!this.askerOk(e, who, teamId)) {
       if (!automated(e) && !who.startsWith('bot:')) await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Only the vault\'s listed owners can see or change its limits and sellers. Nothing changed.' });
       return;
     }
@@ -227,7 +234,9 @@ export class CrowSlackApp {
     const pause = /^(pause|resume) spending[.!]?$/i.exec(text)?.[1]?.toLowerCase();
     const args = limits ? ['plan', dir, 'limits', limits[1]!, limits[2]!, limits[3]!] : seller ? ['plan', dir, 'seller', ...seller[1]!.trim().split(/\s+/)] : pause ? ['plan', dir, pause] : null;
     if (!args) {
-      await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending". Nothing changed.' });
+      const help = 'Owner commands: "@Crow show limits", "@Crow set limits per-payment 250 per-day 250 lifetime 1000", "@Crow add seller <name or address>", "@Crow pause spending", "@Crow resume spending". Nothing changed.';
+      if (automated(e)) await this.api.post({ channel: e.channel, thread_ts: thread, text: help });
+      else await this.api.ephemeral({ channel: e.channel, user: who, thread_ts: thread, text: help });
       return;
     }
     const r = await run(args);

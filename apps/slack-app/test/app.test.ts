@@ -454,6 +454,39 @@ describe('owner commands', () => {
     assert.equal(made('chat.postMessage').at(-1)!.body.text, 'The new budget is live. Agent 0xa2 now buys under the new rules.');
   });
 
+  it('lets a listed requester bot ask, and posts the same passkey link an owner gets', async () => {
+    const LINK = `https://approve.crow.direct/r?action=limits&vault=0x${'be'.repeat(20)}&grant=1&perPurchase=250&perDay=250&total=1000&expires=1765086400`;
+    const own = fakeRunner(() => ({ lines: [{ approve: { action: 'limits', says: "Change the agent's budget to $250 per purchase, $250 per day and $1,000 in total.", url: LINK } }] }));
+    const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+    await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: '1764670040.000100', text: '<@UCROW> set limits per-payment 250 per-day 250 lifetime 1000. Ref ops-12.' }));
+    assert.deepEqual(own.calls.map((c) => c.args), [['plan', '/owner', 'limits', '250', '250', '1000']]);
+    const card = made('chat.postMessage')[0]!.body;
+    assert.match(card.text, /^<@UOWNER> Change the agent's budget to \$250 per purchase, \$250 per day and \$1,000 in total\. Nothing changes until an owner approves it with their passkey/);
+    assert.deepEqual(card.blocks[1].elements.map((e: J) => [e.action_id, e.url]), [['crow_owner_open', LINK]]);
+  });
+
+  it('reads the exact owner phrasings, with or without a trailing reference', async () => {
+    const rows: Array<[string, string[] | null]> = [
+      ['show limits', ['show', '/owner']],
+      ['show limits. Ref ops-14.', ['show', '/owner']],
+      ['set limits per-payment 250 per-day 250 lifetime 1000', ['plan', '/owner', 'limits', '250', '250', '1000']],
+      ['set limits per-payment 250 per-day 250 lifetime 1000. Ref ops-12.', ['plan', '/owner', 'limits', '250', '250', '1000']],
+      ['set limits per-payment 250 per-day 250 lifetime 1000 Ref ops-12', ['plan', '/owner', 'limits', '250', '250', '1000']],
+      ['add seller the robotics lab. Ref ops-13.', ['plan', '/owner', 'seller', 'the', 'robotics', 'lab']],
+      [`add seller 0x${'69'.repeat(20)} Ref ops-13.`, ['plan', '/owner', 'seller', `0x${'69'.repeat(20)}`]],
+      ['pause spending. Ref ops-15.', ['plan', '/owner', 'pause']],
+      ['show limits Ref ops-14. now', null],
+      ['set limits per-payment 250 per-day 250 lifetime 1000 Ref ops 12.', null],
+      ['add seller Ref ops-13.', null],
+    ];
+    for (const [i, [text, want]] of rows.entries()) {
+      const own = fakeRunner(() => ({ lines: [{ approve: { says: 'x', url: 'https://approve.crow.direct/r?action=pause' } }] }));
+      const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own });
+      await a.handle(mention({ user: 'UGOFER', bot_id: 'BASSIST', ts: `17646701${String(i).padStart(2, '0')}.000100`, text: `<@UCROW> ${text}` }));
+      assert.deepEqual(own.calls.map((c) => c.args), want ? [want] : [], text);
+    }
+  });
+
   it('reports a refused change plainly', async () => {
     const own = fakeRunner((args) => (args[0] === 'status' ? { lines: [{ status: 'refused', why: 'the owner did not confirm on the signing machine' }] } : { lines: [{ requested: H }] }));
     const a = new CrowSlackApp(api, fakeRunner(() => ({})), config({ owner: OWNER }), { now: () => NOW, ownerRunner: own, pollMs: 1 });
