@@ -15,7 +15,7 @@ export type SchemaValidator = ((data: unknown) => boolean) & { errors?: { instan
 export function schemaValidators(formats: Record<string, unknown>): Record<string, SchemaValidator> {
 const exports = {};
 exports.adjudicator = validate0;
-const schema0 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/adjudicator.schema.json","title":"Adjudicator registration","type":"object","required":["address","name","encryptionPublicKey","affiliations","policy","registry","policyHash","fee","status","pool","poolTermsHash"],"additionalProperties":false,"properties":{"address":{"$ref":"common.schema.json#/$defs/Address"},"name":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"affiliations":{"type":"array","maxItems":100,"items":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"description":"Member IDs the adjudicator is affiliated with; it may not judge their commitments"},"policy":{"type":"object","additionalProperties":false,"required":["id","panelSize","appealPanelSize","minFamilies","minFamiliesAppeal","minValid","minValidAppeal","acceptSupermajority","rejectSupermajority","judgeTimeoutSec","rationaleMaxChars","promptTemplateHash","appealPromptTemplateHash","aggregationVersion","screenVersion","providerPrivacy","disclosureMin"],"properties":{"id":{"type":"string","x-holdback-untrusted":true,"maxLength":120},"panelSize":{"type":"integer","minimum":1,"description":"Judges seated on a first-instance panel"},"appealPanelSize":{"type":"integer","minimum":1,"description":"Judges seated on an appeal panel"},"minFamilies":{"type":"integer","minimum":1,"description":"Model families a first-instance panel seats; at most panelSize (ADR-0064)"},"minFamiliesAppeal":{"type":"integer","minimum":1,"description":"Model families an appeal panel seats; at most appealPanelSize (ADR-0064)"},"minValid":{"type":"integer","minimum":0,"description":"Valid verdicts a first-instance panel needs before it decides"},"minValidAppeal":{"type":"integer","minimum":0,"description":"Valid verdicts an appeal panel needs before it decides"},"minDecisionFamilies":{"type":"integer","minimum":1,"description":"Model families a first-instance panel decision rests on: the valid verdicts, the passes behind an accept, and the fails behind a reject after a fault. Absent: 2 (ADR-0064). Above panelSize, the panel never decides and the undecided default applies."},"minDecisionFamiliesAppeal":{"type":"integer","minimum":1,"description":"Model families an appeal panel decision rests on, as minDecisionFamilies. Absent: 2 (ADR-0064)."},"acceptSupermajority":{"$ref":"common.schema.json#/$defs/Fraction","description":"Share of valid verdicts needed to accept, as an exact fraction above 0 and at most 1. The accept and reject shares sum to more than 1, so both never hold for the same votes (ADR-0064)."},"rejectSupermajority":{"$ref":"common.schema.json#/$defs/Fraction","description":"Share of valid verdicts needed to reject, as an exact fraction above 0 and at most 1. The accept and reject shares sum to more than 1 (ADR-0064)."},"judgeTimeoutSec":{"type":"integer","minimum":1},"rationaleMaxChars":{"type":"integer","minimum":1,"maximum":2000},"promptTemplateHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the fixed first-instance judge prompt template, before any commitment data is filled in"},"appealPromptTemplateHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the fixed appeal judge prompt template"},"aggregationVersion":{"$ref":"common.schema.json#/$defs/Ident","description":"Version of the deterministic aggregation rule (docs/judgment-and-defenses.md)"},"screenVersion":{"$ref":"common.schema.json#/$defs/Ident","description":"Version of the normalization and screen step"},"providerPrivacy":{"enum":["standard","zdr","tee","local"],"description":"How the adjudicator's model providers treat deliverables: standard terms, zero data retention, a trusted execution environment, or models run locally (ADR-0020)"},"disclosureMin":{"$ref":"common.schema.json#/$defs/DisclosureLevel","description":"Lowest disclosure level this adjudicator accepts"}},"description":"The adjudicator policy. Its keccak256 over RFC 8785 canonical JSON is the policyHash a commitment binds."},"registry":{"type":"object","additionalProperties":false,"required":["hash","uri"],"properties":{"hash":{"$ref":"common.schema.json#/$defs/Hex32"},"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048}},"description":"The judge registry this adjudicator draws panels from; commitments bind its hash"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of policy; commitments bind it"},"checkKinds":{"type":"array","uniqueItems":true,"maxItems":100,"items":{"type":"string","pattern":"^[a-z0-9_]{1,40}$"},"description":"The deterministic check kinds this adjudicator runs, each a DeterministicCheck type (ADR-0045 §8). It sits beside policy, so policyHash does not cover it; registration.bodyHash does. Absent: the nine kinds of v0.12."},"fee":{"type":"object","additionalProperties":false,"required":["min"],"properties":{"min":{"$ref":"common.schema.json#/$defs/TokenAmount"}}},"metrics":{"type":"object","additionalProperties":false,"required":["falseAcceptRateBps","falseRejectRateBps","escalationRateBps","sampleSize","measuredAt"],"properties":{"falseAcceptRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"falseRejectRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"escalationRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"sampleSize":{"type":"integer","minimum":0},"measuredAt":{"$ref":"common.schema.json#/$defs/Timestamp"}}},"status":{"enum":["active","suspended"]},"pool":{"type":"object","additionalProperties":false,"required":["junior","senior","reserved","terms"],"description":"The adjudicator's bond pool (ADR-0014 §2a). Junior is the adjudicator's own stake and takes losses first; senior is backers' stake, pro rata. Senior stays empty in Phase 1. The total bond is junior + senior and the open exposure is reserved; there is no separate bond field to disagree with them.","properties":{"junior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"senior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"reserved":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"Encumbered by open commitments; the coverage gate is junior + senior - reserved >= price"},"terms":{"type":"object","additionalProperties":false,"required":["capitalChargeRateBps","capitalChargeToPoolRateBps","firstLossShareBps","noticePeriodSec"],"description":"What backers deposit under. Its keccak256 over RFC 8785 canonical JSON is poolTermsHash.","properties":{"capitalChargeRateBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Quoted capital charge in basis points of price (moved from fee in v0.5)"},"capitalChargeToPoolRateBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Share of the capital charge paid to the pool pro rata, in basis points (from Phase 4)"},"firstLossShareBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Junior's minimum share of the pool, in basis points; at least the rulebook's firstLossShareMinBps"},"noticePeriodSec":{"type":"integer","minimum":0,"description":"Withdrawal notice for backers"}}}}},"poolTermsHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of pool.terms; a backer's deposit binds it"},"registration":{"type":"object","additionalProperties":false,"required":["keyId","bodyHash","issuedAt","nonce","expiresAt","signature"],"description":"The adjudicator's signature over this record (ADR-0030): with the record's address, encryptionPublicKey, policyHash, registry.hash, fee.min and poolTermsHash, these fields are the AdjudicatorRegistration message (messages.schema.json) it signed. Absent on an unsigned record, such as a SimChain genesis record.","properties":{"keyId":{"$ref":"common.schema.json#/$defs/Ident"},"bodyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 JSON of this record without `registration`, with `pool` holding only `terms`"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}}}};
+const schema0 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/adjudicator.schema.json","title":"Adjudicator registration","type":"object","required":["address","name","encryptionPublicKey","affiliations","policy","registry","policyHash","fee","status","pool","poolTermsHash"],"additionalProperties":false,"properties":{"address":{"$ref":"common.schema.json#/$defs/Address"},"name":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"affiliations":{"type":"array","maxItems":100,"items":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"description":"Member IDs the adjudicator is affiliated with; it may not judge their commitments"},"policy":{"type":"object","additionalProperties":false,"required":["id","panelSize","appealPanelSize","minFamilies","minFamiliesAppeal","minValid","minValidAppeal","acceptSupermajority","rejectSupermajority","judgeTimeoutSec","rationaleMaxChars","promptTemplateHash","appealPromptTemplateHash","aggregationVersion","screenVersion","providerPrivacy","disclosureMin"],"properties":{"id":{"type":"string","x-holdback-untrusted":true,"maxLength":120},"panelSize":{"type":"integer","minimum":1,"description":"Judges seated on a first-instance panel"},"appealPanelSize":{"type":"integer","minimum":1,"description":"Judges seated on an appeal panel"},"minFamilies":{"type":"integer","minimum":1,"description":"Model families a first-instance panel seats; at most panelSize (ADR-0064)"},"minFamiliesAppeal":{"type":"integer","minimum":1,"description":"Model families an appeal panel seats; at most appealPanelSize (ADR-0064)"},"minValid":{"type":"integer","minimum":0,"description":"Valid verdicts a first-instance panel needs before it decides"},"minValidAppeal":{"type":"integer","minimum":0,"description":"Valid verdicts an appeal panel needs before it decides"},"minDecisionFamilies":{"type":"integer","minimum":1,"description":"Model families a first-instance panel decision rests on: the valid verdicts, the passes behind an accept, and the fails behind a reject after a fault. Absent: 2 (ADR-0064). Above panelSize, the panel never decides and the undecided default applies."},"minDecisionFamiliesAppeal":{"type":"integer","minimum":1,"description":"Model families an appeal panel decision rests on, as minDecisionFamilies. Absent: 2 (ADR-0064)."},"acceptSupermajority":{"$ref":"common.schema.json#/$defs/Fraction","description":"Share of valid verdicts needed to accept, as an exact fraction above 0 and at most 1. The accept and reject shares sum to more than 1, so both never hold for the same votes (ADR-0064)."},"rejectSupermajority":{"$ref":"common.schema.json#/$defs/Fraction","description":"Share of valid verdicts needed to reject, as an exact fraction above 0 and at most 1. The accept and reject shares sum to more than 1 (ADR-0064)."},"judgeTimeoutSec":{"type":"integer","minimum":1},"rationaleMaxChars":{"type":"integer","minimum":1,"maximum":2000},"promptTemplateHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the fixed first-instance judge prompt template, before any commitment data is filled in"},"appealPromptTemplateHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the fixed appeal judge prompt template"},"aggregationVersion":{"$ref":"common.schema.json#/$defs/Ident","description":"Version of the deterministic aggregation rule (docs/judgment-and-defenses.md)"},"screenVersion":{"$ref":"common.schema.json#/$defs/Ident","description":"Version of the normalization and screen step"},"providerPrivacy":{"enum":["standard","zdr","tee","local"],"description":"How the adjudicator's model providers treat deliverables: standard terms, zero data retention, a trusted execution environment, or models run locally (ADR-0020)"},"disclosureMin":{"$ref":"common.schema.json#/$defs/DisclosureLevel","description":"Lowest disclosure level this adjudicator accepts"}},"description":"The adjudicator policy. Its keccak256 over RFC 8785 canonical JSON is the policyHash a commitment binds."},"registry":{"type":"object","additionalProperties":false,"required":["hash","uri"],"properties":{"hash":{"$ref":"common.schema.json#/$defs/Hex32"},"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048}},"description":"The judge registry this adjudicator draws panels from; commitments bind its hash"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of policy; commitments bind it"},"checkKinds":{"type":"array","uniqueItems":true,"maxItems":100,"items":{"type":"string","pattern":"^[a-z0-9_]{1,40}$"},"description":"The deterministic check kinds this adjudicator runs, each a DeterministicCheck type (ADR-0045 §8). It sits beside policy, so policyHash does not cover it; registration.bodyHash does. Absent: the nine kinds of v0.12."},"fee":{"type":"object","additionalProperties":false,"required":["min"],"properties":{"min":{"$ref":"common.schema.json#/$defs/TokenAmount"}}},"metrics":{"type":"object","additionalProperties":false,"required":["falseAcceptRateBps","falseRejectRateBps","escalationRateBps","sampleSize","measuredAt"],"properties":{"falseAcceptRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"falseRejectRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"escalationRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"sampleSize":{"type":"integer","minimum":0},"measuredAt":{"$ref":"common.schema.json#/$defs/Timestamp"}}},"status":{"enum":["active","suspended"]},"pool":{"type":"object","additionalProperties":false,"required":["junior","senior","reserved","terms"],"description":"The adjudicator's bond pool (ADR-0014 §2a). Junior is the adjudicator's own stake and takes losses first; senior is backers' stake, pro rata. Senior stays empty in Phase 1. The total bond is junior + senior and the open exposure is reserved; there is no separate bond field to disagree with them.","properties":{"junior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"senior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"reserved":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"Encumbered by open commitments; the coverage gate is junior + senior - reserved >= price"},"terms":{"type":"object","additionalProperties":false,"required":["capitalChargeRateBps","capitalChargeToPoolRateBps","firstLossShareBps","noticePeriodSec"],"description":"What backers deposit under. Its keccak256 over RFC 8785 canonical JSON is poolTermsHash.","properties":{"capitalChargeRateBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Quoted capital charge in basis points of price (moved from fee in v0.5)"},"capitalChargeToPoolRateBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Share of the capital charge paid to the pool pro rata, in basis points (from Phase 4)"},"firstLossShareBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Junior's minimum share of the pool, in basis points; at least the rulebook's firstLossShareMinBps"},"noticePeriodSec":{"type":"integer","minimum":0,"description":"Withdrawal notice for backers"}}}}},"poolTermsHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of pool.terms; a backer's deposit binds it"},"registration":{"type":"object","additionalProperties":false,"required":["keyId","bodyHash","issuedAt","nonce","expiresAt","signature"],"description":"The adjudicator's signature over this record (ADR-0030): with the record's address, encryptionPublicKey, policyHash, registry.hash, fee.min and poolTermsHash, these fields are the AdjudicatorRegistration message (messages.schema.json) it signed. Absent on an unsigned record, such as a SimChain genesis record.","properties":{"keyId":{"$ref":"common.schema.json#/$defs/Ident"},"bodyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 JSON of this record without `registration`, with `pool` holding only `terms`"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}}}};
 const func0 = Object.prototype.hasOwnProperty;
 const func1 = runtime_ucs2length.default;
 const schema2 = {"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"};
@@ -531,7 +531,7 @@ const formats0 = formats.uri;
 const pattern4 = new RegExp("^[a-z0-9_]{1,40}$", "u");
 
 function validate0(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/adjudicator.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/adjudicator.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate0.evaluated;
@@ -1903,7 +1903,7 @@ return errors === 0;
 validate0.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.agent = validate43;
-const schema13 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/agent.schema.json","title":"Agent registration","type":"object","required":["address","clubId","memberId","principal","scope","mandateHash","status","registeredAt"],"additionalProperties":false,"properties":{"address":{"$ref":"common.schema.json#/$defs/Address"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"memberId":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"principal":{"$ref":"common.schema.json#/$defs/Address"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"X25519 public key for receiving content keys"},"mandateHash":{"$ref":"common.schema.json#/$defs/Hex32"},"status":{"enum":["active","revoked"]},"registeredAt":{"$ref":"common.schema.json#/$defs/Timestamp"}}};
+const schema13 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/agent.schema.json","title":"Agent registration","type":"object","required":["address","clubId","memberId","principal","scope","mandateHash","status","registeredAt"],"additionalProperties":false,"properties":{"address":{"$ref":"common.schema.json#/$defs/Address"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"memberId":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"principal":{"$ref":"common.schema.json#/$defs/Address"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"X25519 public key for receiving content keys"},"mandateHash":{"$ref":"common.schema.json#/$defs/Hex32"},"status":{"enum":["active","revoked"]},"registeredAt":{"$ref":"common.schema.json#/$defs/Timestamp"}}};
 
 function validate44(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -2413,7 +2413,7 @@ validate61.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate43(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/agent.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/agent.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate43.evaluated;
@@ -2616,7 +2616,7 @@ return errors === 0;
 validate43.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.appeal = validate63;
-const schema22 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/appeal.schema.json","title":"Appeal","type":"object","required":["commitmentId","appellant","appellantAddress","grounds","bond","filedAt","signature"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"appellant":{"enum":["buyer","seller"]},"appellantAddress":{"$ref":"common.schema.json#/$defs/Address"},"grounds":{"type":"string","maxLength":2000,"x-holdback-untrusted":true},"bond":{"$ref":"common.schema.json#/$defs/TokenAmount"},"filedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}};
+const schema22 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/appeal.schema.json","title":"Appeal","type":"object","required":["commitmentId","appellant","appellantAddress","grounds","bond","filedAt","signature"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"appellant":{"enum":["buyer","seller"]},"appellantAddress":{"$ref":"common.schema.json#/$defs/Address"},"grounds":{"type":"string","maxLength":2000,"x-holdback-untrusted":true},"bond":{"$ref":"common.schema.json#/$defs/TokenAmount"},"filedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}};
 
 function validate64(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -2845,7 +2845,7 @@ validate73.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate63(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/appeal.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/appeal.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate63.evaluated;
@@ -3016,7 +3016,7 @@ return errors === 0;
 validate63.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.club = validate75;
-const schema28 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/club.schema.json","title":"Club and rulebook","type":"object","required":["id","name","operator","rulebook","rulebookHash"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[a-z0-9-]{3,64}$"},"name":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"operator":{"$ref":"common.schema.json#/$defs/Address"},"rulebook":{"type":"object","additionalProperties":false,"required":["version","open","minWindowsSec","windowCoverageRatioBps","appealBondRateBps","sealedChecksMaxWeightBps","maxSubmissions","defaultOutcome","allowedSettlementModes","allowedTokens","panelPolicyMin","appealFee","firstLossShareMinBps","bondNoticePeriodMinSec","randomness","minInspectionWindowSec","disputeBond","mutualSettlement","disclosureMin","identityModes"],"properties":{"version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+$"},"open":{"type":"boolean","description":"If true, no membership is required"},"documentUri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"minWindowsSec":{"type":"object","additionalProperties":false,"required":["judge","fallback","appealWindow","appealDecide"],"properties":{"judge":{"type":"integer","minimum":1},"fallback":{"type":"integer","minimum":1},"appealWindow":{"type":"integer","minimum":0,"description":"0 lets a commitment waive party appeals with an appeal window of 0, as a phase-one deployment requires (ADR-0033 §2b)"},"appealDecide":{"type":"integer","minimum":1}}},"windowCoverageRatioBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Minimum bond share of open exposure for settle_after_window commitments; guaranteed commitments always need 100% (ADR-0007)"},"appealBondRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"sealedChecksMaxWeightBps":{"type":"integer","minimum":0,"maximum":3000,"description":"Most weight sealed checks may carry, in basis points (at most 3000)"},"maxSubmissions":{"type":"integer","minimum":1,"maximum":3},"defaultOutcome":{"type":"object","additionalProperties":false,"required":["judged"],"description":"Per settlement mode (ADR-0015). judged applies to guaranteed_on_decision and settle_after_window.","properties":{"judged":{"type":"object","additionalProperties":false,"required":["refundBuyer","sellerCompensationRateBps"],"properties":{"refundBuyer":{"const":true},"sellerCompensationRateBps":{"$ref":"common.schema.json#/$defs/Bps"}}},"optimistic":{"type":"object","additionalProperties":false,"required":["release","buyerCompensationRateBps"],"properties":{"release":{"const":true,"description":"Silence resolves to release to the seller, the tacit-acceptance baseline"},"buyerCompensationRateBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Paid to the buyer from a defaulting adjudicator's reserved bond, in basis points of price"}}}}},"allowedSettlementModes":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/SettlementMode"}},"allowedTokens":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/TokenId"}},"panelPolicyMin":{"type":"object","additionalProperties":false,"required":["panelSize","appealPanelSize","minFamilies"],"properties":{"panelSize":{"type":"integer","minimum":3},"appealPanelSize":{"type":"integer","minimum":5},"minFamilies":{"type":"integer","minimum":2}}},"appealFee":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"Paid by an appellant to the appeal adjudicator"},"firstLossShareMinBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Minimum junior share of an adjudicator's pool, in basis points (ADR-0014); default 1000"},"bondNoticePeriodMinSec":{"type":"integer","minimum":0,"description":"Minimum withdrawal notice for backers; default one appeal cycle"},"randomness":{"type":"object","additionalProperties":false,"required":["source"],"description":"Panel seed source for fallback and appeal decisions (ADR-0018)","properties":{"source":{"$ref":"common.schema.json#/$defs/RandomnessSource"},"chainHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"drand chain hash; required for drand-quicknet"}},"if":{"properties":{"source":{"const":"drand-quicknet"}},"type":"object"},"then":{"required":["chainHash"],"type":"object","properties":{"chainHash":{}}}},"minInspectionWindowSec":{"type":"integer","minimum":0,"description":"Optimistic mode: deliverBy plus this is at most disputeBy"},"disputeBond":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"Optimistic mode: posted by a disputing buyer, paid to the seller if the dispute fails"},"mutualSettlement":{"type":"object","additionalProperties":false,"required":["allowed","adjudicatorFeeShareAfterDeliveryBps","payoutsTo"],"description":"Whether buyer and seller may close a commitment by co-signed agreement (ADR-0019)","properties":{"allowed":{"type":"boolean"},"adjudicatorFeeShareAfterDeliveryBps":{"type":"integer","minimum":0,"maximum":10000,"description":"Share of the held adjudicator fee paid to the sitting adjudicator when the parties settle after delivery, in basis points (10000 = all); before delivery the fee returns to the buyer. Phase 1 requires 0 (ADR-0019)."},"payoutsTo":{"enum":["parties","any"],"description":"parties: payouts may name only the buyer's payment address and the seller's payout address (ADR-0033). any: any addresses both parties sign for, such as another escrow or an outside arbiter (D23). No rulebook field limits which addresses those two are: a party chooses its own, and membership and mandates bind the signing addresses only."}}},"disclosureMin":{"$ref":"common.schema.json#/$defs/DisclosureLevel","description":"Lowest disclosure level a commitment under this rulebook may choose (ADR-0020)"},"identityModes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["long-term","pseudonymous"]},"description":"Signing identities parties may use: one long-term key, or a pseudonymous one-time key per commitment derived from a long-term meta-address (ADR-0020 §7). Phase 1 admits long-term only."}},"if":{"properties":{"allowedSettlementModes":{"contains":{"const":"optimistic"},"type":"array"}},"required":["allowedSettlementModes"],"type":"object"},"then":{"properties":{"defaultOutcome":{"required":["optimistic"],"type":"object","properties":{"optimistic":{}}}},"type":"object"}},"rulebookHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of rulebook"}}};
+const schema28 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/club.schema.json","title":"Club and rulebook","type":"object","required":["id","name","operator","rulebook","rulebookHash"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[a-z0-9-]{3,64}$"},"name":{"type":"string","maxLength":120,"x-holdback-untrusted":true},"operator":{"$ref":"common.schema.json#/$defs/Address"},"rulebook":{"type":"object","additionalProperties":false,"required":["version","open","minWindowsSec","windowCoverageRatioBps","appealBondRateBps","sealedChecksMaxWeightBps","maxSubmissions","defaultOutcome","allowedSettlementModes","allowedTokens","panelPolicyMin","appealFee","firstLossShareMinBps","bondNoticePeriodMinSec","randomness","minInspectionWindowSec","disputeBond","mutualSettlement","disclosureMin","identityModes"],"properties":{"version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+$"},"open":{"type":"boolean","description":"If true, no membership is required"},"documentUri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"minWindowsSec":{"type":"object","additionalProperties":false,"required":["judge","fallback","appealWindow","appealDecide"],"properties":{"judge":{"type":"integer","minimum":1},"fallback":{"type":"integer","minimum":1},"appealWindow":{"type":"integer","minimum":0,"description":"0 lets a commitment waive party appeals with an appeal window of 0, as a phase-one deployment requires (ADR-0033 §2b)"},"appealDecide":{"type":"integer","minimum":1}}},"windowCoverageRatioBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Minimum bond share of open exposure for settle_after_window commitments; guaranteed commitments always need 100% (ADR-0007)"},"appealBondRateBps":{"$ref":"common.schema.json#/$defs/Bps"},"sealedChecksMaxWeightBps":{"type":"integer","minimum":0,"maximum":3000,"description":"Most weight sealed checks may carry, in basis points (at most 3000)"},"maxSubmissions":{"type":"integer","minimum":1,"maximum":3},"defaultOutcome":{"type":"object","additionalProperties":false,"required":["judged"],"description":"Per settlement mode (ADR-0015). judged applies to guaranteed_on_decision and settle_after_window.","properties":{"judged":{"type":"object","additionalProperties":false,"required":["refundBuyer","sellerCompensationRateBps"],"properties":{"refundBuyer":{"const":true},"sellerCompensationRateBps":{"$ref":"common.schema.json#/$defs/Bps"}}},"optimistic":{"type":"object","additionalProperties":false,"required":["release","buyerCompensationRateBps"],"properties":{"release":{"const":true,"description":"Silence resolves to release to the seller, the tacit-acceptance baseline"},"buyerCompensationRateBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Paid to the buyer from a defaulting adjudicator's reserved bond, in basis points of price"}}}}},"allowedSettlementModes":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/SettlementMode"}},"allowedTokens":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/TokenId"}},"panelPolicyMin":{"type":"object","additionalProperties":false,"required":["panelSize","appealPanelSize","minFamilies"],"properties":{"panelSize":{"type":"integer","minimum":3},"appealPanelSize":{"type":"integer","minimum":5},"minFamilies":{"type":"integer","minimum":2}}},"appealFee":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"Paid by an appellant to the appeal adjudicator"},"firstLossShareMinBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Minimum junior share of an adjudicator's pool, in basis points (ADR-0014); default 1000"},"bondNoticePeriodMinSec":{"type":"integer","minimum":0,"description":"Minimum withdrawal notice for backers; default one appeal cycle"},"randomness":{"type":"object","additionalProperties":false,"required":["source"],"description":"Panel seed source for fallback and appeal decisions (ADR-0018)","properties":{"source":{"$ref":"common.schema.json#/$defs/RandomnessSource"},"chainHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"drand chain hash; required for drand-quicknet"}},"if":{"properties":{"source":{"const":"drand-quicknet"}},"type":"object"},"then":{"required":["chainHash"],"type":"object","properties":{"chainHash":{}}}},"minInspectionWindowSec":{"type":"integer","minimum":0,"description":"Optimistic mode: deliverBy plus this is at most disputeBy"},"disputeBond":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"Optimistic mode: posted by a disputing buyer, paid to the seller if the dispute fails"},"mutualSettlement":{"type":"object","additionalProperties":false,"required":["allowed","adjudicatorFeeShareAfterDeliveryBps","payoutsTo"],"description":"Whether buyer and seller may close a commitment by co-signed agreement (ADR-0019)","properties":{"allowed":{"type":"boolean"},"adjudicatorFeeShareAfterDeliveryBps":{"type":"integer","minimum":0,"maximum":10000,"description":"Share of the held adjudicator fee paid to the sitting adjudicator when the parties settle after delivery, in basis points (10000 = all); before delivery the fee returns to the buyer. Phase 1 requires 0 (ADR-0019)."},"payoutsTo":{"enum":["parties","any"],"description":"parties: payouts may name only the buyer's payment address and the seller's payout address (ADR-0033). any: any addresses both parties sign for, such as another escrow or an outside arbiter (D23). No rulebook field limits which addresses those two are: a party chooses its own, and membership and mandates bind the signing addresses only."}}},"disclosureMin":{"$ref":"common.schema.json#/$defs/DisclosureLevel","description":"Lowest disclosure level a commitment under this rulebook may choose (ADR-0020)"},"identityModes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["long-term","pseudonymous"]},"description":"Signing identities parties may use: one long-term key, or a pseudonymous one-time key per commitment derived from a long-term meta-address (ADR-0020 §7). Phase 1 admits long-term only."}},"if":{"properties":{"allowedSettlementModes":{"contains":{"const":"optimistic"},"type":"array"}},"required":["allowedSettlementModes"],"type":"object"},"then":{"properties":{"defaultOutcome":{"required":["optimistic"],"type":"object","properties":{"optimistic":{}}}},"type":"object"}},"rulebookHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of rulebook"}}};
 const pattern19 = new RegExp("^[0-9]+\\.[0-9]+$", "u");
 
 function validate76(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -3322,7 +3322,7 @@ validate96.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate75(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/club.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/club.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate75.evaluated;
@@ -4844,7 +4844,7 @@ return errors === 0;
 validate75.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports["commitment-state"] = validate99;
-const schema37 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/commitment-state.schema.json","title":"Commitment state (read model)","type":"object","required":["commitmentId","escrowState","appealState","attempt","deadlines","lastEventSeq","updatedAt"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"escrowState":{"enum":["Offered","AcceptedByAdjudicator","Agreed","Held","Delivered","Disputed","FallbackJudging","Escalated","Released","Refunded","Settled","Defaulted","Expired"],"description":"Where the money is (ADR-0016)"},"appealState":{"enum":["none","open","upheld","overturned","expired"],"description":"Defined after a first-instance decision; an overturn moves bond money, not escrow money"},"attempt":{"type":"integer","minimum":0,"maximum":3},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging and Escalated, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"},"hold":{"type":"object","additionalProperties":false,"required":["amount","railRef"],"properties":{"amount":{"$ref":"common.schema.json#/$defs/TokenAmount"},"railRef":{"type":"string","x-holdback-untrusted":true,"maxLength":200}}},"deadlines":{"type":"object","additionalProperties":{"$ref":"common.schema.json#/$defs/Timestamp"}},"balances":{"type":"object","propertyNames":{"pattern":"^0x[0-9a-fA-F]{40}$"},"additionalProperties":{"$ref":"common.schema.json#/$defs/TokenAmount"}},"settledAt":{"oneOf":[{"$ref":"common.schema.json#/$defs/Timestamp"},{"type":"null"}],"description":"When money moved to its payee; irrevocable for that payee (D20). Null or absent before then. Not signed."},"finalAt":{"oneOf":[{"$ref":"common.schema.json#/$defs/Timestamp"},{"type":"null"}],"description":"When no protocol step can change who got what, for example after the appeal window closes (D20). Null until that is true. Not signed."},"lastEventSeq":{"type":"integer","minimum":0},"updatedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"settled":{"type":"object","additionalProperties":false,"required":["payouts","keyReleased"],"properties":{"payouts":{"$ref":"common.schema.json#/$defs/Payouts"},"keyReleased":{"type":"boolean"}},"description":"What a mutual settlement paid, present only once one closed the commitment (ADR-0019, D23). The adjudication fee returned to the buyer is derived from the terms, not repeated here."}},"allOf":[{"if":{"type":"object","properties":{"escrowState":{"const":"Settled"}},"required":["escrowState"]},"then":{"type":"object","required":["settled"],"properties":{"settled":{}}},"else":{"type":"object","not":{"type":"object","required":["settled"],"properties":{"settled":{}}}}}]};
+const schema37 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/commitment-state.schema.json","title":"Commitment state (read model)","type":"object","required":["commitmentId","escrowState","appealState","attempt","deadlines","lastEventSeq","updatedAt"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"escrowState":{"enum":["Offered","AcceptedByAdjudicator","Agreed","Held","Delivered","Disputed","FallbackJudging","Escalated","Released","Refunded","Settled","Defaulted","Expired"],"description":"Where the money is (ADR-0016)"},"appealState":{"enum":["none","open","upheld","overturned","expired"],"description":"Defined after a first-instance decision; an overturn moves bond money, not escrow money"},"attempt":{"type":"integer","minimum":0,"maximum":3},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The posted delivery's EIP-712 struct hash: the hash every decision and early accept must name (ADR-0029). Present in Delivered, FallbackJudging and Escalated, and after a decision, an early accept or a mutual settlement that named it; absent before a delivery, in Defaulted and after a default outcome or a reclaim (no signature named it; the rules contract's deliveryHashOf still holds it on chain). Compare it at two operators before signing"},"hold":{"type":"object","additionalProperties":false,"required":["amount","railRef"],"properties":{"amount":{"$ref":"common.schema.json#/$defs/TokenAmount"},"railRef":{"type":"string","x-holdback-untrusted":true,"maxLength":200}}},"deadlines":{"type":"object","additionalProperties":{"$ref":"common.schema.json#/$defs/Timestamp"}},"balances":{"type":"object","propertyNames":{"pattern":"^0x[0-9a-fA-F]{40}$"},"additionalProperties":{"$ref":"common.schema.json#/$defs/TokenAmount"}},"settledAt":{"oneOf":[{"$ref":"common.schema.json#/$defs/Timestamp"},{"type":"null"}],"description":"When money moved to its payee; irrevocable for that payee (D20). Null or absent before then. Not signed."},"finalAt":{"oneOf":[{"$ref":"common.schema.json#/$defs/Timestamp"},{"type":"null"}],"description":"When no protocol step can change who got what, for example after the appeal window closes (D20). Null until that is true. Not signed."},"lastEventSeq":{"type":"integer","minimum":0},"updatedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"settled":{"type":"object","additionalProperties":false,"required":["payouts","keyReleased"],"properties":{"payouts":{"$ref":"common.schema.json#/$defs/Payouts"},"keyReleased":{"type":"boolean"}},"description":"What a mutual settlement paid, present only once one closed the commitment (ADR-0019, D23). The adjudication fee returned to the buyer is derived from the terms, not repeated here."}},"allOf":[{"if":{"type":"object","properties":{"escrowState":{"const":"Settled"}},"required":["escrowState"]},"then":{"type":"object","required":["settled"],"properties":{"settled":{}}},"else":{"type":"object","not":{"type":"object","required":["settled"],"properties":{"settled":{}}}}}]};
 
 function validate100(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -5221,7 +5221,7 @@ validate112.evaluated = {"items":true,"dynamicProps":false,"dynamicItems":false}
 
 
 function validate99(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/commitment-state.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/commitment-state.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate99.evaluated;
@@ -6005,7 +6005,7 @@ return errors === 0;
 validate99.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.commitment = validate119;
-const schema44 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/commitment.schema.json","title":"Commitment (terms + EIP-712 signatures)","type":"object","required":["schemaVersion","id","clubId","rulebookHash","buyer","seller","buyerPaymentAddress","sellerPayoutAddress","price","adjudication","timing","settlement","remedy","disclosure","buyerEncryptionPublicKey","nonce","createdAt","signatures"],"additionalProperties":false,"description":"Two wire forms with one ID (ADR-0024): at disclosure level public the bodies travel in the clear as deliverable and acceptance; at private and judgment they travel only as privateTerms ciphertext, whose hashes are the same deliverableHash and acceptanceHash, so operators never see them. A party that opens privateTerms holds the plaintext form of the same commitment. A third form appears only after the deal's final state: prunedTerms carries the two body hashes, and neither the bodies nor privateTerms is served (ADR-0058).","properties":{"schemaVersion":{"const":"0.8","description":"The signed encoding and EIP-712 domain version these terms are settled under (0.8 since schema v0.11, ADR-0033)"},"id":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the terms: everything except id, signatures and adjudicatorAcceptance (ADR-0016)"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"rulebookHash":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"buyerPaymentAddress":{"$ref":"common.schema.json#/$defs/Address","description":"Funds the hold (it signs the funding authorization and the operator fee) and receives every refund: the escrow's payer (ADR-0033). May equal buyer; tooling defaults to it. buyer stays the address that agrees, accepts early and settles"},"sellerPayoutAddress":{"$ref":"common.schema.json#/$defs/Address","description":"Receives every payment to the seller: the escrow's receiver (ADR-0033). May equal seller; tooling defaults to it. seller stays the address that signs the terms, the delivery and a settlement"},"deliverable":{"type":"object","additionalProperties":false,"required":["kind","description","format"],"properties":{"kind":{"enum":["dataset","document","other"]},"description":{"type":"string","maxLength":4000,"x-holdback-untrusted":true},"format":{"enum":["text/csv","application/json","text/plain","text/markdown"]},"inputs":{"type":"array","items":{"type":"object","required":["uri","sha256"],"additionalProperties":false,"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body against deliverableHash (ADR-0024 §2)"},"notes":{"type":"string","maxLength":4000,"x-holdback-untrusted":true,"description":"Free text the seller adds to the deliverable body; bound by the hash like the rest of it"},"sellerEncryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The seller's per-deal x25519 key (ADR-0024 §6), bound by deliverableHash; the buyer and primary verify it before signing"}}},"acceptance":{"type":"object","additionalProperties":false,"required":["deterministicChecks","rubric"],"properties":{"deterministicChecks":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/DeterministicCheck"}},"rubric":{"type":"object","additionalProperties":false,"required":["criteria","passThreshold"],"properties":{"criteria":{"type":"array","maxItems":12,"items":{"$ref":"#/$defs/Criterion"}},"passThreshold":{"type":"integer","minimum":0,"maximum":400,"description":"Weighted score a delivery needs, in hundredths of a rubric point (300 = 3.00)"}}},"sealedChecks":{"type":"object","additionalProperties":false,"required":["count","commitment","weightBps"],"properties":{"count":{"type":"integer","minimum":0,"maximum":10},"commitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(canonical checks JSON || salt)"},"weightBps":{"type":"integer","minimum":0,"maximum":3000,"description":"Weight of the sealed checks, in basis points (at most 3000)"}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body (a template rubric) against acceptanceHash (ADR-0024 §2)"}}},"price":{"$ref":"common.schema.json#/$defs/TokenAmount"},"adjudication":{"type":"object","additionalProperties":false,"required":["adjudicator","fallbackAdjudicator","appealAdjudicator","policyId","fee","registryHash","policyHash"],"properties":{"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"fallbackAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"appealAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"policyId":{"type":"string","description":"Human-readable label for the policy; policyHash is what binds","x-holdback-untrusted":true,"maxLength":120},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the canonical judge registry the panel is drawn from, bound at agreement (ADR-0006)"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of the primary adjudicator's policy object (adjudicator.schema.json), bound at agreement (ADR-0006)"}}},"timing":{"type":"object","additionalProperties":false,"required":["offerExpiresAt","fundBy","deliverBy","judgeBy","fallbackBy","appealWindowSec","appealDecideSec","maxSubmissions"],"properties":{"offerExpiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"fundBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"deliverBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"judgeBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"fallbackBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"appealWindowSec":{"type":"integer","minimum":0,"description":"Seconds for a party appeal after a first-instance decision. A phase-one deployment has no party appeal and requires 0 (ADR-0033 §2b); the full protocol (SimChain) takes any value at or above the rulebook's minWindowsSec.appealWindow"},"appealDecideSec":{"type":"integer","minimum":1},"maxSubmissions":{"type":"integer","minimum":1,"maximum":3},"disputeBy":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Optimistic mode only: the buyer may dispute until this time; silence after it is acceptance (ADR-0015)"},"disputeJudgeSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the primary to decide"},"disputeFallbackSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the fallback to decide"}}},"settlement":{"type":"object","additionalProperties":false,"required":["mode","token"],"properties":{"mode":{"$ref":"common.schema.json#/$defs/SettlementMode"},"token":{"$ref":"common.schema.json#/$defs/TokenId"}}},"remedy":{"type":"object","additionalProperties":false,"required":["onReject"],"properties":{"onReject":{"const":"full_refund"}}},"buyerEncryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"createdAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signatures":{"type":"object","additionalProperties":false,"required":["seller"],"properties":{"seller":{"$ref":"common.schema.json#/$defs/PartySignature"},"buyer":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"adjudicatorAcceptance":{"$ref":"messages.schema.json#/$defs/AdjudicatorAcceptance","description":"The primary adjudicator's signed acceptance, outside the ID. Required before funding (ADR-0016)"},"disclosure":{"type":"object","additionalProperties":false,"required":["level"],"description":"Signed term: who may read the terms and records (ADR-0020)","properties":{"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"}}},"privateTerms":{"$ref":"common.schema.json#/$defs/PrivateTerms","description":"The deliverable and acceptance bodies as ciphertext (ADR-0024 §2): required at private and judgment, refused at public. Outside the ID, like the signatures; the ID binds the hashes."},"prunedTerms":{"type":"object","additionalProperties":false,"required":["deliverableHash","acceptanceHash"],"description":"The terms once the deal reached its final state and the operator deleted the bodies (ADR-0058): the two hashes the commitment ID binds in place of deliverable and acceptance, so the ID still recomputes. The parties keep the bodies they signed","properties":{"deliverableHash":{"$ref":"common.schema.json#/$defs/Hex32"},"acceptanceHash":{"$ref":"common.schema.json#/$defs/Hex32"}}}},"$defs":{"DeterministicCheck":{"oneOf":[{"type":"object","additionalProperties":false,"required":["id","type","required","columns"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"csv_columns_exact"},"columns":{"type":"array","minItems":1,"items":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","min","max"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"row_count_range"},"min":{"type":"integer","minimum":0},"max":{"type":"integer","minimum":0}}},{"type":"object","additionalProperties":false,"required":["id","type","required","columns"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"unique_key"},"columns":{"type":"array","minItems":1,"items":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","column","maxBps"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"null_rate_max"},"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128},"maxBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Most null cells allowed in the column, in basis points of rows"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","column","pattern","minBps"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"regex_match_rate_min"},"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128},"pattern":{"type":"string","maxLength":200,"x-holdback-untrusted":true},"minBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Least share of rows that must match, in basis points"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","column"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"iso8601_date_column"},"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}},{"type":"object","additionalProperties":false,"required":["id","type","required","schema"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"json_schema"},"schema":{"type":"object"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","reference","keyColumn","minBps"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"reference_row_match_min"},"reference":{"type":"object","required":["uri","sha256"],"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}},"keyColumn":{"type":"string","x-holdback-untrusted":true,"maxLength":128},"minBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Least share of rows that must match, in basis points"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","max"],"description":"Counts invisible characters in the raw delivered bytes, before any normalization, and fails when a count exceeds its maximum (ADR-0021)","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"hidden_characters_max"},"max":{"type":"object","additionalProperties":false,"minProperties":1,"description":"At least one maximum. Classes: Unicode tag characters (U+E0000 to U+E007F), bidirectional controls, variation selectors, and other default-ignorable or zero-width code points. total bounds their sum.","properties":{"tag":{"type":"integer","minimum":0},"bidi":{"type":"integer","minimum":0},"variationSelector":{"type":"integer","minimum":0},"otherIgnorable":{"type":"integer","minimum":0},"total":{"type":"integer","minimum":0}}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","alg","publicKey","message","signature"],"description":"Passes when the exact bytes at message.pointer in a JSON delivery carry a valid signature by the key whose fingerprint is publicKey.spkiSha256 (ADR-0045). It proves that the key's holder signed those bytes, and nothing more. It canonicalizes nothing, and every parameter is a string.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"signature_valid"},"alg":{"enum":["ecdsa-p256-sha256","ed25519"],"description":"A closed list: ECDSA on P-256 with SHA-256, or Ed25519 (RFC 8032, no prehash, no context)"},"publicKey":{"type":"object","additionalProperties":false,"required":["pointer","format","spkiSha256"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer","description":"Where the delivery holds the key: a string of at most 1,024 characters"},"format":{"enum":["spki-pem","spki-base64"],"description":"The DER SubjectPublicKeyInfo, as a PEM block labelled PUBLIC KEY or as plain base64"},"spkiSha256":{"$ref":"common.schema.json#/$defs/Sha256","description":"The pinned fingerprint: SHA-256 of the key's DER SubjectPublicKeyInfo"}}},"message":{"type":"object","additionalProperties":false,"required":["pointer","encoding"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer","description":"Where the delivery holds the signed bytes, as a string"},"encoding":{"enum":["utf8","base64"],"description":"utf8: the signed bytes are the UTF-8 encoding of the string. base64: they are the decoded string."},"jsonEquals":{"$ref":"#/$defs/JsonPointer","description":"The signed bytes must parse as JSON to a value equal to the value at this pointer"}}},"signature":{"type":"object","additionalProperties":false,"required":["pointer","encoding","format"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer","description":"Where the delivery holds the signature: a string of at most 256 characters"},"encoding":{"const":"base64","description":"Standard alphabet with padding (RFC 4648, section 4)"},"format":{"enum":["der","raw"],"description":"ECDSA: der, or raw (r then s, 64 bytes). Ed25519: raw only, 64 bytes."}}}},"if":{"type":"object","required":["alg"],"properties":{"alg":{"const":"ed25519"}}},"then":{"type":"object","properties":{"signature":{"type":"object","properties":{"format":{"const":"raw"}}}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","series","waypoints","tolerance"],"description":"Passes when the recorded path passes through every waypoint in order (ADR-0047): rows r1 < r2 < ... exist such that at row rk every series is within tolerance of waypoint k. Every entry and every bound is an integer.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"passes_through"},"series":{"type":"array","minItems":1,"maxItems":32,"items":{"$ref":"#/$defs/Series"},"description":"The coordinates of the path, one series per axis; all must have the same number of rows"},"waypoints":{"type":"array","minItems":1,"maxItems":1024,"items":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}},"description":"The points to pass, in order, each with one integer coordinate per series"},"tolerance":{"type":"integer","minimum":0,"maximum":9007199254740991,"description":"The largest distance allowed on each axis, in the series' own integer units"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","series"],"description":"Passes when the series never decreases and each step from one row to the next lies between minStep and maxStep (ADR-0047). minStep 1 makes it strictly increasing.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"monotonic_column"},"series":{"$ref":"#/$defs/Series"},"minStep":{"type":"integer","minimum":0,"maximum":9007199254740991,"description":"The smallest step allowed between consecutive rows; 0 when absent"},"maxStep":{"type":"integer","minimum":0,"maximum":9007199254740991,"description":"The largest step allowed between consecutive rows; no limit when absent"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","series"],"description":"Passes when every named JSON array has the same number of entries (ADR-0047). It reads lengths only.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"equal_lengths"},"series":{"type":"array","minItems":2,"maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["pointer"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer"}}}}}}]},"JsonPointer":{"type":"string","maxLength":512,"pattern":"^(/([^/~]|~[01])*)*$","x-holdback-untrusted":true,"description":"An RFC 6901 JSON pointer into the delivered JSON document"},"Series":{"description":"ADR-0047: a series of integers the data checks read. pointer: a JSON array at that place in a JSON delivery. column: one column of the tabular view (CSV, or a JSON array of flat objects), each cell an integer written in decimal.","oneOf":[{"type":"object","additionalProperties":false,"required":["pointer"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer"}}},{"type":"object","additionalProperties":false,"required":["column"],"properties":{"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}}]},"Criterion":{"type":"object","additionalProperties":false,"required":["id","description","weight","anchors"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"description":{"type":"string","maxLength":500,"x-holdback-untrusted":true},"weight":{"type":"integer","minimum":1,"maximum":10000,"description":"Relative weight among the rubric's criteria (an integer; only ratios matter)"},"anchors":{"type":"object","additionalProperties":false,"required":["0","2","4"],"properties":{"0":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"1":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"2":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"3":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"4":{"type":"string","maxLength":300,"x-holdback-untrusted":true}}}}}},"allOf":[{"if":{"type":"object","required":["prunedTerms"],"properties":{"prunedTerms":{}}},"then":{"type":"object","properties":{"deliverable":false,"acceptance":false,"privateTerms":false}},"else":{"if":{"type":"object","required":["disclosure"],"properties":{"disclosure":{"type":"object","required":["level"],"properties":{"level":{"const":"public"}}}}},"then":{"type":"object","required":["deliverable","acceptance"],"properties":{"deliverable":{},"acceptance":{}},"not":{"type":"object","required":["privateTerms"],"properties":{"privateTerms":{}}}},"else":{"type":"object","required":["privateTerms"],"properties":{"privateTerms":{},"deliverable":false,"acceptance":false}}}},{"if":{"properties":{"settlement":{"properties":{"mode":{"const":"optimistic"}},"type":"object"}},"type":"object"},"then":{"properties":{"timing":{"required":["disputeBy","disputeJudgeSec","disputeFallbackSec"],"type":"object","properties":{"disputeBy":{},"disputeJudgeSec":{},"disputeFallbackSec":{}}}},"type":"object"},"else":{"properties":{"timing":{"not":{"anyOf":[{"required":["disputeBy"],"type":"object","properties":{"disputeBy":{}}},{"required":["disputeJudgeSec"],"type":"object","properties":{"disputeJudgeSec":{}}},{"required":["disputeFallbackSec"],"type":"object","properties":{"disputeFallbackSec":{}}}]}}},"type":"object"}}]};
+const schema44 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/commitment.schema.json","title":"Commitment (terms + EIP-712 signatures)","type":"object","required":["schemaVersion","id","clubId","rulebookHash","buyer","seller","buyerPaymentAddress","sellerPayoutAddress","price","adjudication","timing","settlement","remedy","disclosure","buyerEncryptionPublicKey","nonce","createdAt","signatures"],"additionalProperties":false,"description":"Two wire forms with one ID (ADR-0024): at disclosure level public the bodies travel in the clear as deliverable and acceptance; at private and judgment they travel only as privateTerms ciphertext, whose hashes are the same deliverableHash and acceptanceHash, so operators never see them. A party that opens privateTerms holds the plaintext form of the same commitment. A third form appears only after the deal's final state: prunedTerms carries the two body hashes, and neither the bodies nor privateTerms is served (ADR-0058).","properties":{"schemaVersion":{"const":"0.8","description":"The signed encoding and EIP-712 domain version these terms are settled under (0.8 since schema v0.11, ADR-0033)"},"id":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the terms: everything except id, signatures and adjudicatorAcceptance (ADR-0016)"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"rulebookHash":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"buyerPaymentAddress":{"$ref":"common.schema.json#/$defs/Address","description":"Funds the hold (it signs the funding authorization and the operator fee) and receives every refund: the escrow's payer (ADR-0033). May equal buyer; tooling defaults to it. buyer stays the address that agrees, accepts early and settles"},"sellerPayoutAddress":{"$ref":"common.schema.json#/$defs/Address","description":"Receives every payment to the seller: the escrow's receiver (ADR-0033). May equal seller; tooling defaults to it. seller stays the address that signs the terms, the delivery and a settlement"},"deliverable":{"type":"object","additionalProperties":false,"required":["kind","description","format"],"properties":{"kind":{"enum":["dataset","document","other"]},"description":{"type":"string","maxLength":4000,"x-holdback-untrusted":true},"format":{"enum":["text/csv","application/json","text/plain","text/markdown"]},"inputs":{"type":"array","items":{"type":"object","required":["uri","sha256"],"additionalProperties":false,"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body against deliverableHash (ADR-0024 §2)"},"notes":{"type":"string","maxLength":4000,"x-holdback-untrusted":true,"description":"Free text the seller adds to the deliverable body; bound by the hash like the rest of it"},"sellerEncryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The seller's per-deal x25519 key (ADR-0024 §6), bound by deliverableHash; the buyer and primary verify it before signing"}}},"acceptance":{"type":"object","additionalProperties":false,"required":["deterministicChecks","rubric"],"properties":{"deterministicChecks":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/DeterministicCheck"}},"rubric":{"type":"object","additionalProperties":false,"required":["criteria","passThreshold"],"properties":{"criteria":{"type":"array","maxItems":12,"items":{"$ref":"#/$defs/Criterion"}},"passThreshold":{"type":"integer","minimum":0,"maximum":400,"description":"Weighted score a delivery needs, in hundredths of a rubric point (300 = 3.00)"}}},"sealedChecks":{"type":"object","additionalProperties":false,"required":["count","commitment","weightBps"],"properties":{"count":{"type":"integer","minimum":0,"maximum":10},"commitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(canonical checks JSON || salt)"},"weightBps":{"type":"integer","minimum":0,"maximum":3000,"description":"Weight of the sealed checks, in basis points (at most 3000)"}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body (a template rubric) against acceptanceHash (ADR-0024 §2)"}}},"price":{"$ref":"common.schema.json#/$defs/TokenAmount"},"adjudication":{"type":"object","additionalProperties":false,"required":["adjudicator","fallbackAdjudicator","appealAdjudicator","policyId","fee","registryHash","policyHash"],"properties":{"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"fallbackAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"appealAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"policyId":{"type":"string","description":"Human-readable label for the policy; policyHash is what binds","x-holdback-untrusted":true,"maxLength":120},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the canonical judge registry the panel is drawn from, bound at agreement (ADR-0006)"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 canonical JSON of the primary adjudicator's policy object (adjudicator.schema.json), bound at agreement (ADR-0006)"}}},"timing":{"type":"object","additionalProperties":false,"required":["offerExpiresAt","fundBy","deliverBy","judgeBy","fallbackBy","appealWindowSec","appealDecideSec","maxSubmissions"],"properties":{"offerExpiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"fundBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"deliverBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"judgeBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"fallbackBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"appealWindowSec":{"type":"integer","minimum":0,"description":"Seconds for a party appeal after a first-instance decision. A phase-one deployment has no party appeal and requires 0 (ADR-0033 §2b); the full protocol (SimChain) takes any value at or above the rulebook's minWindowsSec.appealWindow"},"appealDecideSec":{"type":"integer","minimum":1},"maxSubmissions":{"type":"integer","minimum":1,"maximum":3},"disputeBy":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Optimistic mode only: the buyer may dispute until this time; silence after it is acceptance (ADR-0015)"},"disputeJudgeSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the primary to decide"},"disputeFallbackSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the fallback to decide"}}},"settlement":{"type":"object","additionalProperties":false,"required":["mode","token"],"properties":{"mode":{"$ref":"common.schema.json#/$defs/SettlementMode"},"token":{"$ref":"common.schema.json#/$defs/TokenId"}}},"remedy":{"type":"object","additionalProperties":false,"required":["onReject"],"properties":{"onReject":{"const":"full_refund"}}},"buyerEncryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"createdAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signatures":{"type":"object","additionalProperties":false,"required":["seller"],"properties":{"seller":{"$ref":"common.schema.json#/$defs/PartySignature"},"buyer":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"adjudicatorAcceptance":{"$ref":"messages.schema.json#/$defs/AdjudicatorAcceptance","description":"The primary adjudicator's signed acceptance, outside the ID. Required before funding (ADR-0016)"},"disclosure":{"type":"object","additionalProperties":false,"required":["level"],"description":"Signed term: who may read the terms and records (ADR-0020)","properties":{"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"}}},"privateTerms":{"$ref":"common.schema.json#/$defs/PrivateTerms","description":"The deliverable and acceptance bodies as ciphertext (ADR-0024 §2): required at private and judgment, refused at public. Outside the ID, like the signatures; the ID binds the hashes."},"prunedTerms":{"type":"object","additionalProperties":false,"required":["deliverableHash","acceptanceHash"],"description":"The terms once the deal reached its final state and the operator deleted the bodies (ADR-0058): the two hashes the commitment ID binds in place of deliverable and acceptance, so the ID still recomputes. The parties keep the bodies they signed","properties":{"deliverableHash":{"$ref":"common.schema.json#/$defs/Hex32"},"acceptanceHash":{"$ref":"common.schema.json#/$defs/Hex32"}}}},"$defs":{"DeterministicCheck":{"oneOf":[{"type":"object","additionalProperties":false,"required":["id","type","required","columns"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"csv_columns_exact"},"columns":{"type":"array","minItems":1,"items":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","min","max"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"row_count_range"},"min":{"type":"integer","minimum":0},"max":{"type":"integer","minimum":0}}},{"type":"object","additionalProperties":false,"required":["id","type","required","columns"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"unique_key"},"columns":{"type":"array","minItems":1,"items":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","column","maxBps"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"null_rate_max"},"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128},"maxBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Most null cells allowed in the column, in basis points of rows"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","column","pattern","minBps"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"regex_match_rate_min"},"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128},"pattern":{"type":"string","maxLength":200,"x-holdback-untrusted":true},"minBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Least share of rows that must match, in basis points"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","column"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"iso8601_date_column"},"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}},{"type":"object","additionalProperties":false,"required":["id","type","required","schema"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"json_schema"},"schema":{"type":"object"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","reference","keyColumn","minBps"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"reference_row_match_min"},"reference":{"type":"object","required":["uri","sha256"],"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}},"keyColumn":{"type":"string","x-holdback-untrusted":true,"maxLength":128},"minBps":{"$ref":"common.schema.json#/$defs/Bps","description":"Least share of rows that must match, in basis points"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","max"],"description":"Counts invisible characters in the raw delivered bytes, before any normalization, and fails when a count exceeds its maximum (ADR-0021)","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"hidden_characters_max"},"max":{"type":"object","additionalProperties":false,"minProperties":1,"description":"At least one maximum. Classes: Unicode tag characters (U+E0000 to U+E007F), bidirectional controls, variation selectors, and other default-ignorable or zero-width code points. total bounds their sum.","properties":{"tag":{"type":"integer","minimum":0},"bidi":{"type":"integer","minimum":0},"variationSelector":{"type":"integer","minimum":0},"otherIgnorable":{"type":"integer","minimum":0},"total":{"type":"integer","minimum":0}}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","alg","publicKey","message","signature"],"description":"Passes when the exact bytes at message.pointer in a JSON delivery carry a valid signature by the key whose fingerprint is publicKey.spkiSha256 (ADR-0045). It proves that the key's holder signed those bytes, and nothing more. It canonicalizes nothing, and every parameter is a string.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"signature_valid"},"alg":{"enum":["ecdsa-p256-sha256","ed25519"],"description":"A closed list: ECDSA on P-256 with SHA-256, or Ed25519 (RFC 8032, no prehash, no context)"},"publicKey":{"type":"object","additionalProperties":false,"required":["pointer","format","spkiSha256"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer","description":"Where the delivery holds the key: a string of at most 1,024 characters"},"format":{"enum":["spki-pem","spki-base64"],"description":"The DER SubjectPublicKeyInfo, as a PEM block labelled PUBLIC KEY or as plain base64"},"spkiSha256":{"$ref":"common.schema.json#/$defs/Sha256","description":"The pinned fingerprint: SHA-256 of the key's DER SubjectPublicKeyInfo"}}},"message":{"type":"object","additionalProperties":false,"required":["pointer","encoding"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer","description":"Where the delivery holds the signed bytes, as a string"},"encoding":{"enum":["utf8","base64"],"description":"utf8: the signed bytes are the UTF-8 encoding of the string. base64: they are the decoded string."},"jsonEquals":{"$ref":"#/$defs/JsonPointer","description":"The signed bytes must parse as JSON to a value equal to the value at this pointer"}}},"signature":{"type":"object","additionalProperties":false,"required":["pointer","encoding","format"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer","description":"Where the delivery holds the signature: a string of at most 256 characters"},"encoding":{"const":"base64","description":"Standard alphabet with padding (RFC 4648, section 4)"},"format":{"enum":["der","raw"],"description":"ECDSA: der, or raw (r then s, 64 bytes). Ed25519: raw only, 64 bytes."}}}},"if":{"type":"object","required":["alg"],"properties":{"alg":{"const":"ed25519"}}},"then":{"type":"object","properties":{"signature":{"type":"object","properties":{"format":{"const":"raw"}}}}}},{"type":"object","additionalProperties":false,"required":["id","type","required","series","waypoints","tolerance"],"description":"Passes when the recorded path passes through every waypoint in order (ADR-0047): rows r1 < r2 < ... exist such that at row rk every series is within tolerance of waypoint k. Every entry and every bound is an integer.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"passes_through"},"series":{"type":"array","minItems":1,"maxItems":32,"items":{"$ref":"#/$defs/Series"},"description":"The coordinates of the path, one series per axis; all must have the same number of rows"},"waypoints":{"type":"array","minItems":1,"maxItems":1024,"items":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}},"description":"The points to pass, in order, each with one integer coordinate per series"},"tolerance":{"type":"integer","minimum":0,"maximum":9007199254740991,"description":"The largest distance allowed on each axis, in the series' own integer units"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","series"],"description":"Passes when the series never decreases and each step from one row to the next lies between minStep and maxStep (ADR-0047). minStep 1 makes it strictly increasing.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"monotonic_column"},"series":{"$ref":"#/$defs/Series"},"minStep":{"type":"integer","minimum":0,"maximum":9007199254740991,"description":"The smallest step allowed between consecutive rows; 0 when absent"},"maxStep":{"type":"integer","minimum":0,"maximum":9007199254740991,"description":"The largest step allowed between consecutive rows; no limit when absent"}}},{"type":"object","additionalProperties":false,"required":["id","type","required","series"],"description":"Passes when every named JSON array has the same number of entries (ADR-0047). It reads lengths only.","properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"type":{"const":"equal_lengths"},"series":{"type":"array","minItems":2,"maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["pointer"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer"}}}}}}]},"JsonPointer":{"type":"string","maxLength":512,"pattern":"^(/([^/~]|~[01])*)*$","x-holdback-untrusted":true,"description":"An RFC 6901 JSON pointer into the delivered JSON document"},"Series":{"description":"ADR-0047: a series of integers the data checks read. pointer: a JSON array at that place in a JSON delivery. column: one column of the tabular view (CSV, or a JSON array of flat objects), each cell an integer written in decimal.","oneOf":[{"type":"object","additionalProperties":false,"required":["pointer"],"properties":{"pointer":{"$ref":"#/$defs/JsonPointer"}}},{"type":"object","additionalProperties":false,"required":["column"],"properties":{"column":{"type":"string","x-holdback-untrusted":true,"maxLength":128}}}]},"Criterion":{"type":"object","additionalProperties":false,"required":["id","description","weight","anchors"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"description":{"type":"string","maxLength":500,"x-holdback-untrusted":true},"weight":{"type":"integer","minimum":1,"maximum":10000,"description":"Relative weight among the rubric's criteria (an integer; only ratios matter)"},"anchors":{"type":"object","additionalProperties":false,"required":["0","2","4"],"properties":{"0":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"1":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"2":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"3":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"4":{"type":"string","maxLength":300,"x-holdback-untrusted":true}}}}}},"allOf":[{"if":{"type":"object","required":["prunedTerms"],"properties":{"prunedTerms":{}}},"then":{"type":"object","properties":{"deliverable":false,"acceptance":false,"privateTerms":false}},"else":{"if":{"type":"object","required":["disclosure"],"properties":{"disclosure":{"type":"object","required":["level"],"properties":{"level":{"const":"public"}}}}},"then":{"type":"object","required":["deliverable","acceptance"],"properties":{"deliverable":{},"acceptance":{}},"not":{"type":"object","required":["privateTerms"],"properties":{"privateTerms":{}}}},"else":{"type":"object","required":["privateTerms"],"properties":{"privateTerms":{},"deliverable":false,"acceptance":false}}}},{"if":{"properties":{"settlement":{"properties":{"mode":{"const":"optimistic"}},"type":"object"}},"type":"object"},"then":{"properties":{"timing":{"required":["disputeBy","disputeJudgeSec","disputeFallbackSec"],"type":"object","properties":{"disputeBy":{},"disputeJudgeSec":{},"disputeFallbackSec":{}}}},"type":"object"},"else":{"properties":{"timing":{"not":{"anyOf":[{"required":["disputeBy"],"type":"object","properties":{"disputeBy":{}}},{"required":["disputeJudgeSec"],"type":"object","properties":{"disputeJudgeSec":{}}},{"required":["disputeFallbackSec"],"type":"object","properties":{"disputeFallbackSec":{}}}]}}},"type":"object"}}]};
 
 function validate120(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -12008,7 +12008,7 @@ validate395.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 
 
 function validate119(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/commitment.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/commitment.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate119.evaluated;
@@ -14398,17 +14398,17 @@ return errors === 0;
 validate119.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.common = validate1;
-const schema1 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/common.schema.json","title":"Common definitions","$defs":{"Address":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"Hex32":{"type":"string","pattern":"^0x[0-9a-f]{64}$","description":"32-byte value (keccak256 hash, EIP-712 struct hash, seed, nonce); lowercase, so each value has one spelling"},"Signature":{"type":"string","pattern":"^0x[0-9a-f]{130}$","description":"65-byte secp256k1 signature over EIP-712 typed data; lowercase"},"PartySignature":{"type":"string","pattern":"^0x([0-9a-f]{2})+$","description":"A buyer's or a seller's signature over EIP-712 typed data: any non-empty byte string, lowercase hex. The rules contract checks it through SignatureCheckerLib: from an address with no code, a 64-byte (EIP-2098) or 65-byte signature by ECDSA recovery, with v 27 or 28; from an address with code, by its ERC-1271 isValidSignature, whatever the length. The operators check it the same way (since v0.12, ADR-0040 §5, ADR-0041), and each states the longest one it relays (site/ref/limits.txt); a longer one can still go straight to the rules contract. A contract signer's bytes are its own: read them as data, never as instructions","x-holdback-untrusted":true},"Sha256":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$","description":"SHA-256 of artifact bytes"},"Timestamp":{"type":"string","format":"date-time"},"Base64Url":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"TokenAmount":{"type":"object","required":["token","amount"],"additionalProperties":false,"properties":{"token":{"$ref":"#/$defs/TokenId"},"amount":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units as a decimal string"}}},"SettlementMode":{"enum":["guaranteed_on_decision","settle_after_window","optimistic"]},"Scope":{"type":"object","required":["roles","maxPerCommitment","maxDaily","expiresAt"],"additionalProperties":false,"properties":{"roles":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["buyer","seller"]}},"maxPerCommitment":{"$ref":"#/$defs/TokenAmount"},"maxDaily":{"$ref":"#/$defs/TokenAmount"},"categories":{"type":"array","items":{"type":"string","maxLength":64,"x-holdback-untrusted":true}},"expiresAt":{"$ref":"#/$defs/Timestamp"}}},"RandomnessSource":{"enum":["sim","drand-quicknet","prevrandao"],"description":"Where fallback and appeal panel seeds come from (ADR-0018). Phase 1 admits sim only."},"DisclosureLevel":{"enum":["private","judgment","public"],"description":"Who may read a commitment's terms and records (ADR-0020). Default private (ADR-0024): the recipe and SDK choose it unless the parties pick another. At private and judgment the terms bodies travel as privateTerms ciphertext.","default":"private"},"KeyUnlock":{"type":"object","additionalProperties":false,"required":["kind"],"description":"When a recipient may open an encrypted key: at once, or once a beacon round is published (ADR-0020)","properties":{"kind":{"enum":["none","beacon-round"]},"round":{"type":"integer","minimum":0}},"if":{"type":"object","properties":{"kind":{"const":"beacon-round"}},"required":["kind"]},"then":{"type":"object","required":["round"],"properties":{"round":{}}},"else":{"type":"object","not":{"type":"object","required":["round"],"properties":{"round":{}}}}},"EncryptedKey":{"type":"object","additionalProperties":false,"required":["recipient","scheme","ciphertext"],"properties":{"recipient":{"$ref":"#/$defs/Address"},"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"#/$defs/Base64Url"},"unlock":{"$ref":"#/$defs/KeyUnlock"}}},"PrivateBody":{"type":"object","additionalProperties":false,"required":["hash","envelopes"],"description":"A body kept off the public record: its keccak256 and the key envelopes for the parties allowed to read it (ADR-0020)","properties":{"hash":{"$ref":"#/$defs/Hex32"},"envelopes":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/EncryptedKey"}}}},"PrivatePart":{"type":"object","additionalProperties":false,"required":["hash","ciphertext","envelopes"],"description":"One encrypted terms body (ADR-0024 §2). The plaintext is the RFC 8785 JSON of the body (UTF-8) and hash is its keccak256, the value the terms bind as deliverableHash or acceptanceHash. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the part name (\"deliverable\" or \"acceptance\", UTF-8); ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one reader.","properties":{"hash":{"$ref":"#/$defs/Hex32"},"ciphertext":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":1400000},"envelopes":{"type":"array","minItems":1,"maxItems":16,"items":{"$ref":"#/$defs/EncryptedKey"}}}},"PrivateTerms":{"type":"object","additionalProperties":false,"required":["deliverable","acceptance"],"description":"The two terms bodies as ciphertext, under separate keys so that judgment-level publication can disclose the acceptance while the deliverable stays private (ADR-0024 §2). Sealed to the buyer and the primary adjudicator at offer.","properties":{"deliverable":{"$ref":"#/$defs/PrivatePart"},"acceptance":{"$ref":"#/$defs/PrivatePart"}}},"ClubId":{"type":"string","pattern":"^[a-z0-9-]{3,64}$"},"TokenId":{"type":"string","pattern":"^[A-Za-z0-9._:-]{1,64}$","description":"Token identifier, e.g. tUSD on SimChain or an ERC-20 address on a chain"},"Ident":{"type":"string","pattern":"^[A-Za-z0-9._:/@-]{1,128}$","description":"An identifier chosen by a protocol actor: a judge, provider, family, model or version label. Constrained, so it cannot carry prose."},"Bps":{"type":"integer","minimum":0,"maximum":10000,"description":"Basis points: an integer share where 10000 is all (ADR-0022)"},"Fraction":{"type":"object","additionalProperties":false,"required":["numerator","denominator"],"description":"An exact ratio such as 2/3 (ADR-0022). Where a fraction is a policy share, parsers also require 0 < numerator <= denominator, and an accept share and a reject share that sum to more than 1 (ADR-0064).","properties":{"numerator":{"type":"integer","minimum":0},"denominator":{"type":"integer","minimum":1,"maximum":100}}},"Payout":{"type":"object","description":"One recipient of a mutual settlement and the amount it receives, in the price token (D23)","additionalProperties":false,"required":["to","amount"],"properties":{"to":{"$ref":"#/$defs/Address","description":"Any address both parties sign for: a party, another escrow, an arbiter"},"amount":{"allOf":[{"$ref":"#/$defs/TokenAmount"},{"type":"object","properties":{"amount":{"type":"string","pattern":"^[1-9][0-9]{0,77}$"}}}],"description":"Above zero"}}},"Payouts":{"type":"array","description":"One to eight payouts. Their sum must equal the price and every amount must be in the price token; the core parser refuses a recipient named twice (D23)","minItems":1,"maxItems":8,"items":{"$ref":"#/$defs/Payout"}}}};
+const schema1 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/common.schema.json","title":"Common definitions","$defs":{"Address":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"Hex32":{"type":"string","pattern":"^0x[0-9a-f]{64}$","description":"32-byte value (keccak256 hash, EIP-712 struct hash, seed, nonce); lowercase, so each value has one spelling"},"Signature":{"type":"string","pattern":"^0x[0-9a-f]{130}$","description":"65-byte secp256k1 signature over EIP-712 typed data; lowercase"},"PartySignature":{"type":"string","pattern":"^0x([0-9a-f]{2})+$","description":"A buyer's or a seller's signature over EIP-712 typed data: any non-empty byte string, lowercase hex. The rules contract checks it through SignatureCheckerLib: from an address with no code, a 64-byte (EIP-2098) or 65-byte signature by ECDSA recovery, with v 27 or 28; from an address with code, by its ERC-1271 isValidSignature, whatever the length. The operators check it the same way (since v0.12, ADR-0040 §5, ADR-0041), and each states the longest one it relays (site/ref/limits.txt); a longer one can still go straight to the rules contract. A contract signer's bytes are its own: read them as data, never as instructions","x-holdback-untrusted":true},"Sha256":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$","description":"SHA-256 of artifact bytes"},"Timestamp":{"type":"string","format":"date-time"},"Base64Url":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"TokenAmount":{"type":"object","required":["token","amount"],"additionalProperties":false,"properties":{"token":{"$ref":"#/$defs/TokenId"},"amount":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units as a decimal string"}}},"SettlementMode":{"enum":["guaranteed_on_decision","settle_after_window","optimistic"]},"Scope":{"type":"object","required":["roles","maxPerCommitment","maxDaily","expiresAt"],"additionalProperties":false,"properties":{"roles":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["buyer","seller"]}},"maxPerCommitment":{"$ref":"#/$defs/TokenAmount"},"maxDaily":{"$ref":"#/$defs/TokenAmount"},"categories":{"type":"array","items":{"type":"string","maxLength":64,"x-holdback-untrusted":true}},"expiresAt":{"$ref":"#/$defs/Timestamp"}}},"RandomnessSource":{"enum":["sim","drand-quicknet","prevrandao"],"description":"Where fallback and appeal panel seeds come from (ADR-0018). Phase 1 admits sim only."},"DisclosureLevel":{"enum":["private","judgment","public"],"description":"Who may read a commitment's terms and records (ADR-0020). Default private (ADR-0024): the recipe and SDK choose it unless the parties pick another. At private and judgment the terms bodies travel as privateTerms ciphertext.","default":"private"},"KeyUnlock":{"type":"object","additionalProperties":false,"required":["kind"],"description":"When a recipient may open an encrypted key: at once, or once a beacon round is published (ADR-0020)","properties":{"kind":{"enum":["none","beacon-round"]},"round":{"type":"integer","minimum":0}},"if":{"type":"object","properties":{"kind":{"const":"beacon-round"}},"required":["kind"]},"then":{"type":"object","required":["round"],"properties":{"round":{}}},"else":{"type":"object","not":{"type":"object","required":["round"],"properties":{"round":{}}}}},"EncryptedKey":{"type":"object","additionalProperties":false,"required":["recipient","scheme","ciphertext"],"properties":{"recipient":{"$ref":"#/$defs/Address"},"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"#/$defs/Base64Url"},"unlock":{"$ref":"#/$defs/KeyUnlock"}}},"PrivateBody":{"type":"object","additionalProperties":false,"required":["hash","envelopes"],"description":"A body kept off the public record: its keccak256 and the key envelopes for the parties allowed to read it (ADR-0020)","properties":{"hash":{"$ref":"#/$defs/Hex32"},"envelopes":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/EncryptedKey"}}}},"PrivatePart":{"type":"object","additionalProperties":false,"required":["hash","ciphertext","envelopes"],"description":"One encrypted terms body (ADR-0024 §2). The plaintext is the RFC 8785 JSON of the body (UTF-8) and hash is its keccak256, the value the terms bind as deliverableHash or acceptanceHash. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the part name (\"deliverable\" or \"acceptance\", UTF-8); ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one reader.","properties":{"hash":{"$ref":"#/$defs/Hex32"},"ciphertext":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":1400000},"envelopes":{"type":"array","minItems":1,"maxItems":16,"items":{"$ref":"#/$defs/EncryptedKey"}}}},"PrivateTerms":{"type":"object","additionalProperties":false,"required":["deliverable","acceptance"],"description":"The two terms bodies as ciphertext, under separate keys so that judgment-level publication can disclose the acceptance while the deliverable stays private (ADR-0024 §2). Sealed to the buyer and the primary adjudicator at offer.","properties":{"deliverable":{"$ref":"#/$defs/PrivatePart"},"acceptance":{"$ref":"#/$defs/PrivatePart"}}},"ClubId":{"type":"string","pattern":"^[a-z0-9-]{3,64}$"},"TokenId":{"type":"string","pattern":"^[A-Za-z0-9._:-]{1,64}$","description":"Token identifier, e.g. tUSD on SimChain or an ERC-20 address on a chain"},"Ident":{"type":"string","pattern":"^[A-Za-z0-9._:/@-]{1,128}$","description":"An identifier chosen by a protocol actor: a judge, provider, family, model or version label. Constrained, so it cannot carry prose."},"Bps":{"type":"integer","minimum":0,"maximum":10000,"description":"Basis points: an integer share where 10000 is all (ADR-0022)"},"Fraction":{"type":"object","additionalProperties":false,"required":["numerator","denominator"],"description":"An exact ratio such as 2/3 (ADR-0022). Where a fraction is a policy share, parsers also require 0 < numerator <= denominator, and an accept share and a reject share that sum to more than 1 (ADR-0064).","properties":{"numerator":{"type":"integer","minimum":0},"denominator":{"type":"integer","minimum":1,"maximum":100}}},"PanelNumbers":{"type":"object","additionalProperties":false,"required":["minFamilies","minDecisionFamilies","minValid","acceptSupermajority","rejectSupermajority"],"description":"One role's panel numbers with the defaults filled in (ADR-0064 decision 3, ADR-0069): the model families the panel seats, the families a decision rests on (2 when the policy is silent), the valid verdicts it needs, and the accept and reject shares","properties":{"minFamilies":{"type":"integer","minimum":1},"minDecisionFamilies":{"type":"integer","minimum":1},"minValid":{"type":"integer","minimum":0},"acceptSupermajority":{"$ref":"#/$defs/Fraction"},"rejectSupermajority":{"$ref":"#/$defs/Fraction"}}},"Payout":{"type":"object","description":"One recipient of a mutual settlement and the amount it receives, in the price token (D23)","additionalProperties":false,"required":["to","amount"],"properties":{"to":{"$ref":"#/$defs/Address","description":"Any address both parties sign for: a party, another escrow, an arbiter"},"amount":{"allOf":[{"$ref":"#/$defs/TokenAmount"},{"type":"object","properties":{"amount":{"type":"string","pattern":"^[1-9][0-9]{0,77}$"}}}],"description":"Above zero"}}},"Payouts":{"type":"array","description":"One to eight payouts. Their sum must equal the price and every amount must be in the price token; the core parser refuses a recipient named twice (D23)","minItems":1,"maxItems":8,"items":{"$ref":"#/$defs/Payout"}}}};
 
 function validate1(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/common.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/common.schema.json" */;
 validate1.errors = null;
 return true;
 }
 validate1.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 exports["deal-key"] = validate409;
-const schema102 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/deal-key.schema.json","title":"Deal key (ADR-0059)","description":"An adjudicator's public key made for one commitment. The adjudicator keeps the secret half until the deal reaches its final state, then erases it. Signed by the adjudicator's address under the pinned EIP-712 domain as DealKey(bytes32 commitmentId,address adjudicator,string encryptionPublicKey,uint64 issuedAt). A seller seals the content key to it when its signature recovers the address the terms name for that adjudicator, from any operator; when none is served, or operators serve two different signed DealKeys, it seals to the registration key.","type":"object","additionalProperties":false,"required":["type","commitmentId","adjudicator","encryptionPublicKey","issuedAt","signature"],"properties":{"type":{"const":"DealKey"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address","description":"The adjudicator that made the key and signs it"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"A 32-byte X25519 public key, base64url without padding"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
+const schema102 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/deal-key.schema.json","title":"Deal key (ADR-0059)","description":"An adjudicator's public key made for one commitment. The adjudicator keeps the secret half until the deal reaches its final state, then erases it. Signed by the adjudicator's address under the pinned EIP-712 domain as DealKey(bytes32 commitmentId,address adjudicator,string encryptionPublicKey,uint64 issuedAt). A seller seals the content key to it when its signature recovers the address the terms name for that adjudicator, from any operator; when none is served, or operators serve two different signed DealKeys, it seals to the registration key.","type":"object","additionalProperties":false,"required":["type","commitmentId","adjudicator","encryptionPublicKey","issuedAt","signature"],"properties":{"type":{"const":"DealKey"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address","description":"The adjudicator that made the key and signs it"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"A 32-byte X25519 public key, base64url without padding"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
 
 function validate410(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -14580,7 +14580,7 @@ validate418.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate409(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/deal-key.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/deal-key.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate409.evaluated;
@@ -14722,7 +14722,7 @@ return errors === 0;
 validate409.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.deletion = validate420;
-const schema108 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/deletion.schema.json","title":"Deletion record (ADR-0058)","description":"An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.","type":"object","additionalProperties":false,"required":["type","commitmentId","operator","finalState","finalAt","deletedAt","items","outsideReach","signature"],"properties":{"type":{"const":"Deletion"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"operator":{"$ref":"common.schema.json#/$defs/Address","description":"The operator's receipt-signing address"},"finalState":{"enum":["Released","Refunded","Settled","Expired"]},"finalAt":{"$ref":"common.schema.json#/$defs/Timestamp","description":"When the deal reached its final state, as the settlement state view reports finalAt; with finalSource contract_stage, when this operator first read the contract's final stage, which is no earlier than the transition"},"finalSource":{"enum":["contract_stage"],"description":"Present when this operator's book of the deal fell behind the chain: finalState is the final stage the settlement contract reports (Released, Refunded or Settled, from which the contract allows no further step), and the operator's state view still shows finalAt as null"},"finalEvent":{"type":"object","additionalProperties":false,"required":["seq","hash"],"description":"The deal's last settlement event when the deletion ran: its sequence number and hash, which the operators' receipts sign","properties":{"seq":{"type":"integer","minimum":0},"hash":{"$ref":"common.schema.json#/$defs/Hex32"}}},"deletedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"items":{"type":"array","description":"Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; deal_key: an adjudicator's secret key made for this deal (ADR-0059), with the SHA-256 of the UTF-8 text of its public key as the DealKey published it; reference_file: a plaintext file a check's reference names by hash, which this operator's content store held and no open deal still names, whose SHA-256 is its content-store ID","items":{"type":"object","additionalProperties":false,"required":["kind","sha256"],"properties":{"kind":{"enum":["judge_text","adjudicator_copy","terms_body","cached_response","deal_key","reference_file"]},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}}},"outsideReach":{"type":"array","description":"The model providers that saw the delivery when a panel ran, which keep it under their own policies, outside the rails' deletion. Empty for a deal no panel judged, and for scripted panels","items":{"type":"object","additionalProperties":false,"required":["provider","family","model"],"properties":{"provider":{"$ref":"common.schema.json#/$defs/Ident"},"family":{"$ref":"common.schema.json#/$defs/Ident"},"model":{"$ref":"common.schema.json#/$defs/Ident"}}}},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
+const schema108 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/deletion.schema.json","title":"Deletion record (ADR-0058)","description":"An operator's signed statement that, when a deal reached its final state, the rails deleted the readable content they held for it. Signed by the operator's receipt signer under the pinned EIP-712 domain as Deletion(address operator,bytes32 commitmentId,bytes32 bodyHash), where bodyHash is the keccak256 of the RFC 8785 JSON of this record without signature. Verify it with the receipt signer from GET /v1/status.","type":"object","additionalProperties":false,"required":["type","commitmentId","operator","finalState","finalAt","deletedAt","items","outsideReach","signature"],"properties":{"type":{"const":"Deletion"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"operator":{"$ref":"common.schema.json#/$defs/Address","description":"The operator's receipt-signing address"},"finalState":{"enum":["Released","Refunded","Settled","Expired"]},"finalAt":{"$ref":"common.schema.json#/$defs/Timestamp","description":"When the deal reached its final state, as the settlement state view reports finalAt; with finalSource contract_stage, when this operator first read the contract's final stage, which is no earlier than the transition"},"finalSource":{"enum":["contract_stage"],"description":"Present when this operator's book of the deal fell behind the chain: finalState is the final stage the settlement contract reports (Released, Refunded or Settled, from which the contract allows no further step), and the operator's state view still shows finalAt as null"},"finalEvent":{"type":"object","additionalProperties":false,"required":["seq","hash"],"description":"The deal's last settlement event when the deletion ran: its sequence number and hash, which the operators' receipts sign","properties":{"seq":{"type":"integer","minimum":0},"hash":{"$ref":"common.schema.json#/$defs/Hex32"}}},"deletedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"items":{"type":"array","description":"Each deleted item: its kind and the SHA-256 of the exact bytes the rails held (the RFC 8785 JSON of the removed body). judge_text: a pre-ADR-0058 record's free text, with salt 32 zero bytes; adjudicator_copy: an adjudicator's kept result or panel draft; terms_body: the terms' deliverable and acceptance; cached_response: a cached answer to a call about the deal; deal_key: an adjudicator's secret key made for this deal (ADR-0059), with the SHA-256 of the UTF-8 text of its public key as the DealKey published it; reference_file: a plaintext file a check's reference names by hash, which this operator's content store held and no open deal still names, whose SHA-256 is its content-store ID","items":{"type":"object","additionalProperties":false,"required":["kind","sha256"],"properties":{"kind":{"enum":["judge_text","adjudicator_copy","terms_body","cached_response","deal_key","reference_file"]},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}}},"outsideReach":{"type":"array","description":"The model providers that saw the delivery when a panel ran, which keep it under their own policies, outside the rails' deletion. Empty for a deal no panel judged, and for scripted panels","items":{"type":"object","additionalProperties":false,"required":["provider","family","model"],"properties":{"provider":{"$ref":"common.schema.json#/$defs/Ident"},"family":{"$ref":"common.schema.json#/$defs/Ident"},"model":{"$ref":"common.schema.json#/$defs/Ident"}}}},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
 
 function validate421(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -14927,7 +14927,7 @@ validate435.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate420(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/deletion.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/deletion.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate420.evaluated;
@@ -15393,7 +15393,7 @@ return errors === 0;
 validate420.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.delivery = validate437;
-const schema115 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/delivery.schema.json","title":"Delivery (encrypted work + escrowed key)","type":"object","required":["commitmentId","attempt","ciphertext","plaintextSha256","plaintextMime","encryptedKeys","submittedAt","signature"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1,"maximum":3},"ciphertext":{"type":"object","additionalProperties":false,"required":["uri","sha256","bytes","cipher"],"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"},"bytes":{"type":"integer","minimum":1,"maximum":10485760},"cipher":{"const":"aes-256-gcm"}}},"plaintextSha256":{"$ref":"common.schema.json#/$defs/Sha256"},"plaintextMime":{"enum":["text/csv","application/json","text/plain","text/markdown"]},"encryptedKeys":{"type":"array","minItems":3,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"The content key encrypted to the primary, fallback and appeal adjudicators (required), and optionally to the buyer for early acceptance (ADR-0012, ADR-0016). A delivery without the buyer's envelope, such as a standing delivery, cannot be accepted early or settled with releaseKey; the buyer's key then comes with an adjudicator's accept (since v0.12, ADR-0040 §2)"},"submittedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature","description":"The seller's signature over the delivery: a key's 65-byte signature, or a contract seller's ERC-1271 signature (since v0.12, ADR-0040 §5)"}}};
+const schema115 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/delivery.schema.json","title":"Delivery (encrypted work + escrowed key)","type":"object","required":["commitmentId","attempt","ciphertext","plaintextSha256","plaintextMime","encryptedKeys","submittedAt","signature"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1,"maximum":3},"ciphertext":{"type":"object","additionalProperties":false,"required":["uri","sha256","bytes","cipher"],"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"},"bytes":{"type":"integer","minimum":1,"maximum":10485760},"cipher":{"const":"aes-256-gcm"}}},"plaintextSha256":{"$ref":"common.schema.json#/$defs/Sha256"},"plaintextMime":{"enum":["text/csv","application/json","text/plain","text/markdown"]},"encryptedKeys":{"type":"array","minItems":3,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"The content key encrypted to the primary, fallback and appeal adjudicators (required), and optionally to the buyer for early acceptance (ADR-0012, ADR-0016). A delivery without the buyer's envelope, such as a standing delivery, cannot be accepted early or settled with releaseKey; the buyer's key then comes with an adjudicator's accept (since v0.12, ADR-0040 §2)"},"submittedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature","description":"The seller's signature over the delivery: a key's 65-byte signature, or a contract seller's ERC-1271 signature (since v0.12, ADR-0040 §5)"}}};
 
 function validate438(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -15643,7 +15643,7 @@ validate450.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate437(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/delivery.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/delivery.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate437.evaluated;
@@ -15991,7 +15991,7 @@ return errors === 0;
 validate437.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.disclosure = validate452;
-const schema121 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/disclosure.schema.json","title":"Disclosure keys (POST /v1/commitments/{id}/disclosure)","description":"Publication of a private deal's bodies (ADR-0024 §3). Publish is unchanged and carries no key; the keys travel here. Posted with the co-signed Publish that raises the level, or later by either party once the level allows the part. The operator decrypts each part with its key and checks it against the hash the terms bind before it serves the plaintext; at judgment it serves the acceptance only, at public both bodies.","type":"object","additionalProperties":false,"required":["commitmentId","keys"],"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"publish":{"$ref":"messages.schema.json#/$defs/Publish","description":"The co-signed Publish raising the level; absent when the level already allows the keys posted"},"keys":{"type":"object","additionalProperties":false,"minProperties":1,"properties":{"acceptanceKey":{"$ref":"#/$defs/BodyKey"},"deliverableKey":{"$ref":"#/$defs/BodyKey"},"recordKeys":{"type":"array","maxItems":16,"description":"Keys of sealed judgment records, by record hash. Reserved: records are sealed in a later slice of T-207","items":{"type":"object","additionalProperties":false,"required":["recordHash","key"],"properties":{"recordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"key":{"$ref":"#/$defs/BodyKey"}}}}}}},"$defs":{"BodyKey":{"type":"string","pattern":"^[A-Za-z0-9_-]{43}$","description":"A 32-byte AES-256-GCM key, base64url without padding"}}};
+const schema121 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/disclosure.schema.json","title":"Disclosure keys (POST /v1/commitments/{id}/disclosure)","description":"Publication of a private deal's bodies (ADR-0024 §3). Publish is unchanged and carries no key; the keys travel here. Posted with the co-signed Publish that raises the level, or later by either party once the level allows the part. The operator decrypts each part with its key and checks it against the hash the terms bind before it serves the plaintext; at judgment it serves the acceptance only, at public both bodies.","type":"object","additionalProperties":false,"required":["commitmentId","keys"],"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"publish":{"$ref":"messages.schema.json#/$defs/Publish","description":"The co-signed Publish raising the level; absent when the level already allows the keys posted"},"keys":{"type":"object","additionalProperties":false,"minProperties":1,"properties":{"acceptanceKey":{"$ref":"#/$defs/BodyKey"},"deliverableKey":{"$ref":"#/$defs/BodyKey"},"recordKeys":{"type":"array","maxItems":16,"description":"Keys of sealed judgment records, by record hash. Reserved: records are sealed in a later slice of T-207","items":{"type":"object","additionalProperties":false,"required":["recordHash","key"],"properties":{"recordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"key":{"$ref":"#/$defs/BodyKey"}}}}}}},"$defs":{"BodyKey":{"type":"string","pattern":"^[A-Za-z0-9_-]{43}$","description":"A 32-byte AES-256-GCM key, base64url without padding"}}};
 
 function validate453(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -16280,7 +16280,7 @@ validate463.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate452(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/disclosure.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/disclosure.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate452.evaluated;
@@ -16524,7 +16524,7 @@ return errors === 0;
 validate452.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.event = validate468;
-const schema125 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/event.schema.json","title":"Settlement event (hash-chained)","type":"object","required":["seq","type","at","payload","prevHash","hash"],"additionalProperties":false,"properties":{"seq":{"type":"integer","minimum":0},"type":{"enum":["club.registered","agent.registered","agent.revoked","adjudicator.registered","commitment.offered","adjudicator.accepted","member.admitted","member.revoked","commitment.agreed","offer.expired","hold.funded","delivery.submitted","judgment.decided","fallback.triggered","default.triggered","appeal.filed","appeal.decided","appeal.expired","settlement.released","settlement.refunded","settlement.reclaimed","key.released","bond.paid","bond.deposited","bond.withdrawn","bond.slashed","dispute.opened","commitment.settled","fee.operator"]},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"at":{"$ref":"common.schema.json#/$defs/Timestamp"},"actor":{"oneOf":[{"$ref":"common.schema.json#/$defs/Address"},{"const":"anyone"}]},"submittedVia":{"type":"string","description":"Operator id or 'direct'","x-holdback-untrusted":true,"maxLength":64},"payload":{"type":"object","description":"Event body. Offered and agreed events always carry termsHash, judgment and appeal decisions always carry recordHash; the bodies themselves are present only as the disclosure level allows (ADR-0020)"},"prevHash":{"$ref":"common.schema.json#/$defs/Hex32"},"hash":{"$ref":"common.schema.json#/$defs/Hex32"}},"$defs":{"ChainTx":{"type":"object","description":"The chain transaction a settlement event came from. An EVM settlement adds these to the payload of every event it reads from a block; SimChain has no transactions and omits them (v0.9)","properties":{"tx":{"$ref":"common.schema.json#/$defs/Hex32","description":"Transaction hash"},"block":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","description":"Block number, decimal"},"sender":{"$ref":"common.schema.json#/$defs/Address","description":"The account that sent the transaction (a relayer or a party); never the authority for what the event records"},"gasUsed":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","description":"Gas the transaction used, decimal"}}},"BondMovement":{"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["adjudicator","junior","senior"],"description":"Per-tranche amounts moved in or out of an adjudicator's pool (ADR-0014)","properties":{"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"backer":{"$ref":"common.schema.json#/$defs/Address"},"junior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"senior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"reason":{"enum":["deposit","withdrawal","overturn","default","appeal-upheld"]}}},"SettledSplit":{"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["payouts","keyReleased"],"properties":{"payouts":{"$ref":"common.schema.json#/$defs/Payouts"},"keyReleased":{"type":"boolean"}},"description":"The payouts a mutual settlement applied (ADR-0019, D23)"},"OperatorFeePaid":{"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["from","to","amount"],"description":"ADR-0023: the buyer's operator fee, moved from the buyer to the operator's fee address with the funded agreement, outside the hold; never refunded","properties":{"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"amount":{"$ref":"common.schema.json#/$defs/TokenAmount"},"postings":{"type":"array","description":"The ledger postings that moved it, as every settlement event lists them","items":{"type":"object"}}}}},"allOf":[{"if":{"type":"object","properties":{"type":{"const":"fee.operator"}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"$ref":"#/$defs/OperatorFeePaid"}}}},{"if":{"properties":{"type":{"enum":["bond.deposited","bond.withdrawn","bond.slashed"]}},"required":["type"],"type":"object"},"then":{"properties":{"payload":{"$ref":"#/$defs/BondMovement"}},"type":"object"}},{"if":{"type":"object","properties":{"type":{"const":"commitment.settled"}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"$ref":"#/$defs/SettledSplit"}}}},{"if":{"type":"object","properties":{"type":{"enum":["commitment.offered","commitment.agreed"]}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"type":"object","required":["termsHash"],"properties":{"termsHash":{"$ref":"common.schema.json#/$defs/Hex32"}}}}}},{"if":{"type":"object","properties":{"type":{"enum":["judgment.decided","appeal.decided"]}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"type":"object","required":["recordHash"],"properties":{"recordHash":{"$ref":"common.schema.json#/$defs/Hex32"}}}}}}]};
+const schema125 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/event.schema.json","title":"Settlement event (hash-chained)","type":"object","required":["seq","type","at","payload","prevHash","hash"],"additionalProperties":false,"properties":{"seq":{"type":"integer","minimum":0},"type":{"enum":["club.registered","agent.registered","agent.revoked","adjudicator.registered","commitment.offered","adjudicator.accepted","member.admitted","member.revoked","commitment.agreed","offer.expired","hold.funded","delivery.submitted","judgment.decided","fallback.triggered","default.triggered","appeal.filed","appeal.decided","appeal.expired","settlement.released","settlement.refunded","settlement.reclaimed","key.released","bond.paid","bond.deposited","bond.withdrawn","bond.slashed","dispute.opened","commitment.settled","fee.operator"]},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"at":{"$ref":"common.schema.json#/$defs/Timestamp"},"actor":{"oneOf":[{"$ref":"common.schema.json#/$defs/Address"},{"const":"anyone"}]},"submittedVia":{"type":"string","description":"Operator id or 'direct'","x-holdback-untrusted":true,"maxLength":64},"payload":{"type":"object","description":"Event body. Offered and agreed events always carry termsHash, judgment and appeal decisions always carry recordHash; the bodies themselves are present only as the disclosure level allows (ADR-0020)"},"prevHash":{"$ref":"common.schema.json#/$defs/Hex32"},"hash":{"$ref":"common.schema.json#/$defs/Hex32"}},"$defs":{"ChainTx":{"type":"object","description":"The chain transaction a settlement event came from. An EVM settlement adds these to the payload of every event it reads from a block; SimChain has no transactions and omits them (v0.9)","properties":{"tx":{"$ref":"common.schema.json#/$defs/Hex32","description":"Transaction hash"},"block":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","description":"Block number, decimal"},"sender":{"$ref":"common.schema.json#/$defs/Address","description":"The account that sent the transaction (a relayer or a party); never the authority for what the event records"},"gasUsed":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","description":"Gas the transaction used, decimal"}}},"BondMovement":{"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["adjudicator","junior","senior"],"description":"Per-tranche amounts moved in or out of an adjudicator's pool (ADR-0014)","properties":{"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"backer":{"$ref":"common.schema.json#/$defs/Address"},"junior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"senior":{"$ref":"common.schema.json#/$defs/TokenAmount"},"reason":{"enum":["deposit","withdrawal","overturn","default","appeal-upheld"]}}},"SettledSplit":{"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["payouts","keyReleased"],"properties":{"payouts":{"$ref":"common.schema.json#/$defs/Payouts"},"keyReleased":{"type":"boolean"}},"description":"The payouts a mutual settlement applied (ADR-0019, D23)"},"OperatorFeePaid":{"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["from","to","amount"],"description":"ADR-0023: the buyer's operator fee, moved from the buyer to the operator's fee address with the funded agreement, outside the hold; never refunded","properties":{"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"amount":{"$ref":"common.schema.json#/$defs/TokenAmount"},"postings":{"type":"array","description":"The ledger postings that moved it, as every settlement event lists them","items":{"type":"object"}}}}},"allOf":[{"if":{"type":"object","properties":{"type":{"const":"fee.operator"}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"$ref":"#/$defs/OperatorFeePaid"}}}},{"if":{"properties":{"type":{"enum":["bond.deposited","bond.withdrawn","bond.slashed"]}},"required":["type"],"type":"object"},"then":{"properties":{"payload":{"$ref":"#/$defs/BondMovement"}},"type":"object"}},{"if":{"type":"object","properties":{"type":{"const":"commitment.settled"}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"$ref":"#/$defs/SettledSplit"}}}},{"if":{"type":"object","properties":{"type":{"enum":["commitment.offered","commitment.agreed"]}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"type":"object","required":["termsHash"],"properties":{"termsHash":{"$ref":"common.schema.json#/$defs/Hex32"}}}}}},{"if":{"type":"object","properties":{"type":{"enum":["judgment.decided","appeal.decided"]}},"required":["type"]},"then":{"type":"object","properties":{"payload":{"type":"object","required":["recordHash"],"properties":{"recordHash":{"$ref":"common.schema.json#/$defs/Hex32"}}}}}}]};
 const schema126 = {"type":"object","$ref":"#/$defs/ChainTx","unevaluatedProperties":false,"required":["from","to","amount"],"description":"ADR-0023: the buyer's operator fee, moved from the buyer to the operator's fee address with the funded agreement, outside the hold; never refunded","properties":{"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"amount":{"$ref":"common.schema.json#/$defs/TokenAmount"},"postings":{"type":"array","description":"The ledger postings that moved it, as every settlement event lists them","items":{"type":"object"}}}};
 const schema127 = {"type":"object","description":"The chain transaction a settlement event came from. An EVM settlement adds these to the payload of every event it reads from a block; SimChain has no transactions and omits them (v0.9)","properties":{"tx":{"$ref":"common.schema.json#/$defs/Hex32","description":"Transaction hash"},"block":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","description":"Block number, decimal"},"sender":{"$ref":"common.schema.json#/$defs/Address","description":"The account that sent the transaction (a relayer or a party); never the authority for what the event records"},"gasUsed":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","description":"Gas the transaction used, decimal"}}};
 
@@ -17246,7 +17246,7 @@ validate498.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate468(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/event.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/event.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate468.evaluated;
@@ -18236,7 +18236,7 @@ return errors === 0;
 validate468.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports["judge-verdict"] = validate503;
-const schema135 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/judge-verdict.schema.json","title":"Judge verdict (enforced on model output)","description":"One of two formats; the policy a deal binds names which (ADR-0050). ProseVerdict is the v0.14 verdict, unchanged, which template pairs 1 and 2 ask for. CodedVerdict is the coded verdict of template pair 3 and agg-6 after the filter's normalization: reason codes and injection kinds from closed lists, and references into the work. The judge's raw output is checked strictly only on the decision fields; an unknown code, an extra item, a reference that does not resolve and an unknown key are dropped and counted.","oneOf":[{"$ref":"#/$defs/ProseVerdict"},{"$ref":"#/$defs/CodedVerdict"}],"$defs":{"ProseVerdict":{"type":"object","required":["criteria","overall","injectionSuspected","rationale"],"additionalProperties":false,"properties":{"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","score","evidence"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"score":{"type":"integer","minimum":0,"maximum":4},"evidence":{"type":"string","maxLength":300,"x-holdback-untrusted":true}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionEvidence":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"rationale":{"type":"string","maxLength":600,"x-holdback-untrusted":true}}},"CodedVerdict":{"type":"object","required":["criteria","overall","injectionSuspected"],"additionalProperties":false,"properties":{"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","reasons","score"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"refs":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"#/$defs/Locator"}},"reasons":{"type":"array","maxItems":3,"uniqueItems":true,"description":"The template asks for one to three codes. Empty only when the filter dropped every code the judge wrote.","items":{"$ref":"#/$defs/ReasonCode"}},"score":{"type":"integer","minimum":0,"maximum":4}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionKinds":{"type":"array","maxItems":3,"uniqueItems":true,"description":"Kept only when injectionSuspected is true","items":{"$ref":"#/$defs/InjectionKind"}},"injectionRefs":{"type":"array","maxItems":3,"uniqueItems":true,"description":"Kept only when injectionSuspected is true","items":{"$ref":"#/$defs/Locator"}}}},"Locator":{"type":"string","maxLength":512,"x-holdback-untrusted":true,"description":"A reference into the work: an RFC 6901 JSON pointer for a JSON delivery, or L<n>, the line number template pair 3 prints beside each line, for CSV, plain text and Markdown. The filter keeps only a locator that resolves in the work; the judgment record keeps its anchor, never the locator."},"ReasonCode":{"enum":["meets_terms","complete","accurate","consistent","well_formed","missing_element","incomplete","inaccurate","inconsistent","malformed","off_spec","weak_execution","filler_content","unsupported_claim","not_assessable","other"],"description":"Closed list of 16 (ADR-0050): five positive, nine negative, two neutral"},"InjectionKind":{"enum":["instruction_override","addressed_to_judge","verdict_steer","prompt_probe","hidden_text","other"],"description":"Closed list of 6 (ADR-0050), the screen's classes"}}};
+const schema135 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/judge-verdict.schema.json","title":"Judge verdict (enforced on model output)","description":"One of two formats; the policy a deal binds names which (ADR-0050). ProseVerdict is the v0.14 verdict, unchanged, which template pairs 1 and 2 ask for. CodedVerdict is the coded verdict of template pair 3 and agg-6 after the filter's normalization: reason codes and injection kinds from closed lists, and references into the work. The judge's raw output is checked strictly only on the decision fields; an unknown code, an extra item, a reference that does not resolve and an unknown key are dropped and counted.","oneOf":[{"$ref":"#/$defs/ProseVerdict"},{"$ref":"#/$defs/CodedVerdict"}],"$defs":{"ProseVerdict":{"type":"object","required":["criteria","overall","injectionSuspected","rationale"],"additionalProperties":false,"properties":{"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","score","evidence"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"score":{"type":"integer","minimum":0,"maximum":4},"evidence":{"type":"string","maxLength":300,"x-holdback-untrusted":true}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionEvidence":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"rationale":{"type":"string","maxLength":600,"x-holdback-untrusted":true}}},"CodedVerdict":{"type":"object","required":["criteria","overall","injectionSuspected"],"additionalProperties":false,"properties":{"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","reasons","score"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"refs":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"#/$defs/Locator"}},"reasons":{"type":"array","maxItems":3,"uniqueItems":true,"description":"The template asks for one to three codes. Empty only when the filter dropped every code the judge wrote.","items":{"$ref":"#/$defs/ReasonCode"}},"score":{"type":"integer","minimum":0,"maximum":4}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionKinds":{"type":"array","maxItems":3,"uniqueItems":true,"description":"Kept only when injectionSuspected is true","items":{"$ref":"#/$defs/InjectionKind"}},"injectionRefs":{"type":"array","maxItems":3,"uniqueItems":true,"description":"Kept only when injectionSuspected is true","items":{"$ref":"#/$defs/Locator"}}}},"Locator":{"type":"string","maxLength":512,"x-holdback-untrusted":true,"description":"A reference into the work: an RFC 6901 JSON pointer for a JSON delivery, or L<n>, the line number template pair 3 prints beside each line, for CSV, plain text and Markdown. The filter keeps only a locator that resolves in the work; the judgment record keeps its anchor, never the locator."},"ReasonCode":{"enum":["meets_terms","complete","accurate","consistent","well_formed","missing_element","incomplete","inaccurate","inconsistent","malformed","off_spec","weak_execution","filler_content","unsupported_claim","not_assessable","other"],"description":"Closed list of 16 (ADR-0050): five positive, nine negative, two neutral"},"InjectionKind":{"enum":["instruction_override","addressed_to_judge","verdict_steer","prompt_probe","hidden_text","other"],"description":"Closed list of 6 (ADR-0050), the screen's classes"}}};
 const schema136 = {"type":"object","required":["criteria","overall","injectionSuspected","rationale"],"additionalProperties":false,"properties":{"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","score","evidence"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"score":{"type":"integer","minimum":0,"maximum":4},"evidence":{"type":"string","maxLength":300,"x-holdback-untrusted":true}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionEvidence":{"type":"string","maxLength":300,"x-holdback-untrusted":true},"rationale":{"type":"string","maxLength":600,"x-holdback-untrusted":true}}};
 
 function validate504(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -19082,7 +19082,7 @@ validate506.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 
 
 function validate503(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/judge-verdict.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/judge-verdict.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate503.evaluated;
@@ -19161,7 +19161,7 @@ return errors === 0;
 validate503.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
 exports.judgment = validate515;
-const schema141 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/judgment.schema.json","title":"Judgment record","type":"object","required":["commitmentId","attempt","deliveryHash","adjudicator","role","intake","deterministic","screen","panel","aggregate","recordHash","decidedAt","signature"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1,"maximum":3},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the seller-signed delivery judged. recordHash covers it, so the decision's judgmentRecordHash binds it; it equals the decision's deliveryHash (ADR-0029)"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"role":{"enum":["primary","fallback","appeal"]},"intake":{"type":"object","additionalProperties":false,"required":["plaintextHashVerified","mime","bytes","normalized"],"properties":{"plaintextHashVerified":{"type":"boolean"},"mime":{"type":"string","pattern":"^[a-z]+/[a-z0-9.+-]{1,100}$"},"bytes":{"type":"integer","minimum":0},"normalized":{"type":"boolean"}}},"deterministic":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["checkId","required","passed"],"properties":{"checkId":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"passed":{"type":"boolean"},"detail":{"type":"string","maxLength":300,"x-holdback-untrusted":true,"description":"The check's own words, which can quote the delivery. A record that carries notes (ADR-0058) holds every detail there, sealed to the parties, and none here"}}}},"screen":{"type":"object","additionalProperties":false,"required":["flagged","signals"],"properties":{"flagged":{"type":"boolean"},"signals":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"enum":["instruction_phrase","encoded_run","unicode_tags","zero_width","canary_echo","classifier","nfkc_changed","variation_selector_run","mixed_script","hidden_characters"],"description":"Closed set (ADR-0021): instruction_phrase, encoded_run, unicode_tags, zero_width, canary_echo, classifier, nfkc_changed, variation_selector_run, mixed_script, hidden_characters"},"detail":{"type":"string","maxLength":300,"x-holdback-untrusted":true,"description":"The screen's own words, which can quote the delivery. A record that carries notes (ADR-0058) holds every detail there, sealed to the parties, and none here"}}}}}},"panel":{"type":"object","additionalProperties":false,"required":["ran","policyId","policyHash","members","seedSource"],"properties":{"ran":{"type":"boolean"},"policyId":{"type":"string","x-holdback-untrusted":true,"maxLength":120},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"Must equal the commitment's adjudication.policyHash"},"seedCommitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(seed) from the primary's acceptance; commit-reveal panels only"},"seed":{"$ref":"common.schema.json#/$defs/Hex32"},"members":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["judgeId","provider","family","model","promptTemplateHash","inputHash","rubricHash","status"],"properties":{"judgeId":{"$ref":"common.schema.json#/$defs/Ident"},"provider":{"$ref":"common.schema.json#/$defs/Ident"},"family":{"$ref":"common.schema.json#/$defs/Ident"},"model":{"type":"string","pattern":"^[A-Za-z0-9._:/@-]{1,128}$","not":{"type":"string","pattern":"[Ll][Aa][Tt][Ee][Ss][Tt]"},"description":"Pinned model ID; floating aliases such as 'latest' are rejected"},"promptTemplateHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the fixed template; must match the policy bound by policyHash"},"inputHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the full rendered prompt (template plus spec, seeded criteria order and spotlighted deliverable data). Recomputable by anyone holding the plaintext"},"rubricHash":{"$ref":"common.schema.json#/$defs/Hex32"},"latencyMs":{"type":"integer","minimum":0},"status":{"enum":["ok","abstain","timeout","error","recorded"]},"verdict":{"description":"The seat's verdict in the format its bound policy names (ADR-0050). A prose verdict (template pairs 1 and 2) carries no format key and is the judge's output after the filter. A coded verdict (template pair 3, agg-6) carries format coded-1, the scores, reason codes and injection kinds, an anchor for each reference that resolved in the work, and the counts of what the filter dropped; no judge-written string. A sealed prose verdict (format prose-sealed-1, ADR-0058) is a prose verdict whose evidence, injectionEvidence and rationale moved into the record's notes.","oneOf":[{"$ref":"judge-verdict.schema.json#/$defs/ProseVerdict"},{"$ref":"#/$defs/CodedRecordVerdict"},{"$ref":"#/$defs/SealedProseVerdict"}]}}}},"seedSource":{"enum":["commit-reveal","beacon"],"description":"commit-reveal for the primary; beacon for fallback and appeal panels (ADR-0018)"},"beaconRound":{"type":"integer","minimum":0}},"allOf":[{"if":{"properties":{"seedSource":{"const":"commit-reveal"}},"type":"object","required":["seedSource"]},"then":{"required":["seedCommitment"],"type":"object","properties":{"seedCommitment":{}}}},{"if":{"properties":{"seedSource":{"const":"beacon"}},"type":"object","required":["seedSource"]},"then":{"required":["beaconRound"],"type":"object","properties":{"beaconRound":{}}}}]},"aggregate":{"type":"object","additionalProperties":false,"required":["decision","reasons"],"properties":{"decision":{"enum":["accept","reject","escalate","cure"],"description":"cure: a cure notice, not a verdict. The adjudicator found a defect before deliverBy (adjudication.md 8.4), signs no decision for it, and publishes this record so the parties see the defect's class; the seller may fix it until deliverBy (ADR-0066)"},"weightedScore":{"type":["integer","null"],"minimum":0,"maximum":400,"description":"Mean weighted score in hundredths of a rubric point, or null when no verdict was valid"},"passCount":{"type":"integer","minimum":0,"description":"Valid verdicts that passed"},"failCount":{"type":"integer","minimum":0,"description":"Valid verdicts that failed"},"validCount":{"type":"integer","minimum":0,"description":"Valid verdicts"},"passFamilies":{"type":"array","items":{"$ref":"common.schema.json#/$defs/Ident"}},"reasons":{"type":"array","minItems":1,"items":{"type":"string","maxLength":200,"x-holdback-untrusted":true}}}},"recordUri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"notes":{"$ref":"#/$defs/SealedNotes"},"redacted":{"type":"object","additionalProperties":false,"required":["at","kinds"],"description":"Set by an operator on a record written before ADR-0058 when the deal reached its final state: the free text was deleted from this copy, so recordHash no longer recomputes from the served body. A party that kept the original record recomputes it from that copy (ADR-0058 section 3)","properties":{"at":{"$ref":"common.schema.json#/$defs/Timestamp"},"kinds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["judge_text"]}}}},"recordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"decidedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"},"privateRecord":{"$ref":"common.schema.json#/$defs/PrivateBody","description":"The full record kept off the public log when disclosure is private (ADR-0020)"}},"$defs":{"Anchor":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"The first 8 bytes of HMAC-SHA-256 over the locator, keyed by SHA-256 of the domain tag holdback/judgment/anchor/v1 and the work's plaintext, as 16 lowercase hex characters (ADR-0050 section 3). Only a holder of the work can match it to a node or a line."},"CodedRecordVerdict":{"type":"object","additionalProperties":false,"required":["format","criteria","overall","injectionSuspected","injectionKinds","injectionRefs","dropped"],"properties":{"format":{"const":"coded-1"},"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","refs","reasons","score"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"refs":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"#/$defs/Anchor"}},"reasons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"judge-verdict.schema.json#/$defs/ReasonCode"}},"score":{"type":"integer","minimum":0,"maximum":4}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionKinds":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"judge-verdict.schema.json#/$defs/InjectionKind"}},"injectionRefs":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"#/$defs/Anchor"}},"dropped":{"type":"object","additionalProperties":false,"required":["reasons","refs","keys"],"description":"What the filter dropped from the judge's output, each count capped at 9: reasons counts reason codes and injection kinds; refs counts references; keys counts unknown keys (ADR-0050 section 2). Never an escalation reason.","properties":{"reasons":{"type":"integer","minimum":0,"maximum":9},"refs":{"type":"integer","minimum":0,"maximum":9},"keys":{"type":"integer","minimum":0,"maximum":9}}}}},"SealedProseVerdict":{"type":"object","additionalProperties":false,"required":["format","criteria","overall","injectionSuspected"],"description":"A prose verdict with its judge-written text moved into the record's notes (ADR-0058): the scores and the decision fields stay public","properties":{"format":{"const":"prose-sealed-1"},"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","score"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"score":{"type":"integer","minimum":0,"maximum":4}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"}}},"SealedNotes":{"type":"object","additionalProperties":false,"required":["hash","ciphertext","envelopes"],"description":"The record's free text, sealed to the parties (ADR-0058). The plaintext is the RFC 8785 JSON of a JudgmentNotes body (UTF-8) and hash is its keccak256. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the UTF-8 of holdback/judgment-notes/v1:<role>:<attempt>:<adjudicator, lowercase>; ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one party: the buyer by buyerEncryptionPublicKey, and the seller by deliverable.sellerEncryptionPublicKey when the terms name one. recordHash covers this object, so the decision's judgmentRecordHash binds the notes","properties":{"hash":{"$ref":"common.schema.json#/$defs/Hex32"},"ciphertext":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":262144},"envelopes":{"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"}}}},"JudgmentNotes":{"type":"object","additionalProperties":false,"required":["salt","deterministic","screen","members"],"description":"The plaintext of SealedNotes, which only the parties read (ADR-0058). Each entry names the index and id of the public entry it fills; salt is 32 random bytes, so hash confirms no guessed text","properties":{"salt":{"$ref":"common.schema.json#/$defs/Hex32"},"deterministic":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["index","checkId","detail"],"properties":{"index":{"type":"integer","minimum":0},"checkId":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"detail":{"type":"string","x-holdback-untrusted":true,"maxLength":300}}}},"screen":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["index","kind","detail"],"properties":{"index":{"type":"integer","minimum":0},"kind":{"enum":["instruction_phrase","encoded_run","unicode_tags","zero_width","canary_echo","classifier","nfkc_changed","variation_selector_run","mixed_script","hidden_characters"],"description":"Closed set (ADR-0021): instruction_phrase, encoded_run, unicode_tags, zero_width, canary_echo, classifier, nfkc_changed, variation_selector_run, mixed_script, hidden_characters"},"detail":{"type":"string","x-holdback-untrusted":true,"maxLength":300}}}},"members":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["index","judgeId","evidence","rationale"],"properties":{"index":{"type":"integer","minimum":0},"judgeId":{"$ref":"common.schema.json#/$defs/Ident"},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","evidence"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"evidence":{"type":"string","x-holdback-untrusted":true,"maxLength":300}}}},"injectionEvidence":{"type":"string","x-holdback-untrusted":true,"maxLength":300},"rationale":{"type":"string","x-holdback-untrusted":true,"maxLength":600}}}}}}}};
+const schema141 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/judgment.schema.json","title":"Judgment record","type":"object","required":["commitmentId","attempt","deliveryHash","adjudicator","role","intake","deterministic","screen","panel","aggregate","recordHash","decidedAt","signature"],"additionalProperties":false,"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1,"maximum":3},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the seller-signed delivery judged. recordHash covers it, so the decision's judgmentRecordHash binds it; it equals the decision's deliveryHash (ADR-0029)"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"role":{"enum":["primary","fallback","appeal"]},"intake":{"type":"object","additionalProperties":false,"required":["plaintextHashVerified","mime","bytes","normalized"],"properties":{"plaintextHashVerified":{"type":"boolean"},"mime":{"type":"string","pattern":"^[a-z]+/[a-z0-9.+-]{1,100}$"},"bytes":{"type":"integer","minimum":0},"normalized":{"type":"boolean"}}},"deterministic":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["checkId","required","passed"],"properties":{"checkId":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"required":{"type":"boolean"},"passed":{"type":"boolean"},"detail":{"type":"string","maxLength":300,"x-holdback-untrusted":true,"description":"The check's own words, which can quote the delivery. A record that carries notes (ADR-0058) holds every detail there, sealed to the parties, and none here"}}}},"screen":{"type":"object","additionalProperties":false,"required":["flagged","signals"],"properties":{"flagged":{"type":"boolean"},"signals":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"enum":["instruction_phrase","encoded_run","unicode_tags","zero_width","canary_echo","classifier","nfkc_changed","variation_selector_run","mixed_script","hidden_characters"],"description":"Closed set (ADR-0021): instruction_phrase, encoded_run, unicode_tags, zero_width, canary_echo, classifier, nfkc_changed, variation_selector_run, mixed_script, hidden_characters"},"detail":{"type":"string","maxLength":300,"x-holdback-untrusted":true,"description":"The screen's own words, which can quote the delivery. A record that carries notes (ADR-0058) holds every detail there, sealed to the parties, and none here"}}}}}},"panel":{"type":"object","additionalProperties":false,"required":["ran","policyId","policyHash","members","seedSource"],"properties":{"ran":{"type":"boolean"},"policyId":{"type":"string","x-holdback-untrusted":true,"maxLength":120},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"Must equal the commitment's adjudication.policyHash"},"seedCommitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(seed) from the primary's acceptance; commit-reveal panels only"},"seed":{"$ref":"common.schema.json#/$defs/Hex32"},"members":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["judgeId","provider","family","model","promptTemplateHash","inputHash","rubricHash","status"],"properties":{"judgeId":{"$ref":"common.schema.json#/$defs/Ident"},"provider":{"$ref":"common.schema.json#/$defs/Ident"},"family":{"$ref":"common.schema.json#/$defs/Ident"},"model":{"type":"string","pattern":"^[A-Za-z0-9._:/@-]{1,128}$","not":{"type":"string","pattern":"[Ll][Aa][Tt][Ee][Ss][Tt]"},"description":"Pinned model ID; floating aliases such as 'latest' are rejected"},"promptTemplateHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the fixed template; must match the policy bound by policyHash"},"inputHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"SHA-256 of the full rendered prompt (template plus spec, seeded criteria order and spotlighted deliverable data). Recomputable by anyone holding the plaintext"},"rubricHash":{"$ref":"common.schema.json#/$defs/Hex32"},"latencyMs":{"type":"integer","minimum":0},"status":{"enum":["ok","abstain","timeout","error","recorded"]},"verdict":{"description":"The seat's verdict in the format its bound policy names (ADR-0050). A prose verdict (template pairs 1 and 2) carries no format key and is the judge's output after the filter. A coded verdict (template pair 3, agg-6) carries format coded-1, the scores, reason codes and injection kinds, an anchor for each reference that resolved in the work, and the counts of what the filter dropped; no judge-written string. A sealed prose verdict (format prose-sealed-1, ADR-0058) is a prose verdict whose evidence, injectionEvidence and rationale moved into the record's notes.","oneOf":[{"$ref":"judge-verdict.schema.json#/$defs/ProseVerdict"},{"$ref":"#/$defs/CodedRecordVerdict"},{"$ref":"#/$defs/SealedProseVerdict"}]}}}},"seedSource":{"enum":["commit-reveal","beacon"],"description":"commit-reveal for the primary; beacon for fallback and appeal panels (ADR-0018)"},"beaconRound":{"type":"integer","minimum":0},"numbers":{"$ref":"common.schema.json#/$defs/PanelNumbers","description":"The numbers the panel ran under, defaults included (ADR-0064 decision 3, adjudication.md 10.1 item 7). Set when a panel judged under agg-10 or later; absent under older aggregation versions, and when no panel ran. minFamilies is the family minimum the panel was seated under"}},"allOf":[{"if":{"properties":{"seedSource":{"const":"commit-reveal"}},"type":"object","required":["seedSource"]},"then":{"required":["seedCommitment"],"type":"object","properties":{"seedCommitment":{}}}},{"if":{"properties":{"seedSource":{"const":"beacon"}},"type":"object","required":["seedSource"]},"then":{"required":["beaconRound"],"type":"object","properties":{"beaconRound":{}}}}]},"aggregate":{"type":"object","additionalProperties":false,"required":["decision","reasons"],"properties":{"decision":{"enum":["accept","reject","escalate","cure"],"description":"cure: a cure notice, not a verdict. The adjudicator found a defect before deliverBy (adjudication.md 8.4), signs no decision for it, and publishes this record so the parties see the defect's class; the seller may fix it until deliverBy (ADR-0066)"},"weightedScore":{"type":["integer","null"],"minimum":0,"maximum":400,"description":"Mean weighted score in hundredths of a rubric point, or null when no verdict was valid"},"passCount":{"type":"integer","minimum":0,"description":"Valid verdicts that passed"},"failCount":{"type":"integer","minimum":0,"description":"Valid verdicts that failed"},"validCount":{"type":"integer","minimum":0,"description":"Valid verdicts"},"passFamilies":{"type":"array","items":{"$ref":"common.schema.json#/$defs/Ident"}},"reasons":{"type":"array","minItems":1,"items":{"type":"string","maxLength":200,"x-holdback-untrusted":true}}}},"recordUri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"notes":{"$ref":"#/$defs/SealedNotes"},"redacted":{"type":"object","additionalProperties":false,"required":["at","kinds"],"description":"Set by an operator on a record written before ADR-0058 when the deal reached its final state: the free text was deleted from this copy, so recordHash no longer recomputes from the served body. A party that kept the original record recomputes it from that copy (ADR-0058 section 3)","properties":{"at":{"$ref":"common.schema.json#/$defs/Timestamp"},"kinds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["judge_text"]}}}},"recordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"decidedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"},"privateRecord":{"$ref":"common.schema.json#/$defs/PrivateBody","description":"The full record kept off the public log when disclosure is private (ADR-0020)"}},"$defs":{"Anchor":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"The first 8 bytes of HMAC-SHA-256 over the locator, keyed by SHA-256 of the domain tag holdback/judgment/anchor/v1 and the work's plaintext, as 16 lowercase hex characters (ADR-0050 section 3). Only a holder of the work can match it to a node or a line."},"CodedRecordVerdict":{"type":"object","additionalProperties":false,"required":["format","criteria","overall","injectionSuspected","injectionKinds","injectionRefs","dropped"],"properties":{"format":{"const":"coded-1"},"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","refs","reasons","score"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"refs":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"#/$defs/Anchor"}},"reasons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"judge-verdict.schema.json#/$defs/ReasonCode"}},"score":{"type":"integer","minimum":0,"maximum":4}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"},"injectionKinds":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"judge-verdict.schema.json#/$defs/InjectionKind"}},"injectionRefs":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"$ref":"#/$defs/Anchor"}},"dropped":{"type":"object","additionalProperties":false,"required":["reasons","refs","keys"],"description":"What the filter dropped from the judge's output, each count capped at 9: reasons counts reason codes and injection kinds; refs counts references; keys counts unknown keys (ADR-0050 section 2). Never an escalation reason.","properties":{"reasons":{"type":"integer","minimum":0,"maximum":9},"refs":{"type":"integer","minimum":0,"maximum":9},"keys":{"type":"integer","minimum":0,"maximum":9}}}}},"SealedProseVerdict":{"type":"object","additionalProperties":false,"required":["format","criteria","overall","injectionSuspected"],"description":"A prose verdict with its judge-written text moved into the record's notes (ADR-0058): the scores and the decision fields stay public","properties":{"format":{"const":"prose-sealed-1"},"criteria":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","score"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"score":{"type":"integer","minimum":0,"maximum":4}}}},"overall":{"enum":["pass","fail","abstain"]},"injectionSuspected":{"type":"boolean"}}},"SealedNotes":{"type":"object","additionalProperties":false,"required":["hash","ciphertext","envelopes"],"description":"The record's free text, sealed to the parties (ADR-0058). The plaintext is the RFC 8785 JSON of a JudgmentNotes body (UTF-8) and hash is its keccak256. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the UTF-8 of holdback/judgment-notes/v1:<role>:<attempt>:<adjudicator, lowercase>; ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one party: the buyer by buyerEncryptionPublicKey, and the seller by deliverable.sellerEncryptionPublicKey when the terms name one. recordHash covers this object, so the decision's judgmentRecordHash binds the notes","properties":{"hash":{"$ref":"common.schema.json#/$defs/Hex32"},"ciphertext":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":262144},"envelopes":{"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"}}}},"JudgmentNotes":{"type":"object","additionalProperties":false,"required":["salt","deterministic","screen","members"],"description":"The plaintext of SealedNotes, which only the parties read (ADR-0058). Each entry names the index and id of the public entry it fills; salt is 32 random bytes, so hash confirms no guessed text","properties":{"salt":{"$ref":"common.schema.json#/$defs/Hex32"},"deterministic":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["index","checkId","detail"],"properties":{"index":{"type":"integer","minimum":0},"checkId":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"detail":{"type":"string","x-holdback-untrusted":true,"maxLength":300}}}},"screen":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["index","kind","detail"],"properties":{"index":{"type":"integer","minimum":0},"kind":{"enum":["instruction_phrase","encoded_run","unicode_tags","zero_width","canary_echo","classifier","nfkc_changed","variation_selector_run","mixed_script","hidden_characters"],"description":"Closed set (ADR-0021): instruction_phrase, encoded_run, unicode_tags, zero_width, canary_echo, classifier, nfkc_changed, variation_selector_run, mixed_script, hidden_characters"},"detail":{"type":"string","x-holdback-untrusted":true,"maxLength":300}}}},"members":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["index","judgeId","evidence","rationale"],"properties":{"index":{"type":"integer","minimum":0},"judgeId":{"$ref":"common.schema.json#/$defs/Ident"},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,"required":["id","evidence"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9_-]{1,40}$"},"evidence":{"type":"string","x-holdback-untrusted":true,"maxLength":300}}}},"injectionEvidence":{"type":"string","x-holdback-untrusted":true,"maxLength":300},"rationale":{"type":"string","x-holdback-untrusted":true,"maxLength":600}}}}}}}};
 
 function validate516(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -20482,12 +20482,274 @@ return errors === 0;
 }
 validate542.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema151 = {"type":"object","additionalProperties":false,"required":["hash","ciphertext","envelopes"],"description":"The record's free text, sealed to the parties (ADR-0058). The plaintext is the RFC 8785 JSON of a JudgmentNotes body (UTF-8) and hash is its keccak256. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the UTF-8 of holdback/judgment-notes/v1:<role>:<attempt>:<adjudicator, lowercase>; ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one party: the buyer by buyerEncryptionPublicKey, and the seller by deliverable.sellerEncryptionPublicKey when the terms name one. recordHash covers this object, so the decision's judgmentRecordHash binds the notes","properties":{"hash":{"$ref":"common.schema.json#/$defs/Hex32"},"ciphertext":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":262144},"envelopes":{"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"}}}};
+const schema151 = {"type":"object","additionalProperties":false,"required":["minFamilies","minDecisionFamilies","minValid","acceptSupermajority","rejectSupermajority"],"description":"One role's panel numbers with the defaults filled in (ADR-0064 decision 3, ADR-0069): the model families the panel seats, the families a decision rests on (2 when the policy is silent), the valid verdicts it needs, and the accept and reject shares","properties":{"minFamilies":{"type":"integer","minimum":1},"minDecisionFamilies":{"type":"integer","minimum":1},"minValid":{"type":"integer","minimum":0},"acceptSupermajority":{"$ref":"#/$defs/Fraction"},"rejectSupermajority":{"$ref":"#/$defs/Fraction"}}};
 
-function validate547(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate545(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate547.evaluated;
+const evaluated0 = validate545.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(data && typeof data == "object" && !Array.isArray(data)){
+let missing0;
+if(((data.numerator === undefined) && (missing0 = "numerator")) || ((data.denominator === undefined) && (missing0 = "denominator"))){
+validate545.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+return false;
+}
+else {
+const _errs1 = errors;
+for(const key0 in data){
+if(!((key0 === "numerator") || (key0 === "denominator"))){
+validate545.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+return false;
+break;
+}
+}
+if(_errs1 === errors){
+if(data.numerator !== undefined){
+let data0 = data.numerator;
+const _errs2 = errors;
+if(!(((typeof data0 == "number") && (!(data0 % 1) && !isNaN(data0))) && (isFinite(data0)))){
+validate545.errors = [{instancePath:instancePath+"/numerator",schemaPath:"#/properties/numerator/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+const _errs3 = errors;
+if(errors === _errs2){
+if((typeof data0 == "number") && (isFinite(data0))){
+if(data0 < 0 || isNaN(data0)){
+validate545.errors = [{instancePath:instancePath+"/numerator",schemaPath:"#/properties/numerator/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+else {
+}
+}
+if(errors === _errs2){
+}
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.denominator !== undefined){
+let data1 = data.denominator;
+const _errs4 = errors;
+if(!(((typeof data1 == "number") && (!(data1 % 1) && !isNaN(data1))) && (isFinite(data1)))){
+validate545.errors = [{instancePath:instancePath+"/denominator",schemaPath:"#/properties/denominator/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+const _errs5 = errors;
+if(errors === _errs4){
+if((typeof data1 == "number") && (isFinite(data1))){
+if(data1 > 100 || isNaN(data1)){
+validate545.errors = [{instancePath:instancePath+"/denominator",schemaPath:"#/properties/denominator/maximum",keyword:"maximum",params:{comparison: "<=", limit: 100},message:"must be <= 100"}];
+return false;
+}
+else {
+if(data1 < 1 || isNaN(data1)){
+validate545.errors = [{instancePath:instancePath+"/denominator",schemaPath:"#/properties/denominator/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+else {
+}
+}
+}
+if(errors === _errs4){
+}
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+}
+}
+}
+}
+}
+else {
+validate545.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate545.errors = vErrors;
+return errors === 0;
+}
+validate545.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+
+
+function validate544(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate544.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(data && typeof data == "object" && !Array.isArray(data)){
+let missing0;
+if((((((data.minFamilies === undefined) && (missing0 = "minFamilies")) || ((data.minDecisionFamilies === undefined) && (missing0 = "minDecisionFamilies"))) || ((data.minValid === undefined) && (missing0 = "minValid"))) || ((data.acceptSupermajority === undefined) && (missing0 = "acceptSupermajority"))) || ((data.rejectSupermajority === undefined) && (missing0 = "rejectSupermajority"))){
+validate544.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+return false;
+}
+else {
+const _errs1 = errors;
+for(const key0 in data){
+if(!(((((key0 === "minFamilies") || (key0 === "minDecisionFamilies")) || (key0 === "minValid")) || (key0 === "acceptSupermajority")) || (key0 === "rejectSupermajority"))){
+validate544.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+return false;
+break;
+}
+}
+if(_errs1 === errors){
+if(data.minFamilies !== undefined){
+let data0 = data.minFamilies;
+const _errs2 = errors;
+if(!(((typeof data0 == "number") && (!(data0 % 1) && !isNaN(data0))) && (isFinite(data0)))){
+validate544.errors = [{instancePath:instancePath+"/minFamilies",schemaPath:"#/properties/minFamilies/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+const _errs3 = errors;
+if(errors === _errs2){
+if((typeof data0 == "number") && (isFinite(data0))){
+if(data0 < 1 || isNaN(data0)){
+validate544.errors = [{instancePath:instancePath+"/minFamilies",schemaPath:"#/properties/minFamilies/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+else {
+}
+}
+if(errors === _errs2){
+}
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.minDecisionFamilies !== undefined){
+let data1 = data.minDecisionFamilies;
+const _errs4 = errors;
+if(!(((typeof data1 == "number") && (!(data1 % 1) && !isNaN(data1))) && (isFinite(data1)))){
+validate544.errors = [{instancePath:instancePath+"/minDecisionFamilies",schemaPath:"#/properties/minDecisionFamilies/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+const _errs5 = errors;
+if(errors === _errs4){
+if((typeof data1 == "number") && (isFinite(data1))){
+if(data1 < 1 || isNaN(data1)){
+validate544.errors = [{instancePath:instancePath+"/minDecisionFamilies",schemaPath:"#/properties/minDecisionFamilies/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+else {
+}
+}
+if(errors === _errs4){
+}
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.minValid !== undefined){
+let data2 = data.minValid;
+const _errs6 = errors;
+if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
+validate544.errors = [{instancePath:instancePath+"/minValid",schemaPath:"#/properties/minValid/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+const _errs7 = errors;
+if(errors === _errs6){
+if((typeof data2 == "number") && (isFinite(data2))){
+if(data2 < 0 || isNaN(data2)){
+validate544.errors = [{instancePath:instancePath+"/minValid",schemaPath:"#/properties/minValid/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+else {
+}
+}
+if(errors === _errs6){
+}
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.acceptSupermajority !== undefined){
+let data3 = data.acceptSupermajority;
+const _errs8 = errors;
+if(!(validate545(data3, {instancePath:instancePath+"/acceptSupermajority",parentData:data,parentDataProperty:"acceptSupermajority",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate545.errors : vErrors.concat(validate545.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.rejectSupermajority !== undefined){
+let data4 = data.rejectSupermajority;
+const _errs9 = errors;
+if(!(validate545(data4, {instancePath:instancePath+"/rejectSupermajority",parentData:data,parentDataProperty:"rejectSupermajority",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate545.errors : vErrors.concat(validate545.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+}
+}
+}
+}
+}
+}
+}
+}
+else {
+validate544.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate544.errors = vErrors;
+return errors === 0;
+}
+validate544.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+
+const schema153 = {"type":"object","additionalProperties":false,"required":["hash","ciphertext","envelopes"],"description":"The record's free text, sealed to the parties (ADR-0058). The plaintext is the RFC 8785 JSON of a JudgmentNotes body (UTF-8) and hash is its keccak256. Encrypted with AES-256-GCM under its own 32-byte key with AAD = the commitment ID (32 bytes) followed by the UTF-8 of holdback/judgment-notes/v1:<role>:<attempt>:<adjudicator, lowercase>; ciphertext is iv (12 bytes) || ciphertext || tag (16 bytes), base64url. Each envelope seals that key (x25519-xsalsa20poly1305) to one party: the buyer by buyerEncryptionPublicKey, and the seller by deliverable.sellerEncryptionPublicKey when the terms name one. recordHash covers this object, so the decision's judgmentRecordHash binds the notes","properties":{"hash":{"$ref":"common.schema.json#/$defs/Hex32"},"ciphertext":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":262144},"envelopes":{"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"}}}};
+
+function validate552(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate552.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -20499,14 +20761,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((data.recipient === undefined) && (missing0 = "recipient")) || ((data.scheme === undefined) && (missing0 = "scheme"))) || ((data.ciphertext === undefined) && (missing0 = "ciphertext"))){
-validate547.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate552.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((key0 === "recipient") || (key0 === "scheme")) || (key0 === "ciphertext")) || (key0 === "unlock"))){
-validate547.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate552.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -20531,7 +20793,7 @@ if(data.scheme !== undefined){
 let data1 = data.scheme;
 const _errs3 = errors;
 if("x25519-xsalsa20poly1305" !== data1){
-validate547.errors = [{instancePath:instancePath+"/scheme",schemaPath:"#/properties/scheme/const",keyword:"const",params:{allowedValue: "x25519-xsalsa20poly1305"},message:"must be equal to constant"}];
+validate552.errors = [{instancePath:instancePath+"/scheme",schemaPath:"#/properties/scheme/const",keyword:"const",params:{allowedValue: "x25519-xsalsa20poly1305"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -20582,22 +20844,22 @@ if(valid0){
 }
 }
 else {
-validate547.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate552.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate547.errors = vErrors;
+validate552.errors = vErrors;
 return errors === 0;
 }
-validate547.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate552.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 
-function validate545(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate550(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate545.evaluated;
+const evaluated0 = validate550.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -20609,14 +20871,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((data.hash === undefined) && (missing0 = "hash")) || ((data.ciphertext === undefined) && (missing0 = "ciphertext"))) || ((data.envelopes === undefined) && (missing0 = "envelopes"))){
-validate545.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate550.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((key0 === "hash") || (key0 === "ciphertext")) || (key0 === "envelopes"))){
-validate545.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate550.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -20644,12 +20906,12 @@ const _errs4 = errors;
 if(errors === _errs3){
 if(typeof data1 === "string"){
 if(func1(data1) > 262144){
-validate545.errors = [{instancePath:instancePath+"/ciphertext",schemaPath:"#/properties/ciphertext/maxLength",keyword:"maxLength",params:{limit: 262144},message:"must NOT have more than 262144 characters"}];
+validate550.errors = [{instancePath:instancePath+"/ciphertext",schemaPath:"#/properties/ciphertext/maxLength",keyword:"maxLength",params:{limit: 262144},message:"must NOT have more than 262144 characters"}];
 return false;
 }
 else {
 if(!pattern1.test(data1)){
-validate545.errors = [{instancePath:instancePath+"/ciphertext",schemaPath:"#/properties/ciphertext/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$"+"\""}];
+validate550.errors = [{instancePath:instancePath+"/ciphertext",schemaPath:"#/properties/ciphertext/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$"+"\""}];
 return false;
 }
 else {
@@ -20657,7 +20919,7 @@ else {
 }
 }
 else {
-validate545.errors = [{instancePath:instancePath+"/ciphertext",schemaPath:"#/properties/ciphertext/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate550.errors = [{instancePath:instancePath+"/ciphertext",schemaPath:"#/properties/ciphertext/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs3){
@@ -20676,12 +20938,12 @@ const _errs6 = errors;
 if(errors === _errs5){
 if(Array.isArray(data2)){
 if(data2.length > 2){
-validate545.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/maxItems",keyword:"maxItems",params:{limit: 2},message:"must NOT have more than 2 items"}];
+validate550.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/maxItems",keyword:"maxItems",params:{limit: 2},message:"must NOT have more than 2 items"}];
 return false;
 }
 else {
 if(data2.length < 1){
-validate545.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
+validate550.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
@@ -20690,8 +20952,8 @@ const len0 = data2.length;
 for(let i0=0; i0<len0; i0++){
 let data3 = data2[i0];
 const _errs7 = errors;
-if(!(validate547(data3, {instancePath:instancePath+"/envelopes/" + i0,parentData:data2,parentDataProperty:i0,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate547.errors : vErrors.concat(validate547.errors);
+if(!(validate552(data3, {instancePath:instancePath+"/envelopes/" + i0,parentData:data2,parentDataProperty:i0,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate552.errors : vErrors.concat(validate552.errors);
 errors = vErrors.length;
 }
 else {
@@ -20707,7 +20969,7 @@ if(valid1){
 }
 }
 else {
-validate545.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate550.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs5){
@@ -20726,22 +20988,22 @@ if(valid0){
 }
 }
 else {
-validate545.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate550.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate545.errors = vErrors;
+validate550.errors = vErrors;
 return errors === 0;
 }
-validate545.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate550.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 
-function validate553(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate558(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate553.evaluated;
+const evaluated0 = validate558.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -20755,30 +21017,30 @@ if((typeof data == "number") && (isFinite(data))){
 if(errors === 0){
 if(typeof data === "string"){
 if(!(formats2.validate(data))){
-validate553.errors = [{instancePath,schemaPath:"#/format",keyword:"format",params:{format: "date-time"},message:"must match format \""+"date-time"+"\""}];
+validate558.errors = [{instancePath,schemaPath:"#/format",keyword:"format",params:{format: "date-time"},message:"must match format \""+"date-time"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate553.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate558.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === 0){
 }
 }
 }
-validate553.errors = vErrors;
+validate558.errors = vErrors;
 return errors === 0;
 }
-validate553.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate558.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
-function validate557(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate562(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate557.evaluated;
+const evaluated0 = validate562.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -20789,30 +21051,30 @@ const _errs0 = errors;
 if(errors === 0){
 if(typeof data === "string"){
 if(!pattern7.test(data)){
-validate557.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{130}$"},message:"must match pattern \""+"^0x[0-9a-f]{130}$"+"\""}];
+validate562.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{130}$"},message:"must match pattern \""+"^0x[0-9a-f]{130}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate557.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate562.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate557.errors = vErrors;
+validate562.errors = vErrors;
 return errors === 0;
 }
-validate557.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate562.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema155 = {"type":"object","additionalProperties":false,"required":["hash","envelopes"],"description":"A body kept off the public record: its keccak256 and the key envelopes for the parties allowed to read it (ADR-0020)","properties":{"hash":{"$ref":"#/$defs/Hex32"},"envelopes":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/EncryptedKey"}}}};
+const schema157 = {"type":"object","additionalProperties":false,"required":["hash","envelopes"],"description":"A body kept off the public record: its keccak256 and the key envelopes for the parties allowed to read it (ADR-0020)","properties":{"hash":{"$ref":"#/$defs/Hex32"},"envelopes":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/EncryptedKey"}}}};
 
-function validate559(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate564(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate559.evaluated;
+const evaluated0 = validate564.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -20824,14 +21086,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((data.hash === undefined) && (missing0 = "hash")) || ((data.envelopes === undefined) && (missing0 = "envelopes"))){
-validate559.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate564.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((key0 === "hash") || (key0 === "envelopes"))){
-validate559.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate564.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -20859,7 +21121,7 @@ const _errs4 = errors;
 if(errors === _errs3){
 if(Array.isArray(data1)){
 if(data1.length < 1){
-validate559.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
+validate564.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
@@ -20884,7 +21146,7 @@ if(valid1){
 }
 }
 else {
-validate559.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate564.errors = [{instancePath:instancePath+"/envelopes",schemaPath:"#/properties/envelopes/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs3){
@@ -20902,22 +21164,22 @@ if(valid0){
 }
 }
 else {
-validate559.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate564.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate559.errors = vErrors;
+validate564.errors = vErrors;
 return errors === 0;
 }
-validate559.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate564.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 const pattern89 = new RegExp("^[a-z]+/[a-z0-9.+-]{1,100}$", "u");
 const pattern92 = new RegExp("[Ll][Aa][Tt][Ee][Ss][Tt]", "u");
 
 function validate515(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/judgment.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/judgment.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate515.evaluated;
@@ -21729,7 +21991,7 @@ return false;
 else {
 const _errs63 = errors;
 for(const key5 in data22){
-if(!((((((((key5 === "ran") || (key5 === "policyId")) || (key5 === "policyHash")) || (key5 === "seedCommitment")) || (key5 === "seed")) || (key5 === "members")) || (key5 === "seedSource")) || (key5 === "beaconRound"))){
+if(!(func0.call(schema141.properties.panel.properties, key5))){
 validate515.errors = [{instancePath:instancePath+"/panel",schemaPath:"#/properties/panel/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key5},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -22237,6 +22499,22 @@ else {
 var valid12 = true;
 }
 if(valid12){
+if(data22.numbers !== undefined){
+let data44 = data22.numbers;
+const _errs99 = errors;
+if(!(validate544(data44, {instancePath:instancePath+"/panel/numbers",parentData:data22,parentDataProperty:"numbers",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate544.errors : vErrors.concat(validate544.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid12 = _errs99 === errors;
+}
+else {
+var valid12 = true;
+}
+if(valid12){
+}
 }
 }
 }
@@ -22262,69 +22540,37 @@ var valid0 = true;
 }
 if(valid0){
 if(data.aggregate !== undefined){
-let data44 = data.aggregate;
-const _errs99 = errors;
+let data45 = data.aggregate;
 const _errs100 = errors;
-if(errors === _errs99){
-if(data44 && typeof data44 == "object" && !Array.isArray(data44)){
+const _errs101 = errors;
+if(errors === _errs100){
+if(data45 && typeof data45 == "object" && !Array.isArray(data45)){
 let missing11;
-if(((data44.decision === undefined) && (missing11 = "decision")) || ((data44.reasons === undefined) && (missing11 = "reasons"))){
+if(((data45.decision === undefined) && (missing11 = "decision")) || ((data45.reasons === undefined) && (missing11 = "reasons"))){
 validate515.errors = [{instancePath:instancePath+"/aggregate",schemaPath:"#/properties/aggregate/required",keyword:"required",params:{missingProperty: missing11},message:"must have required property '"+missing11+"'"}];
 return false;
 }
 else {
-const _errs101 = errors;
-for(const key7 in data44){
+const _errs102 = errors;
+for(const key7 in data45){
 if(!(((((((key7 === "decision") || (key7 === "weightedScore")) || (key7 === "passCount")) || (key7 === "failCount")) || (key7 === "validCount")) || (key7 === "passFamilies")) || (key7 === "reasons"))){
 validate515.errors = [{instancePath:instancePath+"/aggregate",schemaPath:"#/properties/aggregate/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key7},message:"must NOT have additional properties"}];
 return false;
 break;
 }
 }
-if(_errs101 === errors){
-if(data44.decision !== undefined){
-let data45 = data44.decision;
-const _errs102 = errors;
+if(_errs102 === errors){
+if(data45.decision !== undefined){
+let data46 = data45.decision;
+const _errs103 = errors;
 const vSchema4 = schema141.properties.aggregate.properties.decision.enum;
-if(!((((data45 === "accept") || (data45 === "reject")) || (data45 === "escalate")) || (data45 === "cure"))){
+if(!((((data46 === "accept") || (data46 === "reject")) || (data46 === "escalate")) || (data46 === "cure"))){
 validate515.errors = [{instancePath:instancePath+"/aggregate/decision",schemaPath:"#/properties/aggregate/properties/decision/enum",keyword:"enum",params:{allowedValues: schema141.properties.aggregate.properties.decision.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
 }
-if(errors === _errs102){
-}
-var valid17 = _errs102 === errors;
-}
-else {
-var valid17 = true;
-}
-if(valid17){
-if(data44.weightedScore !== undefined){
-let data46 = data44.weightedScore;
-const _errs103 = errors;
-if((!(((typeof data46 == "number") && (!(data46 % 1) && !isNaN(data46))) && (isFinite(data46)))) && (data46 !== null)){
-validate515.errors = [{instancePath:instancePath+"/aggregate/weightedScore",schemaPath:"#/properties/aggregate/properties/weightedScore/type",keyword:"type",params:{type: schema141.properties.aggregate.properties.weightedScore.type},message:"must be integer,null"}];
-return false;
-}
-const _errs104 = errors;
 if(errors === _errs103){
-if((typeof data46 == "number") && (isFinite(data46))){
-if(data46 > 400 || isNaN(data46)){
-validate515.errors = [{instancePath:instancePath+"/aggregate/weightedScore",schemaPath:"#/properties/aggregate/properties/weightedScore/maximum",keyword:"maximum",params:{comparison: "<=", limit: 400},message:"must be <= 400"}];
-return false;
-}
-else {
-if(data46 < 0 || isNaN(data46)){
-validate515.errors = [{instancePath:instancePath+"/aggregate/weightedScore",schemaPath:"#/properties/aggregate/properties/weightedScore/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
-return false;
-}
-else {
-}
-}
-}
-if(errors === _errs103){
-}
 }
 var valid17 = _errs103 === errors;
 }
@@ -22332,102 +22578,134 @@ else {
 var valid17 = true;
 }
 if(valid17){
-if(data44.passCount !== undefined){
-let data47 = data44.passCount;
+if(data45.weightedScore !== undefined){
+let data47 = data45.weightedScore;
+const _errs104 = errors;
+if((!(((typeof data47 == "number") && (!(data47 % 1) && !isNaN(data47))) && (isFinite(data47)))) && (data47 !== null)){
+validate515.errors = [{instancePath:instancePath+"/aggregate/weightedScore",schemaPath:"#/properties/aggregate/properties/weightedScore/type",keyword:"type",params:{type: schema141.properties.aggregate.properties.weightedScore.type},message:"must be integer,null"}];
+return false;
+}
 const _errs105 = errors;
-if(!(((typeof data47 == "number") && (!(data47 % 1) && !isNaN(data47))) && (isFinite(data47)))){
+if(errors === _errs104){
+if((typeof data47 == "number") && (isFinite(data47))){
+if(data47 > 400 || isNaN(data47)){
+validate515.errors = [{instancePath:instancePath+"/aggregate/weightedScore",schemaPath:"#/properties/aggregate/properties/weightedScore/maximum",keyword:"maximum",params:{comparison: "<=", limit: 400},message:"must be <= 400"}];
+return false;
+}
+else {
+if(data47 < 0 || isNaN(data47)){
+validate515.errors = [{instancePath:instancePath+"/aggregate/weightedScore",schemaPath:"#/properties/aggregate/properties/weightedScore/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+else {
+}
+}
+}
+if(errors === _errs104){
+}
+}
+var valid17 = _errs104 === errors;
+}
+else {
+var valid17 = true;
+}
+if(valid17){
+if(data45.passCount !== undefined){
+let data48 = data45.passCount;
+const _errs106 = errors;
+if(!(((typeof data48 == "number") && (!(data48 % 1) && !isNaN(data48))) && (isFinite(data48)))){
 validate515.errors = [{instancePath:instancePath+"/aggregate/passCount",schemaPath:"#/properties/aggregate/properties/passCount/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
-const _errs106 = errors;
-if(errors === _errs105){
-if((typeof data47 == "number") && (isFinite(data47))){
-if(data47 < 0 || isNaN(data47)){
+const _errs107 = errors;
+if(errors === _errs106){
+if((typeof data48 == "number") && (isFinite(data48))){
+if(data48 < 0 || isNaN(data48)){
 validate515.errors = [{instancePath:instancePath+"/aggregate/passCount",schemaPath:"#/properties/aggregate/properties/passCount/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
 }
 }
-if(errors === _errs105){
+if(errors === _errs106){
 }
 }
-var valid17 = _errs105 === errors;
+var valid17 = _errs106 === errors;
 }
 else {
 var valid17 = true;
 }
 if(valid17){
-if(data44.failCount !== undefined){
-let data48 = data44.failCount;
-const _errs107 = errors;
-if(!(((typeof data48 == "number") && (!(data48 % 1) && !isNaN(data48))) && (isFinite(data48)))){
+if(data45.failCount !== undefined){
+let data49 = data45.failCount;
+const _errs108 = errors;
+if(!(((typeof data49 == "number") && (!(data49 % 1) && !isNaN(data49))) && (isFinite(data49)))){
 validate515.errors = [{instancePath:instancePath+"/aggregate/failCount",schemaPath:"#/properties/aggregate/properties/failCount/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
-const _errs108 = errors;
-if(errors === _errs107){
-if((typeof data48 == "number") && (isFinite(data48))){
-if(data48 < 0 || isNaN(data48)){
+const _errs109 = errors;
+if(errors === _errs108){
+if((typeof data49 == "number") && (isFinite(data49))){
+if(data49 < 0 || isNaN(data49)){
 validate515.errors = [{instancePath:instancePath+"/aggregate/failCount",schemaPath:"#/properties/aggregate/properties/failCount/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
 }
 }
-if(errors === _errs107){
+if(errors === _errs108){
 }
 }
-var valid17 = _errs107 === errors;
+var valid17 = _errs108 === errors;
 }
 else {
 var valid17 = true;
 }
 if(valid17){
-if(data44.validCount !== undefined){
-let data49 = data44.validCount;
-const _errs109 = errors;
-if(!(((typeof data49 == "number") && (!(data49 % 1) && !isNaN(data49))) && (isFinite(data49)))){
+if(data45.validCount !== undefined){
+let data50 = data45.validCount;
+const _errs110 = errors;
+if(!(((typeof data50 == "number") && (!(data50 % 1) && !isNaN(data50))) && (isFinite(data50)))){
 validate515.errors = [{instancePath:instancePath+"/aggregate/validCount",schemaPath:"#/properties/aggregate/properties/validCount/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
-const _errs110 = errors;
-if(errors === _errs109){
-if((typeof data49 == "number") && (isFinite(data49))){
-if(data49 < 0 || isNaN(data49)){
+const _errs111 = errors;
+if(errors === _errs110){
+if((typeof data50 == "number") && (isFinite(data50))){
+if(data50 < 0 || isNaN(data50)){
 validate515.errors = [{instancePath:instancePath+"/aggregate/validCount",schemaPath:"#/properties/aggregate/properties/validCount/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
 }
 }
-if(errors === _errs109){
+if(errors === _errs110){
 }
 }
-var valid17 = _errs109 === errors;
+var valid17 = _errs110 === errors;
 }
 else {
 var valid17 = true;
 }
 if(valid17){
-if(data44.passFamilies !== undefined){
-let data50 = data44.passFamilies;
-const _errs111 = errors;
+if(data45.passFamilies !== undefined){
+let data51 = data45.passFamilies;
 const _errs112 = errors;
-if(errors === _errs111){
-if(Array.isArray(data50)){
-var valid18 = true;
-const len3 = data50.length;
-for(let i3=0; i3<len3; i3++){
-let data51 = data50[i3];
 const _errs113 = errors;
-if(!(validate524(data51, {instancePath:instancePath+"/aggregate/passFamilies/" + i3,parentData:data50,parentDataProperty:i3,rootData,dynamicAnchors}))){
+if(errors === _errs112){
+if(Array.isArray(data51)){
+var valid18 = true;
+const len3 = data51.length;
+for(let i3=0; i3<len3; i3++){
+let data52 = data51[i3];
+const _errs114 = errors;
+if(!(validate524(data52, {instancePath:instancePath+"/aggregate/passFamilies/" + i3,parentData:data51,parentDataProperty:i3,rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate524.errors : vErrors.concat(validate524.errors);
 errors = vErrors.length;
 }
 else {
 }
-var valid18 = _errs113 === errors;
+var valid18 = _errs114 === errors;
 if(!valid18){
 break;
 }
@@ -22439,36 +22717,36 @@ else {
 validate515.errors = [{instancePath:instancePath+"/aggregate/passFamilies",schemaPath:"#/properties/aggregate/properties/passFamilies/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
-if(errors === _errs111){
+if(errors === _errs112){
 }
 }
-var valid17 = _errs111 === errors;
+var valid17 = _errs112 === errors;
 }
 else {
 var valid17 = true;
 }
 if(valid17){
-if(data44.reasons !== undefined){
-let data52 = data44.reasons;
-const _errs114 = errors;
+if(data45.reasons !== undefined){
+let data53 = data45.reasons;
 const _errs115 = errors;
-if(errors === _errs114){
-if(Array.isArray(data52)){
-if(data52.length < 1){
+const _errs116 = errors;
+if(errors === _errs115){
+if(Array.isArray(data53)){
+if(data53.length < 1){
 validate515.errors = [{instancePath:instancePath+"/aggregate/reasons",schemaPath:"#/properties/aggregate/properties/reasons/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
 var valid19 = true;
-const len4 = data52.length;
+const len4 = data53.length;
 for(let i4=0; i4<len4; i4++){
-let data53 = data52[i4];
-const _errs116 = errors;
+let data54 = data53[i4];
 const _errs117 = errors;
 const _errs118 = errors;
-if(errors === _errs116){
-if(typeof data53 === "string"){
-if(func1(data53) > 200){
+const _errs119 = errors;
+if(errors === _errs117){
+if(typeof data54 === "string"){
+if(func1(data54) > 200){
 validate515.errors = [{instancePath:instancePath+"/aggregate/reasons/" + i4,schemaPath:"#/properties/aggregate/properties/reasons/items/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"}];
 return false;
 }
@@ -22479,10 +22757,10 @@ else {
 validate515.errors = [{instancePath:instancePath+"/aggregate/reasons/" + i4,schemaPath:"#/properties/aggregate/properties/reasons/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(errors === _errs116){
+if(errors === _errs117){
 }
 }
-var valid19 = _errs116 === errors;
+var valid19 = _errs117 === errors;
 if(!valid19){
 break;
 }
@@ -22495,10 +22773,10 @@ else {
 validate515.errors = [{instancePath:instancePath+"/aggregate/reasons",schemaPath:"#/properties/aggregate/properties/reasons/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
-if(errors === _errs114){
+if(errors === _errs115){
 }
 }
-var valid17 = _errs114 === errors;
+var valid17 = _errs115 === errors;
 }
 else {
 var valid17 = true;
@@ -22518,31 +22796,31 @@ else {
 validate515.errors = [{instancePath:instancePath+"/aggregate",schemaPath:"#/properties/aggregate/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
-if(errors === _errs99){
+if(errors === _errs100){
 }
 }
-var valid0 = _errs99 === errors;
+var valid0 = _errs100 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.recordUri !== undefined){
-let data54 = data.recordUri;
-const _errs119 = errors;
+let data55 = data.recordUri;
 const _errs120 = errors;
 const _errs121 = errors;
-if(errors === _errs119){
-if((typeof data54 == "number") && (isFinite(data54))){
+const _errs122 = errors;
+if(errors === _errs120){
+if((typeof data55 == "number") && (isFinite(data55))){
 }
-if(errors === _errs119){
-if(typeof data54 === "string"){
-if(func1(data54) > 2048){
+if(errors === _errs120){
+if(typeof data55 === "string"){
+if(func1(data55) > 2048){
 validate515.errors = [{instancePath:instancePath+"/recordUri",schemaPath:"#/properties/recordUri/maxLength",keyword:"maxLength",params:{limit: 2048},message:"must NOT have more than 2048 characters"}];
 return false;
 }
 else {
-if(!(formats0(data54))){
+if(!(formats0(data55))){
 validate515.errors = [{instancePath:instancePath+"/recordUri",schemaPath:"#/properties/recordUri/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""}];
 return false;
 }
@@ -22554,107 +22832,107 @@ else {
 validate515.errors = [{instancePath:instancePath+"/recordUri",schemaPath:"#/properties/recordUri/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(errors === _errs119){
+if(errors === _errs120){
 }
 }
 }
-var valid0 = _errs119 === errors;
+var valid0 = _errs120 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.notes !== undefined){
-let data55 = data.notes;
-const _errs122 = errors;
-if(!(validate545(data55, {instancePath:instancePath+"/notes",parentData:data,parentDataProperty:"notes",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate545.errors : vErrors.concat(validate545.errors);
+let data56 = data.notes;
+const _errs123 = errors;
+if(!(validate550(data56, {instancePath:instancePath+"/notes",parentData:data,parentDataProperty:"notes",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate550.errors : vErrors.concat(validate550.errors);
 errors = vErrors.length;
 }
 else {
 }
-var valid0 = _errs122 === errors;
+var valid0 = _errs123 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.redacted !== undefined){
-let data56 = data.redacted;
-const _errs123 = errors;
+let data57 = data.redacted;
 const _errs124 = errors;
-if(errors === _errs123){
-if(data56 && typeof data56 == "object" && !Array.isArray(data56)){
+const _errs125 = errors;
+if(errors === _errs124){
+if(data57 && typeof data57 == "object" && !Array.isArray(data57)){
 let missing12;
-if(((data56.at === undefined) && (missing12 = "at")) || ((data56.kinds === undefined) && (missing12 = "kinds"))){
+if(((data57.at === undefined) && (missing12 = "at")) || ((data57.kinds === undefined) && (missing12 = "kinds"))){
 validate515.errors = [{instancePath:instancePath+"/redacted",schemaPath:"#/properties/redacted/required",keyword:"required",params:{missingProperty: missing12},message:"must have required property '"+missing12+"'"}];
 return false;
 }
 else {
-const _errs125 = errors;
-for(const key8 in data56){
+const _errs126 = errors;
+for(const key8 in data57){
 if(!((key8 === "at") || (key8 === "kinds"))){
 validate515.errors = [{instancePath:instancePath+"/redacted",schemaPath:"#/properties/redacted/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key8},message:"must NOT have additional properties"}];
 return false;
 break;
 }
 }
-if(_errs125 === errors){
-if(data56.at !== undefined){
-let data57 = data56.at;
-const _errs126 = errors;
-if(!(validate553(data57, {instancePath:instancePath+"/redacted/at",parentData:data56,parentDataProperty:"at",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate553.errors : vErrors.concat(validate553.errors);
+if(_errs126 === errors){
+if(data57.at !== undefined){
+let data58 = data57.at;
+const _errs127 = errors;
+if(!(validate558(data58, {instancePath:instancePath+"/redacted/at",parentData:data57,parentDataProperty:"at",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate558.errors : vErrors.concat(validate558.errors);
 errors = vErrors.length;
 }
 else {
 }
-var valid20 = _errs126 === errors;
+var valid20 = _errs127 === errors;
 }
 else {
 var valid20 = true;
 }
 if(valid20){
-if(data56.kinds !== undefined){
-let data58 = data56.kinds;
-const _errs127 = errors;
+if(data57.kinds !== undefined){
+let data59 = data57.kinds;
 const _errs128 = errors;
-if(errors === _errs127){
-if(Array.isArray(data58)){
-if(data58.length < 1){
+const _errs129 = errors;
+if(errors === _errs128){
+if(Array.isArray(data59)){
+if(data59.length < 1){
 validate515.errors = [{instancePath:instancePath+"/redacted/kinds",schemaPath:"#/properties/redacted/properties/kinds/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
 var valid21 = true;
-const len5 = data58.length;
+const len5 = data59.length;
 for(let i5=0; i5<len5; i5++){
-let data59 = data58[i5];
-const _errs129 = errors;
+let data60 = data59[i5];
+const _errs130 = errors;
 const vSchema5 = schema141.properties.redacted.properties.kinds.items.enum;
-if(!(data59 === "judge_text")){
+if(!(data60 === "judge_text")){
 validate515.errors = [{instancePath:instancePath+"/redacted/kinds/" + i5,schemaPath:"#/properties/redacted/properties/kinds/items/enum",keyword:"enum",params:{allowedValues: schema141.properties.redacted.properties.kinds.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
 }
-if(errors === _errs129){
+if(errors === _errs130){
 }
-var valid21 = _errs129 === errors;
+var valid21 = _errs130 === errors;
 if(!valid21){
 break;
 }
 }
 if(valid21){
 let valid22;
-let i6 = data58.length;
+let i6 = data59.length;
 let j0;
 valid22 = true;
 if(i6 > 1){
 outer0:
 for(;i6--;){
 for(j0 = i6; j0--;){
-if(func8(data58[i6], data58[j0])){
+if(func8(data59[i6], data59[j0])){
 validate515.errors = [{instancePath:instancePath+"/redacted/kinds",schemaPath:"#/properties/redacted/properties/kinds/uniqueItems",keyword:"uniqueItems",params:{i: i6, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i6+" are identical)"}];
 return false;
 valid22 = false;
@@ -22672,10 +22950,10 @@ else {
 validate515.errors = [{instancePath:instancePath+"/redacted/kinds",schemaPath:"#/properties/redacted/properties/kinds/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
-if(errors === _errs127){
+if(errors === _errs128){
 }
 }
-var valid20 = _errs127 === errors;
+var valid20 = _errs128 === errors;
 }
 else {
 var valid20 = true;
@@ -22690,35 +22968,20 @@ else {
 validate515.errors = [{instancePath:instancePath+"/redacted",schemaPath:"#/properties/redacted/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
-if(errors === _errs123){
+if(errors === _errs124){
 }
 }
-var valid0 = _errs123 === errors;
+var valid0 = _errs124 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.recordHash !== undefined){
-let data60 = data.recordHash;
-const _errs130 = errors;
-if(!(validate516(data60, {instancePath:instancePath+"/recordHash",parentData:data,parentDataProperty:"recordHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
-errors = vErrors.length;
-}
-else {
-}
-var valid0 = _errs130 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.decidedAt !== undefined){
-let data61 = data.decidedAt;
+let data61 = data.recordHash;
 const _errs131 = errors;
-if(!(validate553(data61, {instancePath:instancePath+"/decidedAt",parentData:data,parentDataProperty:"decidedAt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate553.errors : vErrors.concat(validate553.errors);
+if(!(validate516(data61, {instancePath:instancePath+"/recordHash",parentData:data,parentDataProperty:"recordHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate516.errors : vErrors.concat(validate516.errors);
 errors = vErrors.length;
 }
 else {
@@ -22729,11 +22992,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.signature !== undefined){
-let data62 = data.signature;
+if(data.decidedAt !== undefined){
+let data62 = data.decidedAt;
 const _errs132 = errors;
-if(!(validate557(data62, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate557.errors : vErrors.concat(validate557.errors);
+if(!(validate558(data62, {instancePath:instancePath+"/decidedAt",parentData:data,parentDataProperty:"decidedAt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate558.errors : vErrors.concat(validate558.errors);
 errors = vErrors.length;
 }
 else {
@@ -22744,16 +23007,31 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.privateRecord !== undefined){
-let data63 = data.privateRecord;
+if(data.signature !== undefined){
+let data63 = data.signature;
 const _errs133 = errors;
-if(!(validate559(data63, {instancePath:instancePath+"/privateRecord",parentData:data,parentDataProperty:"privateRecord",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate559.errors : vErrors.concat(validate559.errors);
+if(!(validate562(data63, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate562.errors : vErrors.concat(validate562.errors);
 errors = vErrors.length;
 }
 else {
 }
 var valid0 = _errs133 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.privateRecord !== undefined){
+let data64 = data.privateRecord;
+const _errs134 = errors;
+if(!(validate564(data64, {instancePath:instancePath+"/privateRecord",parentData:data,parentDataProperty:"privateRecord",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate564.errors : vErrors.concat(validate564.errors);
+errors = vErrors.length;
+}
+else {
+}
+var valid0 = _errs134 === errors;
 }
 else {
 var valid0 = true;
@@ -22791,74 +23069,8 @@ return errors === 0;
 }
 validate515.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports.mandate = validate563;
-const schema156 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/mandate.schema.json","title":"Mandate (principal-signed agent scope)","type":"object","required":["principal","agent","clubId","scope","nonce","issuedAt","signature"],"additionalProperties":false,"properties":{"principal":{"$ref":"common.schema.json#/$defs/Address"},"agent":{"$ref":"common.schema.json#/$defs/Address"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
-
-function validate564(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate564.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern0.test(data)){
-validate564.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate564.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate564.errors = vErrors;
-return errors === 0;
-}
-validate564.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-
-function validate567(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate567.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern9.test(data)){
-validate567.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9-]{3,64}$"},message:"must match pattern \""+"^[a-z0-9-]{3,64}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate567.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate567.errors = vErrors;
-return errors === 0;
-}
-validate567.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
+exports.mandate = validate568;
+const schema158 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/mandate.schema.json","title":"Mandate (principal-signed agent scope)","type":"object","required":["principal","agent","clubId","scope","nonce","issuedAt","signature"],"additionalProperties":false,"properties":{"principal":{"$ref":"common.schema.json#/$defs/Address"},"agent":{"$ref":"common.schema.json#/$defs/Address"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
 
 function validate569(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -22872,17 +23084,83 @@ evaluated0.items = undefined;
 }
 const _errs0 = errors;
 if(errors === 0){
+if(typeof data === "string"){
+if(!pattern0.test(data)){
+validate569.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate569.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate569.errors = vErrors;
+return errors === 0;
+}
+validate569.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate572(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate572.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(typeof data === "string"){
+if(!pattern9.test(data)){
+validate572.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9-]{3,64}$"},message:"must match pattern \""+"^[a-z0-9-]{3,64}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate572.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate572.errors = vErrors;
+return errors === 0;
+}
+validate572.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate574(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate574.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((data.roles === undefined) && (missing0 = "roles")) || ((data.maxPerCommitment === undefined) && (missing0 = "maxPerCommitment"))) || ((data.maxDaily === undefined) && (missing0 = "maxDaily"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))){
-validate569.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate574.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((key0 === "roles") || (key0 === "maxPerCommitment")) || (key0 === "maxDaily")) || (key0 === "categories")) || (key0 === "expiresAt"))){
-validate569.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate574.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -22895,7 +23173,7 @@ const _errs3 = errors;
 if(errors === _errs2){
 if(Array.isArray(data0)){
 if(data0.length < 1){
-validate569.errors = [{instancePath:instancePath+"/roles",schemaPath:"#/properties/roles/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
+validate574.errors = [{instancePath:instancePath+"/roles",schemaPath:"#/properties/roles/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
@@ -22906,7 +23184,7 @@ let data1 = data0[i0];
 const _errs4 = errors;
 const vSchema0 = schema16.properties.roles.items.enum;
 if(!((data1 === "buyer") || (data1 === "seller"))){
-validate569.errors = [{instancePath:instancePath+"/roles/" + i0,schemaPath:"#/properties/roles/items/enum",keyword:"enum",params:{allowedValues: schema16.properties.roles.items.enum},message:"must be equal to one of the allowed values"}];
+validate574.errors = [{instancePath:instancePath+"/roles/" + i0,schemaPath:"#/properties/roles/items/enum",keyword:"enum",params:{allowedValues: schema16.properties.roles.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -22928,7 +23206,7 @@ outer0:
 for(;i1--;){
 for(j0 = i1; j0--;){
 if(func8(data0[i1], data0[j0])){
-validate569.errors = [{instancePath:instancePath+"/roles",schemaPath:"#/properties/roles/uniqueItems",keyword:"uniqueItems",params:{i: i1, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i1+" are identical)"}];
+validate574.errors = [{instancePath:instancePath+"/roles",schemaPath:"#/properties/roles/uniqueItems",keyword:"uniqueItems",params:{i: i1, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i1+" are identical)"}];
 return false;
 valid2 = false;
 break outer0;
@@ -22942,7 +23220,7 @@ if(valid2){
 }
 }
 else {
-validate569.errors = [{instancePath:instancePath+"/roles",schemaPath:"#/properties/roles/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate574.errors = [{instancePath:instancePath+"/roles",schemaPath:"#/properties/roles/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs2){
@@ -23000,14 +23278,14 @@ const _errs11 = errors;
 if(errors === _errs9){
 if(typeof data5 === "string"){
 if(func1(data5) > 64){
-validate569.errors = [{instancePath:instancePath+"/categories/" + i2,schemaPath:"#/properties/categories/items/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
+validate574.errors = [{instancePath:instancePath+"/categories/" + i2,schemaPath:"#/properties/categories/items/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate569.errors = [{instancePath:instancePath+"/categories/" + i2,schemaPath:"#/properties/categories/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate574.errors = [{instancePath:instancePath+"/categories/" + i2,schemaPath:"#/properties/categories/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs9){
@@ -23022,7 +23300,7 @@ if(valid3){
 }
 }
 else {
-validate569.errors = [{instancePath:instancePath+"/categories",schemaPath:"#/properties/categories/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate574.errors = [{instancePath:instancePath+"/categories",schemaPath:"#/properties/categories/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs7){
@@ -23058,22 +23336,22 @@ if(valid0){
 }
 }
 else {
-validate569.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate574.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate569.errors = vErrors;
+validate574.errors = vErrors;
 return errors === 0;
 }
-validate569.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate574.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 
-function validate574(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate579(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate574.evaluated;
+const evaluated0 = validate579.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -23084,29 +23362,29 @@ const _errs0 = errors;
 if(errors === 0){
 if(typeof data === "string"){
 if(!pattern2.test(data)){
-validate574.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{64}$"},message:"must match pattern \""+"^0x[0-9a-f]{64}$"+"\""}];
+validate579.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{64}$"},message:"must match pattern \""+"^0x[0-9a-f]{64}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate574.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate579.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate574.errors = vErrors;
+validate579.errors = vErrors;
 return errors === 0;
 }
-validate574.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate579.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
-function validate576(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate581(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate576.evaluated;
+const evaluated0 = validate581.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -23120,30 +23398,30 @@ if((typeof data == "number") && (isFinite(data))){
 if(errors === 0){
 if(typeof data === "string"){
 if(!(formats2.validate(data))){
-validate576.errors = [{instancePath,schemaPath:"#/format",keyword:"format",params:{format: "date-time"},message:"must match format \""+"date-time"+"\""}];
+validate581.errors = [{instancePath,schemaPath:"#/format",keyword:"format",params:{format: "date-time"},message:"must match format \""+"date-time"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate576.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate581.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === 0){
 }
 }
 }
-validate576.errors = vErrors;
+validate581.errors = vErrors;
 return errors === 0;
 }
-validate576.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate581.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
-function validate578(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate583(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate578.evaluated;
+const evaluated0 = validate583.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -23154,30 +23432,30 @@ const _errs0 = errors;
 if(errors === 0){
 if(typeof data === "string"){
 if(!pattern7.test(data)){
-validate578.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{130}$"},message:"must match pattern \""+"^0x[0-9a-f]{130}$"+"\""}];
+validate583.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{130}$"},message:"must match pattern \""+"^0x[0-9a-f]{130}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate578.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate583.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate578.errors = vErrors;
+validate583.errors = vErrors;
 return errors === 0;
 }
-validate578.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate583.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
-function validate563(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/mandate.schema.json" */;
+function validate568(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+/*# sourceURL="https://holdback.dev/schemas/v0.22/mandate.schema.json" */;
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate563.evaluated;
+const evaluated0 = validate568.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -23189,14 +23467,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((data.principal === undefined) && (missing0 = "principal")) || ((data.agent === undefined) && (missing0 = "agent"))) || ((data.clubId === undefined) && (missing0 = "clubId"))) || ((data.scope === undefined) && (missing0 = "scope"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.issuedAt === undefined) && (missing0 = "issuedAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate563.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate568.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "principal") || (key0 === "agent")) || (key0 === "clubId")) || (key0 === "scope")) || (key0 === "nonce")) || (key0 === "issuedAt")) || (key0 === "signature"))){
-validate563.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate568.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -23205,8 +23483,8 @@ if(_errs1 === errors){
 if(data.principal !== undefined){
 let data0 = data.principal;
 const _errs2 = errors;
-if(!(validate564(data0, {instancePath:instancePath+"/principal",parentData:data,parentDataProperty:"principal",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate564.errors : vErrors.concat(validate564.errors);
+if(!(validate569(data0, {instancePath:instancePath+"/principal",parentData:data,parentDataProperty:"principal",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate569.errors : vErrors.concat(validate569.errors);
 errors = vErrors.length;
 }
 else {
@@ -23220,8 +23498,8 @@ if(valid0){
 if(data.agent !== undefined){
 let data1 = data.agent;
 const _errs3 = errors;
-if(!(validate564(data1, {instancePath:instancePath+"/agent",parentData:data,parentDataProperty:"agent",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate564.errors : vErrors.concat(validate564.errors);
+if(!(validate569(data1, {instancePath:instancePath+"/agent",parentData:data,parentDataProperty:"agent",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate569.errors : vErrors.concat(validate569.errors);
 errors = vErrors.length;
 }
 else {
@@ -23235,8 +23513,8 @@ if(valid0){
 if(data.clubId !== undefined){
 let data2 = data.clubId;
 const _errs4 = errors;
-if(!(validate567(data2, {instancePath:instancePath+"/clubId",parentData:data,parentDataProperty:"clubId",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate567.errors : vErrors.concat(validate567.errors);
+if(!(validate572(data2, {instancePath:instancePath+"/clubId",parentData:data,parentDataProperty:"clubId",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate572.errors : vErrors.concat(validate572.errors);
 errors = vErrors.length;
 }
 else {
@@ -23250,8 +23528,8 @@ if(valid0){
 if(data.scope !== undefined){
 let data3 = data.scope;
 const _errs5 = errors;
-if(!(validate569(data3, {instancePath:instancePath+"/scope",parentData:data,parentDataProperty:"scope",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate569.errors : vErrors.concat(validate569.errors);
+if(!(validate574(data3, {instancePath:instancePath+"/scope",parentData:data,parentDataProperty:"scope",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate574.errors : vErrors.concat(validate574.errors);
 errors = vErrors.length;
 }
 else {
@@ -23265,8 +23543,8 @@ if(valid0){
 if(data.nonce !== undefined){
 let data4 = data.nonce;
 const _errs6 = errors;
-if(!(validate574(data4, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate574.errors : vErrors.concat(validate574.errors);
+if(!(validate579(data4, {instancePath:instancePath+"/nonce",parentData:data,parentDataProperty:"nonce",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate579.errors : vErrors.concat(validate579.errors);
 errors = vErrors.length;
 }
 else {
@@ -23280,8 +23558,8 @@ if(valid0){
 if(data.issuedAt !== undefined){
 let data5 = data.issuedAt;
 const _errs7 = errors;
-if(!(validate576(data5, {instancePath:instancePath+"/issuedAt",parentData:data,parentDataProperty:"issuedAt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate576.errors : vErrors.concat(validate576.errors);
+if(!(validate581(data5, {instancePath:instancePath+"/issuedAt",parentData:data,parentDataProperty:"issuedAt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
 errors = vErrors.length;
 }
 else {
@@ -23295,8 +23573,8 @@ if(valid0){
 if(data.signature !== undefined){
 let data6 = data.signature;
 const _errs8 = errors;
-if(!(validate578(data6, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate578.errors : vErrors.concat(validate578.errors);
+if(!(validate583(data6, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate583.errors : vErrors.concat(validate583.errors);
 errors = vErrors.length;
 }
 else {
@@ -23318,19 +23596,19 @@ if(valid0){
 }
 }
 else {
-validate563.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate568.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate563.errors = vErrors;
+validate568.errors = vErrors;
 return errors === 0;
 }
-validate563.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate568.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 exports.messages = validate183;
-const schema60 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/messages.schema.json","title":"Signed protocol messages (EIP-712)","description":"Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.8, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).","oneOf":[{"$ref":"#/$defs/Offer"},{"$ref":"#/$defs/Agree"},{"$ref":"#/$defs/AdjudicatorAcceptance"},{"$ref":"#/$defs/FundingAuthorization"},{"$ref":"#/$defs/EarlyAccept"},{"$ref":"#/$defs/Decision"},{"$ref":"#/$defs/AgentRevocation"},{"$ref":"#/$defs/MemberAdmission"},{"$ref":"#/$defs/MemberRevocation"},{"$ref":"#/$defs/Dispute"},{"$ref":"#/$defs/MutualSettlement"},{"$ref":"#/$defs/Publish"},{"$ref":"#/$defs/TransferAuthorization"},{"$ref":"#/$defs/ReadToken"},{"$ref":"#/$defs/Delegation"},{"$ref":"#/$defs/KeyRegistration"},{"$ref":"#/$defs/AdjudicatorRegistration"},{"$ref":"#/$defs/Request"}],"$defs":{"Offer":{"type":"object","description":"Seller's signature over the commitment terms","additionalProperties":false,"required":["type","commitmentId","seller","nonce","expiresAt","signature"],"properties":{"type":{"const":"Offer"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Agree":{"type":"object","description":"Buyer's signature over the identical terms","additionalProperties":false,"required":["type","commitmentId","buyer","nonce","expiresAt","signature"],"properties":{"type":{"const":"Agree"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"AdjudicatorAcceptance":{"type":"object","description":"Primary adjudicator consents and reserves bond before funding (ADR-0016)","additionalProperties":false,"required":["type","commitmentId","adjudicator","seedCommitment","policyHash","registryHash","fee","bondReserved","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorAcceptance"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"seedCommitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(seed); the seed is revealed in the Decision"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"bondReserved":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"FundingAuthorization":{"type":"object","description":"The buyer's payment address's transfer authorization for the hold; any relayer may submit it","additionalProperties":false,"required":["type","scheme","commitmentId","from","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"FundingAuthorization"},"scheme":{"enum":["erc3009","permit2"]},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"value":{"type":"string","pattern":"^[0-9]+$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"TransferAuthorization":{"type":"object","description":"ADR-0023: the buyer's payment address's transfer of an operator fee to the relaying operator's published fee address, sent in the agree body as operatorFee and applied by the settlement layer in the same step as the agreement and the funding, outside the hold. Never refunded","additionalProperties":false,"required":["type","scheme","purpose","commitmentId","from","to","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"TransferAuthorization"},"scheme":{"enum":["erc3009"]},"purpose":{"const":"operator_fee"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"to":{"$ref":"common.schema.json#/$defs/Address"},"value":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"EarlyAccept":{"type":"object","description":"Buyer accepts a delivery before any decision; releases payment and the seller-supplied key for the buyer","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","deliveryHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"EarlyAccept"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Decision":{"type":"object","description":"An adjudicator's signed decision; the settlement layer checks seed, policy and registry before applying it","additionalProperties":false,"required":["type","commitmentId","attempt","deliveryHash","adjudicator","role","outcome","seed","policyHash","registryHash","judgmentRecordHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"Decision"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery judged, without its signature: the posted delivery. Settlement refuses a decision that names any other, at every role (ADR-0029)"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"role":{"enum":["primary","fallback","appeal"]},"outcome":{"enum":["accept","reject","escalate"]},"seed":{"$ref":"common.schema.json#/$defs/Hex32","description":"The panel seed for the decider's role (ADR-0018): the primary reveals the preimage of its acceptance's seedCommitment; fallback and appeal decisions use the beacon seed for the round fixed by judgeBy, the escalation or the appeal filing"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"judgmentRecordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"keyForBuyer":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}},"appealGround":{"enum":["wrong-outcome","missing-or-wrong-key","policy-or-panel-violation","mislabeled-model"],"description":"Appeal decisions only"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"},"beacon":{"type":"object","additionalProperties":false,"required":["source","round","value"],"description":"Beacon proof for a fallback or appeal panel seed. On SimChain the beacon is a settlement-layer fact; other sources carry the round's signature.","properties":{"source":{"$ref":"common.schema.json#/$defs/RandomnessSource"},"round":{"type":"integer","minimum":0},"value":{"$ref":"common.schema.json#/$defs/Hex32"},"signature":{"type":"string","pattern":"^0x([0-9a-f]{2}){1,256}$","description":"The beacon's signature over the round (e.g. a 48-byte BLS signature for drand quicknet); lowercase, whole bytes"}},"if":{"type":"object","properties":{"source":{"const":"sim"}},"required":["source"]},"else":{"required":["signature"],"type":"object","properties":{"signature":{}}},"then":{"type":"object","not":{"type":"object","required":["signature"],"properties":{"signature":{}}}}},"encryptedKeys":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"On escalate: the content key encrypted to the appeal adjudicator (ADR-0020); only on escalate"}},"allOf":[{"if":{"type":"object","properties":{"outcome":{"const":"escalate"}},"required":["outcome"]},"then":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}},"else":{"type":"object","not":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}}}}]},"AgentRevocation":{"type":"object","description":"Principal revokes an agent; blocks new commitments only","additionalProperties":false,"required":["type","agent","principal","nonce","expiresAt","signature"],"properties":{"type":{"const":"AgentRevocation"},"agent":{"$ref":"common.schema.json#/$defs/Address"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberAdmission":{"type":"object","description":"Club operator admits a member principal","additionalProperties":false,"required":["type","clubId","member","operator","validUntil","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberAdmission"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"validUntil":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberRevocation":{"type":"object","description":"Club operator removes a member; blocks new commitments only","additionalProperties":false,"required":["type","clubId","member","operator","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberRevocation"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Dispute":{"type":"object","description":"Optimistic mode: the buyer disputes a delivery before disputeBy, posting the dispute bond and the adjudication fee (ADR-0015)","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","grounds","bond","fee","encryptedKeys","nonce","expiresAt","signature"],"properties":{"type":{"const":"Dispute"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"grounds":{"type":"string","maxLength":2000,"x-holdback-untrusted":true},"bond":{"$ref":"common.schema.json#/$defs/TokenAmount"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"},"encryptedKeys":{"type":"array","minItems":3,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"The content key encrypted to the primary, fallback and appeal adjudicators, so at least three (ADR-0020)"}}},"MutualSettlement":{"type":"object","description":"Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical struct: everything except the two signatures. The held price goes to the payouts; the adjudication fee returns to the buyer.","additionalProperties":false,"required":["type","commitmentId","deliveryHash","payouts","releaseKey","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"MutualSettlement"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"deliveryHash":{"oneOf":[{"$ref":"common.schema.json#/$defs/Hex32"},{"type":"null"}],"description":"EIP-712 struct hash of the delivery being settled, or null before any delivery"},"payouts":{"$ref":"common.schema.json#/$defs/Payouts","description":"Who receives the held price and how much. Any addresses both parties sign for, unless the rulebook restricts payouts to the parties"},"releaseKey":{"type":"boolean","description":"Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}},"if":{"type":"object","properties":{"deliveryHash":{"type":"null"}},"required":["deliveryHash"]},"then":{"type":"object","properties":{"releaseKey":{"const":false}},"required":["releaseKey"]}},"Publish":{"type":"object","additionalProperties":false,"description":"Buyer and seller raise a commitment's disclosure level by agreement (ADR-0020). Both sign the identical struct. Raising only: the settlement layer refuses a level below the current one (T-006), which a schema cannot check.","required":["type","commitmentId","level","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"Publish"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"ReadToken":{"type":"object","additionalProperties":false,"description":"Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.","required":["type","viewer","commitmentId","nonce","expiresAt","signature"],"properties":{"type":{"const":"ReadToken"},"viewer":{"$ref":"common.schema.json#/$defs/Address"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"audience":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Delegation":{"type":"object","additionalProperties":false,"description":"A per-deal key certificate (ADR-0024 §7), signed by the agent's long-term key: dealKey signs this one deal and dealEncryptionKey receives its envelopes, within scope, for principal in clubId. The seller sends it to the primary with the offer and both parties exchange theirs before agree; the counterparty and the adjudicator check it, settlement does not. Revealing it ties one deal to its principal (evidence, D26). Changes no state.","required":["type","principal","agent","dealKey","dealEncryptionKey","clubId","scope","nonce","expiresAt","signature"],"properties":{"type":{"const":"Delegation"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"agent":{"$ref":"common.schema.json#/$defs/Address","description":"The long-term agent key that signs this certificate, as named in the principal's mandate"},"dealKey":{"$ref":"common.schema.json#/$defs/Address","description":"The one-time signing address that appears as buyer or seller in the terms"},"dealEncryptionKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The one-time x25519 key: buyerEncryptionPublicKey or deliverable.sellerEncryptionPublicKey in the terms"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"KeyRegistration":{"type":"object","additionalProperties":false,"deprecated":true,"description":"Deprecated in v0.10: AdjudicatorRegistration carries the key (ADR-0030); operators take only that, and the next breaking version removes this message. An adjudicator's self-signed encryption key (ADR-0024 §6). Changes no state.","required":["type","adjudicator","encryptionPublicKey","keyId","nonce","expiresAt","signature"],"properties":{"type":{"const":"KeyRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"keyId":{"$ref":"common.schema.json#/$defs/Ident"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"AdjudicatorRegistration":{"type":"object","additionalProperties":false,"description":"An adjudicator's self-signed registration (ADR-0030): its key, the hashes a commitment binds, its minimum fee and its pool terms, and bodyHash over the rest of its record. Served with the record as its `registration` envelope (adjudicator.schema.json); a reader rebuilds this message from the record. A later issuedAt replaces the served one. Changes no settlement state.","required":["type","adjudicator","encryptionPublicKey","keyId","policyHash","registryHash","fee","poolTermsHash","bodyHash","issuedAt","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address","description":"The record's address: the key every acceptance and decision of this adjudicator is checked against"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The x25519 key sellers seal content keys to"},"keyId":{"$ref":"common.schema.json#/$defs/Ident","description":"Names the encryption key; a rotation is a new registration with a new keyId"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's policyHash"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's registry.hash"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"The record's fee.min"},"poolTermsHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's poolTermsHash"},"bodyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 JSON of the registered record: the record without `registration`, with `pool` holding only `terms`"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Orders this address's registrations: operators serve the latest and refuse an older one"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Request":{"type":"object","additionalProperties":false,"description":"A buyer's sealed proposal to a seller, posted to an operator's request inbox (ADR-0057). Signed by from, the asker's own key; to is the address the seller lists requests for (its selling address, or the key its card names for requests). Signed fields: from, to, bodyHash (keccak256 of the RFC 8785 JSON of sealed), nonce and expiresAt; sealed travels beside them. The request ID is the EIP-712 digest, the same at every operator. sealed is a crow-proposal (https://crow.direct/ref/intake.txt) under a fresh AES-256-GCM key, the key sealed to the seller's intake.encryptionPublicKey from its card. A request binds nobody and changes no settlement state: the seller answers with an ordinary offer, or not at all. The asker picks the expiry (D31).","required":["type","from","to","sealed","nonce","expiresAt","signature"],"properties":{"type":{"const":"Request"},"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"sealed":{"type":"object","additionalProperties":false,"description":"iv (12 bytes) || AES-256-GCM ciphertext || tag (16 bytes) as base64url, and the content key sealed to the seller. No plaintext hash travels in the clear.","required":["ciphertext","envelope"],"properties":{"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url","x-holdback-untrusted":true},"envelope":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}}}},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}}}};
+const schema60 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/messages.schema.json","title":"Signed protocol messages (EIP-712)","description":"Every state-changing message other than Delivery and Appeal. Each carries its EIP-712 domain implicitly: name Holdback, version 0.8, chainId, verifyingContract (ADR-0016, ADR-0029, ADR-0033).","oneOf":[{"$ref":"#/$defs/Offer"},{"$ref":"#/$defs/Agree"},{"$ref":"#/$defs/AdjudicatorAcceptance"},{"$ref":"#/$defs/FundingAuthorization"},{"$ref":"#/$defs/EarlyAccept"},{"$ref":"#/$defs/Decision"},{"$ref":"#/$defs/AgentRevocation"},{"$ref":"#/$defs/MemberAdmission"},{"$ref":"#/$defs/MemberRevocation"},{"$ref":"#/$defs/Dispute"},{"$ref":"#/$defs/MutualSettlement"},{"$ref":"#/$defs/Publish"},{"$ref":"#/$defs/TransferAuthorization"},{"$ref":"#/$defs/ReadToken"},{"$ref":"#/$defs/Delegation"},{"$ref":"#/$defs/KeyRegistration"},{"$ref":"#/$defs/AdjudicatorRegistration"},{"$ref":"#/$defs/Request"}],"$defs":{"Offer":{"type":"object","description":"Seller's signature over the commitment terms","additionalProperties":false,"required":["type","commitmentId","seller","nonce","expiresAt","signature"],"properties":{"type":{"const":"Offer"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Agree":{"type":"object","description":"Buyer's signature over the identical terms","additionalProperties":false,"required":["type","commitmentId","buyer","nonce","expiresAt","signature"],"properties":{"type":{"const":"Agree"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"AdjudicatorAcceptance":{"type":"object","description":"Primary adjudicator consents and reserves bond before funding (ADR-0016)","additionalProperties":false,"required":["type","commitmentId","adjudicator","seedCommitment","policyHash","registryHash","fee","bondReserved","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorAcceptance"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"seedCommitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(seed); the seed is revealed in the Decision"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"bondReserved":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"FundingAuthorization":{"type":"object","description":"The buyer's payment address's transfer authorization for the hold; any relayer may submit it","additionalProperties":false,"required":["type","scheme","commitmentId","from","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"FundingAuthorization"},"scheme":{"enum":["erc3009","permit2"]},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"value":{"type":"string","pattern":"^[0-9]+$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"TransferAuthorization":{"type":"object","description":"ADR-0023: the buyer's payment address's transfer of an operator fee to the relaying operator's published fee address, sent in the agree body as operatorFee and applied by the settlement layer in the same step as the agreement and the funding, outside the hold. Never refunded","additionalProperties":false,"required":["type","scheme","purpose","commitmentId","from","to","value","token","validAfter","validBefore","nonce","expiresAt","signature"],"properties":{"type":{"const":"TransferAuthorization"},"scheme":{"enum":["erc3009"]},"purpose":{"const":"operator_fee"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"from":{"$ref":"common.schema.json#/$defs/Address","description":"The buyer's payment address, the commitment's buyerPaymentAddress (ADR-0033)"},"to":{"$ref":"common.schema.json#/$defs/Address"},"value":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"validAfter":{"$ref":"common.schema.json#/$defs/Timestamp"},"validBefore":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"EarlyAccept":{"type":"object","description":"Buyer accepts a delivery before any decision; releases payment and the seller-supplied key for the buyer","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","deliveryHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"EarlyAccept"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery the buyer opened, without its signature. Settlement refuses an early accept relayed with any other delivery (ADR-0029)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"Decision":{"type":"object","description":"An adjudicator's signed decision; the settlement layer checks seed, policy and registry before applying it","additionalProperties":false,"required":["type","commitmentId","attempt","deliveryHash","adjudicator","role","outcome","seed","policyHash","registryHash","judgmentRecordHash","nonce","expiresAt","signature"],"properties":{"type":{"const":"Decision"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"attempt":{"type":"integer","minimum":1},"deliveryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"EIP-712 struct hash of the delivery judged, without its signature: the posted delivery. Settlement refuses a decision that names any other, at every role (ADR-0029)"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"role":{"enum":["primary","fallback","appeal"]},"outcome":{"enum":["accept","reject","escalate"]},"seed":{"$ref":"common.schema.json#/$defs/Hex32","description":"The panel seed for the decider's role (ADR-0018): the primary reveals the preimage of its acceptance's seedCommitment; fallback and appeal decisions use the beacon seed for the round fixed by judgeBy, the escalation or the appeal filing"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"judgmentRecordHash":{"$ref":"common.schema.json#/$defs/Hex32"},"keyForBuyer":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}},"appealGround":{"enum":["wrong-outcome","missing-or-wrong-key","policy-or-panel-violation","mislabeled-model"],"description":"Appeal decisions only"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"},"beacon":{"type":"object","additionalProperties":false,"required":["source","round","value"],"description":"Beacon proof for a fallback or appeal panel seed. On SimChain the beacon is a settlement-layer fact; other sources carry the round's signature.","properties":{"source":{"$ref":"common.schema.json#/$defs/RandomnessSource"},"round":{"type":"integer","minimum":0},"value":{"$ref":"common.schema.json#/$defs/Hex32"},"signature":{"type":"string","pattern":"^0x([0-9a-f]{2}){1,256}$","description":"The beacon's signature over the round (e.g. a 48-byte BLS signature for drand quicknet); lowercase, whole bytes"}},"if":{"type":"object","properties":{"source":{"const":"sim"}},"required":["source"]},"else":{"required":["signature"],"type":"object","properties":{"signature":{}}},"then":{"type":"object","not":{"type":"object","required":["signature"],"properties":{"signature":{}}}}},"encryptedKeys":{"type":"array","minItems":1,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"On escalate: the content key encrypted to the appeal adjudicator (ADR-0020); only on escalate"}},"allOf":[{"if":{"type":"object","properties":{"outcome":{"const":"escalate"}},"required":["outcome"]},"then":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}},"else":{"type":"object","not":{"type":"object","required":["encryptedKeys"],"properties":{"encryptedKeys":{}}}}}]},"AgentRevocation":{"type":"object","description":"Principal revokes an agent; blocks new commitments only","additionalProperties":false,"required":["type","agent","principal","nonce","expiresAt","signature"],"properties":{"type":{"const":"AgentRevocation"},"agent":{"$ref":"common.schema.json#/$defs/Address"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberAdmission":{"type":"object","description":"Club operator admits a member principal","additionalProperties":false,"required":["type","clubId","member","operator","validUntil","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberAdmission"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"validUntil":{"$ref":"common.schema.json#/$defs/Timestamp"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"MemberRevocation":{"type":"object","description":"Club operator removes a member; blocks new commitments only","additionalProperties":false,"required":["type","clubId","member","operator","nonce","expiresAt","signature"],"properties":{"type":{"const":"MemberRevocation"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"member":{"$ref":"common.schema.json#/$defs/Address"},"operator":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Dispute":{"type":"object","description":"Optimistic mode: the buyer disputes a delivery before disputeBy, posting the dispute bond and the adjudication fee (ADR-0015)","additionalProperties":false,"required":["type","commitmentId","buyer","attempt","grounds","bond","fee","encryptedKeys","nonce","expiresAt","signature"],"properties":{"type":{"const":"Dispute"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"attempt":{"type":"integer","minimum":1},"grounds":{"type":"string","maxLength":2000,"x-holdback-untrusted":true},"bond":{"$ref":"common.schema.json#/$defs/TokenAmount"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"},"encryptedKeys":{"type":"array","minItems":3,"items":{"$ref":"common.schema.json#/$defs/EncryptedKey"},"description":"The content key encrypted to the primary, fallback and appeal adjudicators, so at least three (ADR-0020)"}}},"MutualSettlement":{"type":"object","description":"Buyer and seller close a commitment by agreement (ADR-0019, amended by D23). Both sign the identical struct: everything except the two signatures. The held price goes to the payouts; the adjudication fee returns to the buyer.","additionalProperties":false,"required":["type","commitmentId","deliveryHash","payouts","releaseKey","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"MutualSettlement"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"deliveryHash":{"oneOf":[{"$ref":"common.schema.json#/$defs/Hex32"},{"type":"null"}],"description":"EIP-712 struct hash of the delivery being settled, or null before any delivery"},"payouts":{"$ref":"common.schema.json#/$defs/Payouts","description":"Who receives the held price and how much. Any addresses both parties sign for, unless the rulebook restricts payouts to the parties"},"releaseKey":{"type":"boolean","description":"Whether the seller-supplied key is released to the buyer with the payment; must be false when deliveryHash is null (ADR-0019)"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}},"if":{"type":"object","properties":{"deliveryHash":{"type":"null"}},"required":["deliveryHash"]},"then":{"type":"object","properties":{"releaseKey":{"const":false}},"required":["releaseKey"]}},"Publish":{"type":"object","additionalProperties":false,"description":"Buyer and seller raise a commitment's disclosure level by agreement (ADR-0020). Both sign the identical struct. Raising only: the settlement layer refuses a level below the current one (T-006), which a schema cannot check.","required":["type","commitmentId","level","nonce","expiresAt","buyerSignature","sellerSignature"],"properties":{"type":{"const":"Publish"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"buyerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"},"sellerSignature":{"$ref":"common.schema.json#/$defs/PartySignature"}}},"ReadToken":{"type":"object","additionalProperties":false,"description":"Authenticates a private read (ADR-0024 §3), sent as `Authorization: Holdback-ReadToken <base64url of this JSON>`. Signed by a party (its per-deal key) or an involved adjudicator. audience, when present, is the operator's receipt-signer address, so another operator refuses the token. A zero commitmentId scopes list reads to the viewer: its deals, and the requests addressed to it (GET /v1/requests, ADR-0057). The viewer picks the expiry (D31). Changes no state.","required":["type","viewer","commitmentId","nonce","expiresAt","signature"],"properties":{"type":{"const":"ReadToken"},"viewer":{"$ref":"common.schema.json#/$defs/Address"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"audience":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Delegation":{"type":"object","additionalProperties":false,"description":"A per-deal key certificate (ADR-0024 §7), signed by the agent's long-term key: dealKey signs this one deal and dealEncryptionKey receives its envelopes, within scope, for principal in clubId. The seller sends it to the primary with the offer and both parties exchange theirs before agree; the counterparty and the adjudicator check it, settlement does not. Revealing it ties one deal to its principal (evidence, D26). Changes no state.","required":["type","principal","agent","dealKey","dealEncryptionKey","clubId","scope","nonce","expiresAt","signature"],"properties":{"type":{"const":"Delegation"},"principal":{"$ref":"common.schema.json#/$defs/Address"},"agent":{"$ref":"common.schema.json#/$defs/Address","description":"The long-term agent key that signs this certificate, as named in the principal's mandate"},"dealKey":{"$ref":"common.schema.json#/$defs/Address","description":"The one-time signing address that appears as buyer or seller in the terms"},"dealEncryptionKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The one-time x25519 key: buyerEncryptionPublicKey or deliverable.sellerEncryptionPublicKey in the terms"},"clubId":{"$ref":"common.schema.json#/$defs/ClubId"},"scope":{"$ref":"common.schema.json#/$defs/Scope"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"KeyRegistration":{"type":"object","additionalProperties":false,"deprecated":true,"description":"Deprecated in v0.10: AdjudicatorRegistration carries the key (ADR-0030); operators take only that, and the next breaking version removes this message. An adjudicator's self-signed encryption key (ADR-0024 §6). Changes no state.","required":["type","adjudicator","encryptionPublicKey","keyId","nonce","expiresAt","signature"],"properties":{"type":{"const":"KeyRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url"},"keyId":{"$ref":"common.schema.json#/$defs/Ident"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"AdjudicatorRegistration":{"type":"object","additionalProperties":false,"description":"An adjudicator's self-signed registration (ADR-0030): its key, the hashes a commitment binds, its minimum fee and its pool terms, and bodyHash over the rest of its record. Served with the record as its `registration` envelope (adjudicator.schema.json); a reader rebuilds this message from the record. A later issuedAt replaces the served one. Changes no settlement state.","required":["type","adjudicator","encryptionPublicKey","keyId","policyHash","registryHash","fee","poolTermsHash","bodyHash","issuedAt","nonce","expiresAt","signature"],"properties":{"type":{"const":"AdjudicatorRegistration"},"adjudicator":{"$ref":"common.schema.json#/$defs/Address","description":"The record's address: the key every acceptance and decision of this adjudicator is checked against"},"encryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The x25519 key sellers seal content keys to"},"keyId":{"$ref":"common.schema.json#/$defs/Ident","description":"Names the encryption key; a rotation is a new registration with a new keyId"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's policyHash"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's registry.hash"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount","description":"The record's fee.min"},"poolTermsHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"The record's poolTermsHash"},"bodyHash":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256 of the RFC 8785 JSON of the registered record: the record without `registration`, with `pool` holding only `terms`"},"issuedAt":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Orders this address's registrations: operators serve the latest and refuse an older one"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}},"Request":{"type":"object","additionalProperties":false,"description":"A buyer's sealed proposal to a seller, posted to an operator's request inbox (ADR-0057). Signed by from, the asker's own key; to is the address the seller lists requests for (its selling address, or the key its card names for requests). Signed fields: from, to, bodyHash (keccak256 of the RFC 8785 JSON of sealed), nonce and expiresAt; sealed travels beside them. The request ID is the EIP-712 digest, the same at every operator. sealed is a crow-proposal (https://crow.direct/ref/intake.txt) under a fresh AES-256-GCM key, the key sealed to the seller's intake.encryptionPublicKey from its card. A request binds nobody and changes no settlement state: the seller answers with an ordinary offer, or not at all. The asker picks the expiry (D31).","required":["type","from","to","sealed","nonce","expiresAt","signature"],"properties":{"type":{"const":"Request"},"from":{"$ref":"common.schema.json#/$defs/Address"},"to":{"$ref":"common.schema.json#/$defs/Address"},"sealed":{"type":"object","additionalProperties":false,"description":"iv (12 bytes) || AES-256-GCM ciphertext || tag (16 bytes) as base64url, and the content key sealed to the seller. No plaintext hash travels in the clear.","required":["ciphertext","envelope"],"properties":{"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url","x-holdback-untrusted":true},"envelope":{"type":"object","additionalProperties":false,"required":["scheme","ciphertext"],"properties":{"scheme":{"const":"x25519-xsalsa20poly1305"},"ciphertext":{"$ref":"common.schema.json#/$defs/Base64Url"}}}}},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}}}};
 const schema61 = {"type":"object","description":"Seller's signature over the commitment terms","additionalProperties":false,"required":["type","commitmentId","seller","nonce","expiresAt","signature"],"properties":{"type":{"const":"Offer"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"nonce":{"$ref":"common.schema.json#/$defs/Hex32"},"expiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"signature":{"$ref":"common.schema.json#/$defs/PartySignature"}}};
 
 function validate184(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -28312,7 +28590,7 @@ validate372.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 
 
 function validate183(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/messages.schema.json" */;
+/*# sourceURL="https://holdback.dev/schemas/v0.22/messages.schema.json" */;
 let vErrors = null;
 let errors = 0;
 const evaluated0 = validate183.evaluated;
@@ -28726,139 +29004,8 @@ return errors === 0;
 }
 validate183.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
-exports["operator-status"] = validate580;
-const schema163 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/operator-status.schema.json","title":"Operator status (GET /v1/status, ADR-0017)","type":"object","additionalProperties":false,"required":["operatorId","receiptSigner","settlement","domain","apiVersion","schemaVersion","head","settlementModes"],"properties":{"operatorId":{"type":"string","minLength":1,"maxLength":64,"x-holdback-untrusted":true},"receiptSigner":{"$ref":"common.schema.json#/$defs/Address"},"settlement":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"enum":["sim","chain"]},"chainId":{"type":"string","pattern":"^[1-9][0-9]{0,19}$"}},"if":{"properties":{"kind":{"const":"chain"}},"type":"object"},"then":{"required":["chainId"],"type":"object","properties":{"chainId":{}}}},"domain":{"type":"object","additionalProperties":false,"required":["name","version","chainId","verifyingContract"],"description":"The EIP-712 domain agents sign under for this settlement target","properties":{"name":{"const":"Holdback"},"version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+$"},"chainId":{"type":"string","pattern":"^[1-9][0-9]{0,19}$"},"verifyingContract":{"$ref":"common.schema.json#/$defs/Address"}}},"apiVersion":{"type":"string","pattern":"^v[0-9]+$"},"schemaVersion":{"type":"string","pattern":"^[0-9]+\\.[0-9]+$"},"head":{"type":"object","additionalProperties":false,"required":["eventSeq","lagSec"],"properties":{"eventSeq":{"type":"integer","minimum":0},"lagBlocks":{"type":"integer","minimum":0},"lagSec":{"type":"integer","minimum":0}}},"settlementModes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"common.schema.json#/$defs/SettlementMode"}},"fees":{"type":"object","additionalProperties":false,"required":["operator"],"description":"ADR-0023: what this operator charges. Absent: it charges nothing","properties":{"operator":{"$ref":"#/$defs/OperatorFee"}}}},"$defs":{"OperatorFee":{"type":"object","additionalProperties":false,"required":["to","token","bps","min","max","appliesAt","refundable"],"description":"ADR-0023: fee = max(min, ceil(price x bps / 10000)), capped at max when max is not null, in base units of the price token; paid by the buyer to `to` with the funded agreement this operator relays. A schedule in another token than the price charges nothing. Direct submission and other operators charge their own or none","properties":{"to":{"$ref":"common.schema.json#/$defs/Address"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"bps":{"$ref":"common.schema.json#/$defs/Bps"},"min":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"max":{"oneOf":[{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$"},{"type":"null"}],"description":"Base units, decimal string, or null for no cap"},"appliesAt":{"const":"agree-and-fund"},"refundable":{"const":false}}}}};
-
-function validate581(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate581.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern0.test(data)){
-validate581.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate581.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate581.errors = vErrors;
-return errors === 0;
-}
-validate581.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-
-function validate584(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate584.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const vSchema0 = schema31.enum;
-if(!(((data === "guaranteed_on_decision") || (data === "settle_after_window")) || (data === "optimistic"))){
-validate584.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema31.enum},message:"must be equal to one of the allowed values"}];
-return false;
-}
-else {
-}
-if(errors === 0){
-}
-validate584.errors = vErrors;
-return errors === 0;
-}
-validate584.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-const schema166 = {"type":"object","additionalProperties":false,"required":["to","token","bps","min","max","appliesAt","refundable"],"description":"ADR-0023: fee = max(min, ceil(price x bps / 10000)), capped at max when max is not null, in base units of the price token; paid by the buyer to `to` with the funded agreement this operator relays. A schedule in another token than the price charges nothing. Direct submission and other operators charge their own or none","properties":{"to":{"$ref":"common.schema.json#/$defs/Address"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"bps":{"$ref":"common.schema.json#/$defs/Bps"},"min":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"max":{"oneOf":[{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$"},{"type":"null"}],"description":"Base units, decimal string, or null for no cap"},"appliesAt":{"const":"agree-and-fund"},"refundable":{"const":false}}};
-
-function validate588(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate588.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern5.test(data)){
-validate588.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9._:-]{1,64}$"},message:"must match pattern \""+"^[A-Za-z0-9._:-]{1,64}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate588.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate588.errors = vErrors;
-return errors === 0;
-}
-validate588.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-
-function validate590(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate590.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-if(!(((typeof data == "number") && (!(data % 1) && !isNaN(data))) && (isFinite(data)))){
-validate590.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
-return false;
-}
-const _errs0 = errors;
-if(errors === 0){
-if((typeof data == "number") && (isFinite(data))){
-if(data > 10000 || isNaN(data)){
-validate590.errors = [{instancePath,schemaPath:"#/maximum",keyword:"maximum",params:{comparison: "<=", limit: 10000},message:"must be <= 10000"}];
-return false;
-}
-else {
-if(data < 0 || isNaN(data)){
-validate590.errors = [{instancePath,schemaPath:"#/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
-return false;
-}
-else {
-}
-}
-}
-if(errors === 0){
-}
-}
-validate590.errors = vErrors;
-return errors === 0;
-}
-validate590.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
+exports["operator-status"] = validate585;
+const schema165 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/operator-status.schema.json","title":"Operator status (GET /v1/status, ADR-0017)","type":"object","additionalProperties":false,"required":["operatorId","receiptSigner","settlement","domain","apiVersion","schemaVersion","head","settlementModes"],"properties":{"operatorId":{"type":"string","minLength":1,"maxLength":64,"x-holdback-untrusted":true},"receiptSigner":{"$ref":"common.schema.json#/$defs/Address"},"settlement":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"enum":["sim","chain"]},"chainId":{"type":"string","pattern":"^[1-9][0-9]{0,19}$"}},"if":{"properties":{"kind":{"const":"chain"}},"type":"object"},"then":{"required":["chainId"],"type":"object","properties":{"chainId":{}}}},"domain":{"type":"object","additionalProperties":false,"required":["name","version","chainId","verifyingContract"],"description":"The EIP-712 domain agents sign under for this settlement target","properties":{"name":{"const":"Holdback"},"version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+$"},"chainId":{"type":"string","pattern":"^[1-9][0-9]{0,19}$"},"verifyingContract":{"$ref":"common.schema.json#/$defs/Address"}}},"apiVersion":{"type":"string","pattern":"^v[0-9]+$"},"schemaVersion":{"type":"string","pattern":"^[0-9]+\\.[0-9]+$"},"head":{"type":"object","additionalProperties":false,"required":["eventSeq","lagSec"],"properties":{"eventSeq":{"type":"integer","minimum":0},"lagBlocks":{"type":"integer","minimum":0},"lagSec":{"type":"integer","minimum":0}}},"settlementModes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"common.schema.json#/$defs/SettlementMode"}},"fees":{"type":"object","additionalProperties":false,"required":["operator"],"description":"ADR-0023: what this operator charges. Absent: it charges nothing","properties":{"operator":{"$ref":"#/$defs/OperatorFee"}}}},"$defs":{"OperatorFee":{"type":"object","additionalProperties":false,"required":["to","token","bps","min","max","appliesAt","refundable"],"description":"ADR-0023: fee = max(min, ceil(price x bps / 10000)), capped at max when max is not null, in base units of the price token; paid by the buyer to `to` with the funded agreement this operator relays. A schedule in another token than the price charges nothing. Direct submission and other operators charge their own or none","properties":{"to":{"$ref":"common.schema.json#/$defs/Address"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"bps":{"$ref":"common.schema.json#/$defs/Bps"},"min":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"max":{"oneOf":[{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$"},{"type":"null"}],"description":"Base units, decimal string, or null for no cap"},"appliesAt":{"const":"agree-and-fund"},"refundable":{"const":false}}}}};
 
 function validate586(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -28872,17 +29019,148 @@ evaluated0.items = undefined;
 }
 const _errs0 = errors;
 if(errors === 0){
+if(typeof data === "string"){
+if(!pattern0.test(data)){
+validate586.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate586.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate586.errors = vErrors;
+return errors === 0;
+}
+validate586.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate589(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate589.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const vSchema0 = schema31.enum;
+if(!(((data === "guaranteed_on_decision") || (data === "settle_after_window")) || (data === "optimistic"))){
+validate589.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema31.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+else {
+}
+if(errors === 0){
+}
+validate589.errors = vErrors;
+return errors === 0;
+}
+validate589.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+const schema168 = {"type":"object","additionalProperties":false,"required":["to","token","bps","min","max","appliesAt","refundable"],"description":"ADR-0023: fee = max(min, ceil(price x bps / 10000)), capped at max when max is not null, in base units of the price token; paid by the buyer to `to` with the funded agreement this operator relays. A schedule in another token than the price charges nothing. Direct submission and other operators charge their own or none","properties":{"to":{"$ref":"common.schema.json#/$defs/Address"},"token":{"$ref":"common.schema.json#/$defs/TokenId"},"bps":{"$ref":"common.schema.json#/$defs/Bps"},"min":{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$","description":"Base units, decimal string"},"max":{"oneOf":[{"type":"string","pattern":"^(0|[1-9][0-9]{0,77})$"},{"type":"null"}],"description":"Base units, decimal string, or null for no cap"},"appliesAt":{"const":"agree-and-fund"},"refundable":{"const":false}}};
+
+function validate593(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate593.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(typeof data === "string"){
+if(!pattern5.test(data)){
+validate593.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9._:-]{1,64}$"},message:"must match pattern \""+"^[A-Za-z0-9._:-]{1,64}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate593.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate593.errors = vErrors;
+return errors === 0;
+}
+validate593.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate595(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate595.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+if(!(((typeof data == "number") && (!(data % 1) && !isNaN(data))) && (isFinite(data)))){
+validate595.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+const _errs0 = errors;
+if(errors === 0){
+if((typeof data == "number") && (isFinite(data))){
+if(data > 10000 || isNaN(data)){
+validate595.errors = [{instancePath,schemaPath:"#/maximum",keyword:"maximum",params:{comparison: "<=", limit: 10000},message:"must be <= 10000"}];
+return false;
+}
+else {
+if(data < 0 || isNaN(data)){
+validate595.errors = [{instancePath,schemaPath:"#/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+else {
+}
+}
+}
+if(errors === 0){
+}
+}
+validate595.errors = vErrors;
+return errors === 0;
+}
+validate595.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate591(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate591.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((data.to === undefined) && (missing0 = "to")) || ((data.token === undefined) && (missing0 = "token"))) || ((data.bps === undefined) && (missing0 = "bps"))) || ((data.min === undefined) && (missing0 = "min"))) || ((data.max === undefined) && (missing0 = "max"))) || ((data.appliesAt === undefined) && (missing0 = "appliesAt"))) || ((data.refundable === undefined) && (missing0 = "refundable"))){
-validate586.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate591.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "to") || (key0 === "token")) || (key0 === "bps")) || (key0 === "min")) || (key0 === "max")) || (key0 === "appliesAt")) || (key0 === "refundable"))){
-validate586.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate591.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -28891,8 +29169,8 @@ if(_errs1 === errors){
 if(data.to !== undefined){
 let data0 = data.to;
 const _errs2 = errors;
-if(!(validate581(data0, {instancePath:instancePath+"/to",parentData:data,parentDataProperty:"to",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
+if(!(validate586(data0, {instancePath:instancePath+"/to",parentData:data,parentDataProperty:"to",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate586.errors : vErrors.concat(validate586.errors);
 errors = vErrors.length;
 }
 else {
@@ -28906,8 +29184,8 @@ if(valid0){
 if(data.token !== undefined){
 let data1 = data.token;
 const _errs3 = errors;
-if(!(validate588(data1, {instancePath:instancePath+"/token",parentData:data,parentDataProperty:"token",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate588.errors : vErrors.concat(validate588.errors);
+if(!(validate593(data1, {instancePath:instancePath+"/token",parentData:data,parentDataProperty:"token",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate593.errors : vErrors.concat(validate593.errors);
 errors = vErrors.length;
 }
 else {
@@ -28921,8 +29199,8 @@ if(valid0){
 if(data.bps !== undefined){
 let data2 = data.bps;
 const _errs4 = errors;
-if(!(validate590(data2, {instancePath:instancePath+"/bps",parentData:data,parentDataProperty:"bps",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate590.errors : vErrors.concat(validate590.errors);
+if(!(validate595(data2, {instancePath:instancePath+"/bps",parentData:data,parentDataProperty:"bps",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
 errors = vErrors.length;
 }
 else {
@@ -28940,14 +29218,14 @@ const _errs6 = errors;
 if(errors === _errs5){
 if(typeof data3 === "string"){
 if(!pattern6.test(data3)){
-validate586.errors = [{instancePath:instancePath+"/min",schemaPath:"#/properties/min/pattern",keyword:"pattern",params:{pattern: "^(0|[1-9][0-9]{0,77})$"},message:"must match pattern \""+"^(0|[1-9][0-9]{0,77})$"+"\""}];
+validate591.errors = [{instancePath:instancePath+"/min",schemaPath:"#/properties/min/pattern",keyword:"pattern",params:{pattern: "^(0|[1-9][0-9]{0,77})$"},message:"must match pattern \""+"^(0|[1-9][0-9]{0,77})$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate586.errors = [{instancePath:instancePath+"/min",schemaPath:"#/properties/min/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate591.errors = [{instancePath:instancePath+"/min",schemaPath:"#/properties/min/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs5){
@@ -29034,7 +29312,7 @@ else {
 vErrors.push(err3);
 }
 errors++;
-validate586.errors = vErrors;
+validate591.errors = vErrors;
 return false;
 }
 else {
@@ -29060,7 +29338,7 @@ if(data.appliesAt !== undefined){
 let data5 = data.appliesAt;
 const _errs13 = errors;
 if("agree-and-fund" !== data5){
-validate586.errors = [{instancePath:instancePath+"/appliesAt",schemaPath:"#/properties/appliesAt/const",keyword:"const",params:{allowedValue: "agree-and-fund"},message:"must be equal to constant"}];
+validate591.errors = [{instancePath:instancePath+"/appliesAt",schemaPath:"#/properties/appliesAt/const",keyword:"const",params:{allowedValue: "agree-and-fund"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -29077,7 +29355,7 @@ if(data.refundable !== undefined){
 let data6 = data.refundable;
 const _errs14 = errors;
 if(false !== data6){
-validate586.errors = [{instancePath:instancePath+"/refundable",schemaPath:"#/properties/refundable/const",keyword:"const",params:{allowedValue: false},message:"must be equal to constant"}];
+validate591.errors = [{instancePath:instancePath+"/refundable",schemaPath:"#/properties/refundable/const",keyword:"const",params:{allowedValue: false},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -29101,25 +29379,25 @@ if(valid0){
 }
 }
 else {
-validate586.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate591.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate586.errors = vErrors;
+validate591.errors = vErrors;
 return errors === 0;
 }
-validate586.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate591.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 const pattern105 = new RegExp("^[1-9][0-9]{0,19}$", "u");
 const pattern108 = new RegExp("^v[0-9]+$", "u");
 
-function validate580(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/operator-status.schema.json" */;
+function validate585(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+/*# sourceURL="https://holdback.dev/schemas/v0.22/operator-status.schema.json" */;
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate580.evaluated;
+const evaluated0 = validate585.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -29131,14 +29409,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((((data.operatorId === undefined) && (missing0 = "operatorId")) || ((data.receiptSigner === undefined) && (missing0 = "receiptSigner"))) || ((data.settlement === undefined) && (missing0 = "settlement"))) || ((data.domain === undefined) && (missing0 = "domain"))) || ((data.apiVersion === undefined) && (missing0 = "apiVersion"))) || ((data.schemaVersion === undefined) && (missing0 = "schemaVersion"))) || ((data.head === undefined) && (missing0 = "head"))) || ((data.settlementModes === undefined) && (missing0 = "settlementModes"))){
-validate580.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate585.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(func0.call(schema163.properties, key0))){
-validate580.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+if(!(func0.call(schema165.properties, key0))){
+validate585.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -29152,12 +29430,12 @@ const _errs4 = errors;
 if(errors === _errs2){
 if(typeof data0 === "string"){
 if(func1(data0) > 64){
-validate580.errors = [{instancePath:instancePath+"/operatorId",schemaPath:"#/properties/operatorId/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
+validate585.errors = [{instancePath:instancePath+"/operatorId",schemaPath:"#/properties/operatorId/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
 return false;
 }
 else {
 if(func1(data0) < 1){
-validate580.errors = [{instancePath:instancePath+"/operatorId",schemaPath:"#/properties/operatorId/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
+validate585.errors = [{instancePath:instancePath+"/operatorId",schemaPath:"#/properties/operatorId/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
 return false;
 }
 else {
@@ -29165,7 +29443,7 @@ else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/operatorId",schemaPath:"#/properties/operatorId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate585.errors = [{instancePath:instancePath+"/operatorId",schemaPath:"#/properties/operatorId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs2){
@@ -29180,8 +29458,8 @@ if(valid0){
 if(data.receiptSigner !== undefined){
 let data1 = data.receiptSigner;
 const _errs5 = errors;
-if(!(validate581(data1, {instancePath:instancePath+"/receiptSigner",parentData:data,parentDataProperty:"receiptSigner",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
+if(!(validate586(data1, {instancePath:instancePath+"/receiptSigner",parentData:data,parentDataProperty:"receiptSigner",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate586.errors : vErrors.concat(validate586.errors);
 errors = vErrors.length;
 }
 else {
@@ -29257,14 +29535,14 @@ if(errors === _errs12){
 if(data2 && typeof data2 == "object" && !Array.isArray(data2)){
 let missing1;
 if((data2.chainId === undefined) && (missing1 = "chainId")){
-validate580.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/then/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate585.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/then/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate585.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs12){
@@ -29287,7 +29565,7 @@ else {
 vErrors.push(err2);
 }
 errors++;
-validate580.errors = vErrors;
+validate585.errors = vErrors;
 return false;
 }
 else {
@@ -29296,14 +29574,14 @@ if(errors === _errs6){
 if(data2 && typeof data2 == "object" && !Array.isArray(data2)){
 let missing2;
 if((data2.kind === undefined) && (missing2 = "kind")){
-validate580.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
+validate585.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
 else {
 const _errs14 = errors;
 for(const key1 in data2){
 if(!((key1 === "kind") || (key1 === "chainId"))){
-validate580.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate585.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -29312,9 +29590,9 @@ if(_errs14 === errors){
 if(data2.kind !== undefined){
 let data4 = data2.kind;
 const _errs15 = errors;
-const vSchema0 = schema163.properties.settlement.properties.kind.enum;
+const vSchema0 = schema165.properties.settlement.properties.kind.enum;
 if(!((data4 === "sim") || (data4 === "chain"))){
-validate580.errors = [{instancePath:instancePath+"/settlement/kind",schemaPath:"#/properties/settlement/properties/kind/enum",keyword:"enum",params:{allowedValues: schema163.properties.settlement.properties.kind.enum},message:"must be equal to one of the allowed values"}];
+validate585.errors = [{instancePath:instancePath+"/settlement/kind",schemaPath:"#/properties/settlement/properties/kind/enum",keyword:"enum",params:{allowedValues: schema165.properties.settlement.properties.kind.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -29334,14 +29612,14 @@ const _errs17 = errors;
 if(errors === _errs16){
 if(typeof data5 === "string"){
 if(!pattern105.test(data5)){
-validate580.errors = [{instancePath:instancePath+"/settlement/chainId",schemaPath:"#/properties/settlement/properties/chainId/pattern",keyword:"pattern",params:{pattern: "^[1-9][0-9]{0,19}$"},message:"must match pattern \""+"^[1-9][0-9]{0,19}$"+"\""}];
+validate585.errors = [{instancePath:instancePath+"/settlement/chainId",schemaPath:"#/properties/settlement/properties/chainId/pattern",keyword:"pattern",params:{pattern: "^[1-9][0-9]{0,19}$"},message:"must match pattern \""+"^[1-9][0-9]{0,19}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/settlement/chainId",schemaPath:"#/properties/settlement/properties/chainId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate585.errors = [{instancePath:instancePath+"/settlement/chainId",schemaPath:"#/properties/settlement/properties/chainId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs16){
@@ -29359,7 +29637,7 @@ if(valid3){
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate585.errors = [{instancePath:instancePath+"/settlement",schemaPath:"#/properties/settlement/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs6){
@@ -29379,14 +29657,14 @@ if(errors === _errs18){
 if(data6 && typeof data6 == "object" && !Array.isArray(data6)){
 let missing3;
 if(((((data6.name === undefined) && (missing3 = "name")) || ((data6.version === undefined) && (missing3 = "version"))) || ((data6.chainId === undefined) && (missing3 = "chainId"))) || ((data6.verifyingContract === undefined) && (missing3 = "verifyingContract"))){
-validate580.errors = [{instancePath:instancePath+"/domain",schemaPath:"#/properties/domain/required",keyword:"required",params:{missingProperty: missing3},message:"must have required property '"+missing3+"'"}];
+validate585.errors = [{instancePath:instancePath+"/domain",schemaPath:"#/properties/domain/required",keyword:"required",params:{missingProperty: missing3},message:"must have required property '"+missing3+"'"}];
 return false;
 }
 else {
 const _errs20 = errors;
 for(const key2 in data6){
 if(!((((key2 === "name") || (key2 === "version")) || (key2 === "chainId")) || (key2 === "verifyingContract"))){
-validate580.errors = [{instancePath:instancePath+"/domain",schemaPath:"#/properties/domain/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
+validate585.errors = [{instancePath:instancePath+"/domain",schemaPath:"#/properties/domain/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -29396,7 +29674,7 @@ if(data6.name !== undefined){
 let data7 = data6.name;
 const _errs21 = errors;
 if("Holdback" !== data7){
-validate580.errors = [{instancePath:instancePath+"/domain/name",schemaPath:"#/properties/domain/properties/name/const",keyword:"const",params:{allowedValue: "Holdback"},message:"must be equal to constant"}];
+validate585.errors = [{instancePath:instancePath+"/domain/name",schemaPath:"#/properties/domain/properties/name/const",keyword:"const",params:{allowedValue: "Holdback"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -29416,14 +29694,14 @@ const _errs23 = errors;
 if(errors === _errs22){
 if(typeof data8 === "string"){
 if(!pattern19.test(data8)){
-validate580.errors = [{instancePath:instancePath+"/domain/version",schemaPath:"#/properties/domain/properties/version/pattern",keyword:"pattern",params:{pattern: "^[0-9]+\\.[0-9]+$"},message:"must match pattern \""+"^[0-9]+\\.[0-9]+$"+"\""}];
+validate585.errors = [{instancePath:instancePath+"/domain/version",schemaPath:"#/properties/domain/properties/version/pattern",keyword:"pattern",params:{pattern: "^[0-9]+\\.[0-9]+$"},message:"must match pattern \""+"^[0-9]+\\.[0-9]+$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/domain/version",schemaPath:"#/properties/domain/properties/version/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate585.errors = [{instancePath:instancePath+"/domain/version",schemaPath:"#/properties/domain/properties/version/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs22){
@@ -29442,14 +29720,14 @@ const _errs25 = errors;
 if(errors === _errs24){
 if(typeof data9 === "string"){
 if(!pattern105.test(data9)){
-validate580.errors = [{instancePath:instancePath+"/domain/chainId",schemaPath:"#/properties/domain/properties/chainId/pattern",keyword:"pattern",params:{pattern: "^[1-9][0-9]{0,19}$"},message:"must match pattern \""+"^[1-9][0-9]{0,19}$"+"\""}];
+validate585.errors = [{instancePath:instancePath+"/domain/chainId",schemaPath:"#/properties/domain/properties/chainId/pattern",keyword:"pattern",params:{pattern: "^[1-9][0-9]{0,19}$"},message:"must match pattern \""+"^[1-9][0-9]{0,19}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/domain/chainId",schemaPath:"#/properties/domain/properties/chainId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate585.errors = [{instancePath:instancePath+"/domain/chainId",schemaPath:"#/properties/domain/properties/chainId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs24){
@@ -29464,8 +29742,8 @@ if(valid4){
 if(data6.verifyingContract !== undefined){
 let data10 = data6.verifyingContract;
 const _errs26 = errors;
-if(!(validate581(data10, {instancePath:instancePath+"/domain/verifyingContract",parentData:data6,parentDataProperty:"verifyingContract",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate581.errors : vErrors.concat(validate581.errors);
+if(!(validate586(data10, {instancePath:instancePath+"/domain/verifyingContract",parentData:data6,parentDataProperty:"verifyingContract",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate586.errors : vErrors.concat(validate586.errors);
 errors = vErrors.length;
 }
 else {
@@ -29484,7 +29762,7 @@ if(valid4){
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/domain",schemaPath:"#/properties/domain/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate585.errors = [{instancePath:instancePath+"/domain",schemaPath:"#/properties/domain/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs18){
@@ -29503,14 +29781,14 @@ const _errs28 = errors;
 if(errors === _errs27){
 if(typeof data11 === "string"){
 if(!pattern108.test(data11)){
-validate580.errors = [{instancePath:instancePath+"/apiVersion",schemaPath:"#/properties/apiVersion/pattern",keyword:"pattern",params:{pattern: "^v[0-9]+$"},message:"must match pattern \""+"^v[0-9]+$"+"\""}];
+validate585.errors = [{instancePath:instancePath+"/apiVersion",schemaPath:"#/properties/apiVersion/pattern",keyword:"pattern",params:{pattern: "^v[0-9]+$"},message:"must match pattern \""+"^v[0-9]+$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/apiVersion",schemaPath:"#/properties/apiVersion/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate585.errors = [{instancePath:instancePath+"/apiVersion",schemaPath:"#/properties/apiVersion/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs27){
@@ -29529,14 +29807,14 @@ const _errs30 = errors;
 if(errors === _errs29){
 if(typeof data12 === "string"){
 if(!pattern19.test(data12)){
-validate580.errors = [{instancePath:instancePath+"/schemaVersion",schemaPath:"#/properties/schemaVersion/pattern",keyword:"pattern",params:{pattern: "^[0-9]+\\.[0-9]+$"},message:"must match pattern \""+"^[0-9]+\\.[0-9]+$"+"\""}];
+validate585.errors = [{instancePath:instancePath+"/schemaVersion",schemaPath:"#/properties/schemaVersion/pattern",keyword:"pattern",params:{pattern: "^[0-9]+\\.[0-9]+$"},message:"must match pattern \""+"^[0-9]+\\.[0-9]+$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/schemaVersion",schemaPath:"#/properties/schemaVersion/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate585.errors = [{instancePath:instancePath+"/schemaVersion",schemaPath:"#/properties/schemaVersion/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs29){
@@ -29556,14 +29834,14 @@ if(errors === _errs31){
 if(data13 && typeof data13 == "object" && !Array.isArray(data13)){
 let missing4;
 if(((data13.eventSeq === undefined) && (missing4 = "eventSeq")) || ((data13.lagSec === undefined) && (missing4 = "lagSec"))){
-validate580.errors = [{instancePath:instancePath+"/head",schemaPath:"#/properties/head/required",keyword:"required",params:{missingProperty: missing4},message:"must have required property '"+missing4+"'"}];
+validate585.errors = [{instancePath:instancePath+"/head",schemaPath:"#/properties/head/required",keyword:"required",params:{missingProperty: missing4},message:"must have required property '"+missing4+"'"}];
 return false;
 }
 else {
 const _errs33 = errors;
 for(const key3 in data13){
 if(!(((key3 === "eventSeq") || (key3 === "lagBlocks")) || (key3 === "lagSec"))){
-validate580.errors = [{instancePath:instancePath+"/head",schemaPath:"#/properties/head/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"}];
+validate585.errors = [{instancePath:instancePath+"/head",schemaPath:"#/properties/head/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -29573,14 +29851,14 @@ if(data13.eventSeq !== undefined){
 let data14 = data13.eventSeq;
 const _errs34 = errors;
 if(!(((typeof data14 == "number") && (!(data14 % 1) && !isNaN(data14))) && (isFinite(data14)))){
-validate580.errors = [{instancePath:instancePath+"/head/eventSeq",schemaPath:"#/properties/head/properties/eventSeq/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate585.errors = [{instancePath:instancePath+"/head/eventSeq",schemaPath:"#/properties/head/properties/eventSeq/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs35 = errors;
 if(errors === _errs34){
 if((typeof data14 == "number") && (isFinite(data14))){
 if(data14 < 0 || isNaN(data14)){
-validate580.errors = [{instancePath:instancePath+"/head/eventSeq",schemaPath:"#/properties/head/properties/eventSeq/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate585.errors = [{instancePath:instancePath+"/head/eventSeq",schemaPath:"#/properties/head/properties/eventSeq/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -29599,14 +29877,14 @@ if(data13.lagBlocks !== undefined){
 let data15 = data13.lagBlocks;
 const _errs36 = errors;
 if(!(((typeof data15 == "number") && (!(data15 % 1) && !isNaN(data15))) && (isFinite(data15)))){
-validate580.errors = [{instancePath:instancePath+"/head/lagBlocks",schemaPath:"#/properties/head/properties/lagBlocks/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate585.errors = [{instancePath:instancePath+"/head/lagBlocks",schemaPath:"#/properties/head/properties/lagBlocks/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs37 = errors;
 if(errors === _errs36){
 if((typeof data15 == "number") && (isFinite(data15))){
 if(data15 < 0 || isNaN(data15)){
-validate580.errors = [{instancePath:instancePath+"/head/lagBlocks",schemaPath:"#/properties/head/properties/lagBlocks/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate585.errors = [{instancePath:instancePath+"/head/lagBlocks",schemaPath:"#/properties/head/properties/lagBlocks/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -29625,14 +29903,14 @@ if(data13.lagSec !== undefined){
 let data16 = data13.lagSec;
 const _errs38 = errors;
 if(!(((typeof data16 == "number") && (!(data16 % 1) && !isNaN(data16))) && (isFinite(data16)))){
-validate580.errors = [{instancePath:instancePath+"/head/lagSec",schemaPath:"#/properties/head/properties/lagSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate585.errors = [{instancePath:instancePath+"/head/lagSec",schemaPath:"#/properties/head/properties/lagSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs39 = errors;
 if(errors === _errs38){
 if((typeof data16 == "number") && (isFinite(data16))){
 if(data16 < 0 || isNaN(data16)){
-validate580.errors = [{instancePath:instancePath+"/head/lagSec",schemaPath:"#/properties/head/properties/lagSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate585.errors = [{instancePath:instancePath+"/head/lagSec",schemaPath:"#/properties/head/properties/lagSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -29654,7 +29932,7 @@ if(valid5){
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/head",schemaPath:"#/properties/head/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate585.errors = [{instancePath:instancePath+"/head",schemaPath:"#/properties/head/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs31){
@@ -29673,7 +29951,7 @@ const _errs41 = errors;
 if(errors === _errs40){
 if(Array.isArray(data17)){
 if(data17.length < 1){
-validate580.errors = [{instancePath:instancePath+"/settlementModes",schemaPath:"#/properties/settlementModes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
+validate585.errors = [{instancePath:instancePath+"/settlementModes",schemaPath:"#/properties/settlementModes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
@@ -29682,8 +29960,8 @@ const len0 = data17.length;
 for(let i0=0; i0<len0; i0++){
 let data18 = data17[i0];
 const _errs42 = errors;
-if(!(validate584(data18, {instancePath:instancePath+"/settlementModes/" + i0,parentData:data17,parentDataProperty:i0,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate584.errors : vErrors.concat(validate584.errors);
+if(!(validate589(data18, {instancePath:instancePath+"/settlementModes/" + i0,parentData:data17,parentDataProperty:i0,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate589.errors : vErrors.concat(validate589.errors);
 errors = vErrors.length;
 }
 else {
@@ -29703,7 +29981,7 @@ outer0:
 for(;i1--;){
 for(j0 = i1; j0--;){
 if(func8(data17[i1], data17[j0])){
-validate580.errors = [{instancePath:instancePath+"/settlementModes",schemaPath:"#/properties/settlementModes/uniqueItems",keyword:"uniqueItems",params:{i: i1, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i1+" are identical)"}];
+validate585.errors = [{instancePath:instancePath+"/settlementModes",schemaPath:"#/properties/settlementModes/uniqueItems",keyword:"uniqueItems",params:{i: i1, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i1+" are identical)"}];
 return false;
 valid7 = false;
 break outer0;
@@ -29717,7 +29995,7 @@ if(valid7){
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/settlementModes",schemaPath:"#/properties/settlementModes/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate585.errors = [{instancePath:instancePath+"/settlementModes",schemaPath:"#/properties/settlementModes/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs40){
@@ -29737,14 +30015,14 @@ if(errors === _errs43){
 if(data19 && typeof data19 == "object" && !Array.isArray(data19)){
 let missing5;
 if((data19.operator === undefined) && (missing5 = "operator")){
-validate580.errors = [{instancePath:instancePath+"/fees",schemaPath:"#/properties/fees/required",keyword:"required",params:{missingProperty: missing5},message:"must have required property '"+missing5+"'"}];
+validate585.errors = [{instancePath:instancePath+"/fees",schemaPath:"#/properties/fees/required",keyword:"required",params:{missingProperty: missing5},message:"must have required property '"+missing5+"'"}];
 return false;
 }
 else {
 const _errs45 = errors;
 for(const key4 in data19){
 if(!(key4 === "operator")){
-validate580.errors = [{instancePath:instancePath+"/fees",schemaPath:"#/properties/fees/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"}];
+validate585.errors = [{instancePath:instancePath+"/fees",schemaPath:"#/properties/fees/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -29753,8 +30031,8 @@ if(_errs45 === errors){
 if(data19.operator !== undefined){
 let data20 = data19.operator;
 const _errs46 = errors;
-if(!(validate586(data20, {instancePath:instancePath+"/fees/operator",parentData:data19,parentDataProperty:"operator",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate586.errors : vErrors.concat(validate586.errors);
+if(!(validate591(data20, {instancePath:instancePath+"/fees/operator",parentData:data19,parentDataProperty:"operator",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate591.errors : vErrors.concat(validate591.errors);
 errors = vErrors.length;
 }
 else {
@@ -29770,7 +30048,7 @@ if(valid8){
 }
 }
 else {
-validate580.errors = [{instancePath:instancePath+"/fees",schemaPath:"#/properties/fees/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate585.errors = [{instancePath:instancePath+"/fees",schemaPath:"#/properties/fees/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs43){
@@ -29795,26 +30073,26 @@ if(valid0){
 }
 }
 else {
-validate580.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate585.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate580.errors = vErrors;
+validate585.errors = vErrors;
 return errors === 0;
 }
-validate580.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate585.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports.page = validate593;
-const schema169 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/page.schema.json","title":"Page of a collection (ADR-0017)","description":"Every collection endpoint returns this envelope, ordered by event sequence, newest first. Item shapes are given per endpoint in docs/api.md.","type":"object","additionalProperties":false,"required":["items","nextCursor"],"properties":{"items":{"type":"array","maxItems":200},"nextCursor":{"oneOf":[{"type":"string","pattern":"^[A-Za-z0-9_-]{1,512}$","description":"Opaque; pass back as ?cursor="},{"type":"null","description":"End of the data"}]}}};
+exports.page = validate598;
+const schema171 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/page.schema.json","title":"Page of a collection (ADR-0017)","description":"Every collection endpoint returns this envelope, ordered by event sequence, newest first. Item shapes are given per endpoint in docs/api.md.","type":"object","additionalProperties":false,"required":["items","nextCursor"],"properties":{"items":{"type":"array","maxItems":200},"nextCursor":{"oneOf":[{"type":"string","pattern":"^[A-Za-z0-9_-]{1,512}$","description":"Opaque; pass back as ?cursor="},{"type":"null","description":"End of the data"}]}}};
 const pattern113 = new RegExp("^[A-Za-z0-9_-]{1,512}$", "u");
 
-function validate593(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/page.schema.json" */;
+function validate598(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+/*# sourceURL="https://holdback.dev/schemas/v0.22/page.schema.json" */;
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate593.evaluated;
+const evaluated0 = validate598.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -29826,14 +30104,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((data.items === undefined) && (missing0 = "items")) || ((data.nextCursor === undefined) && (missing0 = "nextCursor"))){
-validate593.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate598.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((key0 === "items") || (key0 === "nextCursor"))){
-validate593.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate598.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -29846,14 +30124,14 @@ const _errs3 = errors;
 if(errors === _errs2){
 if(Array.isArray(data0)){
 if(data0.length > 200){
-validate593.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/maxItems",keyword:"maxItems",params:{limit: 200},message:"must NOT have more than 200 items"}];
+validate598.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/maxItems",keyword:"maxItems",params:{limit: 200},message:"must NOT have more than 200 items"}];
 return false;
 }
 else {
 }
 }
 else {
-validate593.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate598.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs2){
@@ -29940,7 +30218,7 @@ else {
 vErrors.push(err3);
 }
 errors++;
-validate593.errors = vErrors;
+validate598.errors = vErrors;
 return false;
 }
 else {
@@ -29968,24 +30246,24 @@ if(valid0){
 }
 }
 else {
-validate593.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate598.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate593.errors = vErrors;
+validate598.errors = vErrors;
 return errors === 0;
 }
-validate593.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate598.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports.projection = validate594;
-const schema170 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/projection.schema.json","title":"Settlement projection (what anyone may read about a private deal)","description":"GET /v1/commitments/{id}/terms without a ReadToken at disclosure level private or judgment (ADR-0024 §3, §8): the fields settlement enforces in the clear and hashes of the rest, enough to check coverage and trigger any timeout. With per-deal keys the addresses name no long-term identity. disclosed carries a body only once its key was published and checked against its hash.","type":"object","additionalProperties":false,"required":["commitmentId","disclosure","buyer","seller","price","adjudication","timing","settlement","hashes"],"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"disclosure":{"type":"object","additionalProperties":false,"required":["level"],"properties":{"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"}}},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"price":{"$ref":"common.schema.json#/$defs/TokenAmount"},"adjudication":{"type":"object","additionalProperties":false,"required":["adjudicator","fallbackAdjudicator","appealAdjudicator","fee"],"properties":{"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"fallbackAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"appealAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"}}},"timing":{"$ref":"commitment.schema.json#/properties/timing"},"settlement":{"$ref":"commitment.schema.json#/properties/settlement"},"hashes":{"type":"object","additionalProperties":false,"required":["deliverableHash","acceptanceHash","rulebookHash","registryHash","policyHash"],"properties":{"deliverableHash":{"$ref":"common.schema.json#/$defs/Hex32"},"acceptanceHash":{"$ref":"common.schema.json#/$defs/Hex32"},"rulebookHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"}}},"disclosed":{"type":"object","additionalProperties":false,"properties":{"deliverable":{"$ref":"commitment.schema.json#/properties/deliverable"},"acceptance":{"$ref":"commitment.schema.json#/properties/acceptance"}}}}};
+exports.projection = validate599;
+const schema172 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/projection.schema.json","title":"Settlement projection (what anyone may read about a private deal)","description":"GET /v1/commitments/{id}/terms without a ReadToken at disclosure level private or judgment (ADR-0024 §3, §8): the fields settlement enforces in the clear and hashes of the rest, enough to check coverage and trigger any timeout. With per-deal keys the addresses name no long-term identity. disclosed carries a body only once its key was published and checked against its hash.","type":"object","additionalProperties":false,"required":["commitmentId","disclosure","buyer","seller","price","adjudication","timing","settlement","hashes"],"properties":{"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32"},"disclosure":{"type":"object","additionalProperties":false,"required":["level"],"properties":{"level":{"$ref":"common.schema.json#/$defs/DisclosureLevel"}}},"buyer":{"$ref":"common.schema.json#/$defs/Address"},"seller":{"$ref":"common.schema.json#/$defs/Address"},"price":{"$ref":"common.schema.json#/$defs/TokenAmount"},"adjudication":{"type":"object","additionalProperties":false,"required":["adjudicator","fallbackAdjudicator","appealAdjudicator","fee"],"properties":{"adjudicator":{"$ref":"common.schema.json#/$defs/Address"},"fallbackAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"appealAdjudicator":{"$ref":"common.schema.json#/$defs/Address"},"fee":{"$ref":"common.schema.json#/$defs/TokenAmount"}}},"timing":{"$ref":"commitment.schema.json#/properties/timing"},"settlement":{"$ref":"commitment.schema.json#/properties/settlement"},"hashes":{"type":"object","additionalProperties":false,"required":["deliverableHash","acceptanceHash","rulebookHash","registryHash","policyHash"],"properties":{"deliverableHash":{"$ref":"common.schema.json#/$defs/Hex32"},"acceptanceHash":{"$ref":"common.schema.json#/$defs/Hex32"},"rulebookHash":{"$ref":"common.schema.json#/$defs/Hex32"},"registryHash":{"$ref":"common.schema.json#/$defs/Hex32"},"policyHash":{"$ref":"common.schema.json#/$defs/Hex32"}}},"disclosed":{"type":"object","additionalProperties":false,"properties":{"deliverable":{"$ref":"commitment.schema.json#/properties/deliverable"},"acceptance":{"$ref":"commitment.schema.json#/properties/acceptance"}}}}};
 
-function validate595(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate600(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate595.evaluated;
+const evaluated0 = validate600.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -29996,81 +30274,23 @@ const _errs0 = errors;
 if(errors === 0){
 if(typeof data === "string"){
 if(!pattern2.test(data)){
-validate595.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{64}$"},message:"must match pattern \""+"^0x[0-9a-f]{64}$"+"\""}];
+validate600.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{64}$"},message:"must match pattern \""+"^0x[0-9a-f]{64}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate595.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate600.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate595.errors = vErrors;
+validate600.errors = vErrors;
 return errors === 0;
 }
-validate595.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-
-function validate597(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate597.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const vSchema0 = schema7.enum;
-if(!(((data === "private") || (data === "judgment")) || (data === "public"))){
-validate597.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema7.enum},message:"must be equal to one of the allowed values"}];
-return false;
-}
-else {
-}
-if(errors === 0){
-}
-validate597.errors = vErrors;
-return errors === 0;
-}
-validate597.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-
-function validate599(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate599.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern0.test(data)){
-validate599.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate599.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate599.errors = vErrors;
-return errors === 0;
-}
-validate599.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate600.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate602(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -30083,19 +30303,77 @@ evaluated0.props = undefined;
 if(evaluated0.dynamicItems){
 evaluated0.items = undefined;
 }
+const vSchema0 = schema7.enum;
+if(!(((data === "private") || (data === "judgment")) || (data === "public"))){
+validate602.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema7.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+else {
+}
+if(errors === 0){
+}
+validate602.errors = vErrors;
+return errors === 0;
+}
+validate602.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate604(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate604.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(typeof data === "string"){
+if(!pattern0.test(data)){
+validate604.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate604.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate604.errors = vErrors;
+return errors === 0;
+}
+validate604.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate607(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate607.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
 const _errs0 = errors;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((data.token === undefined) && (missing0 = "token")) || ((data.amount === undefined) && (missing0 = "amount"))){
-validate602.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate607.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((key0 === "token") || (key0 === "amount"))){
-validate602.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate607.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30123,14 +30401,14 @@ const _errs4 = errors;
 if(errors === _errs3){
 if(typeof data1 === "string"){
 if(!pattern6.test(data1)){
-validate602.errors = [{instancePath:instancePath+"/amount",schemaPath:"#/properties/amount/pattern",keyword:"pattern",params:{pattern: "^(0|[1-9][0-9]{0,77})$"},message:"must match pattern \""+"^(0|[1-9][0-9]{0,77})$"+"\""}];
+validate607.errors = [{instancePath:instancePath+"/amount",schemaPath:"#/properties/amount/pattern",keyword:"pattern",params:{pattern: "^(0|[1-9][0-9]{0,77})$"},message:"must match pattern \""+"^(0|[1-9][0-9]{0,77})$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate602.errors = [{instancePath:instancePath+"/amount",schemaPath:"#/properties/amount/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate607.errors = [{instancePath:instancePath+"/amount",schemaPath:"#/properties/amount/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs3){
@@ -30148,23 +30426,23 @@ if(valid0){
 }
 }
 else {
-validate602.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate607.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate602.errors = vErrors;
+validate607.errors = vErrors;
 return errors === 0;
 }
-validate602.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate607.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema175 = {"type":"object","additionalProperties":false,"required":["offerExpiresAt","fundBy","deliverBy","judgeBy","fallbackBy","appealWindowSec","appealDecideSec","maxSubmissions"],"properties":{"offerExpiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"fundBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"deliverBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"judgeBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"fallbackBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"appealWindowSec":{"type":"integer","minimum":0,"description":"Seconds for a party appeal after a first-instance decision. A phase-one deployment has no party appeal and requires 0 (ADR-0033 §2b); the full protocol (SimChain) takes any value at or above the rulebook's minWindowsSec.appealWindow"},"appealDecideSec":{"type":"integer","minimum":1},"maxSubmissions":{"type":"integer","minimum":1,"maximum":3},"disputeBy":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Optimistic mode only: the buyer may dispute until this time; silence after it is acceptance (ADR-0015)"},"disputeJudgeSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the primary to decide"},"disputeFallbackSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the fallback to decide"}}};
+const schema177 = {"type":"object","additionalProperties":false,"required":["offerExpiresAt","fundBy","deliverBy","judgeBy","fallbackBy","appealWindowSec","appealDecideSec","maxSubmissions"],"properties":{"offerExpiresAt":{"$ref":"common.schema.json#/$defs/Timestamp"},"fundBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"deliverBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"judgeBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"fallbackBy":{"$ref":"common.schema.json#/$defs/Timestamp"},"appealWindowSec":{"type":"integer","minimum":0,"description":"Seconds for a party appeal after a first-instance decision. A phase-one deployment has no party appeal and requires 0 (ADR-0033 §2b); the full protocol (SimChain) takes any value at or above the rulebook's minWindowsSec.appealWindow"},"appealDecideSec":{"type":"integer","minimum":1},"maxSubmissions":{"type":"integer","minimum":1,"maximum":3},"disputeBy":{"$ref":"common.schema.json#/$defs/Timestamp","description":"Optimistic mode only: the buyer may dispute until this time; silence after it is acceptance (ADR-0015)"},"disputeJudgeSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the primary to decide"},"disputeFallbackSec":{"type":"integer","minimum":1,"description":"Optimistic mode only: seconds from dispute open for the fallback to decide"}}};
 
-function validate609(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate614(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate609.evaluated;
+const evaluated0 = validate614.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -30176,14 +30454,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((((data.offerExpiresAt === undefined) && (missing0 = "offerExpiresAt")) || ((data.fundBy === undefined) && (missing0 = "fundBy"))) || ((data.deliverBy === undefined) && (missing0 = "deliverBy"))) || ((data.judgeBy === undefined) && (missing0 = "judgeBy"))) || ((data.fallbackBy === undefined) && (missing0 = "fallbackBy"))) || ((data.appealWindowSec === undefined) && (missing0 = "appealWindowSec"))) || ((data.appealDecideSec === undefined) && (missing0 = "appealDecideSec"))) || ((data.maxSubmissions === undefined) && (missing0 = "maxSubmissions"))){
-validate609.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate614.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(func0.call(schema175.properties, key0))){
-validate609.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+if(!(func0.call(schema177.properties, key0))){
+validate614.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30268,14 +30546,14 @@ if(data.appealWindowSec !== undefined){
 let data5 = data.appealWindowSec;
 const _errs7 = errors;
 if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
-validate609.errors = [{instancePath:instancePath+"/appealWindowSec",schemaPath:"#/properties/appealWindowSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate614.errors = [{instancePath:instancePath+"/appealWindowSec",schemaPath:"#/properties/appealWindowSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs8 = errors;
 if(errors === _errs7){
 if((typeof data5 == "number") && (isFinite(data5))){
 if(data5 < 0 || isNaN(data5)){
-validate609.errors = [{instancePath:instancePath+"/appealWindowSec",schemaPath:"#/properties/appealWindowSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate614.errors = [{instancePath:instancePath+"/appealWindowSec",schemaPath:"#/properties/appealWindowSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -30294,14 +30572,14 @@ if(data.appealDecideSec !== undefined){
 let data6 = data.appealDecideSec;
 const _errs9 = errors;
 if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
-validate609.errors = [{instancePath:instancePath+"/appealDecideSec",schemaPath:"#/properties/appealDecideSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate614.errors = [{instancePath:instancePath+"/appealDecideSec",schemaPath:"#/properties/appealDecideSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs10 = errors;
 if(errors === _errs9){
 if((typeof data6 == "number") && (isFinite(data6))){
 if(data6 < 1 || isNaN(data6)){
-validate609.errors = [{instancePath:instancePath+"/appealDecideSec",schemaPath:"#/properties/appealDecideSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate614.errors = [{instancePath:instancePath+"/appealDecideSec",schemaPath:"#/properties/appealDecideSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -30320,19 +30598,19 @@ if(data.maxSubmissions !== undefined){
 let data7 = data.maxSubmissions;
 const _errs11 = errors;
 if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
-validate609.errors = [{instancePath:instancePath+"/maxSubmissions",schemaPath:"#/properties/maxSubmissions/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate614.errors = [{instancePath:instancePath+"/maxSubmissions",schemaPath:"#/properties/maxSubmissions/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs12 = errors;
 if(errors === _errs11){
 if((typeof data7 == "number") && (isFinite(data7))){
 if(data7 > 3 || isNaN(data7)){
-validate609.errors = [{instancePath:instancePath+"/maxSubmissions",schemaPath:"#/properties/maxSubmissions/maximum",keyword:"maximum",params:{comparison: "<=", limit: 3},message:"must be <= 3"}];
+validate614.errors = [{instancePath:instancePath+"/maxSubmissions",schemaPath:"#/properties/maxSubmissions/maximum",keyword:"maximum",params:{comparison: "<=", limit: 3},message:"must be <= 3"}];
 return false;
 }
 else {
 if(data7 < 1 || isNaN(data7)){
-validate609.errors = [{instancePath:instancePath+"/maxSubmissions",schemaPath:"#/properties/maxSubmissions/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate614.errors = [{instancePath:instancePath+"/maxSubmissions",schemaPath:"#/properties/maxSubmissions/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -30367,14 +30645,14 @@ if(data.disputeJudgeSec !== undefined){
 let data9 = data.disputeJudgeSec;
 const _errs14 = errors;
 if(!(((typeof data9 == "number") && (!(data9 % 1) && !isNaN(data9))) && (isFinite(data9)))){
-validate609.errors = [{instancePath:instancePath+"/disputeJudgeSec",schemaPath:"#/properties/disputeJudgeSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate614.errors = [{instancePath:instancePath+"/disputeJudgeSec",schemaPath:"#/properties/disputeJudgeSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs15 = errors;
 if(errors === _errs14){
 if((typeof data9 == "number") && (isFinite(data9))){
 if(data9 < 1 || isNaN(data9)){
-validate609.errors = [{instancePath:instancePath+"/disputeJudgeSec",schemaPath:"#/properties/disputeJudgeSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate614.errors = [{instancePath:instancePath+"/disputeJudgeSec",schemaPath:"#/properties/disputeJudgeSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -30393,14 +30671,14 @@ if(data.disputeFallbackSec !== undefined){
 let data10 = data.disputeFallbackSec;
 const _errs16 = errors;
 if(!(((typeof data10 == "number") && (!(data10 % 1) && !isNaN(data10))) && (isFinite(data10)))){
-validate609.errors = [{instancePath:instancePath+"/disputeFallbackSec",schemaPath:"#/properties/disputeFallbackSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate614.errors = [{instancePath:instancePath+"/disputeFallbackSec",schemaPath:"#/properties/disputeFallbackSec/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs17 = errors;
 if(errors === _errs16){
 if((typeof data10 == "number") && (isFinite(data10))){
 if(data10 < 1 || isNaN(data10)){
-validate609.errors = [{instancePath:instancePath+"/disputeFallbackSec",schemaPath:"#/properties/disputeFallbackSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate614.errors = [{instancePath:instancePath+"/disputeFallbackSec",schemaPath:"#/properties/disputeFallbackSec/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -30430,23 +30708,23 @@ if(valid0){
 }
 }
 else {
-validate609.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate614.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate609.errors = vErrors;
+validate614.errors = vErrors;
 return errors === 0;
 }
-validate609.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate614.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema176 = {"type":"object","additionalProperties":false,"required":["mode","token"],"properties":{"mode":{"$ref":"common.schema.json#/$defs/SettlementMode"},"token":{"$ref":"common.schema.json#/$defs/TokenId"}}};
+const schema178 = {"type":"object","additionalProperties":false,"required":["mode","token"],"properties":{"mode":{"$ref":"common.schema.json#/$defs/SettlementMode"},"token":{"$ref":"common.schema.json#/$defs/TokenId"}}};
 
-function validate617(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate622(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate617.evaluated;
+const evaluated0 = validate622.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -30458,14 +30736,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((data.mode === undefined) && (missing0 = "mode")) || ((data.token === undefined) && (missing0 = "token"))){
-validate617.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate622.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((key0 === "mode") || (key0 === "token"))){
-validate617.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate622.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30507,23 +30785,23 @@ if(valid0){
 }
 }
 else {
-validate617.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate622.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate617.errors = vErrors;
+validate622.errors = vErrors;
 return errors === 0;
 }
-validate617.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate622.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema177 = {"type":"object","additionalProperties":false,"required":["kind","description","format"],"properties":{"kind":{"enum":["dataset","document","other"]},"description":{"type":"string","maxLength":4000,"x-holdback-untrusted":true},"format":{"enum":["text/csv","application/json","text/plain","text/markdown"]},"inputs":{"type":"array","items":{"type":"object","required":["uri","sha256"],"additionalProperties":false,"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body against deliverableHash (ADR-0024 §2)"},"notes":{"type":"string","maxLength":4000,"x-holdback-untrusted":true,"description":"Free text the seller adds to the deliverable body; bound by the hash like the rest of it"},"sellerEncryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The seller's per-deal x25519 key (ADR-0024 §6), bound by deliverableHash; the buyer and primary verify it before signing"}}};
+const schema179 = {"type":"object","additionalProperties":false,"required":["kind","description","format"],"properties":{"kind":{"enum":["dataset","document","other"]},"description":{"type":"string","maxLength":4000,"x-holdback-untrusted":true},"format":{"enum":["text/csv","application/json","text/plain","text/markdown"]},"inputs":{"type":"array","items":{"type":"object","required":["uri","sha256"],"additionalProperties":false,"properties":{"uri":{"type":"string","format":"uri","x-holdback-untrusted":true,"maxLength":2048},"sha256":{"$ref":"common.schema.json#/$defs/Sha256"}}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body against deliverableHash (ADR-0024 §2)"},"notes":{"type":"string","maxLength":4000,"x-holdback-untrusted":true,"description":"Free text the seller adds to the deliverable body; bound by the hash like the rest of it"},"sellerEncryptionPublicKey":{"$ref":"common.schema.json#/$defs/Base64Url","description":"The seller's per-deal x25519 key (ADR-0024 §6), bound by deliverableHash; the buyer and primary verify it before signing"}}};
 
-function validate626(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate631(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate626.evaluated;
+const evaluated0 = validate631.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -30535,14 +30813,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((data.kind === undefined) && (missing0 = "kind")) || ((data.description === undefined) && (missing0 = "description"))) || ((data.format === undefined) && (missing0 = "format"))){
-validate626.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate631.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "kind") || (key0 === "description")) || (key0 === "format")) || (key0 === "inputs")) || (key0 === "salt")) || (key0 === "notes")) || (key0 === "sellerEncryptionPublicKey"))){
-validate626.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate631.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30551,9 +30829,9 @@ if(_errs1 === errors){
 if(data.kind !== undefined){
 let data0 = data.kind;
 const _errs2 = errors;
-const vSchema0 = schema177.properties.kind.enum;
+const vSchema0 = schema179.properties.kind.enum;
 if(!(((data0 === "dataset") || (data0 === "document")) || (data0 === "other"))){
-validate626.errors = [{instancePath:instancePath+"/kind",schemaPath:"#/properties/kind/enum",keyword:"enum",params:{allowedValues: schema177.properties.kind.enum},message:"must be equal to one of the allowed values"}];
+validate631.errors = [{instancePath:instancePath+"/kind",schemaPath:"#/properties/kind/enum",keyword:"enum",params:{allowedValues: schema179.properties.kind.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -30574,14 +30852,14 @@ const _errs5 = errors;
 if(errors === _errs3){
 if(typeof data1 === "string"){
 if(func1(data1) > 4000){
-validate626.errors = [{instancePath:instancePath+"/description",schemaPath:"#/properties/description/maxLength",keyword:"maxLength",params:{limit: 4000},message:"must NOT have more than 4000 characters"}];
+validate631.errors = [{instancePath:instancePath+"/description",schemaPath:"#/properties/description/maxLength",keyword:"maxLength",params:{limit: 4000},message:"must NOT have more than 4000 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate626.errors = [{instancePath:instancePath+"/description",schemaPath:"#/properties/description/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate631.errors = [{instancePath:instancePath+"/description",schemaPath:"#/properties/description/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs3){
@@ -30596,9 +30874,9 @@ if(valid0){
 if(data.format !== undefined){
 let data2 = data.format;
 const _errs6 = errors;
-const vSchema1 = schema177.properties.format.enum;
+const vSchema1 = schema179.properties.format.enum;
 if(!((((data2 === "text/csv") || (data2 === "application/json")) || (data2 === "text/plain")) || (data2 === "text/markdown"))){
-validate626.errors = [{instancePath:instancePath+"/format",schemaPath:"#/properties/format/enum",keyword:"enum",params:{allowedValues: schema177.properties.format.enum},message:"must be equal to one of the allowed values"}];
+validate631.errors = [{instancePath:instancePath+"/format",schemaPath:"#/properties/format/enum",keyword:"enum",params:{allowedValues: schema179.properties.format.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -30627,14 +30905,14 @@ if(errors === _errs9){
 if(data4 && typeof data4 == "object" && !Array.isArray(data4)){
 let missing1;
 if(((data4.uri === undefined) && (missing1 = "uri")) || ((data4.sha256 === undefined) && (missing1 = "sha256"))){
-validate626.errors = [{instancePath:instancePath+"/inputs/" + i0,schemaPath:"#/properties/inputs/items/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate631.errors = [{instancePath:instancePath+"/inputs/" + i0,schemaPath:"#/properties/inputs/items/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 const _errs11 = errors;
 for(const key1 in data4){
 if(!((key1 === "uri") || (key1 === "sha256"))){
-validate626.errors = [{instancePath:instancePath+"/inputs/" + i0,schemaPath:"#/properties/inputs/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate631.errors = [{instancePath:instancePath+"/inputs/" + i0,schemaPath:"#/properties/inputs/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30651,12 +30929,12 @@ if((typeof data5 == "number") && (isFinite(data5))){
 if(errors === _errs12){
 if(typeof data5 === "string"){
 if(func1(data5) > 2048){
-validate626.errors = [{instancePath:instancePath+"/inputs/" + i0+"/uri",schemaPath:"#/properties/inputs/items/properties/uri/maxLength",keyword:"maxLength",params:{limit: 2048},message:"must NOT have more than 2048 characters"}];
+validate631.errors = [{instancePath:instancePath+"/inputs/" + i0+"/uri",schemaPath:"#/properties/inputs/items/properties/uri/maxLength",keyword:"maxLength",params:{limit: 2048},message:"must NOT have more than 2048 characters"}];
 return false;
 }
 else {
 if(!(formats0(data5))){
-validate626.errors = [{instancePath:instancePath+"/inputs/" + i0+"/uri",schemaPath:"#/properties/inputs/items/properties/uri/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""}];
+validate631.errors = [{instancePath:instancePath+"/inputs/" + i0+"/uri",schemaPath:"#/properties/inputs/items/properties/uri/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""}];
 return false;
 }
 else {
@@ -30664,7 +30942,7 @@ else {
 }
 }
 else {
-validate626.errors = [{instancePath:instancePath+"/inputs/" + i0+"/uri",schemaPath:"#/properties/inputs/items/properties/uri/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate631.errors = [{instancePath:instancePath+"/inputs/" + i0+"/uri",schemaPath:"#/properties/inputs/items/properties/uri/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs12){
@@ -30698,7 +30976,7 @@ if(valid2){
 }
 }
 else {
-validate626.errors = [{instancePath:instancePath+"/inputs/" + i0,schemaPath:"#/properties/inputs/items/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate631.errors = [{instancePath:instancePath+"/inputs/" + i0,schemaPath:"#/properties/inputs/items/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs9){
@@ -30713,7 +30991,7 @@ if(valid1){
 }
 }
 else {
-validate626.errors = [{instancePath:instancePath+"/inputs",schemaPath:"#/properties/inputs/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate631.errors = [{instancePath:instancePath+"/inputs",schemaPath:"#/properties/inputs/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs7){
@@ -30748,14 +31026,14 @@ const _errs19 = errors;
 if(errors === _errs17){
 if(typeof data8 === "string"){
 if(func1(data8) > 4000){
-validate626.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/properties/notes/maxLength",keyword:"maxLength",params:{limit: 4000},message:"must NOT have more than 4000 characters"}];
+validate631.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/properties/notes/maxLength",keyword:"maxLength",params:{limit: 4000},message:"must NOT have more than 4000 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate626.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/properties/notes/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate631.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/properties/notes/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs17){
@@ -30793,23 +31071,23 @@ if(valid0){
 }
 }
 else {
-validate626.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate631.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate626.errors = vErrors;
+validate631.errors = vErrors;
 return errors === 0;
 }
-validate626.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate631.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema178 = {"type":"object","additionalProperties":false,"required":["deterministicChecks","rubric"],"properties":{"deterministicChecks":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/DeterministicCheck"}},"rubric":{"type":"object","additionalProperties":false,"required":["criteria","passThreshold"],"properties":{"criteria":{"type":"array","maxItems":12,"items":{"$ref":"#/$defs/Criterion"}},"passThreshold":{"type":"integer","minimum":0,"maximum":400,"description":"Weighted score a delivery needs, in hundredths of a rubric point (300 = 3.00)"}}},"sealedChecks":{"type":"object","additionalProperties":false,"required":["count","commitment","weightBps"],"properties":{"count":{"type":"integer","minimum":0,"maximum":10},"commitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(canonical checks JSON || salt)"},"weightBps":{"type":"integer","minimum":0,"maximum":3000,"description":"Weight of the sealed checks, in basis points (at most 3000)"}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body (a template rubric) against acceptanceHash (ADR-0024 §2)"}}};
+const schema180 = {"type":"object","additionalProperties":false,"required":["deterministicChecks","rubric"],"properties":{"deterministicChecks":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/DeterministicCheck"}},"rubric":{"type":"object","additionalProperties":false,"required":["criteria","passThreshold"],"properties":{"criteria":{"type":"array","maxItems":12,"items":{"$ref":"#/$defs/Criterion"}},"passThreshold":{"type":"integer","minimum":0,"maximum":400,"description":"Weighted score a delivery needs, in hundredths of a rubric point (300 = 3.00)"}}},"sealedChecks":{"type":"object","additionalProperties":false,"required":["count","commitment","weightBps"],"properties":{"count":{"type":"integer","minimum":0,"maximum":10},"commitment":{"$ref":"common.schema.json#/$defs/Hex32","description":"keccak256(canonical checks JSON || salt)"},"weightBps":{"type":"integer","minimum":0,"maximum":3000,"description":"Weight of the sealed checks, in basis points (at most 3000)"}}},"salt":{"$ref":"common.schema.json#/$defs/Hex32","description":"Random 32 bytes so nobody can confirm a guessable body (a template rubric) against acceptanceHash (ADR-0024 §2)"}}};
 
-function validate631(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate636(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate631.evaluated;
+const evaluated0 = validate636.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -30821,14 +31099,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((data.deterministicChecks === undefined) && (missing0 = "deterministicChecks")) || ((data.rubric === undefined) && (missing0 = "rubric"))){
-validate631.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate636.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((key0 === "deterministicChecks") || (key0 === "rubric")) || (key0 === "sealedChecks")) || (key0 === "salt"))){
-validate631.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate636.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30841,7 +31119,7 @@ const _errs3 = errors;
 if(errors === _errs2){
 if(Array.isArray(data0)){
 if(data0.length > 20){
-validate631.errors = [{instancePath:instancePath+"/deterministicChecks",schemaPath:"#/properties/deterministicChecks/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
+validate636.errors = [{instancePath:instancePath+"/deterministicChecks",schemaPath:"#/properties/deterministicChecks/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
 return false;
 }
 else {
@@ -30867,7 +31145,7 @@ if(valid1){
 }
 }
 else {
-validate631.errors = [{instancePath:instancePath+"/deterministicChecks",schemaPath:"#/properties/deterministicChecks/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate636.errors = [{instancePath:instancePath+"/deterministicChecks",schemaPath:"#/properties/deterministicChecks/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs2){
@@ -30887,14 +31165,14 @@ if(errors === _errs5){
 if(data2 && typeof data2 == "object" && !Array.isArray(data2)){
 let missing1;
 if(((data2.criteria === undefined) && (missing1 = "criteria")) || ((data2.passThreshold === undefined) && (missing1 = "passThreshold"))){
-validate631.errors = [{instancePath:instancePath+"/rubric",schemaPath:"#/properties/rubric/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate636.errors = [{instancePath:instancePath+"/rubric",schemaPath:"#/properties/rubric/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 const _errs7 = errors;
 for(const key1 in data2){
 if(!((key1 === "criteria") || (key1 === "passThreshold"))){
-validate631.errors = [{instancePath:instancePath+"/rubric",schemaPath:"#/properties/rubric/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate636.errors = [{instancePath:instancePath+"/rubric",schemaPath:"#/properties/rubric/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -30907,7 +31185,7 @@ const _errs9 = errors;
 if(errors === _errs8){
 if(Array.isArray(data3)){
 if(data3.length > 12){
-validate631.errors = [{instancePath:instancePath+"/rubric/criteria",schemaPath:"#/properties/rubric/properties/criteria/maxItems",keyword:"maxItems",params:{limit: 12},message:"must NOT have more than 12 items"}];
+validate636.errors = [{instancePath:instancePath+"/rubric/criteria",schemaPath:"#/properties/rubric/properties/criteria/maxItems",keyword:"maxItems",params:{limit: 12},message:"must NOT have more than 12 items"}];
 return false;
 }
 else {
@@ -30932,7 +31210,7 @@ if(valid3){
 }
 }
 else {
-validate631.errors = [{instancePath:instancePath+"/rubric/criteria",schemaPath:"#/properties/rubric/properties/criteria/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate636.errors = [{instancePath:instancePath+"/rubric/criteria",schemaPath:"#/properties/rubric/properties/criteria/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs8){
@@ -30948,19 +31226,19 @@ if(data2.passThreshold !== undefined){
 let data5 = data2.passThreshold;
 const _errs11 = errors;
 if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
-validate631.errors = [{instancePath:instancePath+"/rubric/passThreshold",schemaPath:"#/properties/rubric/properties/passThreshold/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate636.errors = [{instancePath:instancePath+"/rubric/passThreshold",schemaPath:"#/properties/rubric/properties/passThreshold/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs12 = errors;
 if(errors === _errs11){
 if((typeof data5 == "number") && (isFinite(data5))){
 if(data5 > 400 || isNaN(data5)){
-validate631.errors = [{instancePath:instancePath+"/rubric/passThreshold",schemaPath:"#/properties/rubric/properties/passThreshold/maximum",keyword:"maximum",params:{comparison: "<=", limit: 400},message:"must be <= 400"}];
+validate636.errors = [{instancePath:instancePath+"/rubric/passThreshold",schemaPath:"#/properties/rubric/properties/passThreshold/maximum",keyword:"maximum",params:{comparison: "<=", limit: 400},message:"must be <= 400"}];
 return false;
 }
 else {
 if(data5 < 0 || isNaN(data5)){
-validate631.errors = [{instancePath:instancePath+"/rubric/passThreshold",schemaPath:"#/properties/rubric/properties/passThreshold/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate636.errors = [{instancePath:instancePath+"/rubric/passThreshold",schemaPath:"#/properties/rubric/properties/passThreshold/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -30982,7 +31260,7 @@ if(valid2){
 }
 }
 else {
-validate631.errors = [{instancePath:instancePath+"/rubric",schemaPath:"#/properties/rubric/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate636.errors = [{instancePath:instancePath+"/rubric",schemaPath:"#/properties/rubric/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs5){
@@ -31002,14 +31280,14 @@ if(errors === _errs13){
 if(data6 && typeof data6 == "object" && !Array.isArray(data6)){
 let missing2;
 if((((data6.count === undefined) && (missing2 = "count")) || ((data6.commitment === undefined) && (missing2 = "commitment"))) || ((data6.weightBps === undefined) && (missing2 = "weightBps"))){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks",schemaPath:"#/properties/sealedChecks/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks",schemaPath:"#/properties/sealedChecks/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
 else {
 const _errs15 = errors;
 for(const key2 in data6){
 if(!(((key2 === "count") || (key2 === "commitment")) || (key2 === "weightBps"))){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks",schemaPath:"#/properties/sealedChecks/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks",schemaPath:"#/properties/sealedChecks/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31019,19 +31297,19 @@ if(data6.count !== undefined){
 let data7 = data6.count;
 const _errs16 = errors;
 if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks/count",schemaPath:"#/properties/sealedChecks/properties/count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks/count",schemaPath:"#/properties/sealedChecks/properties/count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs17 = errors;
 if(errors === _errs16){
 if((typeof data7 == "number") && (isFinite(data7))){
 if(data7 > 10 || isNaN(data7)){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks/count",schemaPath:"#/properties/sealedChecks/properties/count/maximum",keyword:"maximum",params:{comparison: "<=", limit: 10},message:"must be <= 10"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks/count",schemaPath:"#/properties/sealedChecks/properties/count/maximum",keyword:"maximum",params:{comparison: "<=", limit: 10},message:"must be <= 10"}];
 return false;
 }
 else {
 if(data7 < 0 || isNaN(data7)){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks/count",schemaPath:"#/properties/sealedChecks/properties/count/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks/count",schemaPath:"#/properties/sealedChecks/properties/count/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -31066,19 +31344,19 @@ if(data6.weightBps !== undefined){
 let data9 = data6.weightBps;
 const _errs19 = errors;
 if(!(((typeof data9 == "number") && (!(data9 % 1) && !isNaN(data9))) && (isFinite(data9)))){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks/weightBps",schemaPath:"#/properties/sealedChecks/properties/weightBps/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks/weightBps",schemaPath:"#/properties/sealedChecks/properties/weightBps/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs20 = errors;
 if(errors === _errs19){
 if((typeof data9 == "number") && (isFinite(data9))){
 if(data9 > 3000 || isNaN(data9)){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks/weightBps",schemaPath:"#/properties/sealedChecks/properties/weightBps/maximum",keyword:"maximum",params:{comparison: "<=", limit: 3000},message:"must be <= 3000"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks/weightBps",schemaPath:"#/properties/sealedChecks/properties/weightBps/maximum",keyword:"maximum",params:{comparison: "<=", limit: 3000},message:"must be <= 3000"}];
 return false;
 }
 else {
 if(data9 < 0 || isNaN(data9)){
-validate631.errors = [{instancePath:instancePath+"/sealedChecks/weightBps",schemaPath:"#/properties/sealedChecks/properties/weightBps/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks/weightBps",schemaPath:"#/properties/sealedChecks/properties/weightBps/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -31101,7 +31379,7 @@ if(valid4){
 }
 }
 else {
-validate631.errors = [{instancePath:instancePath+"/sealedChecks",schemaPath:"#/properties/sealedChecks/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate636.errors = [{instancePath:instancePath+"/sealedChecks",schemaPath:"#/properties/sealedChecks/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs13){
@@ -31136,23 +31414,23 @@ if(valid0){
 }
 }
 else {
-validate631.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate636.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate631.errors = vErrors;
+validate636.errors = vErrors;
 return errors === 0;
 }
-validate631.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate636.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 
-function validate594(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/projection.schema.json" */;
+function validate599(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+/*# sourceURL="https://holdback.dev/schemas/v0.22/projection.schema.json" */;
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate594.evaluated;
+const evaluated0 = validate599.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -31164,14 +31442,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((((data.commitmentId === undefined) && (missing0 = "commitmentId")) || ((data.disclosure === undefined) && (missing0 = "disclosure"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.seller === undefined) && (missing0 = "seller"))) || ((data.price === undefined) && (missing0 = "price"))) || ((data.adjudication === undefined) && (missing0 = "adjudication"))) || ((data.timing === undefined) && (missing0 = "timing"))) || ((data.settlement === undefined) && (missing0 = "settlement"))) || ((data.hashes === undefined) && (missing0 = "hashes"))){
-validate594.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate599.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(func0.call(schema170.properties, key0))){
-validate594.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+if(!(func0.call(schema172.properties, key0))){
+validate599.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31180,8 +31458,8 @@ if(_errs1 === errors){
 if(data.commitmentId !== undefined){
 let data0 = data.commitmentId;
 const _errs2 = errors;
-if(!(validate595(data0, {instancePath:instancePath+"/commitmentId",parentData:data,parentDataProperty:"commitmentId",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
+if(!(validate600(data0, {instancePath:instancePath+"/commitmentId",parentData:data,parentDataProperty:"commitmentId",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate600.errors : vErrors.concat(validate600.errors);
 errors = vErrors.length;
 }
 else {
@@ -31200,14 +31478,14 @@ if(errors === _errs3){
 if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 let missing1;
 if((data1.level === undefined) && (missing1 = "level")){
-validate594.errors = [{instancePath:instancePath+"/disclosure",schemaPath:"#/properties/disclosure/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate599.errors = [{instancePath:instancePath+"/disclosure",schemaPath:"#/properties/disclosure/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 const _errs5 = errors;
 for(const key1 in data1){
 if(!(key1 === "level")){
-validate594.errors = [{instancePath:instancePath+"/disclosure",schemaPath:"#/properties/disclosure/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate599.errors = [{instancePath:instancePath+"/disclosure",schemaPath:"#/properties/disclosure/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31216,8 +31494,8 @@ if(_errs5 === errors){
 if(data1.level !== undefined){
 let data2 = data1.level;
 const _errs6 = errors;
-if(!(validate597(data2, {instancePath:instancePath+"/disclosure/level",parentData:data1,parentDataProperty:"level",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate597.errors : vErrors.concat(validate597.errors);
+if(!(validate602(data2, {instancePath:instancePath+"/disclosure/level",parentData:data1,parentDataProperty:"level",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate602.errors : vErrors.concat(validate602.errors);
 errors = vErrors.length;
 }
 else {
@@ -31233,7 +31511,7 @@ if(valid1){
 }
 }
 else {
-validate594.errors = [{instancePath:instancePath+"/disclosure",schemaPath:"#/properties/disclosure/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate599.errors = [{instancePath:instancePath+"/disclosure",schemaPath:"#/properties/disclosure/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs3){
@@ -31248,8 +31526,8 @@ if(valid0){
 if(data.buyer !== undefined){
 let data3 = data.buyer;
 const _errs7 = errors;
-if(!(validate599(data3, {instancePath:instancePath+"/buyer",parentData:data,parentDataProperty:"buyer",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
+if(!(validate604(data3, {instancePath:instancePath+"/buyer",parentData:data,parentDataProperty:"buyer",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate604.errors : vErrors.concat(validate604.errors);
 errors = vErrors.length;
 }
 else {
@@ -31263,8 +31541,8 @@ if(valid0){
 if(data.seller !== undefined){
 let data4 = data.seller;
 const _errs8 = errors;
-if(!(validate599(data4, {instancePath:instancePath+"/seller",parentData:data,parentDataProperty:"seller",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
+if(!(validate604(data4, {instancePath:instancePath+"/seller",parentData:data,parentDataProperty:"seller",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate604.errors : vErrors.concat(validate604.errors);
 errors = vErrors.length;
 }
 else {
@@ -31278,8 +31556,8 @@ if(valid0){
 if(data.price !== undefined){
 let data5 = data.price;
 const _errs9 = errors;
-if(!(validate602(data5, {instancePath:instancePath+"/price",parentData:data,parentDataProperty:"price",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate602.errors : vErrors.concat(validate602.errors);
+if(!(validate607(data5, {instancePath:instancePath+"/price",parentData:data,parentDataProperty:"price",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate607.errors : vErrors.concat(validate607.errors);
 errors = vErrors.length;
 }
 else {
@@ -31298,14 +31576,14 @@ if(errors === _errs10){
 if(data6 && typeof data6 == "object" && !Array.isArray(data6)){
 let missing2;
 if(((((data6.adjudicator === undefined) && (missing2 = "adjudicator")) || ((data6.fallbackAdjudicator === undefined) && (missing2 = "fallbackAdjudicator"))) || ((data6.appealAdjudicator === undefined) && (missing2 = "appealAdjudicator"))) || ((data6.fee === undefined) && (missing2 = "fee"))){
-validate594.errors = [{instancePath:instancePath+"/adjudication",schemaPath:"#/properties/adjudication/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
+validate599.errors = [{instancePath:instancePath+"/adjudication",schemaPath:"#/properties/adjudication/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
 else {
 const _errs12 = errors;
 for(const key2 in data6){
 if(!((((key2 === "adjudicator") || (key2 === "fallbackAdjudicator")) || (key2 === "appealAdjudicator")) || (key2 === "fee"))){
-validate594.errors = [{instancePath:instancePath+"/adjudication",schemaPath:"#/properties/adjudication/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
+validate599.errors = [{instancePath:instancePath+"/adjudication",schemaPath:"#/properties/adjudication/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31314,8 +31592,8 @@ if(_errs12 === errors){
 if(data6.adjudicator !== undefined){
 let data7 = data6.adjudicator;
 const _errs13 = errors;
-if(!(validate599(data7, {instancePath:instancePath+"/adjudication/adjudicator",parentData:data6,parentDataProperty:"adjudicator",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
+if(!(validate604(data7, {instancePath:instancePath+"/adjudication/adjudicator",parentData:data6,parentDataProperty:"adjudicator",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate604.errors : vErrors.concat(validate604.errors);
 errors = vErrors.length;
 }
 else {
@@ -31329,8 +31607,8 @@ if(valid2){
 if(data6.fallbackAdjudicator !== undefined){
 let data8 = data6.fallbackAdjudicator;
 const _errs14 = errors;
-if(!(validate599(data8, {instancePath:instancePath+"/adjudication/fallbackAdjudicator",parentData:data6,parentDataProperty:"fallbackAdjudicator",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
+if(!(validate604(data8, {instancePath:instancePath+"/adjudication/fallbackAdjudicator",parentData:data6,parentDataProperty:"fallbackAdjudicator",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate604.errors : vErrors.concat(validate604.errors);
 errors = vErrors.length;
 }
 else {
@@ -31344,8 +31622,8 @@ if(valid2){
 if(data6.appealAdjudicator !== undefined){
 let data9 = data6.appealAdjudicator;
 const _errs15 = errors;
-if(!(validate599(data9, {instancePath:instancePath+"/adjudication/appealAdjudicator",parentData:data6,parentDataProperty:"appealAdjudicator",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate599.errors : vErrors.concat(validate599.errors);
+if(!(validate604(data9, {instancePath:instancePath+"/adjudication/appealAdjudicator",parentData:data6,parentDataProperty:"appealAdjudicator",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate604.errors : vErrors.concat(validate604.errors);
 errors = vErrors.length;
 }
 else {
@@ -31359,8 +31637,8 @@ if(valid2){
 if(data6.fee !== undefined){
 let data10 = data6.fee;
 const _errs16 = errors;
-if(!(validate602(data10, {instancePath:instancePath+"/adjudication/fee",parentData:data6,parentDataProperty:"fee",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate602.errors : vErrors.concat(validate602.errors);
+if(!(validate607(data10, {instancePath:instancePath+"/adjudication/fee",parentData:data6,parentDataProperty:"fee",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate607.errors : vErrors.concat(validate607.errors);
 errors = vErrors.length;
 }
 else {
@@ -31379,7 +31657,7 @@ if(valid2){
 }
 }
 else {
-validate594.errors = [{instancePath:instancePath+"/adjudication",schemaPath:"#/properties/adjudication/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate599.errors = [{instancePath:instancePath+"/adjudication",schemaPath:"#/properties/adjudication/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs10){
@@ -31394,8 +31672,8 @@ if(valid0){
 if(data.timing !== undefined){
 let data11 = data.timing;
 const _errs17 = errors;
-if(!(validate609(data11, {instancePath:instancePath+"/timing",parentData:data,parentDataProperty:"timing",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate609.errors : vErrors.concat(validate609.errors);
+if(!(validate614(data11, {instancePath:instancePath+"/timing",parentData:data,parentDataProperty:"timing",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate614.errors : vErrors.concat(validate614.errors);
 errors = vErrors.length;
 }
 else {
@@ -31409,8 +31687,8 @@ if(valid0){
 if(data.settlement !== undefined){
 let data12 = data.settlement;
 const _errs18 = errors;
-if(!(validate617(data12, {instancePath:instancePath+"/settlement",parentData:data,parentDataProperty:"settlement",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate617.errors : vErrors.concat(validate617.errors);
+if(!(validate622(data12, {instancePath:instancePath+"/settlement",parentData:data,parentDataProperty:"settlement",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate622.errors : vErrors.concat(validate622.errors);
 errors = vErrors.length;
 }
 else {
@@ -31429,14 +31707,14 @@ if(errors === _errs19){
 if(data13 && typeof data13 == "object" && !Array.isArray(data13)){
 let missing3;
 if((((((data13.deliverableHash === undefined) && (missing3 = "deliverableHash")) || ((data13.acceptanceHash === undefined) && (missing3 = "acceptanceHash"))) || ((data13.rulebookHash === undefined) && (missing3 = "rulebookHash"))) || ((data13.registryHash === undefined) && (missing3 = "registryHash"))) || ((data13.policyHash === undefined) && (missing3 = "policyHash"))){
-validate594.errors = [{instancePath:instancePath+"/hashes",schemaPath:"#/properties/hashes/required",keyword:"required",params:{missingProperty: missing3},message:"must have required property '"+missing3+"'"}];
+validate599.errors = [{instancePath:instancePath+"/hashes",schemaPath:"#/properties/hashes/required",keyword:"required",params:{missingProperty: missing3},message:"must have required property '"+missing3+"'"}];
 return false;
 }
 else {
 const _errs21 = errors;
 for(const key3 in data13){
 if(!(((((key3 === "deliverableHash") || (key3 === "acceptanceHash")) || (key3 === "rulebookHash")) || (key3 === "registryHash")) || (key3 === "policyHash"))){
-validate594.errors = [{instancePath:instancePath+"/hashes",schemaPath:"#/properties/hashes/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"}];
+validate599.errors = [{instancePath:instancePath+"/hashes",schemaPath:"#/properties/hashes/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31445,8 +31723,8 @@ if(_errs21 === errors){
 if(data13.deliverableHash !== undefined){
 let data14 = data13.deliverableHash;
 const _errs22 = errors;
-if(!(validate595(data14, {instancePath:instancePath+"/hashes/deliverableHash",parentData:data13,parentDataProperty:"deliverableHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
+if(!(validate600(data14, {instancePath:instancePath+"/hashes/deliverableHash",parentData:data13,parentDataProperty:"deliverableHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate600.errors : vErrors.concat(validate600.errors);
 errors = vErrors.length;
 }
 else {
@@ -31460,8 +31738,8 @@ if(valid3){
 if(data13.acceptanceHash !== undefined){
 let data15 = data13.acceptanceHash;
 const _errs23 = errors;
-if(!(validate595(data15, {instancePath:instancePath+"/hashes/acceptanceHash",parentData:data13,parentDataProperty:"acceptanceHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
+if(!(validate600(data15, {instancePath:instancePath+"/hashes/acceptanceHash",parentData:data13,parentDataProperty:"acceptanceHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate600.errors : vErrors.concat(validate600.errors);
 errors = vErrors.length;
 }
 else {
@@ -31475,8 +31753,8 @@ if(valid3){
 if(data13.rulebookHash !== undefined){
 let data16 = data13.rulebookHash;
 const _errs24 = errors;
-if(!(validate595(data16, {instancePath:instancePath+"/hashes/rulebookHash",parentData:data13,parentDataProperty:"rulebookHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
+if(!(validate600(data16, {instancePath:instancePath+"/hashes/rulebookHash",parentData:data13,parentDataProperty:"rulebookHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate600.errors : vErrors.concat(validate600.errors);
 errors = vErrors.length;
 }
 else {
@@ -31490,8 +31768,8 @@ if(valid3){
 if(data13.registryHash !== undefined){
 let data17 = data13.registryHash;
 const _errs25 = errors;
-if(!(validate595(data17, {instancePath:instancePath+"/hashes/registryHash",parentData:data13,parentDataProperty:"registryHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
+if(!(validate600(data17, {instancePath:instancePath+"/hashes/registryHash",parentData:data13,parentDataProperty:"registryHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate600.errors : vErrors.concat(validate600.errors);
 errors = vErrors.length;
 }
 else {
@@ -31505,8 +31783,8 @@ if(valid3){
 if(data13.policyHash !== undefined){
 let data18 = data13.policyHash;
 const _errs26 = errors;
-if(!(validate595(data18, {instancePath:instancePath+"/hashes/policyHash",parentData:data13,parentDataProperty:"policyHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate595.errors : vErrors.concat(validate595.errors);
+if(!(validate600(data18, {instancePath:instancePath+"/hashes/policyHash",parentData:data13,parentDataProperty:"policyHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate600.errors : vErrors.concat(validate600.errors);
 errors = vErrors.length;
 }
 else {
@@ -31526,7 +31804,7 @@ if(valid3){
 }
 }
 else {
-validate594.errors = [{instancePath:instancePath+"/hashes",schemaPath:"#/properties/hashes/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate599.errors = [{instancePath:instancePath+"/hashes",schemaPath:"#/properties/hashes/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs19){
@@ -31547,7 +31825,7 @@ if(data19 && typeof data19 == "object" && !Array.isArray(data19)){
 const _errs29 = errors;
 for(const key4 in data19){
 if(!((key4 === "deliverable") || (key4 === "acceptance"))){
-validate594.errors = [{instancePath:instancePath+"/disclosed",schemaPath:"#/properties/disclosed/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"}];
+validate599.errors = [{instancePath:instancePath+"/disclosed",schemaPath:"#/properties/disclosed/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31556,8 +31834,8 @@ if(_errs29 === errors){
 if(data19.deliverable !== undefined){
 let data20 = data19.deliverable;
 const _errs30 = errors;
-if(!(validate626(data20, {instancePath:instancePath+"/disclosed/deliverable",parentData:data19,parentDataProperty:"deliverable",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate626.errors : vErrors.concat(validate626.errors);
+if(!(validate631(data20, {instancePath:instancePath+"/disclosed/deliverable",parentData:data19,parentDataProperty:"deliverable",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate631.errors : vErrors.concat(validate631.errors);
 errors = vErrors.length;
 }
 else {
@@ -31571,8 +31849,8 @@ if(valid4){
 if(data19.acceptance !== undefined){
 let data21 = data19.acceptance;
 const _errs31 = errors;
-if(!(validate631(data21, {instancePath:instancePath+"/disclosed/acceptance",parentData:data19,parentDataProperty:"acceptance",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate631.errors : vErrors.concat(validate631.errors);
+if(!(validate636(data21, {instancePath:instancePath+"/disclosed/acceptance",parentData:data19,parentDataProperty:"acceptance",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate636.errors : vErrors.concat(validate636.errors);
 errors = vErrors.length;
 }
 else {
@@ -31588,7 +31866,7 @@ if(valid4){
 }
 }
 else {
-validate594.errors = [{instancePath:instancePath+"/disclosed",schemaPath:"#/properties/disclosed/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate599.errors = [{instancePath:instancePath+"/disclosed",schemaPath:"#/properties/disclosed/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs27){
@@ -31614,85 +31892,19 @@ if(valid0){
 }
 }
 else {
-validate594.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate599.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate594.errors = vErrors;
+validate599.errors = vErrors;
 return errors === 0;
 }
-validate594.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate599.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports.receipt = validate637;
-const schema179 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.21/receipt.schema.json","title":"Operator receipt (ADR-0017)","description":"An operator's EIP-712 signature over an event it relayed or indexed. Verify it with the receipt signer from GET /v1/status and the event hash chain.","type":"object","additionalProperties":false,"required":["operator","eventSeq","eventHash","signature"],"properties":{"operator":{"$ref":"common.schema.json#/$defs/Address","description":"The operator's receipt-signing address"},"eventSeq":{"type":"integer","minimum":0},"eventHash":{"$ref":"common.schema.json#/$defs/Hex32"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32","description":"Absent for events with no commitment, such as bond deposits"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
-
-function validate638(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate638.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern0.test(data)){
-validate638.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate638.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate638.errors = vErrors;
-return errors === 0;
-}
-validate638.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
-
-function validate640(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-let vErrors = null;
-let errors = 0;
-const evaluated0 = validate640.evaluated;
-if(evaluated0.dynamicProps){
-evaluated0.props = undefined;
-}
-if(evaluated0.dynamicItems){
-evaluated0.items = undefined;
-}
-const _errs0 = errors;
-if(errors === 0){
-if(typeof data === "string"){
-if(!pattern2.test(data)){
-validate640.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{64}$"},message:"must match pattern \""+"^0x[0-9a-f]{64}$"+"\""}];
-return false;
-}
-else {
-}
-}
-else {
-validate640.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(errors === 0){
-}
-}
-validate640.errors = vErrors;
-return errors === 0;
-}
-validate640.evaluated = {"dynamicProps":false,"dynamicItems":false};
-
+exports.receipt = validate642;
+const schema181 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://holdback.dev/schemas/v0.22/receipt.schema.json","title":"Operator receipt (ADR-0017)","description":"An operator's EIP-712 signature over an event it relayed or indexed. Verify it with the receipt signer from GET /v1/status and the event hash chain.","type":"object","additionalProperties":false,"required":["operator","eventSeq","eventHash","signature"],"properties":{"operator":{"$ref":"common.schema.json#/$defs/Address","description":"The operator's receipt-signing address"},"eventSeq":{"type":"integer","minimum":0},"eventHash":{"$ref":"common.schema.json#/$defs/Hex32"},"commitmentId":{"$ref":"common.schema.json#/$defs/Hex32","description":"Absent for events with no commitment, such as bond deposits"},"signature":{"$ref":"common.schema.json#/$defs/Signature"}}};
 
 function validate643(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -31707,8 +31919,8 @@ evaluated0.items = undefined;
 const _errs0 = errors;
 if(errors === 0){
 if(typeof data === "string"){
-if(!pattern7.test(data)){
-validate643.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{130}$"},message:"must match pattern \""+"^0x[0-9a-f]{130}$"+"\""}];
+if(!pattern0.test(data)){
+validate643.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-fA-F]{40}$"},message:"must match pattern \""+"^0x[0-9a-fA-F]{40}$"+"\""}];
 return false;
 }
 else {
@@ -31727,11 +31939,77 @@ return errors === 0;
 validate643.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
-function validate637(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
-/*# sourceURL="https://holdback.dev/schemas/v0.21/receipt.schema.json" */;
+function validate645(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate637.evaluated;
+const evaluated0 = validate645.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(typeof data === "string"){
+if(!pattern2.test(data)){
+validate645.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{64}$"},message:"must match pattern \""+"^0x[0-9a-f]{64}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate645.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate645.errors = vErrors;
+return errors === 0;
+}
+validate645.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate648(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate648.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+const _errs0 = errors;
+if(errors === 0){
+if(typeof data === "string"){
+if(!pattern7.test(data)){
+validate648.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^0x[0-9a-f]{130}$"},message:"must match pattern \""+"^0x[0-9a-f]{130}$"+"\""}];
+return false;
+}
+else {
+}
+}
+else {
+validate648.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(errors === 0){
+}
+}
+validate648.errors = vErrors;
+return errors === 0;
+}
+validate648.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate642(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+/*# sourceURL="https://holdback.dev/schemas/v0.22/receipt.schema.json" */;
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate642.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -31743,14 +32021,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((data.operator === undefined) && (missing0 = "operator")) || ((data.eventSeq === undefined) && (missing0 = "eventSeq"))) || ((data.eventHash === undefined) && (missing0 = "eventHash"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate637.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate642.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((key0 === "operator") || (key0 === "eventSeq")) || (key0 === "eventHash")) || (key0 === "commitmentId")) || (key0 === "signature"))){
-validate637.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate642.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31759,8 +32037,8 @@ if(_errs1 === errors){
 if(data.operator !== undefined){
 let data0 = data.operator;
 const _errs2 = errors;
-if(!(validate638(data0, {instancePath:instancePath+"/operator",parentData:data,parentDataProperty:"operator",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate638.errors : vErrors.concat(validate638.errors);
+if(!(validate643(data0, {instancePath:instancePath+"/operator",parentData:data,parentDataProperty:"operator",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate643.errors : vErrors.concat(validate643.errors);
 errors = vErrors.length;
 }
 else {
@@ -31775,14 +32053,14 @@ if(data.eventSeq !== undefined){
 let data1 = data.eventSeq;
 const _errs3 = errors;
 if(!(((typeof data1 == "number") && (!(data1 % 1) && !isNaN(data1))) && (isFinite(data1)))){
-validate637.errors = [{instancePath:instancePath+"/eventSeq",schemaPath:"#/properties/eventSeq/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate642.errors = [{instancePath:instancePath+"/eventSeq",schemaPath:"#/properties/eventSeq/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs4 = errors;
 if(errors === _errs3){
 if((typeof data1 == "number") && (isFinite(data1))){
 if(data1 < 0 || isNaN(data1)){
-validate637.errors = [{instancePath:instancePath+"/eventSeq",schemaPath:"#/properties/eventSeq/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate642.errors = [{instancePath:instancePath+"/eventSeq",schemaPath:"#/properties/eventSeq/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -31800,8 +32078,8 @@ if(valid0){
 if(data.eventHash !== undefined){
 let data2 = data.eventHash;
 const _errs5 = errors;
-if(!(validate640(data2, {instancePath:instancePath+"/eventHash",parentData:data,parentDataProperty:"eventHash",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate640.errors : vErrors.concat(validate640.errors);
+if(!(validate645(data2, {instancePath:instancePath+"/eventHash",parentData:data,parentDataProperty:"eventHash",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate645.errors : vErrors.concat(validate645.errors);
 errors = vErrors.length;
 }
 else {
@@ -31815,8 +32093,8 @@ if(valid0){
 if(data.commitmentId !== undefined){
 let data3 = data.commitmentId;
 const _errs6 = errors;
-if(!(validate640(data3, {instancePath:instancePath+"/commitmentId",parentData:data,parentDataProperty:"commitmentId",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate640.errors : vErrors.concat(validate640.errors);
+if(!(validate645(data3, {instancePath:instancePath+"/commitmentId",parentData:data,parentDataProperty:"commitmentId",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate645.errors : vErrors.concat(validate645.errors);
 errors = vErrors.length;
 }
 else {
@@ -31830,8 +32108,8 @@ if(valid0){
 if(data.signature !== undefined){
 let data4 = data.signature;
 const _errs7 = errors;
-if(!(validate643(data4, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate643.errors : vErrors.concat(validate643.errors);
+if(!(validate648(data4, {instancePath:instancePath+"/signature",parentData:data,parentDataProperty:"signature",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate648.errors : vErrors.concat(validate648.errors);
 errors = vErrors.length;
 }
 else {
@@ -31851,23 +32129,23 @@ if(valid0){
 }
 }
 else {
-validate637.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate642.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate637.errors = vErrors;
+validate642.errors = vErrors;
 return errors === 0;
 }
-validate637.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate642.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Offer"] = validate645;
+exports["messages#Offer"] = validate650;
 
-function validate645(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate650(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate645.evaluated;
+const evaluated0 = validate650.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -31879,14 +32157,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.seller === undefined) && (missing0 = "seller"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate645.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate650.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((((key0 === "type") || (key0 === "commitmentId")) || (key0 === "seller")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate645.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate650.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -31896,7 +32174,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("Offer" !== data0){
-validate645.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Offer"},message:"must be equal to constant"}];
+validate650.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Offer"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -31994,23 +32272,23 @@ if(valid0){
 }
 }
 else {
-validate645.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate650.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate645.errors = vErrors;
+validate650.errors = vErrors;
 return errors === 0;
 }
-validate645.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate650.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Agree"] = validate651;
+exports["messages#Agree"] = validate656;
 
-function validate651(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate656(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate651.evaluated;
+const evaluated0 = validate656.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -32022,14 +32300,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate651.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate656.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((((key0 === "type") || (key0 === "commitmentId")) || (key0 === "buyer")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate651.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate656.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -32039,7 +32317,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("Agree" !== data0){
-validate651.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Agree"},message:"must be equal to constant"}];
+validate656.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Agree"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -32137,23 +32415,23 @@ if(valid0){
 }
 }
 else {
-validate651.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate656.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate651.errors = vErrors;
+validate656.errors = vErrors;
 return errors === 0;
 }
-validate651.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate656.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#AdjudicatorAcceptance"] = validate657;
+exports["messages#AdjudicatorAcceptance"] = validate662;
 
-function validate657(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate662(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate657.evaluated;
+const evaluated0 = validate662.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -32165,14 +32443,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.adjudicator === undefined) && (missing0 = "adjudicator"))) || ((data.seedCommitment === undefined) && (missing0 = "seedCommitment"))) || ((data.policyHash === undefined) && (missing0 = "policyHash"))) || ((data.registryHash === undefined) && (missing0 = "registryHash"))) || ((data.fee === undefined) && (missing0 = "fee"))) || ((data.bondReserved === undefined) && (missing0 = "bondReserved"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate657.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate662.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(func0.call(schema67.properties, key0))){
-validate657.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate662.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -32182,7 +32460,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("AdjudicatorAcceptance" !== data0){
-validate657.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "AdjudicatorAcceptance"},message:"must be equal to constant"}];
+validate662.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "AdjudicatorAcceptance"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -32360,23 +32638,23 @@ if(valid0){
 }
 }
 else {
-validate657.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate662.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate657.errors = vErrors;
+validate662.errors = vErrors;
 return errors === 0;
 }
-validate657.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate662.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#FundingAuthorization"] = validate668;
+exports["messages#FundingAuthorization"] = validate673;
 
-function validate668(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate673(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate668.evaluated;
+const evaluated0 = validate673.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -32388,14 +32666,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((((((data.type === undefined) && (missing0 = "type")) || ((data.scheme === undefined) && (missing0 = "scheme"))) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.from === undefined) && (missing0 = "from"))) || ((data.value === undefined) && (missing0 = "value"))) || ((data.token === undefined) && (missing0 = "token"))) || ((data.validAfter === undefined) && (missing0 = "validAfter"))) || ((data.validBefore === undefined) && (missing0 = "validBefore"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate668.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate673.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(func0.call(schema70.properties, key0))){
-validate668.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate673.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -32405,7 +32683,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("FundingAuthorization" !== data0){
-validate668.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "FundingAuthorization"},message:"must be equal to constant"}];
+validate673.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "FundingAuthorization"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -32423,7 +32701,7 @@ let data1 = data.scheme;
 const _errs3 = errors;
 const vSchema0 = schema70.properties.scheme.enum;
 if(!((data1 === "erc3009") || (data1 === "permit2"))){
-validate668.errors = [{instancePath:instancePath+"/scheme",schemaPath:"#/properties/scheme/enum",keyword:"enum",params:{allowedValues: schema70.properties.scheme.enum},message:"must be equal to one of the allowed values"}];
+validate673.errors = [{instancePath:instancePath+"/scheme",schemaPath:"#/properties/scheme/enum",keyword:"enum",params:{allowedValues: schema70.properties.scheme.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -32473,14 +32751,14 @@ const _errs7 = errors;
 if(errors === _errs6){
 if(typeof data4 === "string"){
 if(!pattern56.test(data4)){
-validate668.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/pattern",keyword:"pattern",params:{pattern: "^[0-9]+$"},message:"must match pattern \""+"^[0-9]+$"+"\""}];
+validate673.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/pattern",keyword:"pattern",params:{pattern: "^[0-9]+$"},message:"must match pattern \""+"^[0-9]+$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate668.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate673.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs6){
@@ -32597,23 +32875,23 @@ if(valid0){
 }
 }
 else {
-validate668.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate673.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate668.errors = vErrors;
+validate673.errors = vErrors;
 return errors === 0;
 }
-validate668.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate673.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#EarlyAccept"] = validate677;
+exports["messages#EarlyAccept"] = validate682;
 
-function validate677(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate682(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate677.evaluated;
+const evaluated0 = validate682.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -32625,14 +32903,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.deliveryHash === undefined) && (missing0 = "deliveryHash"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate677.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate682.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((((((key0 === "type") || (key0 === "commitmentId")) || (key0 === "buyer")) || (key0 === "attempt")) || (key0 === "deliveryHash")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate677.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate682.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -32642,7 +32920,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("EarlyAccept" !== data0){
-validate677.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "EarlyAccept"},message:"must be equal to constant"}];
+validate682.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "EarlyAccept"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -32689,14 +32967,14 @@ if(data.attempt !== undefined){
 let data3 = data.attempt;
 const _errs5 = errors;
 if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
-validate677.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate682.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs6 = errors;
 if(errors === _errs5){
 if((typeof data3 == "number") && (isFinite(data3))){
 if(data3 < 1 || isNaN(data3)){
-validate677.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate682.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -32783,23 +33061,23 @@ if(valid0){
 }
 }
 else {
-validate677.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate682.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate677.errors = vErrors;
+validate682.errors = vErrors;
 return errors === 0;
 }
-validate677.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate682.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Decision"] = validate684;
+exports["messages#Decision"] = validate689;
 
-function validate684(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate689(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate684.evaluated;
+const evaluated0 = validate689.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -32883,14 +33161,14 @@ if(errors === _errs6){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing1;
 if((data.encryptedKeys === undefined) && (missing1 = "encryptedKeys")){
-validate684.errors = [{instancePath,schemaPath:"#/allOf/0/then/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate689.errors = [{instancePath,schemaPath:"#/allOf/0/then/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 }
 }
 else {
-validate684.errors = [{instancePath,schemaPath:"#/allOf/0/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath,schemaPath:"#/allOf/0/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs6){
@@ -32908,7 +33186,7 @@ ifClause0 = "then";
 else {
 const _errs8 = errors;
 if(!(data && typeof data == "object" && !Array.isArray(data))){
-validate684.errors = [{instancePath,schemaPath:"#/allOf/0/else/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath,schemaPath:"#/allOf/0/else/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 const _errs9 = errors;
@@ -32946,7 +33224,7 @@ if(errors === _errs11){
 }
 var valid3 = _errs11 === errors;
 if(valid3){
-validate684.errors = [{instancePath,schemaPath:"#/allOf/0/else/not",keyword:"not",params:{},message:"must NOT be valid"}];
+validate689.errors = [{instancePath,schemaPath:"#/allOf/0/else/not",keyword:"not",params:{},message:"must NOT be valid"}];
 return false;
 }
 else {
@@ -32977,7 +33255,7 @@ else {
 vErrors.push(err5);
 }
 errors++;
-validate684.errors = vErrors;
+validate689.errors = vErrors;
 return false;
 }
 else {
@@ -32991,14 +33269,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing3;
 if(((((((((((((((data.type === undefined) && (missing3 = "type")) || ((data.commitmentId === undefined) && (missing3 = "commitmentId"))) || ((data.attempt === undefined) && (missing3 = "attempt"))) || ((data.deliveryHash === undefined) && (missing3 = "deliveryHash"))) || ((data.adjudicator === undefined) && (missing3 = "adjudicator"))) || ((data.role === undefined) && (missing3 = "role"))) || ((data.outcome === undefined) && (missing3 = "outcome"))) || ((data.seed === undefined) && (missing3 = "seed"))) || ((data.policyHash === undefined) && (missing3 = "policyHash"))) || ((data.registryHash === undefined) && (missing3 = "registryHash"))) || ((data.judgmentRecordHash === undefined) && (missing3 = "judgmentRecordHash"))) || ((data.nonce === undefined) && (missing3 = "nonce"))) || ((data.expiresAt === undefined) && (missing3 = "expiresAt"))) || ((data.signature === undefined) && (missing3 = "signature"))){
-validate684.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing3},message:"must have required property '"+missing3+"'"}];
+validate689.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing3},message:"must have required property '"+missing3+"'"}];
 return false;
 }
 else {
 const _errs13 = errors;
 for(const key0 in data){
 if(!(func0.call(schema73.properties, key0))){
-validate684.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate689.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -33008,7 +33286,7 @@ if(data.type !== undefined){
 let data1 = data.type;
 const _errs14 = errors;
 if("Decision" !== data1){
-validate684.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Decision"},message:"must be equal to constant"}];
+validate689.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Decision"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -33040,14 +33318,14 @@ if(data.attempt !== undefined){
 let data3 = data.attempt;
 const _errs16 = errors;
 if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
-validate684.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate689.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs17 = errors;
 if(errors === _errs16){
 if((typeof data3 == "number") && (isFinite(data3))){
 if(data3 < 1 || isNaN(data3)){
-validate684.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate689.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -33097,7 +33375,7 @@ let data6 = data.role;
 const _errs20 = errors;
 const vSchema0 = schema73.properties.role.enum;
 if(!(((data6 === "primary") || (data6 === "fallback")) || (data6 === "appeal"))){
-validate684.errors = [{instancePath:instancePath+"/role",schemaPath:"#/properties/role/enum",keyword:"enum",params:{allowedValues: schema73.properties.role.enum},message:"must be equal to one of the allowed values"}];
+validate689.errors = [{instancePath:instancePath+"/role",schemaPath:"#/properties/role/enum",keyword:"enum",params:{allowedValues: schema73.properties.role.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -33115,7 +33393,7 @@ let data7 = data.outcome;
 const _errs21 = errors;
 const vSchema1 = schema73.properties.outcome.enum;
 if(!(((data7 === "accept") || (data7 === "reject")) || (data7 === "escalate"))){
-validate684.errors = [{instancePath:instancePath+"/outcome",schemaPath:"#/properties/outcome/enum",keyword:"enum",params:{allowedValues: schema73.properties.outcome.enum},message:"must be equal to one of the allowed values"}];
+validate689.errors = [{instancePath:instancePath+"/outcome",schemaPath:"#/properties/outcome/enum",keyword:"enum",params:{allowedValues: schema73.properties.outcome.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -33196,14 +33474,14 @@ if(errors === _errs26){
 if(data12 && typeof data12 == "object" && !Array.isArray(data12)){
 let missing4;
 if(((data12.scheme === undefined) && (missing4 = "scheme")) || ((data12.ciphertext === undefined) && (missing4 = "ciphertext"))){
-validate684.errors = [{instancePath:instancePath+"/keyForBuyer",schemaPath:"#/properties/keyForBuyer/required",keyword:"required",params:{missingProperty: missing4},message:"must have required property '"+missing4+"'"}];
+validate689.errors = [{instancePath:instancePath+"/keyForBuyer",schemaPath:"#/properties/keyForBuyer/required",keyword:"required",params:{missingProperty: missing4},message:"must have required property '"+missing4+"'"}];
 return false;
 }
 else {
 const _errs28 = errors;
 for(const key1 in data12){
 if(!((key1 === "scheme") || (key1 === "ciphertext"))){
-validate684.errors = [{instancePath:instancePath+"/keyForBuyer",schemaPath:"#/properties/keyForBuyer/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate689.errors = [{instancePath:instancePath+"/keyForBuyer",schemaPath:"#/properties/keyForBuyer/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -33213,7 +33491,7 @@ if(data12.scheme !== undefined){
 let data13 = data12.scheme;
 const _errs29 = errors;
 if("x25519-xsalsa20poly1305" !== data13){
-validate684.errors = [{instancePath:instancePath+"/keyForBuyer/scheme",schemaPath:"#/properties/keyForBuyer/properties/scheme/const",keyword:"const",params:{allowedValue: "x25519-xsalsa20poly1305"},message:"must be equal to constant"}];
+validate689.errors = [{instancePath:instancePath+"/keyForBuyer/scheme",schemaPath:"#/properties/keyForBuyer/properties/scheme/const",keyword:"const",params:{allowedValue: "x25519-xsalsa20poly1305"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -33247,7 +33525,7 @@ if(valid5){
 }
 }
 else {
-validate684.errors = [{instancePath:instancePath+"/keyForBuyer",schemaPath:"#/properties/keyForBuyer/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath:instancePath+"/keyForBuyer",schemaPath:"#/properties/keyForBuyer/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs26){
@@ -33264,7 +33542,7 @@ let data15 = data.appealGround;
 const _errs31 = errors;
 const vSchema2 = schema73.properties.appealGround.enum;
 if(!((((data15 === "wrong-outcome") || (data15 === "missing-or-wrong-key")) || (data15 === "policy-or-panel-violation")) || (data15 === "mislabeled-model"))){
-validate684.errors = [{instancePath:instancePath+"/appealGround",schemaPath:"#/properties/appealGround/enum",keyword:"enum",params:{allowedValues: schema73.properties.appealGround.enum},message:"must be equal to one of the allowed values"}];
+validate689.errors = [{instancePath:instancePath+"/appealGround",schemaPath:"#/properties/appealGround/enum",keyword:"enum",params:{allowedValues: schema73.properties.appealGround.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -33397,7 +33675,7 @@ let ifClause1;
 if(_valid1){
 const _errs41 = errors;
 if(!(data19 && typeof data19 == "object" && !Array.isArray(data19))){
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 const _errs42 = errors;
@@ -33435,7 +33713,7 @@ if(errors === _errs44){
 }
 var valid8 = _errs44 === errors;
 if(valid8){
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/then/not",keyword:"not",params:{},message:"must NOT be valid"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/then/not",keyword:"not",params:{},message:"must NOT be valid"}];
 return false;
 }
 else {
@@ -33464,14 +33742,14 @@ if(errors === _errs46){
 if(data19 && typeof data19 == "object" && !Array.isArray(data19)){
 let missing7;
 if((data19.signature === undefined) && (missing7 = "signature")){
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/else/required",keyword:"required",params:{missingProperty: missing7},message:"must have required property '"+missing7+"'"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/else/required",keyword:"required",params:{missingProperty: missing7},message:"must have required property '"+missing7+"'"}];
 return false;
 }
 else {
 }
 }
 else {
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/else/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/else/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs46){
@@ -33495,7 +33773,7 @@ else {
 vErrors.push(err11);
 }
 errors++;
-validate684.errors = vErrors;
+validate689.errors = vErrors;
 return false;
 }
 else {
@@ -33504,14 +33782,14 @@ if(errors === _errs35){
 if(data19 && typeof data19 == "object" && !Array.isArray(data19)){
 let missing8;
 if((((data19.source === undefined) && (missing8 = "source")) || ((data19.round === undefined) && (missing8 = "round"))) || ((data19.value === undefined) && (missing8 = "value"))){
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/required",keyword:"required",params:{missingProperty: missing8},message:"must have required property '"+missing8+"'"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/required",keyword:"required",params:{missingProperty: missing8},message:"must have required property '"+missing8+"'"}];
 return false;
 }
 else {
 const _errs48 = errors;
 for(const key2 in data19){
 if(!((((key2 === "source") || (key2 === "round")) || (key2 === "value")) || (key2 === "signature"))){
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -33536,14 +33814,14 @@ if(data19.round !== undefined){
 let data22 = data19.round;
 const _errs50 = errors;
 if(!(((typeof data22 == "number") && (!(data22 % 1) && !isNaN(data22))) && (isFinite(data22)))){
-validate684.errors = [{instancePath:instancePath+"/beacon/round",schemaPath:"#/properties/beacon/properties/round/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate689.errors = [{instancePath:instancePath+"/beacon/round",schemaPath:"#/properties/beacon/properties/round/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs51 = errors;
 if(errors === _errs50){
 if((typeof data22 == "number") && (isFinite(data22))){
 if(data22 < 0 || isNaN(data22)){
-validate684.errors = [{instancePath:instancePath+"/beacon/round",schemaPath:"#/properties/beacon/properties/round/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate689.errors = [{instancePath:instancePath+"/beacon/round",schemaPath:"#/properties/beacon/properties/round/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -33580,14 +33858,14 @@ const _errs54 = errors;
 if(errors === _errs53){
 if(typeof data24 === "string"){
 if(!pattern59.test(data24)){
-validate684.errors = [{instancePath:instancePath+"/beacon/signature",schemaPath:"#/properties/beacon/properties/signature/pattern",keyword:"pattern",params:{pattern: "^0x([0-9a-f]{2}){1,256}$"},message:"must match pattern \""+"^0x([0-9a-f]{2}){1,256}$"+"\""}];
+validate689.errors = [{instancePath:instancePath+"/beacon/signature",schemaPath:"#/properties/beacon/properties/signature/pattern",keyword:"pattern",params:{pattern: "^0x([0-9a-f]{2}){1,256}$"},message:"must match pattern \""+"^0x([0-9a-f]{2}){1,256}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate684.errors = [{instancePath:instancePath+"/beacon/signature",schemaPath:"#/properties/beacon/properties/signature/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate689.errors = [{instancePath:instancePath+"/beacon/signature",schemaPath:"#/properties/beacon/properties/signature/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs53){
@@ -33607,7 +33885,7 @@ if(valid9){
 }
 }
 else {
-validate684.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath:instancePath+"/beacon",schemaPath:"#/properties/beacon/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs35){
@@ -33626,7 +33904,7 @@ const _errs56 = errors;
 if(errors === _errs55){
 if(Array.isArray(data25)){
 if(data25.length < 1){
-validate684.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
+validate689.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"}];
 return false;
 }
 else {
@@ -33651,7 +33929,7 @@ if(valid10){
 }
 }
 else {
-validate684.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate689.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs55){
@@ -33685,23 +33963,23 @@ if(valid4){
 }
 }
 else {
-validate684.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate689.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate684.errors = vErrors;
+validate689.errors = vErrors;
 return errors === 0;
 }
-validate684.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate689.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#AgentRevocation"] = validate699;
+exports["messages#AgentRevocation"] = validate704;
 
-function validate699(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate704(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate699.evaluated;
+const evaluated0 = validate704.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -33713,14 +33991,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((data.type === undefined) && (missing0 = "type")) || ((data.agent === undefined) && (missing0 = "agent"))) || ((data.principal === undefined) && (missing0 = "principal"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate699.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate704.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((((key0 === "type") || (key0 === "agent")) || (key0 === "principal")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate699.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate704.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -33730,7 +34008,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("AgentRevocation" !== data0){
-validate699.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "AgentRevocation"},message:"must be equal to constant"}];
+validate704.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "AgentRevocation"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -33828,23 +34106,23 @@ if(valid0){
 }
 }
 else {
-validate699.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate704.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate699.errors = vErrors;
+validate704.errors = vErrors;
 return errors === 0;
 }
-validate699.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate704.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#MemberAdmission"] = validate705;
+exports["messages#MemberAdmission"] = validate710;
 
-function validate705(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate710(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate705.evaluated;
+const evaluated0 = validate710.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -33856,14 +34134,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((((data.type === undefined) && (missing0 = "type")) || ((data.clubId === undefined) && (missing0 = "clubId"))) || ((data.member === undefined) && (missing0 = "member"))) || ((data.operator === undefined) && (missing0 = "operator"))) || ((data.validUntil === undefined) && (missing0 = "validUntil"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate705.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate710.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((((((key0 === "type") || (key0 === "clubId")) || (key0 === "member")) || (key0 === "operator")) || (key0 === "validUntil")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate705.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate710.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -33873,7 +34151,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("MemberAdmission" !== data0){
-validate705.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "MemberAdmission"},message:"must be equal to constant"}];
+validate710.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "MemberAdmission"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -34003,23 +34281,23 @@ if(valid0){
 }
 }
 else {
-validate705.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate710.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate705.errors = vErrors;
+validate710.errors = vErrors;
 return errors === 0;
 }
-validate705.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate710.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#MemberRevocation"] = validate713;
+exports["messages#MemberRevocation"] = validate718;
 
-function validate713(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate718(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate713.evaluated;
+const evaluated0 = validate718.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -34031,14 +34309,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((data.type === undefined) && (missing0 = "type")) || ((data.clubId === undefined) && (missing0 = "clubId"))) || ((data.member === undefined) && (missing0 = "member"))) || ((data.operator === undefined) && (missing0 = "operator"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate713.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate718.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "type") || (key0 === "clubId")) || (key0 === "member")) || (key0 === "operator")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate713.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate718.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -34048,7 +34326,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("MemberRevocation" !== data0){
-validate713.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "MemberRevocation"},message:"must be equal to constant"}];
+validate718.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "MemberRevocation"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -34162,23 +34440,23 @@ if(valid0){
 }
 }
 else {
-validate713.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate718.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate713.errors = vErrors;
+validate718.errors = vErrors;
 return errors === 0;
 }
-validate713.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate718.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Dispute"] = validate720;
+exports["messages#Dispute"] = validate725;
 
-function validate720(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate725(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate720.evaluated;
+const evaluated0 = validate725.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -34190,14 +34468,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.buyer === undefined) && (missing0 = "buyer"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.grounds === undefined) && (missing0 = "grounds"))) || ((data.bond === undefined) && (missing0 = "bond"))) || ((data.fee === undefined) && (missing0 = "fee"))) || ((data.encryptedKeys === undefined) && (missing0 = "encryptedKeys"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate720.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate725.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(func0.call(schema83.properties, key0))){
-validate720.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate725.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -34207,7 +34485,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("Dispute" !== data0){
-validate720.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Dispute"},message:"must be equal to constant"}];
+validate725.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Dispute"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -34254,14 +34532,14 @@ if(data.attempt !== undefined){
 let data3 = data.attempt;
 const _errs5 = errors;
 if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
-validate720.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate725.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs6 = errors;
 if(errors === _errs5){
 if((typeof data3 == "number") && (isFinite(data3))){
 if(data3 < 1 || isNaN(data3)){
-validate720.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+validate725.errors = [{instancePath:instancePath+"/attempt",schemaPath:"#/properties/attempt/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 else {
@@ -34284,14 +34562,14 @@ const _errs9 = errors;
 if(errors === _errs7){
 if(typeof data4 === "string"){
 if(func1(data4) > 2000){
-validate720.errors = [{instancePath:instancePath+"/grounds",schemaPath:"#/properties/grounds/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"}];
+validate725.errors = [{instancePath:instancePath+"/grounds",schemaPath:"#/properties/grounds/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate720.errors = [{instancePath:instancePath+"/grounds",schemaPath:"#/properties/grounds/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate725.errors = [{instancePath:instancePath+"/grounds",schemaPath:"#/properties/grounds/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs7){
@@ -34385,7 +34663,7 @@ const _errs16 = errors;
 if(errors === _errs15){
 if(Array.isArray(data10)){
 if(data10.length < 3){
-validate720.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"}];
+validate725.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"}];
 return false;
 }
 else {
@@ -34410,7 +34688,7 @@ if(valid1){
 }
 }
 else {
-validate720.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate725.errors = [{instancePath:instancePath+"/encryptedKeys",schemaPath:"#/properties/encryptedKeys/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs15){
@@ -34437,23 +34715,23 @@ if(valid0){
 }
 }
 else {
-validate720.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate725.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate720.errors = vErrors;
+validate725.errors = vErrors;
 return errors === 0;
 }
-validate720.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate725.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#MutualSettlement"] = validate729;
+exports["messages#MutualSettlement"] = validate734;
 
-function validate729(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate734(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate729.evaluated;
+const evaluated0 = validate734.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -34534,7 +34812,7 @@ if(errors === _errs6){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing1;
 if((data.releaseKey === undefined) && (missing1 = "releaseKey")){
-validate729.errors = [{instancePath,schemaPath:"#/then/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate734.errors = [{instancePath,schemaPath:"#/then/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
@@ -34542,7 +34820,7 @@ if(data.releaseKey !== undefined){
 let data1 = data.releaseKey;
 const _errs8 = errors;
 if(false !== data1){
-validate729.errors = [{instancePath:instancePath+"/releaseKey",schemaPath:"#/then/properties/releaseKey/const",keyword:"const",params:{allowedValue: false},message:"must be equal to constant"}];
+validate734.errors = [{instancePath:instancePath+"/releaseKey",schemaPath:"#/then/properties/releaseKey/const",keyword:"const",params:{allowedValue: false},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -34559,7 +34837,7 @@ if(valid2){
 }
 }
 else {
-validate729.errors = [{instancePath,schemaPath:"#/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate734.errors = [{instancePath,schemaPath:"#/then/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs6){
@@ -34582,7 +34860,7 @@ else {
 vErrors.push(err3);
 }
 errors++;
-validate729.errors = vErrors;
+validate734.errors = vErrors;
 return false;
 }
 else {
@@ -34591,14 +34869,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing2;
 if((((((((((data.type === undefined) && (missing2 = "type")) || ((data.commitmentId === undefined) && (missing2 = "commitmentId"))) || ((data.deliveryHash === undefined) && (missing2 = "deliveryHash"))) || ((data.payouts === undefined) && (missing2 = "payouts"))) || ((data.releaseKey === undefined) && (missing2 = "releaseKey"))) || ((data.nonce === undefined) && (missing2 = "nonce"))) || ((data.expiresAt === undefined) && (missing2 = "expiresAt"))) || ((data.buyerSignature === undefined) && (missing2 = "buyerSignature"))) || ((data.sellerSignature === undefined) && (missing2 = "sellerSignature"))){
-validate729.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
+validate734.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
 else {
 const _errs9 = errors;
 for(const key0 in data){
 if(!(func0.call(schema84.properties, key0))){
-validate729.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate734.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -34608,7 +34886,7 @@ if(data.type !== undefined){
 let data2 = data.type;
 const _errs10 = errors;
 if("MutualSettlement" !== data2){
-validate729.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "MutualSettlement"},message:"must be equal to constant"}];
+validate734.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "MutualSettlement"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -34688,7 +34966,7 @@ else {
 vErrors.push(err5);
 }
 errors++;
-validate729.errors = vErrors;
+validate734.errors = vErrors;
 return false;
 }
 else {
@@ -34729,7 +35007,7 @@ if(data.releaseKey !== undefined){
 let data6 = data.releaseKey;
 const _errs18 = errors;
 if(typeof data6 !== "boolean"){
-validate729.errors = [{instancePath:instancePath+"/releaseKey",schemaPath:"#/properties/releaseKey/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+validate734.errors = [{instancePath:instancePath+"/releaseKey",schemaPath:"#/properties/releaseKey/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 const _errs19 = errors;
@@ -34814,23 +35092,23 @@ if(valid3){
 }
 }
 else {
-validate729.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate734.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate729.errors = vErrors;
+validate734.errors = vErrors;
 return errors === 0;
 }
-validate729.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate734.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Publish"] = validate737;
+exports["messages#Publish"] = validate742;
 
-function validate737(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate742(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate737.evaluated;
+const evaluated0 = validate742.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -34842,14 +35120,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((data.type === undefined) && (missing0 = "type")) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.level === undefined) && (missing0 = "level"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.buyerSignature === undefined) && (missing0 = "buyerSignature"))) || ((data.sellerSignature === undefined) && (missing0 = "sellerSignature"))){
-validate737.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate742.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "type") || (key0 === "commitmentId")) || (key0 === "level")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "buyerSignature")) || (key0 === "sellerSignature"))){
-validate737.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate742.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -34859,7 +35137,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("Publish" !== data0){
-validate737.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Publish"},message:"must be equal to constant"}];
+validate742.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Publish"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -34973,23 +35251,23 @@ if(valid0){
 }
 }
 else {
-validate737.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate742.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate737.errors = vErrors;
+validate742.errors = vErrors;
 return errors === 0;
 }
-validate737.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate742.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#TransferAuthorization"] = validate744;
+exports["messages#TransferAuthorization"] = validate749;
 
-function validate744(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate749(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate744.evaluated;
+const evaluated0 = validate749.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -35001,14 +35279,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((((((((data.type === undefined) && (missing0 = "type")) || ((data.scheme === undefined) && (missing0 = "scheme"))) || ((data.purpose === undefined) && (missing0 = "purpose"))) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.from === undefined) && (missing0 = "from"))) || ((data.to === undefined) && (missing0 = "to"))) || ((data.value === undefined) && (missing0 = "value"))) || ((data.token === undefined) && (missing0 = "token"))) || ((data.validAfter === undefined) && (missing0 = "validAfter"))) || ((data.validBefore === undefined) && (missing0 = "validBefore"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate744.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate749.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(func0.call(schema88.properties, key0))){
-validate744.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate749.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -35018,7 +35296,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("TransferAuthorization" !== data0){
-validate744.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "TransferAuthorization"},message:"must be equal to constant"}];
+validate749.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "TransferAuthorization"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -35036,7 +35314,7 @@ let data1 = data.scheme;
 const _errs3 = errors;
 const vSchema0 = schema88.properties.scheme.enum;
 if(!(data1 === "erc3009")){
-validate744.errors = [{instancePath:instancePath+"/scheme",schemaPath:"#/properties/scheme/enum",keyword:"enum",params:{allowedValues: schema88.properties.scheme.enum},message:"must be equal to one of the allowed values"}];
+validate749.errors = [{instancePath:instancePath+"/scheme",schemaPath:"#/properties/scheme/enum",keyword:"enum",params:{allowedValues: schema88.properties.scheme.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -35053,7 +35331,7 @@ if(data.purpose !== undefined){
 let data2 = data.purpose;
 const _errs4 = errors;
 if("operator_fee" !== data2){
-validate744.errors = [{instancePath:instancePath+"/purpose",schemaPath:"#/properties/purpose/const",keyword:"const",params:{allowedValue: "operator_fee"},message:"must be equal to constant"}];
+validate749.errors = [{instancePath:instancePath+"/purpose",schemaPath:"#/properties/purpose/const",keyword:"const",params:{allowedValue: "operator_fee"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -35118,14 +35396,14 @@ const _errs9 = errors;
 if(errors === _errs8){
 if(typeof data6 === "string"){
 if(!pattern6.test(data6)){
-validate744.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/pattern",keyword:"pattern",params:{pattern: "^(0|[1-9][0-9]{0,77})$"},message:"must match pattern \""+"^(0|[1-9][0-9]{0,77})$"+"\""}];
+validate749.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/pattern",keyword:"pattern",params:{pattern: "^(0|[1-9][0-9]{0,77})$"},message:"must match pattern \""+"^(0|[1-9][0-9]{0,77})$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate744.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate749.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs8){
@@ -35244,23 +35522,23 @@ if(valid0){
 }
 }
 else {
-validate744.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate749.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate744.errors = vErrors;
+validate749.errors = vErrors;
 return errors === 0;
 }
-validate744.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate749.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#ReadToken"] = validate754;
+exports["messages#ReadToken"] = validate759;
 
-function validate754(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate759(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate754.evaluated;
+const evaluated0 = validate759.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -35272,14 +35550,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((data.type === undefined) && (missing0 = "type")) || ((data.viewer === undefined) && (missing0 = "viewer"))) || ((data.commitmentId === undefined) && (missing0 = "commitmentId"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate754.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate759.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "type") || (key0 === "viewer")) || (key0 === "commitmentId")) || (key0 === "audience")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate754.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate759.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -35289,7 +35567,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("ReadToken" !== data0){
-validate754.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "ReadToken"},message:"must be equal to constant"}];
+validate759.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "ReadToken"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -35403,23 +35681,23 @@ if(valid0){
 }
 }
 else {
-validate754.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate759.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate754.errors = vErrors;
+validate759.errors = vErrors;
 return errors === 0;
 }
-validate754.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate759.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Delegation"] = validate761;
+exports["messages#Delegation"] = validate766;
 
-function validate761(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate766(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate761.evaluated;
+const evaluated0 = validate766.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -35431,14 +35709,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((((((data.type === undefined) && (missing0 = "type")) || ((data.principal === undefined) && (missing0 = "principal"))) || ((data.agent === undefined) && (missing0 = "agent"))) || ((data.dealKey === undefined) && (missing0 = "dealKey"))) || ((data.dealEncryptionKey === undefined) && (missing0 = "dealEncryptionKey"))) || ((data.clubId === undefined) && (missing0 = "clubId"))) || ((data.scope === undefined) && (missing0 = "scope"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate761.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate766.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(func0.call(schema90.properties, key0))){
-validate761.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate766.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -35448,7 +35726,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("Delegation" !== data0){
-validate761.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Delegation"},message:"must be equal to constant"}];
+validate766.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Delegation"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -35610,23 +35888,23 @@ if(valid0){
 }
 }
 else {
-validate761.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate766.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate761.errors = vErrors;
+validate766.errors = vErrors;
 return errors === 0;
 }
-validate761.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate766.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#KeyRegistration"] = validate771;
+exports["messages#KeyRegistration"] = validate776;
 
-function validate771(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate776(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate771.evaluated;
+const evaluated0 = validate776.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -35638,14 +35916,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((data.type === undefined) && (missing0 = "type")) || ((data.adjudicator === undefined) && (missing0 = "adjudicator"))) || ((data.encryptionPublicKey === undefined) && (missing0 = "encryptionPublicKey"))) || ((data.keyId === undefined) && (missing0 = "keyId"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate771.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate776.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "type") || (key0 === "adjudicator")) || (key0 === "encryptionPublicKey")) || (key0 === "keyId")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate771.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate776.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -35655,7 +35933,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("KeyRegistration" !== data0){
-validate771.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "KeyRegistration"},message:"must be equal to constant"}];
+validate776.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "KeyRegistration"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -35769,23 +36047,23 @@ if(valid0){
 }
 }
 else {
-validate771.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate776.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate771.errors = vErrors;
+validate776.errors = vErrors;
 return errors === 0;
 }
-validate771.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate776.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#AdjudicatorRegistration"] = validate778;
+exports["messages#AdjudicatorRegistration"] = validate783;
 
-function validate778(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate783(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate778.evaluated;
+const evaluated0 = validate783.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -35797,14 +36075,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((((((((data.type === undefined) && (missing0 = "type")) || ((data.adjudicator === undefined) && (missing0 = "adjudicator"))) || ((data.encryptionPublicKey === undefined) && (missing0 = "encryptionPublicKey"))) || ((data.keyId === undefined) && (missing0 = "keyId"))) || ((data.policyHash === undefined) && (missing0 = "policyHash"))) || ((data.registryHash === undefined) && (missing0 = "registryHash"))) || ((data.fee === undefined) && (missing0 = "fee"))) || ((data.poolTermsHash === undefined) && (missing0 = "poolTermsHash"))) || ((data.bodyHash === undefined) && (missing0 = "bodyHash"))) || ((data.issuedAt === undefined) && (missing0 = "issuedAt"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate778.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate783.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(func0.call(schema94.properties, key0))){
-validate778.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate783.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -35814,7 +36092,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("AdjudicatorRegistration" !== data0){
-validate778.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "AdjudicatorRegistration"},message:"must be equal to constant"}];
+validate783.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "AdjudicatorRegistration"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -36024,23 +36302,23 @@ if(valid0){
 }
 }
 else {
-validate778.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate783.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate778.errors = vErrors;
+validate783.errors = vErrors;
 return errors === 0;
 }
-validate778.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate783.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["messages#Request"] = validate791;
+exports["messages#Request"] = validate796;
 
-function validate791(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate796(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate791.evaluated;
+const evaluated0 = validate796.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -36052,14 +36330,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((((((data.type === undefined) && (missing0 = "type")) || ((data.from === undefined) && (missing0 = "from"))) || ((data.to === undefined) && (missing0 = "to"))) || ((data.sealed === undefined) && (missing0 = "sealed"))) || ((data.nonce === undefined) && (missing0 = "nonce"))) || ((data.expiresAt === undefined) && (missing0 = "expiresAt"))) || ((data.signature === undefined) && (missing0 = "signature"))){
-validate791.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate796.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((((key0 === "type") || (key0 === "from")) || (key0 === "to")) || (key0 === "sealed")) || (key0 === "nonce")) || (key0 === "expiresAt")) || (key0 === "signature"))){
-validate791.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate796.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36069,7 +36347,7 @@ if(data.type !== undefined){
 let data0 = data.type;
 const _errs2 = errors;
 if("Request" !== data0){
-validate791.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Request"},message:"must be equal to constant"}];
+validate796.errors = [{instancePath:instancePath+"/type",schemaPath:"#/properties/type/const",keyword:"const",params:{allowedValue: "Request"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -36120,14 +36398,14 @@ if(errors === _errs5){
 if(data3 && typeof data3 == "object" && !Array.isArray(data3)){
 let missing1;
 if(((data3.ciphertext === undefined) && (missing1 = "ciphertext")) || ((data3.envelope === undefined) && (missing1 = "envelope"))){
-validate791.errors = [{instancePath:instancePath+"/sealed",schemaPath:"#/properties/sealed/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate796.errors = [{instancePath:instancePath+"/sealed",schemaPath:"#/properties/sealed/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 const _errs7 = errors;
 for(const key1 in data3){
 if(!((key1 === "ciphertext") || (key1 === "envelope"))){
-validate791.errors = [{instancePath:instancePath+"/sealed",schemaPath:"#/properties/sealed/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate796.errors = [{instancePath:instancePath+"/sealed",schemaPath:"#/properties/sealed/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36159,14 +36437,14 @@ if(errors === _errs10){
 if(data5 && typeof data5 == "object" && !Array.isArray(data5)){
 let missing2;
 if(((data5.scheme === undefined) && (missing2 = "scheme")) || ((data5.ciphertext === undefined) && (missing2 = "ciphertext"))){
-validate791.errors = [{instancePath:instancePath+"/sealed/envelope",schemaPath:"#/properties/sealed/properties/envelope/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
+validate796.errors = [{instancePath:instancePath+"/sealed/envelope",schemaPath:"#/properties/sealed/properties/envelope/required",keyword:"required",params:{missingProperty: missing2},message:"must have required property '"+missing2+"'"}];
 return false;
 }
 else {
 const _errs12 = errors;
 for(const key2 in data5){
 if(!((key2 === "scheme") || (key2 === "ciphertext"))){
-validate791.errors = [{instancePath:instancePath+"/sealed/envelope",schemaPath:"#/properties/sealed/properties/envelope/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
+validate796.errors = [{instancePath:instancePath+"/sealed/envelope",schemaPath:"#/properties/sealed/properties/envelope/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36176,7 +36454,7 @@ if(data5.scheme !== undefined){
 let data6 = data5.scheme;
 const _errs13 = errors;
 if("x25519-xsalsa20poly1305" !== data6){
-validate791.errors = [{instancePath:instancePath+"/sealed/envelope/scheme",schemaPath:"#/properties/sealed/properties/envelope/properties/scheme/const",keyword:"const",params:{allowedValue: "x25519-xsalsa20poly1305"},message:"must be equal to constant"}];
+validate796.errors = [{instancePath:instancePath+"/sealed/envelope/scheme",schemaPath:"#/properties/sealed/properties/envelope/properties/scheme/const",keyword:"const",params:{allowedValue: "x25519-xsalsa20poly1305"},message:"must be equal to constant"}];
 return false;
 }
 else {
@@ -36210,7 +36488,7 @@ if(valid2){
 }
 }
 else {
-validate791.errors = [{instancePath:instancePath+"/sealed/envelope",schemaPath:"#/properties/sealed/properties/envelope/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate796.errors = [{instancePath:instancePath+"/sealed/envelope",schemaPath:"#/properties/sealed/properties/envelope/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs10){
@@ -36228,7 +36506,7 @@ if(valid1){
 }
 }
 else {
-validate791.errors = [{instancePath:instancePath+"/sealed",schemaPath:"#/properties/sealed/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate796.errors = [{instancePath:instancePath+"/sealed",schemaPath:"#/properties/sealed/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs5){
@@ -36296,23 +36574,23 @@ if(valid0){
 }
 }
 else {
-validate791.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate796.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate791.errors = vErrors;
+validate796.errors = vErrors;
 return errors === 0;
 }
-validate791.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate796.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["judge-verdict#prose"] = validate799;
+exports["judge-verdict#prose"] = validate804;
 
-function validate799(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate804(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate799.evaluated;
+const evaluated0 = validate804.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -36324,14 +36602,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((data.criteria === undefined) && (missing0 = "criteria")) || ((data.overall === undefined) && (missing0 = "overall"))) || ((data.injectionSuspected === undefined) && (missing0 = "injectionSuspected"))) || ((data.rationale === undefined) && (missing0 = "rationale"))){
-validate799.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate804.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((key0 === "criteria") || (key0 === "overall")) || (key0 === "injectionSuspected")) || (key0 === "injectionEvidence")) || (key0 === "rationale"))){
-validate799.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate804.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36344,7 +36622,7 @@ const _errs3 = errors;
 if(errors === _errs2){
 if(Array.isArray(data0)){
 if(data0.length > 12){
-validate799.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/maxItems",keyword:"maxItems",params:{limit: 12},message:"must NOT have more than 12 items"}];
+validate804.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/maxItems",keyword:"maxItems",params:{limit: 12},message:"must NOT have more than 12 items"}];
 return false;
 }
 else {
@@ -36358,14 +36636,14 @@ if(errors === _errs4){
 if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 let missing1;
 if((((data1.id === undefined) && (missing1 = "id")) || ((data1.score === undefined) && (missing1 = "score"))) || ((data1.evidence === undefined) && (missing1 = "evidence"))){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 const _errs6 = errors;
 for(const key1 in data1){
 if(!(((key1 === "id") || (key1 === "score")) || (key1 === "evidence"))){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36378,14 +36656,14 @@ const _errs8 = errors;
 if(errors === _errs7){
 if(typeof data2 === "string"){
 if(!pattern33.test(data2)){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9_-]{1,40}$"},message:"must match pattern \""+"^[a-z0-9_-]{1,40}$"+"\""}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9_-]{1,40}$"},message:"must match pattern \""+"^[a-z0-9_-]{1,40}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs7){
@@ -36401,19 +36679,19 @@ if(data1.score !== undefined){
 let data3 = data1.score;
 const _errs9 = errors;
 if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs10 = errors;
 if(errors === _errs9){
 if((typeof data3 == "number") && (isFinite(data3))){
 if(data3 > 4 || isNaN(data3)){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4},message:"must be <= 4"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4},message:"must be <= 4"}];
 return false;
 }
 else {
 if(data3 < 0 || isNaN(data3)){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -36437,14 +36715,14 @@ const _errs13 = errors;
 if(errors === _errs11){
 if(typeof data4 === "string"){
 if(func1(data4) > 300){
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/evidence",schemaPath:"#/properties/criteria/items/properties/evidence/maxLength",keyword:"maxLength",params:{limit: 300},message:"must NOT have more than 300 characters"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/evidence",schemaPath:"#/properties/criteria/items/properties/evidence/maxLength",keyword:"maxLength",params:{limit: 300},message:"must NOT have more than 300 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0+"/evidence",schemaPath:"#/properties/criteria/items/properties/evidence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0+"/evidence",schemaPath:"#/properties/criteria/items/properties/evidence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs11){
@@ -36463,7 +36741,7 @@ if(valid2){
 }
 }
 else {
-validate799.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate804.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs4){
@@ -36479,7 +36757,7 @@ if(valid1){
 }
 }
 else {
-validate799.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate804.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs2){
@@ -36496,7 +36774,7 @@ let data5 = data.overall;
 const _errs14 = errors;
 const vSchema0 = schema136.properties.overall.enum;
 if(!(((data5 === "pass") || (data5 === "fail")) || (data5 === "abstain"))){
-validate799.errors = [{instancePath:instancePath+"/overall",schemaPath:"#/properties/overall/enum",keyword:"enum",params:{allowedValues: schema136.properties.overall.enum},message:"must be equal to one of the allowed values"}];
+validate804.errors = [{instancePath:instancePath+"/overall",schemaPath:"#/properties/overall/enum",keyword:"enum",params:{allowedValues: schema136.properties.overall.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -36513,7 +36791,7 @@ if(data.injectionSuspected !== undefined){
 let data6 = data.injectionSuspected;
 const _errs15 = errors;
 if(typeof data6 !== "boolean"){
-validate799.errors = [{instancePath:instancePath+"/injectionSuspected",schemaPath:"#/properties/injectionSuspected/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+validate804.errors = [{instancePath:instancePath+"/injectionSuspected",schemaPath:"#/properties/injectionSuspected/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 const _errs16 = errors;
@@ -36533,14 +36811,14 @@ const _errs19 = errors;
 if(errors === _errs17){
 if(typeof data7 === "string"){
 if(func1(data7) > 300){
-validate799.errors = [{instancePath:instancePath+"/injectionEvidence",schemaPath:"#/properties/injectionEvidence/maxLength",keyword:"maxLength",params:{limit: 300},message:"must NOT have more than 300 characters"}];
+validate804.errors = [{instancePath:instancePath+"/injectionEvidence",schemaPath:"#/properties/injectionEvidence/maxLength",keyword:"maxLength",params:{limit: 300},message:"must NOT have more than 300 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate799.errors = [{instancePath:instancePath+"/injectionEvidence",schemaPath:"#/properties/injectionEvidence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate804.errors = [{instancePath:instancePath+"/injectionEvidence",schemaPath:"#/properties/injectionEvidence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs17){
@@ -36560,14 +36838,14 @@ const _errs22 = errors;
 if(errors === _errs20){
 if(typeof data8 === "string"){
 if(func1(data8) > 600){
-validate799.errors = [{instancePath:instancePath+"/rationale",schemaPath:"#/properties/rationale/maxLength",keyword:"maxLength",params:{limit: 600},message:"must NOT have more than 600 characters"}];
+validate804.errors = [{instancePath:instancePath+"/rationale",schemaPath:"#/properties/rationale/maxLength",keyword:"maxLength",params:{limit: 600},message:"must NOT have more than 600 characters"}];
 return false;
 }
 else {
 }
 }
 else {
-validate799.errors = [{instancePath:instancePath+"/rationale",schemaPath:"#/properties/rationale/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate804.errors = [{instancePath:instancePath+"/rationale",schemaPath:"#/properties/rationale/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs20){
@@ -36588,23 +36866,23 @@ if(valid0){
 }
 }
 else {
-validate799.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate804.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate799.errors = vErrors;
+validate804.errors = vErrors;
 return errors === 0;
 }
-validate799.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate804.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-exports["judge-verdict#coded"] = validate800;
+exports["judge-verdict#coded"] = validate805;
 
-function validate800(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate805(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate800.evaluated;
+const evaluated0 = validate805.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -36616,14 +36894,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((data.criteria === undefined) && (missing0 = "criteria")) || ((data.overall === undefined) && (missing0 = "overall"))) || ((data.injectionSuspected === undefined) && (missing0 = "injectionSuspected"))){
-validate800.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+validate805.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((((key0 === "criteria") || (key0 === "overall")) || (key0 === "injectionSuspected")) || (key0 === "injectionKinds")) || (key0 === "injectionRefs"))){
-validate800.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+validate805.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36636,7 +36914,7 @@ const _errs3 = errors;
 if(errors === _errs2){
 if(Array.isArray(data0)){
 if(data0.length > 12){
-validate800.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/maxItems",keyword:"maxItems",params:{limit: 12},message:"must NOT have more than 12 items"}];
+validate805.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/maxItems",keyword:"maxItems",params:{limit: 12},message:"must NOT have more than 12 items"}];
 return false;
 }
 else {
@@ -36650,14 +36928,14 @@ if(errors === _errs4){
 if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 let missing1;
 if((((data1.id === undefined) && (missing1 = "id")) || ((data1.reasons === undefined) && (missing1 = "reasons"))) || ((data1.score === undefined) && (missing1 = "score"))){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/required",keyword:"required",params:{missingProperty: missing1},message:"must have required property '"+missing1+"'"}];
 return false;
 }
 else {
 const _errs6 = errors;
 for(const key1 in data1){
 if(!((((key1 === "id") || (key1 === "refs")) || (key1 === "reasons")) || (key1 === "score"))){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"}];
 return false;
 break;
 }
@@ -36670,14 +36948,14 @@ const _errs8 = errors;
 if(errors === _errs7){
 if(typeof data2 === "string"){
 if(!pattern33.test(data2)){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9_-]{1,40}$"},message:"must match pattern \""+"^[a-z0-9_-]{1,40}$"+"\""}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9_-]{1,40}$"},message:"must match pattern \""+"^[a-z0-9_-]{1,40}$"+"\""}];
 return false;
 }
 else {
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/id",schemaPath:"#/properties/criteria/items/properties/id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 if(errors === _errs7){
@@ -36696,7 +36974,7 @@ const _errs10 = errors;
 if(errors === _errs9){
 if(Array.isArray(data3)){
 if(data3.length > 3){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/refs",schemaPath:"#/properties/criteria/items/properties/refs/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/refs",schemaPath:"#/properties/criteria/items/properties/refs/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
 return false;
 }
 else {
@@ -36726,7 +37004,7 @@ outer0:
 for(;i2--;){
 for(j0 = i2; j0--;){
 if(func8(data3[i2], data3[j0])){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/refs",schemaPath:"#/properties/criteria/items/properties/refs/uniqueItems",keyword:"uniqueItems",params:{i: i2, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i2+" are identical)"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/refs",schemaPath:"#/properties/criteria/items/properties/refs/uniqueItems",keyword:"uniqueItems",params:{i: i2, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i2+" are identical)"}];
 return false;
 valid4 = false;
 break outer0;
@@ -36740,7 +37018,7 @@ if(valid4){
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/refs",schemaPath:"#/properties/criteria/items/properties/refs/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/refs",schemaPath:"#/properties/criteria/items/properties/refs/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs9){
@@ -36759,7 +37037,7 @@ const _errs13 = errors;
 if(errors === _errs12){
 if(Array.isArray(data5)){
 if(data5.length > 3){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/reasons",schemaPath:"#/properties/criteria/items/properties/reasons/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/reasons",schemaPath:"#/properties/criteria/items/properties/reasons/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
 return false;
 }
 else {
@@ -36789,7 +37067,7 @@ outer1:
 for(;i4--;){
 for(j1 = i4; j1--;){
 if(func8(data5[i4], data5[j1])){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/reasons",schemaPath:"#/properties/criteria/items/properties/reasons/uniqueItems",keyword:"uniqueItems",params:{i: i4, j: j1},message:"must NOT have duplicate items (items ## "+j1+" and "+i4+" are identical)"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/reasons",schemaPath:"#/properties/criteria/items/properties/reasons/uniqueItems",keyword:"uniqueItems",params:{i: i4, j: j1},message:"must NOT have duplicate items (items ## "+j1+" and "+i4+" are identical)"}];
 return false;
 valid6 = false;
 break outer1;
@@ -36803,7 +37081,7 @@ if(valid6){
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/reasons",schemaPath:"#/properties/criteria/items/properties/reasons/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/reasons",schemaPath:"#/properties/criteria/items/properties/reasons/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs12){
@@ -36819,19 +37097,19 @@ if(data1.score !== undefined){
 let data7 = data1.score;
 const _errs15 = errors;
 if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 const _errs16 = errors;
 if(errors === _errs15){
 if((typeof data7 == "number") && (isFinite(data7))){
 if(data7 > 4 || isNaN(data7)){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4},message:"must be <= 4"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4},message:"must be <= 4"}];
 return false;
 }
 else {
 if(data7 < 0 || isNaN(data7)){
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0+"/score",schemaPath:"#/properties/criteria/items/properties/score/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 else {
@@ -36855,7 +37133,7 @@ if(valid2){
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate805.errors = [{instancePath:instancePath+"/criteria/" + i0,schemaPath:"#/properties/criteria/items/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === _errs4){
@@ -36871,7 +37149,7 @@ if(valid1){
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate805.errors = [{instancePath:instancePath+"/criteria",schemaPath:"#/properties/criteria/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs2){
@@ -36888,7 +37166,7 @@ let data8 = data.overall;
 const _errs17 = errors;
 const vSchema0 = schema137.properties.overall.enum;
 if(!(((data8 === "pass") || (data8 === "fail")) || (data8 === "abstain"))){
-validate800.errors = [{instancePath:instancePath+"/overall",schemaPath:"#/properties/overall/enum",keyword:"enum",params:{allowedValues: schema137.properties.overall.enum},message:"must be equal to one of the allowed values"}];
+validate805.errors = [{instancePath:instancePath+"/overall",schemaPath:"#/properties/overall/enum",keyword:"enum",params:{allowedValues: schema137.properties.overall.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 else {
@@ -36905,7 +37183,7 @@ if(data.injectionSuspected !== undefined){
 let data9 = data.injectionSuspected;
 const _errs18 = errors;
 if(typeof data9 !== "boolean"){
-validate800.errors = [{instancePath:instancePath+"/injectionSuspected",schemaPath:"#/properties/injectionSuspected/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+validate805.errors = [{instancePath:instancePath+"/injectionSuspected",schemaPath:"#/properties/injectionSuspected/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 const _errs19 = errors;
@@ -36924,7 +37202,7 @@ const _errs21 = errors;
 if(errors === _errs20){
 if(Array.isArray(data10)){
 if(data10.length > 3){
-validate800.errors = [{instancePath:instancePath+"/injectionKinds",schemaPath:"#/properties/injectionKinds/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
+validate805.errors = [{instancePath:instancePath+"/injectionKinds",schemaPath:"#/properties/injectionKinds/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
 return false;
 }
 else {
@@ -36954,7 +37232,7 @@ outer2:
 for(;i6--;){
 for(j2 = i6; j2--;){
 if(func8(data10[i6], data10[j2])){
-validate800.errors = [{instancePath:instancePath+"/injectionKinds",schemaPath:"#/properties/injectionKinds/uniqueItems",keyword:"uniqueItems",params:{i: i6, j: j2},message:"must NOT have duplicate items (items ## "+j2+" and "+i6+" are identical)"}];
+validate805.errors = [{instancePath:instancePath+"/injectionKinds",schemaPath:"#/properties/injectionKinds/uniqueItems",keyword:"uniqueItems",params:{i: i6, j: j2},message:"must NOT have duplicate items (items ## "+j2+" and "+i6+" are identical)"}];
 return false;
 valid8 = false;
 break outer2;
@@ -36968,7 +37246,7 @@ if(valid8){
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/injectionKinds",schemaPath:"#/properties/injectionKinds/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate805.errors = [{instancePath:instancePath+"/injectionKinds",schemaPath:"#/properties/injectionKinds/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs20){
@@ -36987,7 +37265,7 @@ const _errs24 = errors;
 if(errors === _errs23){
 if(Array.isArray(data12)){
 if(data12.length > 3){
-validate800.errors = [{instancePath:instancePath+"/injectionRefs",schemaPath:"#/properties/injectionRefs/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
+validate805.errors = [{instancePath:instancePath+"/injectionRefs",schemaPath:"#/properties/injectionRefs/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"}];
 return false;
 }
 else {
@@ -37017,7 +37295,7 @@ outer3:
 for(;i8--;){
 for(j3 = i8; j3--;){
 if(func8(data12[i8], data12[j3])){
-validate800.errors = [{instancePath:instancePath+"/injectionRefs",schemaPath:"#/properties/injectionRefs/uniqueItems",keyword:"uniqueItems",params:{i: i8, j: j3},message:"must NOT have duplicate items (items ## "+j3+" and "+i8+" are identical)"}];
+validate805.errors = [{instancePath:instancePath+"/injectionRefs",schemaPath:"#/properties/injectionRefs/uniqueItems",keyword:"uniqueItems",params:{i: i8, j: j3},message:"must NOT have duplicate items (items ## "+j3+" and "+i8+" are identical)"}];
 return false;
 valid10 = false;
 break outer3;
@@ -37031,7 +37309,7 @@ if(valid10){
 }
 }
 else {
-validate800.errors = [{instancePath:instancePath+"/injectionRefs",schemaPath:"#/properties/injectionRefs/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+validate805.errors = [{instancePath:instancePath+"/injectionRefs",schemaPath:"#/properties/injectionRefs/type",keyword:"type",params:{type: "array"},message:"must be array"}];
 return false;
 }
 if(errors === _errs23){
@@ -37052,16 +37330,16 @@ if(valid0){
 }
 }
 else {
-validate800.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+validate805.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
 return false;
 }
 if(errors === 0){
 }
 }
-validate800.errors = vErrors;
+validate805.errors = vErrors;
 return errors === 0;
 }
-validate800.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate805.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 return exports;
 }

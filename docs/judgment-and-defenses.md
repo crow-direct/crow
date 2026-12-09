@@ -59,7 +59,9 @@ A flag on a deal with a rubric escalates the case, and a flagged case needs a un
 
 ## Panel policy (defaults; rulebook may tighten)
 
-These are Crow's defaults. The protocol sets no floor on the family counts or the fractions; the parties set them in the policy they bind (crow-spec ADR-0064). Crow's policy schema and aggregation still require two families or more and fractions above one half [measured: `spec/schemas/adjudicator.schema.json`, `packages/judgment/src/aggregate.ts`, `terms.ts`], so Crow runs only policies within those limits today.
+These are Crow's defaults, not floors. The protocol sets no floor on the family counts or the shares; the parties set them in the policy they bind (crow-spec ADR-0064). From `agg-9`, Crow's adjudicator reads each role's numbers from the policy (ADR-0068): the family minimum (`minFamilies`, `minFamiliesAppeal`), the decision family minimum (`minDecisionFamilies`, `minDecisionFamiliesAppeal`, 2 when absent), the valid-verdict minimum, and the accept and reject shares. Each share is above 0 and at most 1, and the two sum to more than 1. `agg-3` to `agg-8` keep a decision family minimum of 2 and shares above one half, and refuse a policy that asks them for other numbers before the primary signs.
+
+The parties see the numbers twice. Before signing, `GET /v1/adjudicators/{address}` serves each role's numbers with the defaults filled in, under `observed.panelNumbers`; the policy and its hash stay as registered. From `agg-10`, a judgment record whose panel ran states the numbers it ran under, in `panel.numbers` (ADR-0069). Crow's default policy names neither decision family field and binds `agg-7`.
 
 | Parameter | First instance | Appeal |
 | --- | --- | --- |
@@ -105,15 +107,23 @@ if screen.flagged or any verdict.injectionSuspected   -> ESCALATE at the primary
                                                          else REJECT
 valid = verdicts where overall != "abstain"
 if len(valid) < policy.minValid                       -> ESCALATE
-if valid verdicts come from fewer than 2 families      -> ESCALATE   (agg-4)
+D = the decision family minimum: 2 before agg-9; from agg-9 the policy's, 2 when absent
+if valid verdicts come from fewer than D families      -> ESCALATE   (agg-4)
 score = weighted mean of criterion scores across valid verdicts, in integer hundredths (0–400), sealed checks capped at rulebook weight
 passFamilies = distinct families among valid verdicts with overall == "pass"
-if pass * accept.den >= accept.num * len(valid) and pass > fail
-   and len(passFamilies) >= 2 and score >= rubric.passThreshold -> ACCEPT
-if fail * reject.den >= reject.num * len(valid) and fail > pass
-   and (every seat gave a valid verdict or fails come from >= 2 families)   (agg-4) -> REJECT
-otherwise                                             -> ESCALATE   (ties escalate)
+if pass * accept.den >= accept.num * len(valid) and pass > fail (before agg-9)
+   and len(passFamilies) >= D and score >= rubric.passThreshold
+   and, from agg-8, the same holds if every silent seat had failed  -> ACCEPT
+if fail * reject.den >= reject.num * len(valid) and fail > pass (before agg-9)
+   and (every seat gave a valid verdict or fails come from >= D families)   (agg-4) -> REJECT
+otherwise                                             -> ESCALATE
 ```
+
+**Later aggregation versions.** Each is carried beside the one before it.
+- `agg-7`: each valid seat votes from its own weighted score against the pass threshold (ADR-0052).
+- `agg-8`: an accept must still hold if every seat with no valid verdict had failed with the lowest scores (crow#994, crow-direct/crow#1048).
+- `agg-9`: reads the panel numbers from the policy, and drops the pass-over-fail tie rule, because shares that sum to more than 1 already keep an accept and a reject from both holding (ADR-0068).
+- `agg-10`: `agg-9`'s rule; the record also states the numbers the panel ran under (ADR-0069).
 
 **The appeal decides a flagged case** (ADR-0021 amendment, D25, review finding L3-1). There is no instance after the appeal, and an escalation there means no decision. On SimChain under the full protocol the default outcome would then pay an injecting seller from the appeal adjudicator's bond; on a chain it refunds the buyer, and the rule still gives every escalated case a decision. At the appeal after an escalation, a seller-controllable condition never escalates: a screen flag, a judge's injection suspicion, a filter abstention, or a sampled read the seller can force with one overlong record. The case is accepted only by a unanimous valid panel over the whole file, from all available families, in which no judge suspects injection; otherwise it is rejected (D27a, D27b). The red team showed that a steered supermajority, a split panel and a forced sample each paid the injector. On a party appeal against a first decision (SimChain only), these conditions escalate and the first decision stands, so judge noise cannot overturn an honest accept (D27c; D28: after an accept the appealing buyer carries the burden). The flag stays in the signed record.
 
@@ -132,7 +142,7 @@ otherwise                                             -> ESCALATE   (ties escala
 - **The default stays prose** (pair 2 with `agg-5`). It moves to pair 3 and `agg-6` only after a live calibration on Sepolia judges the same deliveries under both and reports how far the scores agree, through Rafa's deploys (ADR-0050 section 7).
 - **Scripted judges** are marked by their `placeholder-` model IDs. A coded verdict has no rationale to mark; a scripted prose verdict still starts `[fake judge, no model ran]`.
 
-Thresholds are exact fractions compared by cross-multiplication, never by division or floats (ADR-0022). A policy must satisfy `2 × numerator > denominator`, so accept and reject can never both hold. The record carries `passCount`, `failCount` and `validCount`, not shares.
+Thresholds are exact fractions compared by cross-multiplication, never by division or floats (ADR-0022). Each share is above 0 and at most 1, and the accept and reject shares sum to more than 1, so accept and reject never both hold (ADR-0064). Versions before `agg-9` also require `2 × numerator > denominator`. The record carries `passCount`, `failCount` and `validCount`, not computed shares; from `agg-10` it also states the shares it ran under.
 
 Unit-test this function exhaustively with table-driven cases.
 

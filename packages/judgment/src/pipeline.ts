@@ -1,4 +1,4 @@
-import type { Hex32, MimeType, PanelMember, Problem, Result } from '@holdback/core';
+import type { Hex32, MimeType, PanelMember, PanelNumbers, Problem, Result } from '@holdback/core';
 import { canonicalKeccak, err, ok, problem } from '@holdback/core';
 import { preDecision, type Aggregate, type PanelVerdict, type PreDecision } from './aggregate.js';
 import { runChecks, type CheckOutcome } from './checks/index.js';
@@ -8,7 +8,7 @@ import { buildPrompt, type Nonces, type PromptTemplateKind } from './prompt.js';
 import { anchorKey, NO_REFS, plaintextBytes, workView } from './refs.js';
 import { validateTermsText, type ScreenResult } from './screen.js';
 import type { VerdictCuts } from './verdict.js';
-import { validatePolicy, validateRubric, type JudgmentAcceptance, type JudgmentCriterion, type JudgmentPolicy } from './terms.js';
+import { statedNumbers, validatePolicy, validateRubric, type JudgmentAcceptance, type JudgmentCriterion, type JudgmentPolicy } from './terms.js';
 import type { Judgment } from '@holdback/core';
 
 export interface PanelSeat {
@@ -65,7 +65,7 @@ export interface JudgmentDraft {
   intake: Judgment['intake'];
   deterministic: Judgment['deterministic'];
   screen: ScreenResult;
-  panel: { ran: boolean; members: PanelMember[] };
+  panel: { ran: boolean; members: PanelMember[]; numbers?: PanelNumbers };
   aggregate: Aggregate;
 }
 
@@ -303,5 +303,5 @@ export async function runPipeline(input: PipelineInput): Promise<Result<Judgment
   const otherModel = rs.filter((r) => r.otherModel).map((r) => `judge ${r.member.judgeId}: the provider named a model other than the pinned one, so the seat counts as an error and its answer was not read`.slice(0, 200));
   const named = [...escalate.slice(0, rs.filter((r) => r.filtered).length), ...otherModel].filter((reason) => !agg.reasons.includes(reason));
   const aggregate = named.length ? { ...agg, reasons: [...agg.reasons, ...named] } : agg;
-  return ok(wellFormed({ ...base, screen: finalScreen, panel: { ran: true, members: rs.map((r) => r.member) }, aggregate }));
+  return ok(wellFormed({ ...base, screen: finalScreen, panel: { ran: true, members: rs.map((r) => r.member), ...(aggregation.statesNumbers ? { numbers: statedNumbers(policy) } : {}) }, aggregate }));
 }
