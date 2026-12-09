@@ -91,8 +91,7 @@ export const workName = (task: string, bytes: Buffer) => {
 };
 const OWNER_COMMAND = /^(show limits|set limits|add seller|pause spending|resume spending|set up vault|cancel vault setup)\b/i;
 const SETUP_VAULT = /^set up vault per-payment ([1-9][0-9]{0,9}) per-day ([1-9][0-9]{0,9}) lifetime ([1-9][0-9]{0,9})(?: fund ([1-9][0-9]{0,9}))?(?: days ([1-9][0-9]{0,4}))?[.!]?$/i;
-const VAULT = /^0x[0-9a-f]{40}$/;
-const short6 = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
+const noAddress = (t: string) => t.replace(/0x[0-9a-fA-F]{4,}…?[0-9a-fA-F]*/g, '[hidden]');
 const SETUP_FOLDER = /^\/[A-Za-z0-9._/-]{1,200}\/agent-[0-9a-f]{8}$/;
 const TRAILING_REF = /\s+Ref [A-Za-z0-9][A-Za-z0-9._:-]{0,63}\.?$/;
 const APPROVAL_URL = /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/(r\?|a\/)[A-Za-z0-9._~%&=?/-]{1,1500}$/;
@@ -107,7 +106,6 @@ export class CrowSlackApp {
   private readonly jobs = new Map<string, JobRef>();
   private readonly consents = new Map<string, Consent>();
   private readonly vaultsAdopted = new Set<string>();
-  private readonly vaultsOffered = new Set<string>();
   private readonly api: Slack;
   private readonly runner: Runner;
   private readonly c: Config;
@@ -367,7 +365,7 @@ export class CrowSlackApp {
     const ap = r.lines[0]?.approve;
     const folder = String(ap?.setup?.newFolder ?? '');
     if (r.code !== 0 || !ap || ap.action !== 'setup' || !SETUP_FOLDER.test(folder)) {
-      await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, `No vault was planned: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}`) });
+      await this.api.post({ channel: e.channel, thread_ts: thread, text: line(asker, `No vault was planned: ${esc(noAddress(r.stderr.trim().split('\n').at(-1) ?? 'no answer'))}`) });
       return;
     }
     await this.postApproval(e.channel, thread, { ...ap, adopt: undefined }, asker);
@@ -384,69 +382,29 @@ export class CrowSlackApp {
     }
     const r = await this.ownerRunner!(['cancel-setup', this.c.owner!.dir]);
     const gone = Array.isArray(r.lines[0]?.cancelled) ? (r.lines[0].cancelled as unknown[]).map(String).filter((f) => SETUP_FOLDER.test(f)) : null;
-    if (r.code !== 0 || !gone) { await this.api.post({ channel: e.channel, thread_ts: thread, text: `No setup was cancelled: ${esc(r.stderr.trim().split('\n').at(-1) ?? 'no answer')}` }); return; }
+    if (r.code !== 0 || !gone) { await this.api.post({ channel: e.channel, thread_ts: thread, text: `No setup was cancelled: ${esc(noAddress(r.stderr.trim().split('\n').at(-1) ?? 'no answer'))}` }); return; }
     for (const f of gone) this.vaultsAdopted.add(f);
-    await this.api.post({ channel: e.channel, thread_ts: thread, text: gone.length ? `Cancelled the waiting vault setup, by <@${who}>. Its new agent key is deleted, and its approval link no longer leads to a vault the runner uses.` : 'No vault setup was waiting. Nothing changed.' });
+    await this.api.post({ channel: e.channel, thread_ts: thread, text: gone.length ? `Cancelled the waiting vault setup, by <@${who}>. Its approval link no longer leads to a vault Crow uses.` : 'No vault setup was waiting. Nothing changed.' });
   }
 
   private vaultLive(s: J, asker: string): string {
-    const owner = s.ownersWallet === true ? `owned by contract wallet ${esc(s.principal)}, one of the owners' wallets in the deploy config` : `owned by contract wallet ${esc(s.principal)}`;
-    return line(asker, `The new vault is live: ${esc(s.vault)}, ${owner}. Check that this is the vault and wallet the approval page showed. Agent ${esc(s.newAgent)} now buys from it${s.caps ? `, up to ${esc(s.caps.perPayment)} per payment, ${esc(s.caps.perPeriod)} per day and ${esc(s.caps.lifetime)} in total` : ''}. Limit, seller and pause commands follow it after the next deploy.`);
+    const money = (x: unknown) => (/^[0-9]{1,24}(\.[0-9]{1,6})?$/.test(String(x)) ? `$${String(x).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}` : '');
+    const caps = s.caps && money(s.caps.perPayment) && money(s.caps.perPeriod) && money(s.caps.lifetime) ? `, up to ${money(s.caps.perPayment)} per purchase, ${money(s.caps.perPeriod)} per day and ${money(s.caps.lifetime)} in total, in test dollars` : '';
+    return line(asker, `Your new vault is live, owned by the registered owner's passkey. Crow now buys from it${caps}. "@Crow show limits" and the limit, seller and pause commands follow it after the next deploy.`);
   }
 
   async followVaultSetup(channel: string, thread: string, folder: string, asker = '', until = this.now() + 86_400_000, maxPolls = 2880): Promise<void> {
-    const offered = new Set<string>();
     for (let i = 0; i < maxPolls && this.now() < until; i++) {
       await new Promise((ok) => setTimeout(ok, this.pollMs * 6));
       if (this.vaultsAdopted.has(folder)) return;
       const r = await this.ownerRunner!(['adopt-vault', this.c.owner!.dir, folder]);
       if (this.vaultsAdopted.has(folder)) return;
       const s = r.lines[0] ?? {};
-      if (s.status === 'done') { this.vaultsAdopted.add(folder); await this.api.post({ channel, thread_ts: thread, text: this.vaultLive(s, asker) }); return; }
-      if (s.status === 'refused') { await this.api.post({ channel, thread_ts: thread, text: line(asker, `The runner kept its current vault: ${esc(s.why ?? 'no answer')}.`) }); return; }
-      if (s.status === 'choose' && Array.isArray(s.candidates)) {
-        const fresh = s.candidates.filter((c: J) => VAULT.test(String(c?.vault)) && VAULT.test(String(c?.principal)) && !offered.has(String(c.vault))).slice(0, 5);
-        if (fresh.length === 0) continue;
-        for (const c of fresh) { offered.add(String(c.vault)); this.vaultsOffered.add(`${folder} ${c.vault}`); }
-        const owners = line(...this.c.owner!.owners.map((o) => `<@${o}>`), asker);
-        const body = `${owners} The chain shows ${fresh.length === 1 ? 'a vault' : `${fresh.length} vaults`} with a budget for the new agent key that pass every check. Nothing changes until an owner picks one. Pick only the vault and contract wallet your approval page showed after Face ID.`;
-        await this.api.post({ channel, thread_ts: thread, text: body, blocks: [
-          { type: 'section', text: { type: 'mrkdwn', text: body, verbatim: true } },
-          { type: 'actions', elements: fresh.map((c: J) => ({ type: 'button', action_id: 'crow_vault_use', text: { type: 'plain_text', text: `Use vault ${short6(String(c.vault))} (owner ${short6(String(c.principal))})` }, value: `${folder} ${c.vault}` })) },
-          { type: 'context', elements: fresh.map((c: J) => ({ type: 'mrkdwn', text: `vault ${c.vault}, owner ${c.principal}`, verbatim: true })) },
-        ] });
-      }
+      if (r.stderr.trim()) this.log(`adopt-vault ${folder}: ${r.stderr.trim().split('\n').slice(-5).join(' | ')}`);
+      if (s.status === 'done') { this.vaultsAdopted.add(folder); this.log(`vault setup ${folder}: adopted ${String(s.vault)} owned by ${String(s.principal)}`); await this.api.post({ channel, thread_ts: thread, text: this.vaultLive(s, asker) }); return; }
+      if (s.status === 'refused') { await this.api.post({ channel, thread_ts: thread, text: line(asker, `Crow kept its current vault: ${esc(noAddress(String(s.why ?? 'no answer')))}`) }); return; }
     }
-    if (!this.vaultsAdopted.has(folder)) await this.api.post({ channel, thread_ts: thread, text: line(asker, 'The setup link expired, and no vault was adopted. The runner kept its current vault.') });
-  }
-
-  private async onVaultPick(p: J, a: J): Promise<void> {
-    const user = String(p.user?.id ?? '');
-    const teamId = String(p.user?.team_id ?? p.team?.id ?? '');
-    const channel = String(p.channel?.id ?? p.container?.channel_id ?? '');
-    const ts = String(p.message?.ts ?? '');
-    const thread = String(p.message?.thread_ts ?? ts);
-    const [folder = '', vault = '', ...extra] = String(a.value ?? '').split(' ');
-    if (!channel || !user || !ts || extra.length || !SETUP_FOLDER.test(folder) || !VAULT.test(vault) || !this.vaultsOffered.has(`${folder} ${vault}`)) return;
-    if (!this.ownerOk({}, user, teamId)) {
-      await this.api.ephemeral({ channel, user, thread_ts: thread, text: 'Only the vault\'s listed owners can pick the vault. Nothing changed.' });
-      return;
-    }
-    if (this.deciding.has(folder) || this.vaultsAdopted.has(folder)) return;
-    this.deciding.add(folder);
-    try {
-      const r = await this.ownerRunner!(['adopt-vault', this.c.owner!.dir, folder, vault]);
-      const s = r.lines[0] ?? {};
-      if (s.status === 'done') {
-        this.vaultsAdopted.add(folder);
-        await this.api.update({ channel, ts, text: `Vault ${esc(vault)} picked by <@${user}> at ${hhmm(this.now())} UTC.` });
-        await this.api.post({ channel, thread_ts: thread, text: this.vaultLive(s, '') });
-        return;
-      }
-      await this.api.ephemeral({ channel, user, thread_ts: thread, text: `Not adopted: ${esc(s.why ?? r.stderr.trim().split('\n').at(-1) ?? 'no answer')}. Nothing changed.` });
-    } finally {
-      this.deciding.delete(folder);
-    }
+    if (!this.vaultsAdopted.has(folder)) await this.api.post({ channel, thread_ts: thread, text: line(asker, 'The setup link expired before a vault was approved. Crow kept its current vault.') });
   }
 
   private async onOwnerAction(p: J, a: J): Promise<void> {
@@ -501,7 +459,6 @@ export class CrowSlackApp {
   private async onAction(p: J): Promise<void> {
     const a = p.actions?.[0];
     if (a && (a.action_id === 'crow_owner_approve' || a.action_id === 'crow_owner_cancel')) return this.onOwnerAction(p, a);
-    if (a && a.action_id === 'crow_vault_use') return this.onVaultPick(p, a);
     if (!a || (a.action_id !== 'crow_approve' && a.action_id !== 'crow_decline' && a.action_id !== 'crow_details')) return;
     const user = String(p.user?.id ?? '');
     const teamId = String(p.user?.team_id ?? p.team?.id ?? '');

@@ -279,31 +279,34 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 
 - After a new seller, the resume run still follows the old agent's open deals: it runs in every agent folder.
 
-### Setting up a new passkey vault from Slack
+### Setting up a new vault from Slack
 
-This replaces step 1 above when the vault is set up from Slack. @Crow makes a new agent key on the server and posts an approve.crow.direct link; an owner approves it with Face ID, and the runner moves to the new vault. No bot approves anything.
+@Crow can set up its own new vault, owned by your passkey: it posts an approval link, you approve with Face ID, and Crow switches to the new vault. No bot approves anything, and nobody reads or types an address.
 
-1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/crow-procure/staged/`. The vault pays only the sellers that file lists, and its budget is salted with the file's SHA-256, so the runner's rules check passes.
-2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, Gofer's bot ID in `requesters`). The setup works while the current vault is still owned by a key; the other vault commands refuse until the runner uses a passkey vault.
-   - Optional: list your passkey wallet's address in the `owner` section as `"wallets": ["0x…"]`. approve.crow.direct shows it after Face ID, and it stays the same for your passkey. With it, @Crow looks only at the vault your wallet would own and adopts it without asking, and refuses any other. Without it, @Crow asks you to pick the vault with a button.
+**First, register as the owner.** Crow takes a new vault only from a registered owner. Registration through your passkey is not ready yet (see "Not covered yet"). Until it is, `@Crow set up vault …` answers "Register as the owner first", and nothing else happens.
+
+Once you are registered:
+
+1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/crow-procure/staged/`. The vault pays only the sellers that file names.
+2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, Gofer's bot ID in `requesters`).
 3. **Deploy with the staged rules:**
 
 ```bash
-infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
+cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
 ```
 
-4. **Ask in `#procurement`,** or let Gofer ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence of what the vault creates (the limits, the sellers, the funding) and an "Approve with passkey" button.
-5. **Approve on the page:** press the button, check that the page shows the same limits and sellers, approve with Face ID or Touch ID, then add the money by card or bank transfer (Stripe test mode).
-6. **Wait for the thread, then compare addresses:** within about 30 s of the approval, @Crow either says "The new vault is live", or posts a "Use vault 0x… (owner 0x…)" button for each vault that passes its checks (the vault comes from the Crow Vault factory, a contract wallet owns it, and its budget belongs to the new agent key, is salted with the staged rules file, is active, and uses Crow's seller list). Compare the full vault address and owner wallet, shown under the buttons, with the ones your approval page showed after Face ID. Press the button only for that vault. If the thread names a vault or wallet you do not recognise, press nothing and tell a session: someone else approved the same link.
-7. **Deploy once more, without `--agent`,** so the server's `owner.json` names the new vault. Until then, `show limits`, `set limits`, `add seller` and `pause spending` refuse.
+4. **Ask in `#procurement`,** or let Gofer ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
+5. **Approve on the page:** press the button, check the limits and sellers, approve with Face ID or Touch ID, then add the test dollars by card or bank transfer (Stripe test mode).
+6. **Wait for the thread:** within about 30 s, @Crow says "Your new vault is live", with its limits. It checks first that the vault belongs to your registered passkey and carries exactly the budget and sellers you approved.
+7. **Deploy once more, without `--agent`,** so `@Crow show limits` and the limit, seller and pause commands use the new vault. Until then they refuse.
 
 ```bash
-infra/runner/deploy.sh --host $CROW_RUNNER
+cd ~/Documents/escrow && infra/runner/deploy.sh --host $CROW_RUNNER
 ```
 
 8. **Back up the new keys,** as after a new seller ("Rafa's step after each new seller" above).
 
-If the thread says "The setup link expired, and no vault was adopted", nothing moved; ask again for a new link. Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires, except that yours replaces one Gofer started. To drop a waiting setup, type `@Crow cancel vault setup`. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault /srv/crow/agents/owner /srv/crow/agents/agent-<id>` as `crow-runner`.
+Only one setup waits at a time: a second `set up vault` is refused until the first link is used or expires, except that yours replaces one Gofer started. To drop a waiting setup, type `@Crow cancel vault setup`. If the thread says "The setup link expired before a vault was approved", nothing moved; ask again for a new link. After a restart of the Slack app the 30 s check stops; ask a session to run `owner.sh adopt-vault` for the waiting setup.
 
 ### A vault owned by a key
 
@@ -334,3 +337,4 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 - **A silent socket:** the heartbeat reads the Slack app's own log lines. A connection that dies without a close, and so without a log line, goes unseen until Slack's next reconnect.
 - **One copy only:** run one Slack app per bot token.
 - **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it.
+- **Owner registration through a passkey:** approve.crow.direct cannot register an owner on its own yet, so `set up vault` refuses for now. It needs: a registration link (for example `/r?action=register`) whose page creates or confirms the owner's passkey and shows a short word code; a record of that registration under the code, holding the owner's wallet; and an endpoint a deploy can read it from by that code. Then `deploy.sh` can fetch the wallet for the code, show the same words, ask for yes, and write it into `owner.json` (`owner.wallets` today takes a typed address, which owners should never need). The server half, `owner.ts register`, comes with it.
