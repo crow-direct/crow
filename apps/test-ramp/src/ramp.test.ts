@@ -1,4 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { Script } from 'node:vm';
 import { decodeAbiParameters } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { chainGuard, envGuards } from './guards.ts';
@@ -36,10 +37,8 @@ describe('passkey names', () => {
 
   it('puts the same two functions in the page, and the page script still parses', () => {
     const script = REQUEST_PAGE.slice(REQUEST_PAGE.indexOf('<script>') + 8, REQUEST_PAGE.lastIndexOf('</script>'));
-    expect(() => new Function(script)).not.toThrow();
-    const page = new Function(`${script.slice(script.indexOf('const cleanLabel='), script.indexOf('\nfunction nameField('))}; return { cleanLabel, defaultLabel };`)() as { cleanLabel: typeof cleanLabel; defaultLabel: typeof defaultLabel };
-    expect(page.defaultLabel('Crow owner', new Date(2026, 11, 9, 15, 40))).toBe('Crow owner · 9 Dec 2026, 15:40');
-    expect(page.cleanLabel('Rafa\u0000 laptop', 'x')).toBe('Rafa laptop');
+    expect(() => new Script(script)).not.toThrow();
+    expect(script).toContain(`const cleanLabel=${cleanLabel.toString()};\nconst defaultLabel=${defaultLabel.toString()};\n`);
     expect(script).toContain('name:label,displayName:label');
     expect(script).toContain("defaultLabel('Crow owner',new Date())");
   });
