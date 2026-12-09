@@ -1,0 +1,2443 @@
+{
+  "about": "EVM test vectors for vault.md (crow-spec, tag vault-v0.10003): the slip type's EIP-712 hashing and the charge checks of 7.2. vault/docs/spec-map.md explains each field. Generated with viem, an encoder independent of the Solidity test that replays them (vault/test/Vectors.t.sol).",
+  "spec": "vault-v0.10003",
+  "world": {
+    "chainId": "31337",
+    "now": "1700000000",
+    "principalKey": "0x0000000000000000000000000000000000000000000000000000000000A11CE5",
+    "principal": "0x9950bc7D7d0bAF695CA9927361739B16b7BC48d3",
+    "agentKey": "0x00000000000000000000000000000000000000000000000000000000000005AB",
+    "agent": "0xa1C0197B3484B72dCF45D8ACB9FEd02bB85AEaa1",
+    "agentSalt": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "agentGrant": "0x11976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc",
+    "root": "1",
+    "module": "the caller of every charge; it is also its own pinned payee and takes each payment with ERC-3009 receiveWithAuthorization"
+  },
+  "slips": {
+    "domain": {
+      "name": "Crest",
+      "version": "1",
+      "chainId": "31337",
+      "verifyingContract": "0x5100000000000000000000000000000000000051"
+    },
+    "deployed": {
+      "about": "The slip type Crow's deployed CrestVault checks: one asset, no signer field. It predates vault.md v0.10002 and does not follow 11.1.",
+      "typeString": "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note)Caps(uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen,uint32 period,uint40 expiresAt,bool mayDelegate,address list)",
+      "message": {
+        "parent": "1",
+        "controller": "0xa1C0197B3484B72dCF45D8ACB9FEd02bB85AEaa1",
+        "caps": {
+          "perSpend": "1000000",
+          "perPeriod": "3000000",
+          "lifetime": "10000000",
+          "maxOpen": "2",
+          "period": "86400",
+          "expiresAt": "1702592000",
+          "mayDelegate": false,
+          "list": "0x000000000000000000000000000000000000115f"
+        },
+        "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "deadline": "1700003600",
+        "note": "0x6e6f7465"
+      },
+      "signerKey": "0x0000000000000000000000000000000000000000000000000000000000A11CE5",
+      "signer": "0x9950bc7D7d0bAF695CA9927361739B16b7BC48d3",
+      "domainSeparator": "0x77ce1d4633c3be2affe80b3afa2220d68e0e3bd660d3effec3334c52f0a9c1ae",
+      "capsHash": "0x4edbfba046207871170791a037fe1e246afd14b805eb0e95dd06b63052c3e664",
+      "structHash": "0x985a2098723a65cc95d5ad3e6b308eee9b97496d09bb18ed4d743dd803396cc0",
+      "digest": "0x652d3dbaa5f1324d2294e012825f95c155d0a1c19e8188e0e0be66a356fe34fe",
+      "grantId": "0x59529ba441e170867dbe87fbd61d672f0134ad74b215b029deb1e13c1c5757da",
+      "cases": [
+        {
+          "name": "lands for its signer",
+          "signature": "0x9b5adf6857ca980eb1bb4a22e1048dd7cf4678737d08810029e6f9ab243395e91ff70c092a32ee1beb5351852e128bbb20711236bf9fa8f8d60ffdfa826f013d1c",
+          "submitAt": "1700000000",
+          "expect": {
+            "result": "ok",
+            "grantId": "0x59529ba441e170867dbe87fbd61d672f0134ad74b215b029deb1e13c1c5757da"
+          }
+        },
+        {
+          "name": "lands at its deadline",
+          "signature": "0x9b5adf6857ca980eb1bb4a22e1048dd7cf4678737d08810029e6f9ab243395e91ff70c092a32ee1beb5351852e128bbb20711236bf9fa8f8d60ffdfa826f013d1c",
+          "submitAt": "1700003600",
+          "expect": {
+            "result": "ok",
+            "grantId": "0x59529ba441e170867dbe87fbd61d672f0134ad74b215b029deb1e13c1c5757da"
+          }
+        },
+        {
+          "name": "refused one second after its deadline",
+          "signature": "0x9b5adf6857ca980eb1bb4a22e1048dd7cf4678737d08810029e6f9ab243395e91ff70c092a32ee1beb5351852e128bbb20711236bf9fa8f8d60ffdfa826f013d1c",
+          "submitAt": "1700003601",
+          "expect": {
+            "result": "revert",
+            "error": "SignedGrantExpired()",
+            "revertData": "0xca3f35f5"
+          }
+        },
+        {
+          "name": "refused with a high s",
+          "signature": "0x9b5adf6857ca980eb1bb4a22e1048dd7cf4678737d08810029e6f9ab243395e9e008f3f6d5cd11e414acae7ad1ed74439a3dcaafefa8f742e9c260924dc740041b",
+          "submitAt": "1700000000",
+          "expect": {
+            "result": "revert",
+            "error": "BadGrantSignature()",
+            "revertData": "0x425b74c3"
+          }
+        },
+        {
+          "name": "signed for chain 1: recovers another account, which has no authority",
+          "signature": "0x2cbb04da30cb7a6b6ee0a6fba4be09f0dde655c0f584065666b5f274bf905c283cb1f16475593b8619a2a64e558e2724deee11626aae82340452134c5e58e5d51c",
+          "submitAt": "1700000000",
+          "expect": {
+            "result": "revert",
+            "error": "NotAuthorized()",
+            "revertData": "0xea8e4eb5"
+          }
+        }
+      ]
+    },
+    "spec": {
+      "about": "The slip type of vault.md 11.1. Crow's deployed CrestVault does not implement it yet; the test checks these against an encoder written from the spec text, not against the contract.",
+      "typeString": "SignedGrant(uint256 parent,address controller,Caps caps,bytes32 salt,uint40 deadline,bytes note,address signer)AssetCaps(address asset,uint128 perSpend,uint128 perPeriod,uint128 lifetime,uint32 maxOpen)Caps(AssetCaps[] assets,uint32 period,uint40 expiresAt,bool mayDelegate,address list)",
+      "message": {
+        "parent": "1",
+        "controller": "0xa1C0197B3484B72dCF45D8ACB9FEd02bB85AEaa1",
+        "caps": {
+          "period": "86400",
+          "expiresAt": "1702592000",
+          "mayDelegate": false,
+          "list": "0x000000000000000000000000000000000000115f"
+        },
+        "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "deadline": "1700003600",
+        "note": "0x6e6f7465",
+        "signer": "0x9950bc7D7d0bAF695CA9927361739B16b7BC48d3"
+      },
+      "signerKey": "0x0000000000000000000000000000000000000000000000000000000000A11CE5",
+      "cases": [
+        {
+          "name": "oneAsset",
+          "assets": [
+            {
+              "asset": "0x1000000000000000000000000000000000000001",
+              "perSpend": "1000000",
+              "perPeriod": "3000000",
+              "lifetime": "10000000",
+              "maxOpen": "2"
+            }
+          ],
+          "capsHash": "0xf929affc274fbb669b5d94c22fb09df03cfa1e3918919924179090ea37a975d0",
+          "structHash": "0x16b65616d6200f670bf1e1aa167745af082ce14426b0d5bd2a302de991710271",
+          "digest": "0x200fb407ce78e50398ea95cb2c5d1a0b998f9ca5d9d10c4e3726ad153d9da1f4",
+          "signature": "0xc9263f3acf3a9ac0f809b5e6cbee304b397ca94158214667e2a8bc57bccdf02052d262a22b5a5f1113db1f1c37f956f652b1402aafef753310a75a921437400b1b",
+          "expect": "land"
+        },
+        {
+          "name": "twoAssetsAscending",
+          "assets": [
+            {
+              "asset": "0x1000000000000000000000000000000000000001",
+              "perSpend": "1000000",
+              "perPeriod": "3000000",
+              "lifetime": "10000000",
+              "maxOpen": "2"
+            },
+            {
+              "asset": "0x2000000000000000000000000000000000000002",
+              "perSpend": "2000000",
+              "perPeriod": "6000000",
+              "lifetime": "20000000",
+              "maxOpen": "2"
+            }
+          ],
+          "capsHash": "0xc63b2b112149c9eed493a598e263130d3549ac4df85e497d2dedcf19a8c05005",
+          "structHash": "0x45c16eff1828751d11b375dfb0c5199cd893f391fd79acc2e344bba44bcdfa93",
+          "digest": "0x1a2422414cfb3d481c635c197c8075da55d175a7050956c22d45c8469b6d77c3",
+          "signature": "0x2d92d6873b2b9f003542ae9b401a452275f00db181a714835d37226e0e0f3d7d1ea8ce941194d142146808cfefe1ef4a13c1004d68742f02a5994fddf1a3a8e31c",
+          "expect": "land"
+        },
+        {
+          "name": "twoAssetsDescending",
+          "assets": [
+            {
+              "asset": "0x2000000000000000000000000000000000000002",
+              "perSpend": "2000000",
+              "perPeriod": "6000000",
+              "lifetime": "20000000",
+              "maxOpen": "2"
+            },
+            {
+              "asset": "0x1000000000000000000000000000000000000001",
+              "perSpend": "1000000",
+              "perPeriod": "3000000",
+              "lifetime": "10000000",
+              "maxOpen": "2"
+            }
+          ],
+          "capsHash": "0xd79a06fa45b9bd4f75dd8aa86f8cffa21b5f5cc985fd738a41e977608fb44250",
+          "structHash": "0xf05106c86e4efd2211a727258983a34802d11805a332200330bc20579104e3c1",
+          "digest": "0x55e6f682f7d9069db85b244cbd0394b6199cebaab7a243558fc9d00734f6e26e",
+          "signature": "0x34bfc06dd9a8df18e3b10c161e555f2ecc6c50532ed54c955cbe81a1af7256c1748b3ec70e97db5d5c7d1831156639d1f40a9c8ca4a771cc39e6bc7ed24e1f701c",
+          "expect": "refuse: assets not in strictly ascending order (11.1)"
+        },
+        {
+          "name": "duplicateAsset",
+          "assets": [
+            {
+              "asset": "0x1000000000000000000000000000000000000001",
+              "perSpend": "1000000",
+              "perPeriod": "3000000",
+              "lifetime": "10000000",
+              "maxOpen": "2"
+            },
+            {
+              "asset": "0x1000000000000000000000000000000000000001",
+              "perSpend": "1000000",
+              "perPeriod": "3000000",
+              "lifetime": "10000000",
+              "maxOpen": "2"
+            }
+          ],
+          "capsHash": "0x202cce6eca16d6fa04e95129e64e8bfc1c19a3dca5f16447b6971cc3c80af3ae",
+          "structHash": "0x2de8045350e642b771ab0fda78de0f1ea6a9bcaaf6f8327d1f368cec17d93e8f",
+          "digest": "0x9fea9fc3dd3714e2f59eb3c809c70f332cec47c3f99ba51391c8d45a6b945578",
+          "signature": "0xe612e7e7609dd239c2ddaad47d906bb2c1a6157aff45b92ed9c1c151fa25c9cb3655b613698ff00a5cbf3336654972cfdeda9cafc7fd6c28f9dc94365d593e271c",
+          "expect": "refuse: an asset named twice (6.1, 8.3.9)"
+        },
+        {
+          "name": "noAssets",
+          "assets": [],
+          "capsHash": "0xcadf20506885a5fdb52f9c5bbdfb5e13e859339e4621af46464d31926aa78d71",
+          "structHash": "0x3864a4aa8c3d094401c211b39685de1bf14062b0415824e9d70426ba1f09cef9",
+          "digest": "0x8fc173051b5e6896bf0b5efa2467b330937a7381ddd84425045451244132e1c1",
+          "signature": "0xc1dbdac97f585759119e472dd0d2ba434602d74d8a754b4f9f14636c064a99066efac4e7ae7a7622e7e5c8c8748bd2c293a811b4306e35c98310ae08a8fb85041b",
+          "expect": "land: caps that name no asset spend nothing (6.1)"
+        }
+      ]
+    }
+  },
+  "charges": [
+    {
+      "name": "lands one unit under the per-payment cap",
+      "check": "(passes)",
+      "rule": "7.2, 7.3",
+      "conformance": "C4",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "999999",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "999999",
+            "inPeriod": "999999",
+            "open": "1"
+          },
+          "root": {
+            "spent": "999999",
+            "inPeriod": "999999",
+            "open": "1"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "lands at the per-payment cap with no fee",
+      "check": "(passes)",
+      "rule": "7.2",
+      "conformance": "C4",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1000000",
+            "inPeriod": "1000000",
+            "open": "1"
+          },
+          "root": {
+            "spent": "1000000",
+            "inPeriod": "1000000",
+            "open": "1"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "caller is not an enabled module",
+      "check": "Module",
+      "rule": "7.2, 9.1",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "stranger",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "ModuleNotEnabled()",
+        "revertData": "0x9a043ec1"
+      }
+    },
+    {
+      "name": "module was disabled",
+      "check": "Module",
+      "rule": "7.2, 9.1",
+      "conformance": "C30",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": false,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "ModuleNotEnabled()",
+        "revertData": "0x9a043ec1"
+      }
+    },
+    {
+      "name": "controller holds no grant",
+      "check": "Standing",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "stranger",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "NoGrant()",
+        "revertData": "0x70a1eef6"
+      }
+    },
+    {
+      "name": "controller's grant is closed",
+      "check": "Standing",
+      "rule": "7.2, 6.4.4",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "closed",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "NoGrant()",
+        "revertData": "0x70a1eef6"
+      }
+    },
+    {
+      "name": "commitment is already open",
+      "check": "Commitment",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+        "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CommitmentOpen()",
+        "revertData": "0x59b59860"
+      }
+    },
+    {
+      "name": "amount does not fit 128 bits",
+      "check": "Amount",
+      "rule": "7.2, 11.1",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "340282366920938463463374607431768211456",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "AmountTooLarge()",
+        "revertData": "0x06250401"
+      }
+    },
+    {
+      "name": "amount with its fee does not fit 128 bits",
+      "check": "Amount",
+      "rule": "7.2, 7.5.2",
+      "conformance": "C3",
+      "feeBps": "100",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "340282366920938463463374607431768211455",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverPerSpend(agent grant)",
+        "revertData": "0x0ed8743911976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "agent grant paused",
+      "check": "State",
+      "rule": "7.2",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "paused",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "Paused(agent grant)",
+        "revertData": "0x32fb7c9811976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "root grant paused",
+      "check": "State",
+      "rule": "7.2",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "paused",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "Paused(root grant)",
+        "revertData": "0x32fb7c980000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "root grant closed",
+      "check": "State",
+      "rule": "7.2, 6.4.4",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "closed",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "GrantClosed(root grant)",
+        "revertData": "0x167b655a0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "agent grant expires at the charge's instant",
+      "check": "State",
+      "rule": "7.2, 6.1",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "1700000000",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "Expired(agent grant)",
+        "revertData": "0xf80dbaea11976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "agent grant expires one second after the charge",
+      "check": "(passes)",
+      "rule": "7.2, 6.1",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "1700000001",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1000000",
+            "inPeriod": "1000000",
+            "open": "1"
+          },
+          "root": {
+            "spent": "1000000",
+            "inPeriod": "1000000",
+            "open": "1"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "root grant expired",
+      "check": "State",
+      "rule": "7.2",
+      "conformance": "C5",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "1700000000",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "Expired(root grant)",
+        "revertData": "0xf80dbaea0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "one unit over the agent's per-payment cap",
+      "check": "Per payment",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000001",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverPerSpend(agent grant)",
+        "revertData": "0x0ed8743911976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "agent wider than root: root's per-payment cap binds",
+      "check": "Per payment",
+      "rule": "3.2, 6.2.3, 7.2",
+      "conformance": "C2",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "500000",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "600000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverPerSpend(root grant)",
+        "revertData": "0x0ed874390000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "list answers yes",
+      "check": "(passes)",
+      "rule": "6.5",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "yes"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1000000",
+            "inPeriod": "1000000",
+            "open": "1"
+          },
+          "root": {
+            "spent": "1000000",
+            "inPeriod": "1000000",
+            "open": "1"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "list answers no",
+      "check": "List",
+      "rule": "6.5.2",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "no"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CounterpartyNotAllowed(agent grant)",
+        "revertData": "0x65b8991611976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "list reverts",
+      "check": "List",
+      "rule": "6.5.2",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "revert"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CounterpartyNotAllowed(agent grant)",
+        "revertData": "0x65b8991611976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "list address has no code",
+      "check": "List",
+      "rule": "6.5.2",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "noCode"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CounterpartyNotAllowed(agent grant)",
+        "revertData": "0x65b8991611976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "list answers the selector in 64 bytes",
+      "check": "List",
+      "rule": "6.5.2, 11.1",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "longAnswer"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CounterpartyNotAllowed(agent grant)",
+        "revertData": "0x65b8991611976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "list runs out of its gas budget",
+      "check": "List",
+      "rule": "6.5.2",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "burn"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CounterpartyNotAllowed(agent grant)",
+        "revertData": "0x65b8991611976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "root's list answers no",
+      "check": "List",
+      "rule": "6.5.1",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "no"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "CounterpartyNotAllowed(root grant)",
+        "revertData": "0x65b899160000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "too little gas to give the list its whole budget",
+      "check": "List",
+      "rule": "6.5.3, 11.1",
+      "conformance": "C6",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "yes"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "35000"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "ListGasTooLow()",
+        "revertData": "0x91a42868"
+      }
+    },
+    {
+      "name": "one more open commitment than maxOpen",
+      "check": "Open",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "1",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "TooManyOpen(agent grant)",
+        "revertData": "0xce7def7a11976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "an ended commitment frees its open slot",
+      "check": "(passes)",
+      "rule": "7.4.2",
+      "conformance": "C11",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "1",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": true,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1000001",
+            "inPeriod": "1000001",
+            "open": "1"
+          },
+          "root": {
+            "spent": "1000001",
+            "inPeriod": "1000001",
+            "open": "1"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "one unit over the agent's period sum",
+      "check": "Period",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "10",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        },
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x16ec93252f45a39861ecc837b6f3cd6220731ac9f2704654f4c3c920ec7fa8f0",
+          "nonce": "0x16ec93252f45a39861ecc837b6f3cd6220731ac9f2704654f4c3c920ec7fa8f0",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        },
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0xabe1d455cb74f41b4e54db391b91dddd5c5aadf4f3336f21a8f88ca8912e59c4",
+          "nonce": "0xabe1d455cb74f41b4e54db391b91dddd5c5aadf4f3336f21a8f88ca8912e59c4",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverPerPeriod(agent grant)",
+        "revertData": "0xdc8d8c4f11976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "the next period starts at 0",
+      "check": "(passes)",
+      "rule": "6.1, 7.2",
+      "conformance": "C4",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "10",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        },
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x16ec93252f45a39861ecc837b6f3cd6220731ac9f2704654f4c3c920ec7fa8f0",
+          "nonce": "0x16ec93252f45a39861ecc837b6f3cd6220731ac9f2704654f4c3c920ec7fa8f0",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        },
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0xabe1d455cb74f41b4e54db391b91dddd5c5aadf4f3336f21a8f88ca8912e59c4",
+          "nonce": "0xabe1d455cb74f41b4e54db391b91dddd5c5aadf4f3336f21a8f88ca8912e59c4",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "86400"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700090000",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "4000000",
+            "inPeriod": "1000000",
+            "open": "4"
+          },
+          "root": {
+            "spent": "4000000",
+            "inPeriod": "1000000",
+            "open": "4"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "agent wider than root: root's period sum binds",
+      "check": "Period",
+      "rule": "3.2, 7.2",
+      "conformance": "C2",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "1500000",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "600000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverPerPeriod(root grant)",
+        "revertData": "0xdc8d8c4f0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "one unit over the agent's total",
+      "check": "Total",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "1500000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "500001",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverLifetime(agent grant)",
+        "revertData": "0x3facb6ca11976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "agent wider than root: root's total binds",
+      "check": "Total",
+      "rule": "3.2, 7.2",
+      "conformance": "C2",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "1500000",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "600000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverLifetime(root grant)",
+        "revertData": "0x3facb6ca0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    },
+    {
+      "name": "ending a commitment gives no spend back",
+      "check": "Total",
+      "rule": "7.4.3",
+      "conformance": "C11",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "1500000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": true,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "600000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverLifetime(agent grant)",
+        "revertData": "0x3facb6ca11976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "at the per-payment cap with its fee: lands when the fee fits",
+      "check": "(passes)",
+      "rule": "7.2, 7.5.2",
+      "conformance": "C4",
+      "feeBps": "100",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1010000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1010000",
+            "inPeriod": "1010000",
+            "open": "1"
+          },
+          "root": {
+            "spent": "1010000",
+            "inPeriod": "1010000",
+            "open": "1"
+          },
+          "feeOwed": "10000"
+        }
+      }
+    },
+    {
+      "name": "at the per-payment cap with its fee: refused when the fee does not fit",
+      "check": "Per payment",
+      "rule": "7.2, 7.5.2",
+      "conformance": "C4",
+      "feeBps": "100",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "OverPerSpend(agent grant)",
+        "revertData": "0x0ed8743911976a75872da8c70ba48aecbcd24d1a41b524d1ec9d0143ee818b3a0000bdcc"
+      }
+    },
+    {
+      "name": "the fee rounds down",
+      "check": "(passes)",
+      "rule": "7.5.2",
+      "conformance": "C4",
+      "feeBps": "100",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "99",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "99",
+            "inPeriod": "99",
+            "open": "1"
+          },
+          "root": {
+            "spent": "99",
+            "inPeriod": "99",
+            "open": "1"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "an earlier payment of this transaction is not yet taken",
+      "check": "Pending",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "100",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": false,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "ApprovalPending()",
+        "revertData": "0xf2b714d8"
+      }
+    },
+    {
+      "name": "an earlier payment of this transaction was taken",
+      "check": "(passes)",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "100",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1010000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": true,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1011010",
+            "inPeriod": "1011010",
+            "open": "2"
+          },
+          "root": {
+            "spent": "1011010",
+            "inPeriod": "1011010",
+            "open": "2"
+          },
+          "feeOwed": "10010"
+        }
+      }
+    },
+    {
+      "name": "an untaken earlier payment with no fee",
+      "check": "(passes)",
+      "rule": "7.2",
+      "conformance": "C3",
+      "feeBps": "0",
+      "balance": "1000000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1000000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [
+        {
+          "amount": "1000",
+          "counterparty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "commitment": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "nonce": "0x535b6c14161e7039102956379ece54acad7dfb86cd793797f0375866ce49f746",
+          "validBefore": "1700003600",
+          "pull": false,
+          "end": false,
+          "warpAfter": "0"
+        }
+      ],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1001000",
+            "inPeriod": "1001000",
+            "open": "2"
+          },
+          "root": {
+            "spent": "1001000",
+            "inPeriod": "1001000",
+            "open": "2"
+          },
+          "feeOwed": "0"
+        }
+      }
+    },
+    {
+      "name": "balance does not cover the amount and its fee",
+      "check": "Fee cover",
+      "rule": "7.2, 7.5.4",
+      "conformance": "C3",
+      "feeBps": "100",
+      "balance": "1000000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1010000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "revert",
+        "error": "BalanceBelowFee()",
+        "revertData": "0xa46a66cc"
+      }
+    },
+    {
+      "name": "balance covers the amount and its fee exactly",
+      "check": "(passes)",
+      "rule": "7.2, 7.5.4",
+      "conformance": "C3",
+      "feeBps": "100",
+      "balance": "1010000",
+      "moduleEnabled": true,
+      "rootCaps": {
+        "perSpend": "340282366920938463463374607431768211455",
+        "perPeriod": "340282366920938463463374607431768211455",
+        "lifetime": "340282366920938463463374607431768211455",
+        "maxOpen": "4294967295",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "rootState": "open",
+      "agentCaps": {
+        "perSpend": "1010000",
+        "perPeriod": "3000000",
+        "lifetime": "5000000",
+        "maxOpen": "2",
+        "period": "86400",
+        "expiresAt": "0",
+        "mayDelegate": true,
+        "list": "none"
+      },
+      "agentState": "open",
+      "before": [],
+      "charge": {
+        "caller": "module",
+        "controller": "agent",
+        "amount": "1000000",
+        "counterparty": "0x00000000000000000000000000000000000000000000000000000000c0ffee00",
+        "commitment": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "nonce": "0x7841e29a5fa861d1ebc1d6a8c96a9f9831e2f7a8e28a2f8150515042a6a44db4",
+        "validBefore": "1700003600",
+        "gas": "0"
+      },
+      "expect": {
+        "result": "ok",
+        "after": {
+          "agent": {
+            "spent": "1010000",
+            "inPeriod": "1010000",
+            "open": "1"
+          },
+          "root": {
+            "spent": "1010000",
+            "inPeriod": "1010000",
+            "open": "1"
+          },
+          "feeOwed": "10000"
+        }
+      }
+    }
+  ]
+}
