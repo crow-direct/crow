@@ -165,7 +165,7 @@ export function trustFaq(f = trustFacts()) {
     ] },
     { group: 'Reporting a problem', questions: [
       { id: 'contact-crow', q: 'How do I contact Crow?',
-        a: `Three ways, by what you send:`,
+        a: `There are multiple ways to contact Crow:`,
         list: [
           `A report to either operator: <code>POST /v1/feedback</code>, the route discovery names as <code>feedback</code>. A report is not encrypted, and the live operators take no sealed reports yet, so leave out keys, the work and terms.`,
           `A public issue on Crow’s GitHub repository, with a GitHub account.`,
