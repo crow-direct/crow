@@ -283,6 +283,53 @@ describe('attack: owner registration', () => {
     expect(claim.body['passkeyName']).toBe(passkeyName(claim.body['wallet']!, r.body['code']!));
   });
 
+  it('keeps the passkey name the person typed, cleaned, and the register link then reads as used with that name, for a new and for an existing passkey', async () => {
+    let now = 1_800_000_000;
+    const t = make({ now: () => now });
+    const link = async (token: string) => (await t.call('/owner/link', { token })).body as Record<string, unknown>;
+    const { token } = await t.issue();
+    expect(await link(token)).toEqual({ state: 'open' });
+    const pk = passkey();
+    const ch = (await t.call('/owner/challenge', { token })).body['challenge']!;
+    const r = await t.call('/owner/register', { token, challenge: ch, credentialId: pk.id, publicKey: pk.spki, label: 'Rafa\u0000‮ laptop · 9 Dec 2026, 15:40', ...pk.assert(ch) });
+    expect(r.body['label']).toBe('Rafa laptop · 9 Dec 2026, 15:40');
+    expect(await link(token)).toEqual({ state: 'used', usedAt: now, passkey: 'Rafa laptop · 9 Dec 2026, 15:40' });
+    await t.call('/owner/claim', { code: r.body['code'] });
+    expect(t.registry.known(pk.id)!.label).toBe('Rafa laptop · 9 Dec 2026, 15:40');
+    const { token: again } = await t.issue();
+    now += 60;
+    const second = await t.register(again, pk, { existing: true });
+    expect(second.body['label']).toBe('Rafa laptop · 9 Dec 2026, 15:40');
+    expect(await link(again)).toEqual({ state: 'used', usedAt: now, passkey: 'Rafa laptop · 9 Dec 2026, 15:40' });
+    const { token: plain } = await t.issue();
+    expect((await t.register(plain, passkey())).body['label']).toBe('Crow owner');
+    expect(await link(rnd(32).toString('base64url'))).toEqual({ state: 'expired' });
+    expect(await link('not a token')).toEqual({ state: 'expired' });
+    const { token: late } = await t.issue();
+    now += 3601;
+    expect(await link(late)).toEqual({ state: 'expired' });
+    expect((await link(again)).state).toBe('used');
+    now += 86_400;
+    await t.issue();
+    expect(await link(again)).toEqual({ state: 'expired' });
+  });
+
+  it('attack.register-used-link-count: used links neither evict an open link nor count against the caps, and a used link opens nothing again', async () => {
+    const t = make();
+    const used: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { token } = await t.issue();
+      expect((await t.register(token, passkey())).status).toBe(201);
+      used.push(token);
+    }
+    const open = await Promise.all([t.issue(), t.issue(), t.issue()]);
+    for (const { token } of open) expect((await t.call('/owner/link', { token })).body).toEqual({ state: 'open' });
+    for (const token of used) {
+      expect((await t.call('/owner/link', { token })).body['state']).toBe('used');
+      await expect(t.call('/owner/challenge', { token })).rejects.toThrow(NO_TOKEN);
+    }
+  });
+
   it('attack.register-unissued-code: no link, a made-up link, a used link, or a link signed by an agent with no budget opens no code', async () => {
     const t = make();
     const pk = passkey();

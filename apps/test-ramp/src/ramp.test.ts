@@ -12,6 +12,38 @@ import { agentsTxt } from './agents.ts';
 import { friendly } from './messages.ts';
 import { LookupLimiter, makeCode, normalizeCode, RequestBook, requestMessage, showCode } from './codes.ts';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { cleanLabel, defaultLabel } from './labels.ts';
+import { REQUEST_PAGE } from './request-page.ts';
+
+describe('passkey names', () => {
+  it('names a new passkey with the local date and time, so two made a minute apart differ', () => {
+    expect(defaultLabel('Crow owner', new Date(2026, 11, 9, 15, 40))).toBe('Crow owner · 9 Dec 2026, 15:40');
+    expect(defaultLabel('Crow owner', new Date(2026, 11, 9, 15, 41))).toBe('Crow owner · 9 Dec 2026, 15:41');
+    expect(defaultLabel('Procurement', new Date(2027, 0, 1, 7, 5))).toBe('Procurement · 1 Jan 2027, 07:05');
+  });
+
+  it.each([
+    ['a name as typed', "Rafa's laptop", "Rafa's laptop"],
+    ['control and direction characters', 'Rafa\u0000‮ laptop\n', 'Rafa laptop'],
+    ['only spaces', '   ', 'Crow owner'],
+    ['not text', 42, 'Crow owner'],
+    ['a name past 64 bytes', 'é'.repeat(40), 'é'.repeat(32)],
+    ['the default with its middle dot', 'Crow owner · 9 Dec 2026, 15:40', 'Crow owner · 9 Dec 2026, 15:40'],
+  ])('cleans %s', (_name, input, want) => {
+    expect(cleanLabel(input, 'Crow owner')).toBe(want);
+    expect(new TextEncoder().encode(cleanLabel(input, 'Crow owner')).length).toBeLessThanOrEqual(64);
+  });
+
+  it('puts the same two functions in the page, and the page script still parses', () => {
+    const script = REQUEST_PAGE.slice(REQUEST_PAGE.indexOf('<script>') + 8, REQUEST_PAGE.lastIndexOf('</script>'));
+    expect(() => new Function(script)).not.toThrow();
+    const page = new Function(`${script.slice(script.indexOf('const cleanLabel='), script.indexOf('\nfunction nameField('))}; return { cleanLabel, defaultLabel };`)() as { cleanLabel: typeof cleanLabel; defaultLabel: typeof defaultLabel };
+    expect(page.defaultLabel('Crow owner', new Date(2026, 11, 9, 15, 40))).toBe('Crow owner · 9 Dec 2026, 15:40');
+    expect(page.cleanLabel('Rafa\u0000 laptop', 'x')).toBe('Rafa laptop');
+    expect(script).toContain('name:label,displayName:label');
+    expect(script).toContain("defaultLabel('Crow owner',new Date())");
+  });
+});
 
 const VAULT = '0x1111111111111111111111111111111111111111';
 const OTHER = '0x2222222222222222222222222222222222222222';
@@ -380,6 +412,18 @@ describe('sentence codes for signed agent requests', () => {
     expect(b.usable(showCode(r.code)).query).toBe(query);
     b.mark(r.code, 'approved');
     expect(() => b.usable(r.code)).toThrow(/already approved/);
+  });
+
+  it('keeps when a request was approved and the name of the passkey that approved it, and nothing for a cancel', async () => {
+    const b = book();
+    const r = await b.open(await signed(query, now + 1800));
+    const c = await b.open(await signed(query, now + 1800));
+    b.mark(r.code, 'approved', 'Crow owner · 9 Dec 2026, 15:40');
+    b.mark(r.code, 'approved', 'a second name');
+    b.mark(c.code, 'cancelled', 'ignored');
+    expect(b.get(r.code)).toMatchObject({ state: 'approved', approvedAt: now, passkey: 'Crow owner · 9 Dec 2026, 15:40' });
+    expect(b.get(c.code)).not.toHaveProperty('passkey');
+    expect(b.get(c.code)).not.toHaveProperty('approvedAt');
   });
 
   it.each([

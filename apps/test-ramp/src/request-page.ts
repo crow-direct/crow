@@ -1,3 +1,5 @@
+import { cleanLabel, defaultLabel } from './labels.ts';
+
 export const STYLE = `
 :root{--page:#fdfcf9;--band:#f6f3ec;--ink:#2a2a2c;--ink2:#5d5d60;--ink3:#85837e;--line:#d6d0c4;--hair:#e6e0d5;--paid:#1d6b45;--paidwash:#e2eee4;--warn:#b0233c;--warnwash:#f7e1e4;--accent:#d63d00}
 *{box-sizing:border-box}body{overflow-wrap:anywhere;word-break:break-word;margin:0;background:var(--page);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
@@ -65,7 +67,11 @@ function entry(){
 }
 
 const REGISTER=new URLSearchParams(location.search).get('action')==='register';
-const NEW_PASSKEY=(name,display)=>navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:name,displayName:display},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
+const cleanLabel=${cleanLabel.toString()};
+const defaultLabel=${defaultLabel.toString()};
+function nameField(el,def){const l=document.createElement('label');l.textContent='Name for a new passkey (you can change it)';l.style.cssText='display:block;font-size:14px;color:var(--ink2);margin-top:12px';const i=document.createElement('input');i.id='pkname';i.value=def;i.maxLength=64;i.autocomplete='off';i.spellcheck=false;i.style.cssText='display:block;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;margin-top:4px';l.appendChild(i);el.appendChild(l);return ()=>cleanLabel(i.value,def)}
+function named(el,label){if(!label)return;const d=line(el,'Passkey name: “'+label+'”. Pick this one when your device asks next time.');d.className='note'}
+const NEW_PASSKEY=(label)=>navigator.credentials.create({publicKey:{rp:{name:'Crow (test network)'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:label,displayName:label},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},timeout:60000}});
 const OLD_PASSKEY=()=>navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),userVerification:'preferred',timeout:60000}});
 function register(){
   label('Register as the owner');['safe','notme','more','foot'].forEach(id=>$(id).style.display='none');
@@ -73,13 +79,15 @@ function register(){
   const TOKEN=new URLSearchParams(location.search).get('t')||'';
   if(!/^[A-Za-z0-9_-]{43}$/.test(TOKEN)){line($('summary'),'This page works only from the register link Crow posts. Ask Crow for a new one: “@Crow register owner”. Nothing changed.','err');$('go').style.display='none';return}
   list($('summary'),['Crow takes a new vault only from an owner who registered a passkey.','Registering moves no money and approves nothing.','Create a passkey, or use the one you registered before. Your device asks you to confirm.']);
+  const pkName=nameField($('summary'),defaultLabel('Crow owner',new Date()));
   const go=$('go'),again=document.createElement('button');go.textContent='Create a passkey';go.disabled=false;again.textContent='Use a passkey I already have';again.style.cssText='width:100%;margin-top:8px';go.after(again);
   const finish=r=>{go.style.display='none';again.remove();label('Registered');$('title').textContent='Your owner code';$('summary').textContent='';
     const c=line($('summary'),'“'+r.code+'”');c.style.cssText='font-size:22px;font-weight:600;margin:4px 0 12px';
+    named($('summary'),r.label);
     list($('summary'),['The deploy reads this code within '+minutesLeft(r.expiresAt)+' minutes, once. At the deploy it is typed with hyphens: '+r.code.split(' ').join('-'),'Your passkey’s name for this code: “'+r.passkeyName+'”. The deploy shows a name, and the answer is yes only if it is this one.','If you run the deploy yourself, the normal case, compare the name with this page. If someone else deploys, give them the code one way and say the name another way, for example aloud. Never send both in the same message.'])};
   const signed=async(id,extra)=>{const ch=(await post('/owner/challenge',{token:TOKEN})).challenge;const a=await navigator.credentials.get({publicKey:{challenge:fromB64u(ch),...(id?{allowCredentials:[{type:'public-key',id:fromB64u(id)}]}:{}),userVerification:'preferred',timeout:60000}});S={credentialId:b64u(a.rawId)};save(S);return post('/owner/register',{token:TOKEN,challenge:ch,credentialId:S.credentialId,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature),...extra})};
   const run=async f=>{$('out').textContent='';go.disabled=true;again.disabled=true;try{finish(await f())}catch(e){line($('out'),e.message||'That did not work. Nothing changed.','err');go.disabled=false;again.disabled=false}};
-  go.onclick=()=>run(async()=>{go.textContent='Creating your passkey…';const cred=await NEW_PASSKEY('Crow owner','Crow owner');const spki=cred.response.getPublicKey&&cred.response.getPublicKey();if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');go.textContent='Confirm once more to register it…';try{return await signed(b64u(cred.rawId),{publicKey:b64u(spki)})}finally{go.textContent='Create a passkey'}});
+  go.onclick=()=>run(async()=>{go.textContent='Creating your passkey…';const name=pkName();const cred=await NEW_PASSKEY(name);const spki=cred.response.getPublicKey&&cred.response.getPublicKey();if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');go.textContent='Confirm once more to register it…';try{return await signed(b64u(cred.rawId),{publicKey:b64u(spki),label:name})}finally{go.textContent='Create a passkey'}});
   again.onclick=()=>run(()=>signed(null,{}));
 }
 async function start(){
@@ -101,13 +109,14 @@ async function start(){
     $('summary').textContent='';list($('summary'),shown);line($('summary'),hidden?(hidden===1?'One line names full addresses':hidden+' lines name full addresses')+': open Details below to check them.':'Every address and limit: Details, below.','note');
     $('detailsbody').textContent='';line($('detailsbody'),'Everything this approves, in full:');list($('detailsbody'),C.summary);
     if(C.warnings.length){const w=document.createElement('div');w.className='warn';line(w,'Check before you approve:');list(w,C.warnings);$('summary').appendChild(w)}
+    if(C.action==='setup'&&!C.request.registered)SETUP_NAME=nameField($('summary'),defaultLabel(C.request.vaultName||'Crow Vault',new Date()));
     if(C.action==='status'){$('go').style.display='none';$('intro').textContent='What your vault holds and what your agent may spend.'}
     else{$('go').textContent=C.action==='setup'&&C.request.registered?'Continue with your registered passkey':C.ownerPasskey?'Add funds with passkey':BUTTONS[C.action];$('go').disabled=false}
     if(C.action!=='setup')status();
   }catch(e){$('summary').textContent='';label(/expired/i.test(e.message)?'Expired':/cancelled/i.test(e.message)?'Cancelled':'Link problem');$('title').textContent=/expired/i.test(e.message)?'This request expired':/cancelled/i.test(e.message)?'This request was cancelled':'This link does not work';line($('summary'),e.message+' Nothing has changed.','err');$('go').style.display='none';$('notme').style.display='none';$('safe').style.display='none'}
 }
 
-let SETUP=null;
+let SETUP=null,SETUP_NAME=null;
 const FOLD=['handshake','summary','safe','notme'];
 function fold(on){FOLD.forEach(id=>{const e=$(id);if(on){e.dataset.was=e.style.display;e.style.display='none'}else e.style.display=e.dataset.was||''})}
 function done(){fold(true);$('go').style.display='none'}
@@ -119,7 +128,7 @@ async function signAndSend(prepared,secs,out,btn,reviewed){
   fold(true);window.scrollTo(0,0);
   if(!(await countdown(out,secs))){fold(false);return null}
   btn.textContent=doing(C);
-  return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,code:CODE||undefined,authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
+  return post('/demo/submit',{hash:prepared.hash,vault:prepared.vault,code:CODE||undefined,credentialId:b64u(a.rawId),authenticatorData:b64u(a.response.authenticatorData),clientDataJSON:b64u(a.response.clientDataJSON),signature:b64u(a.response.signature)});
 }
 
 $('go').onclick=async()=>{
@@ -134,15 +143,17 @@ $('go').onclick=async()=>{
         SETUP=await post('/r/prepare',{credentialId:S.credentialId,...SRC});
       }else{
       btn.textContent='Creating your passkey…';
-      const cred=await NEW_PASSKEY(C.request.vaultName||'Crow Vault',(C.request.org?C.request.org+' \u00b7 ':'')+(C.request.vaultName||'Crow Vault'));
+      const name=SETUP_NAME?SETUP_NAME():defaultLabel(C.request.vaultName||'Crow Vault',new Date());
+      const cred=await NEW_PASSKEY(name);
       const spki=cred.response.getPublicKey&&cred.response.getPublicKey();
       if(!spki)throw new Error('This browser did not return the passkey. Try Chrome or Safari.');
       S={credentialId:b64u(cred.rawId)};save(S);
       btn.textContent='Getting this ready…';
-      SETUP=await post('/r/prepare',{publicKey:b64u(spki),...SRC});
+      SETUP=await post('/r/prepare',{publicKey:b64u(spki),label:name,...SRC});
+      SETUP.label=name;
       }
       label('Check once more');$('title').textContent='Your passkey is ready';
-      $('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),SETUP.display);line(out,'Since this is your first setup, check the summary above once more. Every line in full: Details, below.','note');
+      $('detailsbody').textContent='';line($('detailsbody'),'What your passkey signs, in full:');list($('detailsbody'),SETUP.display);named(out,SETUP.label);line(out,'Since this is your first setup, check the summary above once more. Every line in full: Details, below.','note');
       btn.textContent='Looks right, approve with Face ID or Touch ID';btn.disabled=false;
       return;
     }

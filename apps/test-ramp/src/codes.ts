@@ -33,6 +33,8 @@ export interface PendingRequest {
   agent: Address;
   expiresAt: number;
   state: RequestState;
+  approvedAt?: number;
+  passkey?: string;
 }
 
 function randomBelow(n: number): number {
@@ -161,10 +163,12 @@ export class RequestBook {
     return req;
   }
 
-  mark(input: string, state: 'approved' | 'cancelled'): void {
+  mark(input: string, state: 'approved' | 'cancelled', passkey?: string): void {
     const req = this.get(input);
     if (req && req.state === 'pending') {
       req.state = state;
+      if (state === 'approved') req.approvedAt = this.now();
+      if (state === 'approved' && passkey) req.passkey = passkey;
       this.save(req);
     }
   }

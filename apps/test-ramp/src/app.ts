@@ -9,6 +9,7 @@ import { connectOwner, type Action, type AgentVault, type Pending } from './owne
 import { PINNED_ALLOW_LIST, PINNED_MODULE, PINNED_FACTORY, PINNED_FACTORY_CHECKED_AT, PINNED_TOKEN } from './pins.ts';
 import { fulfil, markRefunded, refundable, startCheckout, type MintRecord, type RampDeps, type Store } from './ramp.ts';
 import { homePage } from './home-page.ts';
+import { cleanLabel } from './labels.ts';
 import { REQUEST_PAGE } from './request-page.ts';
 import { keyForSetup, OwnerRegistry, registerRoutes, type RegisterStore } from './register.ts';
 import { checkLink, checkRequest, knownSellers } from './request.ts';
@@ -68,6 +69,7 @@ const CODE_LIFE_MS = 15 * 60_000;
 export interface OpCode {
   code: string;
   expires: number;
+  passkey?: string;
 }
 
 export interface VaultMeta {
@@ -152,13 +154,19 @@ export async function createApp(input: AppInput): Promise<Handler> {
   const registry = new OwnerRegistry(input.owners, undefined, crowVaults);
   const fundGate = new FundGate({ registry, isVault: (vault) => chain.isFundableVault(vault), principalOf: (vault) => owner.principalOf(vault) });
   const checkoutGate = (input: Record<string, unknown>, origin: string): Promise<string | null> => gateCheckout(fundGate, book, input, origin);
+  const ownerLabel = async (credentialId: unknown, vault: string): Promise<string | undefined> => {
+    const k = registry.known(credentialId);
+    if (!k?.label || !ADDRESS.test(vault)) return undefined;
+    const principal = await owner.principalOf(vault as Address).catch(() => null);
+    return principal?.toLowerCase() === k.wallet.toLowerCase() ? k.label : undefined;
+  };
   const fundAfter = new Map<string, string>();
   const ownerRoutes = registerRoutes({ registry, walletOf: (key) => owner.walletOf(key), holdsBudget: (vault, agent) => owner.holdsBudget(vault, agent) });
   const opCode = new Map<string, OpCode>(input.opCodes?.initial ?? []);
-  const setCode = (hash: string, code: string | null): void => {
+  const setCode = (hash: string, code: string | null, passkey?: string): void => {
     const now = Date.now();
     for (const [h, c] of opCode) if (c.expires < now && h !== hash) { opCode.delete(h); input.opCodes?.save(h, null); }
-    const entry = code === null ? null : { code, expires: now + CODE_LIFE_MS };
+    const entry = code === null ? null : { code, expires: now + CODE_LIFE_MS, ...(passkey ? { passkey } : {}) };
     if (entry) opCode.set(hash, entry);
     else opCode.delete(hash);
     input.opCodes?.save(hash, entry);
@@ -238,7 +246,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         limiter.check(visitorOf(client));
         const found = book.get(rq[1]!);
         if (!found) limiter.miss(visitorOf(client));
-        return found ? send(200, { state: found.state, expiresAt: found.expiresAt }) : send(404, { type: 'not_found' });
+        return found ? send(200, { state: found.state, expiresAt: found.expiresAt, ...(found.approvedAt ? { approvedAt: found.approvedAt } : {}), ...(found.passkey ? { passkey: found.passkey } : {}) }) : send(404, { type: 'not_found' });
       }
       const cx = req.method === 'POST' && path.match(/^\/a\/([a-z-]{7,60})\/cancel$/);
       if (cx) {
@@ -334,7 +342,8 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const checked = checkRequest(new URLSearchParams(src.query));
         const key = keyForSetup(registry, input, checked.request.registered === true);
         const prepared = await owner.setup(key, checked.request);
-        if (src.code) setCode(prepared.hash, src.code);
+        const label = input['credentialId'] !== undefined ? registry.known(input['credentialId'])?.label : cleanLabel(input['label'], '') || undefined;
+        if (src.code) setCode(prepared.hash, src.code, label);
         keepCodes();
         return send(201, prepared);
       }
@@ -350,7 +359,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
         const input = JSON.parse(await req.text()) as Record<string, unknown> & { vault: unknown; usd: unknown; back?: unknown; code?: unknown };
         const approved = await checkoutGate(input, origin);
         const session = await startCheckout(deps, input, origin);
-        if (approved) book.mark(approved, 'approved');
+        if (approved) book.mark(approved, 'approved', await ownerLabel(input['credentialId'], String(input.vault)));
         return send(201, session);
       }
       if (req.method === 'POST' && path === '/webhook') {
@@ -378,6 +387,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
           signature: b64urlToBytes(str(input['signature'], 'signature')),
         });
         const fromCode = opCode.get(hash)?.code;
+        const usedLabel = opCode.get(hash)?.passkey;
         setCode(hash, null);
         if (done.action.kind === 'setup') {
           const by = fromCode ? book.get(fromCode)?.agent?.toLowerCase() : undefined;
@@ -386,7 +396,7 @@ export async function createApp(input: AppInput): Promise<Handler> {
           metaStore?.save(done.vault.toLowerCase(), meta);
         }
         if (fromCode) {
-          book.mark(fromCode, 'approved');
+          book.mark(fromCode, 'approved', usedLabel ?? (await ownerLabel(input['credentialId'], done.vault)));
           if (done.agent && (done.action.kind === 'setup' || done.action.kind === 'budget')) owner.allowGas(done.agent);
         }
         const out: Record<string, string> = { tx: done.tx, receipt: `${explorer}${done.tx}`, vault: done.vault };
